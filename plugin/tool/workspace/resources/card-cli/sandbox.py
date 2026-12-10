@@ -48,6 +48,24 @@ def host_directory(raw, field="mount"):
         raise UnavailableDirectory(field)
     return path.resolve(strict=True)
 
+def hidden_from_mount(path, source, excluded):
+    """True when the mount rooted at source does not expose path."""
+    try:
+        relative = path.relative_to(source)
+    except ValueError:
+        return True
+    if not relative.parts:
+        return False
+    for entry in excluded:
+        try:
+            entry_path = Path(entry["path"])
+        except (KeyError, TypeError):
+            continue
+        if relative == entry_path or relative.is_relative_to(entry_path):
+            return True
+    return False
+
+
 def children(pid):
     try:
         return [int(value) for value in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
@@ -168,6 +186,7 @@ def prepare(initial):
     extra_mounts = initial.get("mounts", [])
     if type(extra_mounts) is not list:
         raise ValueError("Invalid workspace mounts")
+    exposed = [(workspace, initial.get("excluded", []))]
     if extra_mounts:
         args.extend(("--dir", "/workspace-roots"))
         seen = set()
@@ -181,6 +200,7 @@ def prepare(initial):
             source = host_directory(mount["source"], "mounts")
             if source in (inputs, work, workspace):
                 raise ValueError("Workspace mount duplicates a reserved directory")
+            exposed.append((source, mount.get("excluded", [])))
             args.extend(("--bind" if mount["writable"] else "--ro-bind", str(source), target))
             for entry in mount.get("excluded", []):
                 relative = Path(entry["path"])
@@ -191,6 +211,10 @@ def prepare(initial):
                     args.extend(("--tmpfs", excluded, "--remount-ro", excluded))
                 else:
                     args.extend(("--ro-bind", "/dev/null", excluded))
+    if native_work and any(not hidden_from_mount(private_tools, source, exclusions) for source, exclusions in exposed):
+        # A broad authorization may contain the application's state directory. The host must
+        # carve the private staging tree out of every mounted root before the Shell may start.
+        raise ValueError("Private tool state is reachable through the workspace mount")
     # Only system executables and their runtime libraries. No user, project, data, config, or drive mount.
     protected = [os.path.realpath(p) for p in initial["private"] if os.path.isabs(p)]
     for path in ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64",

@@ -11,7 +11,6 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepos
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
@@ -27,6 +26,7 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryAccess
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryDesktop
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryHost
@@ -295,18 +295,13 @@ internal class DesktopSuperAgent(
                 val workspaceMounts = if (builtinWorkspace.multiRoot)
                     authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
                 else listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable))
-                val mounts = (workspaceMounts + WorkspaceCommandMount(root.canonicalFile, true)).distinctBy { it.directory }
                 val protectedPaths = builtinWorkspace.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
-                val excluded = protectedPaths.map(File::getCanonicalFile).distinct().filter { protected ->
-                    mounts.any { protected.toPath().startsWith(it.directory.toPath()) }
+                // The Windows launcher keeps its private staging under the application's own state
+                // directory, never in the system temp directory a broad authorization may mount.
+                desktopCommandAccess(workspaceMounts, root, protectedPaths,
+                    if (platform.windows) File(data, "native-runtime/command-staging") else null) {
+                    checkBinding(binding)
                 }
-                // A hidden builtin workspace keeps its own execution directory under the application
-                // data directory; the directory itself may be exposed to commands there, while every
-                // other protected path stays excluded.
-                val commandExcluded = if (builtinWorkspace.allowBoundOverProtected)
-                    excluded.filterNot { root.toPath().startsWith(it.toPath()) } else excluded
-                require(commandExcluded.none { root.toPath().startsWith(it.toPath()) }) { "准备目录与受保护的应用资料重叠，请使用更具体的工作区目录" }
-                WorkspaceCommandAccess(mounts, commandExcluded, checkCurrent = { checkBinding(binding) })
             },
             io = io, workerEnvironment = emptyMap(), jobs = null, children = null,
             diagnostic = { diagnostic(it) },

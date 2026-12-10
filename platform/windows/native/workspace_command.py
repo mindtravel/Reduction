@@ -15,8 +15,9 @@ import tempfile
 import threading
 import uuid
 
-# -I omits the script directory. Load only our sealed sibling module.
+# -I omits the script directory. Load only our sealed sibling modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workspace_paths import reachable_through_mounts
 from workspace_stage import GitMetadataMount, Mount, publish_all
 
 SYSTEM = Path(os.environ["SystemRoot"], "System32")
@@ -250,9 +251,23 @@ def run(data):
     if not argv or argv[0] not in ("/bin/sh", "git", "reduction-verify-git"):
         raise ValueError("Unsupported Windows workspace executable")
 
-    with tempfile.TemporaryDirectory(prefix="reduction-command-") as folder:
+    # The command's private staging must never be reachable through an authorized mount.
+    # The host supplies an application-owned directory and, when that directory lives under
+    # a broad mount, also lists it in `excluded` so the mount's staged view skips it.
+    private = data.get("stagingRoot")
+    if private is None:
+        parent = None
+    else:
+        parent = local(private)
+        if reachable_through_mounts(parent, roots.keys(), holes):
+            raise ValueError("Workspace mount overlaps private staging")
+        parent.mkdir(parents=True, exist_ok=True)
+        parent = parent.resolve(strict=True)
+        if not parent.is_dir():
+            raise ValueError("Invalid private staging root")
+    with tempfile.TemporaryDirectory(prefix="reduction-command-", dir=parent) as folder:
         base = Path(folder).resolve()
-        if any(base.is_relative_to(m) for m in roots):
+        if reachable_through_mounts(base, roots.keys(), holes):
             raise ValueError("Workspace mount overlaps private staging")
         tree = base / "worker"
         tree.mkdir()

@@ -17,6 +17,35 @@ import java.nio.file.Path
 class WorkspaceShellInputsMountsTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun aBroadRootExcludesApplicationStateAndNarrowerAuthorizedFolders() {
+        val home = temporary.newFolder("home").canonicalFile
+        val workspace = File(home, "workspace").apply { mkdirs() }
+        val appData = File(home, "AppData/Local/Reduction-beta").apply { mkdirs() }
+        File(appData, "personal.sqlite3").writeText("private")
+        File(home, "visible.txt").writeText("visible")
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(workspace.path, true, projectId = "work"),
+                AgentDirectory(home.path, true, projectId = "home")
+            )
+        }
+        val paths = mapOf(workspace.path to workspace, home.path to home)
+        val roots: () -> List<Pair<Path, Boolean>> = {
+            listOf(workspace.toPath().toRealPath() to true, home.toPath().toRealPath() to true)
+        }
+        val policy = WorkspaceFileAccess(paths::getValue, "work", workspace, { grants }, listOf(appData), roots = roots)
+        val inputs = WorkspaceShellInputs(workspace, policy, TaskOriginals(File(workspace, "objects"), workspace), JSONObject())
+
+        val access = inputs.access {}
+
+        val broad = access.additional.single { it.source == home.toPath().toRealPath() }
+        val excluded = (0 until broad.excluded.length()).map { broad.excluded.getJSONObject(it).getString("path") }.toSet()
+        assertTrue("Application state stays hidden under a broad mount", excluded.contains("AppData/Local/Reduction-beta"))
+        assertTrue("A narrower authorized folder is a separate mount, not exposed through the broad one",
+            excluded.contains("workspace"))
+        assertFalse("Ordinary files of the broad root stay visible", excluded.contains("visible.txt"))
+    }
+
     @Test fun additionalAuthorizedRootsBecomeTheirOwnReadOnlyOrWritableMounts() {
         val primary = temporary.newFolder("primary").canonicalFile
         val readOnly = temporary.newFolder("ro").canonicalFile

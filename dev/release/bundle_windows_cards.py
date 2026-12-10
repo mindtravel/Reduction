@@ -386,7 +386,7 @@ PACKAGING_INPUTS = ("dev/release/build-windows-package.ps1", "dev/release/bundle
 CARD_RUNTIME_BUNDLE = "card-runtime"
 CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
 SHELL_BUNDLE = "shell"
-WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py")
+WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py", "workspace_paths.py")
 
 
 def bundle_paths():
@@ -737,7 +737,7 @@ def seal_bundle(bundle, channel="stable"):
             supervisor = bundle / "shell/ReductionWorkspace.exe"
             if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
                 raise ValueError("Missing compiled Windows workspace supervisor")
-            for name in ("workspace_command.py", "workspace_stage.py"):
+            for name in WORKSPACE_HELPERS:
                 owner = layout.windows + "/native/" + name
                 if digest((bundle / "shell" / name).read_bytes()) != hashes.get(owner):
                     raise ValueError(f"Windows workspace helper and recorded source disagree: {name}")

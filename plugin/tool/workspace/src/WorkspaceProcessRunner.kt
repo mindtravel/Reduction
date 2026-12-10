@@ -46,6 +46,7 @@ class WorkspaceProcessRunner(
         val payload=JSONObject().put("argv",JSONArray(argv)).put("cwd",cwd.toString()).put("environment",JSONObject(env))
             .put("mounts",JSONArray(mounts.map{JSONObject().put("path",it.first.toString()).put("writable",it.second)}))
             .put("excluded",JSONArray(excluded.map{it.toString()})).put("timeoutMs",timeout)
+            .apply { access.stagingRoot?.let { put("stagingRoot", it.canonicalPath) } }
         access.checkCurrent();signal.ensureActive()
         val process = supervisor.start()
         val output=Capture(process.inputStream,2*1024*1024);val diagnostic=Capture(process.errorStream,64*1024)

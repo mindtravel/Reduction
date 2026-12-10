@@ -201,7 +201,7 @@ async function startChild(lib) {
     ? path.dirname(env.REDUCTION_WORKSPACE_SUPERVISOR) : bundle && path.join(bundle,'shell'));
   const python = env.REDUCTION_WORKSPACE_PYTHON ?? (bundle && path.join(bundle,'card-runtime','python','python.exe'));
   if (!python || !shell || !path.isAbsolute(shell)) throw Error('Preview requires installed Windows Python and an absolute workspace shell directory');
-  for (const file of [python,...['workspace_command.py','workspace_stage.py','ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))]) {
+  for (const file of [python,...['workspace_command.py','workspace_stage.py','workspace_paths.py','ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))]) {
     if (!(await optional(file, p=>f.stat(p)))?.isFile()) throw Error('Missing preview workspace component: '+file);
   }
   env.REDUCTION_WORKSPACE_PYTHON=python;

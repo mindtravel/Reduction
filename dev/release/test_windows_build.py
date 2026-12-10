@@ -97,7 +97,7 @@ class WindowsBuildContract(unittest.TestCase):
             with ZipFile(bundle / "lib/desktop.jar", "w"):
                 pass
             files = {"platform/windows/native/workspace-command.cs": "recorded"}
-            for name in ("workspace_command.py", "workspace_stage.py"):
+            for name in windows.WORKSPACE_HELPERS:
                 payload = name.encode()
                 files["platform/windows/native/" + name] = windows.digest(payload)
                 (bundle / "shell" / name).write_bytes(payload)

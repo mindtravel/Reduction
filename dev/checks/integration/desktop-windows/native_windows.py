@@ -229,7 +229,8 @@ def verify(manifest):
 def verify_release(bundle, manifest, extract_helpers=None):
     """Check every JAR in the physical Windows ZIP or extracted release and optionally stage its helpers."""
     expected = {Path(row["path"]).name: row["sha256"] for row in manifest["classpath"] if row["distribution"]}
-    helper_names = ("workspace_command.py", "workspace_stage.py", "ReductionWorkspace.exe", "busybox.exe")
+    helper_names = ("workspace_command.py", "workspace_stage.py", "workspace_paths.py",
+                    "ReductionWorkspace.exe", "busybox.exe")
     archive = None
     try:
         if bundle.is_dir():
@@ -329,9 +330,11 @@ def run_windows(args, scratch):
     java = executable(args.java, "Java")
     python = executable(args.workspace_python, "workspace Python")
     supervisor = executable(args.supervisor or str(helpers / "workspace_command.py"), "workspace supervisor")
-    native = [supervisor, supervisor.with_name("workspace_stage.py"), supervisor.with_name("ReductionWorkspace.exe"),
-              supervisor.with_name("busybox.exe")]
-    for helper in native[:2]:
+    native = [supervisor, supervisor.with_name("workspace_stage.py"), supervisor.with_name("workspace_paths.py"),
+              supervisor.with_name("ReductionWorkspace.exe"), supervisor.with_name("busybox.exe")]
+    for helper in native:
+        if helper.suffix != ".py":
+            continue
         key = "platform/windows/native/" + helper.name
         require(sha(helper) == sources[key], f"Supervisor source does not match the build: {helper.name}")
     if bundle:

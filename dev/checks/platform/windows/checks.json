@@ -71,7 +71,12 @@
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/pet-tray.ps1",
-      "dev/checks/platform/windows/PetTrayCheck.cs"
+      "dev/checks/platform/windows/PetTrayCheck.cs",
+      "dev/checks/platform/windows/native-workspace-command.py",
+      "platform/windows/native/workspace_command.py",
+      "platform/windows/native/workspace_stage.py",
+      "platform/windows/native/workspace_paths.py",
+      "platform/windows/native/workspace-command.cs"
     ]
   },
   {

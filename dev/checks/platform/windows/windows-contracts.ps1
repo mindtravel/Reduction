@@ -149,7 +149,18 @@ function Invoke-RelayCheck {
 }
 
 function Invoke-ShellCheck {
-    & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory (Join-Path $bundle 'shell')
+    $shell = Join-Path $bundle 'shell'
+    # A person can authorize a whole profile, so the packaged launcher must keep its
+    # private staging outside every mount even when the profile contains the system
+    # temp and application data directories.
+    $python = Join-Path $bundle 'card-runtime/python/python.exe'
+    $git = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
+    if (!$git) { throw 'SHELL01 requires Git for Windows on PATH to run the workspace command.' }
+    & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
+        --shell $shell --git $git `
+        NativeWorkspaceContract.test_broad_profile_keeps_staging_and_application_data_private
+    if ($LASTEXITCODE) { throw 'Workspace staging contract failed.' }
+    & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
 }
 
 function Invoke-ReplyCheck {
