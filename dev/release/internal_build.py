@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import platform
 import re
 import shlex
 import shutil
@@ -176,6 +177,34 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     return hashlib.sha256(raw).hexdigest()
 
 
+FRONTEND_PLATFORM_NOT_RUN = "not-run: Windows host required"
+
+
+class FrontendNotRun(RuntimeError):
+    """The Windows desktop host cannot start here, so the journey was not run."""
+
+    def __init__(self, reason, receipt):
+        super().__init__(reason)
+        self.reason = reason
+        self.receipt = receipt
+
+
+def frontend_platform_reason(env):
+    """Return the recorded reason the Windows desktop host cannot run, or None.
+
+    The shipped host is the Windows distribution. On WSL it starts under a Linux JVM only
+    when the release shell exported a mounted ``SystemRoot`` (see release.sh
+    ``windows_environment``); ``WindowsDesktopPlatform`` reads that directory for its
+    settings protection (PowerShell). A native Windows host supplies the same variables.
+    """
+    root = str(env.get("SystemRoot") or "").strip()
+    if not root:
+        return FRONTEND_PLATFORM_NOT_RUN
+    if not (Path(root) / "System32/WindowsPowerShell/v1.0/powershell.exe").is_file():
+        return FRONTEND_PLATFORM_NOT_RUN
+    return None
+
+
 def verify_frontend(snapshot, distribution, evidence, env, timing=None):
     desktop_jar = distribution / "lib/desktop.jar"
     jar_sha = sha(desktop_jar)
@@ -185,6 +214,17 @@ def verify_frontend(snapshot, distribution, evidence, env, timing=None):
                     "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
                     "REDUCTION_TEST_JAVA": java, "REDUCTION_UI_EVIDENCE": str(evidence),
                     "CHROME_PATH": os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"}
+    reason = frontend_platform_reason(frontend_env)
+    if reason:
+        # Decide the platform condition here instead of letting the host die in its catch
+        # block. The receipt names the missing host and the candidate is not sealed.
+        receipt = evidence.parent / "frontend-platform.json"
+        receipt.write_text(json.dumps({
+            "schema": 1, "status": "not-run", "reason": reason, "host": "isolated-desktop",
+            "desktopJarSha256": jar_sha,
+            "platform": {"system": platform.system(), "release": platform.release()}}, indent=2,
+            sort_keys=True) + "\n", encoding="utf-8")
+        raise FrontendNotRun(reason, receipt)
     npm_log = evidence.parent / "npm.log"
     log_context = npm_log.open("w", encoding="utf-8") if timing is None else nullcontext(None)
     with log_context as log:
@@ -667,6 +707,10 @@ def build_internal(repo: Path, state: Path, timing=None):
                               "error":f"Subprocess exited {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)[:500]}
             if frontend_evidence is not None:
                 attempt = frontend_evidence.parent
+                if isinstance(error, FrontendNotRun) and error.receipt.is_file():
+                    failure_record["frontend"] = {
+                        **json.loads(error.receipt.read_text(encoding="utf-8")),
+                        "receipt": error.receipt.relative_to(internal).as_posix()}
                 if (frontend_evidence / "report.json").is_file():
                     failure_record["frontendEvidence"] = frontend_evidence.relative_to(internal).as_posix()
                 if (attempt / "ui-regression").is_dir():
