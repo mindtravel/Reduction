@@ -108,7 +108,7 @@ import com.mindtravel.reduction.runtime.model.openModelSession
 import java.util.concurrent.Semaphore
 
 /** The desktop has one workspace harness; the identifier stays stable for stored references. */
-private const val WORKSPACE_HARNESS = "superagent"
+internal val WORKSPACE_HARNESS = DesktopDefaults.taskHarness
 
 class Desktop(private val data: File, val configDir: File, private val port: Int = DesktopDefaults.port) : ToolApprovalHost {
     private val company = DesktopRuntime.company
@@ -286,7 +286,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             com.mindtravel.reduction.runtime.api.CancelSignal(),
             mapOf(SuperAgentHarnessServices::class.java to services))
         val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
-            "superagent", context) as SuperAgentHarnessPluginContract
+            WORKSPACE_HARNESS, context) as SuperAgentHarnessPluginContract
         return desktopSuperAgentHarness(
             File(data, "native-runtime/assistant-questions.sqlite3"),
             activePhone = { phoneAssistant.activeSource() },
