@@ -21,9 +21,6 @@ interface ModelPlugin : PluginModelContract {
     /** The gateway for [provider] (or adapter), or null when this host lacks the connection it needs. */
     fun gateway(provider: String, context: PluginContext): ChatGateway?
 
-    /** Reasoning-effort values a role may choose for [provider]. */
-    fun reasoningEfforts(provider: String): Set<String> = emptySet()
-
     /** Rejects role options this vendor would refuse, before any request is sent. */
     fun validateOptions(provider: String, options: ModelPluginOptions) {}
 

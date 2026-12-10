@@ -710,7 +710,8 @@ function planRow(item) {
   text.textContent = item.text;
   const when = document.createElement('span');
   when.className = 'plan-when';
-  when.textContent = item.overdue ? (item.due ? item.due + ' · 已过期' : '已过期') : (item.due || 'empty');
+  const repeat = item.repeat ? ' · ' + item.repeat : '';
+  when.textContent = item.overdue ? (item.due ? item.due + repeat + ' · 已过期' : '已过期') : ((item.due || 'empty') + repeat);
   row.append(box, text, when);
   row.addEventListener('click', () => {
     if (callBridge('setMemoDone', item.id, !item.done) !== true) {

@@ -124,6 +124,9 @@ def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=Non
 
 
 class ChannelPromotion(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": ""}))
+
     def test_standard_publisher_accepts_a_seal_without_a_live_deepseek_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

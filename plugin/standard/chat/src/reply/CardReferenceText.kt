@@ -7,8 +7,7 @@ package com.mindtravel.reduction.plugin.standard.chat.reply
  * because neither a reader nor a listener should receive a formula, a command or an id.
  */
 object CardReferenceText {
-    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
-    private val anyMarkdownLink = Regex("""!?\[[^\]\r\n]*]\([^)\r\n]*\)""")
+    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)(?<!\]\()#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
     private val escapedPunctuation = Regex("""\\([!-/:-@\[-`{-~])""")
     private val fencedCode = Regex("""(?s)```.*?```""")
     private val inlineCode = Regex("""(`+)(?:(?!\1).)*?\1""")
@@ -20,7 +19,10 @@ object CardReferenceText {
     private val trailingEllipsis = Regex("""[.…]{2,}[ \t]*$""")
 
     /** Text that will be displayed: bare targets go, canonical links keep their name. */
-    fun body(text: String): String = mapOutsideCode(text)
+    fun body(text: String): String {
+        if (!text.contains("#card=")) return text
+        return mapOutsideCode(text)
+    }
 
     /** Text that will be read aloud: names only, with no markup, code, formula or link target. */
     fun speech(text: String): String {
@@ -30,7 +32,7 @@ object CardReferenceText {
         value = markdownLink.replace(value, "$1")
         value = latex.replace(value, " ")
         value = html.replace(value, " ")
-        value = bareCard.replace(value, " ")
+        value = stripBare(value)
         value = value.lines().filterNot { line ->
             val bars = line.count { it == '|' }
             bars >= 2 || line.trim().matches(Regex("""\|?[\s:-]+\|[\s:|-]*"""))
@@ -43,41 +45,62 @@ object CardReferenceText {
         return value
     }
 
-    /** Remove bare targets while keeping canonical card links, which the renderer turns into their name. */
+    /** A canonical link's own target follows `](`, so that one target stays; every other bare target goes. */
     private fun stripBare(text: String): String {
-        val kept = mutableListOf<String>()
-        val masked = anyMarkdownLink.replace(text) { match ->
-            "\u0001${kept.size}\u0002".also { kept += match.value }
+        if (!bareCard.containsMatchIn(text)) return text
+        val out = StringBuilder()
+        var cursor = 0
+        for (match in bareCard.findAll(text)) {
+            out.append(text, cursor, match.range.first)
+            val before = if (match.range.first > 0) text[match.range.first - 1] else '\u0000'
+            val after = if (match.range.last + 1 < text.length) text[match.range.last + 1] else '\u0000'
+            val separatedBySpace = match.value.let { it.isNotEmpty() && (it.first().isWhitespace() || it.last().isWhitespace()) }
+            val joinsWords = !before.isWhitespace() && !after.isWhitespace() &&
+                before != '\u0000' && after != '\u0000' &&
+                !isClosingPunctuation(after) && !isOpeningPunctuation(before)
+            if (separatedBySpace && joinsWords) out.append(' ')
+            cursor = match.range.last + 1
         }
-        var value = bareCard.replace(masked, " ")
-        value = Regex("""[ \t]{2,}""").replace(value, " ")
-        value = Regex("""[ \t]+([，。；：！？、,.!?;:])""").replace(value, "$1")
-        kept.forEachIndexed { index, link -> value = value.replace("\u0001$index\u0002", link) }
-        return value
+        out.append(text, cursor, text.length)
+        return out.toString()
     }
+
+    private fun isClosingPunctuation(char: Char): Boolean = char in "，。；：！？、,.!?;:)]}）】》」』"
+
+    private fun isOpeningPunctuation(char: Char): Boolean = char in "([{（【《「『"
 
     /** Remove bare targets from everything except fenced and inline code, which stay byte-identical. */
     private fun mapOutsideCode(text: String): String {
-        val lines = text.replace("\r\n", "\n").split('\n').toMutableList()
+        val out = StringBuilder(text.length)
         var fence = false
-        for (index in lines.indices) {
-            val line = lines[index]
+        var index = 0
+        while (index < text.length) {
+            var end = index
+            while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
+            var next = end
+            if (next < text.length) {
+                next += if (text[next] == '\r' && next + 1 < text.length && text[next + 1] == '\n') 2 else 1
+            }
+            val line = text.substring(index, end)
+            val ending = text.substring(end, next)
             if (line.trimStart().startsWith("```")) {
                 fence = !fence
-                continue
+                out.append(line)
+            } else if (fence) {
+                out.append(line)
+            } else {
+                val spans = inlineCode.findAll(line).toList()
+                var cursor = 0
+                for (span in spans) {
+                    out.append(stripBare(line.substring(cursor, span.range.first)))
+                    out.append(span.value)
+                    cursor = span.range.last + 1
+                }
+                out.append(stripBare(line.substring(cursor)))
             }
-            if (fence) continue
-            val spans = inlineCode.findAll(line).toList()
-            val out = StringBuilder()
-            var cursor = 0
-            for (span in spans) {
-                out.append(stripBare(line.substring(cursor, span.range.first)))
-                out.append(span.value)
-                cursor = span.range.last + 1
-            }
-            out.append(stripBare(line.substring(cursor)))
-            lines[index] = out.toString()
+            out.append(ending)
+            index = next
         }
-        return lines.joinToString("\n")
+        return out.toString()
     }
 }

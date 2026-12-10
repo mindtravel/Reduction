@@ -1,7 +1,20 @@
 package com.mindtravel.reduction.plugin.standard.tasks.storage
 
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+
+/** The four ways a to-do can come back. There are no intervals, end dates, or exceptions. */
+enum class Repeat(val label: String) {
+    DAILY("每天"), WEEKDAYS("工作日"), WEEKLY("每周"), MONTHLY("每月");
+
+    companion object {
+        fun of(said: String?): Repeat? = entries.firstOrNull {
+            it.label == said?.trim() || it.name.equals(said?.trim(), ignoreCase = true)
+        }
+    }
+}
 
 /**
  * Turns what was said about when into a day, once, at the moment the to-do is written.
@@ -60,6 +73,43 @@ object DueParser {
             return today.plusDays(ahead.toLong())
         }
         return null
+    }
+
+    /**
+     * The first occurrence of a [rule] added without a date: today, or the next workday for
+     * workdays when today is a weekend.
+     */
+    fun start(rule: Repeat, today: LocalDate): LocalDate = when (rule) {
+        Repeat.WEEKDAYS -> workdayFrom(today, includeToday = true)
+        else -> today
+    }
+
+    /**
+     * The next occurrence of [rule] strictly after [today]. It never returns a past date and
+     * advances from [today], not from a missed [due] day. [due] keeps the weekly weekday and
+     * the monthly day of month; monthly uses the last day of a short month.
+     */
+    fun next(rule: Repeat, due: LocalDate, today: LocalDate): LocalDate = when (rule) {
+        Repeat.DAILY -> today.plusDays(1)
+        Repeat.WEEKDAYS -> workdayFrom(today, includeToday = false)
+        Repeat.WEEKLY -> {
+            var ahead = (due.dayOfWeek.value - today.dayOfWeek.value + 7) % 7
+            if (ahead == 0) ahead = 7
+            today.plusDays(ahead.toLong())
+        }
+        Repeat.MONTHLY -> monthlyAfter(due.dayOfMonth, today)
+    }
+
+    private fun workdayFrom(from: LocalDate, includeToday: Boolean): LocalDate {
+        var day = if (includeToday) from else from.plusDays(1)
+        while (day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY) day = day.plusDays(1)
+        return day
+    }
+
+    private fun monthlyAfter(dayOfMonth: Int, today: LocalDate): LocalDate {
+        fun inMonth(month: YearMonth) = month.atDay(minOf(dayOfMonth, month.lengthOfMonth()))
+        val thisMonth = inMonth(YearMonth.from(today))
+        return if (thisMonth.isAfter(today)) thisMonth else inMonth(YearMonth.from(today).plusMonths(1))
     }
 
     /** A day and, when there is one, the part of it: 明天 下午, 11-18. */

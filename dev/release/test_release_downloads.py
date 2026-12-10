@@ -321,6 +321,9 @@ class Publication:
 
 
 class ReleaseDownloadsTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": ""}))
+
     def test_production_routes_and_documented_publication_edges(self):
         caddy = os.environ.get("REDUCTION_TEST_CADDY") or shutil.which("caddy")
         self.assertTrue(caddy and Path(caddy).is_file(),

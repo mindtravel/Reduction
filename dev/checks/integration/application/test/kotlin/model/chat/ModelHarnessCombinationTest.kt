@@ -15,12 +15,13 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -119,14 +120,17 @@ class ModelHarnessCombinationTest {
     private fun deepSeek(provider: Provider, mode: String? = null, identity: String = "deepseek", model: String = "fixture-flash"): ModelSession {
         val fields = JSONObject()
         if (mode != null) fields.put("thinking", JSONObject().put("type", mode))
-        val http = DeepSeekHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
+        val http = ModelHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
         return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
     }
 
     private fun session(provider: Provider, id: String): ModelSession = deepSeek(provider, identity = id)
 
     @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithDeepSeek() {
-        for (id in listOf("deepseek")) {
+        // Read the capable providers from the catalogue so a new one needs no edit here.
+        val providers = ModelPlugins.providers.filter { it.thinking && it.reasoningContent }.map { it.id }
+        assertTrue(providers.isNotEmpty())
+        for (id in providers) {
             val file = File(temporary.newFolder(), "receipt.txt")
             Provider { packet, number ->
                 if (number == 1) {
@@ -338,7 +342,7 @@ class ModelHarnessCombinationTest {
         Provider { _, _ -> completion() }.use { provider ->
             for (options in listOf(JSONObject().put("unknown_option", true), JSONObject().put("reasoning_effort", "medium"))) {
                 val invalid = CompletionsModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
-                    DeepSeekHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
+                    ModelHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
                 invalid.use { assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { it.stream(input()) {} }.kind) }
             }
             val signal = CancelSignal().apply { cancel() }

@@ -181,7 +181,7 @@ export function decodeSource(value: unknown) {
 }
 export const decodeSourceSave = (value: unknown) =>
   choice('saved','conflict','read-only','limit','failed')(value,'sourceSave');
-const memos = array(fields({id:integer(1,Number.MAX_SAFE_INTEGER), text, done:flag, due:text, part:text, empty:flag, overdue:flag}));
+const memos = array(fields({id:integer(1,Number.MAX_SAFE_INTEGER), text, done:flag, due:text, part:text, repeat:text, empty:flag, overdue:flag}));
 const reminderCapabilities = fields({exact:flag, notify:flag});
 export const decodeMemoView = fields({today:memos, future:memos, undated:memos,
   reminders:(v,p) => v === null ? null : reminderCapabilities(v,p)});

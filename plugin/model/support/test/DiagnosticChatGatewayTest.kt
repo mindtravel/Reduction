@@ -22,7 +22,7 @@ import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticVerifier
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -352,7 +352,7 @@ class DiagnosticChatGatewayTest {
                 }
                 Thread(served, "diagnostic-http-fixture").apply { isDaemon = true }.start()
                 val log = DiagnosticLog(folder); val trace = log.span("http-1", "conversation")
-                val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp(baseUrl="http://127.0.0.1:${server.localPort}")))
+                val gateway = DiagnosticChatGateway(CompletionsGateway(ModelHttp(baseUrl="http://127.0.0.1:${server.localPort}")))
                 assertThrows(com.mindtravel.reduction.runtime.api.HttpStatusException::class.java) {
                     gateway.stream(ChatRequest("fixture-secret-1", "model", listOf(ChatMessage(Role.USER, "hello")), emptyList(), modelPlugin = "fixture", diagnostic=trace)) {}
                 }

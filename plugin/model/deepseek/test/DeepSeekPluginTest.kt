@@ -18,12 +18,13 @@ import com.mindtravel.reduction.runtime.model.ToolLifetime
 
 
 import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -52,20 +53,23 @@ class DeepSeekPluginTest {
             Response.Builder().request(outgoing).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(result.toResponseBody("text/event-stream".toMediaType())).build()
         }.build()
-        return CompletionsGateway(DeepSeekHttp(client, "https://fixture.invalid/v1"))
+        return CompletionsGateway(ModelHttp(client, "https://fixture.invalid/v1"))
     }
     private fun frame(delta: JSONObject, finish: String? = null) =
         "data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
             .put("delta", delta).put("finish_reason", finish ?: JSONObject.NULL))) + "\n\n"
 
     @Test fun roleOptionsAndThinkingSurviveToolRoundsForDeepSeek() {
-        for (provider in listOf("deepseek")) {
+        // Capabilities come from the catalogue, so a new thinking provider needs no edit here.
+        val providers = ModelPlugins.providers.filter { it.thinking && "high" in it.reasoningEfforts }.map { it.id }
+        assertTrue(providers.isNotEmpty())
+        for (provider in providers) {
             val api = JSONObject().put("key", credentials).put("baseUrl", "https://fixture.invalid/v1").put("model", "fixture")
             val fields = JSONObject("""{"max_tokens":521,"top_p":0.6,"thinking":{"type":"enabled"},"reasoning_effort":"high","stream_options":{"include_usage":true},"stop":["end"]}""")
             val config = JSONObject().put("plugin",provider)
             // Every provider the catalogue lets a role configure has an entry; only the selected
             // one carries options. Read the list from the catalogue so a new provider needs no edit here.
-            for (id in com.mindtravel.reduction.runtime.api.settings.ModelPlugins.configurable) config.put(id,
+            for (id in ModelPlugins.configurable) config.put(id,
                 if (id == provider) JSONObject(api.toString()).put("pluginOptions", fields)
                 else JSONObject().put("baseUrl", "").put("model", "").put("key", ""))
             val model = RoleModelProfile.read(config)

@@ -22,7 +22,7 @@ import com.mindtravel.reduction.logging.runtimeadapter.span
 
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -55,7 +55,7 @@ class ModelSessionStateTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(response.toResponseBody("text/event-stream".toMediaType())).build()
         }.build()
-        return CompletionsModelSession(selected, DeepSeekHttp(client, "https://fixture.invalid"), "fixture-key", options)
+        return CompletionsModelSession(selected, ModelHttp(client, "https://fixture.invalid"), "fixture-key", options)
     }
     private fun continued(call: ToolCall = ToolCall("one", "lookup", "{\"n\":1}")) = input.copy(messages = input.messages +
         ChatMessage(Role.ASSISTANT, toolCalls = listOf(call)) + ChatMessage(Role.TOOL, "observed tool output", toolCallId = call.id))

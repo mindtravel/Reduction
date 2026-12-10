@@ -194,7 +194,8 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                     "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk",
                     "REDUCTION_POWERSHELL": str(self.bin / "powershell"),
                     "REDUCTION_WINDOWS_TEMP": str(self.work / "installed")}
-        for key in ("PYTHONHOME", "PYTHONPATH", "BASH_ENV", "ENV"):
+        self.env.pop("REDUCTION_UPDATE_PUBLISH", None)
+        for key in ("PYTHONHOME", "PYTHONPATH", "BASH_ENV", "ENV", "REDUCTION_BUILD_LOCK_HELD"):
             self.env.pop(key, None)
 
     def run_entry(self, *args, **env):

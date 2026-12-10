@@ -42,6 +42,8 @@ class MemoStore(
         var due: LocalDate?,
         /** The part of the day it belongs to, when one was said; null means the day as a whole. No hour stands behind it. */
         var part: Part? = null,
+        /** How it comes back; null for an ordinary to-do. It always has a date. */
+        var repeat: Repeat? = null,
         var done: Boolean,
         val createdAt: Long,
         var doneAt: Long = 0,
@@ -66,7 +68,7 @@ class MemoStore(
 
     class SaveFailed(cause: Exception) : IllegalStateException("待办保存失败，请重试。", cause)
 
-    private fun Memo.personal() = PersonalMemo(MemoId(uid), text, due?.toString(), part?.name, done, createdAt, doneAt, updatedAt)
+    private fun Memo.personal() = PersonalMemo(MemoId(uid), text, due?.toString(), part?.name, done, createdAt, doneAt, updatedAt, repeat?.name)
 
     private fun PersonalTransaction.number(uid: String): Int {
         val key = "memo.number." + uid
@@ -78,8 +80,8 @@ class MemoStore(
     }
 
     private fun PersonalTransaction.rows() = memos().map { m ->
-        Memo(number(m.id.value), m.text, m.due?.let(LocalDate::parse), Part.of(m.part), m.done, m.createdAt, m.doneAt,
-            meta("memo.reminder." + m.id.value).orEmpty(), m.id.value, m.updatedAt)
+        Memo(number(m.id.value), m.text, m.due?.let(LocalDate::parse), Part.of(m.part), Repeat.of(m.repeat),
+            m.done, m.createdAt, m.doneAt, meta("memo.reminder." + m.id.value).orEmpty(), m.id.value, m.updatedAt)
     }.sortedBy { it.id }
 
     private fun <T> change(work: PersonalTransaction.() -> T): T {
@@ -93,6 +95,7 @@ class MemoStore(
         put("text", memo.text)
         put("due", memo.due?.toString() ?: JSONObject.NULL)
         put("part", memo.part?.name ?: JSONObject.NULL)
+        put("repeat", memo.repeat?.name ?: JSONObject.NULL)
         put("done", memo.done)
         put("createdAt", memo.createdAt)
         put("doneAt", memo.doneAt)
@@ -102,7 +105,8 @@ class MemoStore(
     }
 
     override fun materialOptions(): List<MemoMaterialSource.Option> = all().map { memo ->
-        val label = listOfNotNull(memo.text, memo.due?.toString(), memo.part?.label, "已完成".takeIf { memo.done })
+        val label = listOfNotNull(memo.text, memo.due?.toString(), memo.part?.label, memo.repeat?.label,
+            "已完成".takeIf { memo.done })
         MemoMaterialSource.Option(memo.uid, label.joinToString(" · "))
     }
 
@@ -111,15 +115,18 @@ class MemoStore(
     fun open(): List<Memo> = all().filter { !it.done }
     fun find(id: Int): Memo? = all().find { it.id == id }
 
-    fun add(text: String, due: LocalDate?, part: Part? = null): Memo = change {
+    fun add(text: String, due: LocalDate?, part: Part? = null, repeat: Repeat? = null): Memo = change {
         val uid = MemoId.new().value
-        val memo = Memo(number(uid), oneLine(text), due, part, done = false, createdAt = now(), uid = uid)
+        // A repeating to-do always has a date; adding one without a date starts today.
+        val day = due ?: repeat?.let { DueParser.start(it, today()) }
+        val memo = Memo(number(uid), oneLine(text), day, part, repeat, done = false, createdAt = now(), uid = uid)
         put(memo.personal())
         memo
     }
 
     fun update(id: Int, text: String? = null, due: LocalDate? = null, changeDue: Boolean = false,
-               part: Part? = null, changePart: Boolean = false): Memo? = change {
+               part: Part? = null, changePart: Boolean = false, repeat: Repeat? = null,
+               changeRepeat: Boolean = false): Memo? = change {
         val memo = rows().find { it.id == id } ?: return@change null
         if (changePart) memo.part = part
         if (!text.isNullOrBlank()) memo.text = oneLine(text)
@@ -128,6 +135,15 @@ class MemoStore(
             memo.remindedOn = ""
             setMeta("memo.reminder." + memo.uid, null)
         }
+        if (changeRepeat) {
+            memo.repeat = repeat
+            if (repeat != null && memo.due == null) {
+                memo.due = DueParser.start(repeat, today())
+                memo.remindedOn = ""
+                setMeta("memo.reminder." + memo.uid, null)
+            }
+        }
+        if (memo.repeat != null && memo.due == null) memo.repeat = null
         memo.updatedAt = now()
         put(memo.personal())
         memo
@@ -135,6 +151,20 @@ class MemoStore(
 
     fun setDone(id: Int, done: Boolean): Memo? = change {
         val memo = rows().find { it.id == id } ?: return@change null
+        // Ticking a repeating to-do records today's occurrence and moves it on; it stays open.
+        // There is no one-step-back here, so opening it again is left to the caller to refuse.
+        if (memo.repeat != null) {
+            if (done) {
+                memo.due = DueParser.next(memo.repeat!!, memo.due ?: today(), today())
+                memo.done = false
+                memo.doneAt = now()
+                memo.remindedOn = ""
+                setMeta("memo.reminder." + memo.uid, null)
+                memo.updatedAt = now()
+                put(memo.personal())
+            }
+            return@change memo
+        }
         if (memo.done != done) {
             memo.done = done
             memo.doneAt = if (done) now() else 0

@@ -13,6 +13,7 @@ from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
 import internal_build as builder
+import run_release_gate
 import source_archive
 from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
 
@@ -357,6 +358,30 @@ class FrontendPlatformTest(unittest.TestCase):
             self.assertEqual(root / "attempt" / "frontend-platform.json", receipt)
             self.assertEqual("not-run", json.loads(receipt.read_text())["status"])
             self.assertFalse((evidence / "report.json").exists())
+
+
+class ReleaseGateFrontendTest(unittest.TestCase):
+    def test_the_gate_runs_the_shared_journey_under_the_windows_java(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            java = root / "java"
+            java.write_text("#!/bin/sh\nexit 0\n")
+            java.chmod(0o755)
+            calls = []
+
+            def fake_run(command, **kwargs):
+                calls.append((list(command), kwargs.get("env", {})))
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.dict(os.environ, {"REDUCTION_WINDOWS_JAVA": str(java)}, clear=True), \
+                    patch("run_release_gate.subprocess.run", side_effect=fake_run):
+                status = run_release_gate.frontend(
+                    root, Path("platform/windows/build/install/reduction"), root / "frontend", False)
+            self.assertEqual(0, status)
+            journeys = [call for call in calls if call[0] == list(builder.FRONTEND_JOURNEY)]
+            self.assertEqual(1, len(journeys))
+            self.assertEqual(str(java), journeys[0][1]["REDUCTION_TEST_JAVA"])
+            self.assertEqual(str(java), journeys[0][1]["REDUCTION_WINDOWS_JAVA"])
 
 
 class InternalBuildTest(unittest.TestCase):

@@ -133,7 +133,7 @@ def build_environment(work, internal):
     # The Linux workspace supervisor starts a resource-limited scope on the current user bus.
     keys = ("PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
             "PYTHON", "NODE", "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
-            "REDUCTION_WINDOWS_JAVA", "REDUCTION_WINDOWS_JAVA_HOME",
+            "REDUCTION_WINDOWS_JAVA", "REDUCTION_WINDOWS_JAVA_HOME", "REDUCTION_TEST_CADDY",
             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),
@@ -179,6 +179,12 @@ def verify_quick_report(evidence, *, allow_legacy=False):
 
 
 FRONTEND_PLATFORM_NOT_RUN = "not-run: Windows Java required"
+FRONTEND_JOURNEY = ("npm", "run", "test:frontend", "--prefix", "dev/checks")
+
+
+def quick_ui_command(evidence):
+    """The release quick UI regression; the gate and the internal stage both call it."""
+    return ["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output", str(evidence)]
 
 
 class FrontendNotRun(RuntimeError):
@@ -286,10 +292,9 @@ def verify_frontend(snapshot, distribution, evidence, env, timing=None):
                                                   run_install=install_dependencies)
         with dependency_preparation.read_lease(installed):
             quick_evidence = evidence.parent / "ui-regression"
-            run(["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output",
-                 str(quick_evidence)], "npm.ui", append=True)
+            run(quick_ui_command(quick_evidence), "npm.ui", append=True)
             quick_sha = verify_quick_report(quick_evidence)
-            run(["npm", "run", "test:frontend", "--prefix", "dev/checks"], "npm.frontend", append=True)
+            run([*FRONTEND_JOURNEY], "npm.frontend", append=True)
     require(sha(desktop_jar) == jar_sha, "Frontend run modified the frozen desktop JAR")
     return verify_frontend_report(evidence, jar_sha, require_chat=True), quick_sha
 

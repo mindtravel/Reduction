@@ -2,8 +2,8 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
+import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
@@ -65,7 +65,6 @@ import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
-import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
@@ -77,7 +76,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -110,7 +109,12 @@ import java.util.concurrent.Semaphore
 /** The desktop has one workspace harness; the identifier stays stable for stored references. */
 internal val WORKSPACE_HARNESS = DesktopDefaults.taskHarness
 
-class Desktop(private val data: File, val configDir: File, private val port: Int = DesktopDefaults.port) : ToolApprovalHost {
+class Desktop(
+    private val data: File,
+    val configDir: File,
+    private val port: Int = DesktopDefaults.port,
+    private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
+) : ToolApprovalHost {
     private val company = DesktopRuntime.company
     private val accountHandler by lazy {
         val platform = DesktopRuntime.platform
@@ -189,7 +193,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
-    private val modelHttp = DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+    private val modelHttp = ModelHttp(
+        baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
+        log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)
@@ -205,7 +211,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
             pluginOptions = cfg.assistantApi?.pluginOptions ?: ModelPluginOptions()))
     }
-    private val workspaceGateway = modelGateway()
     private val ttsCache = TtsCache(File(data, "tts_cache"))
     private val synthesizer = TtsSynthesizer(audioGateway, ttsCache)
     private val onMain: (() -> Unit) -> Unit = { block -> scope.launch { block() } }
@@ -265,30 +270,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
 
     private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
-        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSelectedHarness() } },
+        create = { DesktopStartupTiming.measure("createSelectedHarness") { assembly.open() } },
     )
-    /** The plugin behind the current task harness; read for each chat turn so switches apply. */
-    @Volatile private var selectedHarnessPlugin: DesktopHarnessPlugin? = null
-
-    private fun createSelectedHarness(): DesktopTaskHarness {
-        val services = DesktopHarnessServices(
-            data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
-            workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
-            object : DesktopPeerAuthority {
-                override fun current(): String? = phoneAssistant.activeSource()
-                override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
-            }, { Logs.add(it) }, company,
-            integrationConfig, toolPlugins,
-            { page.onTasksChanged() })
-        val context = com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
-            com.mindtravel.reduction.runtime.api.CancelSignal(),
-            mapOf(DesktopHarnessServices::class.java to services))
-        val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
-            WORKSPACE_HARNESS, context) as DesktopHarnessPlugin
-        val harness = plugin.create(context)
-        selectedHarnessPlugin = plugin
-        return harness
-    }
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
@@ -308,6 +291,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     internal fun closeWorkspaces() {
         workspaceStartup.close()
         workspacesOwner.close()
+        dataLock.close()
     }
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
@@ -381,67 +365,62 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         if (expectedScope != null) require(expectedScope == harness.scope(project)) { "查询期间工作区绑定已变化" }
         return result
     }
-    private val chat = ChatController(
-        useNativeWorkspaces = { true },
-        settingsRepository = settings,
+    private val assembly: ConversationAssembly = ConversationAssembly(
+        harnessId = WORKSPACE_HARNESS,
+        data = data,
+        settings = settings,
+        history = historyRepository,
+        cards = cards,
+        prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
+        gateway = routingGateway,
+        emitter = page,
+        speech = speech,
+        say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
+        scope = scope,
+        today = { LocalDate.now().toString() },
+        services = { conversation, history ->
+            DesktopHarnessServices(
+                data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
+                routingGateway, cardSources, diagnosticLog, conversation, history,
+                object : DesktopPeerAuthority {
+                    override fun current(): String? = phoneAssistant.activeSource()
+                    override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
+                }, { Logs.add(it) }, company,
+                integrationConfig, toolPlugins,
+                { page.onTasksChanged() })
+        },
+        cardsThroughWorkspace = true,
+        extensions = { sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) } },
+        recordQuestion = { turn, prompt, request ->
+            if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
+        },
+        target = { origin, harness ->
+            origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
+                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
+        },
         consultation = { _, project, question -> workspaces.read(project, question) },
         onWorkspaceQuestion = { _, project, expectedScope, turn, prompt, request ->
             val harness = workspaces
             require(harness.scope(project) == expectedScope) { "工作区绑定或任务 Harness 已变化" }
             pendingQuestion = SpokenQuestion(prompt, emptyList(), harness.ask(project, turn, prompt, emptyList(), request))
         },
-        capabilities = { _, turn, _, origin, signal ->
-            signal.ensureActive()
-            val harness = workspaces
-            val ownsConversation = selectedHarnessPlugin?.ownsConversation == true
-            val access = assistantAccess(settings.load(), harness::scope)
-            val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
-            // The hand-off runs even when the harness owns the conversation, because that is how the
-            // turn learns which saved message it came from. Its workspace tools stay unused there.
-            val native = harness.bindAssistant(origin, turn, access, source)
-            val extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
-                .flatMap { it.tools().map(toolPlugins::guard) }
-            if (ownsConversation) com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
-                extensions = extensions, cardsThroughWorkspace = true)
-            else com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
-                extensions = extensions,
-                recordQuestion = { prompt, request ->
-                    if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
-                },
-                workspaceTools = native.tools, completeWorkspaceReply = native.completeReply,
-                cardsThroughWorkspace = true
-            )
+        journal = personalLog,
+        summarizeDelivery = { request, reply, diagnostic ->
+            com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(
+                routingGateway, settings.load(), request, reply, diagnostic)
         },
-        // Start the selected harness before the first chat turn, so the default engine is the
-        // plugin's own (beta) rather than the old assistant fallback in the startup window.
-        chatEngine = HarnessChatEngine({ workspaces; selectedHarnessPlugin }, ChatSession(routingGateway)),
-        speech = speech,
-        say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
-        emitter = page,
-        scope = scope
-    )
-    private val conversation: Conversation = Conversation(
-        settingsRepository = settings,
-        history = historyRepository,
-        cards = cards,
-        prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
-        chat = chat,
-        emitter = page,
-        today = { LocalDate.now().toString() },
-        place = "电脑",
+        taskAnswerAuthorization = { version ->
+            val owner: TaskHarnessOwner<Unit, DesktopTaskHarness> = workspacesOwner
+            val harness: DesktopTaskHarness = workspaces
+            val checkAnswer = harness.answerAuthorization(version)
+            val authorized: () -> Boolean = { owner.isCurrent(harness) && checkAnswer() }
+            authorized
+        },
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { "desktop" },
-        summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(routingGateway, settings.load(), request, reply, diagnostic) },
-        journal = personalLog,
-        taskAnswerAuthorization = { version ->
-            val owner = workspacesOwner
-            val harness = workspaces
-            val checkAnswer = harness.answerAuthorization(version)
-            val authorized = { owner.isCurrent(harness) && checkAnswer() }
-            authorized
-        }
     )
+    private val chat: ChatController get() = assembly.chat
+    private val conversation: Conversation get() = assembly.conversation
 
     private val annotationReaders = java.util.concurrent.Semaphore(4)
     private val annotations = PenAnnotations(
