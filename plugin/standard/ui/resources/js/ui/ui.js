@@ -656,9 +656,10 @@ export function renderAssistantSummary(bubble, message) {
   const full = String(message.content ?? '');
   const hasFull = full !== '' && full !== String(message.speech ?? '');
   bubble.replaceChildren();
-  const speech = document.createElement('p');
+  const speech = document.createElement('div');
   speech.className = 'assistant-speech';
-  renderText(speech, message.speech);
+  // The summary is written for the eye and may carry light Markdown, so it renders like the body.
+  renderAssistantContent(speech, message.speech);
   bubble.append(speech);
   if (!hasFull) {
     if (message.id) expandedSummaries.delete(message.id);
@@ -671,13 +672,13 @@ export function renderAssistantSummary(bubble, message) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'bubble-expand';
-  toggle.textContent = '展开详细回答';
+  toggle.textContent = '展开';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', detail.id);
   if (expanded) {
     detail.classList.remove('hidden');
     toggle.setAttribute('aria-expanded', 'true');
-    toggle.textContent = '收起详细回答';
+    toggle.textContent = '收起';
   }
   toggle.addEventListener('click', () => {
     const open = detail.classList.toggle('hidden') === false;
@@ -685,7 +686,7 @@ export function renderAssistantSummary(bubble, message) {
       if (open) expandedSummaries.add(message.id); else expandedSummaries.delete(message.id);
     }
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.textContent = open ? '收起详细回答' : '展开详细回答';
+    toggle.textContent = open ? '收起' : '展开';
   });
   bubble.append(toggle, detail);
 }

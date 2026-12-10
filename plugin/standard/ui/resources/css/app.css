@@ -423,7 +423,9 @@
     color: #000;
   }
 
-  .assistant-speech { margin: 0; white-space: pre-wrap; }
+  .assistant-speech { margin: 0; }
+  .assistant-speech > :first-child { margin-top: 0; }
+  .assistant-speech > :last-child { margin-bottom: 0; }
   .bubble-expand {
     display: inline-block;
     margin-top: 8px;
