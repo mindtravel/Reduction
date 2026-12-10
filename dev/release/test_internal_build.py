@@ -28,6 +28,8 @@ def quick_ui_fixture(schema=3):
         3: ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "question-inbox",
             "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply"),
     }
+    matrices[4] = (*matrices[3], "card-directory")
+    matrices[5] = (*matrices[4], "card-directory-workspaces")
     return {"schema": schema, "mode": "quick", "status": "passed",
             "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
 
@@ -126,6 +128,22 @@ class FrontendReportTest(unittest.TestCase):
         self.report.write_text(json.dumps(quick_ui_fixture()))
         with self.assertRaises(ValueError):
             builder.verify_quick_report(self.evidence, allow_legacy=True)
+
+    def test_each_later_schema_requires_exactly_the_stage_it_added(self):
+        # A report cannot claim a newer schema while leaving out the stage that schema introduced,
+        # nor carry that stage under an older schema number.
+        for schema, added in ((4, "card-directory"), (5, "card-directory-workspaces")):
+            with self.subTest(schema=schema):
+                complete = quick_ui_fixture(schema)
+                self.report.write_text(json.dumps(complete))
+                self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
+                missing = {**complete, "stages": [row for row in complete["stages"] if row["id"] != added]}
+                self.report.write_text(json.dumps(missing))
+                with self.assertRaisesRegex(ValueError, "all required passing stages"):
+                    builder.verify_quick_report(self.evidence)
+                self.report.write_text(json.dumps({**complete, "schema": schema - 1}))
+                with self.assertRaisesRegex(ValueError, "all required passing stages"):
+                    builder.verify_quick_report(self.evidence)
 
     def test_current_schema_requires_every_current_stage_and_rejects_a_retired_or_downgraded_matrix(self):
         current = quick_ui_fixture()
