@@ -20,6 +20,7 @@ dependencies {
     api(project(":runtime:permissions"))
     api(project(":data"))
     api(project(":logging:diagnostics"))
+    api(project(":logging:audit"))
     api(project(":plugin:standard:cards"))
     api(project(":plugin:standard:cards:privacy"))
     api(project(":plugin:standard:cards:tools"))

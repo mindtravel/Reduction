@@ -3,6 +3,8 @@ package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandFailed
 
@@ -47,6 +49,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceCommands
@@ -64,6 +67,7 @@ import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
@@ -382,7 +386,7 @@ class SuperAgentDesktopEntryTest {
         val message=PersonalMessage(MessageId.new(), "user", "把 demo 交付的文件原样交给 personal 库。", 9001)
         h.store.transaction { put(message) }
         val dispatch=h.history.dispatchOrigin(message.id.value, message.at)
-        h.owner.assistant(dispatch, "handover", h.owner.assistantAccess()).tools
+        h.assistant(dispatch, "handover", h.access()).tools
             .single { it.spec.name == "send_request" }
             .execute(JSONObject().put("project", "personal")
                 .put("brief", "把 demo 交付的文件原样交给 personal，写清这是一份交接文件，并把文件作为附件带上。")
@@ -489,7 +493,7 @@ class SuperAgentDesktopEntryTest {
             h.await(60) { h.owner.read("personal").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
 
             // The same original cannot be handed over twice; the ticket count stays one.
-            val duplicate = JSONObject(h.owner.assistant(dispatch, "duplicate", h.owner.assistantAccess()).tools
+            val duplicate = JSONObject(h.assistant(dispatch, "duplicate", h.access()).tools
                 .single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "personal")
                     .put("brief", Fixture.LIVE_BRIEF)
                     .put("attachments", JSONArray().put(JSONObject().put("name", Fixture.LIVE_ATTACHMENT).put("text", Fixture.LIVE_SETTLED)))
@@ -547,7 +551,7 @@ class SuperAgentDesktopEntryTest {
             h.owner.refresh()
             val msg = PersonalMessage(MessageId.new(), "user", "指定交给 demo", 321)
             h.store.transaction { put(msg) }
-            val submit = h.owner.assistant(h.history.dispatchOrigin(msg.id.value, msg.at), "explicit", h.owner.assistantAccess())
+            val submit = h.assistant(h.history.dispatchOrigin(msg.id.value, msg.at), "explicit", h.access())
                 .tools.single { it.spec.name == "send_request" }
             assertEquals("invalid_arguments", assertThrows(ToolProblem::class.java) {
                 submit.execute("""{"project":"unknown","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}""")
@@ -775,38 +779,69 @@ class SuperAgentDesktopEntryTest {
         }
     }
 
-    @Test fun assistantQuestionUsesTheHarnessAndRejectsAQuestionFromAnOldWorkspaceScope() {
-        Fixture(temporary.newFolder()).use { h ->
-            val delivered = mutableListOf<Pair<String, String>>()
-            fun harness(): DesktopTaskHarness = desktopSuperAgentHarness(
-                File(h.data, "native-runtime/question-contract.sqlite3"),
+    /**
+     * Only the old two-layer `superagent` chain keeps a question inbox beside the conversation.
+     * This builds that chain directly so it can be deleted together with `superagent`.
+     */
+    @Test fun oldTwoLayerAssistantQuestionUsesTheHarnessAndRejectsAnOldWorkspaceScope() {
+        val root = temporary.newFolder()
+        val data = File(root, "data").apply { mkdirs() }
+        val config = File(root, "config").apply { mkdirs() }
+        val workspace = File(root, "workspace").apply { mkdirs() }
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val cards = CardRepository(store, File(data, "cards"))
+        val log = DiagnosticLog(File(data, "diagnostics"), "legacy-question", freeSpace = { Long.MAX_VALUE })
+        var settings = AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = "demo")))
+        val delivered = mutableListOf<Pair<String, String>>()
+        val gateway = object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test")
+        }
+        fun open(): Pair<DesktopSuperAgent, DesktopTaskHarness> {
+            lateinit var runtime: DesktopSuperAgent
+            runtime = DesktopSuperAgent(data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(),
+                gateway, CardSources(File(config, "mounts.json")), log,
+                { error("no conversation in this test") }, { error("no history in this test") },
+                object : DesktopPeerAuthority {
+                    override fun current(): String? = null
+                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+                }, {}, platform = DesktopRuntime.company)
+            val harness = desktopSuperAgentHarness(
+                File(data, "native-runtime/question-contract.sqlite3"),
                 activePhone = { null },
                 receiveAnswer = { message, note, id, _ ->
                     assertTrue(message.contains(note))
                     delivered += id to note
                     true
                 },
-            ) { h.owner }
-            fun respond(question: JSONObject, note: String) = JSONObject(question.toString())
-                .put("decision", "input").put("note", note)
+            ) { runtime }
+            return runtime to harness
+        }
+        fun respond(question: JSONObject, note: String) = JSONObject(question.toString())
+            .put("decision", "input").put("note", note)
 
-            val before = harness()
+        val (firstRuntime, before) = open()
+        try {
             val old = before.ask("demo", "first", "核对哪一版？", emptyList())
             assertEquals(old.toString(), before.ask("demo", "first", "核对哪一版？", emptyList()).toString())
             // TQ03: the assistant's own question is answered in the conversation and is not listed.
             assertEquals(0, before.questions().length())
-            h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.map { it.copy(writable = false) })
+            settings = settings.copy(agentDirectories = settings.agentDirectories.map { it.copy(writable = false) })
             assertThrows(IllegalStateException::class.java) { before.answer(respond(old, "第一版"), "") }
             assertTrue(delivered.isEmpty())
 
             val current = before.ask("demo", "second", "核对哪一版？", emptyList())
-            h.reopen()
-            val reopened = harness()
-            assertEquals(0, reopened.questions().length())
-            assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
-            assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
-            assertEquals(listOf("answer-" + current.getString("version") to "第二版"), delivered)
-            assertEquals(0, reopened.questions().length())
+            firstRuntime.close()
+            val (secondRuntime, reopened) = open()
+            try {
+                assertEquals(0, reopened.questions().length())
+                assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
+                assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
+                assertEquals(listOf("answer-" + current.getString("version") to "第二版"), delivered)
+                assertEquals(0, reopened.questions().length())
+            } finally { secondRuntime.close() }
+        } finally {
+            runCatching { firstRuntime.close() }
+            log.close()
         }
     }
 
@@ -1069,7 +1104,7 @@ class SuperAgentDesktopEntryTest {
             val original = PersonalMessage(MessageId.new(), "user", "Original only", 123)
             h.store.transaction { put(original) }
             val saved = h.history.dispatchOrigin(original.id.value, original.at)
-            val sourceTool = h.owner.assistant(saved, "turn", h.owner.assistantAccess()).tools
+            val sourceTool = h.assistant(saved, "turn", h.access()).tools
                 .single { it.spec.name == AssistantTools.SEND_REQUEST }
             val wrongProtocol = assertThrows(ToolProblem::class.java) {
                 sourceTool.execute(JSONObject().put("brief", Fixture.SOURCE_BRIEF)
@@ -1077,7 +1112,7 @@ class SuperAgentDesktopEntryTest {
             }
             assertEquals("SA-B01: SuperAgent must reject legacy direct-ticket arguments", "invalid_arguments", wrongProtocol.code)
             val reference = saved.copy(at = 124)
-            val tools = h.owner.assistant(reference, "turn", h.owner.assistantAccess()).tools
+            val tools = h.assistant(reference, "turn", h.access()).tools
             val refused = assertThrows(CompletionException::class.java) {
                 tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
                     .execute(JSONObject().put("project", "demo").put("brief", Fixture.SOURCE_BRIEF).toString())
@@ -1385,7 +1420,7 @@ class SuperAgentDesktopEntryTest {
             val directories=stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted()
             val original=h.store.messages().single{it.role=="user"}
             val turn=h.history.dispatchOrigin(original.id.value,original.at)
-            val oldTools=h.owner.assistant(turn,"old-turn",h.owner.assistantAccess()).tools
+            val oldTools=h.assistant(turn,"old-turn",h.access()).tools
             val resultRef = before.getJSONArray("tickets").getJSONObject(0).getJSONObject("resultReference")
             fun readResult(tools: List<ChatTool>, ref: JSONObject): JSONObject {
                 val request = JSONObject().put("project", "demo").put("reference", ref)
@@ -1407,7 +1442,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals(directories,stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted())
             assertThrows(Exception::class.java){oldTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}""")}
             assertThrows(IllegalArgumentException::class.java){h.owner.change("demo",before.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"),"cancel",oldScope)}
-            val currentTools=h.owner.assistant(turn,"new-turn",h.owner.assistantAccess()).tools
+            val currentTools=h.assistant(turn,"new-turn",h.access()).tools
             val oldRead = assertThrows(IllegalStateException::class.java) { readResult(oldTools, nextRef) }
             val wrongWorkspace = assertThrows(ToolProblem::class.java) {
                 readResult(currentTools, JSONObject(nextRef.toString()).put("workspaceIdentity", "different-machine"))
@@ -1424,7 +1459,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals(listOf("run"),File(h.workspace,"executions.log").readLines())
             h.reopen()
             val reopened=h.owner.read("demo")
-            val reopenedTools = h.owner.assistant(turn, "reopened-turn", h.owner.assistantAccess()).tools
+            val reopenedTools = h.assistant(turn, "reopened-turn", h.access()).tools
             val reopenedPage = readResult(reopenedTools, nextRef)
             assertEquals(secondPage.getString("text"), reopenedPage.getString("text"))
             assertEquals(secondPage.getString("revision"), reopenedPage.getString("revision"))
@@ -1495,8 +1530,11 @@ class SuperAgentDesktopEntryTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val lock = Any()
         lateinit var conversation: Conversation
-        lateinit var owner: DesktopSuperAgent
+        lateinit var owner: DesktopTaskHarness
         lateinit var taskHarness: DesktopTaskHarness
+        /** These cases pin the old two-layer harness on purpose; the product default is beta. */
+        private val harnessId = "superagent"
+        lateinit var assembly: ConversationAssembly
         private val scriptedGateway = object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 requests.add(request)
@@ -1734,7 +1772,6 @@ class SuperAgentDesktopEntryTest {
                 "Entry repository instruction: copy only the named input and report the real output."
                 else "Use this workspace's input.txt and the output explicitly requested by the user. Report the values read from the actual file.")
             if(delegate) { other.mkdirs();File(other,"input.txt").writeText("wrong-workspace 9001\n") }
-            openOwner()
             val settingsGateway = object : SettingsGateway { override fun load() = settings }
             val events = object : EventSink {
                 override fun emit(event: NativeEvent) {
@@ -1776,15 +1813,34 @@ class SuperAgentDesktopEntryTest {
                 @Synchronized override fun stop() { token++;started=null;finished=null }
             }
             val speech = SpeechController(settingsGateway, ReplyStreamer(TtsSynthesizer(audio, cache), output, scope), cache, events)
-            val chat = ChatController(settingsGateway, ChatSession(gateway),
-                capabilities = { current, turn, _, origin, _ ->
-                    taskHarness.bindAssistant(origin, turn, owner.assistantAccess(current),
-                        SuperAgentConversationDelivery.DESKTOP).let {
-                        AssistantTurnCapabilities(workspaceTools = it.tools, completeWorkspaceReply = it.completeReply,
-                            cardsThroughWorkspace = personalCardTask)
-                    }
-                }, nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope)
-            conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { "2026-12-01" })
+            assembly = ConversationAssembly(
+                harnessId = harnessId,
+                data = data,
+                settings = settingsGateway,
+                history = history,
+                cards = cards,
+                prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
+                gateway = gateway,
+                emitter = events,
+                speech = speech,
+                say = {},
+                scope = scope,
+                today = { "2026-12-01" },
+                services = { conversation, history ->
+                    DesktopHarnessServices(
+                        data, config, { workspaceSettingsRead(settings) }, lock, store, cards, desktopPublicPrivacy(),
+                        gateway, CardSources(File(config, "mounts.json")), log, conversation, history,
+                        object : DesktopPeerAuthority {
+                            override fun current(): String? = null
+                            override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+                        }, {}, DesktopRuntime.company, IntegrationConfig(File(config, "integrations.json"), { it }, { it }),
+                        localToolPlugins(), {},
+                    )
+                },
+                cardsThroughWorkspace = personalCardTask,
+            )
+            openOwner()
+            conversation = assembly.conversation
             conversation.onWorkspaceDeliveryReady = { owner.wake() }
             if(spokenSummary) conversation.onWorkspaceDelivery = { id,text -> speech.autoReadIfIdle(id,text,conversation.diagnosticContextForMessage(id)) }
             owner.refresh()
@@ -1838,18 +1894,16 @@ class SuperAgentDesktopEntryTest {
                 supplementSent.countDown()
         }
         fun openOwner() {
-            owner = DesktopSuperAgent(data, config, { workspaceSettingsRead(settings) }, lock, store, cards, desktopPublicPrivacy(), gateway,
-                CardSources(File(config, "mounts.json")), log, { conversation }, { history }, object : DesktopPeerAuthority {
-                    override fun current(): String? = null
-                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform = DesktopRuntime.company)
-            taskHarness = desktopSuperAgentHarness(
-                File(data, "native-runtime/assistant-questions.sqlite3"),
-                activePhone = { null },
-                receiveAnswer = { message, note, deliveryId, session ->
-                    conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-                },
-            ) { owner }
+            taskHarness = assembly.open()
+            owner = taskHarness
+        }
+        fun access() = assembly.assistantAccess()
+        fun assistant(origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess) =
+            taskHarness.bindAssistant(origin, turn, access, SuperAgentConversationDelivery.DESKTOP)
+        private fun localToolPlugins() = object : CompanyToolPlugins {
+            override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(config)
+            override fun permits(tool: String) = true
+            override fun registerNativeTools(catalog: com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog) = Unit
         }
         fun configureWorkers() { synchronized(lock) { settings = settings.copy(roleModels = RoleModels(profile("front"), profile("main"), profile("worker"))); owner.refresh() } }
         fun reopen() { owner.close(); openOwner(); owner.refresh() }

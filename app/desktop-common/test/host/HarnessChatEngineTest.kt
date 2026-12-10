@@ -1,7 +1,5 @@
-package com.mindtravel.reduction.app.desktophost.host
+package com.mindtravel.reduction.app.desktopcommon.host
 
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
