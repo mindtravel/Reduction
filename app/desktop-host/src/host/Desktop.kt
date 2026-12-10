@@ -160,7 +160,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it.packages)
     }
     private val personalStore = data.let { directory ->
-        com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, "personal.sqlite3")) }
+        com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
     }
     private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)

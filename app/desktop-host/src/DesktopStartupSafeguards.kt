@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.app.desktophost
 
 import com.mindtravel.reduction.data.storage.LibrarySnapshots
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import java.io.File
 import java.nio.file.Files
@@ -33,7 +34,7 @@ internal fun snapshotPersonalLibraryBeforeOpen(
     version: String,
     out: (String) -> Unit = ::println,
 ): LibrarySnapshots.Result? {
-    val database = File(dataDir, "personal.sqlite3")
+    val database = File(dataDir, PERSONAL_LIBRARY_FILE)
     if (!Files.exists(database.toPath())) return null
     val directory = File(dataDir, "personal-library-snapshots")
     val result = LibrarySnapshots(database.toPath(), directory.toPath()).beforeOpen(version)

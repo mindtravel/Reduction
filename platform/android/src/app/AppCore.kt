@@ -117,7 +117,7 @@ class AppCore private constructor(context: Context) {
     val devices = com.mindtravel.reduction.platform.android.audio.AndroidDeviceProviders(context,packages,audioSessions)
     private val personalStore = context.filesDir.let { directory ->
         startupPhase("personalLibrary") {
-            com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+            com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { AndroidLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
         }
     }
     val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)

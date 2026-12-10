@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import org.sqlite.SQLiteConnection
@@ -28,7 +29,7 @@ object LibraryRecovery {
         val database = Path.of(args[1]).toAbsolutePath().normalize()
         val journal = Path.of(args[2]).toAbsolutePath().normalize()
         val session = UUID.fromString(args[3]).toString()
-        require(database.fileName.toString() == "personal.sqlite3")
+        require(database.fileName.toString() == PERSONAL_LIBRARY_FILE)
         val receipt = journal.resolve(RECEIPT)
         val copies = database.parent.resolve("personal-library-recovery").resolve(session)
         when (args[0]) {
