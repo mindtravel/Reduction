@@ -137,8 +137,8 @@ Super-agent 因此在你面前只做三件事：听你说、读、派活。活�
 
 你在工单干活期间又说了一句话，不需要等它做完再派一张新单。这是原始 SuperAgent 就有的机制，不用新工具：
 
-1. **工单建好时就订阅了它来源的那条对话。** `Tickets.create` 对每个来源事件的话题都调 `subscribe`（`core/src/Tickets.kt:29`），所以从对话里派出的工单天然跟着这条对话。
-2. **你后面说的话直接进执行者。** 宿主把你的话作为一条事件交进引擎；`Intake.receive` 对订阅了这条对话的活工单逐张投递输入（`core/src/Intake.kt:23-29`），执行者在下一个步骤就看到，不用等这一轮结束。
+1. **工单建好时就订阅了它来源的那条对话。** `Tickets.create` 对每个来源事件的话题都调 `subscribe`（`core/src/Tickets.kt:27`），所以从对话里派出的工单天然跟着这条对话。
+2. **你后面说的话直接进执行者。** 宿主把你的话作为一条事件交进引擎；`Intake.receive` 对订阅了这条对话的活工单逐张投递输入（`core/src/Intake.kt:19-34`），执行者在下一个步骤就看到，不用等这一轮结束。
 3. **Super-agent 会收到“已经送达”的通知。** 引擎为这种事件产出 `follow_up` 通知（`runtime/src/app/RuntimeMessages.kt:95-107`），告诉它这句话已经到了哪几张工单，所以它不会再派一张重复的单。它只在这两种情况下动手：你要停，或者这句话不属于那张工单（执行者会交回，见第 4 条）。
 4. **执行者自己判断这句话是不是它的。** 属于就做（`orchestrator_ack`），超出范围就交回（`orchestrator_trigger_handback`），不是关于它的就不理（`orchestrator_thread_unrelated`）。
 
