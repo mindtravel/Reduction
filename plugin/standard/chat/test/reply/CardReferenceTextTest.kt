@@ -47,6 +47,11 @@ class CardReferenceTextTest {
         assertTrue(spoken.contains("结论"))
     }
 
+    @Test fun textWithoutACardTargetKeepsEveryByte() {
+        for (text in listOf("一行\n", "两行\n\n", "无换行", "\n开头", "a\r\nb".replace("\r\n", "\n"), ""))
+            assertEquals(text, CardReferenceText.body(text))
+    }
+
     @Test fun aCanonicalLinkIsSpokenAsItsNameAndABareTargetSaysNothing() {
         assertEquals("名字", CardReferenceText.speech("[名字](#card=1)"))
         assertEquals("", CardReferenceText.speech("（#card=1）"))

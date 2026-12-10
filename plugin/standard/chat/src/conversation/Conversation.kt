@@ -708,9 +708,9 @@ class Conversation(
         }
         val origin = lines.indexOfFirst { it.id == originMessageId && it.at == originAt && it.role == Role.USER }
         // A card target is navigation, not text: the reader and the listener get the name only.
-        val shown = CardReferenceText.body(summary).trim()
+        val shown = CardReferenceText.body(summary)
         val spoken = reportCaption?.let(CardReferenceText::speech)?.takeIf(String::isNotBlank)
-        val content = if (reportCaption != null) shown else listOf(shown, CardReferenceText.body(question).trim())
+        val content = if (reportCaption != null) shown else listOf(shown.trim(), CardReferenceText.body(question).trim())
             .filter(String::isNotEmpty).distinct().joinToString("\n\n")
         if (content.isEmpty()) return false
         // Normal history retention does not cancel ongoing work. Append if the question aged out.

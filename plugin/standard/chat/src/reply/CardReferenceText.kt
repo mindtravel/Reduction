@@ -58,20 +58,17 @@ object CardReferenceText {
 
     /** Remove bare targets from everything except fenced and inline code, which stay byte-identical. */
     private fun mapOutsideCode(text: String): String {
-        val normalized = text.replace("\r\n", "\n")
-        val out = StringBuilder()
+        val lines = text.replace("\r\n", "\n").split('\n').toMutableList()
         var fence = false
-        for (line in normalized.split('\n')) {
+        for (index in lines.indices) {
+            val line = lines[index]
             if (line.trimStart().startsWith("```")) {
                 fence = !fence
-                out.append(line).append('\n')
                 continue
             }
-            if (fence) {
-                out.append(line).append('\n')
-                continue
-            }
+            if (fence) continue
             val spans = inlineCode.findAll(line).toList()
+            val out = StringBuilder()
             var cursor = 0
             for (span in spans) {
                 out.append(stripBare(line.substring(cursor, span.range.first)))
@@ -79,8 +76,8 @@ object CardReferenceText {
                 cursor = span.range.last + 1
             }
             out.append(stripBare(line.substring(cursor)))
-            out.append('\n')
+            lines[index] = out.toString()
         }
-        return if (normalized.endsWith('\n')) out.toString() else out.toString().dropLast(1)
+        return lines.joinToString("\n")
     }
 }
