@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
@@ -149,7 +150,7 @@ class SuperAgentConversationDelivery(
     }
     fun deliveryId(coreMessageId:String):String {
         deliveryIdentity(coreMessageId)
-        return digest("superagent-conversation-v1",scope.workspaceId,scope.bindingId,scope.libraryId,coreMessageId)
+        return digest(ConversationDeliveryProtocol.PROTOCOL,scope.workspaceId,scope.bindingId,scope.libraryId,coreMessageId)
     }
     /** A retry may have a new transport turn; the first verified device/anchor stays immutable. */
     fun registerOriginal(route:ConversationDeliveryRoute):String {
@@ -592,7 +593,7 @@ class SuperAgentConversationDelivery(
         attempt.join()?.let{throw it}
     }
     companion object {
-        const val PROTOCOL="superagent-conversation-v1"
+        const val PROTOCOL=ConversationDeliveryProtocol.PROTOCOL
         const val DESKTOP="desktop"
         private const val ACKNOWLEDGEMENT="acknowledgement"
         const val PAGE_SIZE=8

@@ -13,6 +13,7 @@ import android.os.Looper
 import com.mindtravel.reduction.R
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -483,13 +484,13 @@ class AppCore private constructor(context: Context) {
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
         File(context.filesDir,"workspace-questions"),
         { event ->
-            if (event.optString("protocol") == "superagent-conversation-v1" &&
+            if (event.optString("protocol") == ConversationDeliveryProtocol.PROTOCOL &&
                 event.optString("conversationId") != com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION) false
             else conversation.acceptWorkspaceNotification(event)
         }, { phoneSync.changed() },
         connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
         notificationReceipt = { event ->
-            if (event.optString("protocol") != "superagent-conversation-v1") null
+            if (event.optString("protocol") != ConversationDeliveryProtocol.PROTOCOL) null
             else historyRepository.workspaceDeliveryReceipt(event.getString("id"), event.getString("originMessageId"),
                 event.getLong("originAt"), event.getString("targetSource"), event.getString("recipientSource"), event.getString("libraryId"))
         },
