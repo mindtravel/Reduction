@@ -56,6 +56,25 @@ class CardReferenceTextTest {
             assertEquals(text, CardReferenceText.body(text))
     }
 
+    @Test fun textWithoutACardTargetKeepsCrlfTabsTrailingSpacesAndIndentation() {
+        val cases = listOf(
+            "第一行\r\n第二行\r\n",
+            "a\r\nb\rc\n",
+            "    leading = 1\r\n\r\n\t# tab indentation\r\n",
+            "末尾保留双空格。  \r\n",
+            "\ttab first\r\n尾随空格 \r\n"
+        )
+        for (text in cases) assertEquals(text, CardReferenceText.body(text))
+    }
+
+    @Test fun aTargetInTheMiddleOfACrlfDocumentChangesOnlyTheTargetSpan() {
+        val text = "    leading = 1\r\n\r\n\t# tab indentation\r\n\r\n" +
+            "正文（#card=abc）尾  \r\n\r\n末尾保留双空格。  \r\n"
+        val expected = "    leading = 1\r\n\r\n\t# tab indentation\r\n\r\n" +
+            "正文尾  \r\n\r\n末尾保留双空格。  \r\n"
+        assertEquals(expected, CardReferenceText.body(text))
+    }
+
     @Test fun aCanonicalLinkIsSpokenAsItsNameAndABareTargetSaysNothing() {
         assertEquals("名字", CardReferenceText.speech("[名字](#card=1)"))
         assertEquals("", CardReferenceText.speech("（#card=1）"))
