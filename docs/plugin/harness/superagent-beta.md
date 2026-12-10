@@ -129,9 +129,22 @@ Super-agent 因此在你面前只做三件事：听你说、读、派活。活�
 | `orchestrator_settings_save`、`orchestrator_policy_sync`、`orchestrator_prompts_save` | 设置和提示词由程序配置、由你定稿 |
 | `orchestrator_ticket_retry` | 重试就是重新派一张工单 |
 
-`orchestrator_ticket_note` 是唯一还在讨论的：原始设计靠话题订阅把人后续的话直接送到执行者；beta 没有话题，正在干的执行者需要补一条信息时没有别的路。留不留待定。
+`orchestrator_ticket_note` 保留：它管的是 Super-agent 自己发现的情况（比如一张卡已经改名、另一张工单查到了什么），一句话直接送进正在干的工单。人自己后面说的话走下面的“工单的灵活修改”，不需要它。
 
-执行者只留 `orchestrator_report`，其余引擎工具（确认、话题、转交）藏掉。
+执行者保留 `orchestrator_report`，以及 `orchestrator_ack`、`orchestrator_trigger_handback`、`orchestrator_thread_unrelated`。后三样正是执行者处理人后续消息的方式，见下一节。
+
+## 工单的灵活修改
+
+你在工单干活期间又说了一句话，不需要等它做完再派一张新单。这是原始 SuperAgent 就有的机制，不用新工具：
+
+1. **工单建好时就订阅了它来源的那条对话。** `Tickets.create` 对每个来源事件的话题都调 `subscribe`（`core/src/Tickets.kt:29`），所以从对话里派出的工单天然跟着这条对话。
+2. **你后面说的话直接进执行者。** 宿主把你的话作为一条事件交进引擎；`Intake.receive` 对订阅了这条对话的活工单逐张投递输入（`core/src/Intake.kt:23-29`），执行者在下一个步骤就看到，不用等这一轮结束。
+3. **Super-agent 会收到“已经送达”的通知。** 引擎为这种事件产出 `follow_up` 通知（`runtime/src/app/RuntimeMessages.kt:95-107`），告诉它这句话已经到了哪几张工单，所以它不会再派一张重复的单。它只在这两种情况下动手：你要停，或者这句话不属于那张工单（执行者会交回，见第 4 条）。
+4. **执行者自己判断这句话是不是它的。** 属于就做（`orchestrator_ack`），超出范围就交回（`orchestrator_trigger_handback`），不是关于它的就不理（`orchestrator_thread_unrelated`）。
+
+所以“改口”落地的样子是：你说“不要整理全部了，只整理学习卡”，正在干的执行者在下一步看到这句话，按最新意思继续，Super-agent 收到通知，不再派新单。
+
+
 
 ## 界面：对话和任务
 
