@@ -18,7 +18,7 @@ class SubmitReplyTool : StructuredReplyTool {
             ToolParam(StructuredReply.SPEECH,
                 "给耳朵听的 1–2 句纯口语，直接说结论和需要对方判断或回答的那一件事，尽量不超过 60 字。" +
                     "不得出现 Markdown、公式、代码、链接、网址、表格、列表、括号里的技术细节，" +
-                    "也不要出现“如下”“详见”这类指代正文的话。它不是 full_reply 的截断或复述，而是正文之外的独立短句。" +
+                    "也不要出现“如下”“详见”这类指代正文的话。它不是 ${StructuredReply.FULL} 的截断或复述，而是正文之外的独立短句。" +
                     "正文里有值得细看的内容时，可以用一句话建议对方展开看。"),
             ToolParam(StructuredReply.FULL,
                 "给眼睛看的完整答复，用 Markdown 写清依据、步骤、公式、代码、链接和细节。")
@@ -29,15 +29,15 @@ class SubmitReplyTool : StructuredReplyTool {
 
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
         val arguments = runCatching { JSONObject(argumentsJson) }.getOrElse {
-            throw ToolProblem("invalid_arguments", "submit_reply 需要 JSON 参数")
+            throw ToolProblem("invalid_arguments", "$NAME 需要 JSON 参数")
         }
         if (arguments.keySet() != setOf(StructuredReply.SPEECH, StructuredReply.FULL)) {
-            throw ToolProblem("invalid_arguments", "submit_reply 必须且只能填写 speech_summary 和 full_reply")
+            throw ToolProblem("invalid_arguments", "$NAME 必须且只能填写 ${StructuredReply.SPEECH} 和 ${StructuredReply.FULL}")
         }
         val speech = arguments.optString(StructuredReply.SPEECH).trim()
         val full = arguments.optString(StructuredReply.FULL).trim()
         if (speech.isEmpty() || full.isEmpty()) {
-            throw ToolProblem("invalid_arguments", "speech_summary 和 full_reply 都不能为空")
+            throw ToolProblem("invalid_arguments", "${StructuredReply.SPEECH} 和 ${StructuredReply.FULL} 都不能为空")
         }
         val reply = StructuredReply(speech, full)
         return ToolExecution("答复已提交", completion = reply.toJson().toString())
