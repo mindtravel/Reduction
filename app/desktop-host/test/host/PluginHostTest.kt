@@ -15,6 +15,8 @@ class PluginHostTest {
         val host = PluginHost.shared()
         assertEquals("superagent", host.require(PluginKind.HARNESS, "superagent").id)
         assertTrue(host.require(PluginKind.HARNESS, "superagent") is DesktopHarnessPlugin)
+        assertEquals("superagent-beta", host.require(PluginKind.HARNESS, "superagent-beta").id)
+        assertTrue(host.require(PluginKind.HARNESS, "superagent-beta") is DesktopHarnessPlugin)
         val side = host.all(HarnessPlugin::class.java).filterIsInstance<SideHarnessFactory>()
         assertTrue(side.any { it.id == "opencode" })
     }

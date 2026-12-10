@@ -19,6 +19,12 @@ class WorkspaceFileAccess(
     private val settings: () -> WorkspaceDirectoryGrants,
     protectedRoots: List<File>,
     /**
+     * A harness whose bound root lives under an application directory opts in: the bound subtree
+     * stays reachable while every protected sibling remains refused. The default keeps the old
+     * single-root boundary.
+     */
+    private val allowBoundOverProtected: Boolean = false,
+    /**
      * The optional multi-root grant: canonical directories with their own writable flag. The
      * single-root harness leaves this null and keeps behaving exactly as before.
      */
@@ -57,7 +63,7 @@ class WorkspaceFileAccess(
                 throw ToolProblem("permission", "Shell 运行期间工作区授权已变化，命令已停止")
         }
         return WorkspaceShellBinding(writable, check, allowsPath = { path ->
-            path.startsWith(bound) && prohibited.none(path::startsWith)
+            path.startsWith(bound) && (allowBoundOverProtected || prohibited.none(path::startsWith))
         }, mounts = mounts(before, writable))
     }
 
@@ -112,7 +118,7 @@ class WorkspaceFileAccess(
         val containing = authorized.filter { resolved.startsWith(it.first) }
             .maxByOrNull { it.first.nameCount }
             ?: throw ToolProblem("permission", "源文件超出本工作区读取范围")
-        if (protectedPaths.any(resolved::startsWith))
+        if (!(allowBoundOverProtected && resolved.startsWith(bound)) && protectedPaths.any(resolved::startsWith))
             throw ToolProblem("permission", "源文件超出本工作区读取范围")
         val otherProject = cfg.agentDirectories.any {
             if (it.projectId.isBlank()) false else {

@@ -38,7 +38,7 @@ class WorkspaceShellInputsMountsTest {
                 writable.toPath().toRealPath() to true
             )
         }
-        val policy = WorkspaceFileAccess(paths::getValue, "work", primary, { grants }, emptyList(), roots)
+        val policy = WorkspaceFileAccess(paths::getValue, "work", primary, { grants }, emptyList(), roots = roots)
         val inputs = WorkspaceShellInputs(primary, policy, TaskOriginals(File(primary, "objects"), primary), JSONObject())
 
         val access = inputs.access {}

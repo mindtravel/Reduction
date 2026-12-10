@@ -34,9 +34,11 @@ class WorkspaceCardPolicy(
         WorkflowPolicy.cardGrant(project)
     },
     writePrefix: String? = null,
+    /** A harness whose bound root sits under an application directory opts in; default unchanged. */
+    allowBoundOverProtected: Boolean = false,
     /** Optional multi-root grant; null keeps the single bound root of the current harness. */
     roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null
-) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots, roots) {
+) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots, roots = roots, allowBoundOverProtected = allowBoundOverProtected) {
 
     private val initial = permissions()
 

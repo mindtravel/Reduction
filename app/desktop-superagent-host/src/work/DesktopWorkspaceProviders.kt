@@ -40,6 +40,8 @@ fun workspaceToolFactory(
      * root; a beta caller can pass every authorized directory with its own writable flag.
      */
     roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
+    /** The beta harness keeps its bound root under the runtime state directory. */
+    allowBoundOverProtected: Boolean = false,
     registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit
 ): ToolFactory = DesktopWorkspaceToolFactory(platform) { context, catalog ->
     val binding = context.binding
@@ -53,7 +55,7 @@ fun workspaceToolFactory(
     require(!objects.toPath().startsWith(work.toPath())) { "Frozen original objects cannot be inside the execution root" }
     val protectedDirectories = binding.protectedRoots + state + objects
     val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories,
-        roots = roots, permissions = binding.grants)
+        roots = roots, allowBoundOverProtected = allowBoundOverProtected, permissions = binding.grants)
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
     val atStart = binding.grants()
     val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root) }
