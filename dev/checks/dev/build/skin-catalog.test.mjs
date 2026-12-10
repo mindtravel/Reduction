@@ -63,6 +63,19 @@ test('shared application and field styles do not depend on any skin ID', () => {
   }
 });
 
+test('the single divider form is declared once and no skin reintroduces doubled or curved rules', () => {
+  const app = readFileSync(join(webAssets, 'css', 'app.css'), 'utf8');
+  for (const token of ['--divider-weight: 1px', '--divider-color: var(--border)', '--divider-slant: 0.4deg'])
+    assert.equal(app.split(token).length, 2, 'shared divider token must be declared exactly once: ' + token);
+  for (const id of ['handwritten_letter', 'white_minimal', 'black_minimal']) {
+    const css = readFileSync(new URL('../../../../plugin/skin/' + id + '/skin.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /border[^;]*\bdouble\b/, id + ' must not draw a doubled divider');
+  }
+  const letter = readFileSync(new URL('../../../../plugin/skin/handwritten_letter/skin.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(letter, /\.directory-row\s*\{[^}]*border-bottom:\s*1px solid (?!transparent)/, 'the folder row divider must not use a rounded border again');
+  assert.match(letter, /--letter-writing:[^;]*var\(--divider-slant\)/, 'the writing margin uses the shared slant');
+});
+
 test('an additional package needs only its directory, manifest, stylesheet and resources', context => {
   const source = mkdtempSync(join(tmpdir(), 'reduction-skin-catalog-'));
   context.after(() => rmSync(source, { recursive: true, force: true }));

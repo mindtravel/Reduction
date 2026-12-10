@@ -46,7 +46,12 @@ html.desktop-client #settingsSheet {
       "composer composer";
   }
   html.desktop-client .app.panes-split .topbar { grid-area: top; }
-  html.desktop-client .app.panes-split #streamPage { grid-area: conversation; border-right: 1px solid var(--border); }
+  html.desktop-client .app.panes-split #streamPage { grid-area: conversation; position: relative; border-right: 1px solid transparent; }
+  html.desktop-client .app.panes-split #streamPage::after {
+    content: ""; position: absolute; inset-block: 0; inset-inline-end: 0;
+    inline-size: var(--divider-weight); background: var(--divider-color);
+    transform: rotate(var(--divider-slant)); transform-origin: center; pointer-events: none;
+  }
   html.desktop-client .app.panes-split #cardsPage,
   html.desktop-client .app.panes-split #cardPage { grid-area: cards; }
   html.desktop-client .app.panes-split .composer { grid-area: composer; }
@@ -108,8 +113,9 @@ html.desktop-client .app #runProgress:not(.ledger-full) { margin-bottom:0; heigh
   display:block; position:relative; flex:0 0 10px; margin-block:-5px; cursor:row-resize;
 }
 #runProgress:not(.hidden):not(.ledger-full) + .split-boundary.rows::before {
-  content:""; position:absolute; inset-inline:0; top:50%; height:1px;
-  background:var(--muted); pointer-events:none;
+  content:""; position:absolute; inset-inline:0; top:50%; height:var(--divider-weight);
+  background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center;
+  pointer-events:none;
 }
 .resizing-panes iframe { pointer-events:none; }
 .resizing-panes, .resizing-panes * { user-select:none !important; }

@@ -20,6 +20,14 @@
     --type-leading-prose: 1.65;
     --type-leading-control: 1.5;
     --font-hand: "Reduction Letter Hand", KaiTi, STKaiti, "Noto Serif CJK SC", serif;
+    --divider-weight: 1px;
+    --divider-color: var(--border);
+    --divider-slant: 0.4deg;
+    --divider-edge: 6px;
+    --divider-h-top-inset: linear-gradient(var(--divider-slant),
+      transparent calc(100% - var(--divider-edge) - var(--divider-weight)),
+      var(--divider-color) calc(100% - var(--divider-edge) - var(--divider-weight)) calc(100% - var(--divider-edge)),
+      transparent calc(100% - var(--divider-edge)));
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -464,9 +472,10 @@
   .mini-btn:active { color: var(--accent); }
 
   .composer {
+    position: relative;
     flex: none;
     padding: 8px 14px calc(12px + env(safe-area-inset-bottom, 0px));
-    background: linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,0.96) 28%);
+    background: transparent;
   }
   /* In the one-page layout a card being edited is the screen: the input waits, with what is in it.
      Both pane layouts keep the one input under the card being edited. */
@@ -1490,3 +1499,128 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 
 .message-original { display:block; margin-block-start:.4em; }
 .message-original img { display:block; max-width:100%; max-height:16rem; object-fit:contain; border-radius:4px; }
+
+.composer::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
+}
+
+:is(.run-node, .card-page-tools, .card-margin-notes button, .plan-row, .chief-review section,
+    .chief-original-list li, .chief-row, .chief-attempt, .chief-node, .chief-space, .dock-toolbar, .dock-header) {
+  position: relative;
+  border-bottom: 1px solid transparent;
+}
+:is(.run-node, .card-page-tools, .card-margin-notes button, .plan-row, .chief-review section,
+    .chief-original-list li, .chief-row, .chief-attempt, .chief-node, .chief-space, .dock-toolbar)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
+}
+.dock-header::after { inset-block-end: 3px; }
+
+#settingsSheet .sheet-header {
+  position: relative;
+  border-bottom: 1px solid transparent;
+}
+#settingsSheet .sheet-header::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
+}
+
+:is(.settings-more, .card-library-actions,
+    .card-suggestions-dialog section, .run-item) {
+  position: relative;
+  border-top: 1px solid transparent;
+}
+:is(.settings-more, .card-library-actions,
+    .card-suggestions-dialog section, .run-item)::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
+}
+.settings-group + .settings-group legend {
+  border-top: 1px solid transparent;
+  background-image: var(--divider-h-top-inset);
+  background-repeat: no-repeat;
+}
+.run-item { border-bottom: 1px solid transparent; }
+.run-item:first-child::before { content: none; }
+.chief-space > .chief-row { border-bottom: 0; }
+.chief-space > .chief-row::after { content: none; }
+
+:is(.tool-body, .card-suggestions-dialog blockquote, .card-margin-notes) {
+  position: relative;
+  border-inline-start: 1px solid transparent;
+}
+:is(.tool-body, .card-suggestions-dialog blockquote, .card-margin-notes)::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
+}
+.card-suggestions-dialog blockquote {
+  border-inline-start-width: 3px;
+  --divider-color: var(--accent);
+}
+:is(.chief-before, .chief-after) {
+  position: relative;
+  border-inline-start: 2px solid transparent;
+}
+:is(.chief-before, .chief-after)::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
+}
+.chief-before { --divider-color: var(--muted); }
+.chief-after { --divider-color: var(--text); }
+
+@media (max-width: 620px) {
+  .card-margin-notes {
+    border-inline-start: 0;
+    border-top: 1px solid transparent;
+  }
+  .card-margin-notes::before {
+    inset-inline: 0;
+    inset-block-start: 0;
+    inset-block-end: auto;
+    inline-size: auto;
+    block-size: var(--divider-weight);
+  }
+}
