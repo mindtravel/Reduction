@@ -16,6 +16,7 @@ dependencies {
     implementation(project(":platform:desktop-common"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly(project(":plugin:model:deepseek"))
     implementation(project(":runtime:api"))
     implementation(project(":runtime:chat"))
     implementation(project(":runtime:config"))
