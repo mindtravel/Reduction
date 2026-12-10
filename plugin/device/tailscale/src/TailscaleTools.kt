@@ -6,13 +6,9 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import org.json.JSONObject
-import java.io.File
 
 internal class TailscaleTools(
-    private val configStore: TailscaleConfigStore = TailscaleConfigStore(
-        File(System.getenv("REDUCTION_TAILSCALE_CONFIG")?.takeIf(String::isNotBlank)
-            ?: System.getProperty("user.home") + "/.config/reduction/tailscale.json")
-    ),
+    private val configStore: TailscaleConfigStore = TailscaleConfigStore(TailscaleConfigStore.defaultFile()),
     private val command: () -> String = {
         System.getenv("REDUCTION_TAILSCALE_CLI")?.takeIf(String::isNotBlank) ?: "tailscale"
     }

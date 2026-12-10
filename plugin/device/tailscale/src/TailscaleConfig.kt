@@ -43,4 +43,14 @@ internal class TailscaleConfigStore(private val file: File) {
         temporary.writeText(value.json().toString(), StandardCharsets.UTF_8)
         Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
+
+    companion object {
+        fun defaultFile(
+            environment: (String) -> String? = { name -> System.getenv(name) },
+            home: () -> String = { System.getProperty("user.home") },
+        ): File = File(
+            environment("REDUCTION_TAILSCALE_CONFIG")?.takeIf(String::isNotBlank)
+                ?: home() + "/.config/reduction/tailscale.json"
+        )
+    }
 }
