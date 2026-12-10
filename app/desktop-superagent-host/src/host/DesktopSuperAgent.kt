@@ -75,6 +75,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInf
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsAuthority
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.inputLine
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ManagementApi
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
@@ -955,6 +956,10 @@ internal class DesktopSuperAgent(
                 value.put("tickets", JSONArray(selected.map { ticket ->
                     val id = com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId(ticket.id)
                     ticketCard(ticket).put("resultReference",reference.superAgentResultRef("ticket/${ticket.id}/result").toJson())
+                        .put("origin_trigger_id", ticket.origin.triggerId)
+                        // What the worker was handed, in the runtime's own input projection: a reader
+                        // can check the ticket's inputs rather than trusting the user's sentence.
+                        .put("inputs", JSONArray(ticket.inputs.map { inputLine(ticket, it, worker = true) }))
                         .put("worker", JSONObject().put("running", runtime.sessions.running(id))
                         .put("exists", runtime.sessions.exists(id))
                         .put("turnStatus", runtime.inbox.state(id, "turn-status")?.let(::JSONObject) ?: JSONObject.NULL)

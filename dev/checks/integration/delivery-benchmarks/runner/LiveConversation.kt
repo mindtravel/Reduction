@@ -37,6 +37,27 @@ internal data class HardCheckResult(val passed: Boolean, val failure: String?) {
 }
 
 /**
+ * The two chains ask different things of a conversation. The old assistant rewrites the user's
+ * words into one self-contained brief per hand-over; beta hands the user's own words to one live
+ * ticket and expects the ticket's worker inputs to carry them. The rule set is chosen per run, so
+ * a beta conversation never fails an old-chain rule and vice versa.
+ */
+internal enum class LiveRuleSet(val label: String) {
+    OLD("旧链路规则（assistant 改写需求正文）"),
+    BETA("beta 规则（一张工单 + 执行者输入自足）"),
+}
+
+/**
+ * What the beta run's own records say the worker received: the ticket count, the text of the
+ * ticket's origin and inputs, and the follow-up messages that reached that live ticket.
+ */
+internal data class BetaTicketFacts(
+    val ticketCount: Int,
+    val workerInputs: List<String>,
+    val deliveredFollowUps: List<String>,
+)
+
+/**
  * The request text each trigger in a workspace read carries. The read exposes it as the trigger
  * preview; the benchmark reads it through the same `BenchmarkChain.read("personal")` a person uses.
  */
@@ -64,9 +85,10 @@ private fun isControlSpeech(turn: TurnRecord, text: String): Boolean =
     isWaiting(text) || isHandedOver(text) || turn.requestProjects.any { text.trim() == ChatController.handedOver(it) }
 
 /**
- * The checks that need no model, judged from the outcome: a card exists, no two requests carry the
- * same brief, no brief points back at the conversation, and each turn says aloud only what the
- * design allows. Ordered so the first deviation names the turn that caused it.
+ * The checks that need no model, judged from the outcome: a card exists, and each chain's own
+ * hand-over rules hold. The old chain additionally judges the rewritten briefs and the assistant's
+ * spoken cues; beta judges the ticket and what its worker actually received. Ordered so the first
+ * deviation names the turn that caused it.
  */
 internal object LiveCaseChecks {
     fun evaluate(
@@ -74,21 +96,43 @@ internal object LiveCaseChecks {
         cardExists: Boolean,
         requestBriefs: List<String>,
         conversation: List<String>,
+        ruleSet: LiveRuleSet = LiveRuleSet.OLD,
+        beta: BetaTicketFacts? = null,
+        requiredWorkerRules: List<String> = emptyList(),
     ): HardCheckResult {
         if (turns.isEmpty()) return HardCheckResult(false, "没有可测量的轮次")
 
-        val repeated = requestBriefs.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
-        if (repeated != null) {
-            return HardCheckResult(false, "有${repeated.value}条请求带着同一份需求正文：" + repeated.key.take(60))
-        }
-        for (brief in requestBriefs) {
-            val pointer = RequestBrief.pointerIn(brief)
-            if (pointer != null) {
-                return HardCheckResult(false, "需求正文里有指向对话的说法「$pointer」：" + brief.take(60))
+        if (ruleSet == LiveRuleSet.BETA) {
+            val facts = beta ?: return HardCheckResult(false, "beta 规则缺少工单输入记录")
+            if (facts.ticketCount != 1) {
+                return HardCheckResult(false, "beta 对话应只产生一张工单，实际 ${facts.ticketCount} 张")
+            }
+            // A live ticket must keep receiving the conversation: with more than one turn, the
+            // worker needs more than the origin trigger. The rules check below then proves the
+            // particular follow-ups (and their rules) actually arrived.
+            if (turns.size > 1 && facts.deliveredFollowUps.isEmpty() && facts.workerInputs.size <= 1) {
+                return HardCheckResult(false, "后续消息没有送到正在执行的工单")
+            }
+            val received = facts.workerInputs.joinToString("\n")
+            requiredWorkerRules.firstOrNull { it !in received }?.let { rule ->
+                return HardCheckResult(false, "执行者的输入缺少用户说过的规则「$rule」")
+            }
+        } else {
+            val repeated = requestBriefs.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
+            if (repeated != null) {
+                return HardCheckResult(false, "有${repeated.value}条请求带着同一份需求正文：" + repeated.key.take(60))
+            }
+            for (brief in requestBriefs) {
+                val pointer = RequestBrief.pointerIn(brief)
+                if (pointer != null) {
+                    return HardCheckResult(false, "需求正文里有指向对话的说法「$pointer」：" + brief.take(60))
+                }
             }
         }
 
-        for (turn in turns) {
+        // The spoken cues belong to the old assistant's turn machinery. Beta's master is prompted
+        // and relayed on its own path and never emits them, so those rules are old-chain only.
+        if (ruleSet == LiveRuleSet.OLD) for (turn in turns) {
             val handed = turn.requestProjects.map { ChatController.handedOver(it) }
             val waiting = turn.spoken.withIndex().filter { isWaiting(it.value) }
             if (turn.toolCalls.any { it in LIVE_READ_TOOLS }) {
@@ -118,12 +162,14 @@ internal object LiveCaseChecks {
             }
         }
 
-        if (conversation.any { it.contains(ChatController.WAITING) }) {
-            return HardCheckResult(false, "保存的对话里出现了口播提示「${ChatController.WAITING}」")
-        }
-        val handedPhrases = turns.flatMap { turn -> turn.requestProjects.map { ChatController.handedOver(it) } }.distinct()
-        handedPhrases.firstOrNull { phrase -> conversation.any { it.contains(phrase) } }?.let { phrase ->
-            return HardCheckResult(false, "保存的对话里出现了口播「$phrase」")
+        if (ruleSet == LiveRuleSet.OLD) {
+            if (conversation.any { it.contains(ChatController.WAITING) }) {
+                return HardCheckResult(false, "保存的对话里出现了口播提示「${ChatController.WAITING}」")
+            }
+            val handedPhrases = turns.flatMap { turn -> turn.requestProjects.map { ChatController.handedOver(it) } }.distinct()
+            handedPhrases.firstOrNull { phrase -> conversation.any { it.contains(phrase) } }?.let { phrase ->
+                return HardCheckResult(false, "保存的对话里出现了口播「$phrase」")
+            }
         }
 
         if (!cardExists) return HardCheckResult(false, "最后没有卡片")

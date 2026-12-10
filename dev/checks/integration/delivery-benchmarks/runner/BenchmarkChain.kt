@@ -226,6 +226,9 @@ internal class BenchmarkChain(
 
     fun read(project: String): JSONObject = taskHarness.read(project)
 
+    /** One workspace resource, such as a ticket's triggers, through the same read the host exposes. */
+    fun read(project: String, query: String): JSONObject = taskHarness.read(project, query)
+
     fun refresh() = taskHarness.refresh()
 
     fun wake() { if (!closed.get()) taskHarness.wake() }

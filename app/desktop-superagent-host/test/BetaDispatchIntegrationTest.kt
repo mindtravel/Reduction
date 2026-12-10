@@ -20,6 +20,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.events.EventSink
@@ -31,12 +32,15 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -214,6 +218,12 @@ class BetaDispatchIntegrationTest {
 
         fun submit(text: String) { assertTrue("message was not accepted", conversation.submit(text)) }
 
+        fun submitAttachment(text: String, name: String, body: String) {
+            val pictures = JSONArray().put(JSONObject().put("name", name)
+                .put("mediaType", "text/markdown").put("text", body)).toString()
+            assertTrue("message with attachment was not accepted", conversation.submitWithPictures(text, pictures))
+        }
+
         fun await(what: String, timeoutMs: Long = 20_000, check: () -> Boolean) {
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
             while (System.nanoTime() < deadline) {
@@ -243,6 +253,109 @@ class BetaDispatchIntegrationTest {
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
     private fun fixture(name: String): Fixture = Fixture(name)
+
+    private val shellPolicy = object : WorkspaceFilePolicy {
+        override fun requireBinding() = Unit
+        override fun requireFile(file: File): File = file
+        override fun requireWritable(file: File): File = file
+        override fun requireSnapshotFile(file: File) = Unit
+        override fun shellBinding() = WorkspaceShellBinding(true, {}, { true })
+    }
+
+    /** Materialises the ticket's frozen chat attachments through the same shell-input path the worker uses. */
+    private fun materialiseWorkerInputs(h: Fixture, ticketId: String, destination: File) {
+        val runtime = h.runtime()
+        val ticket = requireNotNull(runtime.store.tickets.get(ticketId))
+        val attachments = JSONArray()
+        for (triggerId in (ticket.origin.triggerIds + ticket.inputs.mapNotNull { it.triggerId }).distinct()) {
+            val frozen = runtime.store.get("native-material:$triggerId") as? JSONObject ?: continue
+            val rows = frozen.optJSONArray("chatAttachments") ?: continue
+            for (index in 0 until rows.length()) attachments.put(rows.getJSONObject(index))
+        }
+        val objects = File(runtime.config.stateDirectory, "originals")
+        val material = JSONObject().put("chatAttachments", attachments)
+        WorkspaceShellInputs(h.user, shellPolicy, TaskOriginals(objects, objects), material)
+            .copyTo(destination.toPath(), shellPolicy::requireBinding)
+    }
+
+    private fun triggerOf(h: Fixture, messageId: String): String =
+        AssistantIngress.triggerId(AssistantMessageRef(h.store.libraryId.value, ASSISTANT_MAIN_CONVERSATION, messageId))
+
+    @Test fun attachmentOnBetaMessageReachesWorkerInputs() {
+        fixture("attachment").use { h ->
+            val body = "随消息附上的调研要求：请按本文件完成调研。"
+            h.submitAttachment("按附件完成调研产生报告", "brief.md", body)
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val triggerId = triggerOf(h, messageId)
+            val trigger = requireNotNull(h.runtime().store.triggers.get(triggerId))
+            val manifest = trigger.meta["attachments"] as List<*>
+            assertEquals(1, manifest.size)
+            assertEquals("brief.md", (manifest.single() as Map<*, *>)["name"])
+
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == triggerId }
+            assertEquals("brief.md", prompt.getJSONArray("attachments").getString(0))
+
+            h.await("frozen worker material") { h.runtime().store.get("native-material:$triggerId") != null }
+            val destination = folder.newFolder("worker-input-attachment")
+            materialiseWorkerInputs(h, ticket.id, destination)
+            assertTrue("worker input directory did not receive the attachment",
+                destination.walkTopDown().filter { it.isFile }.any { it.readBytes().contentEquals(body.toByteArray()) })
+        }
+    }
+
+    @Test fun followUpAttachmentReachesTheLiveTicket() {
+        fixture("followup-attachment").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+
+            val body = "后续补充：按这份附件继续。"
+            h.submitAttachment("再按这个附件整理", "followup.md", body)
+            val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val followUpTrigger = triggerOf(h, followUpMessage)
+            h.await("follow-up reached the live ticket") {
+                h.runtime().store.tickets.get(ticket.id)?.inputs?.any { it.triggerId == followUpTrigger } == true
+            }
+            h.await("master saw the follow-up") {
+                h.gateway.masterMessages.any { JSONObject(it).optString("trigger_id") == followUpTrigger }
+            }
+            assertEquals(1, h.tickets().size)
+
+            val trigger = requireNotNull(h.runtime().store.triggers.get(followUpTrigger))
+            val manifest = trigger.meta["attachments"] as List<*>
+            assertEquals("followup.md", (manifest.single() as Map<*, *>)["name"])
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == followUpTrigger }
+            assertTrue(prompt.has("delivered_to"))
+            assertEquals(ticket.id, prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id"))
+            assertEquals("followup.md", prompt.getJSONArray("attachments").getString(0))
+        }
+    }
+
+    @Test fun messageWithoutAttachmentsIsUnchanged() {
+        fixture("plain").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val triggerId = triggerOf(h, messageId)
+            val trigger = requireNotNull(h.runtime().store.triggers.get(triggerId))
+            assertTrue((trigger.meta["attachments"] as List<*>).isEmpty())
+
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == triggerId }
+            assertFalse(prompt.has("attachments"))
+
+            val destination = folder.newFolder("worker-input-plain")
+            materialiseWorkerInputs(h, ticket.id, destination)
+            assertTrue("worker input directory should stay empty",
+                destination.walkTopDown().none { it.isFile })
+        }
+    }
 
     @Test fun betaHandsTheAssistantNoOldWorkspaceTools() {
         fixture("binding").use { h ->

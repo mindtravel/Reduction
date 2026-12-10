@@ -127,6 +127,67 @@ class LiveCaseChecksTest {
     }
 
     @Test
+    fun betaDoesNotApplyTheOldBriefAndSpokenCueRules() {
+        val rules = listOf("项目经理", "月底前交", "五千")
+        val result = LiveCaseChecks.evaluate(
+            listOf(turn(1, tools = listOf("read_card"), spoken = listOf("查到了。")),
+                turn(2, spoken = listOf("交给工单了。"))),
+            cardExists = true,
+            requestBriefs = listOf("就按刚才说的，记成卡片", "就按刚才说的，记成卡片"),
+            conversation = listOf("助手：就按刚才说的，记成卡片"),
+            ruleSet = LiveRuleSet.BETA,
+            beta = BetaTicketFacts(
+                ticketCount = 1,
+                workerInputs = listOf(
+                    "报销单改由项目经理确认；发票月底前交；超过五千元财务复核。",
+                    "发票还是月底前交，这条不变。",
+                    "超过五千元的报销，项目经理确认后还要财务复核。",
+                ),
+                deliveredFollowUps = listOf("发票还是月底前交，这条不变。"),
+            ),
+            requiredWorkerRules = rules,
+        )
+        assertTrue(result.failure, result.passed)
+    }
+
+    @Test
+    fun betaFailsWhenTheConversationCreatedMoreThanOneTicket() {
+        val result = LiveCaseChecks.evaluate(
+            listOf(turn(1), turn(2)),
+            cardExists = true, requestBriefs = emptyList(), conversation = emptyList(),
+            ruleSet = LiveRuleSet.BETA,
+            beta = BetaTicketFacts(2, listOf("规则"), listOf("后续")),
+        )
+        assertFalse(result.passed)
+        assertTrue(result.failure!!, result.failure.contains("只产生一张工单"))
+    }
+
+    @Test
+    fun betaFailsWhenTheWorkerInputsMissAStatedRule() {
+        val result = LiveCaseChecks.evaluate(
+            listOf(turn(1), turn(2)),
+            cardExists = true, requestBriefs = emptyList(), conversation = emptyList(),
+            ruleSet = LiveRuleSet.BETA,
+            beta = BetaTicketFacts(1, listOf("报销单改由项目经理确认。"), listOf("后续")),
+            requiredWorkerRules = listOf("项目经理", "月底前交"),
+        )
+        assertFalse(result.passed)
+        assertTrue(result.failure!!, result.failure.contains("月底前交"))
+    }
+
+    @Test
+    fun betaFailsWhenFollowUpsNeverReachedTheLiveTicket() {
+        val result = LiveCaseChecks.evaluate(
+            listOf(turn(1), turn(2)),
+            cardExists = true, requestBriefs = emptyList(), conversation = emptyList(),
+            ruleSet = LiveRuleSet.BETA,
+            beta = BetaTicketFacts(1, listOf("第一句"), emptyList()),
+        )
+        assertFalse(result.passed)
+        assertTrue(result.failure!!, result.failure.contains("后续消息"))
+    }
+
+    @Test
     fun aRunWithoutACardFails() {
         val result = LiveCaseChecks.evaluate(listOf(turn(1)), cardExists = false,
             requestBriefs = emptyList(), conversation = emptyList())

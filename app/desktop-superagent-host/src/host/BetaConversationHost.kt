@@ -75,13 +75,24 @@ internal fun betaUserTrigger(runtime: WorkspaceRuntime, origin: DispatchOrigin, 
         actor = ActorRef(AssistantIngress.SOURCE, "person"), human = true, addressed = "direct",
         at = instantTime(Instant.ofEpochMilli(origin.at)), text = text,
         // No channel: a beta ticket must never post through the old assistant result/ack channel.
+        // The saved message's originals travel in the same manifest AssistantIngress writes, so the
+        // workspace source freezes exactly the files the person attached to this message.
         meta = linkedMapOf(
             "libraryId" to reference.libraryId, "conversationId" to reference.conversationId,
             "originMessageId" to reference.messageId, "workspaceId" to workspace.id,
             "workspaceBinding" to workspace.bindingId,
+            "attachments" to origin.attachments.map { file -> linkedMapOf(
+                "id" to file.id, "name" to file.name, "mediaType" to file.mediaType, "sha256" to file.sha256
+            ) },
         ),
     )
 }
+
+/** Names only: the master tells the worker where the files are, not what they contain. */
+internal fun betaAttachmentNames(trigger: Trigger): List<String> =
+    (trigger.meta["attachments"] as? List<*>).orEmpty().mapNotNull { item ->
+        (item as? Map<*, *>)?.get("name") as? String
+    }
 
 /** Tickets a follow-up reaches: live ones dispatched from this same conversation. */
 internal fun betaLiveTickets(runtime: WorkspaceRuntime, reference: AssistantMessageRef): List<Ticket> =
@@ -96,6 +107,8 @@ internal fun betaLiveTickets(runtime: WorkspaceRuntime, reference: AssistantMess
 /** One card-shaped prompt: the message, and where the engine already delivered it. */
 internal fun betaPrompt(trigger: Trigger, delivered: List<Ticket>): String {
     val value = triggerMessage(trigger).put("kind", "message")
+    val attachments = betaAttachmentNames(trigger)
+    if (attachments.isNotEmpty()) value.put("attachments", JSONArray(attachments))
     if (delivered.isNotEmpty()) value.put("delivered_to", JSONArray(delivered.map(::ticketCard)))
     return jsonText(value)
 }
