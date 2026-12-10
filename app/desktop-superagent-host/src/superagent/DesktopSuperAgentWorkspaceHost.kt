@@ -97,6 +97,8 @@ class DesktopSuperAgentWorkspaceHost(
     requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     cardExists: (String) -> Boolean = { false },
     questions: WorkspaceQuestions? = null,
+    /** A harness may narrow the tools a session is offered without touching the engine. */
+    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -159,7 +161,8 @@ class DesktopSuperAgentWorkspaceHost(
                 ticket(runtime,info)
                 return models.open(runtime, info) { ticket(runtime, info) }
             }
-            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=toolBindings.bind(runtime,info,cancellation,shellJobs,subagents)
+            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
+                wrapTools(info,toolBindings.bind(runtime,info,cancellation,shellJobs,subagents))
             override fun recoverToolResult(info:SessionInfo,intent:SessionToolIntent):HarnessToolResult? {
                 ticket(runtime,info)
                 return receipts.recover(runtime,info,intent)

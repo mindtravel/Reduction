@@ -13,6 +13,7 @@ sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 dependencies {
     api(project(":runtime:platform"))
     api(project(":runtime:api"))
+    api(project(":runtime:chat"))
     api(project(":runtime:config"))
     api(project(":runtime:loading"))
     api(project(":runtime:model"))

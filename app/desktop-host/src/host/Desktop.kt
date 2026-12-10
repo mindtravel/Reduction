@@ -267,6 +267,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
         create = { DesktopStartupTiming.measure("createSelectedHarness") { createSelectedHarness() } },
     )
+    /** The plugin behind the current task harness; read for each chat turn so switches apply. */
+    @Volatile private var selectedHarnessPlugin: DesktopHarnessPlugin? = null
 
     private fun createSelectedHarness(): DesktopTaskHarness {
         val services = DesktopHarnessServices(
@@ -283,7 +285,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             mapOf(DesktopHarnessServices::class.java to services))
         val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
             WORKSPACE_HARNESS, context) as DesktopHarnessPlugin
-        return plugin.create(context)
+        val harness = plugin.create(context)
+        selectedHarnessPlugin = plugin
+        return harness
     }
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
@@ -397,7 +401,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 cardsThroughWorkspace = true
             )
         },
-        chatEngine = ChatSession(routingGateway),
+        chatEngine = HarnessChatEngine({ selectedHarnessPlugin }, ChatSession(routingGateway)),
         speech = speech,
         say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
         emitter = page,

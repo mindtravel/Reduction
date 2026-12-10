@@ -48,6 +48,7 @@ import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAcces
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
 import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceResultRouting
@@ -159,7 +160,9 @@ internal class DesktopSuperAgent(
     /** One binding's runtime state directory; the default keeps the historical per-workspace layout. */
     private val stateDirectories: (String) -> File = { identity ->
         File(File(data, "native-runtime/superagent-workspaces"), identity)
-    }
+    },
+    /** A harness-level tool narrowing, applied to every workspace's sessions. */
+    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools }
 ) : SuperAgentWorkspaceHost, FolderTaskFacts {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val peerSettings = PeerSettingsGate(peer, settingsLock)
@@ -301,7 +304,8 @@ internal class DesktopSuperAgent(
             questions = questions,
             requestTool = { reference, readFile -> workspaceSendRequest(binding, reference, readFile) },
             cardExists = { name -> cards.findCards(name).any { it.name == name } },
-            threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
+            threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) },
+            wrapTools = wrapTools)
         return host
     }
 

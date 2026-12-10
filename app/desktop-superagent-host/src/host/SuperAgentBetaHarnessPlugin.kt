@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import java.io.File
 
@@ -16,6 +17,9 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
     override val id = ID
     override val capabilities = setOf("task-harness")
     override val exclusiveGroup = "harness"
+
+    /** The owner built by [create]; chat turns start only after the harness has run. */
+    @Volatile private var conversationOwner: DesktopSuperAgent? = null
 
     override fun create(context: PluginContext): DesktopTaskHarness {
         val services = context.require(DesktopHarnessServices::class.java)
@@ -31,7 +35,9 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             tasksChanged = services.tasksChanged,
             builtinWorkspace = beta,
             stateDirectories = { beta.stateDirectory },
+            wrapTools = ::betaHarnessTools,
         )
+        conversationOwner = superAgent
         return desktopSuperAgentHarness(
             File(beta.stateDirectory, "assistant-questions.sqlite3"),
             activePhone = { services.peer.current() },
@@ -40,6 +46,12 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
                     deliveryId = deliveryId, privateRouting = true)
             },
         ) { superAgent }
+    }
+
+    override fun conversation(): ChatEngine = BetaConversationEngine {
+        val owner = requireNotNull(conversationOwner) { "beta harness has not started" }
+        val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+        BetaConversationRuntime(runtime.masterId, runtime.sessions)
     }
 
     companion object {
