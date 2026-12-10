@@ -84,7 +84,7 @@ import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantTools
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject

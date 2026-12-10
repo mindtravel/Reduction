@@ -27,7 +27,7 @@ public final class CoreJUnitRunner {
             "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.MasterAssessor",
             "com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy",
             "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.StoreSettings",
-            "com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress",
             "com.mindtravel.reduction.data.storage.sqlite.ManagedSqliteDatabase",
             "com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase")) inspected.add(Class.forName(name));
         JSONObject origins = new JSONObject();

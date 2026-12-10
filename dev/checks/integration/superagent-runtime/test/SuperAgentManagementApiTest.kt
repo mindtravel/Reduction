@@ -27,7 +27,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.Setu
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SourcePolicyPresentation
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SourcePresentation
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.page
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef

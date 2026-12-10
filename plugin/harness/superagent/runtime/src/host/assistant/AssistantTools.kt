@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool

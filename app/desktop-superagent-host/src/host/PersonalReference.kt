@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.data.storage.library.PersonalStore
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestReference
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestReference
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
 import java.security.MessageDigest

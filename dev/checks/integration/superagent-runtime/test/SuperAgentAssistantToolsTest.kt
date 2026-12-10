@@ -9,18 +9,18 @@ import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantReceiveResult
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantSubmission
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantToolsHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceChoice
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAgentResultRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantSubmission
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantToolsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceChoice
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.superAgentResultRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assessor
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
@@ -73,7 +73,7 @@ class SuperAgentAssistantToolsTest {
                 "用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"))
         val host = object : AssistantToolsHost {
             override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
-                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = error("not used")
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestAttachment>) = error("not used")
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject = error("not used")
         }
         val adapter = AssistantTools(AssistantMessageRef("library-a", "assistant-main", "message"),
@@ -289,7 +289,7 @@ class SuperAgentAssistantToolsTest {
         for (receipt in bad) {
             val host = object : AssistantToolsHost {
                 override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
-                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = AssistantSubmission(receipt, false)
+                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestAttachment>) = AssistantSubmission(receipt, false)
                 override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
                     error("Unexpected read")
             }
@@ -318,7 +318,7 @@ class SuperAgentAssistantToolsTest {
         val index = source.indexOf("🔬")
         val host = object : AssistantToolsHost {
             override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
-                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = h.host.submit(workspace, reference, brief, attachments)
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestAttachment>) = h.host.submit(workspace, reference, brief, attachments)
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
                 require(workspace == h.choices.single().workspace)
                 return JSONObject().put("first", source.substring(index, index + 1)).put("second", source.substring(index + 1, index + 2)).put("number", Long.MAX_VALUE)
@@ -422,7 +422,7 @@ class SuperAgentAssistantToolsTest {
         }, engine)
         val host = object : AssistantToolsHost {
             override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
-                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>): AssistantSubmission {
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestAttachment>): AssistantSubmission {
                 submitCalls++
                 checkAccess(workspace)
                 submittedReference = reference

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.host
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.host
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest

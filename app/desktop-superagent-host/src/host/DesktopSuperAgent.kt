@@ -41,7 +41,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRunti
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
-import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspaceHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
 import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
@@ -72,24 +72,24 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsIn
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ManagementApi
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressReceipt
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantReceiveResult
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantSubmission
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantToolsHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceChoice
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestReference
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.SendRequestTool
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.submitAssistant
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAgentResultRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools as WorkspaceAssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressReceipt
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantSubmission
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantToolsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceChoice
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestAttachment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestReference
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.SendRequestTool
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.submitAssistant
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.superAgentResultRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantTools as WorkspaceAssistantTools
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage

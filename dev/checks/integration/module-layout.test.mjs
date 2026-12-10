@@ -109,7 +109,7 @@ export function inspectModuleLayout(root) {
       const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
       const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
         storeFactory.names.includes('SuperAgentHarness') &&
-        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
+        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.runtime\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
         /\bSuperAgentHarness\s*\(\s*questionFile\s*,/.test(provider.code) &&
         native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
         /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);

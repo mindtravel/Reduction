@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import java.util.concurrent.CompletableFuture

@@ -22,17 +22,17 @@ import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantSubmission
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantToolsHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceChoice
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantSubmission
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantToolsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceChoice
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assessor
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
@@ -263,7 +263,7 @@ class PhoneWorkspaceProtocolTest {
             },engine)
             AssistantTools(reference,listOf(AssistantWorkspaceChoice("lab",workspace)),object:AssistantToolsHost {
                 override fun submit(selected:AssistantWorkspaceRef,ref:AssistantMessageRef,brief:String,
-                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>):AssistantSubmission = CompletableFuture.supplyAsync({
+                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestAttachment>):AssistantSubmission = CompletableFuture.supplyAsync({
                     beforeAuthorized(); turn.authorization.withCurrent { require(selected==workspace); AssistantSubmission(ingress.submit(ref,brief),false) }
                 },control).get(5,TimeUnit.SECONDS)
                 override fun read(selected:AssistantWorkspaceRef,query:String?,reference:WorkspaceResultRef?):JSONObject = CompletableFuture.supplyAsync({

@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestBrief
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestBrief
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 
 import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
 import com.mindtravel.reduction.runtime.api.model.JsonType
