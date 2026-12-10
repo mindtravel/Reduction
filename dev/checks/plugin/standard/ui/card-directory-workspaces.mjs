@@ -265,6 +265,31 @@ try {
       setTimeout(() => resolve(seen), 150);
     }));
     assert.equal(started, 1, 'the card control dispatches the existing new-workspace flow');
+    // The desktop keeps no bottom band: the same controls are small corner icons with a name and
+    // a tooltip; the phone keeps its labelled bar.
+    const actions = await pageA.evaluate(() => {
+      const bar = document.querySelector('.card-library-actions');
+      const controls = [bar.querySelector('.card-library-more > summary'),
+        document.getElementById('cardBindFolder'), document.getElementById('cardNew')];
+      const page = document.getElementById('cardsPage').getBoundingClientRect();
+      const boxes = controls.map(control => control.getBoundingClientRect());
+      return {
+        titles: controls.map(control => control.getAttribute('title')),
+        labels: controls.map(control => control.getAttribute('aria-label')),
+        textLabels: [...bar.querySelectorAll('.card-library-label')]
+          .filter(label => getComputedStyle(label).display !== 'none').length,
+        band: getComputedStyle(bar).borderTopWidth !== '0px' || getComputedStyle(bar).position !== 'absolute',
+        inside: boxes.every(box => box.left >= page.left && box.right <= page.right + 0.5 &&
+          box.top >= page.top && box.bottom <= page.bottom + 0.5),
+        corner: boxes.every(box => box.left > page.right - 160 && box.bottom > page.bottom - 60),
+      };
+    });
+    assert.deepEqual(actions.titles, ['更多', '绑定磁盘文件夹', '新增卡片']);
+    assert.deepEqual(actions.labels, ['更多', '绑定磁盘文件夹', '新增卡片']);
+    assert.equal(actions.textLabels, 0, 'desktop shows icons, not the phone text labels');
+    assert.equal(actions.band, false, 'the desktop has no separate bottom band');
+    assert.equal(actions.inside, true, 'the corner icons stay inside the folder page');
+    assert.equal(actions.corner, true, 'the corner icons sit in the bottom corner');
     await capture(pageA, 'cards-panel-closed');
 
     const empty = await pageA.$eval(row(pageA, 'empty'), el => ({
@@ -476,7 +501,80 @@ try {
     assert.deepEqual(pageD.previewErrors, []);
   } finally { await pageD.browserContext().close(); }
 
-  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioD]).sort();
+  // The beta harness has one task store: the person's folders show permissions only, and one
+  // 全部任务 row above them carries the four counts from that store.
+  const scenarioE = [];
+  const pageE = await open(envelope([
+    {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
+    {project: 'study', name: 'study', writable: false, available: true, folderOnly: true, taskCounts: null},
+    {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
+      allTasks: true, taskCounts: counts(1, 2, 3, 4)},
+  ]), {tasks: superagentTasks});
+  try {
+    await waitState(pageE, 'reduction', 'Decorated');
+    await waitState(pageE, 'study', 'Decorated');
+    const reduced = await pageE.$eval(row(pageE, 'reduction'), el => ({
+      permission: el.querySelector('.directory-access')?.textContent,
+      counts: el.querySelectorAll('[data-task-count]').length,
+      folder: Boolean(el.querySelector('.directory-folder-button')),
+      manage: el.querySelector('.directory-manage')?.textContent,
+    }));
+    assert.deepEqual(reduced, {permission: '读写', counts: 0, folder: true, manage: '管理'},
+      'a beta folder row keeps its permission, folder icon and 管理 but no counts');
+    const studied = await pageE.$eval(row(pageE, 'study'), el => ({
+      permission: el.querySelector('.directory-access')?.textContent,
+      counts: el.querySelectorAll('[data-task-count]').length,
+    }));
+    assert.deepEqual(studied, {permission: '只读', counts: 0});
+    const allTasks = await pageE.evaluate(() => {
+      const element = document.getElementById('allTasksRow');
+      const shown = element && (typeof element.checkVisibility === 'function'
+        ? element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+        : element.getBoundingClientRect().width > 0);
+      return {
+        shown, text: element?.textContent || '',
+        counts: [...element.querySelectorAll('[data-task-count]')].map(counter => ({
+          key: counter.dataset.taskCount, value: Number(counter.textContent.trim())})),
+        manage: element.querySelector('.directory-manage')?.textContent,
+      };
+    });
+    assert.equal(allTasks.shown, true, 'the 全部任务 row is shown above the folder rows');
+    assert(allTasks.text.includes('全部任务'));
+    assert.equal(allTasks.manage, '管理');
+    assert.deepEqual(allTasks.counts.map(({key, value}) => [key, value]),
+      [['succeeded', 1], ['inProgress', 2], ['waiting', 3], ['interrupted', 4]]);
+    const facts = await pageFacts(pageE);
+    assert.equal(facts.counts.length, 4, 'the four counts are drawn exactly once, on 全部任务');
+    assert(facts.counts.every(count => count.folder === null), 'no folder row carries a count');
+    scenarioE.push({event: 'FD01', state: 'Decorated'});
+
+    await pageE.click('#allTasksRow .directory-label');
+    await pageE.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'tasks');
+    await pageE.waitForSelector('#runRows [data-native-ticket]', {visible: true});
+    const management = await pageE.$eval('#runRows', el => ({
+      text: el.innerText, heading: el.querySelector('h2')?.textContent || ''}));
+    assert(management.text.includes('核对目录任务'));
+    assert(management.heading.includes('全部任务'), 'the task view names 全部任务: ' + management.heading);
+    const call = (await pageE.evaluate(() => window.workspaceFixture.snapshot())).calls
+      .filter(item => item.action === 'tasks').at(-1);
+    assert.deepEqual({project: call.args.project, scope: call.args.scope},
+      {project: 'beta', scope: 'scope-beta'}, 'the one task view reads the beta runtime');
+    scenarioE.push({event: 'FD10', state: 'Managing'});
+    await pageE.click('#runRows button::-p-text(关闭)');
+    await waitState(pageE, 'reduction', 'Decorated');
+    await pageE.waitForFunction(() => document.querySelector('#runProgress')?.classList.contains('hidden'));
+    scenarioE.push({event: 'FD11', state: 'Decorated'});
+
+    await pageE.click(row(pageE, 'reduction') + ' .directory-label');
+    await waitState(pageE, 'reduction', 'Expanded');
+    await pageE.click(row(pageE, 'reduction') + ' .directory-label');
+    await waitState(pageE, 'reduction', 'Decorated');
+    scenarioE.push({event: 'FD04', state: 'Expanded'});
+    scenarioE.push({event: 'FD05', state: 'Decorated'});
+    assert.deepEqual(pageE.previewErrors, []);
+  } finally { await pageE.browserContext().close(); }
+
+  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioD, scenarioE]).sort();
   const tampered = structuredClone(scenarioA);
   tampered[0].state = 'Plain';
   assert.throws(() => diagram.machine.verifyTrace(tampered), /FD01/);
@@ -491,7 +589,7 @@ try {
     missingManagementEdge: 'rejected at FD11', missingSettingsEdge: 'rejected at FD14'};
   report.status = 'passed';
   report.edges = covered;
-  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioD];
+  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE];
   console.log('PASS card directory workspace rows ' + covered.join(' '));
 } catch (error) {
   report.status = 'failed';

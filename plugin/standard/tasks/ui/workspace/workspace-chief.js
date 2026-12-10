@@ -98,24 +98,68 @@ document.addEventListener('DOMContentLoaded', () => {
   // The card directory asks us, from outside CARD, to put the workspace facts on its folder rows.
   // The built-in personal workspace is not a folder bound to a user directory: it stays plain.
   let folderRows=new Map(), folderRowsRevision=0;
+  // The single-store harness reports one 全部任务 row above the folders. It is not a card folder,
+  // so it stays outside the card tree; old harnesses never report it and the row stays hidden.
+  let allTasks=null;
+  const allTasksRow=desktop?make('div',undefined,'directory-row directory-workspace all-tasks-row'):null;
+  if(allTasksRow){
+    allTasksRow.id='allTasksRow';allTasksRow.hidden=true;allTasksRow.tabIndex=0;
+    allTasksRow.setAttribute('role','button');allTasksRow.setAttribute('aria-label','全部任务');
+    allTasksRow.addEventListener('keydown',event=>{
+      if(event.target!==allTasksRow)return;
+      if(event.key==='Enter'||event.key===' '){event.preventDefault();allTasksRow.click();}
+    });
+    allTasksRow.addEventListener('click',event=>{
+      if(!allTasks || event.target.closest('button'))return;
+      openFolderManagement(allTasks,allTasksRow.querySelector('.directory-manage'));
+    });
+    document.getElementById('cardList').before(allTasksRow);
+  }
   const folderCount=value=>Number.isSafeInteger(value) && value>=0;
   const hasFourCounts=counts=>Boolean(counts) && ['succeeded','inProgress','interrupted'].every(key=>folderCount(counts[key]));
+  function renderAllTasks(row) {
+    allTasks=row || null;
+    if(!allTasksRow)return;
+    allTasksRow.hidden=!row;
+    allTasksRow.replaceChildren();
+    if(!row)return;
+    const name=row.name || '全部任务';
+    allTasksRow.setAttribute('aria-label',name);
+    allTasksRow.append(make('span',name,'directory-label'));
+    const meta=make('span',undefined,'directory-workspace-meta');
+    const metrics=make('span',undefined,'directory-task-counts');
+    for(const [key,label,color] of taskStates){
+      const value=folderCount(row.taskCounts?.[key])?row.taskCounts[key]:0;
+      metrics.append(taskCount(key,label,color,value,'directory-task-count'));
+    }
+    meta.append(metrics);
+    const manage=make('button','管理','directory-manage');manage.type='button';
+    manage.onclick=event=>{event.stopPropagation();openFolderManagement(row,manage);};
+    meta.append(manage);
+    allTasksRow.append(meta);
+  }
+  // A folder under the single-store harness has permissions only; its 管理 opens those settings,
+  // while task management stays behind 全部任务.
+  function openFolderPermissions(workspace) {
+    window.dispatchEvent(new CustomEvent('open-folder-settings',{detail:{project:workspace.id,name:workspace.name}}));
+  }
   function decorateFolderRow(name,row) {
     const workspace=folderRows.get(name);
     if(!workspace)return false;
+    const available=workspace.folderOnly ? workspace.available!==false : workspace.bound;
     row.classList.add('directory-workspace');
     row.dataset.folderWorkspace=workspace.id;
     const meta=make('span',undefined,'directory-workspace-meta');
-    meta.append(make('small',!workspace.bound?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
-    if(hasFourCounts(workspace.taskCounts)){
+    meta.append(make('small',!available?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
+    if(!workspace.folderOnly && hasFourCounts(workspace.taskCounts)){
       const metrics=make('span',undefined,'directory-task-counts');
       for(const [key,label,color] of taskStates){
         const value=folderCount(workspace.taskCounts[key])?workspace.taskCounts[key]:0;
         metrics.append(taskCount(key,label,color,value,'directory-task-count'));
       }
       meta.append(metrics);
-    }else if(workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));
-    if(workspace.bound){
+    }else if(!workspace.folderOnly && workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));
+    if(available){
       const folder=make('button',undefined,'directory-folder-button');
       folder.type='button';folder.title='打开文件夹';
       folder.setAttribute('aria-label','打开 '+workspace.name+' 文件夹');
@@ -127,13 +171,18 @@ document.addEventListener('DOMContentLoaded', () => {
       meta.append(folder);
     }
     const manage=make('button','管理','directory-manage');manage.type='button';
-    manage.onclick=event=>{event.stopPropagation();openFolderManagement(workspace,manage);};
+    manage.onclick=event=>{
+      event.stopPropagation();
+      if(workspace.folderOnly)openFolderPermissions(workspace);
+      else openFolderManagement(workspace,manage);
+    };
     meta.append(manage);
     row.append(meta);
     return true;
   }
   registerFolderRowExtension({
-    folderNames:()=>[...folderRows.values()].filter(workspace=>workspace.bound).map(workspace=>workspace.name),
+    folderNames:()=>[...folderRows.values()].filter(workspace=>workspace.bound || workspace.folderOnly)
+      .map(workspace=>workspace.name),
     decorate:(name,row)=>decorateFolderRow(name,row)
   });
   async function refreshFolderRows(){
@@ -143,17 +192,27 @@ document.addEventListener('DOMContentLoaded', () => {
       const rows=await api('directory');
       if(seq!==folderRowsRevision)return;
       const next=new Map();
+      let nextAllTasks=null;
       for(const row of Array.isArray(rows)?rows:[]){
         const project=row.project || row.id;
         if(!project || project==='personal')continue;
+        if(row.allTasks){
+          nextAllTasks={...row,id:project,project,name:row.name||'全部任务',
+            bound:Boolean(row.scope),
+            taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null};
+          continue;
+        }
         if(row.protocol!=='superagent-workspace-v1' && !row.bound)continue;
         const name=row.name || row.id || project;
         if(!name || name.includes('/'))continue;
         next.set(name,{...row,id:project,project,name,
           bound:row.protocol==='superagent-workspace-v1'?Boolean(row.scope):Boolean(row.bound),
+          folderOnly:row.folderOnly===true,
+          available:row.available!==false,
           taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null});
       }
       folderRows=next;
+      renderAllTasks(nextAllTasks);
       notifyFolderRowsChanged();
     }catch(_){/* keep the rows drawn before when the host cannot answer */}
   }
@@ -193,7 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
   panel.addEventListener('focusout',()=>queueMicrotask(syncTip));
   panel.addEventListener('scroll',syncTip);
   window.addEventListener('resize',hideTip);
-  const display=s=>s.id || '历史未归属';
+  const display=s=>s.allTasks?(s.name || '全部任务'):(s.id || '历史未归属');
   const boundPaths=new Map();
   let orderTokens;
   function rememberLabels(data,view){

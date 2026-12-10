@@ -29,5 +29,13 @@ interface DesktopBuiltinWorkspace {
     fun managedProjects(settings: AppSettings): List<String> =
         effectiveSettings(settings).agentDirectories.map { it.projectId }.filter(String::isNotBlank).distinct()
 
+    /**
+     * The folders the person sees, which is not always the same list as [managedProjects]. A
+     * harness with one hidden global runtime keeps that runtime open but still shows the person's
+     * saved folders; every other harness shows the same folders it keeps open.
+     */
+    fun listedProjects(settings: AppSettings): List<String> =
+        effectiveSettings(settings).agentDirectories.map { it.projectId }.filter(String::isNotBlank).distinct()
+
     fun protectedRoots(data: File, config: File): List<File> = listOf(data, config)
 }

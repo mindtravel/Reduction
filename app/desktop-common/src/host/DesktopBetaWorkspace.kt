@@ -41,6 +41,10 @@ class DesktopBetaWorkspace(data: File) : DesktopBuiltinWorkspace {
 
     override fun managedProjects(settings: AppSettings): List<String> = listOf(ID)
 
+    /** The person's saved folders stay visible; the internal workspace never becomes a row. */
+    override fun listedProjects(settings: AppSettings): List<String> =
+        settings.agentDirectories.map { it.projectId }.filter(String::isNotBlank).filter { it != ID }.distinct()
+
     /**
      * Protect every application-owned path except the internal workspace itself. The workspace
      * lives under the runtime state directory, so the whole data directory cannot be one blanket

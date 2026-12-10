@@ -379,6 +379,25 @@ addDirectoryButton.addEventListener('click', async () => {
   if (selected && !ui.els.settingsSheet.classList.contains('hidden')) addSelectedDirectory(selected, false).focus();
 });
 
+// A folder row whose tasks live in one global store offers permissions only; its 管理 opens the
+// folder section of Settings at that folder, not a per-folder task view.
+window.addEventListener('open-folder-settings', event => {
+  const project = String(event.detail?.project || '').trim();
+  openSettings();
+  const advanced = document.getElementById('advancedSettings');
+  if (advanced) advanced.open = true;
+  const directories = directoryList.closest('details');
+  if (directories) directories.open = true;
+  if (!project) return;
+  requestAnimationFrame(() => {
+    const row = [...directoryList.querySelectorAll('.agent-directory')].find(candidate =>
+      candidate.querySelector('.directory-project')?.value.trim() === project);
+    if (!row) return;
+    row.scrollIntoView({block: 'center'});
+    row.querySelector('select[aria-label="目录权限"]')?.focus();
+  });
+});
+
 function directoriesFromForm() {
   const entries = [];
   const seen = new Set();
