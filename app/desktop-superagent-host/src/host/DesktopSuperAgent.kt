@@ -162,7 +162,11 @@ internal class DesktopSuperAgent(
         File(File(data, "native-runtime/superagent-workspaces"), identity)
     },
     /** A harness-level tool narrowing, applied to every workspace's sessions. */
-    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools }
+    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
+    /** The beta master's own prompt, replacing the composed one for the orchestrator only. */
+    private val masterPrompt: (() -> String)? = null,
+    /** The beta harness's one standing conversation relay; null leaves the old harness unchanged. */
+    private val standing: BetaConversationRelay? = null,
 ) : SuperAgentWorkspaceHost, FolderTaskFacts {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val peerSettings = PeerSettingsGate(peer, settingsLock)
@@ -266,9 +270,14 @@ internal class DesktopSuperAgent(
                 val context = Context(runtime, host)
                 check(contexts.putIfAbsent(runtime, context) == null)
                 answerThreadLookup = { reference -> context.delivery.originalThread(reference) }
+                standing?.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
                 context.channel
             },
-            prompt = { runtime, info -> contexts.getValue(runtime).services.systemPrompt(info) },
+            prompt = { runtime, info ->
+                if (info.role == com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole.orchestrator && masterPrompt != null)
+                    masterPrompt.invoke()
+                else contexts.getValue(runtime).services.systemPrompt(info)
+            },
             orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
             commandAccess = { runtime, _ ->
                 checkBinding(binding)
@@ -290,8 +299,13 @@ internal class DesktopSuperAgent(
                 val excluded = protectedPaths.map(File::getCanonicalFile).distinct().filter { protected ->
                     mounts.any { protected.toPath().startsWith(it.directory.toPath()) }
                 }
-                require(excluded.none { root.toPath().startsWith(it.toPath()) }) { "准备目录与受保护的应用资料重叠，请使用更具体的工作区目录" }
-                WorkspaceCommandAccess(mounts, excluded, checkCurrent = { checkBinding(binding) })
+                // A hidden builtin workspace keeps its own execution directory under the application
+                // data directory; the directory itself may be exposed to commands there, while every
+                // other protected path stays excluded.
+                val commandExcluded = if (builtinWorkspace.allowBoundOverProtected)
+                    excluded.filterNot { root.toPath().startsWith(it.toPath()) } else excluded
+                require(commandExcluded.none { root.toPath().startsWith(it.toPath()) }) { "准备目录与受保护的应用资料重叠，请使用更具体的工作区目录" }
+                WorkspaceCommandAccess(mounts, commandExcluded, checkCurrent = { checkBinding(binding) })
             },
             io = io, workerEnvironment = emptyMap(), jobs = null, children = null,
             diagnostic = { diagnostic(it) },
@@ -1035,6 +1049,7 @@ internal class DesktopSuperAgent(
         manager.shutdown().join()
         CompletableFuture.allOf(*contexts.values.map { it.finishClose() }.toTypedArray()).join()
         synchronized(bindingLock) { bindingJournal.close() }
+        standing?.close()
         io.shutdown()
         check(io.awaitTermination(10, TimeUnit.SECONDS) && timer.awaitTermination(10, TimeUnit.SECONDS)) { "Desktop workspace I/O did not stop" }
     }

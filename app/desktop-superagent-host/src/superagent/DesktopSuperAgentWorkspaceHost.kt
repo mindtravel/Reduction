@@ -223,7 +223,9 @@ class DesktopSuperAgentWorkspaceHost(
         (workerEnvironment+publicEnvironment(runtime,ticket).associate{it.key to it.value}).filterKeys(::publicVariableName)
             .also { values->require(values.values.none{it.contains('\u0000')}) }
     override fun environment(ticket:Ticket)=environmentVariables(requireNotNull(owner) { "Workspace host has not been bound" },ticket)
-    override fun sourceLink(trigger: Trigger) = source.sourceLink(trigger)
+    /** A trigger with no Source channel has no link; the beta master's own messages are one such source. */
+    override fun sourceLink(trigger: Trigger): CompletionStage<Map<String, String>> =
+        if (trigger.channel == null) CompletableFuture.completedFuture(emptyMap()) else source.sourceLink(trigger)
     override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
         access.readRepository(path, directory, signal)
     override fun checkedImText(text:String)=validateImText(text)

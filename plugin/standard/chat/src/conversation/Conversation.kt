@@ -730,6 +730,34 @@ class Conversation(
         return true
     }
 
+    /**
+     * Persists one assistant message the master produced without a chat turn waiting for it,
+     * such as a relayed worker result. The delivery id is stable, so a restart or a retry never
+     * adds the same line twice. Returns false only when the caller should retry later.
+     */
+    @Synchronized
+    fun acceptStandingReply(deliveryId: String, content: String, speech: String?, at: Long): Boolean {
+        if (!ensureHistory()) return false
+        require(deliveryId.isNotBlank()) { "A standing reply needs a stable delivery id" }
+        val lineId = existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
+        if (lineId in workspaceDeliveryReceipts) return true
+        if (at <= clearedAt) return true
+        if (activeOrigins.isNotEmpty()) return false
+        if (content.isBlank()) return true
+        if (lines.any { it.id == lineId }) return true
+        val previousAt = lines.lastOrNull()?.at ?: 0L
+        val time = maxOf(previousAt, at)
+        val updated = lines.toMutableList().apply { add(ContextLine(lineId, Role.ASSISTANT, content, time, speech = speech)) }
+        if (historyWriter?.save(historySnapshot(updated, receipts = workspaceDeliveryReceipts + lineId), false) != SaveResult.SAVED)
+            return false
+        workspaceDeliveryReceipts += lineId
+        lines.add(updated.last())
+        runCatching { emitter.onHistoryChanged() }
+        runCatching { onWorkspaceDelivery(lineId, speech ?: content) }
+        runCatching { onChange() }
+        return true
+    }
+
     private fun historySnapshot(entries: List<ContextLine>, receipts: Set<String> = workspaceDeliveryReceipts,
                                 clearTime: Long = clearedAt, uploads: List<ChatUpload> = emptyList()) =
         HistoryRepository.Snapshot(entries.mapIndexed { index, line ->

@@ -1,9 +1,14 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.model.ChatRequest
@@ -14,13 +19,27 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The master session and the inbox the beta conversation writes into. */
-internal class BetaConversationRuntime(val masterId: String, val sessions: WorkerSessions)
+internal class BetaConversationRuntime(
+    val masterId: String,
+    val sessions: WorkerSessions,
+    /** Present in the real host; absent keeps the transport-only engine tests working. */
+    val workspace: WorkspaceRuntime? = null,
+)
 
 /**
  * Sends a chat turn straight into the one master session and returns what it submitted as its
  * terminal answer. The whole answer arrives at once; this engine does not stream tokens.
+ *
+ * Before the prompt it records the user message as one engine trigger, delivered to the message's
+ * own thread and to the origin threads of live tickets dispatched from the same conversation.
+ * No evaluation pass is requested: a message that reached no ticket is removed from the thread's
+ * pending list in the same command.
  */
-internal class BetaConversationEngine(private val open: () -> BetaConversationRuntime) : ChatEngine {
+internal class BetaConversationEngine(
+    private val originOf: (String) -> DispatchOrigin? = { null },
+    private val relay: BetaConversationRelay? = null,
+    private val open: () -> BetaConversationRuntime,
+) : ChatEngine {
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
         val text = request.messages.lastOrNull { it.role == Role.USER }?.content?.trim().orEmpty()
         if (text.isEmpty()) {
@@ -31,6 +50,73 @@ internal class BetaConversationEngine(private val open: () -> BetaConversationRu
             callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
             return
         }
+        val workspace = runtime.workspace
+        val origin = originOf(request.turnId)
+        val prompt = if (origin != null && workspace != null && relay != null) {
+            val message = try { receive(runtime, workspace, origin, text) } catch (failure: Throwable) {
+                callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
+                return
+            }
+            betaPrompt(message.first, message.second)
+        } else text
+        relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
+        if (relay != null) runThroughRelay(runtime, relay, request, prompt, callbacks)
+        else runWithLocalListener(runtime, request, prompt, callbacks)
+    }
+
+    /** One quiet engine command: receive, and keep a message that reached no ticket out of eval. */
+    private fun receive(runtime: BetaConversationRuntime, workspace: WorkspaceRuntime,
+                        origin: DispatchOrigin, text: String): Pair<Trigger, List<com.mindtravel.reduction.plugin.harness.superagent.core.Ticket>> {
+        return workspace.command {
+            workspace.quietly {
+                val trigger = betaUserTrigger(workspace, origin, text)
+                workspace.engine.receive(trigger)
+                val stored = workspace.store.triggers.get(trigger.id) ?: trigger
+                val disposition = workspace.store.triggers.disposition(stored.id)
+                if (disposition?.fanout.isNullOrEmpty()) {
+                    val key = threadKey(stored.threads.first())
+                    workspace.store.atomic {
+                        workspace.store.threads.get(key)?.let { thread ->
+                            if (thread.pending.remove(stored.id)) workspace.store.threads.save(thread)
+                        }
+                    }
+                }
+                val delivered = disposition?.fanout.orEmpty().mapNotNull { id ->
+                    workspace.store.tickets.get(id)?.takeIf(::liveTicket)
+                }
+                stored to delivered
+            }
+        }.get()
+    }
+
+    private fun runThroughRelay(runtime: BetaConversationRuntime, relay: BetaConversationRelay,
+                                request: ChatRequest, prompt: String, callbacks: ChatCallbacks) {
+        val turn = relay.beginTurn()
+        val cancelHook = request.cancellation.onCancel {
+            runtime.sessions.cancel(runtime.masterId)
+            relay.cancelTurn(turn)
+        }
+        try {
+            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer).toCompletableFuture().get()
+            callbacks.onCompleted(turn.answer.get())
+        } catch (failure: ExecutionException) {
+            callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")
+        } catch (failure: CancellationException) {
+            callbacks.onFailed(failure.message ?: "回复已取消")
+        } catch (failure: InterruptedException) {
+            Thread.currentThread().interrupt()
+            callbacks.onFailed("回复已取消")
+        } catch (failure: Throwable) {
+            callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
+        } finally {
+            cancelHook.close()
+            if (!turn.answer.isDone) relay.cancelTurn(turn)
+        }
+    }
+
+    /** Transport-only path for tests that do not open a real runtime. */
+    private fun runWithLocalListener(runtime: BetaConversationRuntime, request: ChatRequest,
+                                     prompt: String, callbacks: ChatCallbacks) {
         val terminal = AtomicBoolean()
         val answer = CompletableFuture<String>()
         val listener = object : NativeSessionListener {
@@ -56,7 +142,7 @@ internal class BetaConversationEngine(private val open: () -> BetaConversationRu
             if (terminal.compareAndSet(false, true)) answer.completeExceptionally(CancellationException("回复已取消"))
         }
         try {
-            runtime.sessions.prompt(runtime.masterId, request.turnId, text, DeliveryMode.Steer).toCompletableFuture().get()
+            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer).toCompletableFuture().get()
             callbacks.onCompleted(answer.get())
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")
