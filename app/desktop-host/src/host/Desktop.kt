@@ -2,14 +2,14 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
 import com.mindtravel.reduction.app.desktopcommon.host.WorkspaceStartup
-import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
@@ -262,36 +262,28 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
-    private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins, settings::load) }
 
     private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
-        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSuperAgentHarness() } },
+        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSelectedHarness() } },
     )
 
-    private fun receiveTaskAnswer(message: String, note: String, deliveryId: String, session: String): Boolean =
-        conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-
-    private fun createSuperAgentHarness(): DesktopTaskHarness {
-        val services = SuperAgentHarnessServices(
+    private fun createSelectedHarness(): DesktopTaskHarness {
+        val services = DesktopHarnessServices(
             data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
             workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
             object : DesktopPeerAuthority {
                 override fun current(): String? = phoneAssistant.activeSource()
                 override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
             }, { Logs.add(it) }, company,
-            superAgentTools.researchSettings, superAgentTools::registerNativeTools,
+            integrationConfig, toolPlugins,
             { page.onTasksChanged() })
         val context = com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
             com.mindtravel.reduction.runtime.api.CancelSignal(),
-            mapOf(SuperAgentHarnessServices::class.java to services))
+            mapOf(DesktopHarnessServices::class.java to services))
         val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
-            WORKSPACE_HARNESS, context) as SuperAgentHarnessPluginContract
-        return desktopSuperAgentHarness(
-            File(data, "native-runtime/assistant-questions.sqlite3"),
-            activePhone = { phoneAssistant.activeSource() },
-            receiveAnswer = ::receiveTaskAnswer,
-        ) { plugin.create(context) }
+            WORKSPACE_HARNESS, context) as DesktopHarnessPlugin
+        return plugin.create(context)
     }
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 

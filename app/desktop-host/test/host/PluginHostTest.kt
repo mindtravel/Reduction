@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
@@ -13,16 +14,16 @@ class PluginHostTest {
     @Test fun theHostDiscoversTheMainAndSideHarnesses() {
         val host = PluginHost.shared()
         assertEquals("superagent", host.require(PluginKind.HARNESS, "superagent").id)
-        assertTrue(host.require(PluginKind.HARNESS, "superagent") is SuperAgentHarnessPluginContract)
+        assertTrue(host.require(PluginKind.HARNESS, "superagent") is DesktopHarnessPlugin)
         val side = host.all(HarnessPlugin::class.java).filterIsInstance<SideHarnessFactory>()
         assertTrue(side.any { it.id == "opencode" })
     }
 
     @Test fun theHostAsksForARegisteredHarness() {
         val id = WORKSPACE_HARNESS
-        assertEquals(SuperAgentHarnessPlugin.ID, id)
+        assertEquals("superagent", id)
         assertEquals(id, PluginHost.shared().require(PluginKind.HARNESS, id).id)
-        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, id) is SuperAgentHarnessPluginContract)
+        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, id) is DesktopHarnessPlugin)
     }
 
     @Test fun theHostDiscoversEveryStandardComponent() {
