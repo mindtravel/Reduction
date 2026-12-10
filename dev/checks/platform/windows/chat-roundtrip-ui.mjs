@@ -55,7 +55,9 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
         assert.equal(userMessages.at(-1), edited);
       }
       const content = modelRequests === 1 ? reply : editedReply;
-      const packet = {choices:[{index:0,delta:{content},finish_reason:'stop'}]};
+      const call = {index:0,id:randomUUID(),type:'function',
+        function:{name:'submit_reply',arguments:JSON.stringify({speech_summary:content,full_reply:content})}};
+      const packet = {choices:[{index:0,delta:{tool_calls:[call]},finish_reason:'tool_calls'}]};
       res.writeHead(200, {'Content-Type':'text/event-stream'}).end('data: ' + JSON.stringify(packet) + '\n\ndata: [DONE]\n\n');
     } catch (error) {
       modelError = error;
