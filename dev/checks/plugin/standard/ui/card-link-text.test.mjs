@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardLinkMarkdown, appendCardLinkText } from '../../../../../build/generated/webAssets/js/features/cards/card-link-text.js';
+import { cardLinkMarkdown, appendCardLinkText, stripBareCardReferences } from '../../../../../build/generated/webAssets/js/features/cards/card-link-text.js';
 
 function render(text, formatText) {
   const nodes = [];
@@ -32,4 +32,11 @@ test('ordinary markup, external URLs, code samples and malformed targets stay li
   assert.deepEqual(render(plain), [plain]);
   assert.deepEqual(render(plain + '[实际](#card=4)'), [plain, ['实际', '#card=4']]);
   assert.deepEqual(render('单个 ` [实际](#card=4)'), ['单个 ` ', ['实际', '#card=4']]);
+});
+
+test('a bare card target disappears and its name stays in plain text', () => {
+  const text = '已按要求在 personal 卡片「InSunday/智能调货」'
+    + '（#card=16294234-15bb-3df8-b3aa-474cd6ce7cb2）末尾追加一节';
+  assert.deepEqual(render(text), ['已按要求在 personal 卡片「InSunday/智能调货」末尾追加一节']);
+  assert.equal(stripBareCardReferences(text).includes('#card='), false);
 });

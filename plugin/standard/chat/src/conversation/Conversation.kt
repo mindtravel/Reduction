@@ -23,6 +23,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.V
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextLine
+import com.mindtravel.reduction.plugin.standard.chat.reply.CardReferenceText
 import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
@@ -706,14 +707,18 @@ class Conversation(
             return true
         }
         val origin = lines.indexOfFirst { it.id == originMessageId && it.at == originAt && it.role == Role.USER }
-        val content = if (reportCaption != null) summary else listOf(summary.trim(), question.trim()).filter(String::isNotEmpty).distinct().joinToString("\n\n")
+        // A card target is navigation, not text: the reader and the listener get the name only.
+        val shown = CardReferenceText.body(summary).trim()
+        val spoken = reportCaption?.let(CardReferenceText::speech)?.takeIf(String::isNotBlank)
+        val content = if (reportCaption != null) shown else listOf(shown, CardReferenceText.body(question).trim())
+            .filter(String::isNotEmpty).distinct().joinToString("\n\n")
         if (content.isEmpty()) return false
         // Normal history retention does not cancel ongoing work. Append if the question aged out.
         var next = if (origin >= maxOf(0, lines.size + 1 - KEPT_LINES)) origin + 1 else lines.size
         while (next < lines.size && lines[next].role == Role.ASSISTANT) next++
         val previousAt = lines.getOrNull(next - 1)?.at ?: originAt
         val at = lines.getOrNull(next)?.let { maxOf(previousAt, it.at - 1) } ?: maxOf(previousAt, System.currentTimeMillis())
-        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = reportCaption)) }
+        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = spoken)) }
         val deliveryEvents = diagnostics.prepared(originMessageId, "conversation.delivery.persisted",
             JSONObject().put("messageId", lineId).put("content", content).put("at", at),
             identity)
@@ -743,11 +748,13 @@ class Conversation(
         if (lineId in workspaceDeliveryReceipts) return true
         if (at <= clearedAt) return true
         if (activeOrigins.isNotEmpty()) return false
-        if (content.isBlank()) return true
+        val shown = CardReferenceText.body(content).trim()
+        val spoken = speech?.let(CardReferenceText::speech)?.takeIf(String::isNotBlank)
+        if (shown.isBlank()) return true
         if (lines.any { it.id == lineId }) return true
         val previousAt = lines.lastOrNull()?.at ?: 0L
         val time = maxOf(previousAt, at)
-        val updated = lines.toMutableList().apply { add(ContextLine(lineId, Role.ASSISTANT, content, time, speech = speech)) }
+        val updated = lines.toMutableList().apply { add(ContextLine(lineId, Role.ASSISTANT, shown, time, speech = spoken)) }
         if (historyWriter?.save(historySnapshot(updated, receipts = workspaceDeliveryReceipts + lineId), false) != SaveResult.SAVED)
             return false
         workspaceDeliveryReceipts += lineId
