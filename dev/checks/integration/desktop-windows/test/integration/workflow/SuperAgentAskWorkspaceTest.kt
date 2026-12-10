@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness

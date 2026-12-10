@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
@@ -118,12 +119,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
-
-/** Short device authorization gates; never wait for a Runtime future inside one. */
-internal interface DesktopPeerAuthority {
-    fun current(): String?
-    fun <T> withCurrent(action: (String?) -> T): T
-}
 
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(

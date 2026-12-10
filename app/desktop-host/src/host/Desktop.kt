@@ -2,7 +2,7 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
