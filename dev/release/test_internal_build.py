@@ -319,20 +319,30 @@ class FrontendReportTest(unittest.TestCase):
 
 
 class FrontendPlatformTest(unittest.TestCase):
-    def test_the_windows_desktop_host_is_decided_from_the_release_environment(self):
+    def test_the_windows_desktop_host_requires_a_runnable_windows_java(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            runnable = root / "java"
+            runnable.write_text("#!/bin/sh\nexit 0\n")
+            runnable.chmod(0o755)
+            broken = root / "broken-java"
+            broken.write_text("#!/bin/sh\nexit 1\n")
+            broken.chmod(0o755)
             self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, builder.frontend_platform_reason({}))
             self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN,
-                             builder.frontend_platform_reason({"SystemRoot": ""}))
+                             builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": ""}))
             self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN,
-                             builder.frontend_platform_reason({"SystemRoot": str(root)}))
-            powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe"
-            powershell.parent.mkdir(parents=True)
-            powershell.write_text("fixture PowerShell")
-            self.assertIsNone(builder.frontend_platform_reason({"SystemRoot": str(root)}))
+                             builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": str(root / "missing")}))
+            self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN,
+                             builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": str(broken)}))
+            self.assertIsNone(builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": str(runnable)}))
+            home = root / "jdk"
+            (home / "bin").mkdir(parents=True)
+            (home / "bin/java.exe").write_text(runnable.read_text())
+            (home / "bin/java.exe").chmod(0o755)
+            self.assertIsNone(builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA_HOME": str(home)}))
 
-    def test_a_missing_windows_host_is_recorded_before_any_npm_command_runs(self):
+    def test_a_missing_windows_java_is_recorded_before_any_npm_command_runs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             evidence = root / "attempt" / "journey"
@@ -342,7 +352,7 @@ class FrontendPlatformTest(unittest.TestCase):
             (distribution / "lib/desktop.jar").write_bytes(b"frozen jar")
             with patch.object(builder.subprocess, "run", side_effect=AssertionError("npm must not run")):
                 with self.assertRaises(builder.FrontendNotRun) as raised:
-                    builder.verify_frontend(root, distribution, evidence, {"SystemRoot": ""})
+                    builder.verify_frontend(root, distribution, evidence, {"REDUCTION_WINDOWS_JAVA": ""})
             receipt = raised.exception.receipt
             self.assertEqual(root / "attempt" / "frontend-platform.json", receipt)
             self.assertEqual("not-run", json.loads(receipt.read_text())["status"])
@@ -615,19 +625,18 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         jar = distribution / "lib/desktop.jar"
         jar.parent.mkdir(parents=True)
         jar.write_bytes(b"frozen fixture jar")
-        windows_host = self.root / "windows-host"
-        powershell = windows_host / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        powershell.parent.mkdir(parents=True)
-        powershell.write_text("fixture PowerShell")
-        env = {**os.environ, "HOME": str(self.root), "SystemRoot": str(windows_host),
+        fake_java = self.root / "fake-java"
+        fake_java.write_text("#!/bin/sh\nexit 0\n")
+        fake_java.chmod(0o755)
+        env = {**os.environ, "HOME": str(self.root), "REDUCTION_WINDOWS_JAVA": str(fake_java),
                "NPM_CONFIG_OFFLINE": "true",
                "NPM_CONFIG_CACHE": str(self.root / "npm-cache"), "NPM_CONFIG_USERCONFIG": os.devnull}
-        with patch.dict(os.environ, {"REDUCTION_TEST_JAVA": "/fixture/java", "CHROME_PATH": "/fixture/chrome"}):
+        with patch.dict(os.environ, {"CHROME_PATH": "/fixture/chrome"}):
             builder.verify_frontend(snapshot, distribution, evidence, env)
         self.assertEqual(json.loads((evidence / "report.json").read_text()), {
             **frontend_fixture(builder.sha(jar), 2),
             "cwd": str(snapshot / "dev/checks"), "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
-            "REDUCTION_TEST_JAVA": "/fixture/java", "CHROME_PATH": "/fixture/chrome"})
+            "REDUCTION_TEST_JAVA": str(fake_java), "CHROME_PATH": "/fixture/chrome"})
         self.assertTrue((evidence.parent / "npm.log").is_file())
         self.assertEqual(json.loads((evidence.parent / "ui-regression/report.json").read_text()), quick_ui_fixture())
         # Even an exit code of zero cannot admit a missing or failing quick report.
@@ -644,7 +653,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         with self.assertRaises(subprocess.CalledProcessError):
             builder.verify_frontend(snapshot, distribution, retry, env)
         self.assertFalse((retry / "report.json").exists())
-        with patch("internal_build.subprocess.run"):
+        with patch("internal_build.subprocess.run"), patch.object(builder, "windows_java_runs", return_value=True):
             jar.write_bytes(b"another build")
             with self.assertRaisesRegex(ValueError, "frozen desktop JAR"):
                 builder.verify_frontend(snapshot, distribution, evidence, env)
@@ -655,13 +664,14 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         real_frontend = builder.verify_frontend
 
         def without_windows_host(snapshot, distribution, evidence, env):
-            return real_frontend(snapshot, distribution, evidence, {**env, "SystemRoot": ""})
+            return real_frontend(snapshot, distribution, evidence,
+                                 {**env, "REDUCTION_WINDOWS_JAVA": "", "REDUCTION_WINDOWS_JAVA_HOME": ""})
 
         with patch.object(builder, "materialize_inputs", return_value={}), \
                 patch.object(builder, "gradle", side_effect=self.fake_gradle), \
                 patch.object(builder, "verify_android_desktop", return_value="a" * 64), \
                 patch.object(builder, "verify_frontend", side_effect=without_windows_host):
-            with self.assertRaisesRegex(builder.FrontendNotRun, "not-run: Windows host required"):
+            with self.assertRaisesRegex(builder.FrontendNotRun, "not-run: Windows Java required"):
                 builder.build_internal(self.repo, self.state)
         failure = json.loads((self.state / "internal/last-failure.json").read_text())
         self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, failure["error"])

@@ -310,20 +310,6 @@ prepare_phase() {
     python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
 }
 
-windows_environment() {
-    # A WSL shell started without interop variables still needs the Windows locations
-    # that the Windows distribution and its checks read.
-    [ -n "${SystemRoot:-}" ] && return
-    local cmd="${REDUCTION_WINDOWS_CMD}" values
-    [ -x "$cmd" ] || return
-    values="$(cd /tmp && "$cmd" /c 'echo %SystemRoot%^|%USERPROFILE%^|%APPDATA%^|%LOCALAPPDATA%' 2>/dev/null | tr -d '\r' | tail -1)"
-    IFS='|' read -r SystemRoot USERPROFILE APPDATA LOCALAPPDATA <<<"$values"
-    # The release JVM runs on Linux; give it the mounted paths it can open.
-    SystemRoot="$(wslpath -u "$SystemRoot")"; USERPROFILE="$(wslpath -u "$USERPROFILE")"
-    APPDATA="$(wslpath -u "$APPDATA")"; LOCALAPPDATA="$(wslpath -u "$LOCALAPPDATA")"
-    export SystemRoot USERPROFILE APPDATA LOCALAPPDATA
-}
-
 background() {
     local phase="$1" digest unit state
     local -a branch_env=()
@@ -340,7 +326,6 @@ background() {
             fi ;;
         *) die "usage: release.sh background {internal|prepare CHANNEL VERSION --candidate SHA256}" ;;
     esac
-    windows_environment
     # systemd --user does not inherit the developer shell PATH. Carry the
     # resolved toolchain and the machine-specific release settings into the
     # worker so every child sees the same tools. Only variables the build and
@@ -357,7 +342,7 @@ background() {
                 REDUCTION_ANDROID_CERT_SHA256 REDUCTION_ANDROID_KEYSTORE_PROPERTIES \
                 REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 \
                 REDUCTION_UPDATE_PUBLISH \
-                SystemRoot USERPROFILE APPDATA LOCALAPPDATA WSL_INTEROP WSL_DISTRO_NAME; do
+                WSL_INTEROP WSL_DISTRO_NAME; do
         [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
     done
     digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
@@ -642,7 +627,6 @@ check() {
     local log="$STATE/check-internal.log" started status reason candidate
     require_clean_tree
     env_require "${ENV_INTERNAL[@]}"
-    windows_environment
     mkdir -p "$STATE" || exit 1
     started="$(now_ns)"
     timing_root
@@ -688,7 +672,6 @@ case "$cmd" in
     internal)
         [ "$#" -eq 1 ] || die "usage: release.sh internal"
         env_require "${ENV_INTERNAL[@]}"
-        windows_environment
         with_build_lock bash "$ROOT/dev/release/channels.sh" internal ;;
     quick)
         [ "$#" -le 2 ] || die "usage: release.sh quick [--desktop-only]"
@@ -698,7 +681,6 @@ case "$cmd" in
             desktop_only=(--desktop-only)
         fi
         env_require "${ENV_INTERNAL[@]}"
-        windows_environment
         with_build_lock bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
     check)
         [ "$#" -eq 1 ] || die "usage: release.sh check"
@@ -707,9 +689,6 @@ case "$cmd" in
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
         env_require "${ENV_RELEASE[@]}"
-        # The frontend journey starts the Windows desktop host; a foreground run needs the
-        # same Windows locations the background submitter passes to its unit.
-        windows_environment
         with_build_lock ship "$channel" "$version" ;;
     release)
         promotion_args "$@"

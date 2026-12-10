@@ -133,6 +133,7 @@ def build_environment(work, internal):
     # The Linux workspace supervisor starts a resource-limited scope on the current user bus.
     keys = ("PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
             "PYTHON", "NODE", "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+            "REDUCTION_WINDOWS_JAVA", "REDUCTION_WINDOWS_JAVA_HOME",
             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),
@@ -177,7 +178,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     return hashlib.sha256(raw).hexdigest()
 
 
-FRONTEND_PLATFORM_NOT_RUN = "not-run: Windows host required"
+FRONTEND_PLATFORM_NOT_RUN = "not-run: Windows Java required"
 
 
 class FrontendNotRun(RuntimeError):
@@ -189,18 +190,53 @@ class FrontendNotRun(RuntimeError):
         self.receipt = receipt
 
 
+def windows_java(env):
+    """Return the Windows Java executable that runs the shipped desktop host.
+
+    The frontend journey exercises the Windows distribution, so it needs a Windows
+    JVM. On WSL the configured home is a Windows path; its ``bin/java.exe`` is
+    addressed through the mounted path. A native Windows host uses the path directly.
+    """
+    def mounted(value):
+        if platform.system() != "Windows" and re.match(r"^[A-Za-z]:[\\/]", value) and shutil.which("wslpath"):
+            try:
+                return subprocess.run(["wslpath", "-u", value], check=True, capture_output=True,
+                                      text=True).stdout.strip()
+            except (OSError, subprocess.CalledProcessError):
+                return ""
+        return value
+
+    explicit = str(env.get("REDUCTION_WINDOWS_JAVA") or "").strip()
+    if explicit:
+        return mounted(explicit)
+    home = str(env.get("REDUCTION_WINDOWS_JAVA_HOME") or "").strip()
+    if not home:
+        # On native Windows the build shell's JDK is already a Windows JVM.
+        if platform.system() == "Windows" and env.get("JAVA_HOME"):
+            return str(Path(env["JAVA_HOME"]) / "bin" / "java.exe")
+        return ""
+    return mounted(str(Path(home) / "bin" / "java.exe"))
+
+
+def windows_java_runs(java):
+    if not java:
+        return False
+    executable = java if "/" in java or "\\" in java else shutil.which(java)
+    if not executable or not Path(executable).is_file():
+        return False
+    try:
+        return subprocess.run([executable, "-version"], check=True, capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def frontend_platform_reason(env):
     """Return the recorded reason the Windows desktop host cannot run, or None.
 
-    The shipped host is the Windows distribution. On WSL it starts under a Linux JVM only
-    when the release shell exported a mounted ``SystemRoot`` (see release.sh
-    ``windows_environment``); ``WindowsDesktopPlatform`` reads that directory for its
-    settings protection (PowerShell). A native Windows host supplies the same variables.
+    The shipped host is the Windows distribution. It must start under a Windows Java,
+    so this records not-run unless one is configured and actually runnable.
     """
-    root = str(env.get("SystemRoot") or "").strip()
-    if not root:
-        return FRONTEND_PLATFORM_NOT_RUN
-    if not (Path(root) / "System32/WindowsPowerShell/v1.0/powershell.exe").is_file():
+    if not windows_java_runs(windows_java(env)):
         return FRONTEND_PLATFORM_NOT_RUN
     return None
 
@@ -208,11 +244,11 @@ def frontend_platform_reason(env):
 def verify_frontend(snapshot, distribution, evidence, env, timing=None):
     desktop_jar = distribution / "lib/desktop.jar"
     jar_sha = sha(desktop_jar)
-    java = os.environ.get("REDUCTION_TEST_JAVA") or (
-        str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else "java")
+    java = windows_java(env)
     frontend_env = {**env, "REDUCTION_WEB_ASSETS": str(snapshot / "build/generated/webAssets"),
                     "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
-                    "REDUCTION_TEST_JAVA": java, "REDUCTION_UI_EVIDENCE": str(evidence),
+                    "REDUCTION_WINDOWS_JAVA": java, "REDUCTION_TEST_JAVA": java,
+                    "REDUCTION_UI_EVIDENCE": str(evidence),
                     "CHROME_PATH": os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"}
     reason = frontend_platform_reason(frontend_env)
     if reason:
