@@ -16,6 +16,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
@@ -224,7 +225,17 @@ internal class DesktopSuperAgent(
         val registered=bindingJournal.resolve(library,project,root,fingerprint,legacyFingerprint)
         return DesktopWorkspaceBinding(project,registered.workspace,root,library,registered.authorizationId,registered.stateDirectoryName)
     }
-    override fun scope(project: String): String = runCatching { binding(project).authorizationId }.getOrDefault("")
+    /**
+     * A folder the person sees but that has no runtime of its own belongs to no per-folder task
+     * store: only the harness's hidden global runtime carries tasks. Such a folder has no scope.
+     */
+    private fun folderOnly(project: String, settings: AppSettings = savedSettings()): Boolean =
+        !builtinWorkspace.listed && project != builtinWorkspace.id &&
+            project in builtinWorkspace.listedProjects(settings) &&
+            project !in builtinWorkspace.managedProjects(settings)
+
+    override fun scope(project: String): String =
+        if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
     private fun checkBinding(expected: DesktopWorkspaceBinding) {
         check(!closed.get() && binding(expected.project) == expected) { "工作区、卡库或授权已变化" }
     }
@@ -944,6 +955,13 @@ internal class DesktopSuperAgent(
         }.also { if (it) { wake(); tasksChanged() } }
     override fun read(project: String, query: String?, offset: Long): JSONObject {
         require(offset >= 0)
+        // A folder row under a hidden global runtime has no tasks of its own. The task list and
+        // its counts live on the one 全部任务 row, so a read aimed at a folder is empty, not a
+        // reason to open a second runtime.
+        if (folderOnly(project)) return JSONObject().put("protocol", "superagent-workspace-v1")
+            .put("workspaceIdentity", "").put("workspaceBinding", "")
+            .put("tickets", JSONArray()).put("tickets_total", 0)
+            .put("offset", offset).put("has_more", false)
         val registered = binding(project)
         val reference = registered.workspace
         val value = manager.read(reference, query).join().put("protocol", "superagent-workspace-v1")
@@ -978,21 +996,48 @@ internal class DesktopSuperAgent(
      */
     private fun registeredTaskCounts(registered: DesktopWorkspaceBinding): JSONObject =
         manager.taskCounts(registered).also { checkBinding(registered) }
-    override fun taskCounts(project: String): JSONObject = registeredTaskCounts(binding(project))
+    override fun taskCounts(project: String): JSONObject =
+        if (folderOnly(project)) JSONObject() else registeredTaskCounts(binding(project))
     override fun taskDetails(project: String, query: String?, offset: Long): JSONObject = read(project, query, offset)
-    override fun workspaces(): JSONObject = JSONObject().put("protocol", "superagent-workspace-v1").put("workspaces", JSONArray(
-        builtinWorkspace.managedProjects(savedSettings()).filter {
-            builtinWorkspace.listed || it != builtinWorkspace.id
-        }.mapNotNull { project ->
-            val directory = settings().agentDirectories.singleOrNull { it.projectId == project } ?: return@mapNotNull null
-            val current = runCatching { binding(directory.projectId) }.getOrNull()
-            val counts = current?.let { registered ->
-                runCatching { registeredTaskCounts(registered) }.getOrNull()
-            }
-            JSONObject().put("project", directory.projectId).put("name", directory.projectId)
-                .put("scope", current?.authorizationId.orEmpty()).put("writable", directory.writable)
+
+    /**
+     * The person's folders, separate from the runtimes this harness keeps open. A hidden global
+     * runtime contributes one 全部任务 row with the four counts and no folder of its own; the
+     * person's folders carry their permission only. The old harness keeps one row with counts per
+     * folder exactly as before.
+     */
+    override fun workspaces(): JSONObject {
+        val current = savedSettings()
+        val managed = builtinWorkspace.managedProjects(current).toSet()
+        val listed = builtinWorkspace.listedProjects(current)
+        val directories = builtinWorkspace.effectiveSettings(current).agentDirectories
+            .filter { it.projectId.isNotBlank() }.associateBy { it.projectId }
+        fun row(project: String, name: String, directory: AgentDirectory?, allTasks: Boolean,
+                folderOnly: Boolean): JSONObject {
+            val registered = if (folderOnly) null else runCatching { binding(project) }.getOrNull()
+            val counts = registered?.let { runCatching { registeredTaskCounts(it) }.getOrNull() }
+            val available = directory?.let {
+                runCatching { platform.localPath(it.path).isDirectory }.getOrDefault(false)
+            } ?: false
+            return JSONObject().put("project", project).put("name", name)
+                .put("scope", registered?.authorizationId.orEmpty())
+                .put("writable", directory?.writable ?: false)
+                .put("available", available || registered != null)
                 .put("taskCounts", counts ?: JSONObject.NULL)
-        }))
+                .apply { if (allTasks) put("allTasks", true) }
+                .apply { if (folderOnly) put("folderOnly", true) }
+        }
+        val rows = ArrayList<JSONObject>()
+        for (project in listed) {
+            val directory = directories[project] ?: continue
+            rows += row(project, project, directory, allTasks = false, folderOnly = project !in managed)
+        }
+        for (project in managed.filter { it !in listed }) {
+            rows += row(project, if (project == builtinWorkspace.id) "全部任务" else project,
+                directories[project], allTasks = true, folderOnly = false)
+        }
+        return JSONObject().put("protocol", "superagent-workspace-v1").put("workspaces", JSONArray(rows))
+    }
     override fun panel(request: WorkspacePanelRequest, phone: WorkspaceAuthorization?): JSONObject {
         val registered = binding(request.project)
         fun authorize() {
@@ -1025,6 +1070,8 @@ internal class DesktopSuperAgent(
     }
     override fun change(project: String, id: String, action: String, expectedScope: String?,
                authority: WorkspaceAuthorization?): JSONObject {
+        // Folder rows show permissions only; task actions stay on the one 全部任务 row.
+        require(!folderOnly(project)) { "文件夹不单独承载任务" }
         val registered = binding(project)
         val reference = registered.workspace
         require(expectedScope == null || expectedScope == registered.authorizationId) { "工作区绑定已变化" }
@@ -1052,7 +1099,19 @@ internal class DesktopSuperAgent(
         tasksChanged()
         return result
     }
-    override fun openFolder(project: String) = platform.openFolder(binding(project).root)
+    override fun openFolder(project: String) {
+        // A folder row opens the person's saved directory directly; it does not need a runtime.
+        if (folderOnly(project)) {
+            val directory = requireNotNull(settings().agentDirectories.singleOrNull { it.projectId == project }) {
+                "工作区未绑定"
+            }
+            val root = platform.localPath(directory.path).canonicalFile
+            require(root.isDirectory) { "工作区目录不可用" }
+            platform.openFolder(root)
+            return
+        }
+        platform.openFolder(binding(project).root)
+    }
     override fun close() {
         if (closed.compareAndSet(false, true)) timer.shutdown()
         manager.shutdown().join()

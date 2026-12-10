@@ -979,6 +979,11 @@
   }
   .directory-manage:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   @media(hover:hover){ .directory-manage:hover { background:var(--panel-2); } }
+  /* One global task row above the folders: the four counts live here once under a single-store harness. */
+  .all-tasks-row { --indent:0; --type-step:0px; --directory-base:var(--desktop-text-size,var(--type-size-body)); width:auto; margin:4px 20px 0; }
+  .all-tasks-row[hidden] { display:none; }
+  .all-tasks-row .directory-label { font-weight:550; }
+  .all-tasks-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   @media(max-width:600px){
     .directory-workspace-meta { gap:5px; }
     .directory-row .directory-task-counts { gap:5px; }

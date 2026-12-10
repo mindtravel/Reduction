@@ -476,7 +476,80 @@ try {
     assert.deepEqual(pageD.previewErrors, []);
   } finally { await pageD.browserContext().close(); }
 
-  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioD]).sort();
+  // The beta harness has one task store: the person's folders show permissions only, and one
+  // 全部任务 row above them carries the four counts from that store.
+  const scenarioE = [];
+  const pageE = await open(envelope([
+    {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
+    {project: 'study', name: 'study', writable: false, available: true, folderOnly: true, taskCounts: null},
+    {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
+      allTasks: true, taskCounts: counts(1, 2, 3, 4)},
+  ]), {tasks: superagentTasks});
+  try {
+    await waitState(pageE, 'reduction', 'Decorated');
+    await waitState(pageE, 'study', 'Decorated');
+    const reduced = await pageE.$eval(row(pageE, 'reduction'), el => ({
+      permission: el.querySelector('.directory-access')?.textContent,
+      counts: el.querySelectorAll('[data-task-count]').length,
+      folder: Boolean(el.querySelector('.directory-folder-button')),
+      manage: el.querySelector('.directory-manage')?.textContent,
+    }));
+    assert.deepEqual(reduced, {permission: '读写', counts: 0, folder: true, manage: '管理'},
+      'a beta folder row keeps its permission, folder icon and 管理 but no counts');
+    const studied = await pageE.$eval(row(pageE, 'study'), el => ({
+      permission: el.querySelector('.directory-access')?.textContent,
+      counts: el.querySelectorAll('[data-task-count]').length,
+    }));
+    assert.deepEqual(studied, {permission: '只读', counts: 0});
+    const allTasks = await pageE.evaluate(() => {
+      const element = document.getElementById('allTasksRow');
+      const shown = element && (typeof element.checkVisibility === 'function'
+        ? element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+        : element.getBoundingClientRect().width > 0);
+      return {
+        shown, text: element?.textContent || '',
+        counts: [...element.querySelectorAll('[data-task-count]')].map(counter => ({
+          key: counter.dataset.taskCount, value: Number(counter.textContent.trim())})),
+        manage: element.querySelector('.directory-manage')?.textContent,
+      };
+    });
+    assert.equal(allTasks.shown, true, 'the 全部任务 row is shown above the folder rows');
+    assert(allTasks.text.includes('全部任务'));
+    assert.equal(allTasks.manage, '管理');
+    assert.deepEqual(allTasks.counts.map(({key, value}) => [key, value]),
+      [['succeeded', 1], ['inProgress', 2], ['waiting', 3], ['interrupted', 4]]);
+    const facts = await pageFacts(pageE);
+    assert.equal(facts.counts.length, 4, 'the four counts are drawn exactly once, on 全部任务');
+    assert(facts.counts.every(count => count.folder === null), 'no folder row carries a count');
+    scenarioE.push({event: 'FD01', state: 'Decorated'});
+
+    await pageE.click('#allTasksRow .directory-label');
+    await pageE.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'tasks');
+    await pageE.waitForSelector('#runRows [data-native-ticket]', {visible: true});
+    const management = await pageE.$eval('#runRows', el => ({
+      text: el.innerText, heading: el.querySelector('h2')?.textContent || ''}));
+    assert(management.text.includes('核对目录任务'));
+    assert(management.heading.includes('全部任务'), 'the task view names 全部任务: ' + management.heading);
+    const call = (await pageE.evaluate(() => window.workspaceFixture.snapshot())).calls
+      .filter(item => item.action === 'tasks').at(-1);
+    assert.deepEqual({project: call.args.project, scope: call.args.scope},
+      {project: 'beta', scope: 'scope-beta'}, 'the one task view reads the beta runtime');
+    scenarioE.push({event: 'FD10', state: 'Managing'});
+    await pageE.click('#runRows button::-p-text(关闭)');
+    await waitState(pageE, 'reduction', 'Decorated');
+    await pageE.waitForFunction(() => document.querySelector('#runProgress')?.classList.contains('hidden'));
+    scenarioE.push({event: 'FD11', state: 'Decorated'});
+
+    await pageE.click(row(pageE, 'reduction') + ' .directory-label');
+    await waitState(pageE, 'reduction', 'Expanded');
+    await pageE.click(row(pageE, 'reduction') + ' .directory-label');
+    await waitState(pageE, 'reduction', 'Decorated');
+    scenarioE.push({event: 'FD04', state: 'Expanded'});
+    scenarioE.push({event: 'FD05', state: 'Decorated'});
+    assert.deepEqual(pageE.previewErrors, []);
+  } finally { await pageE.browserContext().close(); }
+
+  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioD, scenarioE]).sort();
   const tampered = structuredClone(scenarioA);
   tampered[0].state = 'Plain';
   assert.throws(() => diagram.machine.verifyTrace(tampered), /FD01/);
@@ -491,7 +564,7 @@ try {
     missingManagementEdge: 'rejected at FD11', missingSettingsEdge: 'rejected at FD14'};
   report.status = 'passed';
   report.edges = covered;
-  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioD];
+  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE];
   console.log('PASS card directory workspace rows ' + covered.join(' '));
 } catch (error) {
   report.status = 'failed';
