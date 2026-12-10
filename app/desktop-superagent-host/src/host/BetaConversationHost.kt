@@ -1,0 +1,97 @@
+package com.mindtravel.reduction.app.desktopsuperagent.host
+
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
+import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
+import org.json.JSONArray
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Everything the beta harness needs beyond the shared desktop host: the master prompt, the turn
+ * to original-message hand-off the host already makes, and the one conversation relay.
+ */
+internal class BetaConversationHost(
+    private val conversation: () -> Conversation,
+    private val masterPrompt: () -> String = ::betaMasterPrompt,
+) {
+    private val origins = ConcurrentHashMap<String, DispatchOrigin>()
+    val relay = BetaConversationRelay(conversation)
+
+    fun prompt(): String = masterPrompt()
+
+    fun engine(open: () -> BetaConversationRuntime) =
+        BetaConversationEngine(originOf = origins::get, relay = relay, open = open)
+
+    /** Records the host's existing capabilities hand-off without adding a field to ChatRequest. */
+    fun harness(base: DesktopTaskHarness): DesktopTaskHarness =
+        object : DesktopTaskHarness, TaskHarness by base, FolderTaskFacts by base {
+            override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
+                                       target: String, notify: Boolean, authority: WorkspaceAuthorization?): AssistantToolsBinding {
+                if (origin != null) origins[turn] = origin
+                return base.bindAssistant(origin, turn, access, target, notify, authority)
+            }
+        }
+}
+
+private fun readResource(path: String): String =
+    BetaConversationHost::class.java.classLoader.getResourceAsStream(path)
+        ?.use { String(it.readBytes(), Charsets.UTF_8) }
+        ?: error("Missing packaged file: $path")
+
+/** The beta master's own draft prompt; it names only the six tools the shelf leaves visible. */
+internal fun betaMasterPrompt(): String = readResource("superagent-beta/prompts/orchestrator.md")
+
+/** The same identities AssistantIngress.submit uses, so the engine treats the message as one event. */
+internal fun betaUserTrigger(runtime: WorkspaceRuntime, origin: DispatchOrigin, text: String): Trigger {
+    val reference = AssistantMessageRef(requireNotNull(origin.libraryId) { "Original library identity is missing" },
+        requireNotNull(origin.conversationId) { "Original conversation identity is missing" }, origin.messageId)
+    val threads = linkedSetOf(AssistantIngress.thread(reference))
+    for (ticket in betaLiveTickets(runtime, reference)) {
+        runtime.store.triggers.get(ticket.origin.triggerId)?.threads?.firstOrNull()?.let(threads::add)
+    }
+    val workspace = runtime.config.workspace
+    return Trigger(
+        id = AssistantIngress.triggerId(reference), source = AssistantIngress.SOURCE, threads = threads.toList(),
+        actor = ActorRef(AssistantIngress.SOURCE, "person"), human = true, addressed = "direct",
+        at = instantTime(Instant.ofEpochMilli(origin.at)), text = text,
+        // No channel: a beta ticket must never post through the old assistant result/ack channel.
+        meta = linkedMapOf(
+            "libraryId" to reference.libraryId, "conversationId" to reference.conversationId,
+            "originMessageId" to reference.messageId, "workspaceId" to workspace.id,
+            "workspaceBinding" to workspace.bindingId,
+        ),
+    )
+}
+
+/** Tickets a follow-up reaches: live ones dispatched from this same conversation. */
+internal fun betaLiveTickets(runtime: WorkspaceRuntime, reference: AssistantMessageRef): List<Ticket> =
+    runtime.store.tickets.list().filter { ticket ->
+        ticket.ended == null && runtime.store.triggers.get(ticket.origin.triggerId)?.let { trigger ->
+            trigger.source == AssistantIngress.SOURCE &&
+                trigger.meta["libraryId"] == reference.libraryId &&
+                trigger.meta["conversationId"] == reference.conversationId
+        } == true
+    }
+
+/** One card-shaped prompt: the message, and where the engine already delivered it. */
+internal fun betaPrompt(trigger: Trigger, delivered: List<Ticket>): String {
+    val value = triggerMessage(trigger).put("kind", "message")
+    if (delivered.isNotEmpty()) value.put("delivered_to", JSONArray(delivered.map(::ticketCard)))
+    return jsonText(value)
+}
