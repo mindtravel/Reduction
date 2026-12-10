@@ -28,7 +28,7 @@ internal interface SuperAgentHarnessPluginContract : HarnessPlugin {
 
 /** Registered in META-INF/services so the desktop host builds SuperAgent without naming its class. */
 internal class SuperAgentHarnessPlugin : SuperAgentHarnessPluginContract {
-    override val id = "superagent"
+    override val id = ID
     override val capabilities = setOf("task-harness")
     override val exclusiveGroup = "harness"
 
@@ -43,6 +43,10 @@ internal class SuperAgentHarnessPlugin : SuperAgentHarnessPluginContract {
             registerNativeTools = services.registerNativeTools,
             tasksChanged = services.tasksChanged,
         )
+    }
+
+    companion object {
+        const val ID = "superagent"
     }
 }
 

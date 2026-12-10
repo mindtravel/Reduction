@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
@@ -617,7 +618,7 @@ class Conversation(
         val mirrored = event.optBoolean("mirrored")
         val targetSource = event.optString("targetSource").takeIf(String::isNotBlank)
         val recipientSource = event.optString("recipientSource").takeIf(String::isNotBlank)
-        val deliveryLibrary = if (event.optString("protocol") == "superagent-conversation-v1")
+        val deliveryLibrary = if (event.optString("protocol") == ConversationDeliveryProtocol.PROTOCOL)
             event.getString("libraryId").also { require(it.isNotBlank()) } else null
         val diagnostic = diagnostics.context(originId)?.child("notification",
             JSONObject().put("originAt", at).put("deliveryId", id)

@@ -18,6 +18,13 @@ class PluginHostTest {
         assertTrue(side.any { it.id == "opencode" })
     }
 
+    @Test fun theHostAsksForARegisteredHarness() {
+        val id = WORKSPACE_HARNESS
+        assertEquals(SuperAgentHarnessPlugin.ID, id)
+        assertEquals(id, PluginHost.shared().require(PluginKind.HARNESS, id).id)
+        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, id) is SuperAgentHarnessPluginContract)
+    }
+
     @Test fun theHostDiscoversEveryStandardComponent() {
         val ids = PluginHost.shared().all(StandardPlugin::class.java).map { it.id }.toSet()
         assertEquals(setOf("chat", "cards", "settings", "tasks", "voice"), ids)

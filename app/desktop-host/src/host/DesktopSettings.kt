@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
 import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
@@ -48,7 +49,7 @@ class DesktopSettings(private val directory: File, private val library: LibraryS
     private val cipher: SettingsCipher
     companion object {
         fun openExisting(config: File, data: File): DesktopSettings {
-            val database = File(data, "personal.sqlite3")
+            val database = File(data, PERSONAL_LIBRARY_FILE)
             require(database.isFile) { "个人库不存在" }
             return DesktopSettings(config, LibrarySettings(com.mindtravel.reduction.data.storage.library.PersonalStore(
                 com.mindtravel.reduction.data.storage.JdbcLedger(database))))

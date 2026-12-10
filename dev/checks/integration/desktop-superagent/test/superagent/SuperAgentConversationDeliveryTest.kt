@@ -71,6 +71,15 @@ class SuperAgentConversationDeliveryTest {
     @get:Rule val folder=TemporaryFolder()
     private fun fixture(name:String="delivery")=DeliveryFixture(File(folder.root,name))
 
+    /** Stored delivery ids digest the protocol name, so these exact bytes must never move. */
+    @Test fun deliveryIdentifierBytesStayStable():Unit=fixture().use { h->
+        val fixed=SuperAgentConversationDelivery(ConversationDeliveryScope("workspace-1","binding-1","library-1"),
+            JdbcSqliteDatabase(File(h.root,"stable-delivery.sqlite")),h,{0})
+        try {
+            assertEquals("048cc3da029dfa4e950e9a35b08608ca36321ff6c07eac563275a910f5c26dfb",fixed.deliveryId("core-1"))
+        } finally { fixed.close() }
+    }
+
     @Test fun originalThreadReadsThePersistedAnswerRouteTopic():Unit=fixture().use { h->
         h.phone.store.transaction{put(PersonalMessage(MessageId("answer-message"),"user","Saved answer",1000))}
         val reference=AssistantMessageRef(h.library.value,"assistant-main","answer-message")
