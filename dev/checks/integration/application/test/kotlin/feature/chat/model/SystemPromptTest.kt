@@ -125,17 +125,21 @@ class SystemPromptTest {
         assertEquals("unchanged-label",settings.promptLibrary.forAssistant()?.model)
     }
 
-    @Test fun packagedAssistantUsesTheStructuredReplyToolForBothFields() {
+    @Test fun packagedAssistantLeavesTheReplyContractToTheSubmitReplyTool() {
         PromptSources.clear()
         val body = PromptPack.resource("workflow/assistant").body
-        assertTrue("The final response must use the host-enforced tool", body.contains("submit_reply"))
-        assertTrue("The speech field is explicit", body.contains("speech_summary"))
-        assertTrue("The full body field is explicit", body.contains("full_reply"))
-        assertTrue("The style belongs in the prompt", body.contains("speech_summary 不是 full_reply 的截断或复述"))
+        assertFalse("The prompt no longer names the reply tool", body.contains("submit_reply"))
+        assertFalse(body.contains("speech_summary"))
+        assertFalse(body.contains("full_reply"))
         assertFalse("The old marker protocol is not a prompt contract", body.contains("【口播】"))
+        val tool = com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool().spec
+        assertEquals("submit_reply", tool.name)
+        assertEquals(listOf("speech_summary", "full_reply"), tool.parameters.map { it.name })
+        assertTrue("The writing rule belongs in the tool description",
+            tool.parameters.first { it.name == "speech_summary" }.description.contains("不是 full_reply 的截断或复述"))
         for (canDelegate in listOf(false, true)) {
             val prompt = SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑", canDelegate)
-            assertTrue(prompt.contains("submit_reply"))
+            assertFalse(prompt.contains("submit_reply"))
             assertFalse(prompt.contains("【口播】"))
         }
     }
@@ -155,7 +159,7 @@ class SystemPromptTest {
             repeat(2) {
                 PromptSources.configure(root)
                 assertEquals(packaged.source, PromptPack.resource("workflow/assistant").source)
-                assertTrue(SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑").contains("submit_reply"))
+                assertTrue(SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑").contains("运行在电脑上的对话助手"))
                 org.junit.Assert.assertArrayEquals("Resolving an old default must preserve its original bytes", before, original.readBytes())
                 PromptSources.clear()
             }
