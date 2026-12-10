@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { verifySettingsAppearance } from './settings-appearance-ui.mjs';
+import { MODEL_PLUGIN_CATALOG } from '../../../../build/generated/webAssets/js/core/settings-template.js';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
+const providerIds = MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles).map(profile => profile.id);
 
 export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
   const puppeteer = require('puppeteer-core');
@@ -77,7 +79,7 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
     await openSettings();
     for (const [role, select] of roles) {
       const options = await page.$$eval('#' + select + ' option', entries => entries.map(option => option.value));
-      assert.deepEqual(options, ['deepseek']);
+      assert.deepEqual(options, providerIds);
       await page.select('#' + select, 'deepseek');
     }
     await save();
