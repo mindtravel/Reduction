@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
@@ -19,7 +20,7 @@ object DesktopPreviewModelKeys {
             Files.isDirectory(path, NOFOLLOW_LINKS)) { "Expected a dedicated preview profile" }
         val receipt = JSONObject(Files.readString(path.resolve("preview-profile.json")))
         require(receipt.getString("status") == "ready" && receipt.getString("profile") == path.fileName.toString())
-        for (name in listOf("config", "data", "data/personal.sqlite3", "config/settings-key.v1")) {
+        for (name in listOf("config", "data", "data/$PERSONAL_LIBRARY_FILE", "config/settings-key.v1")) {
             val child = path.resolve(name)
             require(!Files.isSymbolicLink(child) && child.toRealPath().startsWith(path.toRealPath()))
         }
@@ -31,7 +32,7 @@ object DesktopPreviewModelKeys {
         val previous = checkedProfile(args[0])
         val fresh = checkedProfile(args[1])
         require(!Files.isSameFile(previous, fresh))
-        require(!Files.isSameFile(previous.resolve("data/personal.sqlite3"),fresh.resolve("data/personal.sqlite3")))
+        require(!Files.isSameFile(previous.resolve("data/$PERSONAL_LIBRARY_FILE"),fresh.resolve("data/$PERSONAL_LIBRARY_FILE")))
         fun settings(path: Path) = DesktopSettings.openExisting(path.resolve("config").toFile(), path.resolve("data").toFile())
         val preview = settings(previous).loadForEdit().roleModels
         val dest = settings(fresh)
