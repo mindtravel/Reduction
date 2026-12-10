@@ -7,7 +7,7 @@ package com.mindtravel.reduction.plugin.standard.chat.reply
  * because neither a reader nor a listener should receive a formula, a command or an id.
  */
 object CardReferenceText {
-    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
+    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)(?<!\]\()#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
     private val escapedPunctuation = Regex("""\\([!-/:-@\[-`{-~])""")
     private val fencedCode = Regex("""(?s)```.*?```""")
     private val inlineCode = Regex("""(`+)(?:(?!\1).)*?\1""")
@@ -29,7 +29,7 @@ object CardReferenceText {
         value = markdownLink.replace(value, "$1")
         value = latex.replace(value, " ")
         value = html.replace(value, " ")
-        value = removeBare(value)
+        value = stripBare(value)
         value = value.lines().filterNot { line ->
             val bars = line.count { it == '|' }
             bars >= 2 || line.trim().matches(Regex("""\|?[\s:-]+\|[\s:|-]*"""))
@@ -42,22 +42,9 @@ object CardReferenceText {
         return value
     }
 
-    /** Remove bare targets while keeping canonical card links, which the renderer turns into their name. */
+    /** A canonical link's own target follows `](`, so that one target stays; every other bare target goes. */
     private fun stripBare(text: String): String {
-        val out = StringBuilder()
-        var cursor = 0
-        for (link in markdownLink.findAll(text)) {
-            out.append(removeBare(text.substring(cursor, link.range.first)))
-            out.append(link.value)
-            cursor = link.range.last + 1
-        }
-        out.append(removeBare(text.substring(cursor)))
-        return out.toString()
-    }
-
-    /** A bare target becomes a space; text without one keeps every byte, repeated spaces included. */
-    private fun removeBare(text: String): String {
-        if ("#card=" !in text) return text
+        if (!bareCard.containsMatchIn(text)) return text
         var value = bareCard.replace(text, " ")
         value = Regex("""[ \t]{2,}""").replace(value, " ")
         return Regex("""[ \t]+([，。；：！？、,.!?;:])""").replace(value, "$1")
