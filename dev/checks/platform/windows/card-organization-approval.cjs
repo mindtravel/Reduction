@@ -1,4 +1,5 @@
 const { postCards } = require('../../support/card-write-fixture.cjs');
+const { openFolderTasks } = require('../../support/browser/folder-task-entry.cjs');
 // Run with node dev/checks/platform/windows/workspace-dag.cjs --organizer-approval.
 const assert = require('node:assert/strict');
 const {createHash, randomUUID} = require('node:crypto');
@@ -82,9 +83,8 @@ module.exports = async function verifyApproval({host, post, wait, selectedCard, 
     const page = await browser.newPage({viewport:{width:1200,height:900}});
     page.on('request',r=>{if(new URL(r.url()).pathname==='/chief/approve-organization')approvals++;});
     await page.goto(host);
-    await page.locator('#openTasks').click();
+    await openFolderTasks(page,'beta');
     const tasks = page.locator('#runRows');
-    await tasks.locator('[data-workspace="beta"]').click();
     await tasks.getByText(request.goal,{exact:true}).last().click();
     const review = tasks.getByRole('button',{name:'查看整理建议'});
     await review.click();

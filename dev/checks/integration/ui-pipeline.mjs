@@ -92,6 +92,7 @@ for (const [id, script] of [
   ['themed-controls', '../plugin/standard/ui/control-contract.mjs'], ['phone-connection', '../plugin/standard/ui/phone-connection-contract.mjs'],
   ['chat-composer', '../plugin/standard/ui/chat-composer-contract.mjs'],
   ['card-directory', '../plugin/standard/ui/card-directory-folding.mjs'],
+  ['card-directory-workspaces', '../plugin/standard/ui/card-directory-workspaces.mjs'],
   ['question-inbox', '../plugin/standard/tasks/question-inbox-contract.mjs'],
   ['shared-model-settings', '../plugin/standard/settings/shared-model-settings-ui.mjs'],
   ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],

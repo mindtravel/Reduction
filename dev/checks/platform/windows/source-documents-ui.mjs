@@ -6,6 +6,7 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { verifyCardDirectory } from '../../plugin/standard/ui/card-directory-interactions.mjs';
+import { openFolderTasks } from '../../support/browser/folder-task-entry.cjs';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
 
@@ -190,9 +191,7 @@ export async function verifySourceDocuments(host, writable, readonly) {
     await pdf.waitForFunction(selector=>document.querySelector(selector)?.textContent === '第 2 / 2 页',{},pdfStatus);
     assert.deepEqual(await pixel(),[0,0,255,255]);
 
-    await pdf.click('#openTasks');
-    await pdf.waitForSelector('[data-workspace="paper"]',{visible:true});
-    await pdf.click('[data-workspace="paper"]');
+    await openFolderTasks(pdf,'paper');
     await pdf.waitForSelector('.chief-filter-button',{visible:true});
     await pdf.click('.chief-filter-button');
     await pdf.select('select[aria-label="工单视图"]','originals');

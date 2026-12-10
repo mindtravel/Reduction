@@ -42,6 +42,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAge
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspaceHost
+import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
@@ -154,7 +155,7 @@ internal class DesktopSuperAgent(
     private val tasksChanged: () -> Unit = {},
     /** What the assistant has asked a workspace and is waiting to hear. Tests inject a short limit. */
     private val questions: WorkspaceQuestions = WorkspaceQuestions()
-) : SuperAgentWorkspaceHost {
+) : SuperAgentWorkspaceHost, FolderTaskFacts {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val peerSettings = PeerSettingsGate(peer, settingsLock)
     private val timer = Executors.newSingleThreadScheduledExecutor { task -> java.lang.Thread(task, "superagent-delivery").apply { isDaemon = true } }
@@ -916,11 +917,20 @@ internal class DesktopSuperAgent(
         checkBinding(registered)
         return value.put("workspaceIdentity",reference.bindingId).put("workspaceBinding",registered.authorizationId)
     }
+    /**
+     * Counts come from the ticket store behind the workspace, not from a UI cache. They are read
+     * before any engine starts, so the read-only database scan in [DesktopWorkspaces] stays the
+     * source; it now sits behind this harness-neutral interface.
+     */
+    private fun registeredTaskCounts(registered: DesktopWorkspaceBinding): JSONObject =
+        manager.taskCounts(registered).also { checkBinding(registered) }
+    override fun taskCounts(project: String): JSONObject = registeredTaskCounts(binding(project))
+    override fun taskDetails(project: String, query: String?, offset: Long): JSONObject = read(project, query, offset)
     override fun workspaces(): JSONObject = JSONObject().put("protocol", "superagent-workspace-v1").put("workspaces", JSONArray(
         settings().agentDirectories.filter { it.projectId.isNotBlank() }.map { directory ->
             val current = runCatching { binding(directory.projectId) }.getOrNull()
             val counts = current?.let { registered ->
-                runCatching { manager.taskCounts(registered).also { checkBinding(registered) } }.getOrNull()
+                runCatching { registeredTaskCounts(registered) }.getOrNull()
             }
             JSONObject().put("project", directory.projectId).put("name", directory.projectId)
                 .put("scope", current?.authorizationId.orEmpty()).put("writable", directory.writable)

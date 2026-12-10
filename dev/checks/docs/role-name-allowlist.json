@@ -624,6 +624,12 @@
     "class": "B"
   },
   {
+    "glob": "dev/checks/plugin/standard/ui/card-directory-workspaces.mjs",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
     "glob": "dev/checks/plugin/standard/ui/design-regression.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "served web-bundle filename/selector kept for installed clients.",
@@ -777,6 +783,12 @@
     "glob": "docs/plugin/standard/tasks/question-inbox.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "served web-bundle filename/selector kept for installed clients.",
+    "class": "B"
+  },
+  {
+    "glob": "docs/plugin/standard/tasks/superagent-workspace-ui.md",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "Documents served web-bundle filenames and selectors kept for installed clients.",
     "class": "B"
   },
   {
