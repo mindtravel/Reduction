@@ -356,6 +356,25 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertNotIn("internal", actions)
         self.assertEqual(actions, ["prepare", "promote"])
 
+    def test_ship_refuses_a_seal_made_from_another_source_tree(self):
+        self.init_clean_repo(self.candidate)
+        path = self.save_seal(candidate="d" * 64)
+        before = path.read_bytes()
+        result = self.run_entry("ship", "beta", self.version)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already sealed from candidate " + "d" * 64, result.stderr)
+        self.assertIn("bump the version", result.stderr)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual([row for row in self.observed() if row[0] in ("channels", "powershell")], [])
+
+    def test_ship_resumes_a_seal_made_from_this_source_tree(self):
+        self.init_clean_repo(self.candidate)
+        first = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(first.returncode, 0)
+        second = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn(f"internal: skipped (seal already names candidate {self.candidate})", second.stdout)
+
     def test_ship_install_failure_publishes_nothing_and_gives_one_resume_line(self):
         result = self.run_entry("ship", "beta", self.version, FIXTURE_INSTALL_EXIT="1")
         self.assertNotEqual(result.returncode, 0)

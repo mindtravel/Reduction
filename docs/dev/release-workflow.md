@@ -14,6 +14,8 @@ bash dev/release/release.sh ship CHANNEL VERSION
 
 它依次执行 `doctor`、`internal`、`prepare`、`install`、`promote`、`verify`。`internal` 生成的候选摘要自动传给 `prepare`，不需要手写 `--candidate`。某个阶段的回执已经存在且与当前输入一致时，命令跳过该阶段并用一行说明。失败时只输出一行：阶段、原因和恢复命令；修复后重跑同一条 `ship` 就从失败阶段继续。`install` 失败时不会上传任何文件，公网清单保持不变。`ship` 不会询问任何问题。
 
+一个版本号只封存一份源码。这个版本已经封存、而当前源码算出的候选与封存里的不同（例如试装之后又改了代码）时，`ship` 在构建和上传之前拒绝，并提示换一个版本号；它不会把旧封存件当作新代码发出去。源码没变时照常从失败阶段继续。
+
 ```mermaid
 flowchart LR
   Source[确认本次源码] ==> Internal[冻结并验证内部候选]

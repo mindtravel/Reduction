@@ -559,6 +559,14 @@ ship() {
 
     if [ -f "$seal" ]; then
         candidate="$(seal_candidate "$seal" || true)"
+        if [ -n "$candidate" ]; then
+            # A seal belongs to one source tree. Reusing it after the tree moved would publish
+            # content that was never gated for this version; that needs a new version instead.
+            current="$(current_internal_candidate || true)"
+            if [ -n "$current" ] && [ "$current" != "$candidate" ]; then
+                die "ship: $channel $version is already sealed from candidate $candidate, but this tree is $current; bump the version instead of reusing a stale seal"
+            fi
+        fi
     fi
     if [ -n "$candidate" ]; then
         say "internal: skipped (seal already names candidate $candidate)"
