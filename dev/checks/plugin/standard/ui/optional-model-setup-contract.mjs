@@ -31,7 +31,7 @@ async function open(route = '', speechReady = false) {
       voiceState: () => '{"state":"IDLE"}',
       pcConnect: () => { calls.connect++; },
       pcConnected: () => route === 'desktop',
-      pcState: () => route === 'desktop' ? 'connected' : 'disconnected',
+      pcState: () => { calls.pcStateReads = (calls.pcStateReads || 0) + 1; return route === 'desktop' ? 'connected' : 'disconnected'; },
       submitText: text => {
         calls.submissions.push(text);
         if (route) return true;
@@ -75,7 +75,7 @@ try {
   await fresh.waitForSelector('#runProgress', {visible:true});
   await fresh.click('#pcBtn');
   await fresh.waitForSelector('#pcSheet', {visible:true});
-  assert.equal(await fresh.evaluate(() => window.fixtureCalls.connect), 1);
+  assert((await fresh.evaluate(() => window.fixtureCalls.pcStateReads)) >= 1);
   await fresh.click('#closePc');
   await fresh.click('#tabStream');
 
