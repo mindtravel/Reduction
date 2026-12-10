@@ -32,7 +32,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `app/desktop-host/src/http/DesktopHttpRoutes.kt` | B | HTTP path shared with deployed desktop/phone clients. |
 | `app/desktop-host/src/integrations/ZhihuStaffMcp.kt` | A | Historical session/endpoint retained for already-registered clients; no current launcher is renamed. |
 | `app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt` | B | paired-phone operation name. |
-| `app/desktop-host/test/host/ProfileTemplateTest.kt` | B | Fixture writes the version-1 tools.json shape this release still emits for Stable. |
+| `app/desktop-common/test/host/ProfileTemplateTest.kt` | B | Fixture writes the version-1 tools.json shape this release still emits for Stable. |
 | `build.gradle.kts` | A | Build comment explaining an already-archived legacy harness. |
 | `data/src/storage/library/PersonalTypes.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `data/src/storage/library/RoleNameMigration.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
