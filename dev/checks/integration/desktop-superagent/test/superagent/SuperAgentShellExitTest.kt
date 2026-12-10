@@ -40,7 +40,7 @@ class SuperAgentShellExitTest {
         val signal = CancelSignal()
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", workspace,
             { AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, false, projectId = "personal"))) },
-            CardSources(File(state, "mounts.json")), listOf(state), { WorkspaceGrant(personal = true) })
+            CardSources(File(state, "mounts.json")), listOf(state), permissions = { WorkspaceGrant(personal = true) })
         val shell = WorkspaceFileToolProvider.shell(DesktopRuntime.company, signal, { policy.requireBinding(); checkAccess() }, listOf(workspace, state), state,
             WorkspaceShellInputs(workspace, policy, TaskOriginals(File(state, "objects"), state), JSONObject()),
             { false }, { _, _ -> error("Card CLI was not enabled") }, workingDirectory = work)

@@ -33,7 +33,7 @@ internal fun verifyGitHubFeedbackCards(temp: File) {
     val cards = testCards(File(folder, "cards"))
     val settings = AppSettings(opencodeEnabled = true, agentDirectories = listOf(AgentDirectory(root.path, false, projectId = "personal")))
     val grant = WorkspaceGrant(card = setOf("read","edit","deliver"))
-    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", root, { settings }, CardSources(File(folder, "mounts")), emptyList()) { grant }
+    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", root, { settings }, CardSources(File(folder, "mounts")), emptyList(), permissions = { grant })
     val catalog = WorkspaceTools({ grant }) {}
     val target = "Project/Community"
     var elsewhere = ""
