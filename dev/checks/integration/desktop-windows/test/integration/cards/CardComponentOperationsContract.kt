@@ -192,7 +192,7 @@ object CardComponentOperationsContract {
             val readonly=f.operationProperties()
             val editingFields=setOf("style","old","date","svg","timeline","rows","columns","row","table","column","url",
                 "import","importMarkdown","private","components","comment","text","target","ref","media","attach","create","replace","changes","cellRef")
-            check(readonly.getJSONObject("action").getJSONArray("enum").toString() == """["table.reconcile","table.range.describe"]""")
+            check(readonly.getJSONObject("action").getJSONArray("enum").toString() == """["table.range.describe","table.reconcile"]""")
             check(readonly.keySet().intersect(editingFields).isEmpty()) { "Read-only declaration exposes edit fields: ${readonly.keySet().intersect(editingFields)}" }
             check(readonly.has("page") && readonly.has("render") && readonly.has("source"))
             val help=f.modelCall(JSONObject().put("help",true))

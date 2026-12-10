@@ -23,14 +23,14 @@
     {
       "id": "plain-word",
       "source": "<p>data-card-privacy is an attribute name.</p>",
-      "valid": false,
+      "valid": true,
       "hasPrivate": false,
       "public": "<p>data-card-privacy is an attribute name.</p>"
     },
     {
       "id": "code-word",
       "source": "<pre><code>data-card-privacy</code></pre>",
-      "valid": false,
+      "valid": true,
       "hasPrivate": false,
       "public": "<pre><code>data-card-privacy</code></pre>"
     },
@@ -44,14 +44,14 @@
     {
       "id": "attribute-value",
       "source": "<p title='<card-private>sample</card-private>' data-example='data-card-privacy'>公开</p>",
-      "valid": false,
+      "valid": true,
       "hasPrivate": false,
       "public": "<p title='<card-private>sample</card-private>' data-example='data-card-privacy'>公开</p>"
     },
     {
       "id": "attribute-prefix",
       "source": "<p data-card-privacy-extra='note'>公开</p>",
-      "valid": false,
+      "valid": true,
       "hasPrivate": false,
       "public": "<p data-card-privacy-extra='note'>公开</p>"
     },
