@@ -111,7 +111,23 @@ bash dev/release/release.sh check
 | 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码检查 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，不重新构建安装包 |
 
-独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
+独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
+
+根门禁与 `release.sh check` 现在使用同一组检查。此前 `release.sh check` 额外运行、而 `:verifyRelease` 没有的三个检查是：
+
+| 检查 | 命令 | 额外条件 |
+| --- | --- | --- |
+| 快速界面回归 | `npm run test:ui --prefix dev/checks -- --quick --output <目录>` | Chrome |
+| 前端旅程 | `npm run test:frontend --prefix dev/checks` | 能启动 Windows 桌面宿主 |
+| 发布工具 Python 测试 | `python3 -m unittest discover -s dev/release -p 'test_*.py'` | Linux/WSL，含 `REDUCTION_TEST_CADDY` |
+
+现在 `:verifyRelease` 通过 `dev/release/run_release_gate.py` 运行这三项，快速界面和前端旅程的命令由 `dev/release/internal_build.py` 单处定义，发行流水线也调用同一份，因此手工 `:verifyRelease` 退出 0 与 `release.sh check` 通过覆盖同一组检查。`release.sh check` 仍负责冻结源码、生成候选摘要并把 `:verifyRelease` 的结论写入内部候选回执，`prepare` 仍从该冻结源码重建渠道产物。`release.sh check` 还会构建内部 APK 和 Windows 包、核对源码身份与签名并封存候选；这些是产物步骤，不是可重复的源码检查，仍只在 `internal` 阶段执行。
+
+Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPowerShell/v1.0/powershell.exe`）的机器上启动。门禁复用 `internal_build.frontend_platform_reason` 判定：无法运行时打印一行 `not-run: <原因>` 并让门禁失败，只有显式传入 `-PallowFrontendNotRun=true` 才把它记为已知未运行。快速界面只依赖 Chrome，不需要 Windows，始终运行。
+
+发布工具 Python 测试显式选择它们验证的旧路由发布模式（`REDUCTION_UPDATE_PUBLISH=`），因为发行机环境可能已切到文件发布；文件发布由 `test_publish_files.py` 单独覆盖，不能用环境兜底把失败测试跳过。
+
+快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
 
 根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 

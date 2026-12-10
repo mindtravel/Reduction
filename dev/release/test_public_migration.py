@@ -147,6 +147,7 @@ class PublicMigrationTest(unittest.TestCase):
     traces=[]
 
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": ""}))
         self.temp=tempfile.TemporaryDirectory(prefix="controlled-migration-",dir="/tmp")
         self.addCleanup(self.temp.cleanup)
         self.fixture=MigrationFixture(Path(self.temp.name),self.addCleanup)
