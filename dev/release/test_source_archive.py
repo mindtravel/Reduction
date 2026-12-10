@@ -10,8 +10,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from source_archive import (LEGACY_ROOT_FILES, ROOT_FILES, inventory, selected, unpack_source,
-                            write_ci_inputs, write_source_archive)
+from source_archive import (LEGACY_ROOT_FILES, ROOT_FILES, inventory, selected, source_paths,
+                            unpack_source, write_ci_inputs, write_source_archive)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -336,11 +336,33 @@ class SourceArchiveTest(unittest.TestCase):
     def test_every_module_gradle_registers_is_frozen(self):
         # settings.gradle.kts registers a module wherever a build file exists; the frozen
         # source must carry every one of them or the frozen build cannot resolve its projects.
-        listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
+        listed = source_paths(ROOT)
         builds = [name for name in listed if PurePosixPath(name).name in ("build.gradle.kts", "build.gradle")
                   and not name.startswith("archive/")]
         self.assertGreater(len(builds), 40)
         self.assertEqual(sorted(name for name in builds if not selected(name)), [])
+
+    def test_release_hooks_travel_with_the_frozen_source(self):
+        # The lock test runs the shipped hook against a fixture repository. Without these
+        # files the frozen snapshot could only skip that test, so they must be in the source.
+        for name in (".githooks/pre-commit", ".githooks/pre-push"):
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / name).is_file())
+                self.assertTrue(selected(name))
+                self.assertIn(name, source_paths(ROOT))
+
+    def test_snapshot_walk_lists_only_selected_regular_files(self):
+        # A snapshot is not a git checkout, so the tests enumerate it by walking. The
+        # production `runtime/` namespace must survive that walk while build output does not.
+        snapshot = self.root / "snapshot"
+        for name, data in (("runtime/loading/src/Kept.kt", b"kept"),
+                           ("archive/old/Old.kt", b"old"),
+                           ("build/Generated.kt", b"build"),
+                           (".githooks/pre-commit", b"hook")):
+            path = snapshot / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.assertEqual(source_paths(snapshot), [".githooks/pre-commit", "runtime/loading/src/Kept.kt"])
 
     def test_retained_root_files_enter_the_frozen_archive(self):
         retained = ROOT_FILES | LEGACY_ROOT_FILES

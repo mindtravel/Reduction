@@ -3,11 +3,11 @@ import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-import subprocess
 import unittest
 from zipfile import ZipFile
 
 import ci_pipeline
+import source_archive
 from verify_windows_receipts import REQUIRED
 
 
@@ -468,10 +468,12 @@ class WorkflowStructureTest(unittest.TestCase):
     def test_every_named_gradle_task_script_and_npm_script_exists(self):
         repo = self.path.parents[2]
         gradle_tasks = set()
-        # Tracked build scripts only: walking the checkout also visits build outputs and caches.
-        tracked = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--", "*.gradle.kts", "*.gradle"],
-                                 capture_output=True, check=True).stdout.decode().split("\0")
-        for name in filter(None, tracked):
+        # Source files only: in a checkout this comes from the index, and in the frozen
+        # snapshot from the same selection applied by walking the extracted archive.
+        tracked = source_archive.source_paths(repo)
+        for name in tracked:
+            if not name.endswith((".gradle.kts", ".gradle")):
+                continue
             build = repo / name
             if Path(name).parts[0] == "archive" or not build.is_file():
                 continue

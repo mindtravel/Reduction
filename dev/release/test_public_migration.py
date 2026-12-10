@@ -19,7 +19,7 @@ from public_migration import LEGACY_FRAGMENT_SHA256, prepare_plan, route_paths
 from public_projection import descriptor_bytes
 from release_protocol import ROUTE_TOOL_SOURCES, verify_route_tools, store_route_tools
 from test_channel_promotion import candidate, TestHost
-from test_release_downloads import DownloadServer, Publication
+from test_release_downloads import DownloadServer, Publication, caddy_binary
 
 ROOT=Path(__file__).resolve().parents[2]
 TX="c"*32
@@ -42,7 +42,7 @@ class CountingBackend(CaddyBackend):
 class MigrationFixture:
     def __init__(self,root,cleanup=None):
         self.root=root
-        self.server=DownloadServer(root,os.environ["REDUCTION_TEST_CADDY"],downloads=False)
+        self.server=DownloadServer(root,caddy_binary(),downloads=False)
         server=self.server
         if cleanup is not None:cleanup(server.stop)
         # Known legacy URLs remain exact; the production wide fragment is the only broad download reader.

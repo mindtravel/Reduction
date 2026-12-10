@@ -10,9 +10,10 @@ by hand, and a release that predates the declarations reads version 1 of every u
 """
 import json
 import re
-import subprocess
 import tarfile
 from pathlib import Path, PurePosixPath
+
+import source_archive
 
 LIBRARY = "personal library"
 DECLARATION = re.compile(
@@ -52,11 +53,11 @@ def declared(sources):
 
 
 def from_tree(root):
-    """Read the tracked sources of a checkout; walking build output would take minutes."""
+    """Read the sources of a checkout or frozen snapshot; walking build output would take minutes."""
     root = Path(root)
-    listed = subprocess.check_output(["git", "ls-files", "-z", "--", "*.kt"], cwd=root).decode("utf-8").split("\0")
+    listed = source_archive.source_paths(root)
     return declared((name, (root / name).read_text(encoding="utf-8"))
-                    for name in sorted(listed) if name and production(name) and (root / name).is_file())
+                    for name in listed if name.endswith(".kt") and production(name) and (root / name).is_file())
 
 
 def from_archive(archive):
