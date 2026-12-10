@@ -227,7 +227,6 @@
   .icon-btn:active { background: var(--panel-2); }
 
   .topbar-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  #voiceModelPicker { max-width: clamp(76px, 16vw, 156px); font: inherit; font-size: .82em; }
   #voiceCredentialDialog { max-width: min(90vw, 24rem); color: var(--text); background: var(--panel); }
 
   .header-actions { display: flex; align-items: center; gap: 2px; }
