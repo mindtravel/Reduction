@@ -230,10 +230,15 @@ internal class DesktopSuperAgent(
      * A folder the person sees but that has no runtime of its own belongs to no per-folder task
      * store: only the harness's hidden global runtime carries tasks. Such a folder has no scope.
      */
-    private fun folderOnly(project: String, settings: AppSettings = savedSettings()): Boolean =
-        !builtinWorkspace.listed && project != builtinWorkspace.id &&
-            project in builtinWorkspace.listedProjects(settings) &&
+    private fun folderOnly(project: String): Boolean {
+        // Read the folder list only when this harness actually hides a global workspace. A
+        // harness that lists its folders (the old one) answers "no" without touching settings,
+        // so [scope] keeps the single settings read inside the binding snapshot.
+        if (builtinWorkspace.listed || project == builtinWorkspace.id) return false
+        val settings = savedSettings()
+        return project in builtinWorkspace.listedProjects(settings) &&
             project !in builtinWorkspace.managedProjects(settings)
+    }
 
     override fun scope(project: String): String =
         if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
