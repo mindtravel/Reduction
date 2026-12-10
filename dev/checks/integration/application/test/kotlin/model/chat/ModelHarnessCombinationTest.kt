@@ -329,26 +329,51 @@ class ModelHarnessCombinationTest {
             deepSeek(provider).use { session ->
                 var executions = 0
                 var rejected = false
+                val appended = mutableListOf<ChatMessage>()
+                val receipts = mutableListOf<Pair<String, String>>()
                 val tools = object : HarnessTools {
                     override fun declarations() = listOf(tool)
                     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
                         executions++; return HarnessToolResult("unexpected", true)
                     }
                 }
-                val hooks = object : HarnessHooks { override fun onFailed(message: String) { rejected = true } }
+                val hooks = object : HarnessHooks {
+                    override fun onFailed(message: String) { rejected = true }
+                    override fun messageAppended(message: ChatMessage, kind: String, id: String, callId: String?) {
+                        appended += message
+                        if (message.role == Role.TOOL) receipts += requireNotNull(callId) to message.content.orEmpty()
+                    }
+                }
                 try { ModelLoop(session, tools, hooks, networkAttempts = 1).run(input()) }
                 catch (_: ModelFailure) { rejected = true }
                 assertTrue(name, rejected); assertEquals(name, 0, executions)
                 val requests = if (name in perCall) ModelLoop.INVALID_CALL_RETRIES + 1 else 1
                 assertEquals(name, requests, provider.wire.size)
+                val expected = if (name == "bad-json") "工具参数必须是完整 JSON 对象" else "工具 lookup 的参数不符合声明"
                 if (name in perCall) {
-                    val expected = if (name == "bad-json") "工具参数必须是完整 JSON 对象" else "工具 lookup 的参数不符合声明"
+                    assertEquals(name, ModelLoop.INVALID_CALL_RETRIES, receipts.size)
+                    assertTrue(name, receipts.all { it.second == expected })
                     assertTrue(name, provider.wire.last().getJSONArray("messages").objects().any {
                         it.optString("role") == "tool" && it.optString("content") == expected
                     })
-                } else assertNull(name, session.exportContinuation())
+                } else assertTrue(name, receipts.isEmpty())
+                val continuation = session.exportContinuation()
+                if (name !in perCall) assertNull(name, continuation)
+                val continuedCalls = continuation?.let { state ->
+                    val calls = JSONObject(state.payload).getJSONArray("calls")
+                    (0 until calls.length()).map { calls.getJSONObject(it).getJSONObject("call").getString("id") }.toSet()
+                }.orEmpty()
+                val appendedCalls = appended.filter { it.role == Role.ASSISTANT }.flatMap { it.toolCalls }.map { it.id }.toSet()
+                val stateCommittedConsistently = continuation != null && receipts.isNotEmpty() &&
+                    receipts.all { (callId, _) -> callId in appendedCalls && callId in continuedCalls }
                 observe(JSONObject().put("case", "invalid-output").put("fault", name).put("toolExecutions", executions)
-                    .put("rejected", rejected).put("httpCalls", provider.wire.size))
+                    .put("rejected", rejected).put("httpCalls", provider.wire.size)
+                    .put("answeredInvalidCalls", receipts.size).put("toolResultAnswered", receipts.isNotEmpty())
+                    .put("sessionContinued", provider.wire.size > 1)
+                    .put("candidateStateCommitted", continuation != null)
+                    .put("stateCommittedConsistently", stateCommittedConsistently)
+                    .put("boundExceededRejected", rejected && provider.wire.size == ModelLoop.INVALID_CALL_RETRIES + 1 &&
+                        receipts.size == ModelLoop.INVALID_CALL_RETRIES))
             }
         }
     }
