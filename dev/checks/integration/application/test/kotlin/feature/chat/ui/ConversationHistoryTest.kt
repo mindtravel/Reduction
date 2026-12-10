@@ -875,8 +875,15 @@ class ConversationHistoryTest {
                 val upstream = object : com.mindtravel.reduction.runtime.model.ChatGateway {
                     override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) {
                         check(request.apiKey == "desktop-only" && request.model == "shared")
-                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
-                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("stop"))
+                        // An assistant turn answers through its reply tool; a consultation answers in text.
+                        if (request.tools.any { it.name == "submit_reply" }) {
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.ToolCallDelta(0, "reply", "submit_reply",
+                                JSONObject().put("speech_summary", "收到。").put("full_reply", "收到。").toString()))
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("tool_calls"))
+                        } else {
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("stop"))
+                        }
                         onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Done)
                         responses.add(inference.getString("role"))
                     }

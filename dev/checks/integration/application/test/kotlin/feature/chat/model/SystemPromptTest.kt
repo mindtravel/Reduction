@@ -125,21 +125,24 @@ class SystemPromptTest {
         assertEquals("unchanged-label",settings.promptLibrary.forAssistant()?.model)
     }
 
-    @Test fun packagedAssistantLeavesTheReplyContractToTheSubmitReplyTool() {
+    // Decided 2026-12-10 after session f06c8f86: the prompt says which tool answers the user,
+    // because a model that cannot be forced to call a tool otherwise writes plain text. How to
+    // fill the two fields stays in the tool's own description.
+    @Test fun packagedAssistantNamesTheReplyToolAndLeavesItsFieldsToTheTool() {
         PromptSources.clear()
         val body = PromptPack.resource("workflow/assistant").body
-        assertFalse("The prompt no longer names the reply tool", body.contains("submit_reply"))
+        val tool = com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool().spec
+        assertEquals("submit_reply", tool.name)
+        assertTrue("The prompt names the tool that answers the user", body.contains(tool.name))
         assertFalse(body.contains("speech_summary"))
         assertFalse(body.contains("full_reply"))
         assertFalse("The old marker protocol is not a prompt contract", body.contains("【口播】"))
-        val tool = com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool().spec
-        assertEquals("submit_reply", tool.name)
         assertEquals(listOf("speech_summary", "full_reply"), tool.parameters.map { it.name })
         assertTrue("The writing rule belongs in the tool description",
             tool.parameters.first { it.name == "speech_summary" }.description.contains("不是 full_reply 的截断或复述"))
         for (canDelegate in listOf(false, true)) {
             val prompt = SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑", canDelegate)
-            assertFalse(prompt.contains("submit_reply"))
+            assertTrue(prompt.contains(tool.name))
             assertFalse(prompt.contains("【口播】"))
         }
     }
