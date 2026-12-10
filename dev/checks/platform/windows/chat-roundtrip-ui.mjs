@@ -51,6 +51,17 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
   const editedReply = 'Received edit ' + sample;
   const expected = [{role:'user',content:prompt}, {role:'assistant',content:reply}];
   const modelName = 'chat-ui-fixture';
+  // The beta master owns the conversation: it answers through the orchestrator role and refuses
+  // to start while the worker role is unconfigured. Drive whichever harness the host actually
+  // selected, and read the shape of its prompt rather than assuming the old assistant wire.
+  const harness = (await host.post('/task-harness', {})).kind;
+  const beta = harness === 'superagent-beta';
+  const promptText = content => {
+    if (!beta) return content;
+    const card = JSON.parse(content);
+    assert.equal(card.kind, 'message');
+    return card.text;
+  };
   let modelRequests = 0, bridgeSubmissions = 0, modelError;
   let historyBeforeReload, historyAfterReload, visibleAfterReload;
   const model = http.createServer(async (req, res) => {
@@ -63,12 +74,15 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
       const {model, messages} = JSON.parse(body);
       assert.equal(model, modelName);
       const userMessages = messages.filter(message => message.role === 'user').map(message => message.content);
-      if (modelRequests === 1) assert.deepEqual(userMessages, [prompt]);
-      else {
+      if (modelRequests === 1) {
+        assert.equal(userMessages.length, 1);
+        assert.equal(promptText(userMessages[0]), prompt);
+      } else {
         assert.equal(modelRequests, 2);
-        assert.equal(userMessages.at(-1), edited);
+        assert.equal(promptText(userMessages.at(-1)), edited);
       }
       const content = modelRequests === 1 ? reply : editedReply;
+      // The host names only the tool schema and the two answer fields; the product calls submit_reply.
       res.writeHead(200, {'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(), content));
     } catch (error) {
       modelError = error;
@@ -107,8 +121,13 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
     await step('E07、E09 从新草稿发送一条消息并回到空输入框', async () => {
       const settings = JSON.parse(await host.call('loadSettings', []));
       settings.autoSpeak = false;
-      settings.roleModels.assistant.plugin = 'deepseek';
-      settings.roleModels.assistant.deepseek = {model:modelName, baseUrl:'http://127.0.0.1:' + model.address().port + '/v1', key:'fixture-only'};
+      const api = {model:modelName, baseUrl:'http://127.0.0.1:' + model.address().port + '/v1', key:'fixture-only'};
+      // The beta master answers as the orchestrator and the runtime only starts when the worker
+      // is configured too, so every role that can carry this turn points at the one fixture.
+      for (const role of ['assistant', 'orchestrator', 'worker']) {
+        settings.roleModels[role].plugin = 'deepseek';
+        settings.roleModels[role].deepseek = {...api};
+      }
       assert.equal(await settingsFixture.saveSettings(host.call.bind(host), settings), true);
       assert.deepEqual(await hostHistory(), []);
       await navigateDocument(page, host.base + '/');
@@ -130,6 +149,8 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
       assert.deepEqual(historyBeforeReload.map(({role,content}) => ({role,content})), expected);
       assert(historyBeforeReload.every(({id}) => typeof id === 'string' && id.length));
       assert.equal(new Set(historyBeforeReload.map(({id}) => id)).size, 2);
+      // The beta master makes exactly one model request per user turn: submit_reply is terminal,
+      // and a direct chat message starts no evaluation pass. Each later turn adds exactly one.
       assert.equal(modelRequests, 1);
       assert.equal(bridgeSubmissions, 1);
     });

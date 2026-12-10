@@ -60,7 +60,8 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
         return host.engine {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
             host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
-            BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime)
+            BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime,
+                owner.conversationProblem(runtime))
         }
     }
 

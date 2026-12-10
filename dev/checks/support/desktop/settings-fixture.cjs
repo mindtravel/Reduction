@@ -26,7 +26,9 @@ function requestedValuesPersisted(requested, current) {
   if (requested !== null && typeof requested === 'object') {
     if (current === null || typeof current !== 'object' || Array.isArray(current)) return false;
     return Object.entries(requested).every(([key, value]) =>
-      key === 'settingsContext' || key === 'revision' || key === 'key' || key === 'apiKey' ||
+      // The save form strips these host-derived observations, so only writable fields are proof.
+      key === 'settingsContext' || key === 'modelSettings' || key === 'pairedApi' ||
+      key === 'revision' || key === 'key' || key === 'apiKey' ||
       (Object.prototype.hasOwnProperty.call(current, key) && requestedValuesPersisted(value, current[key])));
   }
   return Object.is(requested, current);
