@@ -263,9 +263,15 @@ class DesktopSuperAgentWorkspaceHostTest {
     }
 
     @Test fun betaProfileRunsOneReadOnlyMasterAndAReadWriteWorkerInItsOwnStateDirectory() = Fixture("beta-boot", beta = true).use { h ->
+        // The old harness's data directory must stay untouched by beta, including after a restart.
+        val legacyDirectory = File(h.state, "superagent-workspaces/legacy/orchestrator.sqlite")
+            .apply { parentFile.mkdirs(); writeText("legacy-tickets") }
+        val legacyQuestions = File(h.state, "assistant-questions.sqlite3").apply { writeText("legacy-questions") }
         val runtime = h.open()
         assertEquals("one runtime state directory", File(h.state, "superagent-beta").canonicalFile,
             runtime.config.stateDirectory.canonicalFile)
+        assertEquals("beta did not read or rewrite the old ticket directory", "legacy-tickets", legacyDirectory.readText())
+        assertEquals("beta did not read or rewrite the old question store", "legacy-questions", legacyQuestions.readText())
         assertSame("opening the same binding reuses the one runtime", runtime, h.open())
         assertTrue("the master session exists", runtime.sessions.exists(runtime.masterId))
         runtime.sessions.prompt(runtime.masterId, "beta-boot", "Read the tools you were granted", DeliveryMode.Queue)

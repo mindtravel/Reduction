@@ -17,6 +17,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
     override val id = ID
     override val capabilities = setOf("task-harness")
     override val exclusiveGroup = "harness"
+    override val ownsConversation = true
 
     /** The owner built by [create]; chat turns start only after the harness has run. */
     @Volatile private var conversationOwner: DesktopSuperAgent? = null

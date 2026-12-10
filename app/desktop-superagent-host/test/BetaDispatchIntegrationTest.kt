@@ -19,6 +19,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.events.EventSink
@@ -207,6 +208,9 @@ class BetaDispatchIntegrationTest {
 
         fun runtime(): WorkspaceRuntime = owner.runtimeFor(DesktopBetaWorkspace.ID)
 
+        fun assistantBinding() = harness.value.bindAssistant(null, "binding",
+            AssistantWorkspaceAccess(false, false, emptyList()), ConversationDeliveryProtocol.DESKTOP)
+
         fun submit(text: String) { assertTrue("message was not accepted", conversation.submit(text)) }
 
         fun await(what: String, timeoutMs: Long = 20_000, check: () -> Boolean) {
@@ -238,6 +242,14 @@ class BetaDispatchIntegrationTest {
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
     private fun fixture(name: String): Fixture = Fixture(name)
+
+    @Test fun betaHandsTheAssistantNoOldWorkspaceTools() {
+        fixture("binding").use { h ->
+            val binding = h.assistantBinding()
+            assertTrue(binding.tools.isEmpty())
+            assertEquals("正文", binding.completeReply("正文"))
+        }
+    }
 
     @Test fun dispatchCreatesOneTicketWithoutEvaluation() {
         fixture("dispatch").use { h ->

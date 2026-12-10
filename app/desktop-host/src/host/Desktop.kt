@@ -296,8 +296,14 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             "The desktop has one workspace harness"
         }
         return JSONObject().put("kind", WORKSPACE_HARNESS)
-            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", "SuperAgent")))
+            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", harnessLabel(WORKSPACE_HARNESS))))
             .put("active", if (workspacesOwner.currentOrNull() == null) JSONObject.NULL else WORKSPACE_HARNESS)
+    }
+
+    /** The label names the harness actually selected, not whichever one used to be the default. */
+    private fun harnessLabel(id: String): String = when (id) {
+        "superagent-beta" -> "SuperAgent Beta"
+        else -> "SuperAgent"
     }
     internal fun closeWorkspaces() {
         workspaceStartup.close()
@@ -387,13 +393,19 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         capabilities = { _, turn, _, origin, signal ->
             signal.ensureActive()
             val harness = workspaces
+            val ownsConversation = selectedHarnessPlugin?.ownsConversation == true
             val access = assistantAccess(settings.load(), harness::scope)
             val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
                 ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
+            // The hand-off runs even when the harness owns the conversation, because that is how the
+            // turn learns which saved message it came from. Its workspace tools stay unused there.
             val native = harness.bindAssistant(origin, turn, access, source)
-            com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
-                extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
-                    .flatMap { it.tools().map(toolPlugins::guard) },
+            val extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
+                .flatMap { it.tools().map(toolPlugins::guard) }
+            if (ownsConversation) com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
+                extensions = extensions, cardsThroughWorkspace = true)
+            else com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
+                extensions = extensions,
                 recordQuestion = { prompt, request ->
                     if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
                 },
@@ -401,7 +413,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 cardsThroughWorkspace = true
             )
         },
-        chatEngine = HarnessChatEngine({ selectedHarnessPlugin }, ChatSession(routingGateway)),
+        // Start the selected harness before the first chat turn, so the default engine is the
+        // plugin's own (beta) rather than the old assistant fallback in the startup window.
+        chatEngine = HarnessChatEngine({ workspaces; selectedHarnessPlugin }, ChatSession(routingGateway)),
         speech = speech,
         say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
         emitter = page,

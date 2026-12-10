@@ -38,13 +38,17 @@ internal class BetaConversationHost(
     fun engine(open: () -> BetaConversationRuntime) =
         BetaConversationEngine(originOf = origins::get, relay = relay, open = open)
 
-    /** Records the host's existing capabilities hand-off without adding a field to ChatRequest. */
+    /**
+     * Records the host's existing capabilities hand-off without adding a field to ChatRequest.
+     * The beta master writes its own tools, so the old assistant workspace tools (send_request,
+     * read_result, pending questions) are never handed to it: the binding is deliberately empty.
+     */
     fun harness(base: DesktopTaskHarness): DesktopTaskHarness =
         object : DesktopTaskHarness, TaskHarness by base, FolderTaskFacts by base {
             override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
                                        target: String, notify: Boolean, authority: WorkspaceAuthorization?): AssistantToolsBinding {
                 if (origin != null) origins[turn] = origin
-                return base.bindAssistant(origin, turn, access, target, notify, authority)
+                return AssistantToolsBinding(emptyList()) { it }
             }
         }
 }

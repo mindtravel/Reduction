@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 import com.mindtravel.reduction.runtime.loading.plugin.StandardPlugin
 import com.mindtravel.reduction.runtime.platform.SideHarnessFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,11 +22,16 @@ class PluginHostTest {
         assertTrue(side.any { it.id == "opencode" })
     }
 
-    @Test fun theHostAsksForARegisteredHarness() {
+    @Test fun theShippedDefaultIsBetaAndTheOldHarnessStaysInstalled() {
+        // The shipped default is beta; the old harness is still selected explicitly by its id.
         val id = WORKSPACE_HARNESS
-        assertEquals("superagent", id)
+        assertEquals("superagent-beta", id)
         assertEquals(id, PluginHost.shared().require(PluginKind.HARNESS, id).id)
-        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, id) is DesktopHarnessPlugin)
+        assertEquals("superagent", PluginHost.shared().require(PluginKind.HARNESS, "superagent").id)
+        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, "superagent") is DesktopHarnessPlugin)
+        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, "superagent-beta") is DesktopHarnessPlugin)
+        assertTrue(PluginHost.shared().require(PluginKind.HARNESS, "superagent-beta").let { it as DesktopHarnessPlugin }.ownsConversation)
+        assertFalse(PluginHost.shared().require(PluginKind.HARNESS, "superagent").let { it as DesktopHarnessPlugin }.ownsConversation)
     }
 
     @Test fun theHostDiscoversEveryStandardComponent() {

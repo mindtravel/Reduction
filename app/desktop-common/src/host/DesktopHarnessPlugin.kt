@@ -25,6 +25,11 @@ interface DesktopHarnessPlugin : HarnessPlugin {
     fun create(context: PluginContext): DesktopTaskHarness
     /** The engine that answers chat, or null to keep using the host's normal engine. */
     fun conversation(): ChatEngine? = null
+    /**
+     * True when the plugin owns the conversation itself. The host then leaves the old assistant
+     * workspace tools, pending questions and result delivery out of the chat: the plugin answers.
+     */
+    val ownsConversation: Boolean get() = false
 }
 
 /**
