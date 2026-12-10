@@ -77,7 +77,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -189,7 +189,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
-    private val modelHttp = DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+    private val modelHttp = ModelHttp(
+        baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
+        log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)

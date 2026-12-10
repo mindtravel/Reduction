@@ -34,7 +34,8 @@ import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
@@ -89,7 +90,8 @@ internal class BenchmarkChain(
     val history = HistoryRepository(store, File(data, "context")) { log }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
-    private val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp().withoutRedirects()))
+    private val gateway = DiagnosticChatGateway(CompletionsGateway(
+        ModelHttp(baseUrl = ModelPlugins.defaultBase("deepseek")).withoutRedirects()))
     private val errors = CopyOnWriteArrayList<String>()
     private val deliveries = CopyOnWriteArrayList<Delivery>()
     private val closed = AtomicBoolean()

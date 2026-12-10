@@ -20,6 +20,14 @@ object ModelPlugins {
          * session. A subscription gateway uses it to keep a conversation on one route.
          */
         val sessionHeader: String = "",
+        /** Reasoning-effort values this provider accepts for the `reasoning_effort` option. */
+        val reasoningEfforts: List<String> = emptyList(),
+        /** Whether this provider accepts the `thinking` completion option. */
+        val thinking: Boolean = false,
+        /** Whether this provider returns `reasoning_content` that must be replayed on continuation. */
+        val reasoningContent: Boolean = false,
+        /** Whether the provider prices a prompt cache, so a growing context can be cheaper than a reboot. */
+        val promptCache: Boolean = false,
     )
     data class Profile(val id: String, val provider: Provider, val model: String?)
 
@@ -57,6 +65,12 @@ object ModelPlugins {
                     require(name.isEmpty() || Regex("[A-Za-z][A-Za-z0-9-]{0,63}").matches(name) &&
                         !name.equals("Authorization", ignoreCase = true)) { "模型插件的会话请求头无效：$id" }
                 },
+                reasoningEfforts = entry.optJSONArray("reasoningEfforts")?.let { efforts ->
+                    (0 until efforts.length()).map { efforts.getString(it) }
+                }.orEmpty(),
+                thinking = entry.optBoolean("thinking", false),
+                reasoningContent = entry.optBoolean("reasoningContent", false),
+                promptCache = entry.optBoolean("promptCache", false),
             )
             check(providers.put(id, provider) == null) { "模型插件 ID 重复：$id" }
             val selections = entry.getJSONArray("profiles")
@@ -92,6 +106,9 @@ object ModelPlugins {
     val providers: List<Provider> get() = catalog.providers + additions().values.map { it.provider }
     val configurable: Set<String> get() = catalog.profiles.values.filter { it.model == null }.map { it.id }.toSet() + additions().keys
     fun provider(id: String): Provider? = catalog.providers.singleOrNull { it.id == id } ?: additions()[id]?.provider
+    /** A provider's declared default address; callers name the provider instead of relying on a hidden default. */
+    fun defaultBase(id: String): String =
+        checkNotNull(provider(id)?.defaultBaseUrl?.takeIf(String::isNotBlank)) { "模型插件目录缺少 $id 默认地址" }
     fun profile(id: String): Profile? = catalog.profiles[id] ?: additions()[id]
     fun observedPackageEpoch(id: String): String? = if (!InstalledModelPackages.idPattern.matches(id)) null else
         runCatching { packages?.installedModels()?.singleOrNull { it.id==id }?.epoch }.getOrNull()

@@ -307,9 +307,9 @@ class Conversation(
                     previous to (lines.take(index) + input)
                 }
                 val api = settings.assistantApi
-                val deepSeekBaseUrl = ModelPlugins.provider("deepseek")?.defaultBaseUrl?.takeIf(String::isNotBlank)
-                val deepSeek = settings.assistantProfile == "deepseek" &&
-                    deepSeekBaseUrl != null && api?.baseUrl == deepSeekBaseUrl && usesDeepSeekCache(settings.assistantModel)
+                val profile = ModelPlugins.profile(settings.assistantProfile)
+                val cachePriced = profile?.provider?.promptCache == true &&
+                    api?.baseUrl?.trimEnd('/') in profile.provider.officialBaseUrls
                 val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == WorkspaceAssistantProtocol.SEND_REQUEST })
                 val base = assembly.text
                 val system = if (skill == null) base else base + "\n\n" + skill.instructions
@@ -331,7 +331,7 @@ class Conversation(
                     }
                     return refs
                 }
-                if (deepSeek) {
+                if (cachePriced) {
                     val choice = budget.choose(
                         reference, system, context, settings.assistantModel, api?.key.orEmpty(), tools, checkActive
                     )
