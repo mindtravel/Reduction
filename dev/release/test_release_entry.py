@@ -507,8 +507,10 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_ship_holds_the_release_lock_for_its_whole_run(self):
-        self.init_clean_repo()
         hook = Path(__file__).resolve().parents[2] / ".githooks/pre-commit"
+        if not hook.is_file():
+            self.skipTest("not-run: .githooks/pre-commit is not part of this source tree")
+        self.init_clean_repo()
         block = self.work / "ship-block"
         env = {**self.env, "FIXTURE_BLOCK": str(block)}
         process = subprocess.Popen(["bash", str(self.entry), "ship", "beta", self.version],

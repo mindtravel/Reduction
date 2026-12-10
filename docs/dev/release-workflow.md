@@ -97,6 +97,14 @@ bash dev/release/release.sh check
 
 不要用手工 `./gradlew :verifyRelease` 代替这一步。手工运行不会冻结源码、不会生成候选摘要，也不会把通过结论写进 `internal` 候选回执；`ship` 无法据此证明门禁已经通过，仍会重新验证同一源码。只有 `release.sh check` 留下的回执才是封存和后续渠道准备所认可的源码门禁。
 
+`release.sh check` 在冻结树里跑同一组 Python 测试，而冻结树没有 `.git`，且只收到流水线转发的环境。改动测试或发布工具后，先在开发 checkout 里复现这个条件：
+
+```bash
+python3 dev/release/check_frozen_source.py
+```
+
+它按发布流程生成源码归档，解压到没有 `.git` 的临时目录，只转发流水线白名单里的环境变量，再运行 `dev/release` 的 Python 测试。退出 0 表示这组门禁在开发 checkout 和冻结快照里含义相同。依赖真实 Caddy 的检查在缺少 `REDUCTION_TEST_CADDY` 时记录 `not-run: caddy not configured`，而不是抛 `KeyError`；源码清单和构建脚本检查在快照里遍历解压出的同一批文件，不要求 git 仓库。
+
 存在本地安装但未公开的较高 Android 构建号时，准备阶段可附加 `--minimum-version-code N`；该值必须来自实际安装身份。它不会改写已有封存件，不能靠手改构建号修复身份不匹配。
 
 不要把 `verify` 的清单复核称为安装包完整验收；完整制品回读由 `promote` 负责。安装入口先核对目标版本的封存和 ZIP 摘要，再执行包内安装程序；安装不再要求发布回执。已经装好并正在运行同一封存件时，安装入口会识别出来并跳过，不会重装，因此中断后重跑不会让应用再次重启。安装失败后即使恢复程序成功回到旧版，也必须继续报告本次安装失败。健康检查会确认运行中的后端就是刚安装的这一版，不是任意一个能响应的后端；它仍不代表全部真实设备功能验收。

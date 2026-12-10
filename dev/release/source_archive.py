@@ -108,6 +108,10 @@ def selected(name):
     if name in (".gitattributes", "dev/build/superagent-client/.gitattributes",
                 "plugin/harness/superagent/panel/ui/.gitattributes"):
         return True  # Preserve the panel's pinned source bytes and checkout rules.
+    if name in (".githooks/pre-commit", ".githooks/pre-push"):
+        # The release checks exercise these hooks from the frozen tree too, where there is
+        # no .git to supply them, so the hooks travel with the source.
+        return True
     p = PurePosixPath(name)
     if name == "dev/release/requirements.env":
         return True  # The committed contract template is source, not a local .env secret.
@@ -224,6 +228,29 @@ def inventory(repo):
             "Incomplete Reduction sources")
     require(len({n.casefold() for n in records}) == len(records), "Case-colliding input names on Windows")
     return records
+
+
+def source_paths(root):
+    """List the source files the release carries, from a checkout or a frozen snapshot.
+
+    A git checkout answers from the index so ignored build output stays out. A frozen
+    snapshot is the extracted archive of these same files and has no repository, so the
+    same answer comes from walking it and applying `selected` to each regular file.
+    """
+    root = Path(root)
+    if (root / ".git").exists():
+        return sorted(inventory(root))
+    found = []
+    for directory, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d != ".git")
+        for name in sorted(filenames):
+            path = Path(directory) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            relative = path.relative_to(root).as_posix()
+            if selected(relative):
+                found.append(relative)
+    return sorted(found)
 
 
 def verify_compiled_inputs(manifest, source_hashes):

@@ -18,6 +18,7 @@ from unittest.mock import patch
 from release_protocol import (approved_release, artifact_files, publication_manifest, route_config,
                               sealed_route_update, validated_publication, validated_route_update)
 from public_routes import ReleaseRoutes
+from test_release_downloads import caddy_binary
 from dev.deploy.proxy_config import CaddyBackend, ConfigTransaction, ProxyTransactionError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,9 +72,7 @@ def release(root, channel="beta", *, version="1.2.3", code=19, web=True, android
 class LiveFixture(CaddyBackend):
     """Real Caddy parse/validate with a controlled reload endpoint for failure injection."""
     def __init__(self, root, config):
-        executable = os.environ.get("REDUCTION_TEST_CADDY")
-        if not executable or not Path(executable).is_file():
-            raise AssertionError("Set REDUCTION_TEST_CADDY to the actual Caddy binary")
+        executable = caddy_binary()
         super().__init__(executable, environment={**os.environ, "XDG_DATA_HOME": str(root / "data"),
                                                  "XDG_CONFIG_HOME": str(root / "config")})
         self.config = config
