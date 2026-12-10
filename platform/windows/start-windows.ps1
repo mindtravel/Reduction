@@ -126,7 +126,12 @@ function Start-InstalledReduction {
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
                 if ($process.HasExited) {
                     $detail = if (Test-Path -LiteralPath $errFile) { (Get-Content -LiteralPath $errFile -Raw -Encoding UTF8).Trim() } else { '' }
-                    if ($detail -match 'Reduction 已经在运行') { throw $detail }
+                    # 2 is the desktop's stable "data directory already in use" exit code.
+                    # Show the backend's own UTF-8 message without matching localized text.
+                    if ($process.ExitCode -eq 2) {
+                        if (!$detail) { $detail = 'Reduction is already running.' }
+                        throw $detail
+                    }
                     throw "Windows backend exited ($($process.ExitCode)). See $errFile"
                 }
                 $server = Find-Backend

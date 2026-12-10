@@ -53,7 +53,7 @@ fun main(args: Array<String>) {
         DataDirectoryLock.acquire(data)
     } catch (e: AlreadyRunning) {
         System.err.println(e.message)
-        exitProcess(2)
+        exitProcess(AlreadyRunning.EXIT_CODE)
     }
     VoiceTrace.directory = data
     try {

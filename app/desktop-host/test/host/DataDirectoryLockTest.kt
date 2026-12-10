@@ -24,6 +24,7 @@ class DataDirectoryLockTest {
         try {
             val refusal = refused(directory)
             assertEquals("Reduction 已经在运行（数据目录：${directory.path}）。", refusal.message)
+            assertEquals("the launcher reads this stable exit code, not localized text", 2, AlreadyRunning.EXIT_CODE)
             assertTrue("the first holder must keep the directory", first.isValid())
         } finally {
             first.close()

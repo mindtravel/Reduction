@@ -336,9 +336,10 @@ val verifyDesktopDistributionResources by tasks.registering {
 
 val verifyTestLayout by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Verify repository discovery from a checkout or frozen source archive."
+    description = "Verify repository discovery and Windows script encoding from a checkout or frozen source archive."
     workingDir(rootProject.projectDir)
-    commandLine("node", "--test", "dev/checks/support/repository.test.mjs")
+    commandLine("node", "--test", "dev/checks/support/repository.test.mjs",
+        "dev/checks/platform/windows/windows-script-contract.test.mjs")
 }
 
 apply(from = "dev/build/source-manifest.gradle.kts")

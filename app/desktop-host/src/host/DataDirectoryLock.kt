@@ -62,4 +62,12 @@ class DataDirectoryLock private constructor(
 }
 
 /** Raised when a data directory already has a running desktop. */
-class AlreadyRunning(val directory: File) : IllegalStateException(DataDirectoryLock.inUseMessage(directory))
+class AlreadyRunning(val directory: File) : IllegalStateException(DataDirectoryLock.inUseMessage(directory)) {
+    companion object {
+        /**
+         * The process exit code the Windows launcher reads. It is ASCII and localized text never
+         * decides startup: a second launch exits with this code and the launcher shows stderr.
+         */
+        const val EXIT_CODE = 2
+    }
+}
