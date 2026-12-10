@@ -1,0 +1,41 @@
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    `java-library`
+}
+
+sourceSets.main {
+    kotlin.setSrcDirs(listOf("src"))
+    resources.setSrcDirs(listOf("resources"))
+}
+
+sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
+
+dependencies {
+    api(project(":runtime:platform"))
+    api(project(":runtime:api"))
+    api(project(":runtime:config"))
+    api(project(":runtime:loading"))
+    api(project(":runtime:model"))
+    api(project(":runtime:permissions"))
+    api(project(":data"))
+    api(project(":logging:diagnostics"))
+    api(project(":plugin:standard:cards"))
+    api(project(":plugin:standard:cards:privacy"))
+    api(project(":plugin:standard:cards:tools"))
+    api(project(":plugin:standard:chat"))
+    api(project(":plugin:standard:settings"))
+    api(project(":plugin:tool:support"))
+    implementation("org.json:json:20240303")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+tasks.processResources {
+    filePermissions { unix("rw-r--r--") }
+}
+
+tasks.jar { archiveBaseName.set("desktop-common") }

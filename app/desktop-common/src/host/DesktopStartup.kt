@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktopsuperagent.host
+package com.mindtravel.reduction.app.desktopcommon.host
 
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-internal object DesktopStartupTiming {
+object DesktopStartupTiming {
     private val origin = System.nanoTime()
     fun <T> measure(phase: String, work: () -> T): T {
         val start = System.nanoTime()
@@ -14,7 +14,7 @@ internal object DesktopStartupTiming {
     }
 }
 
-internal class WorkspaceStartup(private val recover: () -> Unit, private val fallbackMillis: Long = 30_000,
+class WorkspaceStartup(private val recover: () -> Unit, private val fallbackMillis: Long = 30_000,
                                 private val failed: (Exception) -> Unit) : AutoCloseable {
     private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it,"desktop-workspace-startup").apply { isDaemon=true } }
     private var started = false

@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
+import com.mindtravel.reduction.app.desktopcommon.host.installedPlugins
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal

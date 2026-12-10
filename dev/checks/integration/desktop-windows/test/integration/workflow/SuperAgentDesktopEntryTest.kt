@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandFailed
 
@@ -35,7 +35,7 @@ import com.mindtravel.reduction.app.desktophost.host.Desktop
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.app.desktophost.installDesktopShutdown
 

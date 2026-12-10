@@ -1,16 +1,16 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.pluginHost
+import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopStartupTiming
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
-import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceStartup
+import com.mindtravel.reduction.app.desktopcommon.host.WorkspaceStartup
 import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins
+import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner

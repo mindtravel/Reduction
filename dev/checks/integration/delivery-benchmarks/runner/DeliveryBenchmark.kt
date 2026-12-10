@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp

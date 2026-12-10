@@ -100,7 +100,7 @@ class DesktopSuperAgentWorkspaceHost(
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins), gateway, diagnostic, observation)
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), gateway, diagnostic, observation)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null

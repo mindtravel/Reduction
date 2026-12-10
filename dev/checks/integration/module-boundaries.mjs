@@ -39,6 +39,7 @@ const superAgentHostDependencies = new Set([
   ':runtime:api', ':runtime:chat', ':runtime:config', ':runtime:http', ':runtime:lifecycle',
   ':runtime:loading', ':runtime:model', ':runtime:permissions', ':runtime:platform', ':runtime:tool',
   ':runtime:workspace', ':data', ':logging:diagnostics', ':logging:runtime-adapter', ':logging:audit',
+  ':app:desktop-common',
   ':platform:desktop-common',
   ':plugin:harness:shared', ':plugin:harness:superagent:core', ':plugin:harness:superagent:runtime',
   ':plugin:model:support',
@@ -58,6 +59,10 @@ function forbiddenProject(from, to, configuration = '') {
   // A plugin is a leaf below the application roots; it may never depend on an app module.
   if (from.startsWith(':plugin:') && to.startsWith(':app:')) return true;
   if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
+  // The neutral desktop host module may use runtime, data, logging and standard plugins,
+  // but it may not reach into another app root, a platform adapter or a harness plugin.
+  if (from === ':app:desktop-common')
+    return to.startsWith(':app:') || to.startsWith(':platform:') || to.startsWith(':plugin:harness:');
   const runtime = to.startsWith(':runtime:');
   if (from === ':platform:windows' || from === ':platform:wsl')
     return to !== ':platform:desktop-common' && to !== ':app:desktop-host' && !runtime;

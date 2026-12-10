@@ -5,7 +5,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceChatAttachments
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.platform.shellPath
 

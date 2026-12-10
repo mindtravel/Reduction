@@ -1,10 +1,10 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
 import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.data.storage.JdbcLedger
