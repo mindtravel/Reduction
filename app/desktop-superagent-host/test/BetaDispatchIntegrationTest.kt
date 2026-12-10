@@ -93,6 +93,8 @@ class BetaDispatchIntegrationTest {
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
         val workerGate = CountDownLatch(1)
+        val workerRounds = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var workerMalformedFirst = false
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
@@ -114,9 +116,15 @@ class BetaDispatchIntegrationTest {
                 }
             } else {
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
-                onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
-                    JSONObject().put("state", "ready").put("summary", "卡片已经整理好。")
-                        .put("deliverables", JSONArray()).toString()))
+                val round = workerRounds.incrementAndGet()
+                if (workerMalformedFirst && round == 1) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
+                        JSONObject().put("state", "ready").toString()))
+                } else {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
+                        JSONObject().put("state", "ready").put("summary", "卡片已经整理好。")
+                            .put("deliverables", JSONArray()).toString()))
+                }
                 onEvent(ChatStreamEvent.Finished("tool_calls"))
                 onEvent(ChatStreamEvent.Done)
                 return
@@ -407,6 +415,30 @@ class BetaDispatchIntegrationTest {
             assertTrue(h.conversation.acceptStandingReply(deliveryId, "第一张卡可以合并。", "整理完成。",
                 System.currentTimeMillis()))
             assertEquals(1, h.resultRows().size)
+        }
+    }
+
+    @Test fun workerMalformedArgumentsAreAToolFailureNotAFailedTicket() {
+        fixture("worker-invalid-arguments").use { h ->
+            h.gateway.workerMalformedFirst = true
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            assertEquals("整理完成：第一张卡可以合并。", h.resultRows().single().getString("content"))
+
+            val runtime = h.runtime()
+            val ticket = h.tickets().single()
+            assertEquals(2, h.gateway.workerRounds.get())
+            val history = runtime.inbox.messages(workerSessionId(ticket.id), SessionBox.history).map { it.message() }
+            val reportCalls = history.sumOf { row ->
+                val calls = row.optJSONArray("toolCalls") ?: return@sumOf 0
+                (0 until calls.length()).count { calls.getJSONObject(it).optString("name") == "orchestrator_report" }
+            }
+            assertEquals(2, reportCalls)
+            assertTrue(history.any { it.optString("role") == "tool" &&
+                it.optString("content") == "工具 orchestrator_report 的参数不符合声明" })
+            assertEquals("completed", JSONObject(runtime.inbox.state(workerSessionId(ticket.id), "turn-status")!!).getString("state"))
         }
     }
 

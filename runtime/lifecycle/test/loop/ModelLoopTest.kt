@@ -139,17 +139,119 @@ class ModelLoopTest {
         session.close(); assertEquals(1, session.closes)
     }
 
-    @Test fun invalidWholeBatchNeverStartsAnyTool() {
+    @Test fun invalidArgumentsReturnThatToolsFailureAndTheTurnContinues() {
+        var requests = 0
+        val executed = mutableListOf<String>()
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> calls(emit, """{"topic":17}""", id = "bad")
+                2 -> {
+                    assertEquals("工具 lookup 的参数不符合声明", request.messages.single { it.toolCallId == "bad" }.content)
+                    calls(emit, """{"topic":"one"}""", id = "good")
+                }
+                3 -> {
+                    assertEquals("receipt-good", request.messages.single { it.toolCallId == "good" }.content)
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val seen = Observations()
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }, seen).run(input())
+        assertEquals(listOf("good"), executed)
+        assertEquals("done", answer)
+        assertEquals(3, requests)
+    }
+
+    @Test fun aValidCallInTheSameBatchStillRunsBesideAnInvalidCall() {
+        var requests = 0
+        val executed = mutableListOf<String>()
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> {
+                    emit(ChatStreamEvent.ToolCallDelta(0, "bad", "lookup", """{"topic":17}"""))
+                    emit(ChatStreamEvent.ToolCallDelta(1, "good", "lookup", """{"topic":"two"}"""))
+                    emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done)
+                }
+                2 -> {
+                    assertEquals("工具 lookup 的参数不符合声明", request.messages.single { it.toolCallId == "bad" }.content)
+                    assertEquals("receipt-good", request.messages.single { it.toolCallId == "good" }.content)
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }).run(input())
+        assertEquals(listOf("good"), executed)
+        assertEquals("done", answer)
+    }
+
+    @Test fun argumentsThatAreNotOneJsonObjectAreThatToolsFailure() {
+        var requests = 0
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> calls(emit, "{broken", id = "bad")
+                2 -> {
+                    assertEquals("工具参数必须是完整 JSON 对象", request.messages.single { it.toolCallId == "bad" }.content)
+                    calls(emit, """{"topic":"one"}""", id = "good")
+                }
+                3 -> {
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val executed = mutableListOf<String>()
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }).run(input())
+        assertEquals(listOf("good"), executed)
+        assertEquals("done", answer)
+    }
+
+    @Test fun repeatingInvalidArgumentsStopAtThePerTurnBound() {
+        var requests = 0
+        var effects = 0
+        val session = Session { _, emit -> requests++; calls(emit, """{"topic":17}""", id = "bad-$requests") }
+        val seen = Observations()
+        ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
+        }, seen).run(input())
+        assertEquals(ModelLoop.INVALID_CALL_RETRIES + 1, requests)
+        assertEquals("工具 lookup 的参数不符合声明", seen.failure)
+        assertEquals(0, effects)
+    }
+
+    @Test fun invalidArgumentsNeverStartAnyToolAndAreBounded() {
         val bad = listOf("""{"topic":17}""", """{"topic":"outside"}""", """{"topic":"one","nested":{}}""",
             """{"topic":"one","nested":{"count":0}}""", """{"topic":"one","extra":true}""", "{} trailing")
         for (arguments in bad) {
+            var requests = 0
             var effects = 0
-            val session = Session { _, emit -> calls(emit, arguments) }
+            val session = Session { _, emit -> requests++; calls(emit, arguments, id = "bad-$requests") }
             val seen = Observations()
             ModelLoop(session, object : HarnessTools {
                 override fun declarations() = listOf(tool)
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
             }, seen).run(input())
+            assertEquals(arguments, ModelLoop.INVALID_CALL_RETRIES + 1, requests)
             assertTrue(arguments, seen.failure.isNotEmpty()); assertEquals(arguments, 0, effects)
         }
     }

@@ -8,14 +8,16 @@ import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.api.model.ToolArguments
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
-import com.mindtravel.reduction.runtime.api.model.validateModelCalls
+import com.mindtravel.reduction.runtime.api.model.inspectModelCalls
 
-data class ModelResponse(val content: String, val calls: List<ToolCall>, val finishReason: String?)
+data class ModelResponse(val content: String, val calls: List<ToolCall>, val finishReason: String?,
+                         val invalidCalls: Map<String, ModelFailure> = emptyMap())
 
 /** MA05/MA09: a complete-looking call is not executable until the stream has ended. */
 object ModelResponseCollector {
     fun collect(session: ModelSession, input: ModelInput, onContent: (String) -> Unit = {}): ModelResponse {
         val response = collectCompleted(session, input, onContent)
+        response.invalidCalls.values.firstOrNull()?.let { throw it }
         if (input.requirement == ToolRequirement.REQUIRED && response.calls.isEmpty())
             throw ModelFailure(ModelFailureKind.MISSING_REQUIRED_TOOL, "模型返回中缺少必需工具调用")
         return response
@@ -53,8 +55,9 @@ object ModelResponseCollector {
         if (!done || reason !in setOf("stop", "tool_calls"))
             throw ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束")
         val calls = accumulator.build()
-        validateModelCalls(calls, input.tools, input.requirement, input.messages)
-        return ModelResponse(content.toString(), calls, reason)
+        val invalid = inspectModelCalls(calls, input.tools, input.requirement, input.messages)
+            .associate { it.call.id to it.failure }
+        return ModelResponse(content.toString(), calls, reason, invalid)
     }
 
 }

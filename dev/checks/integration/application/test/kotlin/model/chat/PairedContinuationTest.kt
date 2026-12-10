@@ -30,7 +30,7 @@ class PairedContinuationTest {
         .put("finish_reason", finish).put("message", JSONObject().put("role", "assistant").put("content", "")
             .put("tool_calls", JSONArray().put(call.toJson())).put("continuation", envelope(state))).toString()
 
-    @Test fun invalidRemoteSchemaOrIncompleteFinishCannotReplacePriorOpaqueState() {
+    @Test fun invalidRemoteSchemaIsEmittedWhileIncompleteFinishCannotReplacePriorOpaqueState() {
         for (fault in listOf("schema", "length")) {
             var exchanges = 0
             val gateway = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture").gateway { bytes, _, _, _ ->
@@ -40,7 +40,7 @@ class PairedContinuationTest {
                     val previous = wire.getJSONArray("messages").getJSONObject(1).getJSONObject("continuation")
                     assertEquals("FIRST_OPAQUE_STATE", readModelContinuation(previous).payload)
                     response(ToolCall("second", "lookup", if (fault == "schema") "{\"value\":17}" else "{\"value\":\"two\"}"),
-                        if (fault == "length") "length" else "tool_calls", "MUST_NOT_COMMIT")
+                        if (fault == "length") "length" else "tool_calls", "SECOND_OPAQUE_STATE")
                 }
             }
             val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "question")), listOf(tool), modelPlugin = "deepseek")
@@ -52,10 +52,18 @@ class PairedContinuationTest {
                 val next = request.toModelInput().copy(messages = request.messages + ChatMessage(Role.ASSISTANT, toolCalls = listOf(firstCall)) +
                     ChatMessage(Role.TOOL, "observed result", toolCallId = firstCall.id))
                 val later = mutableListOf<ChatStreamEvent>()
-                val failure = assertThrows(ModelFailure::class.java) { session.stream(next, later::add) }
-                assertEquals(if (fault == "schema") ModelFailureKind.INVALID_OUTPUT else ModelFailureKind.INCOMPLETE, failure.kind)
-                assertEquals(saved.payload, session.exportContinuation()!!.payload)
-                assertFalse(later.contains(ChatStreamEvent.Done))
+                val failure = runCatching { session.stream(next, later::add) }.exceptionOrNull()
+                if (fault == "schema") {
+                    assertNull(failure)
+                    assertTrue(later.any { it is ChatStreamEvent.ToolCallDelta && it.id == "second" })
+                    assertEquals(ChatStreamEvent.Done, later.last())
+                    assertTrue(session.exportContinuation()!!.payload.contains("FIRST_OPAQUE_STATE"))
+                } else {
+                    assertTrue(failure is ModelFailure)
+                    assertEquals(ModelFailureKind.INCOMPLETE, (failure as ModelFailure).kind)
+                    assertEquals(saved.payload, session.exportContinuation()!!.payload)
+                    assertFalse(later.contains(ChatStreamEvent.Done))
+                }
                 assertEquals(2, exchanges)
             }
         }

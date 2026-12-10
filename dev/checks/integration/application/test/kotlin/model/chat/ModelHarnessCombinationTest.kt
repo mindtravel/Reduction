@@ -15,6 +15,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.objects
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
@@ -309,15 +310,22 @@ class ModelHarnessCombinationTest {
         }
     }
 
-    @Test fun invalidProviderOutputCannotReachTheHostToolPort() {
-        val cases = listOf(
+    @Test fun invalidProviderOutputNeverReachesTheHostToolPort() {
+        val perCall = setOf("bad-json", "missing-required", "wrong-type")
+        val cases = mapOf(
             "unknown" to completion(name = "not_declared"),
             "duplicate" to completion(duplicate = true),
             "bad-json" to completion(arguments = "{broken"),
             "missing-required" to completion(arguments = "{}"),
             "wrong-type" to completion(arguments = """{"topic":17}""")
         )
-        for ((name, reply) in cases) Provider { _, _ -> reply }.use { provider ->
+        for ((name, reply) in cases) Provider { _, number ->
+            if (name in perCall) completion(id = "call-$number", arguments = when (name) {
+                "bad-json" -> "{broken"
+                "missing-required" -> "{}"
+                else -> """{"topic":17}"""
+            }) else reply
+        }.use { provider ->
             deepSeek(provider).use { session ->
                 var executions = 0
                 var rejected = false
@@ -330,10 +338,17 @@ class ModelHarnessCombinationTest {
                 val hooks = object : HarnessHooks { override fun onFailed(message: String) { rejected = true } }
                 try { ModelLoop(session, tools, hooks, networkAttempts = 1).run(input()) }
                 catch (_: ModelFailure) { rejected = true }
-                assertTrue(name, rejected); assertEquals(name, 0, executions); assertEquals(1, provider.wire.size)
-                assertNull(name, session.exportContinuation())
+                assertTrue(name, rejected); assertEquals(name, 0, executions)
+                val requests = if (name in perCall) ModelLoop.INVALID_CALL_RETRIES + 1 else 1
+                assertEquals(name, requests, provider.wire.size)
+                if (name in perCall) {
+                    val expected = if (name == "bad-json") "工具参数必须是完整 JSON 对象" else "工具 lookup 的参数不符合声明"
+                    assertTrue(name, provider.wire.last().getJSONArray("messages").objects().any {
+                        it.optString("role") == "tool" && it.optString("content") == expected
+                    })
+                } else assertNull(name, session.exportContinuation())
                 observe(JSONObject().put("case", "invalid-output").put("fault", name).put("toolExecutions", executions)
-                    .put("rejected", rejected).put("candidateStateCommitted", false))
+                    .put("rejected", rejected).put("httpCalls", provider.wire.size))
             }
         }
     }
