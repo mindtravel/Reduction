@@ -1,7 +1,4 @@
 import java.nio.file.Files
-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
-import org.gradle.api.attributes.LibraryElements
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -25,7 +22,7 @@ sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 dependencies {
     api(project(":runtime:platform"))
     api(project(":app:desktop-common"))
-    implementation(project(":app:desktop-superagent-host"))
+    testImplementation(project(":app:desktop-superagent-host"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
     implementation(project(":runtime:api"))
@@ -46,7 +43,6 @@ dependencies {
     runtimeOnly(project(":plugin:model:deepseek"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
-    implementation(project(":plugin:harness:superagent:runtime"))
     implementation(project(":plugin:tool:search"))
     runtimeOnly(project(":plugin:tool:article"))
     runtimeOnly(project(":plugin:tool:calculator"))
@@ -71,17 +67,6 @@ dependencies {
     implementation(project(":runtime:chat"))
     implementation(project(":plugin:standard:cards:tools"))
     implementation(project(":plugin:harness:shared"))
-}
-
-// The composition entry drives the SuperAgent host through its internal assembly.
-val superAgentFriendJars = configurations.compileClasspath.get().incoming.artifactView {
-    componentFilter { it is ProjectComponentIdentifier && it.projectPath == ":app:desktop-superagent-host" }
-}.files
-tasks.named<KotlinCompile>("compileKotlin") {
-    dependsOn(superAgentFriendJars)
-    compilerOptions.freeCompilerArgs.add(provider {
-        "-Xfriend-paths=" + superAgentFriendJars.files.sortedBy { it.path }.joinToString(",") { it.absolutePath }
-    })
 }
 
 kotlin {

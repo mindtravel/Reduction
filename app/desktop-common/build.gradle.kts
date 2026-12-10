@@ -38,4 +38,4 @@ tasks.processResources {
     filePermissions { unix("rw-r--r--") }
 }
 
-tasks.jar { archiveBaseName.set("desktop-common") }
+tasks.jar { archiveBaseName.set("desktop-host-common") }

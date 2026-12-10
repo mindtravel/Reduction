@@ -20,6 +20,10 @@ val payload = rootProject.configurations.create("${project.name}DesktopDistribut
 for (entry in listOf(":app:desktop-host", project.path)) {
     rootProject.dependencies.add(payload.name, rootProject.dependencies.project(mapOf("path" to entry)))
 }
+// The selected task harness plugin is discovered through ServiceLoader at run time. The host
+// itself does not name it, so the distribution carries the implementation on its runtime path.
+rootProject.dependencies.add(payload.name,
+    rootProject.dependencies.project(mapOf("path" to ":app:desktop-superagent-host")))
 
 // The desktop host owns its main class; the launcher scripts read it from the same model.
 val entryPoint = providers.provider {
