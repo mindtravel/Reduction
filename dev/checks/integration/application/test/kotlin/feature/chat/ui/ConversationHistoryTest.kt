@@ -879,7 +879,7 @@ class ConversationHistoryTest {
                         // An assistant turn answers through its reply tool; a consultation answers in text.
                         if (request.tools.any { it.name == "submit_reply" }) {
                             onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.ToolCallDelta(0, "reply", "submit_reply",
-                                JSONObject().put("speech_summary", "收到。").put("full_reply", "收到。").toString()))
+                                JSONObject().put("summary", "收到。").put("spoken", "收到。").toString()))
                             onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("tool_calls"))
                         } else {
                             onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
@@ -1372,16 +1372,19 @@ class ConversationHistoryTest {
         }
     }
 
-    @Test fun contractReplyPersistsSeparateSpeechWithAutoSpeakDisabledAndReopensIntoRecentContext() {
+    @Test fun contractReplyPersistsSummaryAndSpokenSeparatelyAndReopensIntoRecentContext() {
         val dir = temp.newFolder()
         val body = "## 合同正文\r\n\r\n第一条：完整依据留在正文。  \r\n第二条：金额为 42。\r\n"
+        val summary = "合同正文已核对，金额为 42。"
         val spoken = "口播独有校验词：请确认合同金额。"
-        val (_, saved) = completedSpeechContract(dir, body, spoken)
+        val (_, saved) = completedSpeechContract(dir, body, summary, spoken)
         assertEquals(body, saved.getString("content"))
-        assertEquals(spoken, saved.getString("speech"))
+        assertEquals(summary, saved.getString("speech"))
+        assertEquals(spoken, saved.getString("spoken"))
         val stored = testLibrary(dir).messages().single { it.role == "assistant" }
         assertEquals(body, stored.content)
-        assertEquals(spoken, testLibrary(dir).transaction { meta("history.speech." + stored.id.value) })
+        assertEquals(summary, testLibrary(dir).transaction { meta("history.speech." + stored.id.value) })
+        assertEquals(spoken, testLibrary(dir).transaction { meta("history.spoken." + stored.id.value) })
 
         val requests = LinkedBlockingQueue<ChatRequest>()
         val finished = java.util.concurrent.CountDownLatch(1)
@@ -1392,13 +1395,16 @@ class ConversationHistoryTest {
         reopened.onWorkspaceDeliveryReady = { finished.countDown() }
         val restored = JSONArray(reopened.historyJson()).getJSONObject(1)
         assertEquals(body, restored.getString("content"))
-        assertEquals(spoken, restored.getString("speech"))
+        assertEquals(summary, restored.getString("speech"))
+        assertEquals(spoken, restored.getString("spoken"))
         assertTrue(reopened.submit("继续核对第二条。"))
         val request = requireNotNull(requests.poll(5, TimeUnit.SECONDS))
         assertTrue(finished.await(5, TimeUnit.SECONDS))
         assertEquals(listOf(body), request.messages.filter { it.role == Role.ASSISTANT }.map { it.content })
-        assertTrue("Speech is local playback metadata, not a recent model message",
-            request.messages.filter { it.role != Role.SYSTEM }.none { it.content.orEmpty().contains(spoken) })
+        assertTrue("Summary and spoken text are local display metadata, not recent model messages",
+            request.messages.filter { it.role != Role.SYSTEM }.none {
+                it.content.orEmpty().contains(spoken) || it.content.orEmpty().contains(summary)
+            })
     }
 
     @Test fun contractReplyPreservesLeadingMarkdownIndentationAndCrlfThroughStorage() {
@@ -1436,13 +1442,17 @@ class ConversationHistoryTest {
 
     @Test fun clearingHistoryRemovesItsSpeechMetadataBeforeReopening() {
         val dir = temp.newFolder()
-        val (conversation, saved) = completedSpeechContract(dir, "正文。", "曾经的口播原件。")
+        val (conversation, saved) = completedSpeechContract(dir, "正文。", "曾经的摘要原件。", "曾经的口播原件。")
         val key = "history.speech." + saved.getString("id")
-        assertEquals("曾经的口播原件。", testLibrary(dir).transaction { meta(key) })
+        val spokenKey = "history.spoken." + saved.getString("id")
+        assertEquals("曾经的摘要原件。", testLibrary(dir).transaction { meta(key) })
+        assertEquals("曾经的口播原件。", testLibrary(dir).transaction { meta(spokenKey) })
         assertTrue(conversation.clear())
         assertNull("An explicit history clear must remove the associated local speech", testLibrary(dir).transaction { meta(key) })
+        assertNull("An explicit history clear must remove the associated local speech", testLibrary(dir).transaction { meta(spokenKey) })
         assertEquals(0, JSONArray(open(dir).historyJson()).length())
         assertNull(testLibrary(dir).transaction { meta(key) })
+        assertNull(testLibrary(dir).transaction { meta(spokenKey) })
     }
 
     @Test fun explicitEmptySpeechSurvivesRepositoryReopenAndDiffersFromLegacyMissingSpeech() {
@@ -1461,11 +1471,23 @@ class ConversationHistoryTest {
         assertEquals("", testLibrary(dir).transaction { meta("history.speech.silent") })
     }
 
+    @Test fun anOldRowWithOnlySpeechReadsBackAsSummaryAndSpoken() {
+        val dir = temp.newFolder()
+        testLibrary(dir).transaction {
+            put(PersonalMessage(MessageId("old-row"), "assistant", "旧消息的完整正文。", 1))
+            setMeta("history.speech.old-row", "旧的摘要。")
+        }
+        val row = JSONArray(open(dir).historyJson()).getJSONObject(0)
+        assertEquals("旧消息的完整正文。", row.getString("content"))
+        assertEquals("旧的摘要。", row.getString("speech"))
+        assertEquals("旧的摘要。", row.getString("spoken"))
+    }
+
     @Test fun displayedReplyDigestAndRenderReceiptDependOnlyOnBodyNotSpeech() {
         val dir = temp.newFolder()
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val body = "## 实际显示的正文\r\n\r\n金额：42。\r\n"
-            val (conversation, saved) = completedSpeechContract(dir, body, "第一版口播。", log)
+            val (conversation, saved) = completedSpeechContract(dir, body, "第一版口播。", log = log)
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
             assertEquals(digest, saved.getJSONObject("diagnostic").getString("contentDigest"))
@@ -1482,14 +1504,15 @@ class ConversationHistoryTest {
         }
     }
 
-    private fun completedSpeechContract(dir: File, body: String, spoken: String,
+    private fun completedSpeechContract(dir: File, body: String, summary: String,
+        spoken: String = summary,
         log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = null): Pair<Conversation, JSONObject> {
         val observed = java.util.concurrent.ConcurrentLinkedQueue<NativeEvent>()
         val finished = java.util.concurrent.CountDownLatch(1)
         val engine = object : ChatEngine {
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
                 callbacks.onInitialInputAccepted()
-                callbacks.onCompleted(structuredReply(body, spoken))
+                callbacks.onCompleted(structuredReply(body, summary, spoken))
             }
         }
         val conversation = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log },
@@ -1607,8 +1630,8 @@ class ConversationHistoryTest {
         assertEquals(0, JSONArray(reopened.historyJson()).length())
     }
 
-    private fun structuredReply(text: String, speech: String = "摘要") =
-        JSONObject().put("speech_summary", speech).put("full_reply", text).toString()
+    private fun structuredReply(text: String, summary: String = "摘要", spoken: String = summary) =
+        JSONObject().put("summary", summary).put("spoken", spoken).put("full_reply", text).toString()
 
     private fun open(
         dir: File,

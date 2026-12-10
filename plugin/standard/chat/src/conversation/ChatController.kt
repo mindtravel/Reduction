@@ -173,7 +173,7 @@ class ChatController(
         onNetworkFailureBeforeReply: () -> Boolean = { false },
         record: (String, String) -> Unit = { _, _ -> },
         onCompleted: (String) -> Boolean,
-        onSpeech: (String, String?) -> Unit = { _, _ -> }
+        onSpeech: (String, String, String) -> Unit = { _, _, _ -> }
     ): Boolean {
         val mention=if (assistantOnly) null else mentionIn(userText)
         val recipient=mention?.project
@@ -336,7 +336,7 @@ class ChatController(
     }
 
     private fun callbacksFor(reply: Reply, beforeTool: () -> Boolean, onAccepted: () -> Unit, beforeDisplay:(String)->String,
-                             structured: Boolean, onSpeech: (String, String?) -> Unit,
+                             structured: Boolean, onSpeech: (String, String, String) -> Unit,
                              onCompleted: (String) -> Boolean) = object : ChatCallbacks {
         /** A turn that is not answered at once says so, once, however many tools it then calls. */
         private var saidWaiting = false
@@ -409,18 +409,18 @@ class ChatController(
             if (structured) {
                 val replyContent = StructuredReply.parse(text)
                 if (replyContent == null) {
-                    fail(reply, "答复结构无效，缺少语音摘要或完整回复。", reason = "reply_contract_invalid")
+                    fail(reply, "答复结构无效，缺少摘要或口播。", reason = "reply_contract_invalid")
                     return
                 }
-                val response = replyContent.fullReply
+                val response = replyContent.fullReply ?: replyContent.summary
                 val delivered = try { beforeDisplay(response) } catch (e: Exception) {
                     reply.recordFailure(e, "reply_assembly")
                     Logs.add("Unable to save structured reply: " + e.javaClass.simpleName)
                     response + "\n\n确认问题未能保存，可以在对话中继续回答。"
                 }
-                speech.push(reply.id, replyContent.speechSummary)
-                emitter.onChatSpeech(reply.id, replyContent.speechSummary)
-                onSpeech(reply.id, replyContent.speechSummary)
+                speech.push(reply.id, replyContent.spoken)
+                emitter.onChatSpeech(reply.id, replyContent.summary, replyContent.spoken)
+                onSpeech(reply.id, replyContent.summary, replyContent.spoken)
                 if (!onCompleted(delivered)) {
                     fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                     return

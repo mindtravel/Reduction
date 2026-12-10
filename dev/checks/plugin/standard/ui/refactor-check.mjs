@@ -111,12 +111,19 @@ const result = await page.evaluate(async activity => {
 const cardLinks = await page.evaluate(async () => {
   const ui = await import('/js/ui/ui.js');
   const raw = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
+  const bare = ui.appendMessage('assistant', '卡：#card=卡片 结束');
   const canonical = ui.appendMessage('assistant', '[卡片](#card=卡片)');
+  const sameBubble = document.createElement('div');
+  ui.renderAssistantSummary(sameBubble, {id:'same', speech:'摘要', content:'摘要'});
+  const splitBubble = document.createElement('div');
+  ui.renderAssistantSummary(splitBubble, {id:'split', speech:'摘要', content:'完整正文'});
   await new Promise(resolve => setTimeout(resolve, 30));
   const link = canonical.bubble.querySelector('a.card-link');
   return {
     id: link?.dataset.cardId, label: link?.textContent,
-    rawLiteral: raw.bubble.textContent.includes('[#card=卡片]') && !raw.bubble.querySelector('a.card-link')
+    rawLiteral: raw.bubble.textContent.includes('[#card=卡片]') && !raw.bubble.querySelector('a.card-link'),
+    bareHidden: !bare.bubble.textContent.includes('#card='),
+    expandControl: !sameBubble.querySelector('.bubble-expand') && !!splitBubble.querySelector('.bubble-expand')
   };
 });
 // The generic renderer owns Markdown and plain text; CARD contributes only the card anchor.
@@ -342,6 +349,8 @@ const initialScroll = await page.evaluate(() => {
 const checks = {
   ...result,
   cardRawLink: cardLinks.id === '卡片' && cardLinks.label === '卡片' && cardLinks.rawLiteral === true,
+  cardBareTarget: cardLinks.bareHidden === true,
+  cardExpandControl: cardLinks.expandControl === true,
   cardPlainText: renderTextCases.plain,
   cardMarkdownText: renderTextCases.markdown,
   opensAtBottom: initialScroll.count > 0 && initialScroll.bottom > 0 && initialScroll.top >= initialScroll.bottom - 2,

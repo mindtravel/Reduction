@@ -99,7 +99,7 @@ class BetaDispatchIntegrationTest {
                 masterTools += request.tools.map { it.name }
                 when {
                     lastUser.contains("\"kind\":\"worker_report\"") ->
-                        submit(onEvent, "整理完成：第一张卡可以合并。", "整理完成。")
+                        submit(onEvent, "第一张卡可以合并。", "整理完成。", "整理完成：第一张卡可以合并。")
                     else -> {
                         val trigger = JSONObject(lastUser).getString("trigger_id")
                         routeAccept(onEvent, trigger)
@@ -129,9 +129,10 @@ class BetaDispatchIntegrationTest {
                     .put("acknowledgement", "先给你一份整理清单。"))).toString()))
         }
 
-        private fun submit(onEvent: (ChatStreamEvent) -> Unit, full: String, speech: String) {
+        private fun submit(onEvent: (ChatStreamEvent) -> Unit, summary: String, spoken: String,
+                           full: String? = null) {
             onEvent(ChatStreamEvent.ToolCallDelta(1, UUID.randomUUID().toString(), "submit_reply",
-                StructuredReply(speech, full).toJson().toString()))
+                StructuredReply(summary, spoken, full).toJson().toString()))
         }
     }
 
@@ -282,14 +283,16 @@ class BetaDispatchIntegrationTest {
             h.await("worker result line") { h.resultRows().size == 1 }
             val line = h.resultRows().single()
             assertEquals("整理完成：第一张卡可以合并。", line.getString("content"))
-            assertEquals("整理完成。", line.getString("speech"))
+            assertEquals("第一张卡可以合并。", line.getString("speech"))
+            assertEquals("整理完成。", line.getString("spoken"))
             h.await("only one result line stays") { h.resultRows().size == 1 }
             // No acknowledgement or terminal notice may be posted as another assistant line.
             assertEquals(2, h.assistantRows().size)
             assertTrue(h.announcements.any { it.second == "整理完成。" })
             // The stable delivery id is the master message's own id, so a retry adds nothing.
             val deliveryId = line.getString("id").removePrefix("workspace-result-")
-            assertTrue(h.conversation.acceptStandingReply(deliveryId, "整理完成：第一张卡可以合并。", "整理完成。", System.currentTimeMillis()))
+            assertTrue(h.conversation.acceptStandingReply(deliveryId, "第一张卡可以合并。", "整理完成。",
+                System.currentTimeMillis()))
             assertEquals(1, h.resultRows().size)
         }
     }

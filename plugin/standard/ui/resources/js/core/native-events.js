@@ -16,7 +16,7 @@ export const events = {
     onChatToken: ['string', 'string'],
     onToolStarted: ['string', 'string', 'string', 'string'],
     onToolFinished: ['string', 'string', 'long', 'boolean', 'string'],
-    onChatSpeech: ['string', 'string'],
+    onChatSpeech: ['string', 'string', 'string'],
     onChatDone: ['string', 'string'],
     onChatError: ['string', 'string'],
     onChatAborted: ['string'],

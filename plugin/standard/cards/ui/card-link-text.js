@@ -1,6 +1,11 @@
 const labelPunctuation = /[\\[\]*_~\x60<>&!]/g;
 const escapedPunctuation = /\\([!-/:-@\[-`{-~])/g;
 
+// A card target is navigation, not text. Canonical `[name](#card=id)` links keep their
+// name; a bare `#card=id` token has no name and disappears. This runs on rendered text
+// only: a person's literal `[#card=…]`, code and fenced code are never touched.
+const bareTarget = /(?<![\][])[ \t]*[（(]?[ \t]*(?<!\[)(?<!\]\()#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?/g;
+
 export function cardLinkMarkdown(label, id) {
   const target = encodeURIComponent(id).replace(/[!'()*]/g, char =>
     '%' + char.charCodeAt(0).toString(16).toUpperCase());
@@ -17,6 +22,21 @@ function decodedCardId(href) {
   }
 }
 
+function validCardId(id) {
+  return Boolean(id.trim()) && id.length <= 256 && !/[\x00-\x1f\x7f-\x9f]/.test(id);
+}
+
+function joinsWords(left, right) {
+  return Boolean(left && right && !/\s/.test(left) && !/\s/.test(right) &&
+    !/[，。；：！？、,.!?;:)\]}）】》」』]/.test(right) &&
+    !/[([{（【《「『]/.test(left));
+}
+
+/** Removes bare targets from plain text outside code spans. */
+export function stripBareCardTargets(text) {
+  return text.replace(bareTarget, '');
+}
+
 /** Marks canonical local-card links; literal text and malformed input stay untouched. */
 export function formatCardLinks(root) {
   if (!root) return;
@@ -26,36 +46,54 @@ export function formatCardLinks(root) {
     anchor.classList.add('card-link');
     anchor.dataset.cardId = id;
   }
+  const document = root.ownerDocument;
+  if (!document?.createTreeWalker) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    if (node.parentElement?.closest('code, pre, a, script, style')) continue;
+    const stripped = stripBareCardTargets(node.data);
+    if (stripped !== node.data) node.data = stripped;
+  }
 }
 
 export function appendCardLinkText(element, text, formatText = value => value) {
-  const tokens = /\\[^\r\n]|\x60+|!?\[((?:\\[^\r\n]|[^\[\]\\\r\n])+)\]\((#card=[^()\s<>"\\]+)\)/g;
-  const lastBackticks = new Map();
-  for (const run of text.matchAll(/\x60+/g)) lastBackticks.set(run[0].length, run.index);
+  // Escape | code span | card link (optionally an image) | bare target.
+  const tokens = /\\[^\r\n]|(`+)(?:(?!\1)[\s\S])*?\1|(!?)\[((?:\\[^\r\n]|[^\[\]\\\r\n])+)\]\((#card=[^()\s<>"\\]+)\)|(?<![\][])[ \t]*[（(]?[ \t]*(?<!\[)(?<!\]\()#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?/g;
   let start = 0;
-  let codeTicks = 0;
+  let buffer = '';
+  const flush = () => {
+    if (!buffer) return;
+    element.append(formatText(buffer));
+    buffer = '';
+  };
   for (const match of text.matchAll(tokens)) {
-    if (match[0][0] === '`') {
-      if (!codeTicks && match.index < lastBackticks.get(match[0].length)) codeTicks = match[0].length;
-      else if (codeTicks === match[0].length) codeTicks = 0;
+    buffer += text.slice(start, match.index);
+    start = match.index + match[0].length;
+    const [, ticks, image, label, href] = match;
+    if (ticks !== undefined || image === '!' || match[0][0] === '\\') {
+      buffer += match[0];
       continue;
     }
-    const [, label, href] = match;
-    if (codeTicks || !href || match[0][0] === '!') continue;
+    if (href === undefined) {
+      // A bare target has no name and is dropped; keep the words apart when needed.
+      const left = match.index > 0 ? text[match.index - 1] : '';
+      const right = text[match.index + match[0].length] ?? '';
+      if (joinsWords(left, right)) buffer += ' ';
+      continue;
+    }
     let id;
-    try {
-      id = decodeURIComponent(href.slice('#card='.length));
-      if (!id.trim() || id.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(id)) continue;
-    } catch {
-      continue;
-    }
-    if (start < match.index) element.append(formatText(text.slice(start, match.index)));
+    try { id = decodeURIComponent(href.slice('#card='.length)); }
+    catch { buffer += match[0]; continue; }
+    if (!validCardId(id)) { buffer += match[0]; continue; }
+    flush();
     const link = element.ownerDocument.createElement('a');
     link.setAttribute('href', href);
     link.dataset.cardId = id;
     link.textContent = formatText(label.replace(escapedPunctuation, '$1'));
     element.append(link);
-    start = match.index + match[0].length;
   }
-  if (start < text.length) element.append(formatText(text.slice(start)));
+  buffer += text.slice(start);
+  flush();
 }

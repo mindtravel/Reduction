@@ -7,8 +7,8 @@ import settingsFixture from '../../support/desktop/settings-fixture.cjs';
 import submitReply from '../../support/model/submit-reply-packet.cjs';
 
 // Check rendered glyphs, including clipping and occlusion, independently of the host history.
-// A structured assistant bubble shows the spoken summary first and the full answer behind an
-// expand control, so the summary and the detail are read separately and both compared exactly.
+// A structured assistant bubble shows the written summary; this fixture sends no separate
+// full reply, so the bubble has no expand control and its summary is the whole answer.
 function visibleConversation(prompt, reply) {
   const rows = [...document.querySelectorAll('#messages .msg-row')];
   if (rows.length !== 2) return false;
@@ -20,9 +20,8 @@ function visibleConversation(prompt, reply) {
     let content, visible;
     if (role === 'assistant') {
       const speech = bubble.querySelector('.assistant-speech');
-      const detail = bubble.querySelector('.assistant-detail');
-      if (!speech || !detail || speech.textContent.trim() !== reply || detail.textContent.trim() !== reply) return null;
-      content = detail.textContent.trim();
+      if (!speech || speech.textContent.trim() !== reply || bubble.querySelector('.bubble-expand')) return null;
+      content = speech.textContent.trim();
       visible = speech;
     } else {
       content = bubble.innerText.trim();
@@ -82,7 +81,7 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
         assert.equal(promptText(userMessages.at(-1)), edited);
       }
       const content = modelRequests === 1 ? reply : editedReply;
-      // The host names only the tool schema and the two answer fields; the product calls submit_reply.
+      // The host names only the tool schema and the three answer fields; the product calls submit_reply.
       res.writeHead(200, {'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(), content));
     } catch (error) {
       modelError = error;
@@ -197,7 +196,7 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
         await page.waitForFunction(text => [...document.querySelectorAll('#messages .bubble')].some(bubble =>
           !bubble.classList.contains('streaming') &&
           bubble.querySelector('.assistant-speech')?.textContent.trim() === text &&
-          bubble.querySelector('.assistant-detail')?.textContent.trim() === text), {timeout:12000}, editedReply);
+          !bubble.querySelector('.bubble-expand')), {timeout:12000}, editedReply);
       } catch (error) { throw modelError || error; }
       const appended = await hostHistory();
       assert.equal(appended.length, historyAfterReload.length + 2);

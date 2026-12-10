@@ -93,8 +93,8 @@ window.Native = bindNativeEvents({
     chat.handleToolFinished(id, name, durationMs, success, result);
   },
 
-  onChatSpeech(id, speech) {
-    chat.handleSpeech(id, speech);
+  onChatSpeech(id, summary, spoken) {
+    chat.handleSpeech(id, summary, spoken);
   },
 
   onChatDone(id, full) {

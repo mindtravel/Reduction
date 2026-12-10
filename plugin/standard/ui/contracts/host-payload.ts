@@ -151,16 +151,17 @@ const historyLine = fields({
   attachments:optional(array(fields({id:text, name:text, mime:text}))),
   retryTaskAnswer:(v: unknown,p: string) => v === undefined ? undefined : flag(v,p),
   speech:optional(text),
+  spoken:optional(text),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'retryTaskAnswer' | 'attachments' | 'diagnostic' | 'speech'> & {
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'retryTaskAnswer' | 'attachments' | 'diagnostic' | 'speech' | 'spoken'> & {
   retryTaskAnswer?: boolean; attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
-  speech?: string;
+  speech?: string; spoken?: string;
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, retryTaskAnswer, diagnostic, speech, ...line}) => ({
+  return array(historyLine)(value,'history').map(({attachments, retryTaskAnswer, diagnostic, speech, spoken, ...line}) => ({
     ...line, ...(attachments ? {attachments} : {}), ...(retryTaskAnswer === undefined ? {} : {retryTaskAnswer}),
-    ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech})
+    ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken})
   }));
 }
 

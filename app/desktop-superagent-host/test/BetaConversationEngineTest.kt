@@ -69,7 +69,7 @@ class BetaConversationEngineTest {
 
     @Test fun oneOutputBecomesTheCompletedAnswerExactlyAsSubmitted() {
         val sessions = FakeSessions(master)
-        val submitted = StructuredReply("摘要。", "正文。")
+        val submitted = StructuredReply("摘要。", "摘要。", "正文。")
         sessions.respond = { it.output(master, submitted.toJson().toString()) }
         val callbacks = RecordingCallbacks()
         BetaConversationEngine { BetaConversationRuntime(master, sessions) }
@@ -103,7 +103,7 @@ class BetaConversationEngineTest {
 
     @Test fun outputAndIdleAndErrorStillProduceOneTerminalCallback() {
         val sessions = FakeSessions(master)
-        val submitted = JSONObject().put(StructuredReply.SPEECH, "摘要。").put(StructuredReply.FULL, "正文。").toString()
+        val submitted = JSONObject().put(StructuredReply.SUMMARY, "摘要。").put(StructuredReply.SPOKEN, "摘要。").put(StructuredReply.FULL, "正文。").toString()
         sessions.respond = {
             it.output(master, submitted)
             it.idle(master, false)

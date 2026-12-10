@@ -137,10 +137,10 @@ try {
     const user=[...document.querySelectorAll('.msg-row.user .bubble')].map(b=>b.textContent.trim());
     const bubble=[...document.querySelectorAll('.msg-row.assistant .bubble')].at(-1);
     return {user, speech:bubble?.querySelector('.assistant-speech')?.textContent.trim(),
-      detail:bubble?.querySelector('.assistant-detail')?.textContent.trim()};
+      expand:Boolean(bubble?.querySelector('.bubble-expand'))};
   });
   check('a typed question is answered', bubbles.user.join('|') === '你好' &&
-    bubbles.speech === '你好，我在电脑上。' && bubbles.detail === '你好，我在电脑上。', bubbles);
+    bubbles.speech === '你好，我在电脑上。' && bubbles.expand === false, bubbles);
   check('the answer is spoken in the browser', asked.tts.some((t) => t.includes('我在电脑上')) && await page.evaluate(() => window.__played) > 0, asked.tts);
   const system = asked.chat[0].messages[0].content;
   check('the assistant knows it is on a computer', system.includes('运行在电脑上') && system.includes('patch_cards'));

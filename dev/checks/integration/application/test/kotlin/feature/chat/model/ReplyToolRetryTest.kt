@@ -68,19 +68,21 @@ class ReplyToolRetryTest {
         emit(ChatStreamEvent.Content(text)); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
     }
 
-    private fun submit(speech: String, full: String): (ModelInput, (ChatStreamEvent) -> Unit) -> Unit = { _, emit ->
-        val arguments = JSONObject().put(StructuredReply.SPEECH, speech).put(StructuredReply.FULL, full).toString()
+    private fun submit(summary: String, spoken: String, full: String?): (ModelInput, (ChatStreamEvent) -> Unit) -> Unit = { _, emit ->
+        val value = JSONObject().put(StructuredReply.SUMMARY, summary).put(StructuredReply.SPOKEN, spoken)
+        if (full != null) value.put(StructuredReply.FULL, full)
+        val arguments = value.toString()
         emit(ChatStreamEvent.ToolCallDelta(0, "call-1", SubmitReplyTool.NAME, arguments))
         emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done)
     }
 
     @Test fun anAnswerWrittenAsTextIsReportedToTheModelAndDeliveredOnTheNextRound() {
-        val turn = Turn(listOf(plain(prose), submit("布局改了三处。", prose)))
+        val turn = Turn(listOf(plain(prose), submit("布局改了三处。", "布局改了三处。", prose)))
 
         turn.run()
 
         assertTrue("the turn must not fail: ${turn.failed}", turn.failed.isEmpty())
-        assertEquals(StructuredReply("布局改了三处。", prose), StructuredReply.parse(turn.completed.single()))
+        assertEquals(StructuredReply("布局改了三处。", "布局改了三处。", prose), StructuredReply.parse(turn.completed.single()))
         // The second request carries what the model wrote, then the error asking for the tool call.
         val second = turn.inputs[1].messages
         assertEquals(Role.ASSISTANT, second[second.size - 2].role)
@@ -90,7 +92,7 @@ class ReplyToolRetryTest {
     }
 
     @Test fun theModelIsAskedAgainThreeTimesAndThenTheTurnFails() {
-        val third = Turn(List(3) { plain(prose) } + submit("好了。", prose))
+        val third = Turn(List(3) { plain(prose) } + submit("好了。", "好了。", prose))
         third.run()
         assertEquals(4, third.inputs.size)
         assertTrue(third.failed.isEmpty())
@@ -104,7 +106,7 @@ class ReplyToolRetryTest {
     }
 
     @Test fun anAnswerSubmittedAtOnceIsNotAskedAgain() {
-        val turn = Turn(listOf(submit("好的。", "正文。")))
+        val turn = Turn(listOf(submit("好的。", "好的。", "正文。")))
 
         turn.run()
 
