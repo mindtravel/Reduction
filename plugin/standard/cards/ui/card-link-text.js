@@ -17,37 +17,9 @@ function decodedCardId(href) {
   }
 }
 
-const bareCardReference = /(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)#card=[^\s()（）<>"'，。；;、\[\]]+[ \t]*[）)]?/g;
-
-/** A card target is navigation, never text: the reader sees only the name, or nothing. */
-export function stripBareCardReferences(text) {
-  const kept = [];
-  const masked = String(text ?? '').replace(/!?\[[^\]\r\n]*\]\([^)\r\n]*\)/g, match => {
-    return '\u0001' + (kept.push(match) - 1) + '\u0002';
-  });
-  let value = masked.replace(bareCardReference, '');
-  kept.forEach((link, index) => { value = value.replace('\u0001' + index + '\u0002', link); });
-  return value;
-}
-
-/** Strip bare targets from text nodes; code and existing anchors keep their bytes. */
-export function stripBareCardReferencesIn(root) {
-  if (!root) return;
-  const visit = node => {
-    for (const child of Array.from(node.childNodes || [])) {
-      if (child.nodeType === 3) {
-        const next = stripBareCardReferences(child.nodeValue || '');
-        if (next !== child.nodeValue) child.nodeValue = next;
-      } else if (child.nodeType === 1 && !/^(PRE|CODE|A)$/.test(child.tagName)) visit(child);
-    }
-  };
-  visit(root);
-}
-
 /** Marks canonical local-card links; literal text and malformed input stay untouched. */
 export function formatCardLinks(root) {
   if (!root) return;
-  stripBareCardReferencesIn(root);
   for (const anchor of root.querySelectorAll('a[href^="#card="]')) {
     const id = decodedCardId(anchor.getAttribute('href') || '');
     if (!id) continue;
@@ -77,7 +49,7 @@ export function appendCardLinkText(element, text, formatText = value => value) {
     } catch {
       continue;
     }
-    if (start < match.index) element.append(formatText(stripBareCardReferences(text.slice(start, match.index))));
+    if (start < match.index) element.append(formatText(text.slice(start, match.index)));
     const link = element.ownerDocument.createElement('a');
     link.setAttribute('href', href);
     link.dataset.cardId = id;
@@ -85,5 +57,5 @@ export function appendCardLinkText(element, text, formatText = value => value) {
     element.append(link);
     start = match.index + match[0].length;
   }
-  if (start < text.length) element.append(formatText(stripBareCardReferences(text.slice(start))));
+  if (start < text.length) element.append(formatText(text.slice(start)));
 }
