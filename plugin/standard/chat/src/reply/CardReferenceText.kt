@@ -7,7 +7,7 @@ package com.mindtravel.reduction.plugin.standard.chat.reply
  * because neither a reader nor a listener should receive a formula, a command or an id.
  */
 object CardReferenceText {
-    private val bareCard = Regex("""(?<!\])[ \t]*[（(]?[ \t]*#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
+    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
     private val anyMarkdownLink = Regex("""!?\[[^\]\r\n]*]\([^)\r\n]*\)""")
     private val escapedPunctuation = Regex("""\\([!-/:-@\[-`{-~])""")
     private val fencedCode = Regex("""(?s)```.*?```""")

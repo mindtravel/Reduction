@@ -47,6 +47,10 @@ class CardReferenceTextTest {
         assertTrue(spoken.contains("结论"))
     }
 
+    @Test fun aTargetTypedInsideSquareBracketsStaysLiteralInTheBody() {
+        assertEquals("普通文字 [#card=卡片]", CardReferenceText.body("普通文字 [#card=卡片]"))
+    }
+
     @Test fun textWithoutACardTargetKeepsEveryByte() {
         for (text in listOf("一行\n", "两行\n\n", "无换行", "\n开头", "a\r\nb".replace("\r\n", "\n"), ""))
             assertEquals(text, CardReferenceText.body(text))

@@ -40,3 +40,7 @@ test('a bare card target disappears and its name stays in plain text', () => {
   assert.deepEqual(render(text), ['已按要求在 personal 卡片「InSunday/智能调货」末尾追加一节']);
   assert.equal(stripBareCardReferences(text).includes('#card='), false);
 });
+
+test('a target someone typed inside square brackets stays literal', () => {
+  assert.deepEqual(render('普通文字 [#card=卡片]'), ['普通文字 [#card=卡片]']);
+});

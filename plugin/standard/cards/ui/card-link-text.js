@@ -17,7 +17,7 @@ function decodedCardId(href) {
   }
 }
 
-const bareCardReference = /(?<!\])[ \t]*[（(]?[ \t]*#card=[^\s()（）<>"'，。；;、\[\]]+[ \t]*[）)]?/g;
+const bareCardReference = /(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)#card=[^\s()（）<>"'，。；;、\[\]]+[ \t]*[）)]?/g;
 
 /** A card target is navigation, never text: the reader sees only the name, or nothing. */
 export function stripBareCardReferences(text) {
