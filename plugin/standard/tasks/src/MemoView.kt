@@ -23,6 +23,7 @@ object MemoView {
                 put("done", memo.done)
                 put("due", memo.due?.let { DueParser.describe(it, memo.part, today) } ?: DueParser.EMPTY)
                 put("part", memo.part?.label.orEmpty())
+                put("repeat", memo.repeat?.label.orEmpty())
                 put("empty", memo.due == null)
                 put("overdue", store.isOverdue(memo))
             })

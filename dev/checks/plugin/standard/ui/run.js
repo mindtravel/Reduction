@@ -515,7 +515,7 @@ await page.evaluate(() => {
   window.__plan = {
     today: [
       { id: 4, text: '交周报', done: false, due: '11-16', overdue: true },
-      { id: 7, text: '给医生打电话', done: false, due: '今天', overdue: false },
+      { id: 7, text: '给医生打电话', done: false, due: '今天', overdue: false, repeat: '每周' },
       { id: 2, text: '回邮件', done: true, due: '今天', overdue: false }
     ],
     future: [
@@ -528,7 +528,7 @@ await page.evaluate(() => {
     reminders: {exact:false, notify:false}
   };
   for (const group of ['today','future','undated']) {
-    window.__plan[group] = window.__plan[group].map(item => ({part:'', empty:false, ...item}));
+    window.__plan[group] = window.__plan[group].map(item => ({part:'', repeat:'', empty:false, ...item}));
   }
   window.Native.onCardsChanged('计划');
 });
@@ -569,6 +569,7 @@ const planQuiet = await page.evaluate(async () => {
 console.log('plan:', JSON.stringify(plan), JSON.stringify(planQuiet));
 if (!plan.degraded.shown || plan.heads.join() !== '今天,未来,没日期' || plan.rows.length !== 6 ||
     plan.rows[0].text !== '交周报' || !plan.rows[0].overdue || plan.rows[2].done !== true ||
+    plan.rows[1].when !== '今天 · 每周' ||
     !plan.degraded.warning.includes('通知权限') || !plan.degraded.warning.includes('精确闹钟') ||
     plan.degraded.buttons.join() !== '打开通知权限,允许精确闹钟' || !plan.tapped || !plan.finished ||
     planQuiet.warning || planQuiet.rows !== 6 ||
