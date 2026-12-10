@@ -125,16 +125,25 @@ sealed class PetCaptureClient : IDisposable {
         if (commands.TryTake(out action,100)) action();
         if (renewEnabled && !quitting && DateTime.UtcNow-lastRenew >= TimeSpan.FromMilliseconds(phase == PetCapturePhase.Opening ? 100 : 1000)) Observe(Renew());
       } catch (Exception error) {
-        if (captureId != null) uncertainRelease = true;
+        bool hadCapture = captureId != null;
+        // A confirmed failure must not leave an owned capture behind on the server.
+        if (hadCapture && ownerId != null) {
+          try { Command("Discard",captureId,null); } catch { }
+        }
         renewEnabled = false;
-        ownerId = epoch = token = null;
         captureId = null;
+        if (hadCapture) uncertainRelease = true;
         if (!quitting) { phase = PetCapturePhase.Failed; Say(Message(error.Message)); }
       }
     }
   }
   void Connect() {
-    if (ownerId != null && renewEnabled) return;
+    if (ownerId != null) {
+      if (renewEnabled) return;
+      // Reuse the still-leased owner after a failure; register anew only if the lease is gone.
+      try { Renew(); renewEnabled = true; return; }
+      catch { ownerId = epoch = token = null; }
+    }
     ownerId = Guid.NewGuid().ToString(); sequence = 0; ownerCaptures = 0;
     var response = Request("/capture/v2/owners",new Dictionary<string,object> { {"protocol",2}, {"ownerId",ownerId}, {"kind","Pet"} });
     epoch = Value(response,"epoch"); token = Value(response,"token");
@@ -173,7 +182,18 @@ sealed class PetCaptureClient : IDisposable {
     if (fields != null) foreach(var field in fields) body.Add(field.Key,field.Value);
     // A retry keeps the exact command identity; it cannot dispatch a second recording or submission.
     try { return Request("/capture/v2/commands",body); }
-    catch (WebException) { return Request("/capture/v2/commands",body); }
+    catch (WebException) {
+      try { return Request("/capture/v2/commands",body); }
+      catch (WebException) {
+        // Both attempts timed out. The command may have committed anyway, so ask for its receipt
+        // instead of assuming failure. A missing receipt proves it never committed.
+        try { return Request("/capture/v2/commands",Identity("GetReceipt",null).AddValue("receiptFor",receipt)); }
+        catch (InvalidOperationException missing) {
+          if (missing.Message == "ReceiptExpired") throw new InvalidOperationException("CommandNotCommitted",missing);
+          throw;
+        }
+      }
+    }
   }
   Dictionary<string,object> Request(string path, Dictionary<string,object> body) {
     var request = (HttpWebRequest)WebRequest.Create(api+path);
@@ -209,6 +229,7 @@ sealed class PetCaptureClient : IDisposable {
       case "OpenFailed": case "UnsupportedSource": return "用不了麦克风";
       case "MicrophoneDisconnected": return "所选麦克风未连接";
       case "EmptyAudio": return "没有录到声音";
+      case "SpeakerBusy": return "扬声器没能停下，请稍后再试";
       case "AlreadySubmitted": return "录音已发送";
       default: return "录音服务未能完成操作：" + code;
     }

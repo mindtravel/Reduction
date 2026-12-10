@@ -98,7 +98,34 @@ function Invoke-GestureCheck {
     if ($LASTEXITCODE) { throw 'Gesture contract failed.' }
 }
 
+function Assert-CaptureClientReconciliation {
+    # The native client cannot be compiled off Windows; this static check pins the reconciliation
+    # ordering so a lost command response asks for the receipt and a confirmed failure discards
+    # the known capture before local state is cleared. Owner identity stays for lease reuse.
+    $native = [IO.File]::ReadAllText((Join-Path $repo 'platform/windows/native/pet-capture.cs'))
+    $commandStart = $native.IndexOf('Dictionary<string,object> Command(string action,string id,Dictionary<string,object> fields,out string receipt)')
+    if ($commandStart -lt 0) { throw 'CAPTURE01 could not locate the native command sender.' }
+    $command = $native.Substring($commandStart)
+    $command = $command.Substring(0, $command.IndexOf('Dictionary<string,object> Request('))
+    if ($command -notmatch 'catch \(WebException\)' -or $command -notmatch 'GetReceipt' -or $command -notmatch 'receiptFor') {
+        throw 'CAPTURE01 an uncertain command must ask for its receipt after both attempts time out.'
+    }
+    $workStart = $native.IndexOf('void Work()')
+    if ($workStart -lt 0) { throw 'CAPTURE01 could not locate the native control loop.' }
+    $work = $native.Substring($workStart)
+    $work = $work.Substring(0, $work.IndexOf('void Connect()'))
+    $discard = $work.IndexOf('Command("Discard"')
+    $clear = $work.IndexOf('captureId = null')
+    if ($discard -lt 0 -or $clear -lt 0 -or $discard -gt $clear) {
+        throw 'CAPTURE01 the failure path must discard the known capture before clearing local state.'
+    }
+    if ($work -match 'ownerId = epoch = token = null') {
+        throw 'CAPTURE01 the failure path must keep the owner identity for lease reuse.'
+    }
+}
+
 function Invoke-CaptureCheck {
+    Assert-CaptureClientReconciliation
     & (Join-Path $PSScriptRoot 'pet-capture.ps1') -ShellDirectory (Join-Path $bundle 'shell')
 }
 
