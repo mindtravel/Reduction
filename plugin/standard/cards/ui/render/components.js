@@ -150,7 +150,7 @@ export function renderCardContents(root, options = {}) {
     if (!url) {
       // No workspace implementation means availability is unknown, never a fabricated path.
       node.dataset.assetState = 'unknown';
-      node.title = '在当前电脑的工作区';
+      node.title = document.documentElement.classList.contains('desktop-client') ? '在当前电脑的文件夹' : '在当前电脑的工作区';
       continue;
     }
     node.removeAttribute('data-asset-state');

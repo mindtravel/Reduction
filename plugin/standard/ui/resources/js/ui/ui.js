@@ -138,6 +138,8 @@ function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
 }
 
+if (isDesktopClient() && els.tabCards) els.tabCards.textContent = '任务';
+
 /** 'single' is the ordinary tabs, the conversation first; 'split' is the conversation beside the cards. */
 export function effectivePaneLayout() {
   if (!isDesktopClient() || paneChoice !== 'split') return 'single';

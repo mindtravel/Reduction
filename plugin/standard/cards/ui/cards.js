@@ -75,6 +75,13 @@ let cardWorkspace;
 const workspaceDialog = document.getElementById('cardWorkspace');
 const addWindow = document.getElementById('dockAdd');
 
+if (document.documentElement.classList.contains('desktop-client')) {
+  document.getElementById('openCardWorkspace').textContent = '卡片窗口';
+  workspaceDialog.setAttribute('aria-label', '卡片窗口');
+  workspaceDialog.querySelector('.dock-toolbar strong').textContent = '卡片窗口';
+  document.getElementById('dockDone').setAttribute('aria-label', '关闭窗口');
+}
+
 function openTaskOriginalLink(event, href) {
   const type = href?.startsWith('#workspace-report=') || href?.startsWith('#chief-report=') ? 'open-workspace-report' :
     href?.startsWith('#task-original=') ? 'open-task-original' : undefined;
