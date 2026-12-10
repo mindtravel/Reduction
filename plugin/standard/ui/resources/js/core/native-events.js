@@ -42,7 +42,7 @@ export const events = {
     onPcHostVerified: ['string'],
     onPcInfo: ['string', 'string'],
     onPcStatus: ['string', 'string'],
-      onPcError: ['string', 'string'],
+    onPcError: ['string', 'string'],
     onError: ['string', 'string'],
 };
 export function bindNativeEvents(handlers) {

@@ -84,7 +84,7 @@ export const bridgeMethods = {
     pcLibraryState: ['string'],
     pcLibraryStatus: ['string'],
     pcInfo: ['void', 'string'],
-      pcPublicKey: ['string'],
+    pcPublicKey: ['string'],
     pcConfirmHostKey: ['void', 'string', 'string', 'int', 'string', 'string'],
     checkUpdate: ['void'],
     installUpdate: ['void'],
