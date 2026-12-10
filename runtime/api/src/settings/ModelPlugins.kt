@@ -24,7 +24,7 @@ object ModelPlugins {
         val reasoningEfforts: List<String> = emptyList(),
         /** Whether this provider accepts the `thinking` completion option. */
         val thinking: Boolean = false,
-        /** Whether this provider returns `reasoning_content` that must be replayed on continuation. */
+        /** Whether this provider returns its reasoning text, which must be replayed on continuation. */
         val reasoningContent: Boolean = false,
         /** Whether the provider prices a prompt cache, so a growing context can be cheaper than a reboot. */
         val promptCache: Boolean = false,
