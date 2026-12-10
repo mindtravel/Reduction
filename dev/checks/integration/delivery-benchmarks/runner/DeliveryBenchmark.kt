@@ -300,7 +300,17 @@ private fun runConversationCase(
         val cards = chain.savedCards()
         val cardExists = cards.isNotEmpty()
         val personalBriefs = runCatching { LiveCaseRequests.briefs(chain.read(taskWorkspace(chain))) }.getOrDefault(emptyList())
-        val hard = LiveCaseChecks.evaluate(records, cardExists, personalBriefs, conversationEntries.map { it.content })
+        val ruleSet = if (chain.beta) LiveRuleSet.BETA else LiveRuleSet.OLD
+        val betaFacts = if (chain.beta) runCatching { betaTicketFacts(chain) }.getOrNull() else null
+        betaFacts?.let { facts ->
+            run.trace(JSONObject().put("source", "beta").put("ruleSet", ruleSet.name)
+                .put("ticketCount", facts.ticketCount)
+                .put("workerInputs", JSONArray(facts.workerInputs))
+                .put("deliveredFollowUps", JSONArray(facts.deliveredFollowUps)))
+        }
+        val hard = LiveCaseChecks.evaluate(records, cardExists, personalBriefs,
+            conversationEntries.map { it.content }, ruleSet = ruleSet, beta = betaFacts,
+            requiredWorkerRules = case.workerRules)
         // A card read while the work is still running is the old card: judging it would blame the wrong thing.
         val judgeRaw = if (workEnded) judgeDialogue(chain, records, cards) else null
         val judged = judgeRaw?.let { runCatching { LiveCaseJudge.parse(it) }.getOrNull() }
@@ -323,6 +333,11 @@ private fun runConversationCase(
             appendLine()
             appendLine("- 入口：桌面对话，共 ${case.turns.size} 轮；确认轮 ${case.confirmationTurn}")
             appendLine("- 模型：$MODEL @ $BASE（assistant / orchestrator / worker 同一档）")
+            appendLine("- Harness：${chain.harnessId}；规则集：${ruleSet.label}")
+            betaFacts?.let { facts ->
+                appendLine("- 工单：${facts.ticketCount} 张；执行者输入 ${facts.workerInputs.size} 段；" +
+                    "后续到达工单 ${facts.deliveredFollowUps.size} 段")
+            }
             appendLine("- 开始：$startedWall；结束：$endedWall")
             appendLine("- 耗时：总 ${format(wallMillis)}")
             appendLine("- 工单终态：$ticket")
@@ -488,6 +503,41 @@ private fun personalStates(chain: BenchmarkChain): List<String> = runCatching {
     (0 until tickets.length()).map { tickets.getJSONObject(it).optString("state") }
 }.getOrDefault(emptyList())
 
+/**
+ * Beta's worker-side facts, read from the run's own workspace records: how many tickets the
+ * conversation produced and the text (ticket origin + every input) the single live ticket's worker
+ * actually received. Follow-ups are the input triggers that reached that ticket.
+ */
+private fun betaTicketFacts(chain: BenchmarkChain): BetaTicketFacts {
+    val project = taskWorkspace(chain)
+    val view = chain.read(project)
+    val tickets = view.optJSONArray("tickets") ?: return BetaTicketFacts(0, emptyList(), emptyList())
+    val workerInputs = mutableListOf<String>()
+    val delivered = mutableListOf<String>()
+    fun triggerText(id: String): String? = runCatching {
+        chain.read(project, "trigger/$id").optString("text")
+    }.getOrNull()?.takeIf(String::isNotBlank)
+    for (index in 0 until tickets.length()) {
+        val ticket = tickets.getJSONObject(index)
+        ticket.optString("origin_trigger_id").takeIf(String::isNotBlank)?.let { id ->
+            triggerText(id)?.let(workerInputs::add)
+        }
+        val inputs = ticket.optJSONArray("inputs") ?: continue
+        for (position in 0 until inputs.length()) {
+            val input = inputs.getJSONObject(position)
+            val triggerId = input.optString("trigger_id").takeIf(String::isNotBlank)
+            val text = if (triggerId != null) triggerText(triggerId)
+            else input.optString("text").takeIf(String::isNotBlank)
+                ?: input.optString("preview").takeIf(String::isNotBlank)
+            if (text != null) {
+                workerInputs += text
+                if (triggerId != null) delivered += text
+            }
+        }
+    }
+    return BetaTicketFacts(view.optInt("tickets_total", tickets.length()), workerInputs, delivered)
+}
+
 /** The workspace a ticket lands in: beta's one hidden workspace, or the old personal folder. */
 private fun taskWorkspace(chain: BenchmarkChain): String =
     if (chain.beta) DesktopBetaWorkspace.ID else "personal"
@@ -581,6 +631,7 @@ private fun verdict(
             else "- 工作区：没有工单，请求未进入任何工作区；$snapshot")
         }
         appendLine("- 模型：$MODEL @ $BASE（assistant / orchestrator / worker 同一档）")
+        appendLine("- Harness：${chain.harnessId}")
         appendLine("- 开始：$startedWall；结束：$endedWall")
         appendLine("- 耗时：总 ${format(wallMillis)}" + (toDelivery?.let { "（提交→交付 ${format(it)}）" } ?: ""))
         appendLine("- 工单终态：$ticket")

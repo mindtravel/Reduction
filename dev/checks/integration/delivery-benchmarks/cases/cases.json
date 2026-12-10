@@ -49,6 +49,7 @@
         { "say": "卡好了吗？", "after": "delivered" }
       ],
       "confirmationTurn": 5,
+      "workerRules": ["项目经理", "月底前交", "五千"],
       "cards": [
         {
           "title": "报销流程",

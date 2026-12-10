@@ -30,6 +30,11 @@ internal data class BenchmarkCase(
     val confirmationTurn: Int = 0,
     /** A pre-confirmation turn slower than this is reported as slow (speed is not model-judged). */
     val liveTurnBudgetSeconds: Long = 20,
+    /**
+     * For the beta rule set: every rule the user stated that the ticket's worker inputs must carry.
+     * The old chain has no such list; the checks read its rewritten briefs instead.
+     */
+    val workerRules: List<String> = emptyList(),
     val note: String = "",
 ) {
     fun matches(selector: String): Boolean = id == selector || id.startsWith(selector) || id.substringBefore('-') == selector
@@ -66,6 +71,9 @@ internal object BenchmarkCases {
                     BenchmarkCardSeed(card.getString("title"), card.getString("document"))
                 }
             }.orEmpty()
+            val workerRules = row.optJSONArray("workerRules")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            }.orEmpty()
             val request = row.opt("request") as? String
             val confirmationTurn = row.optInt("confirmationTurn", 0)
             require(turns.isEmpty() || request.isNullOrBlank()) { "${row.getString("id")}: use either request or turns, not both" }
@@ -85,6 +93,7 @@ internal object BenchmarkCases {
                 promptDraft = row.optString("promptDraft").takeIf(String::isNotBlank),
                 confirmationTurn = confirmationTurn,
                 liveTurnBudgetSeconds = row.optLong("liveTurnBudgetSeconds", 20),
+                workerRules = workerRules,
                 note = row.optString("note"),
             )
         }
