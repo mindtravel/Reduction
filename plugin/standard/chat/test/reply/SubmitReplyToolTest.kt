@@ -20,6 +20,22 @@ class SubmitReplyToolTest {
             StructuredReply.parse(result.completion.orEmpty()))
     }
 
+    @Test fun theSpokenFieldKeepsOnlyTheNameAndTheBodyKeepsItsLink() {
+        val result = tool.executeWithOutcome(JSONObject()
+            .put(StructuredReply.SPEECH, "已按你在 personal 卡片[智能调货](#card=abc)里的要求做完。")
+            .put(StructuredReply.FULL, "结果见[智能调货](#card=abc)（#card=abc）。").toString())
+        val reply = StructuredReply.parse(result.completion.orEmpty())!!
+        assertEquals("已按你在卡片智能调货里的要求做完。", reply.speechSummary)
+        assertEquals("结果见[智能调货](#card=abc)。", reply.fullReply)
+    }
+
+    @Test fun aSpeechMadeOnlyOfABareTargetIsRejected() {
+        assertThrows(ToolProblem::class.java) {
+            tool.executeWithOutcome(JSONObject().put(StructuredReply.SPEECH, "（#card=abc）")
+                .put(StructuredReply.FULL, "正文").toString())
+        }
+    }
+
     @Test fun aMissingOrEmptyFieldIsRejected() {
         for (arguments in listOf(
             JSONObject().put(StructuredReply.SPEECH, "只有语音").toString(),
