@@ -6,8 +6,8 @@
     "desktop": {
       "build": "app/desktop-host/build.gradle.kts",
       "plugins": {
-        "harness": ["superagent", "opencode"],
-        "model": ["deepseek"],
+        "harness": ["superagent"],
+        "model": ["deepseek", "completions"],
         "tool": ["calculator", "github", "search", "article", "workspace", "zhihu", "wechat", "email"],
         "device": ["desktop-capture", "mika", "tailscale"],
         "standard": ["cards", "chat", "settings", "tasks", "ui", "voice"],
@@ -18,7 +18,7 @@
       "build": "platform/android/build.gradle.kts",
       "plugins": {
         "harness": [],
-        "model": ["deepseek"],
+        "model": ["deepseek", "completions"],
         "standard": ["cards", "chat", "settings", "tasks", "voice"],
         "skill": ["skill"]
       }

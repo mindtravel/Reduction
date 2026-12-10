@@ -382,7 +382,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertEquals("orchestrator-secret",h.requests.single().apiKey)
             assertEquals("high",h.requests.single().pluginOptions.fieldsFor("deepseek").getString("reasoning_effort"))
             runtime.command{runtime.store.saveSettings(h.initial.copy(eval=EvalConfig(model=RoleModel("not-installed","wrong"))))}.get(5,TimeUnit.SECONDS)
-            assertThrows(IllegalStateException::class.java){bridge.openModel(h.main(runtime))}
+            assertThrows(RuntimeException::class.java){bridge.openModel(h.main(runtime))}
             assertEquals(1,h.requests.size)
         }
     }

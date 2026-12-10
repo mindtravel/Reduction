@@ -110,9 +110,7 @@ class AppCore private constructor(context: Context) {
         }
     }
 
-    private val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(File(context.filesDir,"config")).also {
-        com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it)
-    }
+    private val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(File(context.filesDir,"config"))
     /** One process-wide audio-session coordinator: input, output focus and communication route. */
     internal val audioSessions = AndroidAudioSessionCoordinator()
     val devices = com.mindtravel.reduction.platform.android.audio.AndroidDeviceProviders(context,packages,audioSessions)
@@ -241,11 +239,9 @@ class AppCore private constructor(context: Context) {
         { packages.selected("public-card",null) }, packages
     )
 
-    fun installedModelProviders(): String = org.json.JSONArray(packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
-
     fun mikaPhoneSettings(raw: String): String = mika.manage(raw)
 
-    private fun supportsPackage(manifest: org.json.JSONObject) = manifest.getString("kind") != "harness" &&
+    private fun supportsPackage(manifest: org.json.JSONObject) = manifest.getString("kind") !in setOf("harness","model") &&
         manifest.getJSONObject("provider").optString("type") != "gaze"
 
     @Synchronized fun capabilitySettings(raw: String): String {

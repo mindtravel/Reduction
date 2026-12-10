@@ -87,7 +87,7 @@ test('callbacks validate arity and primitive identity before delivery', () => {
 test('settings reject coercions, missing grants and invalid version selections', () => {
   const settings = { ...DEFAULT_SETTINGS, promptLibrary: {versions:[], assistantId:''} };
   assert.equal(decodeSettings(settings).pcPort, 22);
-  for (const change of [{pcPort:'22'}, {pcPort:65536}, {opencodeWriteEnabled:1},
+  for (const change of [{pcPort:'22'}, {pcPort:65536}, {wakeWordEnabled:1},
     {agentDirectories:[{path:'/project'}]}, {roleModels:{...settings.roleModels, orchestrator:{...settings.roleModels.orchestrator,plugin:'../bad'}}},
     {roleModels:{...settings.roleModels, worker:{...settings.roleModels.worker,plugin:'constructor'}}},
     {promptLibrary:{versions:[],assistantId:'missing'}}]) {

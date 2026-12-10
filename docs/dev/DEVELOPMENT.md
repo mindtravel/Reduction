@@ -11,7 +11,7 @@
 | `data/` | 个人库、卡片、同步和存储 |
 | `logging/` | 诊断和审计 |
 | `platform/` | android、windows、wsl、desktop-common |
-| `plugin/harness/` | SuperAgent、OpenCode 和历史执行器 |
+| `plugin/harness/` | SuperAgent 和历史执行器 |
 | `plugin/model/`、`plugin/tool/`、`plugin/skill/`、`plugin/device/` | 模型、工具、技能、设备 |
 | `plugin/standard/` | chat、cards、settings、tasks、voice |
 | `plugin/skin/` | 皮肤资源 |

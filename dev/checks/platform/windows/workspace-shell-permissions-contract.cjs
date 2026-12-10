@@ -137,8 +137,8 @@ async function main() {
       compare('P02', status === 'done', JSON.stringify({status, phase:row.ticket.phase, error:row.ticket.error}));
       const current = JSON.parse(await host.call('loadSettings', []));
       assert.deepEqual(current.agentDirectories.find(row => row.projectId === 'nested'), otherBinding);
-      assert.equal(current.opencodeEnabled, false);
-      assert.equal(current.opencodeWriteEnabled, false);
+      assert.equal(Object.hasOwn(current, 'opencodeEnabled'), false);
+      assert.equal(Object.hasOwn(current, 'opencodeWriteEnabled'), false);
       return {row, current};
     }
     let id = await submit('inherited');

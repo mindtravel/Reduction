@@ -106,7 +106,6 @@ internal class DesktopBridge(
         "loadSettings" -> settings.loadForUi()
         "modelSettingsConflict" -> modelSettingsConflict { args.getString(0) }
         "resolveModelProfile" -> com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(args.getString(0), args.getString(1))
-        "installedModelProviders" -> JSONArray(toolPlugins.packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
         "saveSettings" -> saveSettings { args.getString(0) }
         "loadAppearance" -> appearance.export().toString()
         "setAppearance" -> appearance.set(args.getString(0), args.getString(1))

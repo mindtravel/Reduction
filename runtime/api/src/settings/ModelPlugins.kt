@@ -1,9 +1,8 @@
 package com.mindtravel.reduction.runtime.api.settings
 
-import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
 import org.json.JSONObject
 
-/** Model-owned provider declarations and live bindings supplied by the existing plugin loader. */
+/** The shipped provider presets: one data row each, no install or per-provider code. */
 object ModelPlugins {
     enum class Credential { REQUIRED, OPENAI_HOST, HOST }
 
@@ -88,30 +87,21 @@ object ModelPlugins {
         Catalog(providers.values.toList(), profiles.toMap())
     }
 
-    @Volatile private var packages: InstalledModelPackages? = null
-    @Synchronized fun usePackages(store: InstalledModelPackages?): InstalledModelPackages? {
-        val previous = packages
-        packages = store
-        return previous
-    }
-    fun checkBinding(id: String): () -> Unit {
-        if (!InstalledModelPackages.idPattern.matches(id)) return {}
-        val store = checkNotNull(packages) { "此设备未安装模型提供方" }
-        val binding = store.installedModels().singleOrNull { it.id == id && it.enabled }
-            ?: error("此设备未启用所选模型提供方")
-        return { check(store.currentModel(binding)) { "模型提供方已停用或更换" } }
-    }
-    private fun additions() = packages?.installedModels().orEmpty().filter { it.enabled }
-        .associate { it.id to Profile(it.id, Provider(it.id, it.adapter, Credential.OPENAI_HOST), null) }
-    val providers: List<Provider> get() = catalog.providers + additions().values.map { it.provider }
-    val configurable: Set<String> get() = catalog.profiles.values.filter { it.model == null }.map { it.id }.toSet() + additions().keys
-    fun provider(id: String): Provider? = catalog.providers.singleOrNull { it.id == id } ?: additions()[id]?.provider
+    val providers: List<Provider> get() = catalog.providers
+    val configurable: Set<String> get() = catalog.profiles.values.filter { it.model == null }.map { it.id }.toSet()
+    fun provider(id: String): Provider? = catalog.providers.singleOrNull { it.id == id }
     /** A provider's declared default address; callers name the provider instead of relying on a hidden default. */
     fun defaultBase(id: String): String =
         checkNotNull(provider(id)?.defaultBaseUrl?.takeIf(String::isNotBlank)) { "模型插件目录缺少 $id 默认地址" }
-    fun profile(id: String): Profile? = catalog.profiles[id] ?: additions()[id]
-    fun observedPackageEpoch(id: String): String? = if (!InstalledModelPackages.idPattern.matches(id)) null else
-        runCatching { packages?.installedModels()?.singleOrNull { it.id==id }?.epoch }.getOrNull()
+    fun profile(id: String): Profile? = catalog.profiles[id]
+
+    /**
+     * Any address the catalogue does not name is a custom OpenAI-compatible endpoint: the role's
+     * saved address, key and model are enough. Keys are optional unless the endpoint is OpenAI's own.
+     */
+    fun custom(id: String): Provider? = if (id.isNotBlank() && profile(id) == null && provider(id) == null)
+        Provider(id, adapter = "completions", credential = Credential.OPENAI_HOST) else null
+
     fun hostedModels(provider: String): Map<String, String> = catalog.profiles.values
         .filter { it.provider.id == provider && it.model != null }
         .associate { it.id to checkNotNull(it.model) }

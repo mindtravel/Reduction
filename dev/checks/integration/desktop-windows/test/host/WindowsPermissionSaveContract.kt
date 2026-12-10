@@ -70,7 +70,7 @@ object WindowsPermissionSaveContract {
         val ini = File(root, "config")
         val settings = DesktopSettings(ini, com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(
             DesktopCardLibrary.openStore(File(root, "profile-library"))))
-        val original = AppSettings(assistantName = "Fixture assistant", opencodeEnabled = true)
+        val original = AppSettings(assistantName = "Fixture assistant")
         val addition = AgentDirectory(File(root, "project").absolutePath, writable = false, projectId = "fixture")
         val proposed = original.copy(agentDirectories = original.agentDirectories + addition)
         settings.save(original, settings.load())
@@ -81,7 +81,7 @@ object WindowsPermissionSaveContract {
 
         val self = ProcessHandle.current()
         val active = attempt(native, self.pid(), self.info().startInstant().orElseThrow().toString(), "worker")
-        val blocked = proposed.copy(opencodeEnabled = false)
+        val blocked = proposed.copy(agentDirectories = original.agentDirectories)
         val before = settings.load()
         val failure = runCatching { WindowsRunGrants.update(platform, native, proposed, blocked) { settings.save(blocked, before) } }.exceptionOrNull()
         check(failure?.message == "Windows 执行器尚未确认停止")

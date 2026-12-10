@@ -216,8 +216,8 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
             val group = plugin.optString("exclusiveGroup")
             val enabled = input.getBoolean("enabled")
             if (group == "harness") {
-                // The builtin harness keeps running the workspace; a side harness such as
-                // OpenCode is an extra tool, so it is tracked as an override, not a replacement.
+                // The builtin harness keeps running the workspace; an optional side harness
+                // is an extra tool, so it is tracked as an override, not a replacement.
                 val defaultOn = !plugin.optBoolean("optIn")
                 if (enabled == defaultOn) overrides.remove(id) else overrides.add(id)
                 saveOverrides(overrides)
@@ -248,7 +248,8 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         } else emptyList()))
     }
 
-    private fun supports(manifest: JSONObject) = manifest.getJSONObject("provider").optString("type") !in setOf("microphone","reminder")
+    private fun supports(manifest: JSONObject) = manifest.getString("kind") != "model" &&
+        manifest.getJSONObject("provider").optString("type") !in setOf("microphone","reminder")
 
     companion object {
         private val nativeReceiptLock=Any()

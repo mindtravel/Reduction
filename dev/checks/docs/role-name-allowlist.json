@@ -318,12 +318,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/platform/windows/capability-packages.cjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/platform/windows/card-cli.cjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures.",
@@ -540,12 +534,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/harness/opencode-entry-contract.cjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/harness/superagent/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration note naming the retired components it replaces.",
@@ -555,12 +543,6 @@
     "glob": "dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "stored result id prefix.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/harness/test_opencode_harness.py",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Asserts the retired stored directory name is not created.",
     "class": "B"
   },
   {

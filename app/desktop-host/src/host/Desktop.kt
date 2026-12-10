@@ -160,8 +160,6 @@ class Desktop(
     private val toolPlugins = ToolPlugins(configDir) {
         val connection=integrationConfig.localApi("mika")
         com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint(connection.endpoint, connection.credential)
-    }.also {
-        com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it.packages)
     }
     private val personalStore = data.let { directory ->
         com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
@@ -303,7 +301,7 @@ class Desktop(
         sourceLibraryId = { personalStore.libraryId.value },
         pendingNotifications = { workspaces.pending(it) },
         acknowledgeNotification = { source, id, receipt -> workspaces.acknowledge(source, id, receipt) },
-        apiGateway = routingGateway, packages = toolPlugins.packages,
+        apiGateway = routingGateway,
         assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
         harnessActivation = { workspaces; workspacesOwner.activation() },
         cardsThroughWorkspace = { true },

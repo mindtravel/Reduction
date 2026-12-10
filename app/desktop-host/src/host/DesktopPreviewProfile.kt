@@ -124,7 +124,7 @@ object DesktopPreviewProfile {
         val roleModels = importedSettings.roleModels
         val settings = importedSettings.copy(
             agentDirectories = if (managed) importedSettings.agentDirectories else emptyList(),
-            opencodeSessionId = "", opencodeWriteEnabled = false, wakeWordEnabled = false,
+            wakeWordEnabled = false,
             apiKey = if (desktopSnapshot) "" else importedSettings.apiKey,
             roleModels = if (desktopSnapshot) RoleModels(withoutCredential(roleModels.assistant),
                 withoutCredential(roleModels.orchestrator), withoutCredential(roleModels.worker)) else roleModels

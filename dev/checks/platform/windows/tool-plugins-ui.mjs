@@ -39,7 +39,7 @@ async function checked(page,id,expected) {
 async function checkCatalogLayout(page, catalog) {
   const ids = catalog.map(item => item.id);
   const interaction = ['eyetrax','eyegestures','webgazer','pen-input','pen-annotation'];
-  const agents = ['mika-phone','opencode'];
+  const agents = ['mika-phone'];
   assert.deepEqual(await page.$$eval('.catalog-switch label', nodes=>nodes.map(n=>n.textContent)), ['全部','交互','工具','Agent']);
   await page.waitForSelector('[data-tool-plugin="hermes"]', {visible:true});
   assert.equal(await page.$eval('input[name="pluginGroup"]:checked', node=>node.value), 'all');
@@ -47,7 +47,6 @@ async function checkCatalogLayout(page, catalog) {
   assert.equal(await page.$eval('[data-tool-plugin="hermes"] .catalog-availability', node=>node.textContent), '未接入');
   assert.equal(await page.$(switchFor('hermes')), null);
   assert.equal(await page.$(switchFor('superagent')), null);
-  assert(await page.$('[data-tool-plugin="deepseek"][data-kind="model"]'));
   for (const [group,expected] of [
     ['interaction',ids.filter(id=>interaction.includes(id))],
     ['tools',ids.filter(id=>!interaction.includes(id) && !agents.includes(id))],
@@ -79,25 +78,11 @@ export async function verifyToolPlugins(firstHost, restart) {
     const gazeIds = ['eyegestures','eyetrax','webgazer'];
     assert.deepEqual(catalog.filter(p=>p.exclusiveGroup === 'gaze').map(p=>p.id).sort(),gazeIds);
     assert.deepEqual(catalog.filter(p=>!p.exclusiveGroup).map(p=>p.id).sort(),
-      ['alphaxiv','arxiv','card','github','mika-phone','opencode','pen-annotation','pen-input','zhihu']);
+      ['alphaxiv','arxiv','card','github','mika-phone','pen-annotation','pen-input','zhihu']);
     assert(catalog.some(p=>p.id === 'card' && p.name === 'CARD' && p.builtIn && p.enabled));
     assert.equal(await page.$(switchFor('card')),null);
     await checkCatalogLayout(page,catalog);
     for (const plugin of catalog.filter(p=>!p.builtIn)) await checked(page,plugin.id,plugin.enabled);
-    assert.equal(await page.$eval('[data-tool-plugin="opencode"]',card=>card.dataset.kind),'harness');
-    await checked(page,'opencode',false);
-    const directories = JSON.parse(await host.call('loadSettings',[])).agentDirectories;
-    await chooseGroup(page,'agent');
-    await page.click(switchFor('opencode'));
-    await checked(page,'opencode',true);
-    assert.equal(await state('opencode'),true);
-    await page.click('[data-tool-plugin="opencode"] summary');
-    assert.deepEqual(JSON.parse(await host.call('loadSettings',[])).agentDirectories,directories);
-    const sessionInput = await page.waitForSelector('[data-tool-plugin="opencode"] #opencodeSessionInput',{visible:true});
-    await sessionInput.type('ses_uiFixture');
-    await page.click('#saveSettings');
-    await page.waitForSelector('#settingsSheet',{hidden:true});
-    assert.equal(JSON.parse(await host.call('loadSettings',[])).opencodeSessionId,'ses_uiFixture');
     await openTab(page,host);
     const autoStart = '[data-tool-plugin="pen-input"] [data-pen-auto-start]';
     async function checkAutoStart(view, selected, disabled) {
@@ -208,13 +193,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     host=await restart();
     const recovered=await browser.newPage();
     await openTab(recovered,host);
-    await chooseGroup(recovered,'agent');
-    await checked(recovered,'opencode',true);
-    assert.equal(await recovered.$eval('#opencodeSessionInput',input=>input.value),'ses_uiFixture');
-    await recovered.click(switchFor('opencode'));
-    await checked(recovered,'opencode',false);
-    assert.deepEqual(JSON.parse(await host.call('loadSettings',[])).agentDirectories,directories);
-    console.log('PASS independent OpenCode harness switch, session setting and restart preserve Company directory grants');
+    console.log('PASS catalog, desktop switches and restart preserve Company directory grants');
     await checked(recovered,'mika-phone',true);
     await recovered.click(switchFor('mika-phone'));
     await checked(recovered,'mika-phone',false);

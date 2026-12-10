@@ -21,7 +21,6 @@ dependencies {
     testImplementation(project(":data"))
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("junit:junit:4.13.2")
-    testImplementation(project(":plugin:harness:opencode"))
     testImplementation(project(":plugin:standard:cards"))
     testImplementation(project(":plugin:standard:cards:tools"))
     testImplementation(project(":runtime:api"))

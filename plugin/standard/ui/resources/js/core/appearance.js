@@ -224,7 +224,6 @@ const EN = {
   '唤醒词打断（需耳机）': 'Interrupt with wake word (headphones needed)',
   '员工只读访问': 'Staff read-only access',
   '员工执行与写入': 'Staff execution and write access',
-  'OpenCode 会话 ID（选填）': 'OpenCode session ID (optional)',
   '填写已授权的目录': 'Enter an authorized folder',
   '填写已授权的项目目录': 'Enter a project folder you’ve granted access to',
   '目录授权与绑定': 'Folder access and bindings',
@@ -422,7 +421,6 @@ const EN = {
   '打开工作区列表': 'Open workspaces',
   '工作区任务': 'Workspace tasks',
   'Staff 执行中…': 'Staff running…',
-  'opencode 会话 ID（可留空）': 'opencode session ID (optional)',
   '子代理目录权限': 'Staff directory permissions',
   '填写电脑上的绝对路径或 ~/ 路径。子目录可单独设置，优先于上级目录。写入还需要开启上方的修改开关。':
     'Enter absolute or ~/ paths on the computer. Subdirectories can be set separately and take priority. Writing also requires the toggle above.',

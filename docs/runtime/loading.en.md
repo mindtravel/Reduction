@@ -23,7 +23,7 @@ A package provides declared data only. Model keys and actual file operations rem
 
 - Ids match `ext-[a-z][a-z0-9-]{0,40}`; one package is at most 48 KiB; unknown fields are rejected.
 - One package declares one provider; `kind` selects the host interface.
-- `model` uses package-specific endpoint, model, and credential; `tool` declares string operations; `harness` executes steps; `privacy` removes private marks and named words from public output; `device` declares microphone, reminders, eye tracking, and other local capabilities.
+- `tool` declares string operations; `harness` executes steps; `privacy` removes private marks and named words from public output; `device` declares microphone, reminders, eye tracking, and other local capabilities.
 - Version only increases; updating requires enabling again.
 
 ## Lifecycle

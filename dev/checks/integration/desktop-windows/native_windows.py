@@ -353,8 +353,7 @@ def run_windows(args, scratch):
     cp = os.pathsep.join(str(child(base, row["path"])) for row in manifest["classpath"])
     java_args = ["-Dfile.encoding=UTF-8", "-Djava.net.preferIPv4Stack=true", "-Duser.home=" + str(profile / "home"),
                  "-Djava.io.tmpdir=" + str(scratch), "-DdesktopSuperAgentEvidence=" + str(profile / "evidence"),
-                 "-DdesktopSuperAgentTraceDirectory=" + str(profile / "traces"),
-                 "-Dreduction.opencodeWorkspaceCheck=" + str(checkout / "dev/checks/plugin/harness/opencode-workspace.mjs")]
+                 "-DdesktopSuperAgentTraceDirectory=" + str(profile / "traces")]
     for prop in ("superagentManagementEvidence", "superagentToolsEvidence", "superagentShellExitEvidence",
                  "conversationDeliveryEvidence", "superagentDesktopHostEvidence", "workspaceCommandsEvidence"):
         directory = profile / "evidence" / prop
