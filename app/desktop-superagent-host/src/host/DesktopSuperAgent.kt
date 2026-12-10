@@ -222,7 +222,7 @@ internal class DesktopSuperAgent(
             { cardGrant(binding.project) }, cards, cardSources, protectedRoots)
         val factory = workspaceToolFactory(platform, ::settings, cards,
             CardFiles(platform, cards, File(data, "exports"), privacy),
-            cardSources, researchSettings, registerNativeTools)
+            cardSources, researchSettings, registerBusiness = registerNativeTools)
         val contextsForLogs = ConcurrentHashMap<String, DiagnosticSpan>()
         fun diagnostic(info: SessionInfo?) = contextsForLogs.computeIfAbsent(info?.id ?: "workspace") {
             diagnostics.span("superagent-" + key(binding.libraryId, reference.id, reference.bindingId, it),
@@ -259,9 +259,13 @@ internal class DesktopSuperAgent(
                 val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
                 check(root.isDirectory)
                 require(!binding.root.toPath().startsWith(data.canonicalFile.toPath()) && !binding.root.toPath().startsWith(config.canonicalFile.toPath()))
-                val directoryAccess = requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
-                val mounts = listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable),
-                    WorkspaceCommandMount(root.canonicalFile, true)).distinctBy { it.directory }
+                val authorized = WorkspaceAccess.readAll(settings(), platform::localPath)
+                val directoryAccess = authorized.singleOrNull { it.root == binding.root.canonicalPath }
+                    ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
+                // The roots come from the grants, but the current harness still exposes only its
+                // bound root to commands; a beta host opts into the full list instead.
+                val workspaceMounts = listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable))
+                val mounts = (workspaceMounts + WorkspaceCommandMount(root.canonicalFile, true)).distinctBy { it.directory }
                 val protectedPaths = listOf(data, config) + directoryAccess.excluded.map(::File)
                 val excluded = protectedPaths.map(File::getCanonicalFile).distinct().filter { protected ->
                     mounts.any { protected.toPath().startsWith(it.directory.toPath()) }

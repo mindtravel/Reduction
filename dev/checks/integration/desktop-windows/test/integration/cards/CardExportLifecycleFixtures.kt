@@ -79,7 +79,7 @@ object CardExportLifecycleFixtures {
             <a href="media:${hiddenAlias.id.value}">author-only duplicate</a></body></html>"""
         val settings = AppSettings()
         var grant = WorkspaceGrant(card = setOf("read", "export"), cardNames = setOf(title))
-        val policy = WorkspaceCardPolicy(DesktopRuntime.company, "fixture", folder, { settings }, CardSources(File(folder, "mounts")), emptyList()) { grant }
+        val policy = WorkspaceCardPolicy(DesktopRuntime.company, "fixture", folder, { settings }, CardSources(File(folder, "mounts")), emptyList(), permissions = { grant })
         val operation = JSONObject().put("do", JSONObject().put("export", "zip"))
         var profile = "redact-private"
         val productionPrivacy = desktopPublicPrivacy(selected = { profile })

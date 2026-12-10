@@ -33,18 +33,10 @@ class WorkspaceCardPolicy(
     private val permissions: () -> WorkspaceGrant = {
         WorkflowPolicy.cardGrant(project)
     },
-    writePrefix: String? = null
-) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots) {
-    /** Keeps the previous seven-argument form (including its trailing grant lambda) source-compatible. */
-    constructor(
-        paths: PlatformPaths,
-        project: String,
-        root: File,
-        settings: () -> WorkspaceDirectoryGrants,
-        mounts: WorkspaceSourceMounts,
-        protectedRoots: List<File>,
-        permissions: () -> WorkspaceGrant
-    ) : this(paths, project, root, settings, mounts, protectedRoots, permissions, null)
+    writePrefix: String? = null,
+    /** Optional multi-root grant; null keeps the single bound root of the current harness. */
+    roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null
+) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots, roots) {
 
     private val initial = permissions()
 

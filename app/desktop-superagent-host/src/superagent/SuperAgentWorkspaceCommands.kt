@@ -54,7 +54,8 @@ class SuperAgentWorkspaceCommands(
             } else synchronized(gitLock) {
                 signal.ensureActive()
                 val access = authorize(request)
-                val mount = access.mounts.singleOrNull { it.directory == workspaceRoot }
+                // Several roots may be mounted; verification only needs the bound workspace one.
+                val mount = access.mounts.firstOrNull { it.directory == workspaceRoot }
                 val argv = platform.gitVerification(if (mount == null) "" else requireNotNull(shellRoot),
                     mount?.writable == true, config)
                 processes.execute("verify", directory, argv, emptyMap(), signal, verifyTimeoutMs, access)
