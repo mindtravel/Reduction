@@ -85,6 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
   body.append(title,actions,notice,content);page.replaceChildren(header,body);
   const categories={all:'全部',running:'执行中',queued:'待执行',attention:'待处理',done:'已结束'};
   const chiefStatus={queued:'待执行',running:'执行中',paused:'待处理',done:'已交付',cancelled:'已停止'};
+  const taskStates=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
   const legacyTask=t=>t?.kind==='task' || t?.kind==='node';
   let screen='directory',space,task,filter='all',offset=0,revision=0,timer,last='';
   let nativeQuery=null;
@@ -107,15 +108,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const meta=make('span',undefined,'directory-workspace-meta');
     meta.append(make('small',!workspace.bound?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
     if(hasFourCounts(workspace.taskCounts)){
-      const metrics=make('span',undefined,'chief-counts directory-task-counts');
-      for(const [key,label,color] of [['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']]){
+      const metrics=make('span',undefined,'directory-task-counts');
+      for(const [key,label,color] of taskStates){
         const value=folderCount(workspace.taskCounts[key])?workspace.taskCounts[key]:0;
-        metrics.append(taskCount(key,label,color,value));
+        metrics.append(taskCount(key,label,color,value,'directory-task-count'));
       }
       meta.append(metrics);
     }else if(workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));
     if(workspace.bound){
-      const folder=make('button',undefined,'chief-folder directory-folder-button');
+      const folder=make('button',undefined,'directory-folder-button');
       folder.type='button';folder.title='打开文件夹';
       folder.setAttribute('aria-label','打开 '+workspace.name+' 文件夹');
       folder.onclick=async event=>{
@@ -411,8 +412,8 @@ document.addEventListener('DOMContentLoaded', () => {
       else go('tasks',task.target);
     }
   });
-  function taskCount(key,label,color,value){
-    const count=make('span',undefined,'chief-count');
+  function taskCount(key,label,color,value,cls='chief-count'){
+    const count=make('span',undefined,cls);
     count.dataset.taskCount=key;
     count.append(dot(label,color),String(value));
     return count;
@@ -427,9 +428,8 @@ document.addEventListener('DOMContentLoaded', () => {
       row.classList.add('chief-native-space');
       names.append(make('small',!s.bound?'目录不可用':s.writable?'读写':'只读'));
       const metrics=make('span',undefined,'chief-counts');
-      const states=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
       if(['succeeded','inProgress','interrupted'].every(key=>Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0)){
-        for(const [key,label,color] of states){
+        for(const [key,label,color] of taskStates){
           const value=Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0 ? s.taskCounts[key] : 0;
           metrics.append(taskCount(key,label,color,value));
         }

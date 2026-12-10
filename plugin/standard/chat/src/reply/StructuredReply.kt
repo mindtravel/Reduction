@@ -7,8 +7,8 @@ data class StructuredReply(val speechSummary: String, val fullReply: String) {
     fun toJson(): JSONObject = JSONObject().put(SPEECH, speechSummary).put(FULL, fullReply)
 
     init {
-        require(speechSummary.isNotBlank()) { "speech_summary 不能为空" }
-        require(fullReply.isNotBlank()) { "full_reply 不能为空" }
+        require(speechSummary.isNotBlank()) { "$SPEECH 不能为空" }
+        require(fullReply.isNotBlank()) { "$FULL 不能为空" }
     }
 
     companion object {

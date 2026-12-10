@@ -20,6 +20,7 @@ import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.model.ChatGateway
@@ -155,14 +156,14 @@ class PhoneNotificationReceiptTest {
         var realAcceptance: ((JSONObject)->Boolean)? = null
         val control=PhoneWorkspaceControl(client,this,{profile},File(root,"questions"),::accept,{},
             notificationReceipt={ message ->
-                if(message.optString("protocol")!="superagent-conversation-v1")null else readReceipt(message).also{afterReceipt()}
+                if(message.optString("protocol")!=ConversationDeliveryProtocol.PROTOCOL)null else readReceipt(message).also{afterReceipt()}
             })
         init {
             pair()
             client.transfer(requireNotNull(client.controlPairing(phone)),{true}) {packet,part->desktop.acceptTransfer(packet,part).payload}
             personal.transaction {put(PersonalMessage(MessageId("origin"),"user","Original request",123))}
             writer=history.load {snapshot=it}
-            event.put("protocol","superagent-conversation-v1").put("id","a".repeat(64)).put("sourceMessageId","core-message")
+            event.put("protocol",ConversationDeliveryProtocol.PROTOCOL).put("id","a".repeat(64)).put("sourceMessageId","core-message")
                 .put("workspaceId","lab").put("workspaceBinding","binding").put("libraryId",personal.libraryId.value).put("conversationId","assistant-main")
                 .put("originMessageId","origin").put("originAt",123).put("targetSource","phone/fixture").put("recipientSource","phone/fixture")
                 .put("turn","turn").put("summary","Inbound raw result").put("kind","reply")

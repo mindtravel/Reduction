@@ -8,6 +8,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.events.EventSink
@@ -1576,7 +1577,7 @@ class ConversationHistoryTest {
         val conversation = open(dir, history = history)
         val announcements = mutableListOf<Pair<String,String>>()
         conversation.onWorkspaceDelivery = { id, text -> announcements.add(id to text) }
-        val event = JSONObject().put("protocol", "superagent-conversation-v1")
+        val event = JSONObject().put("protocol", ConversationDeliveryProtocol.PROTOCOL)
             .put("libraryId", store.libraryId.value).put("conversationId", "assistant-main")
             .put("id", "a".repeat(64)).put("originMessageId", "source-original").put("originAt", 10L)
             .put("targetSource", "desktop").put("recipientSource", "desktop").put("kind", "reply")
