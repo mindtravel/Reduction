@@ -37,7 +37,7 @@ function angleOf(transform) {
 async function inspect(page, { desktop }) {
   return page.evaluate(async ({ desktop }) => {
     const ui = await import('/js/ui/ui.js');
-    document.documentElement.classList.add('desktop-client');
+    document.documentElement.classList.toggle('desktop-client', desktop);
     ui.setPaneChoice(desktop ? 'split' : 'single');
     ui.applyPanes();
     if (!document.querySelector('#messages .msg-row')) {
@@ -46,6 +46,20 @@ async function inspect(page, { desktop }) {
     }
     const list = document.getElementById('cardList');
     list.innerHTML = '';
+    let allTasks = document.getElementById('allTasksRow');
+    if (desktop) {
+      if (!allTasks) {
+        allTasks = document.createElement('div');
+        allTasks.id = 'allTasksRow';
+        allTasks.className = 'directory-row directory-workspace all-tasks-row';
+        allTasks.innerHTML = '<span class="directory-label">全部任务</span>';
+        list.before(allTasks);
+      } else {
+        allTasks.hidden = false;
+      }
+    } else if (allTasks) {
+      allTasks.remove();
+    }
     for (const [name, cls] of [['科研想法', 'card-folder'], ['备忘', 'card-row'], ['读书笔记', 'card-row']]) {
       const row = document.createElement('button');
       row.className = 'directory-row ' + cls;
@@ -59,20 +73,34 @@ async function inspect(page, { desktop }) {
     const messages = document.getElementById('messages');
     const composer = document.querySelector('.composer');
     const settingsHeader = document.querySelector('#settingsSheet .sheet-header');
-    const firstLegend = document.querySelector('#settingsSheet .settings-group + .settings-group legend');
     const actions = document.querySelector('.card-library-actions');
-    const folder = document.querySelector('#cardList .directory-row');
     const reply = document.querySelector('.msg-row:not(.user) .bubble');
     const select = document.querySelector('#settingsSheet select');
     const paper = getComputedStyle(messages).backgroundImage;
     const border = root.getPropertyValue('--border').trim();
     const pseudo = (node, which) => getComputedStyle(node, which);
     const bottom = pseudo(settingsHeader, '::after');
-    const legendStyle = firstLegend && getComputedStyle(firstLegend);
     const composerLine = pseudo(composer, '::before');
     const actionsLine = pseudo(actions, '::before');
-    const folderLine = pseudo(folder, '::after');
     const replyLine = pseudo(reply, '::before');
+    const folderRows = [...document.querySelectorAll('#cardsPage .directory-row')].map(node => {
+      const line = pseudo(node, '::after');
+      return { id: node.id || node.className, border: getComputedStyle(node).borderBottomColor,
+        content: line.content, transform: line.transform, height: line.height,
+        background: line.backgroundColor, radius: line.borderRadius };
+    });
+    const groupLegends = [...document.querySelectorAll('#settingsSheet .settings-group')]
+      .filter(group => group.getClientRects().length > 0)
+      .map(group => {
+        const legend = group.querySelector('legend');
+        if (!legend) return null;
+        const style = getComputedStyle(legend);
+        const previous = group.previousElementSibling;
+        return { text: legend.textContent.trim(),
+          divider: !!(previous && previous.classList.contains('settings-group')),
+          border: style.borderTopColor, borderWidth: style.borderTopWidth,
+          backgroundImage: style.backgroundImage, backgroundSize: style.backgroundSize };
+      }).filter(Boolean);
     const split = document.querySelector('.app').classList.contains('panes-split')
       ? pseudo(document.getElementById('streamPage'), '::after') : null;
     const splitBoundary = (() => {
@@ -109,15 +137,14 @@ async function inspect(page, { desktop }) {
       paper,
       settingsHeader: { border: getComputedStyle(settingsHeader).borderBottomColor, borderWidth: getComputedStyle(settingsHeader).borderBottomWidth, transform: bottom.transform,
         height: bottom.height, background: bottom.backgroundColor, radius: bottom.borderRadius },
-      group: legendStyle && { border: legendStyle.borderTopColor, borderWidth: legendStyle.borderTopWidth,
-        backgroundImage: legendStyle.backgroundImage, backgroundSize: legendStyle.backgroundSize },
+      groupLegends,
       composer: { border: getComputedStyle(composer).borderTopColor, borderWidth: getComputedStyle(composer).borderTopWidth, transform: composerLine.transform,
         height: composerLine.height, background: composerLine.backgroundColor, radius: composerLine.borderRadius },
-      actions: { border: getComputedStyle(actions).borderTopColor, transform: actionsLine.transform,
+      actions: { position: getComputedStyle(actions).position,
+        border: getComputedStyle(actions).borderTopColor, borderWidth: getComputedStyle(actions).borderTopWidth,
+        content: actionsLine.content, transform: actionsLine.transform,
         height: actionsLine.height, background: actionsLine.backgroundColor, radius: actionsLine.borderRadius },
-      folder: { border: getComputedStyle(folder).borderBottomColor, content: folderLine.content,
-        transform: folderLine.transform, height: folderLine.height, background: folderLine.backgroundColor,
-        radius: folderLine.borderRadius },
+      folderRows,
       reply: { border: getComputedStyle(reply).borderInlineStartColor, content: replyLine.content,
         transform: replyLine.transform, width: replyLine.width, background: replyLine.backgroundColor,
         radius: replyLine.borderRadius, color: getComputedStyle(reply).getPropertyValue('--divider-color').trim() },
@@ -184,13 +211,20 @@ async function runScenario(preview, view, skin) {
     assert.equal(found.settingsHeader.border, 'rgba(0, 0, 0, 0)', 'settings header has no straight border');
     assertLine('composer', found.composer, 'h', state);
     assert(found.composer.borderWidth === '0px' || found.composer.border === 'rgba(0, 0, 0, 0)', 'composer has no straight border');
-    assertLine('card actions', found.actions, 'h', state);
-    assert.equal(found.actions.border, 'rgba(0, 0, 0, 0)', 'card actions have no straight border');
-    if (found.group) {
-      assert.equal(found.group.borderWidth, '1px', 'settings group line keeps its box');
-      assert.equal(found.group.border, 'rgba(0, 0, 0, 0)', 'settings groups have no straight border');
-      assert.match(found.group.backgroundImage, /^linear-gradient\(0\.4deg,/, 'settings group uses the shared slant');
-      assert(found.group.backgroundImage.includes(state.borderColor), 'settings group line uses the skin border colour');
+    if (view.touch) {
+      assertLine('card actions', found.actions, 'h', state);
+      assert(found.actions.borderWidth === '0px' || found.actions.border === 'rgba(0, 0, 0, 0)', 'card actions band has no straight border');
+    } else {
+      assert.equal(found.actions.content, 'none', 'corner icon cluster draws no divider');
+      assert.equal(found.actions.borderWidth, '0px', 'corner icon cluster has no straight border');
+    }
+    const groupDividers = found.groupLegends.filter(group => group.divider);
+    assert(groupDividers.length > 0, 'visible settings groups keep their shared boundary line');
+    for (const group of groupDividers) {
+      assert.equal(group.borderWidth, '1px', 'settings group line keeps its box');
+      assert.equal(group.border, 'rgba(0, 0, 0, 0)', 'settings groups have no straight border');
+      assert.match(group.backgroundImage, /^linear-gradient\(0\.4deg,/, 'settings group uses the shared slant');
+      assert(group.backgroundImage.includes(state.borderColor), 'settings group line uses the skin border colour');
     }
     if (!view.touch) {
       assertLine('pane splitter', found.split, 'v', state);
@@ -207,12 +241,17 @@ async function runScenario(preview, view, skin) {
       assert.match(found.paper, /^linear-gradient\(90\.4deg,/, 'writing margin slants from vertical');
       const inks = [...found.paper.matchAll(/rgb\(([^)]+)\)/g)].map(match => match[0]);
       assert.deepEqual([...new Set(inks)], ['rgb(185, 120, 101)'], 'writing margin is one line, not a double rule');
-      assertLine('folders', found.folder, 'h', state);
-      assert.equal(found.folder.border, 'rgba(0, 0, 0, 0)', 'folder rows have no rounded straight border');
+      assert(found.folderRows.length > 0, 'the directory reports its rows');
+      for (const row of found.folderRows) {
+        assertLine('folder ' + row.id, row, 'h', state);
+        assert.equal(row.border, 'rgba(0, 0, 0, 0)', 'folder rows have no rounded straight border');
+      }
       assertLine('reply', found.reply, 'v', state, normalizeColor(found.reply.color));
       assert.equal(found.reply.border, 'rgba(0, 0, 0, 0)', 'reply bubbles have no straight bar');
     } else {
-      assert.equal(found.folder.content, 'none', 'a skin without a row rule keeps no added line');
+      for (const row of found.folderRows) {
+        assert.equal(row.content, 'none', 'a skin without a row rule keeps no added line: ' + row.id);
+      }
       assert.equal(found.reply.content, 'none', 'a skin without a reply bar keeps no added line');
     }
     scenario.status = 'passed';

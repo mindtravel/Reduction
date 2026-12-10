@@ -1018,6 +1018,7 @@
   html.desktop-client #cardsPage { position:relative; }
   html.desktop-client #cardsPage > .card-list { padding-block-end:52px; }
   html.desktop-client .card-library-actions { position:absolute; inset-block-end:8px; inset-inline-end:12px; z-index:4; display:flex; align-items:center; justify-content:flex-end; gap:2px; padding:0; border:0; }
+  html.desktop-client .card-library-actions::before { content:none; }
   html.desktop-client .card-library-adds { gap:2px; }
   html.desktop-client .card-library-actions > .card-library-adds > button,
   html.desktop-client .card-library-more > summary { display:grid; place-items:center; inline-size:32px; block-size:32px; min-height:0; padding:0; gap:0; border:0; border-radius:8px; background:transparent; color:var(--muted); font:inherit; cursor:pointer; }
