@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrantSource
+import com.mindtravel.reduction.runtime.api.io.UserFileUnreadable
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -98,24 +99,22 @@ class WorkflowPolicyTest {
         assertFalse(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
     }
 
-    @Test fun invalidJsonFallsBackToBundledTools() {
+    @Test fun invalidJsonIsRefusedInsteadOfFallingBackToBundledTools() {
         val config = config()
         File(workflow(config), "tools.json").writeText("{ not json")
 
-        WorkflowPolicy.useConfig(config)
+        val failure = runCatching { WorkflowPolicy.useConfig(config) }
 
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
+        assertEquals("tools.json 无法读取，拒绝回退到内置工具", (failure.exceptionOrNull() as IllegalStateException).message)
     }
 
-    @Test fun emptyFileFallsBackToBundledTools() {
+    @Test fun emptyFileIsRefusedInsteadOfFallingBackToBundledTools() {
         val config = config()
         File(workflow(config), "tools.json").writeText("")
 
-        WorkflowPolicy.useConfig(config)
+        val failure = runCatching { WorkflowPolicy.useConfig(config) }
 
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
+        assertEquals("tools.json 无法读取，拒绝回退到内置工具", (failure.exceptionOrNull() as IllegalStateException).message)
     }
 
     @Test fun aMissingConfigCreatesNothingOnDisk() {
@@ -142,7 +141,7 @@ class WorkflowPolicyTest {
         assertArrayEquals(beforeWorkspaces, workspaces.readBytes())
     }
 
-    @Test fun anInvalidWorkspaceRowIsSkippedAndTheRestAreKept() {
+    @Test fun anInvalidWorkspaceRowRefusesTheWholeFile() {
         val config = config()
         File(workflow(config), "workspaces.json").writeText("""
             {
@@ -153,13 +152,13 @@ class WorkflowPolicyTest {
 
         WorkflowPolicy.useConfig(config)
 
-        val moved = WorkflowPolicy.workspace("实验室")
-        assertTrue(moved.permits("read", "任意卡"))
-        assertFalse(WorkflowPolicy.workspace("broken").personal)
-        assertEquals(WorkspaceGrant(), WorkflowPolicy.workspace("broken"))
+        val valid = runCatching { WorkflowPolicy.workspace("实验室") }
+        val invalid = runCatching { WorkflowPolicy.workspace("broken") }
+        assertTrue(valid.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
     }
 
-    @Test fun anInvalidPersonalRowFallsBackToTheBundledPersonalRow() {
+    @Test fun anInvalidPersonalRowRefusesTheWholeFile() {
         val assignments = temporary.newFile("workspaces.json").apply {
             writeText("""{"实验室":{"card":["read"]},"personal":{"profile":"personal","card":["read_workspace"]}}""")
         }
@@ -167,16 +166,19 @@ class WorkflowPolicyTest {
             card = setOf("read", "edit", "deliver"))
         val source = WorkspaceGrantSource(assignments, mapOf("personal" to bundledPersonal))
 
-        assertEquals(bundledPersonal, source.forProject("personal"))
-        assertTrue(source.forProject("实验室").permits("read", "任意卡"))
+        val personal = runCatching { source.forProject("personal") }
+        val other = runCatching { source.forProject("实验室") }
+        assertTrue(personal.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(other.exceptionOrNull() is IllegalArgumentException)
     }
 
-    @Test fun aBadWorkspaceFileFallsBackToBundledGrants() {
+    @Test fun aBadWorkspaceFileIsRefusedInsteadOfFallingBackToBundledGrants() {
         val assignments = temporary.newFile("workspaces.json").apply { writeText("not json") }
         val bundled = mapOf("personal" to WorkspaceGrant(personal = true))
         val source = WorkspaceGrantSource(assignments, bundled)
 
-        assertEquals(bundled.getValue("personal"), source.forProject("personal"))
+        val failure = runCatching { source.forProject("personal") }
+        assertTrue(failure.exceptionOrNull() is UserFileUnreadable)
     }
 
     @Test fun cardGrantKeepsDeclaredEditForAnyWorkspace() {
