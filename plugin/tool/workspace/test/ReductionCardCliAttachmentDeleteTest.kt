@@ -24,7 +24,8 @@ class ReductionCardCliAttachmentDeleteTest {
         cli.execute(JSONObject().put("argv", JSONArray(listOf("card", "attachment", "delete", "卡片016", "abc123"))), null)
 
         val operation = requireNotNull(request).getJSONObject("do")
-        assertEquals("卡片016", request!!.getString("card"))
+        // The delete addresses the card by the stable id it just read, not by the name typed.
+        assertEquals("card-1", request!!.getString("card"))
         assertEquals("attachment.delete", operation.getString("action"))
         assertEquals("abc123", operation.getString("id"))
         assertEquals("life", operation.getString("revision"))
