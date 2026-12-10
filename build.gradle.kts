@@ -52,7 +52,7 @@ gradle.projectsEvaluated {
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
     dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
-    dependsOn("verifyReleaseQuickUi", "verifyReleaseFrontend", "verifyReleasePythonTests")
+    dependsOn("verifyReleaseQuickUi", "verifyReleaseFrontend", "verifyReleasePythonTests", "verifyGeneratedSources")
     dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
@@ -403,6 +403,16 @@ val verifyReleasePythonTests by tasks.registering(Exec::class) {
     inputs.file(releaseGate)
     outputs.upToDateWhen { false }
     commandLine(releaseGatePython.get(), releaseGate.absolutePath, "python")
+}
+
+// The packaging preflight refuses a committed generated file that no longer matches its source.
+// The gate asks the same list, so the mismatch is found here rather than at packaging time.
+val verifyGeneratedSources by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check that committed generated files match their sources."
+    workingDir(rootProject.projectDir)
+    outputs.upToDateWhen { false }
+    commandLine(releaseGatePython.get(), rootProject.file("dev/release/preflight.py").absolutePath, "--generated-only")
 }
 
 // Pure JVM suites run their classes in parallel; suites that bind ports, drive a browser or

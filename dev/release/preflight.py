@@ -262,9 +262,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--distribution", type=Path, default=DEFAULT_DISTRIBUTION)
     parser.add_argument("--skip-powershell", action="store_true")
+    parser.add_argument("--generated-only", action="store_true",
+                        help="only check that committed generated files match their sources")
     args = parser.parse_args()
     failures = []
     check_generated(failures)
+    if args.generated_only:
+        # The daily gate runs this part, so a stale generated file is found before packaging.
+        for failure in failures:
+            print(failure)
+        print(f"generated: {'ok' if not failures else str(len(failures)) + ' problem(s)'}")
+        return 1 if failures else 0
     check_runtime_imports(failures)
     signing = check_signing(failures)
     if signing and not failures:
