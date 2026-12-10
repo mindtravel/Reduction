@@ -3,7 +3,8 @@ import test from 'node:test';
 import {openPreview} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 
-const speech = '结论已经确认。请你决定是否继续。';
+const summary = '结论已经确认。请你决定是否继续。';
+const spoken = '结论已确认，等你决定要不要继续。';
 const response = '\r\n# 完整正文\r\n\r\n    indented code\r\n\r\n公式 $x^2$ 与 [资料](https://example.invalid/source)。\r\n';
 const message = (extra = {}) => ({id:'speech-menu-result', role:'assistant', at:1, content:response, ...extra});
 
@@ -31,7 +32,7 @@ async function fixture(t, entry, componentOnly = false) {
   await page.waitForSelector('#splash', {hidden:true});
   if (componentOnly) {
     // Exercise the real renderer and menu independently; the separate host-history
-    // test below guards decoding of speech at the native/Web boundary.
+    // test below guards decoding of the summary and spoken text at the native/Web boundary.
     await page.evaluate(async row => {
       const {state} = await import('/js/core/state.js');
       const ui = await import('/js/ui/ui.js');
@@ -53,8 +54,8 @@ async function fixture(t, entry, componentOnly = false) {
   }};
 }
 
-test('speech-regression: host history shows the spoken summary before the full answer', async t => {
-  const f = await fixture(t, message({speech}));
+test('speech-regression: host history shows the written summary before the full answer', async t => {
+  const f = await fixture(t, message({speech:summary, spoken}));
   const view = await f.page.$eval('#messages .bubble', node => ({
     speech: node.querySelector('.assistant-speech')?.textContent,
     detailHidden: node.querySelector('.assistant-detail')?.classList.contains('hidden'),
@@ -62,17 +63,27 @@ test('speech-regression: host history shows the spoken summary before the full a
     label: node.querySelector('.bubble-expand')?.textContent,
     expanded: node.querySelector('.bubble-expand')?.getAttribute('aria-expanded')
   }));
-  assert.equal(view.speech, speech);
+  assert.equal(view.speech, summary);
   assert.equal(view.detailHidden, true);
   assert.match(view.detail, /完整正文/);
   assert.equal(view.label, '展开详细回答');
   assert.equal(view.expanded, 'false');
   await f.action('read');
-  assert.deepEqual((await f.observations()).spoken, [speech]);
+  assert.deepEqual((await f.observations()).spoken, [spoken]);
+});
+
+test('speech-regression: a message without a full reply has no expand control', async t => {
+  const f = await fixture(t, message({speech:summary, spoken, content:summary}));
+  const view = await f.page.$eval('#messages .bubble', node => ({
+    speech: node.querySelector('.assistant-speech')?.textContent,
+    expand: Boolean(node.querySelector('.bubble-expand')),
+    detail: Boolean(node.querySelector('.assistant-detail'))
+  }));
+  assert.deepEqual(view, {speech:summary, expand:false, detail:false});
 });
 
 test('speech-regression: expanding reveals the full answer and collapsing hides it again', async t => {
-  const f = await fixture(t, message({speech}));
+  const f = await fixture(t, message({speech:summary, spoken}));
   await f.page.click('.bubble-expand');
   const expanded = await f.page.$eval('#messages .bubble', node => ({
     detailHidden: node.querySelector('.assistant-detail')?.classList.contains('hidden'),
@@ -91,11 +102,11 @@ test('speech-regression: expanding reveals the full answer and collapsing hides 
   assert.equal(collapsed.label, '展开详细回答');
 });
 
-test('speech-regression: menu reads speech and copies exact Markdown response independently', async t => {
-  const f = await fixture(t, message({speech}), true);
+test('speech-regression: menu reads spoken and copies exact Markdown response independently', async t => {
+  const f = await fixture(t, message({speech:summary, spoken}), true);
   await f.action('read'); await f.action('copy');
   const result = await f.observations();
-  assert.deepEqual(result.spoken, [speech], 'Formula, link and code from response must never enter the read action');
+  assert.deepEqual(result.spoken, [spoken], 'Formula, link and code from response must never enter the read action');
   assert.deepEqual(result.copied, [response], 'Copy must preserve Markdown CRLF and indentation exactly');
 });
 
@@ -105,21 +116,20 @@ test('speech-regression: old history without speech falls back to response for m
   assert.deepEqual((await f.observations()).spoken, [response]);
 });
 
-test('speech-regression: explicit empty speech never falls back to reading the response', async t => {
-  const f = await fixture(t, message({speech:''}), true);
+test('speech-regression: explicit empty spoken never falls back to reading the response', async t => {
+  const f = await fixture(t, message({speech:summary, spoken:''}), true);
   await f.action('read');
-  assert.deepEqual((await f.observations()).spoken, [], 'Present but empty speech is distinct from an old absent field');
+  assert.deepEqual((await f.observations()).spoken, [], 'Present but empty spoken is distinct from an old absent field');
 });
 
-test('speech-regression: speech-only refresh updates the menu while preserving response text', async t => {
-  const f = await fixture(t, message({speech}), true);
+test('speech-regression: summary-only refresh updates the menu while preserving response text', async t => {
+  const f = await fixture(t, message({speech:summary, spoken}), true);
   const updated = '这是更新后的口播，请确认新的选择。';
   await f.page.evaluate(async row => {
     const {state} = await import('/js/core/state.js');
     const ui = await import('/js/ui/ui.js');
     state.messages = [row]; ui.renderAll();
-  }, message({speech:updated}));
+  }, message({speech:updated, spoken:updated}));
   await f.action('read'); await f.action('copy');
   assert.deepEqual(await f.observations(), {spoken:[updated],copied:[response]});
 });
-

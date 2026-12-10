@@ -159,11 +159,12 @@ const historyLine = fields({
     attachments: optional(array(fields({ id: text, name: text, mime: text }))),
     retryTaskAnswer: (v, p) => v === undefined ? undefined : flag(v, p),
     speech: optional(text),
+    spoken: optional(text),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, retryTaskAnswer, diagnostic, speech, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, retryTaskAnswer, diagnostic, speech, spoken, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}), ...(retryTaskAnswer === undefined ? {} : { retryTaskAnswer }),
-        ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech })
+        ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken })
     }));
 }
 const count = integer(0, Number.MAX_SAFE_INTEGER);

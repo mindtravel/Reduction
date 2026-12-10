@@ -34,7 +34,8 @@ internal class BetaConversationRelay(
         internal fun fail(failure: Throwable) { answer.completeExceptionally(failure) }
     }
 
-    private data class Standing(val id: String, val content: String, val speech: String?, val at: Long)
+    private data class Standing(val id: String, val summary: String, val spoken: String?,
+                                val fullReply: String?, val at: Long)
 
     private val lock = Any()
     private val closed = AtomicBoolean()
@@ -106,14 +107,15 @@ internal class BetaConversationRelay(
 
     private fun standing(sessionId: String, text: String) {
         val reply = StructuredReply.parse(text)
-        val content = reply?.fullReply ?: text.trim()
-        if (content.isEmpty()) return
+        val summary = reply?.summary ?: text.trim()
+        if (summary.isEmpty()) return
         val deliveryId = synchronized(lock) { inbox }
             ?.messages(sessionId, SessionBox.history)
             ?.lastOrNull { it.message().optString("role") == "assistant" }
             ?.id ?: return
         synchronized(lock) {
-            pending.putIfAbsent(deliveryId, Standing(deliveryId, content, reply?.speechSummary, System.currentTimeMillis()))
+            pending.putIfAbsent(deliveryId, Standing(deliveryId, summary, reply?.spoken ?: summary,
+                reply?.fullReply, System.currentTimeMillis()))
         }
         schedule()
     }
@@ -129,7 +131,7 @@ internal class BetaConversationRelay(
         synchronized(lock) { queued = pending.values.toList() }
         var retry = false
         for (item in queued) {
-            val saved = runCatching { conversation().acceptStandingReply(item.id, item.content, item.speech, item.at) }
+            val saved = runCatching { conversation().acceptStandingReply(item.id, item.summary, item.spoken, item.at, item.fullReply) }
                 .getOrDefault(false)
             if (saved) synchronized(lock) { pending.remove(item.id) } else retry = true
         }

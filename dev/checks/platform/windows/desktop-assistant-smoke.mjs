@@ -65,7 +65,7 @@ const model = http.createServer(async (request, response) => {
     }
   } else if (directChief && payload.goal === twoCards && names.includes('card')) {
     const outputs = body.messages.filter(m=>m.role==='tool');
-    assert(!body.tools.some(t=>'summary' in t.function.parameters.properties));
+    assert(!body.tools.some(t=>t.function.name!=='submit_reply' && 'summary' in t.function.parameters.properties));
     const slot = body.tools.find(t=>t.function.name==='card').function.parameters.properties.deliverable;
     if (payload.deliverables.length > 1) assert.deepEqual(slot?.enum, payload.deliverables.map(item=>item.id));
     else assert.equal(slot, undefined);
@@ -214,7 +214,7 @@ try {
   const next = requests[1];
   assert.deepEqual(Object.fromEntries(next.tools.map(({function: f}) => [f.name, Object.keys(f.parameters.properties).sort()])), {
     send_request: ['chief', 'message'], read_result: ['reply_ref'], read_card: ['card_ref'],
-    submit_reply: ['full_reply', 'speech_summary']
+    submit_reply: ['full_reply', 'spoken', 'summary']
   });
   assert(next.messages[0].content.endsWith(await promptFile('assistant-dialogue')), 'delegating Assistant prompt');
   assert(!next.messages[0].content.includes('delegate_task'));

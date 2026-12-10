@@ -25,9 +25,7 @@ function renderAssistantBubble() {
   const message = state.assistantMsg, bubble = state.assistantBubble;
   if (!message || !bubble) return;
   if (message.speech) {
-    const detail = bubble.querySelector('.assistant-detail');
-    if (detail) ui.renderAssistantContent(detail, message.content);
-    else ui.renderAssistantSummary(bubble, message);
+    ui.renderAssistantSummary(bubble, message);
   } else {
     ui.renderAssistantContent(bubble, message.content);
   }
@@ -218,9 +216,10 @@ export function handleToolFinished(id, name, durationMs, success, result) {
   ui.setStatus(success ? '工具完成，继续回答…' : '工具失败，继续回答…');
 }
 
-export function handleSpeech(id, speech) {
+export function handleSpeech(id, summary, spoken) {
   if (id !== state.chatId || !state.assistantMsg) return;
-  state.assistantMsg.speech = String(speech || '');
+  state.assistantMsg.speech = String(summary || '');
+  state.assistantMsg.spoken = String(spoken || '');
   if (state.assistantBubble) ui.renderAssistantSummary(state.assistantBubble, state.assistantMsg);
   ui.scrollToBottom();
 }

@@ -175,6 +175,13 @@ test('history preserves user content verbatim and rejects invalid roles or times
   for (const change of [{role:'tool'},{at:'0'},{content:false}]) assert.throws(() => decodeHistory([{...row,...change}]),TypeError);
 });
 
+test('history keeps summary and spoken separately while old rows with only speech still decode', () => {
+  const current = {id:'current',role:'assistant',at:2,content:'正文',speech:'摘要',spoken:'口播'};
+  assert.deepEqual(decodeHistory([current]),[current]);
+  const legacy = {id:'legacy',role:'assistant',at:1,content:'正文',speech:'摘要'};
+  assert.deepEqual(decodeHistory([legacy]),[legacy]);
+});
+
 test('history retains only typed host diagnostic identities for persisted render receipts', () => {
   const row = {id:'saved',at:1,role:'assistant',content:'persisted',diagnostic:{
     conversationId:'conversation',originMessageId:'origin',contentDigest:'a'.repeat(64)}};

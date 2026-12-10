@@ -653,10 +653,17 @@ function createMessageNode(message) {
 /** Shows what was heard first; the full written reply waits behind an explicit expand. */
 export function renderAssistantSummary(bubble, message) {
   const expanded = Boolean(message.id && expandedSummaries.has(message.id));
+  const full = String(message.content ?? '');
+  const hasFull = full !== '' && full !== String(message.speech ?? '');
   bubble.replaceChildren();
   const speech = document.createElement('p');
   speech.className = 'assistant-speech';
-  speech.textContent = message.speech;
+  renderText(speech, message.speech);
+  bubble.append(speech);
+  if (!hasFull) {
+    if (message.id) expandedSummaries.delete(message.id);
+    return;
+  }
   const detail = document.createElement('div');
   detail.className = 'assistant-detail hidden';
   detail.id = 'assistant-detail-' + (message.id || Math.random().toString(36).slice(2));
@@ -680,7 +687,7 @@ export function renderAssistantSummary(bubble, message) {
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = open ? '收起详细回答' : '展开详细回答';
   });
-  bubble.append(speech, toggle, detail);
+  bubble.append(toggle, detail);
 }
 
 /** Draws a reply: the text that is read aloud, as Markdown. */

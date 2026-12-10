@@ -113,7 +113,7 @@ class ChatControllerSpeechContractTest {
                 prepare = { _, _ -> PreparedChat(listOf(ChatMessage(Role.USER, input))) },
                 onAccepted = {}, onStarted = {}, onFinished = { modelFinished.countDown() },
                 record = { type, detail -> records.add(type to detail) },
-                onCompleted = { completed.add(it); true }, onSpeech = { _, text -> speechValues.add(text) }))
+                onCompleted = { completed.add(it); true }, onSpeech = { _, _, spoken -> speechValues.add(spoken) }))
             assertTrue("model callback worker did not finish", modelFinished.await(5, TimeUnit.SECONDS))
             assertTrue("reply did not settle after the actual player completion", settled.await(5, TimeUnit.SECONDS))
             runBlocking { withTimeout(5000) { scope.coroutineContext[Job]!!.children.toList().forEach { it.join() } } }
@@ -129,8 +129,8 @@ class ChatControllerSpeechContractTest {
         override fun close() { controller.cancel(); speech.dispose(); scope.cancel() }
     }
 
-    private fun structuredReply(speech: String, full: String) =
-        JSONObject().put("speech_summary", speech).put("full_reply", full).toString()
+    private fun structuredReply(speech: String, full: String, spoken: String = speech) =
+        JSONObject().put("summary", speech).put("spoken", spoken).put("full_reply", full).toString()
 
     private fun stream(callbacks: ChatCallbacks, raw: String) {
         raw.forEach { callbacks.onToken(it.toString()) }
@@ -147,6 +147,22 @@ class ChatControllerSpeechContractTest {
             assertEquals(listOf(body), h.completed.toList())
             assertEquals(listOf(spoken), h.speechValues.toList())
             assertEquals("", h.visibleTokens())
+        }
+    }
+
+    @Test fun theWrittenSummaryAndTheSpokenWordsTravelSeparately() {
+        val summary = "摘要只给眼睛看。"
+        val heard = "口播只给耳朵听。"
+        Harness { callbacks, _ ->
+            callbacks.onCompleted(structuredReply(summary, body, heard))
+        }.use { h ->
+            h.run()
+            assertEquals(heard, h.tts())
+            assertEquals(listOf(body), h.completed.toList())
+            assertEquals(listOf(heard), h.speechValues.toList())
+            val event = h.events.filterIsInstance<NativeEvent.ChatSpeech>().single()
+            assertEquals(summary, event.summary)
+            assertEquals(heard, event.spoken)
         }
     }
 

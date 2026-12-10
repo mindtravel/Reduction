@@ -82,12 +82,12 @@ class BetaHarnessToolsTest {
 
     @Test fun aValidSubmitReplyCompletesTheTurn() {
         val master = betaHarnessTools(session(SessionRole.orchestrator), RecordingTools(upstream))
-        val arguments = JSONObject().put(StructuredReply.SPEECH, "结论已确认。")
-            .put(StructuredReply.FULL, "完整正文。").toString()
+        val arguments = JSONObject().put(StructuredReply.SUMMARY, "结论已确认。")
+            .put(StructuredReply.SPOKEN, "结论已确认。").put(StructuredReply.FULL, "完整正文。").toString()
         val result = master.execute(ToolCall("reply", SubmitReplyTool.NAME, arguments), "reply", "turn")
         assertTrue(result.succeeded)
         assertEquals("答复已提交", result.text)
-        assertEquals(StructuredReply("结论已确认。", "完整正文。"), StructuredReply.parse(result.completion.orEmpty()))
+        assertEquals(StructuredReply("结论已确认。", "结论已确认。", "完整正文。"), StructuredReply.parse(result.completion.orEmpty()))
     }
 
     @Test fun anInvalidSubmitReplyFailsForTheModelToCorrect() {
@@ -96,8 +96,8 @@ class BetaHarnessToolsTest {
         assertFalse(missing.succeeded)
         assertTrue(missing.text.contains(SubmitReplyTool.NAME))
         val empty = master.execute(ToolCall("empty", SubmitReplyTool.NAME,
-            JSONObject().put(StructuredReply.SPEECH, " ").put(StructuredReply.FULL, "正文").toString()), "empty", "turn")
+            JSONObject().put(StructuredReply.SUMMARY, " ").put(StructuredReply.SPOKEN, "口播").toString()), "empty", "turn")
         assertFalse(empty.succeeded)
-        assertTrue(empty.text.contains(StructuredReply.SPEECH))
+        assertTrue(empty.text.contains(StructuredReply.SUMMARY))
     }
 }

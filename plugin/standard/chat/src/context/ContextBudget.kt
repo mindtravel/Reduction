@@ -19,7 +19,7 @@ internal data class ContextLine(
     val id: String, val role: Role, val content: String, val at: Long,
     val images: List<ChatImage> = emptyList(), val shown:String? = null,
     val attachmentManifest: Lazy<String>? = null, val authoredText: String? = null,
-    val speech: String? = null
+    val speech: String? = null, val spoken: String? = null
 ) {
     val modelContent: String get() = attachmentManifest?.let { content + "\n\n" + it.value } ?: content
     val namedCardText: String get() = authoredText ?: shown ?: content

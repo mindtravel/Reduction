@@ -93,7 +93,7 @@ class SuperAgentBetaIsolationTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             if (request.tools.any { it.name == SubmitReplyTool.NAME }) {
                 masterMessages += request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
-                val reply = StructuredReply("$marker 已答复。", "$marker 只回答自己的消息。")
+                val reply = StructuredReply("$marker 已答复。", "$marker 已答复。", "$marker 只回答自己的消息。")
                 onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), SubmitReplyTool.NAME,
                     reply.toJson().toString()))
                 onEvent(ChatStreamEvent.Finished("tool_calls"))

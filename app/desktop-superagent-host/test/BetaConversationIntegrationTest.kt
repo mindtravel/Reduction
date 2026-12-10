@@ -63,7 +63,8 @@ class BetaConversationIntegrationTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             toolNames += request.tools.map { it.name }
             onEvent(ChatStreamEvent.ToolCallDelta(0, "reply", SubmitReplyTool.NAME,
-                JSONObject().put(StructuredReply.SPEECH, "整理好了。")
+                JSONObject().put(StructuredReply.SUMMARY, "第一张卡可以合并。")
+                    .put(StructuredReply.SPOKEN, "整理好了。")
                     .put(StructuredReply.FULL, "第一张卡可以合并。").toString()))
             onEvent(ChatStreamEvent.Finished("tool_calls"))
             onEvent(ChatStreamEvent.Done)
@@ -118,7 +119,7 @@ class BetaConversationIntegrationTest {
 
             assertEquals(emptyList<String>(), callbacks.failed)
             val reply = StructuredReply.parse(callbacks.completed.single())
-            assertEquals(StructuredReply("整理好了。", "第一张卡可以合并。"), reply)
+            assertEquals(StructuredReply("第一张卡可以合并。", "整理好了。", "第一张卡可以合并。"), reply)
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
                 "search_cards", "read_card", "submit_reply"), gateway.toolNames.single().toSet())
             val history = runtime.inbox.messages(runtime.masterId, SessionBox.history)

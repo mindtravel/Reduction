@@ -87,7 +87,8 @@ export function createMessageMenu({
   function open(message, x, y, pointerId) {
     close();
     menuContent = message.content;
-    menuSpeech = typeof message.speech === 'string' ? message.speech : null;
+    menuSpeech = typeof message.spoken === 'string' ? message.spoken
+      : typeof message.speech === 'string' ? message.speech : null;
     menuCanRead = message.role === 'assistant';
     elements.read.classList.toggle('hidden', !menuCanRead);
     elements.backdrop.classList.remove('hidden');

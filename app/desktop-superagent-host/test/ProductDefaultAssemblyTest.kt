@@ -83,7 +83,7 @@ class ProductDefaultAssemblyTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             if (request.tools.any { it.name == SUBMIT_REPLY }) {
                 onEvent(ChatStreamEvent.ToolCallDelta(0, "reply", SUBMIT_REPLY,
-                    JSONObject().put("speech_summary", "收到。").put("full_reply", "已经收到。").toString()))
+                    JSONObject().put("summary", "收到。").put("spoken", "收到。").put("full_reply", "已经收到。").toString()))
                 onEvent(ChatStreamEvent.Finished("tool_calls"))
             } else {
                 onEvent(ChatStreamEvent.Content("收到。"))

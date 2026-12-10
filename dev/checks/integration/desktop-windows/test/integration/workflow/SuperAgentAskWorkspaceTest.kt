@@ -224,7 +224,7 @@ class SuperAgentAskWorkspaceTest {
                     events.forEach(onEvent)
                 } else {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, "submit-" + java.util.UUID.randomUUID(),
-                        "submit_reply", JSONObject().put("speech_summary", text).put("full_reply", text).toString()))
+                        "submit_reply", JSONObject().put("summary", text).put("spoken", text).toString()))
                     onEvent(ChatStreamEvent.Finished("tool_calls"))
                     onEvent(ChatStreamEvent.Done)
                 }
