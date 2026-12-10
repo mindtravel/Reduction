@@ -135,6 +135,9 @@ class DesktopSuperAgentWorkspaceHost(
 
     override fun configured() = models.configured(owner)
 
+    /** What a chat turn must be told when the selected role models cannot start the master session. */
+    internal fun roleModelProblem(): String? = models.configurationProblem(owner)
+
     private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? {
         checkWorkspace(runtime.config.workspace)
         if(info.role==SessionRole.orchestrator) {
