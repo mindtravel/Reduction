@@ -15,6 +15,11 @@ object ModelPlugins {
         val defaultModel: String = "",
         val environmentCredential: String = "",
         val officialBaseUrls: List<String> = emptyList(),
+        /**
+         * A request header this provider needs on every call, valued with one id per model
+         * session. A subscription gateway uses it to keep a conversation on one route.
+         */
+        val sessionHeader: String = "",
     )
     data class Profile(val id: String, val provider: Provider, val model: String?)
 
@@ -48,6 +53,10 @@ object ModelPlugins {
                 defaultModel = entry.optString("defaultModel"),
                 environmentCredential = entry.optString("environmentCredential"),
                 officialBaseUrls = officialBaseUrls,
+                sessionHeader = entry.optString("sessionHeader").also { name ->
+                    require(name.isEmpty() || Regex("[A-Za-z][A-Za-z0-9-]{0,63}").matches(name) &&
+                        !name.equals("Authorization", ignoreCase = true)) { "模型插件的会话请求头无效：$id" }
+                },
             )
             check(providers.put(id, provider) == null) { "模型插件 ID 重复：$id" }
             val selections = entry.getJSONArray("profiles")

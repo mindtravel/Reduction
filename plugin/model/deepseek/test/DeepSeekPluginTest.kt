@@ -63,9 +63,11 @@ class DeepSeekPluginTest {
             val api = JSONObject().put("key", credentials).put("baseUrl", "https://fixture.invalid/v1").put("model", "fixture")
             val fields = JSONObject("""{"max_tokens":521,"top_p":0.6,"thinking":{"type":"enabled"},"reasoning_effort":"high","stream_options":{"include_usage":true},"stop":["end"]}""")
             val config = JSONObject().put("plugin",provider)
-            for (id in listOf("deepseek")) config.put(id, JSONObject(api.toString()).apply {
-                if (id == provider) put("pluginOptions", fields)
-            })
+            // Every provider the catalogue lets a role configure has an entry; only the selected
+            // one carries options. Read the list from the catalogue so a new provider needs no edit here.
+            for (id in com.mindtravel.reduction.runtime.api.settings.ModelPlugins.configurable) config.put(id,
+                if (id == provider) JSONObject(api.toString()).put("pluginOptions", fields)
+                else JSONObject().put("baseUrl", "").put("model", "").put("key", ""))
             val model = RoleModelProfile.read(config)
             assertTrue(config.similar(model.toJson()))
             val wire = mutableListOf<JSONObject>()

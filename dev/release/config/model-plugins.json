@@ -12,6 +12,19 @@
       "profiles": [
         { "id": "deepseek", "label": "DeepSeek · API" }
       ]
+    },
+    {
+      "id": "opencode-go",
+      "adapter": "completions",
+      "credential": "required",
+      "defaultBaseUrl": "https://opencode.ai/zen/go/v1",
+      "defaultModel": "kimi-k3",
+      "environmentCredential": "OPENCODE_API_KEY",
+      "officialBaseUrls": ["https://opencode.ai/zen/go/v1"],
+      "sessionHeader": "x-opencode-session",
+      "profiles": [
+        { "id": "opencode-go", "label": "OpenCode Go" }
+      ]
     }
   ]
 }

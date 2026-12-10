@@ -25,7 +25,9 @@ class DeepSeekHttp(
     client: OkHttpClient? = null,
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val optionalKey: Boolean = false,
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    /** Provider-required request headers, e.g. a routing session for a subscription gateway. */
+    private val headers: Map<String, String> = emptyMap()
 ) {
 
     private val httpClient by lazy { client ?: defaultClient() }
@@ -49,7 +51,7 @@ class DeepSeekHttp(
     }
 
     fun withoutRedirects(): DeepSeekHttp = DeepSeekHttp(httpClient.newBuilder().followRedirects(false)
-        .followSslRedirects(false).build(), baseUrl, optionalKey, log)
+        .followSslRedirects(false).build(), baseUrl, optionalKey, log, headers)
 
     fun postJson(path: String, apiKey: String, body: JSONObject): JSONObject {
         val request = request(path, apiKey)
@@ -189,7 +191,11 @@ class DeepSeekHttp(
         if (!optionalKey && apiKey.isBlank()) throw ApiException("API Key 为空")
         return Request.Builder()
             .url(baseUrl.trimEnd('/') + path)
-            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            .apply {
+                if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
+                for ((name, value) in headers) if (!name.equals("Authorization", ignoreCase = true))
+                    header(name, value)
+            }
     }
 
     private fun sameOrigin(current: HttpUrl, target: HttpUrl): Boolean =

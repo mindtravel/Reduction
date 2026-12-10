@@ -76,6 +76,42 @@ class RoutingChatGatewayTest {
         }
     }
 
+    @Test fun aCatalogueProviderWithASessionHeaderSendsItOnTheGenericEndpoint() {
+        val plugin = object : ModelPlugin {
+            override val id = "fixture"
+            override val providers = setOf("deepseek")
+            override val adapters = setOf("completions")
+            override fun gateway(provider: String, context: PluginContext): ChatGateway = CompletionsEndpointGateway()
+        }
+        val gateway = RoutingChatGateway.installed(listOf(plugin))
+        fun observe(selection: String, model: String): Map<String, String> =
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                val served = FutureTask {
+                    server.accept().use { client ->
+                        client.soTimeout = 5_000
+                        val reader = client.getInputStream().bufferedReader()
+                        reader.readLine()
+                        val headers = generateSequence { reader.readLine() }.takeWhile(String::isNotEmpty)
+                            .associate { line -> line.substringBefore(':').lowercase() to line.substringAfter(':').trim() }
+                        repeat(headers.getValue("content-length").toInt()) { reader.read() }
+                        val reply = """data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}""" + "\n\ndata: [DONE]\n\n"
+                        client.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: ${reply.length}\r\n" +
+                            "Connection: close\r\n\r\n$reply").toByteArray())
+                        headers
+                    }
+                }
+                Thread(served, "fixture-generic-endpoint").apply { isDaemon = true }.start()
+                gateway.stream(ChatRequest("fixture-key", model, listOf(ChatMessage(Role.USER, "fixture")), emptyList(),
+                    modelPlugin = selection, apiBase = "http://127.0.0.1:${server.localPort}/v1")) {}
+                served.get(5, TimeUnit.SECONDS)
+            }
+        val subscription = observe("opencode-go", "kimi-k3")
+        assertEquals("Bearer fixture-key", subscription["authorization"])
+        org.junit.Assert.assertTrue(subscription.getValue("x-opencode-session").matches(Regex("[0-9a-f-]{36}")))
+        org.junit.Assert.assertFalse("A provider that asks for no session header gets none",
+            observe("deepseek", "deepseek-flash").containsKey("x-opencode-session"))
+    }
+
     @Test fun changingASelectionWithinOneRunFailsBeforeAnotherTransportCall() {
         var requests = 0
         val gateway = RoutingChatGateway(mapOf("deepseek" to object : ChatGateway {
