@@ -25,9 +25,13 @@ internal object PersonalRows {
     fun card(id: CardId, name: List<String>, row: JSONArray, attachments: List<AttachmentRef>) =
         Card(id, name[0], name[1], row.getString(0), row.getString(1), attachments, name[2].toLong())
 
+    // The repeat rule is an optional trailing field: an old seven-field row reads as null and
+    // re-encodes unchanged, so rows written before the rule existed stay valid.
     fun encode(row: PersonalMemo) = array(row.text, row.due, row.part, row.done, row.createdAt, row.doneAt, row.updatedAt)
+        .apply { row.repeat?.let { put(it) } }
     fun memo(id: MemoId, row: JSONArray) = PersonalMemo(id, row.getString(0), row.optionalString(1),
-        row.optionalString(2), row.getBoolean(3), row.getLong(4), row.getLong(5), row.getLong(6))
+        row.optionalString(2), row.getBoolean(3), row.getLong(4), row.getLong(5), row.getLong(6),
+        if (row.length() > 7) row.optionalString(7) else null)
 
     fun encode(row: PersonalMessage) = array(row.role, row.content, row.at)
     fun message(id: MessageId, row: JSONArray, attachments: List<AttachmentRef>) =

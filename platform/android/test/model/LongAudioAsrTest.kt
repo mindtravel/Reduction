@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.platform.android.model
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 
 import com.mindtravel.reduction.data.files.media.WavEncoder
 import com.mindtravel.reduction.data.files.media.WavPcm
@@ -24,7 +24,7 @@ class LongAudioAsrTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(200).message("OK").body(JSONObject().put("text",reply(data)).toString().toResponseBody()).build()
         }.build()
-        return DeepSeekAudioApi(DeepSeekHttp(client,"http://127.0.0.1"))
+        return DeepSeekAudioApi(ModelHttp(client,"http://127.0.0.1"))
     }
 
     @Test fun reported127860msIsSplitWithoutLosingSamples() {

@@ -65,7 +65,7 @@ class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelecto
         val api=requireNotNull(current.apis[profile.id]) { "No role-specific API configuration for "+profile.id }
         val options=api.pluginOptions.fieldsFor(profile.provider.id)
         reasoningEffort?.let { effort->
-            require(effort in owner(profile.provider)?.reasoningEfforts(profile.provider.id).orEmpty()) {
+            require(effort in profile.provider.reasoningEfforts) {
                 "The selected Reduction adapter does not support this reasoning effort"
             }
             options.put("reasoning_effort",effort)

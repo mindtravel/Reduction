@@ -43,6 +43,20 @@ class WorkspaceRoleModels(
     fun configured(runtime: WorkspaceRuntime?) =
         !selected(runtime, SessionRole.orchestrator).missingApi() && !selected(runtime, SessionRole.worker).missingApi()
 
+    /**
+     * The role models a beta chat cannot start without, named for the person. The runtime stays
+     * paused while either is missing, so no master session exists and a turn would otherwise
+     * fail with an internal "Session not found" instead of saying what to fix.
+     */
+    fun configurationProblem(runtime: WorkspaceRuntime?): String? {
+        val missing = listOf(
+            SessionRole.orchestrator to "主管",
+            SessionRole.worker to "执行者",
+        ).filter { (role, _) -> selected(runtime, role).missingApi() }
+        if (missing.isEmpty()) return null
+        return "未配置${missing.joinToString("和") { it.second }}的模型，请在设置中填写后再试。"
+    }
+
     fun validate(role: SessionRole, candidate: RoleModel) {
         val selected = selector.select(configuredRole(role), candidate.provider, candidate.model, candidate.reasoningEffort)
         check(!selected.missingApi()) { "Workspace model is not configured: " + ModelProfileResolver.resolve(selected).reason }

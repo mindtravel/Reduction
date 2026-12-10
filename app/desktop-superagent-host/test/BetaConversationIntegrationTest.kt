@@ -34,6 +34,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /** Proves one chat turn reaches the real master session, calls submit_reply and returns its JSON. */
 class BetaConversationIntegrationTest {
@@ -79,19 +80,10 @@ class BetaConversationIntegrationTest {
         override fun onFailed(message: String) { failed += message }
     }
 
-    @Test fun oneTurnCallsSubmitReplyThroughTheRealMasterSession() {
-        val data = folder.newFolder("data")
-        val config = folder.newFolder("config")
-        val user = folder.newFolder("user")
-        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
-        val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
-            "https://fixture.invalid/v1", "main", "fixture-key")))
-        val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
-            roleModels = RoleModels(profile, profile, profile))
+    private fun owner(data: File, config: File, user: File, settings: AppSettings,
+                      store: PersonalStore, gateway: ChatGateway): DesktopSuperAgent {
         val beta = DesktopBetaWorkspace(data)
-        val gateway = Gateway()
-        val owner = DesktopSuperAgent(
+        return DesktopSuperAgent(
             data, config, { settings }, Any(), store, CardRepository(store, File(data, "card-cache")),
             desktopPublicPrivacy(), gateway, CardSources(File(config, "mounts.json")),
             DiagnosticLog(File(data, "diagnostics"), "beta-conversation", freeSpace = { Long.MAX_VALUE }),
@@ -102,10 +94,25 @@ class BetaConversationIntegrationTest {
             }, {}, platform(user), builtinWorkspace = beta,
             stateDirectories = { beta.stateDirectory }, wrapTools = ::betaHarnessTools,
         )
+    }
+
+    @Test fun oneTurnCallsSubmitReplyThroughTheRealMasterSession() {
+        val data = folder.newFolder("data")
+        val config = folder.newFolder("config")
+        val user = folder.newFolder("user")
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
+            "https://fixture.invalid/v1", "main", "fixture-key")))
+        val settings = AppSettings(
+            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            roleModels = RoleModels(profile, profile, profile))
+        val gateway = Gateway()
+        val owner = owner(data, config, user, settings, store, gateway)
         try {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
             val callbacks = RecordingCallbacks()
-            val engine = BetaConversationEngine { BetaConversationRuntime(runtime.masterId, runtime.sessions) }
+            val engine = BetaConversationEngine { BetaConversationRuntime(runtime.masterId, runtime.sessions,
+                runtime, owner.conversationProblem(runtime)) }
             engine.run(ChatRequest("", "test", listOf(ChatMessage(Role.USER, "帮我整理卡片")),
                 emptyList(), turnId = "turn-1"), ToolRegistry(emptyList()), callbacks)
 
@@ -117,6 +124,37 @@ class BetaConversationIntegrationTest {
             val history = runtime.inbox.messages(runtime.masterId, SessionBox.history)
                 .map { it.message() }
             assertTrue(history.any { it.optString("role") == "tool" && it.optString("content") == "答复已提交" })
+        } finally { owner.close() }
+    }
+
+    @Test(timeout = 30_000)
+    fun missingMasterRoleModelsFailImmediatelyWithTheMissingModel() {
+        val data = folder.newFolder("data-unconfigured")
+        val config = folder.newFolder("config-unconfigured")
+        val user = folder.newFolder("user-unconfigured")
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val assistant = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
+            "https://fixture.invalid/v1", "main", "fixture-key")))
+        val unconfigured = RoleModelProfile("deepseek", emptyMap())
+        val settings = AppSettings(
+            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            roleModels = RoleModels(assistant, unconfigured, unconfigured))
+        val gateway = Gateway()
+        val owner = owner(data, config, user, settings, store, gateway)
+        try {
+            val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+            val callbacks = RecordingCallbacks()
+            val engine = BetaConversationEngine { BetaConversationRuntime(runtime.masterId, runtime.sessions,
+                runtime, owner.conversationProblem(runtime)) }
+            val started = System.nanoTime()
+            engine.run(ChatRequest("", "test", listOf(ChatMessage(Role.USER, "帮我整理卡片")),
+                emptyList(), turnId = "turn-2"), ToolRegistry(emptyList()), callbacks)
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+
+            assertEquals(emptyList<String>(), callbacks.completed)
+            assertEquals(listOf("未配置主管和执行者的模型，请在设置中填写后再试。"), callbacks.failed)
+            assertTrue("a paused runtime must not make the turn wait (took ${elapsedMs}ms)", elapsedMs < 10_000)
+            assertEquals(0, gateway.toolNames.size)
         } finally { owner.close() }
     }
 }

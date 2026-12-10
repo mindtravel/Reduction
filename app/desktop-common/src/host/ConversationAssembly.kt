@@ -70,7 +70,7 @@ class ConversationAssembly(
     val harness: DesktopTaskHarness
         get() = requireNotNull(current) { "任务 Harness 尚未装配" }
 
-    /** The plugin behind [harness], read by the chat engine for each turn. */
+    /** The plugin that made [harness]; read only to know whether it owns the conversation. */
     val plugin: DesktopHarnessPlugin?
         get() = selected
 
@@ -114,7 +114,7 @@ class ConversationAssembly(
 
     val chat: ChatController = ChatController(
         settingsRepository = settings,
-        chatEngine = HarnessChatEngine({ selected }, ChatSession(gateway)),
+        chatEngine = HarnessChatEngine({ current }, ChatSession(gateway)),
         capabilities = capabilities(),
         consultation = consultation,
         onWorkspaceQuestion = onWorkspaceQuestion,

@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.model
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -62,10 +62,10 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
 
     companion object {
         /** Routes among [plugins], handing each the host's shared [http] client and [transports]. */
-        fun installed(plugins: List<ModelPlugin>, transports: ModelTransports = ModelTransports(), http: DeepSeekHttp? = null): RoutingChatGateway {
+        fun installed(plugins: List<ModelPlugin>, transports: ModelTransports = ModelTransports(), http: ModelHttp? = null): RoutingChatGateway {
             val services = buildMap<Class<*>, Any> {
                 put(ModelTransports::class.java, transports)
-                if (http != null) put(DeepSeekHttp::class.java, http)
+                if (http != null) put(ModelHttp::class.java, http)
             }
             val context = PluginContext(CancelSignal(), services)
             return RoutingChatGateway(buildMap {
@@ -78,7 +78,7 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
 
         /** The same, over every model plugin on this class's classpath. */
         fun installed(
-            http: DeepSeekHttp? = null,
+            http: ModelHttp? = null,
         ) = installed(PluginHost.shared().all(ModelPlugin::class.java),
             ModelTransports(), http)
     }

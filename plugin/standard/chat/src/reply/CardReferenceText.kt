@@ -7,8 +7,7 @@ package com.mindtravel.reduction.plugin.standard.chat.reply
  * because neither a reader nor a listener should receive a formula, a command or an id.
  */
 object CardReferenceText {
-    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
-    private val anyMarkdownLink = Regex("""!?\[[^\]\r\n]*]\([^)\r\n]*\)""")
+    private val bareCard = Regex("""(?<![\]\[])[ \t]*[（(]?[ \t]*(?<!\[)(?<!\]\()#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?""")
     private val escapedPunctuation = Regex("""\\([!-/:-@\[-`{-~])""")
     private val fencedCode = Regex("""(?s)```.*?```""")
     private val inlineCode = Regex("""(`+)(?:(?!\1).)*?\1""")
@@ -30,7 +29,7 @@ object CardReferenceText {
         value = markdownLink.replace(value, "$1")
         value = latex.replace(value, " ")
         value = html.replace(value, " ")
-        value = bareCard.replace(value, " ")
+        value = stripBare(value)
         value = value.lines().filterNot { line ->
             val bars = line.count { it == '|' }
             bars >= 2 || line.trim().matches(Regex("""\|?[\s:-]+\|[\s:|-]*"""))
@@ -43,17 +42,12 @@ object CardReferenceText {
         return value
     }
 
-    /** Remove bare targets while keeping canonical card links, which the renderer turns into their name. */
+    /** A canonical link's own target follows `](`, so that one target stays; every other bare target goes. */
     private fun stripBare(text: String): String {
-        val kept = mutableListOf<String>()
-        val masked = anyMarkdownLink.replace(text) { match ->
-            "\u0001${kept.size}\u0002".also { kept += match.value }
-        }
-        var value = bareCard.replace(masked, " ")
+        if (!bareCard.containsMatchIn(text)) return text
+        var value = bareCard.replace(text, " ")
         value = Regex("""[ \t]{2,}""").replace(value, " ")
-        value = Regex("""[ \t]+([，。；：！？、,.!?;:])""").replace(value, "$1")
-        kept.forEachIndexed { index, link -> value = value.replace("\u0001$index\u0002", link) }
-        return value
+        return Regex("""[ \t]+([，。；：！？、,.!?;:])""").replace(value, "$1")
     }
 
     /** Remove bare targets from everything except fenced and inline code, which stay byte-identical. */

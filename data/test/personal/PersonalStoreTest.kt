@@ -174,4 +174,22 @@ class PersonalStoreTest {
             pool.shutdownNow()
         }
     }
+
+    @Test fun aMemoRepeatRuleSurvivesSnapshotAndAnOldRowReadsAsNonRepeating() {
+        val lib = open()
+        lib.transaction {
+            put(PersonalMemo(MemoId("weekly"), "交周报", "2026-11-17", repeat = "WEEKLY"))
+            put(PersonalMemo(MemoId("old"), "换灯泡", "2026-11-18"))
+        }
+        val saved = open().snapshot()
+        val weekly = (saved.memos.getValue(MemoId("weekly")) as Record.Present).value
+        val old = (saved.memos.getValue(MemoId("old")) as Record.Present).value
+        assertEquals("WEEKLY", weekly.repeat)
+        assertNull(old.repeat)
+        val peer = PersonalStore(JdbcLedger(db("peer.sqlite")), saved.libraryId)
+        peer.transaction { replace(saved) }
+        val copied = peer.snapshot()
+        assertEquals("WEEKLY", (copied.memos.getValue(MemoId("weekly")) as Record.Present).value.repeat)
+        assertNull((copied.memos.getValue(MemoId("old")) as Record.Present).value.repeat)
+    }
 }

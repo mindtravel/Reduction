@@ -307,9 +307,9 @@ class Conversation(
                     previous to (lines.take(index) + input)
                 }
                 val api = settings.assistantApi
-                val deepSeekBaseUrl = ModelPlugins.provider("deepseek")?.defaultBaseUrl?.takeIf(String::isNotBlank)
-                val deepSeek = settings.assistantProfile == "deepseek" &&
-                    deepSeekBaseUrl != null && api?.baseUrl == deepSeekBaseUrl && usesDeepSeekCache(settings.assistantModel)
+                val profile = ModelPlugins.profile(settings.assistantProfile)
+                val cachePriced = profile?.provider?.promptCache == true &&
+                    api?.baseUrl?.trimEnd('/') in profile.provider.officialBaseUrls
                 val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == WorkspaceAssistantProtocol.SEND_REQUEST })
                 val base = assembly.text
                 val system = if (skill == null) base else base + "\n\n" + skill.instructions
@@ -331,7 +331,7 @@ class Conversation(
                     }
                     return refs
                 }
-                if (deepSeek) {
+                if (cachePriced) {
                     val choice = budget.choose(
                         reference, system, context, settings.assistantModel, api?.key.orEmpty(), tools, checkActive
                     )
@@ -823,23 +823,25 @@ class Conversation(
     private fun remember(turn: Long, inputId: String, session: String, reply: String, skillTurn: Boolean = false,
                          speech: String? = null): Boolean {
         if (turn != generation || reply.isBlank()) return false
+        val shown = CardReferenceText.body(reply)
+        if (shown.isBlank()) return false
         val lineId = if (skillTurn) "skill-reply-" + session else UUID.randomUUID().toString()
         val index = lines.indexOfFirst { it.id == inputId }
         if (index < 0) return false
         val next = index + 1
         val at = minOf(maxOf(System.currentTimeMillis(), (lines.getOrNull(index)?.at ?: 0L) + 1), lines.getOrNull(next)?.at ?: Long.MAX_VALUE)
-        lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = speech))
+        lines.add(next, ContextLine(lineId, Role.ASSISTANT, shown, at, speech = speech))
         val pending = taskAnswerRetries.remove(inputId)
         val replyEvents = diagnostics.prepared(inputId, "conversation.reply.persisted",
-            JSONObject().put("messageId", lineId).put("content", reply).put("at", at))
+            JSONObject().put("messageId", lineId).put("content", shown).put("at", at))
         if (!save(diagnosticEvents = replyEvents)) {
             diagnostics.context(inputId)?.event(
-                "conversation.reply.failed",JSONObject().put("content",reply).put("reason","history_save"),"failed")
+                "conversation.reply.failed",JSONObject().put("content",shown).put("reason","history_save"),"failed")
             lines.removeAt(next)
             if (pending != null) taskAnswerRetries[inputId] = pending
             return false
         }
-        journal?.message(session, "assistant", lineId, reply)
+        journal?.message(session, "assistant", lineId, shown)
         return true
     }
 
@@ -863,7 +865,8 @@ class Conversation(
         val input = lines.indexOfFirst { it.id == inputId }
         if (responseId != null && input < 0) return false
         val id = if (responseId == null) inputId else "realtime-response-$turnId-$responseId"
-        val text = if (responseId == null) "实时语音（未转写）" else transcript?.takeIf(String::isNotBlank) ?: return true
+        val text = if (responseId == null) "实时语音（未转写）"
+            else CardReferenceText.body(transcript?.takeIf(String::isNotBlank) ?: return true)
         lines.firstOrNull { it.id == id }?.let { return it.content == text }
         val entries = lines.toMutableList()
         val at = if (responseId == null) entries.size else {

@@ -22,11 +22,12 @@ plugins {
 }
 
 // The everyday gate: the SuperAgent suites and both hosts still package. Everything else waits for verifyRelease.
+val superAgentSuites = listOf(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test",
+    ":app:desktop-superagent-host:test", ":dev:checks:integration:superagent-runtime:test")
 tasks.register("verifyDaily") {
     group = "verification"
     description = "Run the SuperAgent suites and package the desktop and Android debug builds."
-    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":app:desktop-superagent-host:test",
-        ":dev:checks:integration:superagent-runtime:test", ":platform:windows:installDist", ":platform:android:assembleDebug")
+    dependsOn(superAgentSuites, ":platform:windows:installDist", ":platform:android:assembleDebug")
 }
 
 // Compile every source set without running anything. The release pipeline finds a broken
@@ -51,6 +52,8 @@ gradle.projectsEvaluated {
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
     dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
+    dependsOn("verifyReleaseQuickUi", "verifyReleaseFrontend", "verifyReleasePythonTests")
+    dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
@@ -354,6 +357,51 @@ val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
     workingDir(rootProject.projectDir)
     commandLine("node", "dev/build/assemble-web-assets.mjs")
     argumentProviders.add(CommandLineArgumentProvider { listOf(outputDirectory.get().asFile.absolutePath) })
+}
+
+// The release pipeline runs these checks outside :verifyRelease. The gate calls the same
+// commands through dev/release/run_release_gate.py, so exit 0 means the same candidate checks
+// passed. Quick UI needs only Chrome; the frontend journey needs the Windows desktop host,
+// decided by internal_build.frontend_platform_reason. A missing host prints "not-run: <reason>"
+// and fails unless -PallowFrontendNotRun=true explicitly acknowledges it.
+val releaseGate = file("dev/release/run_release_gate.py")
+val releaseGatePython = providers.environmentVariable("PYTHON").orElse(HostTools.python())
+val releaseGateChecks = ":plugin:standard:cards:format:prepareCardBrowserDependencies"
+
+val verifyReleaseQuickUi by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Run the release quick UI regression."
+    dependsOn(assembleWebAssets, releaseGateChecks)
+    workingDir(rootProject.projectDir)
+    inputs.file(releaseGate)
+    outputs.upToDateWhen { false }
+    val evidence = layout.buildDirectory.dir("reports/release-quick-ui")
+    commandLine(releaseGatePython.get(), releaseGate.absolutePath, "quick",
+        "--evidence", evidence.get().asFile.absolutePath)
+}
+
+val verifyReleaseFrontend by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Run the release frontend journey against the packaged desktop host."
+    dependsOn(assembleWebAssets, ":platform:windows:installDist", releaseGateChecks)
+    workingDir(rootProject.projectDir)
+    inputs.file(releaseGate)
+    outputs.upToDateWhen { false }
+    val evidence = layout.buildDirectory.dir("reports/release-frontend")
+    val distribution = layout.projectDirectory.dir("platform/windows/build/install/reduction")
+    commandLine(releaseGatePython.get(), releaseGate.absolutePath, "frontend",
+        "--distribution", distribution.asFile.absolutePath,
+        "--evidence", evidence.get().asFile.absolutePath)
+    if (providers.gradleProperty("allowFrontendNotRun").orNull == "true") args("--allow-not-run")
+}
+
+val verifyReleasePythonTests by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Run the release tooling Python tests."
+    workingDir(rootProject.projectDir)
+    inputs.file(releaseGate)
+    outputs.upToDateWhen { false }
+    commandLine(releaseGatePython.get(), releaseGate.absolutePath, "python")
 }
 
 // Pure JVM suites run their classes in parallel; suites that bind ports, drive a browser or

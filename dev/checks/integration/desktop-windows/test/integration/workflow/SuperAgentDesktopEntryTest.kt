@@ -76,7 +76,8 @@ import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
@@ -2079,13 +2080,14 @@ class SuperAgentDesktopEntryTest {
     }
 
     object LiveDelegation {
+        private val base = ModelPlugins.defaultBase("deepseek")
         @JvmStatic fun main(args: Array<String>) {
             require(args.size == 2 && args[0] == "--deepseek") { "Use --deepseek <report file>" }
             val report = File(args[1]).canonicalFile
             val key = DeepSeekLiveCredential.fromEnvironment()
             val model = RoleModelProfile("deepseek", mapOf("deepseek" to
-                ModelApi(DeepSeekHttp.DEFAULT_BASE_URL, "deepseek-flash", key)))
-            val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp().withoutRedirects()))
+                ModelApi(base, "deepseek-flash", key)))
+            val gateway = DiagnosticChatGateway(CompletionsGateway(ModelHttp(baseUrl = base).withoutRedirects()))
             val workspace = Files.createTempDirectory("reduction-deepseek-concurrency-").toFile()
             try {
                 run(workspace, report, gateway, RoleModels(model, model, model))
@@ -2188,7 +2190,7 @@ class SuperAgentDesktopEntryTest {
             fun isDeepSeek(expected: String): Boolean {
                 val endpoint = URI(url)
                 return provider == "deepseek" && model == expected &&
-                    endpoint == URI(DeepSeekHttp.DEFAULT_BASE_URL + "/chat/completions")
+                    endpoint == URI(base + "/chat/completions")
             }
 
             fun toJson() = JSONObject().put("requestId", requestId).put("provider", provider).put("model", model)

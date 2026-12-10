@@ -24,6 +24,8 @@ internal class BetaConversationRuntime(
     val sessions: WorkerSessions,
     /** Present in the real host; absent keeps the transport-only engine tests working. */
     val workspace: WorkspaceRuntime? = null,
+    /** A role model the master needs is missing; a turn must say so instead of waiting for it. */
+    val problem: String? = null,
 )
 
 /**
@@ -47,10 +49,20 @@ internal class BetaConversationEngine(
             return
         }
         val runtime = try { open() } catch (failure: Throwable) {
-            callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
+            callbacks.onFailed("对话处理启动失败：" + (failure.message ?: failure.javaClass.simpleName))
             return
         }
         val workspace = runtime.workspace
+        // An unconfigured role model leaves the runtime paused without a master session. Say which
+        // model is missing instead of recording a trigger nothing will answer.
+        if (runtime.problem != null) {
+            callbacks.onFailed(runtime.problem)
+            return
+        }
+        if (workspace != null && !runtime.sessions.exists(runtime.masterId)) {
+            callbacks.onFailed("主会话还没有准备好，请在设置中检查模型配置后再试。")
+            return
+        }
         val origin = originOf(request.turnId)
         val prompt = if (origin != null && workspace != null && relay != null) {
             val message = try { receive(runtime, workspace, origin, text) } catch (failure: Throwable) {

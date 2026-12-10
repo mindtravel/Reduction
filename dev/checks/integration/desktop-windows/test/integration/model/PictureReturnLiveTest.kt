@@ -1,7 +1,8 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.model
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.DeepSeekLiveCredential
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
@@ -34,7 +35,8 @@ class PictureReturnLiveTest {
             images = progress.images
         )
         val said = StringBuilder()
-        CompletionsGateway(DeepSeekHttp().withoutRedirects()).stream(
+        val base = ModelPlugins.defaultBase("deepseek")
+        CompletionsGateway(ModelHttp(baseUrl = base).withoutRedirects()).stream(
             ChatRequest(key, "deepseek-flash", listOf(message), emptyList(), temperature = 0.0,
                 modelPlugin = "deepseek")
         ) { event ->

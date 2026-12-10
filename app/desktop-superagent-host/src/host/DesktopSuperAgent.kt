@@ -556,6 +556,10 @@ internal class DesktopSuperAgent(
     /** Open (or reuse) the one runtime behind a project. Used by the harness boot tests. */
     internal fun runtimeFor(project: String): WorkspaceRuntime = open(binding(project).workspace).join()
 
+    /** Why a chat turn cannot reach the master session, if the role models are incomplete. */
+    internal fun conversationProblem(runtime: WorkspaceRuntime): String? =
+        contexts[runtime]?.host?.roleModelProblem()
+
     /** The workspace ids whose runtimes this desktop currently owns. */
     internal fun openWorkspaceIds(): Set<String> = contexts.keys.map { it.config.workspace.id }.toSet()
 

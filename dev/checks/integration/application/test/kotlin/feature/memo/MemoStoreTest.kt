@@ -10,6 +10,10 @@ import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.plugin.standard.tasks.storage.DueParser
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.plugin.standard.tasks.storage.Repeat
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -333,5 +337,172 @@ class MemoStoreTest {
         assertTrue(text.contains("[x] #12 第 11 件"))
         assertTrue(text.contains("[x] #1 第 0 件"))
         assertFalse(text.contains("已完成 12 条"))
+    }
+
+    // ── repeating to-dos ────────────────────────────────────────────────────
+
+    @Test
+    fun theNextOccurrenceTableCoversMonthsYearsLeapDaysWorkdaysAndEarlyOrLateTicks() {
+        data class Case(val rule: Repeat, val due: String, val today: String, val next: String)
+        val cases = listOf(
+            // Daily moves one day past today, whether ticked on time or late.
+            Case(Repeat.DAILY, "2026-11-17", "2026-11-17", "2026-11-18"),
+            Case(Repeat.DAILY, "2026-11-20", "2026-11-17", "2026-11-18"),
+            // Workdays skip the weekend.
+            Case(Repeat.WEEKDAYS, "2026-11-17", "2026-11-17", "2026-11-18"),
+            Case(Repeat.WEEKDAYS, "2026-11-18", "2026-11-20", "2026-11-23"),
+            Case(Repeat.WEEKDAYS, "2026-11-18", "2026-11-21", "2026-11-23"),
+            Case(Repeat.WEEKDAYS, "2026-11-18", "2026-11-22", "2026-11-23"),
+            // Weekly keeps its weekday and never returns today.
+            Case(Repeat.WEEKLY, "2026-11-17", "2026-11-17", "2026-11-24"),
+            Case(Repeat.WEEKLY, "2026-11-10", "2026-11-17", "2026-11-24"),
+            Case(Repeat.WEEKLY, "2026-11-19", "2026-11-17", "2026-11-19"),
+            // Monthly: the 31st uses the short month's last day, including a leap February.
+            Case(Repeat.MONTHLY, "2026-01-31", "2026-01-31", "2026-02-28"),
+            Case(Repeat.MONTHLY, "2026-01-31", "2026-02-15", "2026-02-28"),
+            Case(Repeat.MONTHLY, "2026-01-31", "2026-02-28", "2026-03-31"),
+            Case(Repeat.MONTHLY, "2024-01-31", "2024-02-01", "2024-02-29"),
+            Case(Repeat.MONTHLY, "2026-03-31", "2026-04-01", "2026-04-30"),
+            // Year end, and ticking early does not skip the next occurrence.
+            Case(Repeat.MONTHLY, "2026-12-15", "2026-12-15", "2027-01-15"),
+            Case(Repeat.MONTHLY, "2026-11-15", "2026-11-10", "2026-11-15")
+        )
+        for (case in cases) {
+            assertEquals(case.toString(), day(case.next), DueParser.next(case.rule, day(case.due), day(case.today)))
+        }
+    }
+
+    @Test
+    fun aRuleWithoutADateStartsTodayOrOnTheNextWorkday() {
+        assertEquals(today, DueParser.start(Repeat.DAILY, today))
+        assertEquals(today, DueParser.start(Repeat.WEEKLY, today))
+        assertEquals(today, DueParser.start(Repeat.MONTHLY, today))
+        assertEquals(today, DueParser.start(Repeat.WEEKDAYS, today))
+        assertEquals(day("2026-11-23"), DueParser.start(Repeat.WEEKDAYS, day("2026-11-21")))
+        assertEquals(day("2026-11-23"), DueParser.start(Repeat.WEEKDAYS, day("2026-11-22")))
+
+        val store = store()
+        val memo = store.add("值日", null, repeat = Repeat.WEEKDAYS)
+        assertEquals(today, memo.due)
+        assertEquals(Repeat.WEEKDAYS, memo.repeat)
+    }
+
+    @Test
+    fun edgeTr02Tr05ARepeatingTodoStartsAndTicksToItsNextOccurrence() {
+        val store = store()
+        val tool = tool(store)
+        val said = tool.execute("""{"action":"add","text":"交周报","date":"2026-11-17","repeat":"每周"}""")
+        assertEquals("记下了 #1：交周报，今天，每周", said)
+        val first = store.find(1)!!
+        assertEquals(Repeat.WEEKLY, first.repeat)
+        assertEquals(today, first.due)
+        assertTrue(MemoCard.render(store).contains("#1 交周报 · 今天 · 每周\n"))
+
+        val ticked = tool.execute("""{"action":"done","id":"1"}""")
+        assertEquals("完成了 #1：交周报，下一次 11-24", ticked)
+        val next = store.find(1)!!
+        assertEquals(1, next.id)
+        assertFalse(next.done)
+        assertTrue(next.doneAt > 0)
+        assertEquals(day("2026-11-24"), next.due)
+        assertEquals(Repeat.WEEKLY, next.repeat)
+        // The plan card shows it again on its new date, labelled with the rule.
+        assertTrue(MemoCard.render(store).contains("#1 交周报 · 11-24 · 每周\n"))
+        assertTrue(MemoView.json(store, reminders = null).contains("\"repeat\":\"每周\""))
+    }
+
+    @Test
+    fun edgeTr11AnOverdueRepeatAdvancesFromTodayNotFromTheMissedDay() {
+        val store = store()
+        val memo = store.add("倒垃圾", today.minusDays(5), repeat = Repeat.DAILY)
+        assertTrue(store.isOverdue(memo))
+        val ticked = store.setDone(memo.id, true)!!
+        assertEquals(today.plusDays(1), ticked.due)
+        assertFalse(ticked.done)
+        assertFalse(store.isOverdue(ticked))
+    }
+
+    @Test
+    fun edgeTr06RemovingTheRuleKeepsTheCurrentDateAsAnOrdinaryTodo() {
+        val store = store()
+        val tool = tool(store)
+        tool.execute("""{"action":"add","text":"交电费","date":"2026-11-17","repeat":"每月"}""")
+        store.setDone(1, true)
+        assertEquals(day("2026-12-17"), store.find(1)!!.due)
+
+        val said = tool.execute("""{"action":"update","id":"1","repeat":"none"}""")
+        assertTrue(said, said.startsWith("改好了 #1"))
+        val ordinary = store.find(1)!!
+        assertNull(ordinary.repeat)
+        assertEquals(day("2026-12-17"), ordinary.due)
+        // It now behaves as an ordinary to-do: ticking closes it.
+        store.setDone(1, true)
+        assertTrue(store.find(1)!!.done)
+    }
+
+    @Test
+    fun edgeTr10ReopeningARepeatingTodoIsRefusedAndKeepsItsDate() {
+        val store = store()
+        val tool = tool(store)
+        tool.execute("""{"action":"add","text":"喂猫","date":"2026-11-17","repeat":"每天"}""")
+        store.setDone(1, true)
+        assertEquals(day("2026-11-18"), store.find(1)!!.due)
+
+        val refused = tool.executeWithOutcome("""{"action":"done","id":"1","done":"false"}""")
+        assertEquals(ToolExecution.Status.FAILED, refused.status)
+        assertTrue(refused.text, refused.text.contains("周期待办"))
+        assertEquals(day("2026-11-18"), store.find(1)!!.due)
+        assertFalse(store.find(1)!!.done)
+    }
+
+    @Test
+    fun edgeTr07DeletingARepeatingTodoRemovesTheWholeSeries() {
+        val store = store()
+        val tool = tool(store)
+        tool.execute("""{"action":"add","text":"洗床单","date":"2026-11-17","repeat":"每周"}""")
+        store.setDone(1, true)
+        assertTrue(tool.execute("""{"action":"delete","id":"1"}""").startsWith("删掉了 #1"))
+        assertTrue(store.all().isEmpty())
+    }
+
+    @Test
+    fun edgeTr01Tr03Tr04Tr08Tr09OrdinaryTodosStillTickReopenAndDelete() {
+        val store = store()
+        val tool = tool(store)
+        tool.execute("""{"action":"add","text":"交水费","date":"2026-11-17"}""")
+        tool.execute("""{"action":"add","text":"丢垃圾","date":"2026-11-18"}""")
+        val ordinary = store.find(1)!!
+        assertNull(ordinary.repeat)
+
+        tool.execute("""{"action":"done","id":"1"}""")
+        assertTrue(store.find(1)!!.done)
+        tool.execute("""{"action":"done","id":"1","done":"false"}""")
+        assertFalse(store.find(1)!!.done)
+
+        tool.execute("""{"action":"done","id":"2"}""")
+        assertTrue(tool.execute("""{"action":"delete","id":"1"}""").startsWith("删掉了 #1"))
+        assertTrue(tool.execute("""{"action":"delete","id":"2"}""").startsWith("删掉了 #2"))
+        assertTrue(store.all().isEmpty())
+    }
+
+    @Test
+    fun anOldMemoRowWithoutARuleReadsAsAnOrdinaryTodo() {
+        val file = File(temporary.newFolder(), "memos.json")
+        testLibrary(file.parentFile).snapshot()
+        // A row written before the repeat rule existed has seven fields and no eighth.
+        val old = JSONArray().put("换灯泡").put("2026-11-17").put(JSONObject.NULL).put(false)
+            .put(0L).put(0L).put(0L)
+        JdbcLedger(File(file.parentFile, "personal.sqlite3")).transaction { db ->
+            db.execute("INSERT OR REPLACE INTO records(kind,id,deleted) VALUES('memo','legacy',0)")
+            db.execute("INSERT OR REPLACE INTO content_parts(kind,id,part,body) VALUES('memo','legacy',0,?)", old.toString())
+        }
+
+        val store = store(file)
+        val legacy = store.all().single()
+        assertNull(legacy.repeat)
+        assertEquals(day("2026-11-17"), legacy.due)
+        // It keeps working as an ordinary to-do.
+        store.setDone(legacy.id, true)
+        assertTrue(store.find(legacy.id)!!.done)
     }
 }

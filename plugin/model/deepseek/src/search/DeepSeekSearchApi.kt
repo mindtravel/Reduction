@@ -3,11 +3,11 @@ package com.mindtravel.reduction.plugin.model.deepseek.search
 import com.mindtravel.reduction.runtime.api.model.SearchGateway
 import com.mindtravel.reduction.runtime.api.model.SearchResult
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.search.SearchRequest
 import org.json.JSONObject
 
-class DeepSeekSearchApi(private val http: DeepSeekHttp) : SearchGateway {
+class DeepSeekSearchApi(private val http: ModelHttp) : SearchGateway {
 
     override fun search(apiKey: String, query: String, count: Int): List<SearchResult> {
         val request = SearchRequest(query, count)

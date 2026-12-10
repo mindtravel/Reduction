@@ -18,7 +18,7 @@ import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
@@ -161,7 +161,7 @@ object ModelHarnessChiefContract {
                     check(chain.request().url.host == "127.0.0.1") { "Fixture must never leave loopback" }
                     chain.proceed(chain.request())
                 }.build()
-            val deepSeek = CompletionsGateway(DeepSeekHttp(client, fixture.url))
+            val deepSeek = CompletionsGateway(ModelHttp(client, fixture.url))
             val gateway = object : ModelSessionGateway {
                 override fun openModelSession(request: ChatRequest): ModelSession {
                     sessionsOpened.incrementAndGet()

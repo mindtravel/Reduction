@@ -8,7 +8,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
-import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
@@ -23,8 +22,6 @@ import java.io.File
  */
 interface DesktopHarnessPlugin : HarnessPlugin {
     fun create(context: PluginContext): DesktopTaskHarness
-    /** The engine that answers chat, or null to keep using the host's normal engine. */
-    fun conversation(): ChatEngine? = null
     /**
      * True when the plugin owns the conversation itself. The host then leaves the old assistant
      * workspace tools, pending questions and result delivery out of the chat: the plugin answers.
