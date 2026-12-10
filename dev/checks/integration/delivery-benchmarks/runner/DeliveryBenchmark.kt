@@ -4,7 +4,6 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.plugin.standard.chat.history.WorkspaceDeliveryNaming
 import org.json.JSONArray
@@ -35,7 +34,6 @@ fun main() {
         all.singleOrNull { it.matches(selector) }
             ?: error("Unknown case '$selector'; known: " + all.joinToString(", ") { it.id })
     }
-    require(DeepSeekHttp.DEFAULT_BASE_URL == BASE) { "The live benchmark only talks to the official DeepSeek endpoint" }
     ProfileTemplate.requireDirectory(File(projectRoot, ProfileTemplate.DIRECTORY))
     val key = DeepSeekCredential.fromEnvironment()
     val runId = utcStamp() + "-" + gitShortSha(projectRoot)

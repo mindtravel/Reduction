@@ -41,9 +41,6 @@ import kotlinx.coroutines.launch
 internal class PreparedChat(val messages: List<ChatMessage>, val snapshot: ContextBudget.Snapshot? = null,
                             val diagnosticSources: org.json.JSONArray = org.json.JSONArray())
 
-/** Only an actual DeepSeek model prices its cache; other models use the bounded recent-message window. */
-internal fun usesDeepSeekCache(model: String): Boolean = model.startsWith("deepseek")
-
 /** One grant snapshot supplies the delegated workspaces, extension tools and confirmation destination. */
 data class AssistantTurnCapabilities(val extensions: List<ChatTool> = emptyList(),
                                      val recordQuestion: ((String, String) -> Unit)? = null,

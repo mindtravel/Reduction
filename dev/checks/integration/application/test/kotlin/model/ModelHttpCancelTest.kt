@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.application.model
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  * A bare server socket is enough: the Android unit-test classpath has no
  * com.sun.net.httpserver, and the only thing needed is one endless SSE response.
  */
-class DeepSeekHttpCancelTest {
+class ModelHttpCancelTest {
 
     private var server: ServerSocket? = null
 
@@ -61,7 +61,7 @@ class DeepSeekHttpCancelTest {
             }
         }, "test-stream").apply { isDaemon = true }.start()
 
-        val http = DeepSeekHttp(baseUrl = "http://127.0.0.1:${socket.localPort}")
+        val http = ModelHttp(baseUrl = "http://127.0.0.1:${socket.localPort}")
         val signal = CancelSignal()
         val failure = AtomicReference<Throwable?>()
         val reader = Thread {

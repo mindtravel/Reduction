@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.application.model
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.logging.diagnostics.Logs
@@ -33,7 +33,7 @@ class ModelResponseLogTest {
             }
         }
         try {
-            val transport=DeepSeekHttp(baseUrl="http://127.0.0.1:${server.localPort}", log=Logs::add)
+            val transport=ModelHttp(baseUrl="http://127.0.0.1:${server.localPort}", log=Logs::add)
             val before=Logs.since(0).second
             val input=JSONObject().put("text","fixture-private-question")
             try {

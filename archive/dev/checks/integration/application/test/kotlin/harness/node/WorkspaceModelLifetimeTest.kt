@@ -11,7 +11,7 @@ import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
@@ -87,7 +87,7 @@ class WorkspaceModelLifetimeTest {
             assertEquals("127.0.0.1", chain.request().url.host)
             chain.proceed(chain.request())
         }.build()
-        val actual = CompletionsGateway(DeepSeekHttp(client, address))
+        val actual = CompletionsGateway(ModelHttp(client, address))
         var opened = 0
         var closed = 0
         val gateway = object : ModelSessionGateway {

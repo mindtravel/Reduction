@@ -84,7 +84,7 @@ class SuperAgentTools(
         ).single()
         return object : WorkspaceSearchBinding {
             override val tool = tool
-            override val origin = "deepseek"
+            override val origin = "search"
             override val available = { !signal.isCancelled }
         }
     }

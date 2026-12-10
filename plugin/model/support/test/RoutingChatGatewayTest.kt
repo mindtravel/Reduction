@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.model.support
 
 import com.mindtravel.reduction.runtime.model.RoutingChatGateway
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -105,11 +106,13 @@ class RoutingChatGatewayTest {
                     modelPlugin = selection, apiBase = "http://127.0.0.1:${server.localPort}/v1")) {}
                 served.get(5, TimeUnit.SECONDS)
             }
-        val subscription = observe("opencode-go", "kimi-k3")
+        val withHeader = ModelPlugins.providers.single { it.sessionHeader.isNotEmpty() }
+        val withoutHeader = ModelPlugins.providers.first { it.sessionHeader.isEmpty() }
+        val subscription = observe(withHeader.id, withHeader.defaultModel)
         assertEquals("Bearer fixture-key", subscription["authorization"])
-        org.junit.Assert.assertTrue(subscription.getValue("x-opencode-session").matches(Regex("[0-9a-f-]{36}")))
+        org.junit.Assert.assertTrue(subscription.getValue(withHeader.sessionHeader).matches(Regex("[0-9a-f-]{36}")))
         org.junit.Assert.assertFalse("A provider that asks for no session header gets none",
-            observe("deepseek", "deepseek-flash").containsKey("x-opencode-session"))
+            observe(withoutHeader.id, withoutHeader.defaultModel).containsKey(withHeader.sessionHeader))
     }
 
     @Test fun changingASelectionWithinOneRunFailsBeforeAnotherTransportCall() {
