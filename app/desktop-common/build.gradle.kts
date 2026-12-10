@@ -32,6 +32,7 @@ dependencies {
 
 kotlin {
     jvmToolchain(17)
+    compilerOptions.moduleName.set("desktop-host-common")
 }
 
 tasks.processResources {
