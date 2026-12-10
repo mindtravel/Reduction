@@ -23,7 +23,7 @@ if (output) {
   output = await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-ui-'));
 }
 const report = {
-  schema:5, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
+  schema:6, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
   platform:process.platform, node:process.version, stages:[]
 };
 const reportPath = path.join(output, 'report.json');

@@ -35,8 +35,9 @@ QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connect
                    "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply")
 QUICK_UI_STAGES_V4 = (*QUICK_UI_STAGES, "card-directory")
 QUICK_UI_STAGES_V5 = (*QUICK_UI_STAGES_V4, "card-directory-workspaces")
+QUICK_UI_STAGES_V6 = (*QUICK_UI_STAGES_V5, "dividers")
 QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4,
-                          5: QUICK_UI_STAGES_V5}
+                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6}
 RANK = {"unpack": 0, "materialize": 1, "gradle": 2, "platformVerification": 3,
         "frontend": 4, "windows": 5, "seal": 6}
 RESUME_FIELDS = {
@@ -163,7 +164,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     raw = path.read_bytes()
     report = json.loads(raw)
     # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
-    schemas = (1, 2) if allow_legacy else (3, 4, 5)
+    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6)
     require(isinstance(report, dict) and type(report.get("schema")) is int
             and report["schema"] in schemas
             and report.get("mode") == "quick" and report.get("status") == "passed",
