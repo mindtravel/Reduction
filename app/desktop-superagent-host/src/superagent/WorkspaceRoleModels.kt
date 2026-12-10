@@ -18,6 +18,7 @@ import com.mindtravel.reduction.runtime.lifecycle.model.SelectingModelSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import org.json.JSONObject
 
@@ -26,7 +27,8 @@ class WorkspaceRoleModels(
     private val selector: RoleModelSelector,
     private val gateway: ChatGateway,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
-    observe: (SessionInfo?, String, JSONObject) -> Unit
+    observe: (SessionInfo?, String, JSONObject) -> Unit,
+    private val failures: HostFailures = HostFailures(),
 ) {
     private val diagnostics = WorkspaceModelDiagnostics(roles, observe)
 
@@ -81,8 +83,15 @@ class WorkspaceRoleModels(
                 pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
             val model = gateway.openModelSession(request)
             object : ModelSession by model {
-                override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) =
-                    model.stream(input.copy(diagnostic = context), emit)
+                override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
+                    try {
+                        model.stream(input.copy(diagnostic = context), emit)
+                    } catch (failure: Throwable) {
+                        val ticketId = if (info.role == SessionRole.worker) ticketOfSession(info.id) else null
+                        if (ticketId == null) throw failure
+                        throw failures.model(runtime, ticketId, failure, diagnostics.failureDetail(failure))
+                    }
+                }
             }
         }, checkActive)
 }

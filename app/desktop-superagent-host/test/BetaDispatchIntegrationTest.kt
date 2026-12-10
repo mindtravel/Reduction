@@ -95,6 +95,10 @@ class BetaDispatchIntegrationTest {
         val workerGate = CountDownLatch(1)
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var workerMalformedFirst = false
+        @Volatile var workerFailure: Throwable? = null
+        @Volatile var workerReport: JSONObject? = null
+        @Volatile var echoWorkerSummary = false
+        @Volatile var stopOnFollowUp = false
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
@@ -103,9 +107,19 @@ class BetaDispatchIntegrationTest {
                 masterSystemPrompts += system
                 masterMessages += lastUser
                 masterTools += request.tools.map { it.name }
+                val prompt = runCatching { JSONObject(lastUser) }.getOrNull()
                 when {
-                    lastUser.contains("\"kind\":\"worker_report\"") ->
-                        submit(onEvent, "第一张卡可以合并。", "整理完成。", "整理完成：第一张卡可以合并。")
+                    lastUser.contains("\"kind\":\"worker_report\"") -> {
+                        if (echoWorkerSummary) {
+                            val summary = prompt?.optString("summary").orEmpty().ifBlank { "第一张卡可以合并。" }
+                            submit(onEvent, summary, summary, summary)
+                        } else submit(onEvent, "第一张卡可以合并。", "整理完成。", "整理完成：第一张卡可以合并。")
+                    }
+                    stopOnFollowUp && prompt?.has("delivered_to") == true -> {
+                        val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
+                        routeStop(onEvent, prompt.getString("trigger_id"), ticketId)
+                        submit(onEvent, "已停止。", "已停止。")
+                    }
                     else -> {
                         val trigger = JSONObject(lastUser).getString("trigger_id")
                         routeAccept(onEvent, trigger)
@@ -116,14 +130,16 @@ class BetaDispatchIntegrationTest {
                 }
             } else {
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
+                workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
                 if (workerMalformedFirst && round == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
                         JSONObject().put("state", "ready").toString()))
                 } else {
+                    val report = workerReport ?: JSONObject().put("state", "ready").put("summary", "卡片已经整理好。")
+                        .put("deliverables", JSONArray())
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
-                        JSONObject().put("state", "ready").put("summary", "卡片已经整理好。")
-                            .put("deliverables", JSONArray()).toString()))
+                        report.toString()))
                 }
                 onEvent(ChatStreamEvent.Finished("tool_calls"))
                 onEvent(ChatStreamEvent.Done)
@@ -139,6 +155,13 @@ class BetaDispatchIntegrationTest {
                     .put("kind", "accept").put("trigger_id", triggerId)
                     .put("title", "整理卡片").put("worktree_name", "organize-cards")
                     .put("acknowledgement", "先给你一份整理清单。"))).toString()))
+        }
+
+        private fun routeStop(onEvent: (ChatStreamEvent) -> Unit, triggerId: String, ticketId: String) {
+            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
+                .put("decisions", JSONArray().put(JSONObject()
+                    .put("kind", "stop").put("trigger_id", triggerId).put("ticket_id", ticketId)
+                    .put("reason", "用户要求停止"))).toString()))
         }
 
         private fun submit(onEvent: (ChatStreamEvent) -> Unit, summary: String, spoken: String,
@@ -220,6 +243,14 @@ class BetaDispatchIntegrationTest {
         }
 
         fun runtime(): WorkspaceRuntime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+
+        fun setPrepare(command: String) {
+            val runtime = runtime()
+            runtime.command {
+                val settings = runtime.store.settings()
+                runtime.store.saveSettings(settings.copy(executor = settings.executor.copy(prepare = command)))
+            }.join()
+        }
 
         fun assistantBinding() = harness.value.bindAssistant(null, "binding",
             AssistantWorkspaceAccess(false, false, emptyList()), ConversationDeliveryProtocol.DESKTOP)
@@ -439,6 +470,65 @@ class BetaDispatchIntegrationTest {
             assertTrue(history.any { it.optString("role") == "tool" &&
                 it.optString("content") == "工具 orchestrator_report 的参数不符合声明" })
             assertEquals("completed", JSONObject(runtime.inbox.state(workerSessionId(ticket.id), "turn-status")!!).getString("state"))
+        }
+    }
+
+    @Test fun launcherFailureReachesTheConversationWithItsOwnCause() {
+        fixture("launcher-failure").use { h ->
+            h.setPrepare("fail-preparation")
+            h.submit("帮我整理卡片")
+            h.await("launcher cause in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("执行环境没能启动") }
+            }
+            val line = h.assistantRows().first { it.getString("content").contains("执行环境没能启动") }
+            assertFalse(line.getString("content").contains("Isolated workspace command unavailable"))
+            assertTrue("the master received the host cause", h.gateway.masterMessages.map(::JSONObject).any {
+                it.optString("kind") == "worker_report" && it.optString("summary").contains("执行环境没能启动")
+            })
+        }
+    }
+
+    @Test fun modelFailureReachesTheConversationWithItsOwnCause() {
+        fixture("model-failure").use { h ->
+            h.gateway.workerFailure = IllegalStateException("provider exploded with a stack-like detail")
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("model cause in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("模型请求失败") }
+            }
+            val line = h.assistantRows().first { it.getString("content").contains("模型请求失败") }
+            assertFalse(line.getString("content").contains("provider exploded"))
+        }
+    }
+
+    @Test fun stopReachesTheConversationWithItsOwnCause() {
+        fixture("stopped").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.stopOnFollowUp = true
+            h.submit("停掉它")
+            h.await("ticket stopped") { h.runtime().store.tickets.get(ticket.id)?.ended?.by == "human" }
+            h.await("stop cause in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("被停止") }
+            }
+        }
+    }
+
+    @Test fun workerBlockedReportStillArrivesAsTheWorkersWords() {
+        fixture("worker-blocked").use { h ->
+            h.gateway.echoWorkerSummary = true
+            h.gateway.workerReport = JSONObject().put("state", "blocked")
+                .put("summary", "缺少资料，需要你提供链接。")
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker words in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("缺少资料，需要你提供链接。") }
+            }
+            assertTrue(h.assistantRows().none { it.getString("content").contains("执行环境没能启动") })
         }
     }
 

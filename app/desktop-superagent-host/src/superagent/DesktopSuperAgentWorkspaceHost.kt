@@ -99,10 +99,15 @@ class DesktopSuperAgentWorkspaceHost(
     questions: WorkspaceQuestions? = null,
     /** A harness may narrow the tools a session is offered without touching the engine. */
     private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
+    /** The beta harness states a host-level cause in the conversation instead of the model wording it. */
+    private val hostCause: (String) -> Unit = {},
+    /** A host fact with no master turn behind it, written straight into the conversation. */
+    private val hostNotice: (String) -> Unit = {},
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), gateway, diagnostic, observation)
+    private val failures = HostFailures({ type, value -> observation(null, type, value) }, hostCause, hostNotice)
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), gateway, diagnostic, observation, failures)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
@@ -179,7 +184,7 @@ class DesktopSuperAgentWorkspaceHost(
 
     private val executionDirectories = SuperAgentExecutionDirectories(
         platform, commandRunner, binding.project, root, protectedRoots, settings, grants, { checkWorkspace(binding.workspace) },
-        ::executionFile, ::environmentVariables, commandAccess, io, ::observe,
+        ::executionFile, ::environmentVariables, commandAccess, io, ::observe, failures,
     )
 
     override fun directories(runtime: WorkspaceRuntime): WorkspaceDirectories = executionDirectories.bind(runtime)
@@ -233,7 +238,17 @@ class DesktopSuperAgentWorkspaceHost(
         access.readRepository(path, directory, signal)
     override fun checkedImText(text:String)=validateImText(text)
     override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
-    override fun observe(type:String,data:JSONObject)=observation(null,type,JSONObject(data.toString()))
+    override fun observe(type:String,data:JSONObject) {
+        if(type=="ticket.ended") {
+            val event=data.optJSONObject("data") ?: data
+            val ticketId=event.optString("ticketId")
+            val by=event.optString("by");val outcome=event.optString("outcome")
+            val runtime=owner
+            if(ticketId.isNotEmpty() && runtime!=null && (by=="human" || outcome=="stopped"))
+                failures.stopped(runtime,ticketId,event.optString("reason").ifEmpty{outcome.ifEmpty{"stopped"}})
+        }
+        observation(null,type,JSONObject(data.toString()))
+    }
     companion object {
         const val CONVERSATION="assistant-main"
         private fun publicVariableName(name:String):Boolean {

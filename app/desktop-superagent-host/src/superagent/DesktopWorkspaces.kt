@@ -248,6 +248,11 @@ class DesktopWorkspaces(
             .put("inputs_total",ticket.inputs.size).put("assignments_total",ticket.assignments.size)
             .put("worker",worker)
             .put("state",viewState(ticket,worker))
+        HostFailures.read(runtime,ticket)?.let { failure->
+            card.put("failure",JSONObject().put("code",failure.optString("code"))
+                .put("user_message",failure.optString("user_message"))
+                .put("detail_read","ticket/${ticket.id}/failure-detail"))
+        }
         ticket.attention?.let { value->card.getJSONObject("attention").put("question",preview(value.question))
             .put("chars",value.question.length).put("read","ticket/${ticket.id}/attention") }
         ticket.ended?.let { value->val reason=value.reason ?: value.outcome
@@ -292,6 +297,7 @@ class DesktopWorkspaces(
                     "title"->ticket.title
                     "attention"->ticket.attention?.question.orEmpty()
                     "end-reason"->ticket.ended?.let{it.reason ?: it.outcome}.orEmpty()
+                    "failure-detail"->HostFailures.read(runtime,ticket)?.optString("detail").orEmpty()
                     else->throw IllegalArgumentException("Unknown ticket resource")
                 }
             }

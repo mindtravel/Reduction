@@ -14,6 +14,8 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val CAUSE_WINDOW_MS = 120_000L
+
 /**
  * The one place beta master outputs are turned into conversation lines. The master session is
  * shared by chat turns and by the engine's own relays; an output belongs to the oldest waiting
@@ -37,6 +39,8 @@ internal class BetaConversationRelay(
     private data class Standing(val id: String, val summary: String, val spoken: String?,
                                 val fullReply: String?, val at: Long)
 
+    private data class Cause(val sentence: String, val at: Long)
+
     private val lock = Any()
     private val closed = AtomicBoolean()
     private val flushing = AtomicBoolean()
@@ -46,13 +50,36 @@ internal class BetaConversationRelay(
     private var subscription: AutoCloseable? = null
     private val turns = ArrayDeque<Turn>()
     private val pending = LinkedHashMap<String, Standing>()
+    private val causes = ArrayDeque<Cause>()
+
+    /** The next master output states this host fact instead of the model's own guess at a cause. */
+    fun expectHostCause(sentence: String) {
+        if (sentence.isEmpty()) return
+        synchronized(lock) { causes.addLast(Cause(sentence, System.currentTimeMillis())) }
+    }
+
+    private fun takeCause(): String? = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        while (causes.isNotEmpty() && now - causes.first().at > CAUSE_WINDOW_MS) causes.removeFirst()
+        causes.removeFirstOrNull()?.sentence
+    }
+
+    /** A host fact with no master turn behind it: written as the master's standing reply. */
+    fun deliverHostCause(sentence: String) {
+        if (sentence.isEmpty()) return
+        val at = System.currentTimeMillis()
+        val item = Standing("host-cause:" + sentence.hashCode() + ":" + at, sentence, sentence, null, at)
+        synchronized(lock) { pending.putIfAbsent(item.id, item) }
+        schedule()
+    }
 
     private val listener = object : NativeSessionListener {
         override fun output(sessionId: String, text: String) {
             if (sessionId != masterId) return
             val turn = synchronized(lock) { turns.removeFirstOrNull() }
-            if (turn != null) { turn.claim(text); return }
-            standing(sessionId, text)
+            val content = takeCause() ?: text
+            if (turn != null) { turn.claim(content); return }
+            standing(sessionId, content)
         }
 
         override fun error(sessionId: String, failure: Throwable) {
@@ -92,6 +119,7 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
+            causes.clear()
             turns.toList().also { turns.clear() }
         }
         waiting.forEach { it.fail(CancellationException("工作区已停止")) }
@@ -150,6 +178,7 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
+            causes.clear()
             turns.toList().also { turns.clear() }
         }
         waiting.forEach { it.fail(CancellationException("工作区已停止")) }
