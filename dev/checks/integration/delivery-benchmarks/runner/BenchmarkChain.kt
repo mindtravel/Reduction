@@ -168,7 +168,7 @@ internal class BenchmarkChain(
             val context = PluginContext(CancelSignal(), mapOf(DesktopHarnessServices::class.java to services))
             val plugin = PluginHost.shared().create(PluginKind.HARNESS, harnessId, context) as DesktopHarnessPlugin
             taskHarness = plugin.create(context)
-            return requireNotNull(plugin.conversation()) { "The $harnessId harness supplied no conversation engine" }
+            return requireNotNull(taskHarness.conversation()) { "The $harnessId harness supplied no conversation engine" }
         }
         val superAgent = DesktopSuperAgent(data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), gateway,
             CardSources(File(config, "mounts.json")), log, { conversation }, { history },
