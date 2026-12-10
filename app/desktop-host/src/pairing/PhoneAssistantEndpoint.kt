@@ -55,7 +55,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     private val pendingNotifications: (String) -> JSONArray = { JSONArray() },
     private val acknowledgeNotification: (String, String, JSONObject?) -> Boolean = { _, _, _ -> false },
     private val apiGateway: ChatGateway? = null,
-    private val packages: com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages? = null,
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
     private val assistantTools: () -> AssistantToolBinding,
     private val taskView:(String,JSONObject)->Any,
@@ -505,18 +504,15 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         // The next model round must retain this grant generation and this exact desktop role configuration.
         val scope = javax.crypto.Mac.getInstance("HmacSHA256").run {
             init(modelScopeKey)
-            val inputs = JSONArray(listOf(phone.source,role.wire,plugin,api.toJson(),
-                packages?.installed()?.singleOrNull { it.id == plugin }?.epoch))
+            val inputs = JSONArray(listOf(phone.source,role.wire,plugin,api.toJson()))
             doFinal(inputs.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         }
         if (request.has("scope")) require(matches(request.getString("scope"),scope)) { "手机授权或电脑模型已变化，请重新发起对话" }
-        val binding = ModelPlugins.checkBinding(plugin)
         val tools = inference.optJSONArray("tools")?.objects().orEmpty().map(ToolSpec::fromDeclaration).map { it.name }
         val previous = inference.getJSONArray("messages").objects().flatMap { message ->
             message.optJSONArray("tool_calls")?.objects().orEmpty().map { it.getJSONObject("function").getString("name") }
         }
         fun checkCurrent() = withAuthorization(phone) {
-            binding()
             val current = role.select(settings().roleModels)
             check(current.plugin == plugin && current.api() == api && !current.missingApi()) { "电脑角色模型配置已变化" }
             val declared = tools + previous

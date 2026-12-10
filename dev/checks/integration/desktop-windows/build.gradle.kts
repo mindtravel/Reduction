@@ -48,7 +48,6 @@ dependencies {
     testImplementation(project(":plugin:tool:github"))
     testImplementation(project(":plugin:tool:zhihu"))
     testImplementation(project(":plugin:tool:support"))
-    testImplementation(project(":plugin:harness:opencode"))
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
@@ -80,7 +79,7 @@ if (platformProject != ":platform:windows") {
 }
 
 // These contracts exercise internal collaborators through the same application entry points.
-val friendOwners = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:windows", ":plugin:harness:opencode", ":plugin:standard:chat")
+val friendOwners = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:windows", ":plugin:standard:chat")
 configurations.testCompileClasspath {
     attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
 }
@@ -270,13 +269,6 @@ tasks.check { dependsOn(sharedModelSettingsCheck) }
 
 
 
-tasks.test {
-    val workspaceCheck = rootProject.file("dev/checks/plugin/harness/opencode-workspace.mjs")
-    systemProperty("reduction.opencodeWorkspaceCheck", workspaceCheck.absolutePath)
-    inputs.files(workspaceCheck, rootProject.file("docs/plugin/harness/opencode.md"),
-        rootProject.file("dev/checks/support/model/model.mjs"),
-        rootProject.file("dev/checks/support/model/documented-machine.mjs"))
-}
 
 
 fun org.gradle.process.JavaForkOptions.useIsolatedProfile(temporary: File) {

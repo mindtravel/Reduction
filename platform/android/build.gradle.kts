@@ -227,6 +227,7 @@ dependencies {
     // The Android assembly root binds prompt data the way the desktop assembly does.
     implementation(project(":plugin:skill"))
     runtimeOnly(project(":plugin:model:deepseek"))
+    runtimeOnly(project(":plugin:model:completions"))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

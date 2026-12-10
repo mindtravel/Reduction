@@ -41,6 +41,7 @@ class CompletionsEndpointGateway(private val shared: ChatGateway? = null,
 internal fun sessionHeaders(request: ChatRequest): Map<String, String> {
     val provider = runCatching { ModelPlugins.profile(request.modelPlugin)?.provider }.getOrNull()
         ?: runCatching { ModelPlugins.provider(request.modelPlugin) }.getOrNull()
+        ?: runCatching { ModelPlugins.custom(request.modelPlugin) }.getOrNull()
     val name = provider?.sessionHeader.orEmpty()
     return if (name.isEmpty()) emptyMap() else mapOf(name to java.util.UUID.randomUUID().toString())
 }

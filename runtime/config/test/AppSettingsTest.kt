@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,7 +21,8 @@ class AppSettingsTest {
         assertEquals(expected.roleModels, AppSettings().roleModels)
         assertEquals(listOf("deepseek", "deepseek", "deepseek"),
             listOf(expected.assistantProfile, expected.orchestratorProfile, expected.workerProfile))
-        assertTrue(expected.apiKey.isEmpty() && expected.agentDirectories.isEmpty() && !expected.opencodeWriteEnabled)
+        assertTrue(expected.apiKey.isEmpty() && expected.agentDirectories.isEmpty())
+        assertTrue(listOf("opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled").none(expected.toJson()::has))
     }
 
     @Test fun rolesResolveIndependentEndpointsModelsAndCredentials() {
@@ -104,7 +106,7 @@ class AppSettingsTest {
     @Test fun missingUnknownAndCoercedSettingsAreRejected() {
         for (change in listOf<(org.json.JSONObject) -> Unit>(
             { it.remove("promptLibrary") }, { it.remove("roleModels") }, { it.put("extra", false) },
-            { it.put("opencodeWriteEnabled", "true") }, { it.put("pcPort", "22") },
+            { it.put("wakeWordEnabled", "true") }, { it.put("pcPort", "22") },
             { it.getJSONObject("roleModels").getJSONObject("orchestrator").put("plugin", "../invalid") },
             { it.getJSONObject("roleModels").getJSONObject("worker").put("constructor", org.json.JSONObject()) },
             { it.put("agentDirectories", org.json.JSONArray("""[{"path":"/work"}]""")) }
@@ -114,16 +116,29 @@ class AppSettingsTest {
         }
     }
 
-    @Test fun catalogChangesPreserveLocalSettingsAndKeepAbsentPluginsInactive() {
-        val role = AppSettings().roleModels.assistant.toJson()
+    @Test fun aRemovedInstalledProviderKeepsWorkingAsACustomEndpoint() {
+        val saved = ModelApi("https://legacy.example.invalid/v1", "saved-model", "fixture-key")
+        val legacy = AppSettings().toJson()
+        val role = legacy.getJSONObject("roleModels").getJSONObject("assistant")
         role.remove("deepseek")
-        val dormant = ModelApi("https://example.invalid/v1", "saved-model", "fixture-key")
-        role.put("uninstalled", dormant.toJson()).put("plugin", "uninstalled")
-        val read = RoleModelProfile.read(role)
-        assertEquals("uninstalled", read.plugin)
-        assertTrue(read.missingApi())
-        assertEquals(null, read.api())
-        assertEquals(ModelApi(), read.apis["deepseek"])
-        assertEquals(dormant, RoleModelProfile.read(read.toJson()).apis["uninstalled"])
+        role.put("ext-legacy", saved.toJson()).put("plugin", "ext-legacy")
+        val read = AppSettings.fromJson(legacy.toString())
+        assertEquals("ext-legacy", read.assistantProfile)
+        assertEquals("saved-model", read.assistantModel)
+        assertEquals(saved, read.assistantApi)
+        assertFalse(read.missingAssistantApi)
+        assertEquals(null, com.mindtravel.reduction.runtime.api.settings.ModelPlugins.profile("ext-legacy"))
+        assertEquals(ModelApi(), read.roleModels.assistant.apis["deepseek"])
+        assertEquals(saved, RoleModelProfile.read(read.roleModels.assistant.toJson()).apis["ext-legacy"])
+    }
+
+    @Test fun retiredOpenCodeFieldsAreDroppedOnRead() {
+        val legacy = AppSettings().toJson()
+            .put("opencodeSessionId", "ses_legacy")
+            .put("opencodeEnabled", true)
+            .put("opencodeWriteEnabled", true)
+        val read = AppSettings.fromJson(legacy.toString())
+        assertEquals(AppSettings(), read)
+        assertTrue(listOf("opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled").none(read.toJson()::has))
     }
 }

@@ -66,7 +66,6 @@ class AppGraph(
         alarms = core.alarms,
         manageCapabilities = core::capabilitySettings,
         manageMika = core::mikaPhoneSettings,
-        modelProviders = core::installedModelProviders,
         journal = core.personalLog,
         petLongPressSettings = core.petGestures::longPressSettings,
         savePetLongPress = core.petGestures::setLongPress

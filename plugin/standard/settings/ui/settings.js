@@ -1,5 +1,5 @@
 import { createTextField } from '../../components/text-field.js';
-import { MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
+import { CUSTOM_PROFILE, MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
 import { decodeAppInfo } from "../../core/host-payload.js";
 import { callBridge } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
@@ -28,18 +28,14 @@ function renderRoleSelectors() {
       }
       (groups.get(group) || select).append(new Option(label, id));
     }
+    select.append(new Option('自定义', CUSTOM_PROFILE));
     const configured=new Set(Object.values(roleModels||{}).flatMap(role=>[role.plugin,...Object.keys(role).filter(id=>id!=='plugin')]));
-    for(const id of configured)if(!MODEL_PROFILES[id]){
-      const option=new Option(id,id);option.dataset.unavailable='';option.translate=false;select.append(option);
+    for(const id of configured)if(!MODEL_PROFILES[id]&&id!==CUSTOM_PROFILE){
+      const option=new Option('自定义',id);option.dataset.custom='';select.append(option);
     }
   }
 }
 renderRoleSelectors();
-window.addEventListener('reduction-model-catalog', () => {
-  if (roleModels) for (const panel of rolePanels) captureRole(panel.dataset.modelRole);
-  renderRoleSelectors();
-  if (roleModels) for (const panel of rolePanels) showRole(panel);
-});
 const petLongPress = /** @type {HTMLSelectElement} */ (field('petLongPress'));
 let openedSettings;
 let savedForm;
@@ -220,8 +216,8 @@ function showRole(panel) {
   const selector = field(roleSelectors[role]);
   if (![...selector.options].some(option=>option.value===draft.plugin)) {
     let paired=false;try{paired=!!pairedApiRoute(role,draft);}catch{}
-    const unavailable = new Option(draft.plugin + (paired ? '（配对电脑）' : '（未安装）'), draft.plugin);
-    unavailable.dataset.unavailable = '';
+    const unavailable = new Option(paired ? draft.plugin + '（配对电脑）' : '自定义', draft.plugin);
+    unavailable.dataset.custom = '';
     selector.append(unavailable);
   }
   selector.value = draft.plugin;
@@ -241,10 +237,16 @@ for (const panel of rolePanels) {
   });
   field(roleSelectors[role]).addEventListener('change', event => {
     captureRole(role);
-    roleModels[role].plugin = event.target.value;
     const id=event.target.value;
-    if(id.startsWith('ext-')||Object.values(roleModels).some(profile=>profile[id]))
+    roleModels[role].plugin = id;
+    const profile=MODEL_PROFILES[id];
+    if(profile){
+      roleModels[role][id] ??= {baseUrl:profile.defaultBaseUrl||'',model:profile.defaultModel||'',key:''};
+      if(!roleModels[role][id].baseUrl)roleModels[role][id].baseUrl=profile.defaultBaseUrl||'';
+      if(!roleModels[role][id].model)roleModels[role][id].model=profile.defaultModel||'';
+    } else if(id===CUSTOM_PROFILE||id.startsWith('ext-')||Object.values(roleModels).some(profile=>profile[id])) {
       roleModels[role][id] ??= {baseUrl:'',model:'',key:''};
+    }
     showRole(panel);
   });
 }
@@ -437,9 +439,6 @@ function populateSettings(actual) {
   ui.els.wakeWordInput.checked = !!state.settings.wakeWordEnabled;
   ui.els.bargeInInput.checked = state.settings.bargeInEnabled !== false;
   ui.els.headsetMicInput.checked = state.settings.headsetMicEnabled === true;
-  ui.els.opencodeEnabledInput.checked = state.settings.opencodeEnabled === true;
-  ui.els.opencodeWriteInput.checked = state.settings.opencodeWriteEnabled === true;
-  ui.els.opencodeSessionInput.value = state.settings.opencodeSessionId || '';
   loadPetGestures();
   directoryList.replaceChildren();
   state.settings.agentDirectories.forEach(entry => addDirectory(entry));
@@ -565,9 +564,6 @@ function currentSettingsFromForm() {
     wakeWordEnabled: ui.els.wakeWordInput.checked,
     bargeInEnabled: ui.els.bargeInInput.checked,
     headsetMicEnabled: ui.els.headsetMicInput.checked,
-    opencodeEnabled: ui.els.opencodeEnabledInput.checked,
-    opencodeWriteEnabled: ui.els.opencodeWriteInput.checked,
-    opencodeSessionId: ui.els.opencodeSessionInput.value.trim(),
     pcHost: state.settings.pcHost || '',
     pcPort: state.settings.pcPort || 22,
     pcUser: state.settings.pcUser || ''

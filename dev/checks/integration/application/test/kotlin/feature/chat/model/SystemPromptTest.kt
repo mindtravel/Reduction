@@ -200,8 +200,7 @@ class SystemPromptTest {
     }
 
     @Test fun unavailableDelegationLeavesChatToolFree() {
-        val settings = AppSettings(opencodeEnabled = true, opencodeWriteEnabled = true,
-            webSearchEnabled = true, calculatorEnabled = true)
+        val settings = AppSettings(webSearchEnabled = true, calculatorEnabled = true)
         val system = SystemPrompt.build(PromptPack, settings, "2026-01-02", "电脑")
         assertTrue(system.contains("纯聊天"))
         for (tool in listOf("run_agent", "web_search", "calculator", "read_card")) {

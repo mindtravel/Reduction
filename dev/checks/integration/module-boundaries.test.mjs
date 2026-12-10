@@ -427,10 +427,10 @@ import './module-layout.test.mjs';
 for (const [owner, dependency] of [
   [':runtime:permissions', ':plugin:skill'],
   [':runtime:chat', ':app:desktop-host'],
-  [':plugin:tool:article', ':plugin:harness:opencode'],
+  [':plugin:tool:article', ':plugin:harness:superagent:runtime'],
   [':plugin:tool:workspace', ':plugin:standard:settings'],
-  [':plugin:harness:opencode', ':plugin:tool:calculator'],
-  [':plugin:harness:superagent:runtime', ':plugin:harness:opencode'],
+  [':plugin:harness:superagent:core', ':plugin:tool:calculator'],
+  [':plugin:harness:superagent:core', ':plugin:standard:cards:tools'],
   [':plugin:harness:superagent:runtime', ':plugin:model:support'],
   [':platform:desktop-common', ':app:desktop-host'],
   [':platform:desktop-common', ':data'],

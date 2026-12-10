@@ -151,10 +151,6 @@ async function main(){
       await verifySyncedProviders(host,path.join(temp,'peer'),java,classpath);
       return;
     }
-    if (process.argv.includes('--capability-packages')) {
-      await require('./capability-packages.cjs')(path.join(temp,'capability-packages'),open);
-      return;
-    }
     if (process.argv.includes('--plugin-calls')) {
       const profile = path.join(temp,'plugin-calls');
       const host = await open(profile);

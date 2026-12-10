@@ -1,7 +1,6 @@
 export const bridgeMethods = {
     loadAppearance: ['string'],
     setAppearance: ['boolean', 'string', 'string'],
-    installedModelProviders: ['string'],
     resolveModelProfile: ['string', 'string', 'string'],
     capabilitySettings: ['string', 'string'],
     mikaPhoneSettings: ['string', 'string'],

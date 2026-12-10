@@ -4,7 +4,6 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.requiredFlag
 import com.mindtravel.reduction.runtime.api.requiredText
 import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
-import com.mindtravel.reduction.runtime.permissions.OpenCodeSettings
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,15 +20,12 @@ data class AppSettings(
     val wakeWordEnabled: Boolean = ReleaseSettings.defaults.wakeWordEnabled,
     val bargeInEnabled: Boolean = ReleaseSettings.defaults.bargeInEnabled,
     val headsetMicEnabled: Boolean = ReleaseSettings.defaults.headsetMicEnabled,
-    override val opencodeEnabled: Boolean = ReleaseSettings.defaults.opencodeEnabled,
-    override val opencodeWriteEnabled: Boolean = ReleaseSettings.defaults.opencodeWriteEnabled,
-    override val opencodeSessionId: String = ReleaseSettings.defaults.opencodeSessionId,
     override val agentDirectories: List<AgentDirectory> = ReleaseSettings.defaults.agentDirectories.toList(),
     val assistantName: String = ReleaseSettings.defaults.assistantName,
     val wakePhrase: String = ReleaseSettings.defaults.wakePhrase,
     val promptLibrary: PromptLibrary = ReleaseSettings.defaults.promptLibrary,
     override val roleModels: RoleModels = ReleaseSettings.defaults.roleModels
-) : com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings, OpenCodeSettings {
+) : com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings {
     val assistantProfile get() = roleModels.assistant.plugin
     val assistantApi get() = roleModels.assistant.api()
     val assistantModel get() = roleModels.assistant.model()
@@ -62,9 +58,6 @@ data class AppSettings(
         put("wakeWordEnabled", wakeWordEnabled)
         put("bargeInEnabled", bargeInEnabled)
         put("headsetMicEnabled", headsetMicEnabled)
-        put("opencodeEnabled", opencodeEnabled)
-        put("opencodeWriteEnabled", opencodeWriteEnabled)
-        put("opencodeSessionId", opencodeSessionId)
         put("agentDirectories", JSONArray(agentDirectories.map { it.toJson() }))
     }
 
@@ -72,9 +65,10 @@ data class AppSettings(
         val SUPPORTED_VOICES = DeepSeekVoices.ALL + "android-system"
         fun fromJson(raw: String): AppSettings {
             val json = JSONObject(raw)
-            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "opencodeSessionId", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "opencodeEnabled", "opencodeWriteEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
-            // A previous version stored a user-selected default project. The host now owns it.
-            require(json.keys().asSequence().toSet() - "pcProject" == keys) { "设置字段与协议不符" }
+            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
+            // Retired fields are dropped on read: a previous default project, and the removed OpenCode tool switches.
+            val retired = setOf("pcProject", "opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled")
+            require(json.keys().asSequence().toSet() - retired == keys) { "设置字段与协议不符" }
             val port = json.get("pcPort")
             require(port is Int && port in 1..65535) { "pcPort 需要 1 到 65535 的整数" }
             val grants = json.getJSONArray("agentDirectories")
@@ -91,7 +85,6 @@ data class AppSettings(
                 voice = json.requiredText("voice"),
                 pcHost = json.requiredText("pcHost"),
                 pcUser = json.requiredText("pcUser"),
-                opencodeSessionId = json.requiredText("opencodeSessionId"),
                 assistantName = json.requiredText("assistantName"),
                 wakePhrase = json.requiredText("wakePhrase"),
                 autoSpeak = json.requiredFlag("autoSpeak"),
@@ -100,8 +93,6 @@ data class AppSettings(
                 wakeWordEnabled = json.requiredFlag("wakeWordEnabled"),
                 bargeInEnabled = json.requiredFlag("bargeInEnabled"),
                 headsetMicEnabled = json.requiredFlag("headsetMicEnabled"),
-                opencodeEnabled = json.requiredFlag("opencodeEnabled"),
-                opencodeWriteEnabled = json.requiredFlag("opencodeWriteEnabled"),
                 pcPort = port, agentDirectories = dirs,
                 roleModels = RoleModels.read(json.getJSONObject("roleModels")),
                 promptLibrary = PromptLibrary.fromJson(json.getJSONObject("promptLibrary"))

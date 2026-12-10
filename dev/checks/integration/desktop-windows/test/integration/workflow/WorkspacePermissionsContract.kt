@@ -50,7 +50,7 @@ internal fun verifyWorkspacePermissions(temp: File) {
         writeText(JSONObject().put("实验室", project.canonicalPath).toString())
     })
     val dirs = listOf(AgentDirectory(project.path, false, projectId = "personal"), AgentDirectory(other.path, true, projectId = "other"))
-    var settings = AppSettings(opencodeEnabled = true, opencodeWriteEnabled = false, agentDirectories = dirs)
+    var settings = AppSettings(agentDirectories = dirs)
     var live = named
     var active = true
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir), permissions = { live })

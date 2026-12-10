@@ -4,15 +4,11 @@ import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
-import com.mindtravel.reduction.runtime.api.model.ModelContinuation
-import com.mindtravel.reduction.runtime.api.model.ModelInput
-import com.mindtravel.reduction.runtime.api.model.ModelPlan
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
-import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
 /**
  * Select the role’s model plugin while the caller owns the conversation and tool loop.
@@ -23,39 +19,18 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
 
     /** The gateway that serves [profile], for diagnostics that record which code handled a request. */
     fun gatewayFor(profile: String): ChatGateway? = runCatching { ModelPlugins.profile(profile) }.getOrNull()
-        ?.let { installed[it.provider.id] ?: installed[it.provider.adapter] }
+        ?.provider?.let { provider -> installed[provider.id] ?: installed[provider.adapter] }
+        ?: ModelPlugins.custom(profile)?.let { provider -> installed[provider.id] ?: installed[provider.adapter] }
 
     override fun openModelSession(request: ChatRequest): ModelSession {
         val selection = ModelPlugins.profile(request.modelPlugin)
-            ?: throw ApiException("未知模型插件：" + request.modelPlugin)
-        val plugin = installed[selection.provider.id] ?: installed[selection.provider.adapter] ?: throw ApiException("此设备未安装模型适配器：" + selection.provider.adapter)
-        val verify = ModelPlugins.checkBinding(request.modelPlugin)
-        verify()
-        val session = plugin.openModelSession(request)
-        return object : ModelSession by session {
-            override fun negotiate(input: ModelInput): ModelPlan { verify(); return session.negotiate(input) }
-            override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
-                val epoch = ModelPlugins.observedPackageEpoch(request.modelPlugin)
-                val observed = epoch?.let { com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.runtime(
-                    com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current, request.modelPlugin, it, "model_adapter_invocation",
-                    parent = input.diagnostic, scope = "model_adapter_invocation") }
-                try {
-                verify()
-                var nextCheck = System.nanoTime()
-                session.stream(input) { event ->
-                    val now = System.nanoTime()
-                    if (now >= nextCheck || event is ChatStreamEvent.ToolCallDelta || event is ChatStreamEvent.Done) {
-                        verify()
-                        nextCheck = now + 100_000_000L
-                    }
-                    emit(event)
-                }
-                verify()
-                observed?.runtimeReturned("adapter invocation returned", "returned")
-                } catch (failure: Throwable) { observed?.runtimeFailed(failure); throw failure }
+            ?: ModelPlugins.custom(request.modelPlugin)?.let {
+                ModelPlugins.Profile(request.modelPlugin, it, null)
             }
-            override fun importContinuation(value: ModelContinuation) { verify(); session.importContinuation(value) }
-        }
+            ?: throw ApiException("未知模型插件：" + request.modelPlugin)
+        val plugin = installed[selection.provider.id] ?: installed[selection.provider.adapter]
+            ?: throw ApiException("此设备未安装模型适配器：" + selection.provider.adapter)
+        return plugin.openModelSession(request)
     }
 
     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)

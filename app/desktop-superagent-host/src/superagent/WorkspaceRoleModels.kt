@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.services.RoleModelSelector
-import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
@@ -60,7 +59,6 @@ class WorkspaceRoleModels(
     fun validate(role: SessionRole, candidate: RoleModel) {
         val selected = selector.select(configuredRole(role), candidate.provider, candidate.model, candidate.reasoningEffort)
         check(!selected.missingApi()) { "Workspace model is not configured: " + ModelProfileResolver.resolve(selected).reason }
-        ModelPlugins.checkBinding(selected.plugin).invoke()
     }
 
     fun catalog(provider: String?): JSONObject = roles().let {

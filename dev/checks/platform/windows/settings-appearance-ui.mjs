@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MODEL_PLUGIN_CATALOG } from '../../../../build/generated/webAssets/js/core/settings-template.js';
 
-const providerChoices = MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles)
-  .map(profile => [profile.id, profile.label]);
+const providerChoices = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles)
+  .map(profile => [profile.id, profile.label]), ['custom', '自定义']];
 
 // Exercise the shipped phone HTML without the desktop host's injected CSS and scripts.
 // The isolated host supplies persisted settings, appearance and activity records.

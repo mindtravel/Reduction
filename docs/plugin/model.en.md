@@ -13,13 +13,13 @@ Each provider is a model plugin declaring id, capabilities, default endpoint, an
 | Routing | choose model and provider by role, handle fallback and combinations |
 | Credentials | encrypted locally; re-encrypted by the receiver during paired sync |
 
-An uninstalled provider is never reported as available. Saved role choices and credentials remain when a provider is absent, and settings show why it is unavailable.
+An address outside the catalogue is a custom compatible endpoint. Saved role choices and credentials always remain, and settings shows what is still missing.
 
 ## Role selection and request switching
 
 A role selection stores the full “role → provider + model + options” configuration. The send path reads the same configuration as chat, workspace, and settings.
 
-- Confirm the provider is installed, the model is available, and credentials are readable before sending.
+- Confirm the address is valid, the model is available, and any needed credential is readable before sending.
 - Streaming requests, tool continuation, and cancellation use the same session lease; configuration is not swapped mid-request.
 - Changing configuration after a request starts does not change that request; a new attempt records the new configuration.
 - When names collide, use the selected stable id instead of guessing by display name.

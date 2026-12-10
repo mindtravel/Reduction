@@ -79,7 +79,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/workspace-tool-wire.test.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/PetReplyCheck.cs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/platform/windows/camera-debug.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/capability-packages.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/card-cli.cjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/card-delivery-links.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/card-organization-approval.cjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
@@ -116,10 +115,8 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/workspace-permissions-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
 | `dev/checks/platform/windows/workspace-shell-permissions-contract.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
-| `dev/checks/plugin/harness/opencode-entry-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
 | `dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs` | B | stored result id prefix. |
-| `dev/checks/plugin/harness/test_opencode_harness.py` | B | Asserts the retired stored directory name is not created. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |
 | `dev/checks/plugin/model/model-combinations.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/skill/prompt-pack.test.mjs` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |

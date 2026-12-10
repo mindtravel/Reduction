@@ -93,8 +93,7 @@ const settings = fields({
     assistantName: text, wakePhrase: text, apiKey: text,
     voice: choice('stella', 'tide', 'android-system'), autoSpeak: flag,
     pcHost: text, pcPort: integer(1, 65535), pcUser: text, webSearchEnabled: flag, calculatorEnabled: flag,
-    wakeWordEnabled: flag, bargeInEnabled: flag, headsetMicEnabled: flag, opencodeEnabled: flag,
-    opencodeWriteEnabled: flag, opencodeSessionId: text, agentDirectories: array(directory),
+    wakeWordEnabled: flag, bargeInEnabled: flag, headsetMicEnabled: flag, agentDirectories: array(directory),
     promptLibrary: library,
     settingsContext: optional(decodeSettingsContext), modelSettings: optional(sharedModels)
 });

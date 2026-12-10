@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.runtime.api.settings
 
-import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
 import org.json.JSONObject
 
 /** One model resolution policy for settings previews, local dispatch and paired-model discovery. */
@@ -24,22 +23,22 @@ object ModelProfileResolver {
         require(role in setOf("", "assistant", "orchestrator", "worker")) { "未知模型角色" }
         val installed = ModelPlugins.profile(profile.plugin)
         val api = profile.apis[profile.plugin] ?: ModelApi()
+        val provider = installed?.provider ?: ModelPlugins.custom(profile.plugin)
         val model = installed?.model ?: api.model
         val reason = when {
-            installed == null -> "not_installed"
-            installed.model != null -> ""
+            provider == null -> "not_installed"
+            installed?.model != null -> ""
             api.baseUrl.isBlank() -> "missing_base"
             runCatching { ModelApi.validateBase(api.baseUrl) }.isFailure -> "invalid_base"
             model.isBlank() -> "missing_model"
-            api.key.isBlank() && (installed.provider.credential == ModelPlugins.Credential.REQUIRED ||
+            api.key.isBlank() && (provider.credential == ModelPlugins.Credential.REQUIRED ||
                 java.net.URI(api.baseUrl).host.equals("api.openai.com", ignoreCase = true)) -> "missing_credential"
             else -> ""
         }
         val ready = reason.isEmpty()
-        val canServe = installed?.provider?.adapter == "completions" && ready
+        val canServe = provider?.adapter == "completions" && ready
         val candidate = !ready && role in setOf("assistant", "orchestrator") && model.isNotBlank() &&
-            (installed?.provider?.adapter == "completions" ||
-                (installed == null && InstalledModelPackages.idPattern.matches(profile.plugin)))
+            provider?.adapter == "completions"
         val route = when {
             ready -> "local"
             !candidate || paired == null -> "none"
@@ -50,7 +49,7 @@ object ModelProfileResolver {
                 else "none"
             }
         }
-        return Resolution(profile.plugin, model, installed != null, ready, candidate, canServe, route, reason)
+        return Resolution(profile.plugin, model, provider != null, ready, candidate, canServe, route, reason)
     }
 
     /** Partial form fields may be invalid while typing. Never persist or echo credentials. */

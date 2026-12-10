@@ -11,7 +11,7 @@ For people reading and changing code: repository layout, build, run, and release
 | `data/` | Personal library, cards, sync, storage |
 | `logging/` | Diagnostics and audit |
 | `platform/` | android, windows, wsl, desktop-common |
-| `plugin/harness/` | SuperAgent, OpenCode, historical executor |
+| `plugin/harness/` | SuperAgent and the historical executor |
 | `plugin/model/`, `plugin/tool/`, `plugin/skill/`, `plugin/device/` | Models, tools, skills, devices |
 | `plugin/standard/` | chat, cards, settings, tasks, voice |
 | `plugin/skin/` | Skin resources |

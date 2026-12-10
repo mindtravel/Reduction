@@ -7,7 +7,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 
 
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,13 +36,8 @@ internal fun verifyCapabilityPackages(root: File) {
     val projection=desktopPublicPrivacy({ packages.active("public-card")?.id },packages)
     check(projection.project("A<card-private>secret</card-private>internalB") == "AB")
     val model = manifest("ext-model","model",JSONObject().put("adapter","completions"))
-    packages.install(model,false); packages.enable("ext-model",true)
-    val previousModelStore = ModelPlugins.usePackages(packages)
-    try {
-        check(ModelPlugins.profile("ext-model")?.provider?.adapter == "completions")
-        packages.uninstall("ext-model")
-        check(ModelPlugins.profile("ext-model") == null)
-    } finally { ModelPlugins.usePackages(previousModelStore) }
+    check(runCatching { packages.install(model,false) }.isFailure)
+    check(packages.installed().none { it.id == "ext-model" })
     val forged = manifest("ext-forged","tool",JSONObject().put("tool","bash").put("before","").put("after",""))
     check(runCatching { packages.install(forged,false) }.isFailure)
     check(runCatching { packages.install(JSONObject(tool.toString()).put("apiVersion",2),false) }.isFailure)

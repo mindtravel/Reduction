@@ -54,9 +54,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   "wakeWordEnabled": false,
   "bargeInEnabled": true,
   "headsetMicEnabled": false,
-  "opencodeEnabled": false,
-  "opencodeWriteEnabled": false,
-  "opencodeSessionId": "",
   "promptLibrary": {
     "versions": [],
     "assistantId": ""

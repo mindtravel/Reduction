@@ -360,7 +360,7 @@ class LibrarySettingsTest {
         val saved = original.copy(
             assistantName = "saved assistant", wakePhrase = "saved wake", apiKey = "api-151-secret",
             pcHost = "phone-151.invalid", pcPort = 2207, pcUser = "saved-user",
-            opencodeSessionId = "ses_saved151", agentDirectories = listOf(AgentDirectory("/granted-151", false, projectId = "kept-project")),
+            agentDirectories = listOf(AgentDirectory("/granted-151", false, projectId = "kept-project")),
             roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "deepseek",
                 apis = original.roleModels.assistant.apis + ("deepseek" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
         )
@@ -395,8 +395,11 @@ class LibrarySettingsTest {
         val currentDevice = JSONObject(key.open(currentEncrypted))
         assertNotEquals(encrypted, currentEncrypted)
         assertFalse(currentDevice.has("pcProject"))
-        assertEquals(legacy.keySet() - "pcProject" - "roleModels", currentDevice.keySet())
-        val expectedDevice = JSONObject(legacy.toString()).apply { remove("pcProject"); remove("roleModels") }
+        val retiredOpenCode = setOf("opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled")
+        assertEquals(legacy.keySet() - "pcProject" - "roleModels" - retiredOpenCode, currentDevice.keySet())
+        val expectedDevice = JSONObject(legacy.toString()).apply {
+            remove("pcProject"); remove("roleModels"); retiredOpenCode.forEach(::remove)
+        }
         assertTrue(expectedDevice.similar(currentDevice))
         assertEquals(encrypted, reopenedStore.transaction { meta("settings.migration.device-models.v1") })
         assertEquals(edited, reopened.load(key))
@@ -435,6 +438,9 @@ class LibrarySettingsTest {
     // Reconstruct that writer's device envelope, with a fixed v151 field set independent of today's decoder.
     private fun legacy151Device(value: AppSettings): JSONObject = value.toJson().apply {
         put("pcProject", "/retired-ungranted-151")
+        put("opencodeSessionId", "ses_retired_151")
+        put("opencodeEnabled", true)
+        put("opencodeWriteEnabled", true)
         listOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary").forEach(::remove)
         val roles = getJSONObject("roleModels")
         for (name in listOf("assistant", "orchestrator", "worker")) {

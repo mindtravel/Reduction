@@ -4,7 +4,7 @@ import { verifySettingsAppearance } from './settings-appearance-ui.mjs';
 import { MODEL_PLUGIN_CATALOG } from '../../../../build/generated/webAssets/js/core/settings-template.js';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
-const providerIds = MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles).map(profile => profile.id);
+const providerIds = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles).map(profile => profile.id), 'custom'];
 
 export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
   const puppeteer = require('puppeteer-core');

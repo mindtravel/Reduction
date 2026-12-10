@@ -42,7 +42,7 @@ ROOT_FILES = {
     "docs/plugin/harness/model-harness-protocol.md",
     "docs/plugin/model/model-harness-boundary.md",
     "docs/plugin/standard/settings/model-resolution.md",
-    "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
+    "docs/overview/task-result-delivery.md",
     "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
     "docs/plugin/standard/chat/attachments.md",
     "docs/plugin/standard/chat/chat-input-performance.md",

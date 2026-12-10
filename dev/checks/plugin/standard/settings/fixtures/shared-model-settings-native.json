@@ -51,7 +51,6 @@
     },
     "afterSyncLoadSettings": {
       "voice": "stella",
-      "opencodeWriteEnabled": false,
       "promptLibrary": {
         "assistantId": "",
         "versions": []
@@ -146,9 +145,7 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "opencodeSessionId": "",
-      "wakeWordEnabled": false,
-      "opencodeEnabled": false
+      "wakeWordEnabled": false
     },
     "readRequest": {
       "mode": "read",
@@ -195,7 +192,6 @@
     },
     "loadSettings": {
       "voice": "stella",
-      "opencodeWriteEnabled": false,
       "promptLibrary": {
         "assistantId": "",
         "versions": []
@@ -292,14 +288,11 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "opencodeSessionId": "",
-      "wakeWordEnabled": false,
-      "opencodeEnabled": false
+      "wakeWordEnabled": false
     },
     "normalSaveRequest": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -342,13 +335,10 @@
         "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "original": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -443,9 +433,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       }
     },
     "resolveRequest": {
@@ -464,7 +452,6 @@
     "resolveResponse": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -559,9 +546,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "ok": true,
       "version": 1
@@ -569,7 +554,6 @@
     "normalSaveResponse": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -664,9 +648,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "ok": true,
       "version": 1
@@ -674,7 +656,6 @@
     "rejectedSaveRequest": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -717,13 +698,10 @@
         "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "original": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -820,9 +798,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       }
     },
     "rejectedSaveResponse": {
@@ -886,7 +862,6 @@
     },
     "afterSyncLoadSettings": {
       "voice": "stella",
-      "opencodeWriteEnabled": false,
       "promptLibrary": {
         "assistantId": "",
         "versions": []
@@ -981,9 +956,7 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "opencodeSessionId": "",
-      "wakeWordEnabled": false,
-      "opencodeEnabled": false
+      "wakeWordEnabled": false
     },
     "readRequest": {
       "mode": "read",
@@ -1030,7 +1003,6 @@
     },
     "loadSettings": {
       "voice": "stella",
-      "opencodeWriteEnabled": false,
       "promptLibrary": {
         "assistantId": "",
         "versions": []
@@ -1127,14 +1099,11 @@
       },
       "autoSpeak": true,
       "bargeInEnabled": true,
-      "opencodeSessionId": "",
-      "wakeWordEnabled": false,
-      "opencodeEnabled": false
+      "wakeWordEnabled": false
     },
     "normalSaveRequest": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -1177,13 +1146,10 @@
         "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "original": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -1278,9 +1244,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       }
     },
     "resolveRequest": {
@@ -1299,7 +1263,6 @@
     "resolveResponse": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -1394,9 +1357,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "ok": true,
       "version": 1
@@ -1404,7 +1365,6 @@
     "normalSaveResponse": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -1499,9 +1459,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "ok": true,
       "version": 1
@@ -1509,7 +1467,6 @@
     "rejectedSaveRequest": {
       "settings": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -1552,13 +1509,10 @@
         "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       },
       "original": {
         "voice": "stella",
-        "opencodeWriteEnabled": false,
         "promptLibrary": {
           "assistantId": "",
           "versions": []
@@ -1655,9 +1609,7 @@
         },
         "autoSpeak": true,
         "bargeInEnabled": true,
-        "opencodeSessionId": "",
-        "wakeWordEnabled": false,
-        "opencodeEnabled": false
+        "wakeWordEnabled": false
       }
     },
     "rejectedSaveResponse": {

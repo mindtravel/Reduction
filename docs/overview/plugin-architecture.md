@@ -27,7 +27,7 @@ flowchart TB
 
 | kind | 契约 | 职责 | 现有模块 |
 | :-- | :-- | :-- | :-- |
-| harness | `HarnessPlugin` | 执行任务 | superagent、opencode |
+| harness | `HarnessPlugin` | 执行任务 | superagent |
 | model | `ModelPlugin` | 调用模型 | deepseek |
 | tool | `ToolPlugin` | 模型可调用的能力 | search、workspace、github、calculator、article、email、wechat、zhihu |
 | device | `DevicePlugin` | 端上的 I/O 能力 | desktop-capture、mika |

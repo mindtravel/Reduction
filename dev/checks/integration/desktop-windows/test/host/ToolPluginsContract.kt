@@ -1,8 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.host
 
 import com.mindtravel.reduction.checks.desktopwindows.host.tools.verifyAssistantToolBinding
-import com.mindtravel.reduction.plugin.harness.opencode.OpenCodeHarness
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
@@ -31,8 +29,7 @@ internal fun verifyToolPlugins(temp: File) {
     val phoneTools = setOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
     val expected = mapOf("zhihu" to setOf("zhihu", "zhihu_cli"), "arxiv" to setOf("arxiv_pdf"),
         "github" to setOf("github_repository"), "alphaxiv" to setOf("alphaxiv_discover"), "mika-phone" to phoneTools,
-        "tailscale" to setOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"),
-        "opencode" to setOf("opencode"))
+        "tailscale" to setOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"))
     val entries = plugins.settings(JSONObject()).getJSONArray("plugins").objects().toList()
     check(entries.filter { it.getJSONArray("tools").length() > 0 }
         .associate { item -> item.getString("id") to item.getJSONArray("tools").let { names ->
@@ -40,26 +37,7 @@ internal fun verifyToolPlugins(temp: File) {
         } } == expected)
     check(entries.filter { it.getString("kind") == "device" }.all { it.getString("deviceProvider").isNotEmpty() })
     fun toggle(id: String, enabled: Boolean) = plugins.settings(JSONObject().put("id",id).put("enabled",enabled))
-    val companyHarness = plugins.packages.selected("harness", "builtin")
-    check(entries.single { it.getString("id") == "opencode" }.getString("kind") == "harness")
-    check(!plugins.permits("opencode"))
-    toggle("opencode", true)
-    check(openPlugins().permits("opencode"))
-    check(plugins.packages.selected("harness", "builtin") == companyHarness)
-    toggle("opencode", false)
-    check(!openPlugins().permits("opencode"))
-    check(plugins.packages.selected("harness", "builtin") == companyHarness)
     val pen = entries.single { it.getString("id") == "pen-input" }
-    val completedData = File(temp, "completed-opencode")
-    val completedRun = File(completedData, "opencode/runs/00000000-0000-4000-8000-000000000001").apply { mkdirs() }
-    File(completedRun, "state.json").writeText(JSONObject().put("status", "done").toString())
-    val current = com.mindtravel.reduction.runtime.config.AppSettings()
-    val proposed = current.copy(agentDirectories = listOf(com.mindtravel.reduction.runtime.permissions.AgentDirectory(temp.path, false, projectId = "company")))
-    val openCode = OpenCodeHarness(completedData, { current }, { false }, platform = DesktopRuntime.company)
-    var settingsSaved = false
-    openCode.updatePermissions(current, proposed) { settingsSaved = true }
-    check(settingsSaved && openCode.changePermissions { true })
-    check(!File(completedData, "opencode/control.lock").exists()) { "Completed OpenCode history unnecessarily started its executor" }
     val annotation = entries.single { it.getString("id") == "pen-annotation" }
     check(pen.getString("kind") == "device" && annotation.getString("kind") == "skill")
     val skill = com.mindtravel.reduction.plugin.skill.PromptPack.resource(annotation.getString("resource"))
@@ -120,7 +98,7 @@ internal fun verifyToolPlugins(temp: File) {
     check(activeGaze(toggle("webgazer", false)).isEmpty())
     check(activeGaze(openPlugins().settings(JSONObject())).isEmpty())
 
-    for ((id, tools) in expected.filterKeys { it !in setOf("mika-phone", "tailscale", "opencode") }) {
+    for ((id, tools) in expected.filterKeys { it !in setOf("mika-phone", "tailscale") }) {
         check(tools.all(plugins::permits))
         toggle(id, false)
         check(tools.none(openPlugins()::permits))

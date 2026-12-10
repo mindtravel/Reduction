@@ -18,10 +18,8 @@ import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 class DeepSeekPlugin : ModelPlugin {
     override val id = "deepseek"
     override val providers = setOf("deepseek")
-    override val adapters = setOf("completions")
 
     override fun gateway(provider: String, context: PluginContext): ChatGateway {
-        if (provider != id) return CompletionsEndpointGateway()
         val base = ModelPlugins.defaultBase(id)
         val http = context.find(ModelHttp::class.java) ?: ModelHttp(baseUrl = base,
             log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
