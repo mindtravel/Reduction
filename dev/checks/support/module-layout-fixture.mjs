@@ -22,11 +22,38 @@ export function writeLayoutControl(root) {
   for (const [name, body] of Object.entries(sources)) put(chat + name, 'package fixture.chat\n' + body);
   put('plugin/harness/shared/src/TaskAnswerDelivery.kt',
     'package fixture.company\nclass TaskAnswerDelivery(private val orders: Orders) {\n' +
-    ' fun resume() { orders.pendingDeliveries().forEach { deliver(it) } }\n' +
+    ' fun pendingDeliveries() = orders.pendingDeliveries()\n' +
+    ' fun deliverAll() { pendingDeliveries().forEach { deliver(it) } }\n' +
     ' fun deliver(answer: Answer) { if (answer.submit()) orders.finishDelivery(answer.version) }\n}');
+  // The shared assembly creates the harness; the host only receives it and delegates to it.
+  put('app/desktop-common/src/host/ConversationAssembly.kt',
+    'package fixture.desktopcommon.host\nclass ConversationAssembly {\n' +
+    ' fun open(): DesktopTaskHarness {\n' +
+    '  val context = PluginContext()\n' +
+    '  val plugin = pluginHost.create(PluginKind.HARNESS, "workspace", context) as DesktopHarnessPlugin\n' +
+    '  return plugin.create(context)\n }\n}');
   put('app/desktop-host/src/host/Desktop.kt',
-    'package fixture.host\nimport fixture.company.TaskAnswerDelivery as Delivery\n' +
-    'class Desktop(orders: Orders) { private val answers = Delivery(orders)\n fun resume() = answers.resume()\n}');
+    'package fixture.desktopcommon.host\nclass Desktop {\n' +
+    ' private val assembly = ConversationAssembly()\n' +
+    ' fun resume() {\n' +
+    '  val harness = assembly.open()\n' +
+    '  harness.deliverQueuedAnswers()\n }\n}');
+  // The concrete harness chain lives behind the plugin, not in the host or the assembly.
+  put('app/desktop-superagent-host/src/host/SuperAgentHarnessPlugin.kt',
+    'package fixture.desktopsuperagent.host\nclass SuperAgentHarnessPlugin : DesktopHarnessPlugin {\n' +
+    ' fun provide(questionFile: File) = desktopSuperAgentHarness(questionFile, { null }, { a, b, c, d -> false }) { Runtime() }\n}');
+  put('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt',
+    'package fixture.desktopsuperagent.host\nfun desktopSuperAgentHarness(questionFile: File): DesktopTaskHarness {\n' +
+    ' val harness = SuperAgentHarness(questionFile, { null }, { a, b, c, d -> false }) { Runtime() }\n' +
+    ' return object : DesktopTaskHarness, TaskHarness by harness, FolderTaskFacts by harness.runtime {}\n}');
+  put('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt',
+    'package fixture.desktopsuperagent.host\nfun <R> SuperAgentHarness(questionFile: File) =\n' +
+    ' com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentHarness(com.mindtravel.reduction.plugin.harness.shared.QuestionStore(JdbcLedger(questionFile)))');
+  put('plugin/harness/superagent/runtime/src/host/SuperAgentHarness.kt',
+    'package fixture.superagent\nimport fixture.company.TaskAnswerDelivery\nimport fixture.company.QuestionStore\n' +
+    'class SuperAgentHarness(private val assistantQuestions: QuestionStore) {\n' +
+    ' private val answerDelivery = TaskAnswerDelivery(assistantQuestions, { true }, { a, b, c, d -> false })\n' +
+    ' override fun deliverQueuedAnswers() = answerDelivery.deliverAll()\n}');
   put('plugin/standard/cards/src/model/PdfTranslation.kt',
     'package com.mindtravel.reduction.plugin.standard.cards.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
   put('plugin/standard/cards/src/model/CardConflictReview.kt',
