@@ -9,8 +9,9 @@ const mikaDefaultUrl = `http://127.0.0.1:${
   DESKTOP_DEFAULTS.mikaPhonePort >= 1024 && DESKTOP_DEFAULTS.mikaPhonePort <= 65535
     ? DESKTOP_DEFAULTS.mikaPhonePort : 8765}`;
 const penAutoStartLabel = 'M6 落笔自动启动';
+const desktopClient = document.documentElement.classList.contains('desktop-client');
 const workspaceHarnessDetails = {
-  superagent: { name:'SuperAgent', mark:'SA', description:'按工作区编排任务、派工，并把结果送回原对话。' },
+  superagent: { name:'SuperAgent', mark:'SA', description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。' },
   legacy: { name:'旧版 Chief', mark:'LC', description:'处理旧版 Chief 工单、待答和交付。' },
   hermes: { name:'Hermes', mark:'HE', description:'规划中的任务 Harness。' },
 };
