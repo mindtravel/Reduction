@@ -4,12 +4,13 @@ const {once} = require('node:events');
 const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
+const {randomUUID} = require('node:crypto');
 const {setTimeout: delay} = require('node:timers/promises');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 
 function completion(res, content) {
   res.writeHead(200, {'Content-Type': 'text/event-stream'});
-  const packet = {choices: [{index: 0, delta: {content}, finish_reason: 'stop'}]};
-  res.end('data: ' + JSON.stringify(packet) + '\n\ndata: [DONE]\n\n');
+  res.end(submitReply.frame(randomUUID(), content));
 }
 
 module.exports = async function verifyChatJournal(open, profile) {

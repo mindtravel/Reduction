@@ -4,18 +4,32 @@ import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import http from 'node:http';
 import settingsFixture from '../../support/desktop/settings-fixture.cjs';
+import submitReply from '../../support/model/submit-reply-packet.cjs';
 
 // Check rendered glyphs, including clipping and occlusion, independently of the host history.
+// A structured assistant bubble shows the spoken summary first and the full answer behind an
+// expand control, so the summary and the detail are read separately and both compared exactly.
 function visibleConversation(prompt, reply) {
   const rows = [...document.querySelectorAll('#messages .msg-row')];
   if (rows.length !== 2) return false;
   const found = rows.map((row, index) => {
     const bubble = row.querySelector('.bubble');
-    const content = bubble?.innerText.trim();
     const role = row.classList.contains('user') ? 'user' : row.classList.contains('assistant') ? 'assistant' : '';
-    if (content !== [prompt, reply][index] || role !== ['user','assistant'][index] ||
+    if (!bubble || role !== ['user','assistant'][index] ||
         bubble.classList.contains('streaming') || !bubble.checkVisibility({opacityProperty:true, visibilityProperty:true})) return null;
-    const text = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT).nextNode();
+    let content, visible;
+    if (role === 'assistant') {
+      const speech = bubble.querySelector('.assistant-speech');
+      const detail = bubble.querySelector('.assistant-detail');
+      if (!speech || !detail || speech.textContent.trim() !== reply || detail.textContent.trim() !== reply) return null;
+      content = detail.textContent.trim();
+      visible = speech;
+    } else {
+      content = bubble.innerText.trim();
+      if (content !== prompt) return null;
+      visible = bubble;
+    }
+    const text = document.createTreeWalker(visible, NodeFilter.SHOW_TEXT).nextNode();
     if (!text) return null;
     const range = document.createRange();
     range.selectNodeContents(text);
@@ -55,10 +69,7 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
         assert.equal(userMessages.at(-1), edited);
       }
       const content = modelRequests === 1 ? reply : editedReply;
-      const call = {index:0,id:randomUUID(),type:'function',
-        function:{name:'submit_reply',arguments:JSON.stringify({speech_summary:content,full_reply:content})}};
-      const packet = {choices:[{index:0,delta:{tool_calls:[call]},finish_reason:'tool_calls'}]};
-      res.writeHead(200, {'Content-Type':'text/event-stream'}).end('data: ' + JSON.stringify(packet) + '\n\ndata: [DONE]\n\n');
+      res.writeHead(200, {'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(), content));
     } catch (error) {
       modelError = error;
       res.writeHead(400).end('Unexpected synthetic model request');
@@ -163,7 +174,9 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
       await page.waitForFunction(() => document.getElementById('textInput').value === '');
       try {
         await page.waitForFunction(text => [...document.querySelectorAll('#messages .bubble')].some(bubble =>
-          !bubble.classList.contains('streaming') && bubble.innerText === text), {timeout:12000}, editedReply);
+          !bubble.classList.contains('streaming') &&
+          bubble.querySelector('.assistant-speech')?.textContent.trim() === text &&
+          bubble.querySelector('.assistant-detail')?.textContent.trim() === text), {timeout:12000}, editedReply);
       } catch (error) { throw modelError || error; }
       const appended = await hostHistory();
       assert.equal(appended.length, historyAfterReload.length + 2);

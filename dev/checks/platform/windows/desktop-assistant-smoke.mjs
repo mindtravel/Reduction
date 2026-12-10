@@ -2,6 +2,7 @@ import {repositoryRoot} from '../../support/repository.cjs';
 import { fixtureCards } from '../../support/card-write-fixture.cjs';
 import settingsFixture from '../../support/desktop/settings-fixture.cjs';
 import agentLedgerFixture from '../../support/desktop/agent-ledger-fixture.cjs';
+import submitReply from '../../support/model/submit-reply-packet.cjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -43,7 +44,7 @@ const model = http.createServer(async (request, response) => {
   requests.push(body);
   const names = (body.tools ?? []).map(t => t.function.name);
   const call = (name, args) => ({tool_calls:[{index:0,id:'smoke-call',type:'function',function:{name,arguments:JSON.stringify(args)}}]});
-  let delta = {content:'voice-chat-ok'};
+  let delta = submitReply.delta('smoke-reply-' + requests.length, '语音对话已连通。', 'voice-chat-ok');
   const userInput = body.messages.findLast(m => m.role === 'user')?.content;
   const payload = typeof userInput === 'string' && userInput.startsWith('{') ? JSON.parse(userInput) : {};
   const directChief = body.model === 'orchestrator-smoke' && names.includes('read');
@@ -191,7 +192,7 @@ try {
   } while (history.at(-1)?.role !== 'assistant' && Date.now() < until);
   assert.equal(history.at(-1)?.content, 'voice-chat-ok', logs);
   assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].tools ?? [], []);
+  assert.deepEqual((requests[0].tools ?? []).map(tool => tool.function.name), ['submit_reply']);
   assert(requests[0].messages[0].content.endsWith(await promptFile('chat')), 'ordinary chat prompt');
   assert(!JSON.stringify(requests[0].messages).includes('宿主验收回执'));
   const ledger = agentLedgerFixture.readAgentLedger(path.join(data,'harness.sqlite3'));
@@ -212,7 +213,8 @@ try {
   while (requests.length < 2 && Date.now() < deadline) await delay(100);
   const next = requests[1];
   assert.deepEqual(Object.fromEntries(next.tools.map(({function: f}) => [f.name, Object.keys(f.parameters.properties).sort()])), {
-    send_request: ['chief', 'message'], read_result: ['reply_ref'], read_card: ['card_ref']
+    send_request: ['chief', 'message'], read_result: ['reply_ref'], read_card: ['card_ref'],
+    submit_reply: ['full_reply', 'speech_summary']
   });
   assert(next.messages[0].content.endsWith(await promptFile('assistant-dialogue')), 'delegating Assistant prompt');
   assert(!next.messages[0].content.includes('delegate_task'));

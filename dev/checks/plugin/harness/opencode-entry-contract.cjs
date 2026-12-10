@@ -10,6 +10,7 @@ const {setTimeout: delay} = require('node:timers/promises');
 const {DatabaseSync} = require('node:sqlite');
 const {open} = require('../../support/desktop/isolated-host.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 
 async function main() {
   const tempRoot = await fs.realpath(os.tmpdir());
@@ -62,7 +63,7 @@ async function main() {
       };
       if (phase.startsWith('disabled')) {
         assert(!names.includes('opencode'), 'Disabled OpenCode remained exposed');
-        delta = {content:phase + '-verified'};
+        delta = submitReply.delta(randomUUID(), '内部工作区已完成。', phase + '-verified');
       } else {
         assert(names.includes('opencode'), 'OpenCode was hidden while the plugin was enabled');
         const user = request.messages.findLastIndex(row => row.role === 'user');
@@ -83,7 +84,7 @@ async function main() {
             await delay(150);
             delta = call({action:'status', run:result.run});
           } else if (phase === 'hold-for-disable') {
-            delta = {content:phase + '-verified'};
+            delta = submitReply.delta(randomUUID(), '内部工作区已完成。', phase + '-verified');
           } else {
             stage = 'stopping';
             delta = call({action:'stop', run:result.run});
@@ -100,7 +101,7 @@ async function main() {
           assert(!Object.hasOwn(result, 'directory'));
           assert.equal(result.status, 'cancelled');
           assert(result.output.includes('OPENCODE_ENTRY_READY'));
-          delta = {content:phase + '-verified'};
+          delta = submitReply.delta(randomUUID(), '内部工作区已完成。', phase + '-verified');
         }
       }
       res.writeHead(200, {'Content-Type':'text/event-stream'});

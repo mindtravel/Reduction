@@ -1,6 +1,7 @@
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 const assert = require('node:assert/strict');
-const {createHash} = require('node:crypto');
+const {createHash,randomUUID} = require('node:crypto');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const fs = require('node:fs');
@@ -53,8 +54,8 @@ async function main() {
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
       const data=JSON.parse(Buffer.concat(chunks).toString());
       requests.push(data);
-      const delta={content:'MARKDOWN-HOST-RECEIPT-'+requests.length};
-      res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+      const full='MARKDOWN-HOST-RECEIPT-'+requests.length;
+      res.writeHead(200,{'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(),'附件已接收。',full));
     }catch(error){providerError=error;res.writeHead(400).end('{}');}
   });
   async function wait(check,description) {

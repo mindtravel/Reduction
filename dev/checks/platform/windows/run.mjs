@@ -1,4 +1,5 @@
 import savedApi from '../../support/desktop/saved-api-fixture.cjs';
+import submitReply from '../../support/model/submit-reply-packet.cjs';
 // Drives Reduction's computer version end to end in a headless browser, against a stand-in
 // The fixture model runs locally. Build the Linux or WSL host with dev/maintenance/start-wsl.sh first.
 import http from 'node:http';
@@ -36,8 +37,9 @@ const model = http.createServer((req, res) => {
         send({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'patch_cards', arguments: JSON.stringify({ summary: '记到备忘卡片', patch: '*** Add Card: 备忘\nPurpose: 零碎待办\n+- 买电池' }) } }] });
         send({}, 'tool_calls');
       } else {
-        send({ content: last.role === 'tool' ? '记好了，放在备忘卡片里。' : '你好，我在电脑上。' });
-        send({}, 'stop');
+        const answer = last.role === 'tool' ? '记好了，放在备忘卡片里。' : '你好，我在电脑上。';
+        send(submitReply.delta(randomUUID(), answer, answer));
+        send({}, 'tool_calls');
       }
       res.end('data: [DONE]\n\n');
     } else if (req.url === '/v1/tools/tts') {
@@ -131,8 +133,14 @@ try {
   await page.type('#textInput', '你好');
   await page.keyboard.press('Enter');
   await wait(2500);
-  const bubbles = await page.evaluate(() => Array.from(document.querySelectorAll('.msg-row .bubble')).map((b) => b.textContent.trim()));
-  check('a typed question is answered', bubbles.join('|') === '你好|你好，我在电脑上。', bubbles);
+  const bubbles = await page.evaluate(() => {
+    const user=[...document.querySelectorAll('.msg-row.user .bubble')].map(b=>b.textContent.trim());
+    const bubble=[...document.querySelectorAll('.msg-row.assistant .bubble')].at(-1);
+    return {user, speech:bubble?.querySelector('.assistant-speech')?.textContent.trim(),
+      detail:bubble?.querySelector('.assistant-detail')?.textContent.trim()};
+  });
+  check('a typed question is answered', bubbles.user.join('|') === '你好' &&
+    bubbles.speech === '你好，我在电脑上。' && bubbles.detail === '你好，我在电脑上。', bubbles);
   check('the answer is spoken in the browser', asked.tts.some((t) => t.includes('我在电脑上')) && await page.evaluate(() => window.__played) > 0, asked.tts);
   const system = asked.chat[0].messages[0].content;
   check('the assistant knows it is on a computer', system.includes('运行在电脑上') && system.includes('patch_cards'));
