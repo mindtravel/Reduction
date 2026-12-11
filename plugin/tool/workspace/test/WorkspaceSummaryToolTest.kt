@@ -1,10 +1,12 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.inspectModelCalls
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -80,8 +82,11 @@ class WorkspaceSummaryToolTest {
 
         assertEquals(listOf("text"), lab.spec.parameters.map { it.name })
         assertTrue(lab.spec.parameters.single().required)
-        assertFalse("the project must come from the binding, not an argument",
-            runCatching { lab.execute("""{"text":"越权","project":"personal"}""") }.isSuccess)
+        // The declaration is the contract: the central validator refuses an undeclared project argument.
+        val rejected = inspectModelCalls(
+            listOf(ToolCall("call-1", WorkspaceSummaryTool.NAME, """{"text":"越权","project":"personal"}""")),
+            listOf(lab.spec), ToolRequirement.AUTO)
+        assertEquals(1, rejected.size)
         assertTrue(summaries.read().isEmpty())
 
         lab.execute("""{"text":"实验室"}""")

@@ -52,7 +52,6 @@ class WorkspaceTools(
     private fun bind(tool: ChatTool, origin: String, enabled: () -> Boolean, effect: (JSONObject) -> WorkspaceToolEffect,
                      checkArguments: (JSONObject) -> Unit = {}) {
         val name = tool.spec.name
-        require(name !in entries) { "重复的工具名：$name" }
         val guarded = object : ChatTool by tool {
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {

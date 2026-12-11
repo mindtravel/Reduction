@@ -8,7 +8,7 @@
       "plugins": {
         "harness": ["superagent"],
         "model": ["deepseek", "completions"],
-        "tool": ["calculator", "github", "search", "article", "workspace", "zhihu", "wechat", "email"],
+        "tool": ["calculator", "github", "search", "article", "workspace", "zhihu"],
         "device": ["desktop-capture", "mika", "tailscale"],
         "standard": ["cards", "chat", "settings", "tasks", "ui", "voice"],
         "skill": ["skill"]

@@ -16,7 +16,6 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.TicketFolderGrant
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.TicketGrantStore
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
@@ -395,7 +394,7 @@ internal class DesktopSuperAgent(
     private fun ticketGrant(binding: DesktopWorkspaceBinding, ticket: Ticket?): TicketGrant {
         if (ticket == null) {
             val snapshot = settings()
-            return TicketGrant.readOnly(cardGrant(binding.project, snapshot), ticketFolders(binding.project, snapshot))
+            return TicketGrant.readOnly(cardGrant(binding.project, snapshot))
         }
         return ticketGrants.ensure(ticket.id) {
             // A ticket created before this build has no grant; derive it once with the old gate.
@@ -407,28 +406,13 @@ internal class DesktopSuperAgent(
     private fun createdBeforeInstalled(at: String): Boolean =
         runCatching { java.time.Instant.parse(at).isBefore(grantsInstalledAt) }.getOrDefault(false)
 
-    private fun ticketFolders(project: String, snapshot: AppSettings): List<TicketFolderGrant> {
-        // The beta workspace sees every authorized folder; the legacy office sees its bound tree.
-        val directories = if (builtinWorkspace.multiRoot) snapshot.agentDirectories else runCatching {
-            workspaceDirectories(
-                requireNotNull(snapshot.agentDirectories.singleOrNull { it.projectId == project }) { "工作区未绑定" }.path,
-                snapshot.agentDirectories
-            )
-        }.getOrElse { snapshot.agentDirectories.filter { it.projectId == project } }
-        return directories.distinctBy { it.path.replace('\\', '/').trimEnd('/').lowercase() }
-            .map { TicketFolderGrant(it.path, it.writable && it.hasWriteFlag) }
-    }
-
     /** Newly accepted tickets get an explicit capability allow-list. */
     private fun deriveTicketGrant(project: String): TicketGrant {
         val snapshot = settings()
         val workspace = cardGrant(project, snapshot)
         return TicketGrant(
-            folders = ticketFolders(project, snapshot),
             workspace = workspace,
-            capabilities = TicketGrant.freshCapabilities(project, workspace.personal),
-            network = snapshot.webSearchEnabled,
-            irreversible = com.mindtravel.reduction.runtime.permissions.TicketConfirmation.FORBIDDEN
+            capabilities = TicketGrant.freshCapabilities(workspace.personal)
         )
     }
 
@@ -436,7 +420,7 @@ internal class DesktopSuperAgent(
     private fun legacyTicketGrant(project: String): TicketGrant {
         val snapshot = settings()
         val workspace = cardGrant(project, snapshot)
-        return TicketGrant.legacy(workspace, ticketFolders(project, snapshot), network = snapshot.webSearchEnabled)
+        return TicketGrant.legacy(workspace)
     }
 
     private inner class Context(val runtime: WorkspaceRuntime, val host: DesktopSuperAgentWorkspaceHost) {

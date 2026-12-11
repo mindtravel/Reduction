@@ -187,6 +187,8 @@ private fun ToolParam.schema(): JSONObject = JSONObject().apply {
 private fun JSONObject.putFields(fields: List<ToolParam>) {
     put("properties", JSONObject().apply { for (field in fields) put(field.name, field.schema()) })
     put("required", JSONArray(fields.filter { it.required }.map { it.name }))
+    // The declared parameters are the whole contract: the central validator refuses undeclared keys.
+    put("additionalProperties", false)
 }
 
 @ConsistentCopyVisibility

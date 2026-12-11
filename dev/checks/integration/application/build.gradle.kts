@@ -21,8 +21,8 @@ val productionModules = listOf(
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",
     ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:completions",
-    ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article", ":plugin:tool:email",
-    ":plugin:tool:github", ":plugin:tool:wechat", ":plugin:tool:zhihu",
+    ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
+    ":plugin:tool:github", ":plugin:tool:zhihu",
     ":plugin:device:mika", ":plugin:device:tailscale",
     ":plugin:harness:shared", ":plugin:skill"
 )

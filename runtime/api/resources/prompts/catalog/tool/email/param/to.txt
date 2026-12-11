@@ -1,1 +1,0 @@
-收件人；send/draft 时可填，缺省用 SMTP_TO
