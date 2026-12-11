@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.platform.desktopcommon.cards
 
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.platform.AccountRuntime
 import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
@@ -76,7 +75,6 @@ class DesktopCompanyPlatformCardPageSlicerTest {
         override val execution: DesktopExecution = object : DesktopExecution {
             override val nativeWorkspacePaths = false
             override fun python(script: String, useConfiguredReader: Boolean): Process = unused()
-            override fun nativeWorkerExecutor(data: File): WorkerExecutor? = unused()
         }
         override val account: AccountRuntime = object : AccountRuntime {
             override val accountSupported = false

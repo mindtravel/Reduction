@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.checks.application.core.card
 
+import com.mindtravel.reduction.checks.application.core.card.editorDelete
+import com.mindtravel.reduction.checks.application.core.card.editorMove
+import com.mindtravel.reduction.checks.application.core.card.editorRestore
+
 import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
 
 import com.mindtravel.reduction.checks.application.feature.chat.data.testCards
@@ -64,7 +68,7 @@ class PublicExportSnapshotTest {
         check(cards.save("资料/会议", "edited"))
         assertThrows(IllegalStateException::class.java) { beforeEdit.requireCurrent() }
         val beforeMove = snapshot()
-        check(cards.rename(id, "个人/会议"))
+        check(cards.editorMove(id, "个人/会议"))
         assertThrows(IllegalArgumentException::class.java) { beforeMove.requireCurrent() }
         assertThrows(IllegalArgumentException::class.java) { snapshot() }
     }

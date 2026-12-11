@@ -135,10 +135,6 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）收起到托盘，保留同一个实例和托盘图标。从托盘打开主面板或重复启动 `--panel 1` 时，同时恢复桌宠；主动退出后注销图标并结束进程。运行 `dev/checks/platform/windows/pet-tray.ps1 -ShellDirectory <已构建桌宠目录>`，在独立副本和合成服务中检查这些行为，并验证任务栏重建后图标恢复。[托盘回归](../../dev/checks/platform/windows/PetTrayCheck.cs)
 
-## Windows 工作区授权的保存
-
-保存新目录或收窄原授权时，原执行器须确认受影响的任务已经停止。旧记录缺退出回执时，可以用对应任务的有效进程身份、已核对的 Windows 重启时间和当前进程查询证明它早于本次启动结束。活进程、子进程或无法核实的状态继续等待原停机回执。历史记录保留原样。回归同时核对设置文件和执行状态。[原生设置保存契约](../../dev/checks/integration/desktop-windows/test/host/WindowsPermissionSaveContract.kt)
-
 ## 聊天输入框
 
 文字输入和已发送历史的接口由[对话输入框状态图](../plugin/standard/chat/chat-composer.md)定义。按 ↓ 回到底部恢复暂存的新草稿，宿主接受发送后追加一条并清空输入框。回归按图中的边验证实际操作、刷新和宿主回读。

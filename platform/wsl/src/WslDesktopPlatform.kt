@@ -18,7 +18,6 @@ import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABL
 
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
 
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
@@ -138,8 +137,6 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
         if (!File("/proc/self").isDirectory) throw ToolProblem("executor_unavailable", "需要 Linux 或 WSL 的 Bash 和 Bubblewrap")
         return arguments
     }
-
-    override fun nativeWorkerExecutor(data: File): WorkerExecutor? = null
 
     override fun packageIdentity(): JSONObject? = null
 

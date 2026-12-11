@@ -119,7 +119,7 @@ class OverlayCardEditorTest {
             val before = f.revision()
             editor.update("浮窗旧版本上的编辑")
             when (change) {
-                "move" -> assertTrue(f.cards.rename(f.id, "新目录/笔记"))
+                "move" -> assertTrue(f.cards.moveThroughEditor(f.id, "新目录/笔记"))
                 "attachment" -> f.cards.attach(f.id, "原件.txt", "text/plain", ByteArrayInputStream("原件内容".toByteArray()))
                 "purpose" -> assertTrue(f.cards.save("原目录/笔记", "原文", "新用途"))
                 else -> { f.externalWrite("临时新正文"); f.externalWrite("原文") }
@@ -232,4 +232,13 @@ class OverlayCardEditorTest {
         assertTrue(f.sent.isEmpty())
         assertEquals(CardDocument.from("原文"), f.body())
     }
+}
+
+private fun CardRepository.moveThroughEditor(id: String, target: String): Boolean {
+    val snapshot = JSONObject(cardEditorSnapshot(id))
+    val request = JSONObject().put("scope", snapshot.getString("scope"))
+        .put("operationId", UUID.randomUUID().toString())
+        .put("action", "move").put("cardId", id)
+        .put("revision", snapshot.getString("revision")).put("path", target)
+    return JSONObject(submitCardWrite(request.toString())).getString("status") == "moved"
 }

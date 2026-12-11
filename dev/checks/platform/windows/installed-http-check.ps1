@@ -317,7 +317,6 @@ try {
         path = $path
         content = $seededContent
         purpose = 'regression'
-        rejectExistingPath = $true
     }
     $created = ConvertFrom-Json -InputObject ([string](Invoke-BridgeResult 'submitCardWrite' (StringArgs (ConvertTo-Json -InputObject $create -Compress))))
     $cardId = [string]$created.cardId

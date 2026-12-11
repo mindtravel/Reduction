@@ -240,7 +240,7 @@ class SuperAgentShellExitTest {
 
     private fun Fixture.protocolFailure(mode: String): Pair<com.mindtravel.reduction.runtime.loading.tool.ToolProblem, JSONObject> {
         val encoder = java.util.Base64.getEncoder()
-        val production = requireNotNull(WorkspaceFileToolProvider::class.java.getResourceAsStream("/card-cli/sandbox.py")).use { encoder.encodeToString(it.readBytes()) }
+        val production = requireNotNull(WorkspaceFileToolProvider::class.java.getResourceAsStream("/workspace-supervisor.py")).use { encoder.encodeToString(it.readBytes()) }
         // The observer owns a disposable real supervisor. It can suppress a receipt but never invent one.
         val observer = """
             import base64,json,os,subprocess,sys

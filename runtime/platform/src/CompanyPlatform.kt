@@ -43,13 +43,6 @@ interface CompanyPlatform : PlatformProcesses, CardRuntime, GitRuntime {
     val configDir: File
     fun openFolder(folder: File)
     fun workspaceSupervisor(): WorkspaceCommandSupervisor
-
-    /**
-     * The Shell owns its own supervisor bootstrap. A platform that runs the Shell through its
-     * general workspace supervisor keeps the default; the Linux launcher replaces it with the
-     * sandbox Shell bootstrap.
-     */
-    fun workspaceSupervisor(shellBootstrap: String): WorkspaceCommandSupervisor = workspaceSupervisor()
 }
 
 /**

@@ -18,7 +18,4 @@ class WslCompanyPlatform(
 
     override fun workspaceSupervisor(): WorkspaceCommandSupervisor =
         supervisors.create(::startLinuxWorkspaceScope)
-
-    override fun workspaceSupervisor(shellBootstrap: String): WorkspaceCommandSupervisor =
-        WorkspaceCommandSupervisor { startLinuxWorkspaceScope(shellBootstrap) }
 }

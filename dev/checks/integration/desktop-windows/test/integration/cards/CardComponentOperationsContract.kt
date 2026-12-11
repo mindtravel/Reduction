@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
+import com.mindtravel.reduction.checks.desktopwindows.support.deleteThroughEditor
+import com.mindtravel.reduction.checks.desktopwindows.support.moveThroughEditor
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
@@ -441,7 +444,7 @@ object CardComponentOperationsContract {
         var id=cards.create(title,"initial").value
             private set
         fun replaceCard() {
-            cards.delete(id)
+            cards.deleteThroughEditor(id)
             id=cards.create(title,"replacement").value
         }
         val media=listOf("image/png","audio/wav","video/mp4").mapIndexed { index,type ->
