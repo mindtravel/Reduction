@@ -17,10 +17,12 @@ import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -159,6 +161,39 @@ class BetaWorkspaceTest {
             assertEquals(0, owner.read("reduction", null, 0).getJSONArray("tickets").length())
             assertEquals(beta.root.canonicalFile, owner.bindingFor(DesktopBetaWorkspace.ID).root.canonicalFile)
             assertTrue(owner.openWorkspaceIds().isEmpty())
+        } finally { owner.close() }
+    }
+
+    /**
+     * The person wants the executor to read the whole workspace. That means every authorized
+     * folder is mounted, each with its own writable flag, and the card grant is not narrowed to
+     * one workspace's cards. This pins today's beta behaviour so a later change cannot tighten it.
+     */
+    @Test fun betaExecutorMountsEveryAuthorizedFolderAndReadsEveryCard() {
+        val data = folder.newFolder("data")
+        val config = folder.newFolder("config")
+        val writable = folder.newFolder("reduction")
+        val readOnly = folder.newFolder("study")
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val settings = AppSettings(agentDirectories = listOf(
+            AgentDirectory(writable.path, true, projectId = "reduction"),
+            AgentDirectory(readOnly.path, false, projectId = "study"),
+        ))
+        val beta = DesktopBetaWorkspace(data)
+        val owner = owner(data, config, config, settings, store, beta) { beta.stateDirectory }
+        try {
+            val grant = owner.cardGrant(DesktopBetaWorkspace.ID)
+            assertNull("the executor reads every card, not only one workspace's cards", grant.cardNames)
+            assertTrue(grant.card.containsAll(setOf("read", "deliver", "edit")))
+
+            val authorized = WorkspaceAccess.readAll(beta.effectiveSettings(settings), { File(it) })
+            val mounts = workspaceCommandMounts(beta.multiRoot, authorized, beta.root, true)
+            val byPath = mounts.associate { it.directory.canonicalFile to it.writable }
+            assertEquals("every authorized folder is mounted",
+                setOf(writable.canonicalFile, readOnly.canonicalFile, beta.root.canonicalFile), byPath.keys)
+            assertTrue("a writable folder stays writable for the executor", byPath.getValue(writable.canonicalFile))
+            assertFalse("a read-only folder stays read-only for the executor", byPath.getValue(readOnly.canonicalFile))
+            assertTrue("the hidden workspace root stays writable", byPath.getValue(beta.root.canonicalFile))
         } finally { owner.close() }
     }
 

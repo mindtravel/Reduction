@@ -143,6 +143,19 @@ internal fun composedSessionPrompt(
     return if (role != SessionRole.orchestrator && !workerSuffix.isNullOrBlank()) base + "\n\n" + workerSuffix else base
 }
 
+/**
+ * The command mounts a workspace hands its executor. A multi-root harness (beta) reaches every
+ * authorized folder with its own writable flag; a single-root harness keeps only its bound root.
+ */
+internal fun workspaceCommandMounts(
+    multiRoot: Boolean,
+    authorized: List<WorkspaceAccess>,
+    boundRoot: File,
+    boundWritable: Boolean,
+): List<WorkspaceCommandMount> =
+    if (multiRoot) authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
+    else listOf(WorkspaceCommandMount(boundRoot, boundWritable))
+
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
     private val peer: DesktopPeerAuthority,
@@ -213,7 +226,7 @@ internal class DesktopSuperAgent(
     private fun settings() = builtinWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
         AssistantWorkspaceAccess.resolve(builtinWorkspace.effectiveSettings(snapshot), ::scope)
-    private fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
+    internal fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
         WorkflowPolicy.cardGrant(project, builtinWorkspace.defaultGrant(project, snapshot))
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
@@ -329,9 +342,8 @@ internal class DesktopSuperAgent(
                     ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
                 // The personal harness still exposes only its bound root to commands; the beta
                 // harness opts into every authorized root with its own writable flag.
-                val workspaceMounts = if (builtinWorkspace.multiRoot)
-                    authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
-                else listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable))
+                val workspaceMounts = workspaceCommandMounts(builtinWorkspace.multiRoot, authorized,
+                    binding.root, directoryAccess.writable)
                 val protectedPaths = builtinWorkspace.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
                 // The Windows launcher keeps its private staging under the application's own state
                 // directory, never in the system temp directory a broad authorization may mount.
