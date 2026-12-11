@@ -10,6 +10,29 @@
 - 程序生成的视图根据底层数据重建，不作为第二份事实。
 - 运行时只打开当前 schema。存在旧资料而没有已完成初始化的当前库时，拒绝创建空库；原件不改写。
 
+## 应用会话存储（唯一事实）
+
+应用自己的会话状态只放在 `native-runtime/session-log.sqlite3` 一个数据库里。对话交付回执、Assistant 待答问题和随后的视图都读写这个文件，不再各自建库。
+
+- `session_store_schema` 只有一行 `version`，当前为 1。版本更高时拒绝打开并说明原因；空库和只有部分表的库会补齐缺的表。
+- `session_event` 是只追加日志：`seq` 单调递增，另存会话 id、事件类型、内容 JSON、时间和来源。更新或删除日志会被数据库触发器拒绝。
+- 读取按会话和序号向前翻页；截断或损坏的记录会连同序号明确报错，不会静默跳过。
+- 交付回执表、问题表及其行变更由同一事务写入日志；这些表是日志的投影，可用 `SessionProjection.rebuild` 只凭日志重建。日志由 SQLite 事务和 WAL 保护，同一进程多线程读写安全；单实例仍由 `DataDirectoryLock` 约束。
+
+`orchestrator.sqlite` 和 `sessions.sqlite` 属于固定版本 SuperAgent 引擎，是可重建缓存，不是应用会话事实来源。任务计数可以继续只读查询这份缓存；同样的工单快照写入日志后，`SessionProjection.taskCounts` 能只凭日志得到一致结果。
+
+```mermaid
+flowchart LR
+  L["session_event<br/>只追加日志"] ==> D["交付回执视图"]
+  L ==> Q["待答问题视图"]
+  L -.-> C["任务计数重建"]
+  E["orchestrator.sqlite<br/>引擎缓存"] -.-> C
+```
+
+### 从旧版本迁移
+
+打开旧数据目录时，应用扫描 `native-runtime` 下的 `conversation-delivery.sqlite3` 和 `assistant-questions.sqlite3`，把表中的记录复制进新库。每个旧文件先复制为同名 `.pre-session-log.bak`，原文件保留不动；迁移成功后写入 `legacy_session_migration` 标记，重复打开不会重复复制。复制中途失败时，原文件仍在，下一次打开可继续；无法识别的文件不会被改写或阻塞其他文件。
+
 ## SQLite 事务
 
 数据库接口负责类型、事务和资源关闭。一次写入要么完整提交，要么回滚；重试沿用原操作身份。

@@ -470,7 +470,7 @@ internal class DesktopSuperAgent(
         val panel = ManagementApi(SuperAgentRuntimeHttpHost(runtime, services, servicesHost))
         val delivery = SuperAgentConversationDelivery(
             ConversationDeliveryScope(binding.workspace.id, binding.workspace.bindingId, binding.libraryId),
-            JdbcSqliteDatabase(File(runtime.config.stateDirectory, "conversation-delivery.sqlite3")),
+            JdbcSqliteDatabase(com.mindtravel.reduction.app.desktopsuperagent.superagent.SessionStore.file(data)),
             object : ConversationDeliveryHost {
                 override val lifetime get() = runtime.lifetime
                 override fun <T> authorized(scope: ConversationDeliveryScope, access: ConversationDeliveryAccess, action: () -> T): T =

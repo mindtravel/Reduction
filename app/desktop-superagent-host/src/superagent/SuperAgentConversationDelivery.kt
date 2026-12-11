@@ -12,6 +12,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
+import com.mindtravel.reduction.plugin.harness.shared.SessionSchema
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -129,21 +130,15 @@ class SuperAgentConversationDelivery(
     init {
         try {
             database.transaction { sql->
-                val tables=sql.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").map{it.text(0)}
-                require(tables.isEmpty()||"conversation_delivery_schema" in tables){"Not a conversation-delivery database"}
-                if(tables.isNotEmpty()) {
-                    val rows=sql.query("SELECT version,scope FROM conversation_delivery_schema")
-                    require(rows.size==1&&rows[0].long(0)==1L&&JSONObject(rows[0].text(1)).similar(scope.value())){"Conversation-delivery schema or scope differs"}
-                }else{
-                    sql.execute("CREATE TABLE conversation_delivery_schema(version INTEGER NOT NULL,scope TEXT NOT NULL)")
-                    sql.execute("INSERT INTO conversation_delivery_schema VALUES(1,?)",encode(scope.value()))
-                }
-                sql.execute("CREATE TABLE IF NOT EXISTS conversation_route(id TEXT PRIMARY KEY,value TEXT NOT NULL)")
-                sql.execute("CREATE TABLE IF NOT EXISTS conversation_message(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,core_id TEXT UNIQUE NOT NULL,route TEXT NOT NULL,value TEXT NOT NULL,offerable INTEGER NOT NULL DEFAULT 1)")
-                sql.execute("CREATE TABLE IF NOT EXISTS conversation_offer(message TEXT NOT NULL,recipient TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(message,recipient))")
-                sql.execute("CREATE TABLE IF NOT EXISTS conversation_receipt(message TEXT NOT NULL,recipient TEXT NOT NULL,displayed TEXT,saved_at INTEGER,cleared_at INTEGER,legacy_at INTEGER,PRIMARY KEY(message,recipient))")
-                sql.execute("CREATE TABLE IF NOT EXISTS conversation_clear(recipient TEXT PRIMARY KEY,cutoff INTEGER NOT NULL)")
-                sql.execute("CREATE TABLE IF NOT EXISTS conversation_confirmation(seq INTEGER PRIMARY KEY AUTOINCREMENT,message TEXT UNIQUE NOT NULL,outcome TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0)")
+                // The delivery receipt tables are a rebuildable view of the one session log, so
+                // this database may be shared with the question store and other workspaces.
+                SessionSchema.installCore(sql)
+                SessionSchema.installConversationTables(sql)
+                val rows=sql.query("SELECT version,scope FROM conversation_delivery_schema")
+                require(rows.all{it.long(0)==SessionSchema.CURRENT_VERSION}){"Conversation-delivery schema version differs"}
+                if(rows.none{JSONObject(it.text(1)).similar(scope.value())})
+                    sql.execute("INSERT INTO conversation_delivery_schema VALUES(?,?)",SessionSchema.CURRENT_VERSION,encode(scope.value()))
+                SessionSchema.installTriggers(sql)
             }
         }catch(error:Throwable){runCatching{database.close()};throw error}
         lifetimeRegistration=host.lifetime.onCancel{cancelWaits(CancellationException("Delivery owner stopped before Source confirmation"))}

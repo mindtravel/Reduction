@@ -10,7 +10,7 @@ flowchart LR
 
 回复不等手机。Beta 1.0.163 里它等发起设备确认，手机离线期间负责人会话停在这次回复上，后面的请求全部评估超时。
 
-`SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它保存经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实。它不读取旧任务账本，也不保存另一套 Ticket 或 Assignment 状态。
+`SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它把经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实写入应用会话库 `native-runtime/session-log.sqlite3`。同一文件里的 `session_event` 是只追加的事实日志，交付表是它的投影；固定版本引擎的 `orchestrator.sqlite` 和 `sessions.sqlite` 只是可重建缓存。它不读取旧任务账本，也不保存另一套 Ticket 或 Assignment 状态。
 
 ## 身份与授权
 

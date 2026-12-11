@@ -4,9 +4,10 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.LegacySessionMigration
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SessionStore
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
-import java.io.File
 
 /**
  * The beta harness keeps one runtime for the whole app behind an internal workspace. It is a
@@ -22,6 +23,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
 
     override fun create(context: PluginContext): DesktopTaskHarness {
         val services = context.require(DesktopHarnessServices::class.java)
+        LegacySessionMigration.migrate(services.data)
         val beta = DesktopBetaWorkspace(services.data)
         val tools = SuperAgentTools(services.integration, services.toolPlugins, services.savedSettings)
         val conversationHost = BetaConversationHost(services.conversation)
@@ -40,12 +42,13 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             standing = conversationHost.relay,
         )
         val harness = conversationHost.harness(desktopSuperAgentHarness(
-            File(beta.stateDirectory, "assistant-questions.sqlite3"),
+            SessionStore.file(services.data),
             activePhone = { services.peer.current() },
             receiveAnswer = { message, note, deliveryId, session ->
                 services.conversation().submit(message, note, emptyList(), trace = session,
                     deliveryId = deliveryId, privateRouting = true)
             },
+            sessionLog = true,
         ) { superAgent })
         return object : DesktopTaskHarness by harness {
             override fun conversation(): ChatEngine = conversationHost.engine {
