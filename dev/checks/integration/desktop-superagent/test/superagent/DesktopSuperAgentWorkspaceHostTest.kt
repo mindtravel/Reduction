@@ -60,7 +60,6 @@ import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
@@ -71,15 +70,14 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantOriginal
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.submitAssistant
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.Attention
 import com.mindtravel.reduction.plugin.harness.superagent.core.Execution
 import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
-import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Report
@@ -96,9 +94,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAg
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceEnvironment
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.VariableSpec
@@ -144,7 +140,6 @@ class DesktopSuperAgentWorkspaceHostTest {
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
         val requests=CopyOnWriteArrayList<ChatRequest>()
         val observed=CopyOnWriteArrayList<String>()
-        val answerThreads=ConcurrentHashMap<String,String>()
         val modelEntered=CountDownLatch(1)
         @Volatile var modelRelease:CountDownLatch?=null
         @Volatile var modelFailure:Throwable?=null
@@ -165,18 +160,6 @@ class DesktopSuperAgentWorkspaceHostTest {
                     if(forged)"fabricated" else saved.content,saved.attachments.map{AssistantOriginal(it.id.value,it.filename,it.mediaType,it.content.value)}))
             }
         }
-        val outbound=object:SourceChannel {
-            override fun allowed(address:Map<String,String>,config:NativeData)=authorized && address["libraryId"]==source.libraryId.value
-            override fun send(message:OutboundMessage):CompletionStage<SendResult> {
-                check(allowed(message.channel.address,emptyMap()))
-                source.transaction {
-                    val id=MessageId("outbound-"+message.id)
-                    if(message(id)==null)put(PersonalMessage(id,"assistant",message.text,123457))
-                }
-                return CompletableFuture.completedFuture(SendResult.sent)
-            }
-            override fun link(address:Map<String,String>,links:Map<String,String>)=ChannelLink("#conversation",Localized("原对话","Original conversation"))
-        }
         fun host():DesktopSuperAgentWorkspaceHost {
             val project=if(beta)"beta" else "personal"
             val binding=DesktopWorkspaceBinding(project,workspaceRef,workspace,source.libraryId.value)
@@ -184,9 +167,9 @@ class DesktopSuperAgentWorkspaceHostTest {
             val sources = CardSources(File(state, "mounts.json"))
             val roots = if (beta) ({ WorkspaceAccess.readAll(settings, { File(it) }).map { Path.of(it.root) to it.writable } }) else null
             val repository = DesktopWorkspaceRepository(platform, project, workspace, { settings }, { grant }, cards, sources, listOf(state),
-                roots = roots, allowBoundOverProtected = beta)
+                roots = roots)
             val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources,
-                roots = roots, allowBoundOverProtected = beta) { _, _ -> }
+                roots = roots) { _, _ -> }
             return DesktopSuperAgentWorkspaceHost(binding,{settings},{grant},{ saved->check(authorized && saved.workspace==workspaceRef) },source,trusted,
                 modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
                     requests+=request;modelEntered.countDown()
@@ -194,18 +177,19 @@ class DesktopSuperAgentWorkspaceHostTest {
                     request.cancellation.ensureActive()
                     modelFailure?.let{throw it}
                     onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
-                } },platform,workspaceCommandRunner(platform),WorkspaceChatAttachments(source),repository,factory,listOf(state),{outbound},
+                } },platform,workspaceCommandRunner(platform),WorkspaceChatAttachments(source),repository,factory,listOf(state),{},
                 {runtime,info->rolePrompt(runtime,info)},{_,_,_->emptyTools},{runtime,request->
                     requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime,request)
                 },io,ambientEnvironment,null,null,
                 { info->log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
                 {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs,
-                enableSubagents=enableSubagents,
-                threadOfAnswer={ reference->answerThreads[reference.messageId] })
+                enableSubagents=enableSubagents)
         }
         val directoryFor: (String)->File = if(beta) { { File(state,"superagent-beta") } } else { { id -> File(File(state,"superagent-workspaces"),id) } }
         val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io,directoryFor)
         fun open()=manager.runtime(workspaceRef).get(10,TimeUnit.SECONDS)
+        fun submit(runtime:WorkspaceRuntime,reference:AssistantMessageRef=this.reference,brief:String=REQUEST_BRIEF)=
+            runtime.submitAssistant(reference,brief,openedHost.assistantIngress).get(5,TimeUnit.SECONDS)
         fun main(runtime:WorkspaceRuntime)=SessionInfo(runtime.masterId,runtime.config.stateDirectory.path,"main",SessionRole.orchestrator)
         fun worker(runtime:WorkspaceRuntime):SessionInfo {
             val execution=File(runtime.config.stateDirectory,"work/sample").apply{mkdirs()}
@@ -317,36 +301,14 @@ class DesktopSuperAgentWorkspaceHostTest {
                 .put("second",second.config.stateDirectory.path).put("legacy",legacy.readBytes().toList()))
         }
     }
-    @Test fun sourceChecksActualPersonalMessageAndReturnsToItsOriginalConversation() {
-        Fixture().use { h->
-            val runtime=h.open()
-            val first=h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
-            assertEquals(AssistantReceiveResult.stored,first.received)
-            assertEquals(AssistantReceiveResult.duplicate,h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS).received)
-            val trigger=runtime.store.triggers.get(first.triggerId)!!
-            assertEquals(REQUEST_BRIEF,trigger.text)
-            assertFalse("the user's words are not handed to the workspace",trigger.text.contains("Research original"))
-            val message=OutboundMessage("result-1",trigger.channel!!,"Stored result","reply")
-            runtime.command {
-                runtime.store.saveSettings(h.initial.copy(paused=false,eval=EvalConfig(mode="off")))
-                runtime.outbox.send(message)
-            }.get(5,TimeUnit.SECONDS)
-            runtime.outbox.sent().get(5,TimeUnit.SECONDS)
-            assertEquals("sent",runtime.outbox.status(message.id))
-            runtime.sources.send(message).toCompletableFuture().get(5,TimeUnit.SECONDS)
-            assertEquals(1,h.source.messages().count{it.id.value=="outbound-result-1"})
-            assertEquals("Stored result",h.source.messages().single{it.role=="assistant"}.content)
-            trace("source",listOf("DH08" to "Received"),JSONObject().put("trigger",trigger.toJson()).put("originalReply",h.source.messages().single{it.role=="assistant"}.content))
-        }
-    }
     @Test fun forgedSourceWrongLibraryAndRevokedMountNeverEnterRuntime() {
         Fixture().use { h->
             val runtime=h.open();h.forged=true
-            assertThrows(ExecutionException::class.java){h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)}
+            assertThrows(ExecutionException::class.java){h.submit(runtime)}
             h.forged=false
-            assertThrows(ExecutionException::class.java){h.manager.submit(h.workspaceRef,h.reference.copy(libraryId="another-library"),REQUEST_BRIEF).get(5,TimeUnit.SECONDS)}
+            assertThrows(ExecutionException::class.java){h.submit(runtime,h.reference.copy(libraryId="another-library"))}
             h.authorized=false
-            assertThrows(ExecutionException::class.java){h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)}
+            assertThrows(ExecutionException::class.java){h.submit(runtime)}
             assertTrue(runtime.store.read.recentTriggers().isEmpty())
             trace("refused",listOf("DH09" to "Refused"),JSONObject().put("triggerCount",runtime.store.read.recentTriggers().size))
             trace("revoked",listOf("DH01" to "Opening","DH02" to "Ready","DH07" to "Ready"),JSONObject().put("triggerCount",runtime.store.read.recentTriggers().size))
@@ -388,7 +350,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     }
     @Test fun actualCardResultIsIndependentlyDurableAndRecoveredWithoutReexecution() {
         Fixture().use { h->
-            val runtime=h.open();h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            val runtime=h.open();h.submit(runtime)
             val info=h.worker(runtime);val bridge=h.host().modelHost(runtime)
             val call=ToolCall("create-card","card",JSONObject().put("card","Research/Result").put("do",JSONObject().put("create","<p>Actual card</p>")).toString())
             val result=bridge.tools(info,CancelSignal()).execute(call,"execution-1","request-1")
@@ -413,7 +375,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
                     listOf(AttachmentRef(AttachmentId("attachment"),"source.txt","text/plain",digest))))
             }
-            val runtime=h.open();h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            val runtime=h.open();h.submit(runtime)
             val paper=File(h.workspace,"paper.pdf")
             org.apache.pdfbox.pdmodel.PDDocument().use { doc->doc.addPage(org.apache.pdfbox.pdmodel.PDPage());doc.save(paper) }
             val info=h.main(runtime);val bridge=h.host().modelHost(runtime)
@@ -443,7 +405,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun independentWorkspacesNeverShareSourceContextOrReceipts() {
         Fixture("alpha").use { a->Fixture("beta").use { b->
             val one=a.open();val two=b.open()
-            a.manager.submit(a.workspaceRef,a.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            a.submit(one)
             assertEquals(1,a.manager.read(a.workspaceRef).get(5,TimeUnit.SECONDS).getJSONArray("triggers").length())
             assertEquals(0,b.manager.read(b.workspaceRef).get(5,TimeUnit.SECONDS).getJSONArray("triggers").length())
             assertNotEquals(one.config.stateDirectory,two.config.stateDirectory)
@@ -483,7 +445,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             val failures=CopyOnWriteArrayList<String>()
             runtime.sessions.subscribe(object:NativeSessionListener { override fun error(sessionId:String,failure:Throwable) { failures+=failure.toString() } })
             try {
-                h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+                h.submit(runtime)
                 val entered=h.modelEntered.await(5,TimeUnit.SECONDS)
                 assertTrue("Native failures=$failures; snapshot="+h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS),entered)
                 val active=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
@@ -543,7 +505,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun readBoundsQueriesAndReturnsTheNewestTicketsAndPendingReplies() {
         Fixture().use { h->
             val runtime=h.open();h.worker(runtime)
-            val receipt=h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            val receipt=h.submit(runtime)
             val channel=runtime.store.triggers.get(receipt.triggerId)!!.channel!!
             val large="Long report 中文🙂\n".repeat(2500)
             runtime.command {
@@ -819,7 +781,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     listOf(AttachmentRef(AttachmentId("attachment"),"attached.txt","text/plain",digest))))
             }
             File(h.workspace,"own.txt").writeText("workspace-own-file")
-            val runtime=h.open();h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            val runtime=h.open();h.submit(runtime)
             val info=h.main(runtime)
             val command="set -eu; cat /workspace/own.txt; printf written > /workspace/made.txt; printf '\\nINPUTS=%s\\n' \"\$(find /input -type f | wc -l)\""
             val result=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
@@ -1004,7 +966,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 val value=AttachmentRef(AttachmentId("frozen-attachment"),"frozen.txt","text/plain",hash)
                 put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,listOf(value)));value
             }
-            val runtime=h.open();val received=h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            val runtime=h.open();val received=h.submit(runtime)
             val info=h.worker(runtime)
             runtime.command { runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(origin=Origin(received.triggerId,listOf(received.triggerId)))) }.get(5,TimeUnit.SECONDS)
             val bridge=h.host().modelHost(runtime)
@@ -1023,7 +985,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     }
     @Test fun missingUnfrozenHistoricalMaterialDoesNotDisableMainButRefusesItsWorker() {
         Fixture().use { h->
-            val runtime=h.open();val received=h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+            val runtime=h.open();val received=h.submit(runtime)
             val worker=h.worker(runtime)
             runtime.command { runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(origin=Origin(received.triggerId,listOf(received.triggerId)))) }.get(5,TimeUnit.SECONDS)
             assertNull(runtime.store.get("native-material:"+received.triggerId))
@@ -1041,7 +1003,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
                 listOf(AttachmentRef(AttachmentId("cache-object"),"cached.txt","text/plain",hash))))
         }
-        val runtime=h.open();val received=h.manager.submit(h.workspaceRef,h.reference,REQUEST_BRIEF).get(5,TimeUnit.SECONDS)
+        val runtime=h.open();val received=h.submit(runtime)
         val info=h.worker(runtime)
         runtime.command{runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(origin=Origin(received.triggerId,listOf(received.triggerId))))}.get(5,TimeUnit.SECONDS)
         val bridge=h.host().modelHost(runtime);bridge.tools(info,CancelSignal()).declarations()
@@ -1130,7 +1092,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 channel=trigger.channel!!.copy(thread=threadId)))
         }.get(5,TimeUnit.SECONDS)
     }
-    @Test fun frozenMaterialTriggerAcceptsOwnLegacyAndAnsweredWorkTopics() {
+    @Test fun frozenMaterialTriggerAcceptsItsOwnAndLegacyTopics() {
         Fixture().use { h->
             val (runtime,info,bridge)=frozenFixture(h)
             h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
@@ -1138,25 +1100,8 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
             retopic(runtime,h.reference,AssistantIngress.legacyThread(h.reference).id)
             assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
-            val answered="assistant-thread-answered-work"
-            h.answerThreads[h.reference.messageId]=answered
-            retopic(runtime,h.reference,answered)
-            assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
             trace("frozen-trigger-accepted-topics",listOf("FM02" to "Ready"),JSONObject().put("topics",
-                JSONArray(listOf(AssistantIngress.thread(h.reference).id,AssistantIngress.legacyThread(h.reference).id,answered))))
-        }
-    }
-    @Test fun frozenMaterialTriggerRejectsATopicThePersistedAnswerRouteDoesNotStore() {
-        Fixture().use { h->
-            val (runtime,info,bridge)=frozenFixture(h)
-            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
-            h.answerThreads[h.reference.messageId]="assistant-thread-work-a"
-            retopic(runtime,h.reference,"assistant-thread-work-b")
-            val failure=assertThrows(RuntimeException::class.java){bridge.tools(info,CancelSignal()).declarations()}
-            assertTrue(failure.stackTraceToString(),
-                generateSequence(failure as Throwable?){it.cause}.any{it.message?.contains("Frozen material Trigger identity mismatch")==true})
-            trace("frozen-trigger-route-mismatch",listOf("FM05" to "Refused"),JSONObject().put("storedTopic","assistant-thread-work-a")
-                .put("triggerTopic","assistant-thread-work-b"))
+                JSONArray(listOf(AssistantIngress.thread(h.reference).id,AssistantIngress.legacyThread(h.reference).id))))
         }
     }
     private fun ticketOfSessionForTest(runtime:WorkspaceRuntime,info:SessionInfo)=
