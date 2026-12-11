@@ -13,7 +13,6 @@ import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.runtime.platform.SideHarness
 
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
@@ -75,7 +74,6 @@ internal class DesktopHttpRoutes(
     private val speech: SpeechController,
     private val routingGateway: ChatGateway,
     private val cardSources: CardSources,
-    private val sideHarnesses: List<SideHarness>,
     private val integrationConfig: IntegrationConfig,
     private val phoneAssistant: PhoneAssistantEndpoint,
     private val chat: ChatController,
@@ -356,8 +354,7 @@ internal class DesktopHttpRoutes(
                             val entry = toolPlugins.packages.active("gaze")
                             require(entry != null && entry.id == args.getString("id") && entry.epoch == args.getString("epoch"))
                             JSONObject().put("wasm",entry.provider.getString("wasm"))
-                        } else (sideHarnesses.firstOrNull { it.id == args.optString("id") && args.opt("enabled") == false }
-                            ?.changePermissions { toolPlugins.settings(args) } ?: toolPlugins.settings(args)).also {
+                        } else toolPlugins.settings(args).also {
                             if (args.length() > 0) {
                                 if (!toolPlugins.annotationAvailable()) {
                                     annotations.revokeIfDisabled()

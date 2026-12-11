@@ -142,9 +142,9 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.$eval('html', n => n.dataset.skin), theme);
     const click = selector => viewport.touch ? page.tap(selector) : page.click(selector);
-    // Desktop has no top-level 任务 tab: a folder row's 管理 opens its task view. The phone keeps it.
+    // Desktop has no top-level 任务 tab: a folder row's 管理 opens its task view.
     const navigation = viewport.touch
-      ? ['#tabStream','#openTasks','#tabCards','#settingsBtn']
+      ? ['#tabStream','#tabCards','#settingsBtn']
       : ['#tabStream','#tabCards','#settingsBtn'];
     await checkRow(page, navigation, scenario, 'navigation');
     const inputVisible = await page.$eval('#textInput', node => node.getBoundingClientRect().width > 0);
@@ -155,7 +155,7 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.addStyleTag({content:'#textInput { caret-color: transparent !important; }'});
     await page.mouse.move(0, 0);
     if (negativeControl) await page.addStyleTag({content:'#sendBtn svg {visibility:hidden !important;}'});
-    await checkRow(page, ['#voiceBtn','#pictureBtn','.chief-mention','#textInput','#sendBtn'], scenario, 'composer');
+    await checkRow(page, ['#voiceBtn','#pictureBtn','#textInput','#sendBtn'], scenario, 'composer');
     if (scenario.rows.navigation.some(box => box.y > 64) ||
         scenario.rows.composer.some(box => viewport.height - box.y - box.height > 48))
       scenario.failures.push('The navigation or composer has moved away from its viewport edge');

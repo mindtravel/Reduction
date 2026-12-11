@@ -6,7 +6,6 @@
     "test:components": "node --test integration/test-components.test.mjs",
     "preview": "node plugin/standard/ui/run.js",
     "test:ui": "node integration/ui-pipeline.mjs",
-    "test:question-inbox": "node plugin/standard/tasks/question-inbox-contract.mjs",
     "test:pet-reply": "node platform/windows/pet-reply-theme.mjs",
     "test:card-directory": "node plugin/standard/ui/card-directory-folding.mjs",
     "test:chat-composer": "node plugin/standard/ui/chat-composer-contract.mjs",

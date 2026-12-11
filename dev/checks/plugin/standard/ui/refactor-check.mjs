@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
 import { installPreviewCardWrites } from '../../../support/browser/card-write-fixture.mjs';
 import { openPreview, previewTaskActivity } from '../../../support/browser/browser-fixture.mjs';
-import { installTaskPreviewFixture } from '../tasks/task-preview-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktopCss = path.resolve(here, '../../../../../app/desktop-host/resources/desktop.css');
@@ -40,14 +39,13 @@ await page.evaluateOnNewDocument((settings, emptyActivity) => {
   };
 }, previewSettings({pcHost:'desktop', webSearchEnabled:false, calculatorEnabled:false}), previewTaskActivity());
 await page.evaluateOnNewDocument(installPreviewCardWrites);
-await page.evaluateOnNewDocument(installTaskPreviewFixture);
 
 await page.goto(preview.origin, { waitUntil: 'networkidle0' });
 await page.waitForFunction(() => Object.keys(window.__cards || {}).every(name =>
   Array.from(document.querySelectorAll('#cardList .card-row')).some(row => row.dataset.name === name)
 ) && document.querySelector('#cardList .card-row'));
 
-const result = await page.evaluate(async activity => {
+const result = await page.evaluate(async () => {
   const hidden = id => document.getElementById(id).classList.contains('hidden');
   document.getElementById('micBtn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
@@ -69,43 +67,8 @@ const result = await page.evaluate(async activity => {
   document.getElementById('tabStream').click();
   const backToSpeech = kept() && !hidden('streamPage');
 
-  document.getElementById('tabCards').click();
-  const taskFixture = window.previewTaskFixture;
-  taskFixture.activity = JSON.parse(activity);
-  const sample = taskFixture.activity.runs[0];
-  const progress = document.getElementById('runProgress');
-  const taskRow = () => progress.querySelector('[data-task-target="task/7"]');
-  const waitFor = async condition => {
-    const deadline = performance.now() + 18000;
-    while (!condition()) {
-      if (performance.now() >= deadline) throw new Error('Current task page did not return its expected receipt');
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-  };
-  document.getElementById('openTasks').click();
-  await waitFor(taskRow);
-  const shown = progress.getBoundingClientRect().height > 0 &&
-    taskRow().textContent.includes(sample.title) && taskRow().dataset.status === sample.status &&
-    taskRow().querySelector('[role="img"]')?.getAttribute('aria-label') === sample.status && kept();
-  const readsBefore = taskFixture.reads.filter(read => read.action === 'tasks').length;
-  taskFixture.completed = true;
-  // The current page polls task receipts; the old activity panel's ticking seconds are retired.
-  await waitFor(() => taskRow()?.dataset.status === '完成');
-  const refreshes = taskFixture.reads.filter(read => read.action === 'tasks').length > readsBefore;
-  const completedVisible = progress.getBoundingClientRect().height > 0 &&
-    taskRow().textContent.includes(sample.title) && kept();
-  taskRow().click();
-  await waitFor(() => progress.querySelector('.chief-content')?.textContent.includes('核对完成'));
-  const detail = taskFixture.reads.find(read => read.action === 'record');
-  const detailMatches = JSON.stringify(detail?.args) ===
-    JSON.stringify({kind:'task',number:7,project:'preview',scope:'scope-preview'}) && kept();
-  const readOnlyTasks = taskFixture.reads.every(read => ['questions','directory','tasks','record'].includes(read.action));
-  // Completion remains readable. Leaving Tasks, rather than an empty legacy event, hides the page.
-  document.getElementById('tabCards').click();
-  const hiddenAfterLeaving = progress.getBoundingClientRect().height === 0 && kept();
-  return { speaking, cardsPage, openCard, backToList, backToSpeech, shown, refreshes,
-    completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
-}, previewTaskActivity(Date.now() - 3000));
+  return { speaking, cardsPage, openCard, backToList, backToSpeech };
+});
 
 // Bare model mistakes stay literal; only canonical Markdown becomes a card anchor.
 const cardLinks = await page.evaluate(async () => {

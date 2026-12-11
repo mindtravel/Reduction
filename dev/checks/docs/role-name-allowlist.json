@@ -576,18 +576,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/tasks/question-inbox-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/tasks/question-inbox-fixture.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/account-ui-contract.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -603,12 +591,6 @@
     "glob": "dev/checks/plugin/standard/ui/card-directory-workspaces.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/ui/design-regression.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
     "class": "B"
   },
   {
@@ -630,37 +612,13 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/refactor-check.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/run.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "served web-bundle filename/selector kept for installed clients.",
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/superagent-management-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/ui/superagent-management-fixture.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/ui/workspace-originals-contract.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients.",
     "class": "B"
@@ -760,12 +718,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Documents the retired settings migration key and how it is read.",
     "class": "A"
-  },
-  {
-    "glob": "docs/plugin/standard/tasks/question-inbox.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
   },
   {
     "glob": "docs/plugin/standard/tasks/superagent-workspace-ui.md",
@@ -984,33 +936,9 @@
     "class": "B"
   },
   {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-material-picker.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "plugin/standard/tasks/ui/workspace/workspace-mentions.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-organization-review.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-originals.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-reports.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "stored URL fragment; served web-bundle filename/selector kept for installed clients.",
     "class": "B"
   },
   {
