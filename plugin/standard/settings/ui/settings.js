@@ -12,7 +12,7 @@ import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
 
 const field = id => document.getElementById(id);
-const roleSelectors = {assistant: 'assistantProfile', orchestrator: 'orchestratorProfile', worker: 'workerPlugin'};
+const roleSelectors = {assistant: 'assistantProfile', worker: 'workerPlugin'};
 const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
 let roleModels;
 function renderRoleSelectors() {
@@ -257,10 +257,6 @@ let clearTimer = null;
 const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
-if (desktopFolders) {
-  const orchestratorRole = document.querySelector('[data-model-role="orchestrator"] > summary strong');
-  if (orchestratorRole) orchestratorRole.textContent = '主管 · 文件夹管理';
-}
 let choosingFolder = false;
 
 async function chooseFolder(initial = '') {

@@ -137,7 +137,7 @@ class BetaConversationIntegrationTest {
         val unconfigured = RoleModelProfile("deepseek", emptyMap())
         val settings = AppSettings(
             agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
-            roleModels = RoleModels(assistant, unconfigured, unconfigured))
+            roleModels = RoleModels(unconfigured, assistant, unconfigured))
         val gateway = Gateway()
         val owner = owner(data, config, user, settings, store, gateway)
         try {
@@ -151,7 +151,7 @@ class BetaConversationIntegrationTest {
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
 
             assertEquals(emptyList<String>(), callbacks.completed)
-            assertEquals(listOf("未配置主管和执行者的模型，请在设置中填写后再试。"), callbacks.failed)
+            assertEquals(listOf("未配置助手和执行者的模型，请在设置中填写后再试。"), callbacks.failed)
             assertTrue("a paused runtime must not make the turn wait (took ${elapsedMs}ms)", elapsedMs < 10_000)
             assertEquals(0, gateway.toolNames.size)
         } finally { owner.close() }

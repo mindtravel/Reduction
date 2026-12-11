@@ -106,7 +106,7 @@ export function setLanguage(language) {
 
 const EN = {
   "放弃本页修改": "Discard edits on this page",
-  "三个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。": "Providers, models, API URLs, and saved keys for all three roles sync through the encrypted personal library. Complete configuration does not confirm a successful network call.",
+  "两个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。": "Providers, models, API URLs, and saved keys for both roles sync through the encrypted personal library. Complete configuration does not confirm a successful network call.",
   "重新读取设置": "Reload settings",
   "重新读取（放弃本页修改）": "Reload and discard edits",
   "查看完整配置冲突": "Review complete conflicting configurations",
@@ -159,9 +159,8 @@ const EN = {
   '助手名称': 'Assistant name',
   '模型': 'Models',
   '角色模型': 'Role models',
-  '助手 · 汇报和对话': 'Assistant · Reporting and chat',
-  '主管 · 总管工作区': 'Chief · Workspace management',
-  '员工 · 执行': 'Staff · Execution',
+  '助手 · 对话和派活': 'Assistant · Chat and dispatch',
+  '执行者 · 动手做事': 'Worker · Does the work',
   '任务账本': 'Task ledger',
   '选择要对话的主管': 'Choose a Chief to talk to',
   '选择主管': 'Choose a Chief',
@@ -405,7 +404,6 @@ const EN = {
   '下次录音将使用所选麦克风。': 'The next recording will use the selected microphone.',
   '未能确认麦克风选择，请刷新列表。': 'Couldn’t confirm the selection. Refresh the microphone list.',
   '无法读取麦克风列表，请刷新重试。': 'Couldn’t load microphones. Refresh to try again.',
-  '员工 · 执行任务': 'Staff · Task execution',
   '允许 Staff 只读分析项目': 'Allow Staff to analyze projects read-only',
   '允许 Staff 修改代码和执行任务': 'Allow Staff to modify code and run tasks',
   '填写工作区标识后，该目录会出现在「工作区」列表。路径支持 Windows 盘符、/ 和 ~/；子目录授权优先。':
@@ -428,7 +426,6 @@ const EN = {
   '文件夹标识（可选）': 'Folder ID (optional)',
   '请输入文件夹目录': 'Enter a folder path',
   '请输入文件夹标识': 'Enter a folder ID',
-  '主管 · 文件夹管理': 'Chief · Folder management',
   '允许配对的手机使用本机 Assistant 已获准访问的文件夹和模型。': 'Allow the paired phone to use the folders and models authorized for this computer’s Assistant.',
   '新手机兑换后将接收这台电脑的卡片和已授权文件夹。旧手机将失去资料库和 Assistant 访问权限。生成替换码？':
     'The new phone will receive this computer’s cards and authorized folders. The old phone will lose library and Assistant access. Generate a replacement code?',
