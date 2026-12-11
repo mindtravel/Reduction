@@ -114,7 +114,7 @@ python3 dev/release/check_frozen_source.py
 | 验证对象 | 负责入口 | 使用方式 |
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
-| 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、前端旅程及内部 Windows 包验收 |
+| 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
 | 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；已有通过的真实联网回执随候选保存，不作为封存条件 |
 | 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码检查 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，不重新构建安装包 |
@@ -126,16 +126,36 @@ python3 dev/release/check_frozen_source.py
 | 检查 | 命令 | 额外条件 |
 | --- | --- | --- |
 | 快速界面回归 | `npm run test:ui --prefix dev/checks -- --quick --output <目录>` | Chrome |
-| 前端旅程 | `npm run test:frontend --prefix dev/checks` | 能启动 Windows 桌面宿主 |
+| 安装包 HTTP 检查 | `python3 dev/release/run_release_gate.py frontend --evidence <目录>`（Windows 端 `installed-http-check.ps1`） | 能启动 Windows 桌面宿主，不需要浏览器 |
 | 发布工具 Python 测试 | `python3 -m unittest discover -s dev/release -p 'test_*.py'` | Linux/WSL，含 `REDUCTION_TEST_CADDY` |
 
-现在 `:verifyRelease` 通过 `dev/release/run_release_gate.py` 运行这三项，快速界面和前端旅程的命令由 `dev/release/internal_build.py` 单处定义，发行流水线也调用同一份，因此手工 `:verifyRelease` 退出 0 与 `release.sh check` 通过覆盖同一组检查。`release.sh check` 仍负责冻结源码、生成候选摘要并把 `:verifyRelease` 的结论写入内部候选回执，`prepare` 仍从该冻结源码重建渠道产物。`release.sh check` 还会构建内部 APK 和 Windows 包，并运行 `verify_android_desktop`（APK/JAR 源码身份、包名版本和签名）与 `verify_zip`（Windows 包回执）；这些是产物检查，需要先有产物，仍只在 `internal` 阶段执行。
+现在 `:verifyRelease` 通过 `dev/release/run_release_gate.py` 运行这三项，快速界面和安装包 HTTP 检查的命令由 `dev/release/internal_build.py` 与 `dev/release/installed_http_check.py` 单处定义，发行流水线也调用同一份，因此手工 `:verifyRelease` 退出 0 与 `release.sh check` 通过覆盖同一组检查。`release.sh check` 仍负责冻结源码、生成候选摘要并把 `:verifyRelease` 的结论写入内部候选回执，`prepare` 仍从该冻结源码重建渠道产物。`release.sh check` 还会构建内部 APK 和 Windows 包，并运行 `verify_android_desktop`（APK/JAR 源码身份、包名版本和签名）与 `verify_zip`（Windows 包回执）；这些是产物检查，需要先有产物，仍只在 `internal` 阶段执行。
+
+安装包 HTTP 检查不启动浏览器。Windows 端的 PowerShell 用配置的 Windows Java 从冻结源码构建的 `:platform:windows:installDist` 启动打包宿主（独立临时资料目录、独立回环端口、记录 PID），等待就绪后按页面顺序取 `index.html` 和 UI 资源，用 Linux 侧从 checkout 算出的清单逐个核对 SHA-256；随后带 `X-Reduction: 1` 调用设置、历史、卡片创建/编辑/回读，再取一次 `/` 和 history 作为“刷新”，确认资源仍是同一份、history 两次读取一致、卡片仍以同一 ID 和路径读回。退出时只按记录的 PID 结束它启动的进程树，确认消失并删除临时目录。它证明安装包能启动、资源与 checkout 一致、桥端点按页面用法工作；浏览器里的布局、可见性和输入不在这里证明。
+
+浏览器旅程 `npm run test:frontend --prefix dev/checks` 保留为开发者手工检查，不再进入发布门禁；`dev/checks/support/desktop/isolated-host.cjs` 也没有删除。浏览器只是测试工具，产品使用 WebView2。
 
 Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPowerShell/v1.0/powershell.exe`）的机器上启动。门禁复用 `internal_build.frontend_platform_reason` 判定：无法运行时打印一行 `not-run: <原因>` 并让门禁失败，只有显式传入 `-PallowFrontendNotRun=true` 才把它记为已知未运行。快速界面只依赖 Chrome，不需要 Windows，始终运行。
 
 发布工具 Python 测试显式选择它们验证的旧路由发布模式（`REDUCTION_UPDATE_PUBLISH=`），因为发行机环境可能已切到文件发布；文件发布由 `test_publish_files.py` 单独覆盖，不能用环境兜底把失败测试跳过。
 
-快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
+快速界面回归、安装包 HTTP 检查和手工浏览器旅程覆盖不同观察，不能只凭名称相近删掉其中一个。原浏览器旅程的 13 个交互步骤现在这样覆盖：
+
+| 原步骤 | 现在的覆盖 |
+| --- | --- |
+| 打开合成卡片并核对正文 | 安装包 HTTP 检查（创建、`readCard`、`listCards`） + 快速界面回归 |
+| 选中目标后取消移动，原路径仍在 | 手工浏览器旅程 |
+| 移动到归档并验证原链接 | 手工浏览器旅程 |
+| 删除前从目录重开，回收站仍为空 | 手工浏览器旅程 |
+| 删除卡片并核对回收站条目 | 手工浏览器旅程 |
+| 恢复原卡并从目录打开 | 手工浏览器旅程 |
+| 重新加载后验证路径、ID 和合成正文 | 安装包 HTTP 检查（再取 `/` 并读回同一卡片 ID/正文） + 快速界面回归 |
+| E07、E09 从新草稿发送一条消息并回到空输入框 | 快速界面回归（chat-composer） |
+| 等待普通对话回复并与宿主记录逐条比对 | 手工浏览器旅程 |
+| 刷新后核对相同消息标识、可见正文和发送次数 | 安装包 HTTP 检查（history 两次读取一致） + 手工浏览器旅程 |
+| E03、E05 从历史副本切回新草稿，刷新后分别恢复两处编辑 | 快速界面回归（chat-composer） |
+| E08、E09 发送历史副本后追加一条，保留原记录并回到空输入框 | 快速界面回归（chat-composer） + 手工浏览器旅程 |
+| 逐种核验单附件读卡、原件和拖放位置 | Windows 包检查 CARD01 + 手工浏览器旅程 |
 
 根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 

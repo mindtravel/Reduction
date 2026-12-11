@@ -20,6 +20,7 @@ from zipfile import ZipFile
 from android_transport import require, sha
 import build_once
 import dependency_preparation
+import installed_http_check
 from verify_frontend_report import verify as verify_frontend_report
 from source_layout import source_path, source_layout, recorded_layout, version_file
 import source_archive
@@ -321,7 +322,6 @@ def verify_quick_report(evidence, *, allow_legacy=False):
 
 
 FRONTEND_PLATFORM_NOT_RUN = "not-run: Windows Java required"
-FRONTEND_JOURNEY = ("npm", "run", "test:frontend", "--prefix", "dev/checks")
 
 
 def quick_ui_command(evidence):
@@ -436,9 +436,10 @@ def verify_frontend(snapshot, distribution, evidence, env, timing=None):
             quick_evidence = evidence.parent / "ui-regression"
             run(quick_ui_command(quick_evidence), "npm.ui", append=True)
             quick_sha = verify_quick_report(quick_evidence)
-            run([*FRONTEND_JOURNEY], "npm.frontend", append=True)
+            installed_http_check.run(snapshot, distribution, evidence, java, env=frontend_env,
+                                     timing=timing, log_path=npm_log)
     require(sha(desktop_jar) == jar_sha, "Frontend run modified the frozen desktop JAR")
-    return verify_frontend_report(evidence, jar_sha, require_chat=True), quick_sha
+    return verify_frontend_report(evidence, jar_sha, require_schema=3), quick_sha
 
 
 def trace(path):

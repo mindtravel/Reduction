@@ -8,6 +8,7 @@ import struct
 import zlib
 
 from android_transport import require, sha
+from installed_http_check import ASSETS as HTTP_ASSETS, MANIFEST_NAME, manifest_digest
 
 
 def evidence_file(root, name):
@@ -68,13 +69,68 @@ def verify_chat(scenario, name):
             f"Missing chat or restored card screenshot: {name}")
 
 
-def verify(evidence, jar_sha, *, require_chat=False):
+def verify_http_scenario(root, scenario, name, jar_sha, report):
+    """Check the browserless installed-package evidence and its checkout manifest."""
+    require(name == "installed-http", f"Unexpected browserless scenario: {name}")
+    assets = scenario.get("assets")
+    require(isinstance(assets, dict) and set(assets) == set(HTTP_ASSETS),
+            f"Missing browserless UI assets: {name}")
+    require(all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+                for value in assets.values()), f"Invalid browserless asset digest: {name}")
+    manifest = json.loads(evidence_file(root, MANIFEST_NAME).read_text(encoding="utf-8"))
+    require(manifest.get("assets") == assets, f"Browserless assets differ from their manifest: {name}")
+    require(manifest.get("desktopJarSha256") == jar_sha, f"Browserless manifest names another desktop JAR: {name}")
+    digest = manifest_digest(assets)
+    require(report.get("assetManifestSha256") == digest
+            and scenario.get("assetManifestSha256", digest) == digest,
+            f"Browserless asset manifest digest differs: {name}")
+    card = scenario.get("card")
+    require(isinstance(card, dict), f"Missing browserless card evidence: {name}")
+    require(isinstance(card.get("cardId"), str) and card["cardId"].strip()
+            and card.get("createdStatus") == "created" and card.get("savedStatus") == "saved"
+            and isinstance(card.get("path"), str) and card["path"].strip()
+            and card.get("resolvedId") == card["cardId"] and card.get("listed") is True,
+            f"Browserless card write and read-back differ: {name}")
+    seeded, edited = card.get("seededText"), card.get("editedText")
+    require(isinstance(seeded, str) and seeded.strip() and isinstance(edited, str) and edited.strip()
+            and edited != seeded, f"Missing browserless card text: {name}")
+    require(all(isinstance(card.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", card[key])
+                for key in ("documentSha256", "editedDocumentSha256"))
+            and card["documentSha256"] != card["editedDocumentSha256"],
+            f"Invalid browserless card digest: {name}")
+    history = scenario.get("history")
+    require(isinstance(history, dict), f"Missing browserless history: {name}")
+    rows = {}
+    for key in ("before", "after", "reload"):
+        value = history.get(key)
+        require(isinstance(value, list) and all(
+            isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].strip()
+            and row.get("role") in ("user", "assistant") and isinstance(row.get("content"), str)
+            for row in value), f"Invalid browserless history: {name}")
+        require(len({row["id"] for row in value}) == len(value), f"Duplicate browserless message ID: {name}")
+        rows[key] = value
+    require(rows["after"] == rows["before"] == rows["reload"], f"Reloaded history differs: {name}")
+    require(history.get("ids") == [row["id"] for row in rows["before"]],
+            f"Browserless history IDs differ: {name}")
+    reload = scenario.get("reload")
+    require(isinstance(reload, dict) and reload.get("indexSha256") == assets["index.html"]
+            and reload.get("historySame") is True, f"Browserless reload evidence differs: {name}")
+    host, shutdown = scenario.get("host"), scenario.get("shutdown")
+    require(isinstance(host, dict) and type(host.get("pid")) is int and host["pid"] > 0
+            and host.get("ready") is True and isinstance(shutdown, dict)
+            and shutdown.get("state") == "gone" and shutdown.get("pid") == host["pid"],
+            f"Browserless host was not stopped: {name}")
+
+
+def verify(evidence, jar_sha, *, require_chat=False, require_schema=None):
     root = evidence.resolve(strict=True)
     raw = evidence_file(root, "report.json").read_bytes()
     report = json.loads(raw)
-    require(isinstance(report, dict) and type(report.get("schema")) is int and report["schema"] in (1, 2)
+    require(isinstance(report, dict) and type(report.get("schema")) is int and report["schema"] in (1, 2, 3)
             and report.get("status") == "passed" and report.get("negativeControl", True) is None,
             "Expected a passing frontend report with negativeControl set to null")
+    require(require_schema is None or report["schema"] == require_schema,
+            f"Expected a schema {require_schema} frontend report")
     require(not require_chat or report["schema"] == 2, "Expected a schema 2 frontend report with chat evidence")
     require(isinstance(jar_sha, str) and re.fullmatch(r"[0-9a-f]{64}", jar_sha)
             and report.get("desktopJarSha256") == jar_sha, "Frontend report differs from the frozen desktop JAR")
@@ -92,6 +148,9 @@ def verify(evidence, jar_sha, *, require_chat=False):
         require(isinstance(steps, list) and steps and all(
             isinstance(step, dict) and step.get("status") == "passed" and isinstance(step.get("label"), str)
             and step["label"].strip() for step in steps), f"Missing or incomplete frontend steps: {name}")
+        if report["schema"] == 3:
+            verify_http_scenario(root, scenario, name, jar_sha, report)
+            continue
         card = scenario.get("card")
         require(isinstance(card, dict) and isinstance(card.get("cardId"), str) and card["cardId"].strip()
                 and isinstance(card.get("documentSha256"), str) and re.fullmatch(r"[0-9a-f]{64}", card["documentSha256"]),
@@ -109,7 +168,10 @@ def verify(evidence, jar_sha, *, require_chat=False):
             require(path not in screenshots, f"Reused frontend screenshot: {image}")
             verify_png(path)
             screenshots.add(path)
-    require({"desktop-mouse", "narrow-touch"} <= ids, "Missing desktop-mouse or narrow-touch frontend scenario")
+    if report["schema"] == 3:
+        require(ids == {"installed-http"}, "Missing browserless installed-package scenario")
+    else:
+        require({"desktop-mouse", "narrow-touch"} <= ids, "Missing desktop-mouse or narrow-touch frontend scenario")
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -118,8 +180,10 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--jar", required=True, type=Path)
     parser.add_argument("--require-chat", action="store_true", help="Require the current chat and card journey schema")
+    parser.add_argument("--require-schema", type=int, help="Require one report schema generation")
     args = parser.parse_args()
     try:
-        print(verify(args.evidence, sha(args.jar), require_chat=args.require_chat))
+        print(verify(args.evidence, sha(args.jar), require_chat=args.require_chat,
+                     require_schema=args.require_schema))
     except (ValueError, OSError) as error:
         parser.exit(1, f"{error}\n")
