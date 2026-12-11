@@ -528,12 +528,6 @@
     "class": "A"
   },
   {
-    "glob": "dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "stored result id prefix.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/model/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Dev note about the already-archived legacy harness and removed observation script.",

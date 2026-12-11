@@ -116,7 +116,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/workspace-shell-permissions-contract.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
-| `dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs` | B | stored result id prefix. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |
 | `dev/checks/plugin/model/model-combinations.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/skill/prompt-pack.test.mjs` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |

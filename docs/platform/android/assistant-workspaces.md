@@ -1,5 +1,7 @@
 # 手机 Assistant 的工作区工具协议
 
+> 现状（superagent-beta）：电脑端默认 harness 不再向手机提供工作区工具，「目录与调用」一节的 FP01–FP09 目前没有实现，也没有检查；「通知确认」FN01–FN05 和任务权限 PT01–PT10 仍在检查。重新接回的设计见 [Super-agent beta：手机接入](../../plugin/harness/superagent-beta.md#手机接入现状与重新设计)。
+
 手机把用户消息保存在个人库后，向已配对电脑取得这一话轮的工作区工具目录。模型可以选择工作区、搜索已有记录，或跟随此前返回的结果引用。发送请求前，手机通过原有同步队列提交整条原用户消息和附件。电脑从自己的已提交记录核验原文及身份，再交给 SuperAgent。重复发送同一消息仍是同一个 Trigger。
 
 配对两端的握手、版本不匹配提示和形状摘要见 [手机与电脑的工作区工具协议](../../app/desktop-host/phone-workspace-protocol.md)。外层继续使用 workspace-control-v1、已认证的 sealed 交换、主机指纹、配对身份与授权代次。内层固定为 superagent-assistant-v2，旧单个 delegate_task 声明和 goal/order/parent/reportPage 参数不再进入此通道。模型转发和配对 API 保持各自原协议。

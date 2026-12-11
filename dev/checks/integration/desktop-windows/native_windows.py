@@ -348,7 +348,7 @@ def run_windows(args, scratch):
                  "-Djava.io.tmpdir=" + str(scratch), "-DdesktopSuperAgentEvidence=" + str(profile / "evidence"),
                  "-DdesktopSuperAgentTraceDirectory=" + str(profile / "traces")]
     for prop in ("superagentManagementEvidence", "superagentToolsEvidence", "superagentShellExitEvidence",
-                 "conversationDeliveryEvidence", "superagentDesktopHostEvidence", "workspaceCommandsEvidence"):
+                 "superagentDesktopHostEvidence", "workspaceCommandsEvidence"):
         directory = profile / "evidence" / prop
         directory.mkdir()
         java_args.append("-D" + prop + "=" + str(directory))

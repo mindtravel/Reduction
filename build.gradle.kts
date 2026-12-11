@@ -76,7 +76,6 @@ tasks.register("verifyRelease") {
         ":platform:windows:check", ":plugin:standard:cards:format:modelCheck", ":plugin:harness:superagent:core:verifyCoreBoundary",
         ":dev:checks:integration:superagent-runtime:verifyNativeSessions", ":dev:checks:integration:superagent-runtime:verifyWorkspaceRuntimeShutdown",
         ":dev:checks:integration:superagent-runtime:verifyManagementApi",
-        ":dev:checks:integration:desktop-superagent:verifyConversationDelivery",
         ":dev:checks:integration:desktop-superagent:verifyFrozenMaterials",
         ":dev:checks:integration:desktop-superagent:verifyShellExit",
         ":dev:checks:integration:desktop-superagent:verifyWorkspaceManagement")
