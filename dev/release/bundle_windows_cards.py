@@ -397,7 +397,7 @@ def git_pin():
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
         raise ValueError("The Git runtime lock must name exactly one archive")
     row = rows[0]
-    for name in ("file", "url", "sha256", "entry", "longestPath"):
+    for name in ("file", "url", "sha256", "version", "release", "entry", "longestPath"):
         if not isinstance(row.get(name), str) or not row[name]:
             raise ValueError(f"Git runtime lock lacks {name}")
     if not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
@@ -426,6 +426,7 @@ def bundle_paths():
         *[f"{SHELL_BUNDLE}/{name}" for name in WORKSPACE_HELPERS],
         f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
         f"{GIT_BUNDLE}/LICENSE.txt",
+        f"{GIT_BUNDLE}/manifest.json",
         *[f"{GIT_BUNDLE}/{name}" for name in
           {pin["entry"], "cmd/git.exe", "ucrt64/bin/git.exe", "mingw64/bin/git.exe",
            pin["longestPath"]}],
@@ -775,17 +776,47 @@ def seal_bundle(bundle, channel="stable"):
             if (not isinstance(git_lock, list) or len(git_lock) != 1 or not isinstance(git_lock[0], dict)
                     or not isinstance(git_lock[0].get("entry"), str) or not git_lock[0]["entry"]):
                 raise ValueError("Invalid Windows workspace Git dependencies")
+            pin = git_lock[0]
+            for name in ("version", "release", "sha256", "longestPath"):
+                if not isinstance(pin.get(name), str) or not pin[name]:
+                    raise ValueError("Invalid Windows workspace Git dependencies")
             git_root = bundle / GIT_BUNDLE
-            git_executable = git_root / git_lock[0]["entry"]
+            git_executable = git_root / pin["entry"]
             if not git_executable.is_file() or git_executable.read_bytes()[:2] != b"MZ":
                 raise ValueError("Missing compiled Windows workspace Git runtime")
             if not (git_root / "LICENSE.txt").is_file():
                 raise ValueError("Windows workspace Git runtime lacks its licence")
-            git_files = [path.relative_to(git_root).as_posix() for path in git_root.rglob("*") if path.is_file()]
-            if len(git_files) != git_lock[0].get("fileCount"):
+            manifest_path = git_root / "manifest.json"
+            if not manifest_path.is_file():
+                raise ValueError("Missing Windows workspace Git runtime manifest")
+            try:
+                git_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise ValueError("Invalid Windows workspace Git runtime manifest") from error
+            if not isinstance(git_manifest, dict) or git_manifest.get("schema") != 1:
+                raise ValueError("Invalid Windows workspace Git runtime manifest")
+            for name in ("entry", "version", "release", "sha256", "archiveSha256"):
+                if not isinstance(git_manifest.get(name), str) or not git_manifest[name]:
+                    raise ValueError("Windows workspace Git runtime manifest lacks " + name)
+            entry = git_manifest["entry"]
+            if (entry.startswith("/") or "\\" in entry or ":" in entry or
+                    any(part in ("", ".", "..") for part in entry.split("/"))):
+                raise ValueError("Windows workspace Git runtime manifest escapes its root")
+            if entry != pin["entry"]:
+                raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned entry")
+            for name in ("version", "release"):
+                if git_manifest[name] != pin[name]:
+                    raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned " + name)
+            if git_manifest["archiveSha256"] != pin["sha256"]:
+                raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned archive")
+            if digest(git_executable.read_bytes()) != git_manifest["sha256"]:
+                raise ValueError("Windows workspace Git executable differs from its manifest")
+            git_files = [path.relative_to(git_root).as_posix() for path in git_root.rglob("*")
+                         if path.is_file() and path != manifest_path]
+            if len(git_files) != pin.get("fileCount"):
                 raise ValueError("Windows workspace Git runtime is incomplete")
             longest = max(git_files, key=len)
-            if len(longest) != len(str(git_lock[0].get("longestPath", ""))):
+            if len(longest) != len(pin["longestPath"]):
                 raise ValueError("Windows workspace Git runtime exceeds its recorded path budget")
         helper = layout.recorded_recovery_source(hashes)
         if helper == "app/desktop-host/src/host/LibraryRecovery.kt":

@@ -17,7 +17,7 @@ import uuid
 
 # -I omits the script directory. Load only our sealed sibling modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from workspace_paths import reachable_through_mounts
+from workspace_paths import bundled_git_executable, reachable_through_mounts
 from workspace_stage import GitMetadataMount, Mount, publish_all
 
 SYSTEM = Path(os.environ["SystemRoot"], "System32")
@@ -81,36 +81,21 @@ def acl(path, *arguments):
 
 
 def bundled_git():
-    """The Git executable shipped beside this launcher, or None on an older package."""
-    runtime = HERE / "git"
-    for entry in ("cmd/git.exe", "ucrt64/bin/git.exe", "mingw64/bin/git.exe"):
-        candidate = runtime / entry
-        if candidate.is_file():
-            return candidate
-    return None
+    """The Git executable declared by the packaged runtime manifest."""
+    return bundled_git_executable(HERE / "git")
 
 
 def git_runtime():
-    """Resolve Git: REDUCTION_GIT, then the packaged runtime, then PATH.
+    """Resolve Git: REDUCTION_GIT, then the packaged runtime.
 
-    The packaged runtime is found before PATH so a machine without Git works. An
-    explicit REDUCTION_GIT still wins, and PATH remains the fallback for packages
-    that predate the bundled runtime.
+    The package owns Git so a machine without Git works. An explicit REDUCTION_GIT
+    still wins for development; a package without a usable manifest is incomplete.
     """
     configured = os.environ.get("REDUCTION_GIT")
     if configured:
         exe = local(configured).resolve(strict=True)
     else:
-        exe = bundled_git()
-        if exe is None:
-            directories = (Path(part.strip('"')) for part in os.get_exec_path())
-            candidates = (shutil.which(str(folder / "git")) for folder in directories
-                          if folder.is_absolute() and ".." not in folder.parts)
-            exe = next((Path(candidate) for candidate in candidates
-                        if candidate and Path(candidate).suffix.lower() == ".exe"), None)
-            if exe is None:
-                raise FileNotFoundError("The packaged Git runtime is missing; set REDUCTION_GIT to its executable")
-        exe = local(str(exe)).resolve(strict=True)
+        exe = local(str(bundled_git())).resolve(strict=True)
     root = exe.parent.parent
     for folder in (root / "mingw64" / "bin", root / "ucrt64" / "bin", exe.parent):
         binary = folder / exe.name

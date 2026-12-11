@@ -156,11 +156,15 @@ function Invoke-ShellCheck {
     $python = Join-Path $bundle 'card-runtime/python/python.exe'
     # The package now owns Git. The contracts must pass with this runtime even when
     # PATH has no Git and REDUCTION_GIT is unset, which is the machine-without-Git case.
-    $git = @('cmd/git.exe', 'ucrt64/bin/git.exe', 'mingw64/bin/git.exe') |
-        ForEach-Object { Join-Path $shell ('git/' + $_) } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-        Select-Object -First 1
-    if (!$git) { throw 'SHELL01 requires the packaged Git runtime under shell/git.' }
+    $gitManifestPath = Join-Path $shell 'git/manifest.json'
+    if (!(Test-Path -LiteralPath $gitManifestPath -PathType Leaf)) {
+        throw 'SHELL01 requires the packaged Git manifest under shell/git.'
+    }
+    $gitManifest = Get-Content -Raw -LiteralPath $gitManifestPath | ConvertFrom-Json
+    $git = Join-Path $shell ('git/' + [string]$gitManifest.entry)
+    if (!(Test-Path -LiteralPath $git -PathType Leaf)) {
+        throw 'SHELL01 requires the Git entry named by the packaged manifest.'
+    }
     & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
         --shell $shell --git $git `
         NativeWorkspaceContract.test_broad_profile_keeps_staging_and_application_data_private
