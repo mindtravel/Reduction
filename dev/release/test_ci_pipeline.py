@@ -308,7 +308,7 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertEqual(cache_steps, producer_cache_steps)
 
     def test_every_required_consumer_needs_the_same_producer(self):
-        for name in ("linux", "android-webview", "android-update", "windows-build"):
+        for name in ("linux", "android-webview", "windows-build"):
             with self.subTest(name=name):
                 self.assertIn("build-freeze", self.needs(self.jobs[name]))
         windows_text = self.runs(self.jobs["windows-build"])

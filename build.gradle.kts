@@ -73,6 +73,7 @@ tasks.register("verifyRelease") {
     description = "Run the Android, desktop and shared contracts required before publication."
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",
+        ":app:desktop-host:verifyUpdateSource",
         ":platform:windows:check", ":plugin:standard:cards:format:modelCheck", ":plugin:harness:superagent:core:verifyCoreBoundary",
         ":dev:checks:integration:superagent-runtime:verifyNativeSessions", ":dev:checks:integration:superagent-runtime:verifyWorkspaceRuntimeShutdown",
         ":dev:checks:integration:superagent-runtime:verifyManagementApi",
