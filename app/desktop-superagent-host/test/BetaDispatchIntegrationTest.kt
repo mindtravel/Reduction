@@ -97,6 +97,8 @@ class BetaDispatchIntegrationTest {
         val workerTools = CopyOnWriteArrayList<List<String>>()
         val workerToolResults = CopyOnWriteArrayList<String>()
         @Volatile var workerReadsTicketFirst = false
+        /** A host tool the worker calls in its first round, with these arguments. */
+        @Volatile var workerCallsFirst: Pair<String, String>? = null
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
@@ -150,6 +152,13 @@ class BetaDispatchIntegrationTest {
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
+                val first = workerCallsFirst
+                if (first != null && round == 1) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 if (workerReadsTicketFirst && round == 1) {
                     val ticket = Regex("\"ticket_id\":\"([a-f0-9]{32})\"").find(workerRequests.last())?.groupValues?.get(1).orEmpty()
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_read",
@@ -223,6 +232,9 @@ class BetaDispatchIntegrationTest {
             override fun close(id: String) { ended.remove(id)?.invoke() }
             override fun stop(notify: Boolean) = Unit
         }
+        val memos = com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore(store)
+        private val memoTool = com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool(memos,
+            object : EventSink { override fun emit(event: NativeEvent) = Unit })
         lateinit var conversation: Conversation
         private lateinit var host: BetaConversationHost
         private lateinit var owner: DesktopSuperAgent
@@ -240,6 +252,7 @@ class BetaDispatchIntegrationTest {
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
                 }, {}, platform(user),
                 standing = host.relay,
+                memoTool = memoTool,
             )
             harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {
@@ -506,6 +519,42 @@ class BetaDispatchIntegrationTest {
             assertTrue("the worker was not told there is no folder: $line", line.contains("none"))
             assertTrue("the worker was not told what none means: $line", line.lowercase().contains("no folder was authorized"))
             assertFalse("no folder was authorized, yet one was listed: $line", line.contains("/workspace-roots/"))
+        }
+    }
+
+    /**
+     * docs/plugin/harness/superagent-beta.md, "worker 通过 todo 工具写程序卡": a ticket's worker is
+     * handed `todo`. The tool being in the catalog is not enough; the ticket's grant must let it run.
+     */
+    @Test fun aRealTicketsWorkerCanWriteATodo() {
+        fixture("worker-todo").use { h ->
+            h.gateway.workerCallsFirst = "todo" to JSONObject().put("action", "add").put("text", "交周报").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("把交周报记进待办")
+            h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+            assertTrue("the worker was not offered todo: " + h.gateway.workerTools.first(), h.gateway.workerTools.first().contains("todo"))
+            h.await("the worker called todo and went on") { h.gateway.workerRounds.get() >= 2 }
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("the worker's todo was refused: $answer", answer.contains("未授权"))
+            assertTrue("the to-do was not stored: $answer", h.memos.all().any { it.text == "交周报" })
+        }
+    }
+
+    /** Coming with the role does not override the person's own denial for the workspace. */
+    @Test fun aWorkspaceThatDeniesTodoStillKeepsItFromTheWorker() {
+        fixture("worker-todo-denied").use { h ->
+            File(h.config, "workflow").mkdirs()
+            File(h.config, "workflow/workspaces.json").writeText(
+                JSONObject().put(DesktopBetaWorkspace.ID, JSONObject().put("denyTools", JSONArray().put("todo"))).toString())
+            com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(h.config)
+            try {
+                h.gateway.workerGate.countDown()
+                h.submit("把交周报记进待办")
+                h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+                assertFalse("a denied tool was still offered", h.gateway.workerTools.first().contains("todo"))
+            } finally {
+                com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(folder.newFolder("bundled-policy"))
+            }
         }
     }
 

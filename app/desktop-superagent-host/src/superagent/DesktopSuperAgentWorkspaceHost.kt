@@ -106,6 +106,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val hostNotice: (String) -> Unit = {},
     /** The persisted authorization for a ticket; null keeps the legacy workspace-only gate. */
     private val ticketGrantFor: ((Ticket?) -> TicketGrant)? = null,
+    /** Tools this harness hands every ticket's worker; they come with the role, not with a list. */
+    private val workerHarnessTools: Set<String> = emptySet(),
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -119,7 +121,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        cardExists, ticketGrantFor
+        cardExists, ticketGrantFor, workerHarnessTools
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null

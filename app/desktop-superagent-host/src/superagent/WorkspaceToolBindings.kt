@@ -68,6 +68,12 @@ internal class WorkspaceToolBindings(
     private val cardExists: (String) -> Boolean = { false },
     /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
+    /**
+     * Tools the harness itself hands a ticket's worker (for example the desk's `todo`). Like the
+     * engine's orchestration tools they come with the role, so the ticket's list of host tools
+     * does not have to repeat them; the workspace grant can still deny one.
+     */
+    private val workerHarnessTools: Set<String> = emptySet(),
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -75,8 +81,10 @@ internal class WorkspaceToolBindings(
         val main=info.role==SessionRole.orchestrator
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
-        // The engine scopes its orchestration tools to this worker's own ticket; a grant only names host tools.
+        // What comes with the role: the engine scopes its orchestration tools to this worker's own
+        // ticket, and the harness hands every worker its own tools. A grant only names the rest.
         val engineTools=if(!main && child==null) OrchestrationTools.roleToolNames(worker = true) else emptySet()
+        val roleTools=engineTools + if(main) emptySet() else workerHarnessTools
         val managedJobs = shellJobs
         val shellLimit = WorkspaceToolPolicy.shellLimit(child != null)
         fun roleGrant(): TicketGrant =
@@ -127,7 +135,7 @@ internal class WorkspaceToolBindings(
             return SuperAgentWorkspaceTools(factory.create(ToolBinding(
                 project = binding.project, workspace = access, executionDirectory = execution,
                 stateDirectory = folder, materials = snapshot, signal = signal, grants = ::roleGrants,
-                permitsCapability = { roleGrant().permitsCapability(it) }, checkActive = check,
+                permitsCapability = { it in roleTools || roleGrant().permitsCapability(it) }, checkActive = check,
                 authorize = { name, _ -> if (!roleGrants().permitsTool(name)) throw ToolProblem("permission", "当前工作区未授权 $name") },
                 nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
                 operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
@@ -285,7 +293,7 @@ internal class WorkspaceToolBindings(
             }
             private fun run(call:ToolCall,executionId:String,requestId:String,intent:SessionToolIntent):HarnessToolResult {
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
-                if (call.name !in engineTools && !roleGrant().permitsCapability(call.name)) {
+                if (call.name !in roleTools && !roleGrant().permitsCapability(call.name)) {
                     val denied = HarnessToolResult(
                         JSONObject().put("error", "工单未授权能力 ${call.name}").toString(), false, "denied")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())

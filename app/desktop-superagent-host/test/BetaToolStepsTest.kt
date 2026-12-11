@@ -251,7 +251,7 @@ class BetaToolStepsTest {
             val before = events.size
             submit(text)
             await("terminal event for $text") {
-                events.subList(before, events.size).any { it is NativeEvent.ChatDone || it is NativeEvent.ChatError || it is NativeEvent.ChatAborted }
+                events.toList().drop(before).any { it is NativeEvent.ChatDone || it is NativeEvent.ChatError || it is NativeEvent.ChatAborted }
             }
         }
 

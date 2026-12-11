@@ -312,7 +312,8 @@ internal class DesktopSuperAgent(
             wrapTools = ::betaHarnessTools,
             hostCause = { sentence -> standing.expectHostCause(sentence) },
             hostNotice = { sentence -> standing.deliverHostCause(sentence) },
-            ticketGrantFor = { ticket -> ticketGrant(binding, ticket) })
+            ticketGrantFor = { ticket -> ticketGrant(binding, ticket) },
+            workerHarnessTools = setOfNotNull(memoTool?.spec?.name))
         return host
     }
 
