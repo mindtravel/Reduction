@@ -36,7 +36,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
                 val runtime = superAgent.runtimeFor(DesktopBetaWorkspace.ID)
                 conversationHost.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
                 BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime,
-                    superAgent.conversationProblem(runtime))
+                    superAgent.conversationProblem(runtime), workspaces = superAgent.masterWorkspaces())
             }
 
             override fun close() {

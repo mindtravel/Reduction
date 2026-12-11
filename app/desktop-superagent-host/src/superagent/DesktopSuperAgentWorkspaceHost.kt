@@ -6,9 +6,6 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShell
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
 
 
-import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
-import com.mindtravel.reduction.runtime.api.workflow.additionalShellRoots
 import com.mindtravel.reduction.runtime.platform.executionFile
 import com.mindtravel.reduction.runtime.platform.shellPath
 
@@ -71,7 +68,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, storage.repository::current, storage.toolFactory, authority.grants, storage.originals, execution.protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, tools.orchestration, diagnostics.span,
-        storage.cardExists, authority.ticketGrant, tools.workerHarnessTools
+        storage.cardExists, authority.ticketGrant, tools.workerHarnessTools,
+        ticketWorkspaces = authority.ticketWorkspaces,
     )
     private val platform get() = execution.platform
     private val io get() = execution.io
@@ -174,10 +172,11 @@ class DesktopSuperAgentWorkspaceHost(
             val mapped=if(directory.isEmpty())"" else executionPaths.computeIfAbsent(executionFile(directory).path) {
                 platform.shellPath(it)
             }
-            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录。Shell 从内置工作区 /workspace 开始；用户授权的文件夹在 DSH_SUPERAGENT_FOLDERS 里","This ticket's draft directory. The shell starts in the built-in workspace /workspace; the person's folders are listed in DSH_SUPERAGENT_FOLDERS"),"executor")
+            val primary = authority.ticketWorkspaces(ticket)?.firstOrNull().orEmpty()
+            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录 /work；Shell 从 /workspace 开始","This ticket's draft directory /work; the shell starts in /workspace"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("工单 id","The ticket id"),"executor")
-            variables+=PromptVariable("DSH_SUPERAGENT_FOLDERS",authorizedFolders(),Localized("用户授权给执行器的文件夹：名字 = Shell 里的路径（可写或只读）；none 表示没有授权的文件夹","The folders the person authorized for this executor: name = its path in the Shell (writable or read-only); none means no folder was authorized"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_WORKSPACE",primary.ifEmpty{"none"},Localized("工单的主工作区名，也是成品卡片的默认一级目录；none 表示这张工单没有主工作区","The ticket's primary workspace name, also the default top folder for delivered cards; none means this ticket has no primary workspace"),"executor")
         }
         variables+=PromptVariable("DSH_SUPERAGENT_BLOCKED_COMMANDS",config.executor.blockedCommands.joinToString(" "),
             Localized("这个执行环境禁止调用的命令，以空格分隔；不要运行它们","Commands blocked in this execution environment, separated by spaces; never run them"),"executor")
@@ -187,21 +186,6 @@ class DesktopSuperAgentWorkspaceHost(
             variables+=environment.variables.map{PromptVariable(it.key,values[it.key].orEmpty(),it.description,kind.kind)}
         }
         return variables.filter{publicVariableName(it.key)}.also { values->require(values.none{it.value.contains('\u0000')}) }
-    }
-    /** The person's folders by the Shell path and grant the executor actually receives. */
-    private fun authorizedFolders():String {
-        val current=settings()
-        fun real(raw:String):java.nio.file.Path = runCatching {
-            platform.localPath(raw).canonicalFile.toPath().toRealPath()
-        }.getOrElse { platform.localPath(raw).canonicalFile.toPath() }
-        val mounts=WorkspaceAccess.readAll(current,platform::localPath).map{WorkspaceShellMount(real(it.root),it.writable)}
-        val folders=additionalShellRoots(mounts,root.toPath())
-        if(folders.isEmpty())return "none"
-        return folders.joinToString("; "){folder->
-            val name=current.agentDirectories.firstOrNull{real(it.path)==folder.source}?.projectId
-                ?.takeIf(String::isNotBlank) ?: folder.source.fileName?.toString().orEmpty()
-            "$name = ${folder.mountPath} (${if(folder.writable)"writable" else "read-only"})"
-        }
     }
     /** Physical process environment shares the public facts and additionally receives explicit host-owned ambient values. */
     fun environmentVariables(runtime:WorkspaceRuntime,ticket:Ticket?=null):Map<String,String> =

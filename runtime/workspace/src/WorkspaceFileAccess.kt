@@ -71,11 +71,15 @@ class WorkspaceFileAccess(
     private fun mounts(cfg: WorkspaceDirectoryGrants, primaryWritable: Boolean): List<WorkspaceShellMount> {
         val nested = cfg.agentDirectories.filter { it.projectId.isNotBlank() }
             .map { localPath(it.path).canonicalFile.toPath() }
+        val named = cfg.agentDirectories.filter { it.projectId.isNotBlank() }
+            .associate { localPath(it.path).canonicalFile.toPath() to it.projectId }
         return authorized.map { (path, writable) ->
             val excluded = (protectedPaths + nested.filter { it != path && it.startsWith(path) })
                 .distinctBy { it.toString() }
+            // The bound root belongs to the harness itself, not to a person's workspace.
             // The primary mount follows the live grant flag; the other roots follow their snapshot.
-            WorkspaceShellMount(path, if (path == bound) primaryWritable else writable, excluded)
+            WorkspaceShellMount(path, if (path == bound) primaryWritable else writable, excluded,
+                name = if (path == bound) "" else named[path].orEmpty())
         }
     }
 

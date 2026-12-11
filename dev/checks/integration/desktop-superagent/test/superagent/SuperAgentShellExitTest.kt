@@ -224,9 +224,9 @@ class SuperAgentShellExitTest {
         try {
             val result = shell.executeWithOutcome(JSONObject().put("command", listOf(
                 "set -eu",
-                "test \"$(cat /workspace-roots/0/seed.txt)\" = seed",
-                "if (printf CHANGED > /workspace-roots/0/seed.txt) 2>/dev/null; then exit 7; fi",
-                "printf WORKS > /workspace-roots/1/created.txt",
+                "test \"$(cat /workspace-also/readonly/seed.txt)\" = seed",
+                "if (printf CHANGED > /workspace-also/readonly/seed.txt) 2>/dev/null; then exit 7; fi",
+                "printf WORKS > /workspace-also/writable/created.txt",
                 "printf MOUNT_OK"
             ).joinToString("\n")).toString())
             assertEquals(result.text, ToolExecution.Status.SUCCEEDED, result.status)

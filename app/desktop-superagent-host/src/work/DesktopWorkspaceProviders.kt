@@ -78,7 +78,8 @@ fun workspaceToolFactory(
         check()
         catalog.authorize("shell", JSONObject())
         if (binding.grants() != atStart) throw ToolProblem("permission", "本次 Shell 的工作区授权已变化")
-    }, protectedDirectories + root, state, WorkspaceShellInputs(root, policy, originals, selection),
+    }, protectedDirectories + root, state,
+        WorkspaceShellInputs(work, policy, originals, selection, workspaces = binding.workspaces),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
         workingDirectory = work, environmentVariables = binding.environment,
         shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,

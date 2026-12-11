@@ -68,7 +68,7 @@ import java.util.concurrent.TimeUnit
 class BetaDispatchIntegrationTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
+    private fun platform(root: File, captured: MutableList<JSONObject>): CompanyPlatform = object : CompanyPlatform {
         override val windows = false
         override val configDir = File(root, "config").apply { mkdirs() }
         override fun localPath(path: String) = File(path)
@@ -81,11 +81,73 @@ class BetaDispatchIntegrationTest {
         override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
         override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
         override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor {
-            ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
-                "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
-                "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
+        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = FakeSupervisor(captured)
+    }
+
+    /**
+     * A fake execution layer that records each request the host sends it. Prepare/verify calls get
+     * the old "exit 1" receipt; a Shell call answers READY and a complete exit frame.
+     */
+    private class FakeSupervisor(private val captured: MutableList<JSONObject>) : WorkspaceCommandSupervisor {
+        override fun start(): Process = FakeProcess(captured)
+    }
+
+    private class FakeProcess(private val captured: MutableList<JSONObject>) : Process() {
+        private val stdinWrite = java.io.PipedOutputStream()
+        private val stdinRead = java.io.PipedInputStream(stdinWrite, 1 shl 16)
+        private val stdoutWrite = java.io.PipedOutputStream()
+        private val stdoutRead = java.io.PipedInputStream(stdoutWrite, 1 shl 16)
+        private val stderrWrite = java.io.PipedOutputStream()
+        private val stderrRead = java.io.PipedInputStream(stderrWrite, 1 shl 16)
+        private val done = CountDownLatch(1)
+        @Volatile private var code = 1
+        private val worker = kotlin.concurrent.thread(isDaemon = true, name = "fake-execution-layer") {
+            val reader = stdinRead.bufferedReader()
+            val line = reader.readLine()
+            if (line == null) {
+                done.countDown()
+                return@thread
+            }
+            val request = JSONObject(line)
+            captured += request
+            val out = stdoutWrite.bufferedWriter()
+            val err = stderrWrite.bufferedWriter()
+            if (request.has("argv")) {
+                out.write(JSONObject().put("treeExited", true).put("exitCode", 1)
+                    .put("stdout", "").put("stderr", "")
+                    .put("stdoutTruncated", false).put("stderrTruncated", false)
+                    .put("cancelled", false).put("pid", 1).put("pids", JSONArray()).toString() + "\n")
+                out.flush()
+            } else {
+                out.write("READY\n")
+                out.flush()
+                err.write(request.optString("outputMarker") + "\n")
+                err.flush()
+                val token = request.optString("exitToken")
+                val pid = ProcessHandle.current().pid()
+                out.write("EXIT $token " + JSONObject().put("timedOut", false)
+                    .put("supervisorLinuxPid", pid)
+                    .put("observedLinuxPids", JSONArray().put(pid)).toString() + "\n")
+                out.flush()
+                code = 0
+            }
+            runCatching { out.close() }
+            runCatching { err.close() }
+            done.countDown()
         }
+        override fun getOutputStream() = stdinWrite
+        override fun getInputStream() = stdoutRead
+        override fun getErrorStream() = stderrRead
+        override fun waitFor(timeout: Long, unit: TimeUnit) = done.await(timeout, unit)
+        override fun waitFor(): Int { done.await(); return code }
+        override fun exitValue(): Int {
+            check(done.count == 0L) { "process has not exited" }
+            return code
+        }
+        override fun destroy() { code = 143; done.countDown() }
+        override fun destroyForcibly(): Process { destroy(); return this }
+        override fun isAlive() = done.count > 0
+        override fun pid() = ProcessHandle.current().pid() + 10_000
     }
 
     private class Gateway : ChatGateway {
@@ -110,6 +172,10 @@ class BetaDispatchIntegrationTest {
         @Volatile var echoWorkerSummary = false
         @Volatile var stopOnFollowUp = false
         @Volatile var followUpAware = false
+        /** What the master writes on an accept's workspaces field; null omits it. */
+        @Volatile var acceptWorkspaces: List<String>? = null
+        /** What the master adds to a live ticket on a follow-up note. */
+        @Volatile var followUpAddsWorkspaces: List<String>? = null
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
@@ -131,6 +197,13 @@ class BetaDispatchIntegrationTest {
                         val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
                         routeStop(onEvent, prompt.getString("trigger_id"), ticketId)
                         submit(onEvent, "已停止。", "已停止。")
+                    }
+                    followUpAddsWorkspaces != null && prompt?.has("delivered_to") == true -> {
+                        val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_ticket_note",
+                            JSONObject().put("ticket_id", ticketId).put("text", "这张工单还要用这些工作区。")
+                                .put("add_workspaces", JSONArray(followUpAddsWorkspaces!!)).toString()))
+                        submit(onEvent, "已补上工作区。", "已补上。")
                     }
                     followUpAware && prompt?.has("delivered_to") == true -> {
                         val title = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("title")
@@ -185,11 +258,13 @@ class BetaDispatchIntegrationTest {
         }
 
         private fun routeAccept(onEvent: (ChatStreamEvent) -> Unit, triggerId: String) {
-            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
-                .put("decisions", JSONArray().put(JSONObject()
-                    .put("kind", "accept").put("trigger_id", triggerId)
-                    .put("title", "整理卡片").put("worktree_name", "organize-cards")
-                    .put("acknowledgement", "先给你一份整理清单。"))).toString()))
+            val decision = JSONObject()
+                .put("kind", "accept").put("trigger_id", triggerId)
+                .put("title", "整理卡片").put("worktree_name", "organize-cards")
+                .put("acknowledgement", "先给你一份整理清单。")
+            acceptWorkspaces?.let { decision.put("workspaces", JSONArray(it)) }
+            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route",
+                JSONObject().put("decisions", JSONArray().put(decision)).toString()))
         }
 
         private fun routeStop(onEvent: (ChatStreamEvent) -> Unit, triggerId: String, ticketId: String) {
@@ -206,7 +281,8 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true) : AutoCloseable {
+    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
+                                directories: List<AgentDirectory>? = null) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -217,10 +293,13 @@ class BetaDispatchIntegrationTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val announcements = CopyOnWriteArrayList<Pair<String, String>>()
         val beta = DesktopBetaWorkspace(data)
+        /** Every request the host sent the fake execution layer. */
+        val captured = CopyOnWriteArrayList<JSONObject>()
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
-        val settings = AppSettings(
-            agentDirectories = if (authorized) listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
+        @Volatile var settings = AppSettings(
+            agentDirectories = directories ?: if (authorized)
+                listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
             roleModels = RoleModels(profile, profile, profile))
         private val settingsGateway = object : SettingsGateway { override fun load() = settings }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
@@ -252,14 +331,15 @@ class BetaDispatchIntegrationTest {
                     CardSources(File(config, "mounts.json"))),
                 diagnostics = DesktopHostDiagnostics(
                     DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }), {}),
-                execution = DesktopHostExecution(platform(user)),
+                execution = DesktopHostExecution(platform(user, captured)),
                 tools = DesktopHostTools(memoTool = memoTool),
             )
             harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
-                BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime)
+                BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime,
+                    workspaces = owner.masterWorkspaces())
             }
             val chat = ChatController(
                 settingsGateway, engine,
@@ -313,6 +393,24 @@ class BetaDispatchIntegrationTest {
 
         fun tickets() = runtime().store.tickets.list()
 
+        /** Every tool result the master turn received, so a refusal reason can be read. */
+        fun masterToolResults(): List<String> {
+            val runtime = runtime()
+            return runtime.inbox.messages(runtime.masterId, SessionBox.history).map { it.message() }
+                .filter { it.optString("role") == "tool" }.map { it.optString("content") }
+        }
+
+        /** What the host recorded for this ticket; null is an old ticket with no record. */
+        fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
+
+        /** The shell requests the host sent the fake execution layer. */
+        fun shellRequests(): List<JSONObject> = captured.filter { !it.has("argv") }
+
+        fun fixtureWaitForShell(timeoutMs: Long = 20_000): JSONObject {
+            await("a shell request", timeoutMs) { shellRequests().isNotEmpty() }
+            return shellRequests().last()
+        }
+
         override fun close() {
             runCatching { gateway.workerGate.countDown() }
             runCatching { owner.close() }
@@ -322,8 +420,9 @@ class BetaDispatchIntegrationTest {
 
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
-    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true): Fixture =
-        Fixture(name, authorized, writable)
+    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
+                        directories: List<AgentDirectory>? = null): Fixture =
+        Fixture(name, authorized, writable, directories)
 
     private val shellPolicy = object : WorkspaceFilePolicy {
         override fun requireBinding() = Unit
@@ -483,43 +582,185 @@ class BetaDispatchIntegrationTest {
     }
 
     /**
-     * docs/plugin/harness/superagent-beta.md, "谁能做什么": the ticket tells the worker where things
-     * are. The worker lands in the harness's own empty folder, so the folders the person authorized
-     * must be named to it, each with the path its shell sees and whether it may write there.
+     * docs/plugin/harness/ticket-workspace.md TW01/TW05: accepting with a primary workspace stores
+     * its name, and the worker's first shell call lands in that folder; the other named workspace
+     * appears under /workspace-also/<name>.
      */
-    @Test fun theWorkerIsToldEveryAuthorizedFolderByNameAndPath() {
-        fixture("folders").use { h ->
-            h.submit("汇总里面的资料写一个卡片")
-            h.await("the worker ran") { h.gateway.workerRequests.isNotEmpty() }
-            val told = h.gateway.workerRequests.first()
-            assertTrue("the worker was not told the folder's name: $told", told.contains("demo"))
-            assertTrue("the worker was not told where the folder is mounted: $told", told.contains("/workspace-roots/0"))
-            assertTrue("the worker was not told it may write there: $told", Regex("/workspace-roots/0[^\\n]*(可写|writable)").containsMatchIn(told))
+    @Test fun tw01AcceptStoresThePrimaryWorkspaceAndTheWorkerLandsInIt() {
+        val lab = folder.newFolder("lab").canonicalFile
+        val papers = folder.newFolder("papers").canonicalFile
+        fixture("tw01", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab", "papers")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("汇总实验室和论文里的资料")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(listOf("lab", "papers"), h.workspaceNames(ticket.id))
+
+            val request = h.fixtureWaitForShell()
+            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
+            val mounts = request.getJSONArray("mounts")
+            assertEquals(1, mounts.length())
+            assertEquals("/workspace-also/papers", mounts.getJSONObject(0).getString("path"))
+            assertEquals(papers.path, File(mounts.getJSONObject(0).getString("source")).canonicalFile.path)
+            assertTrue("the ticket's other workspace is writable", mounts.getJSONObject(0).getBoolean("writable"))
         }
     }
 
-    @Test fun aReadOnlyAuthorizedFolderIsToldItIsReadOnly() {
-        fixture("folders-read-only", writable = false).use { h ->
-            h.submit("读一下里面的资料")
-            h.await("the worker ran") { h.gateway.workerRequests.isNotEmpty() }
-            val told = h.gateway.workerRequests.first()
-            val line = told.lineSequence().first { it.startsWith("- DSH_SUPERAGENT_FOLDERS =") }
-            assertTrue("the worker was not told the folder's name: $line", line.contains("demo"))
-            assertTrue("the worker was not told its path: $line", line.contains("/workspace-roots/0"))
-            assertTrue("the worker was not told the folder is read-only: $line", line.contains("/workspace-roots/0 (read-only)"))
-            assertFalse("a read-only folder was offered as writable: $line", line.contains("/workspace-roots/0 (writable)"))
+    /** The master is told which workspaces it may name, with their writable flag and no path. */
+    @Test fun theMasterSeesEveryWorkspaceNameAndWritableFlag() {
+        val lab = folder.newFolder("master-lab").canonicalFile
+        val papers = folder.newFolder("master-papers").canonicalFile
+        fixture("master-workspaces", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, false, projectId = "papers"))).use { h ->
+            h.submit("汇总资料")
+            h.await("the master ran") { h.gateway.masterMessages.isNotEmpty() }
+            val prompt = h.gateway.masterMessages.map(::JSONObject).first { it.has("workspaces") }
+            val rows = prompt.getJSONArray("workspaces")
+            assertEquals(listOf("lab", "papers"),
+                (0 until rows.length()).map { rows.getJSONObject(it).getString("name") })
+            assertEquals(listOf(true, false),
+                (0 until rows.length()).map { rows.getJSONObject(it).getBoolean("writable") })
+            assertFalse("the master must not receive workspace paths", prompt.toString().contains(lab.path))
         }
     }
 
-    @Test fun withNoAuthorizedFolderTheWorkerIsToldThereIsNone() {
-        fixture("folders-none", authorized = false).use { h ->
+    /** TW02/TW06: an accept without workspaces stores an empty list and the worker lands in its draft. */
+    @Test fun tw02AcceptWithoutWorkspacesLeavesTheWorkerInItsDraft() {
+        fixture("tw02").use { h ->
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
             h.submit("帮我整理卡片")
-            h.await("the worker ran") { h.gateway.workerRequests.isNotEmpty() }
-            val told = h.gateway.workerRequests.first()
-            val line = told.lineSequence().first { it.startsWith("- DSH_SUPERAGENT_FOLDERS =") }
-            assertTrue("the worker was not told there is no folder: $line", line.contains("none"))
-            assertTrue("the worker was not told what none means: $line", line.lowercase().contains("no folder was authorized"))
-            assertFalse("no folder was authorized, yet one was listed: $line", line.contains("/workspace-roots/"))
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(emptyList<String>(), h.workspaceNames(ticket.id))
+
+            val request = h.fixtureWaitForShell()
+            assertEquals(File(requireNotNull(ticket.execution).directory).canonicalFile.path,
+                File(request.getString("workspace")).canonicalFile.path)
+            assertEquals(0, request.optJSONArray("mounts")?.length() ?: 0)
+        }
+    }
+
+    /** TW03: an unknown workspace refuses that decision and no ticket is created. */
+    @Test fun tw03UnknownWorkspaceRefusesTheDispatch() {
+        fixture("tw03").use { h ->
+            h.gateway.acceptWorkspaces = listOf("missing")
+            h.submit("汇总不存在的文件夹")
+            h.await("the master received the refusal") {
+                h.masterToolResults().any { it.contains("工作区不存在或未授权：missing") }
+            }
+            assertTrue("a refused dispatch must not create a ticket", h.tickets().isEmpty())
+        }
+    }
+
+    /** TW04: two authorized folders with the same name (here only by case) refuse the dispatch. */
+    @Test fun tw04ConflictingWorkspaceNamesRefuseTheDispatch() {
+        val first = folder.newFolder("conflict-a").canonicalFile
+        val second = folder.newFolder("conflict-b").canonicalFile
+        fixture("tw04", directories = listOf(
+            AgentDirectory(first.path, true, projectId = "Lab"),
+            AgentDirectory(second.path, true, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("Lab")
+            h.submit("汇总实验室")
+            h.await("the master received the conflict") {
+                h.masterToolResults().any {
+                    it.contains("工作区重名") && it.contains("Lab") && it.contains("lab")
+                }
+            }
+            assertTrue("a conflicting dispatch must not create a ticket", h.tickets().isEmpty())
+        }
+    }
+
+    /** TW07: a writable primary workspace is offered to the sandbox as writable. */
+    @Test fun tw07ThePrimaryWorkspaceIsWritableWhenAuthorized() {
+        val lab = folder.newFolder("tw07-lab").canonicalFile
+        fixture("tw07", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("在实验室里写一个清单")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val request = h.fixtureWaitForShell()
+            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
+            assertTrue(request.getBoolean("workspaceWritable"))
+        }
+    }
+
+    /** TW08: a read-only primary workspace is offered as read-only. */
+    @Test fun tw08AReadOnlyPrimaryWorkspaceIsNotWritable() {
+        val lab = folder.newFolder("tw08-lab").canonicalFile
+        fixture("tw08", directories = listOf(AgentDirectory(lab.path, false, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只读看看实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val request = h.fixtureWaitForShell()
+            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
+            assertFalse(request.getBoolean("workspaceWritable"))
+        }
+    }
+
+    /** TW09: an authorized folder the ticket did not name is not mounted into its sandbox. */
+    @Test fun tw09AnUnnamedAuthorizedFolderIsNotMounted() {
+        val lab = folder.newFolder("tw09-lab").canonicalFile
+        val papers = folder.newFolder("tw09-papers").canonicalFile
+        fixture("tw09", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只看实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val request = h.fixtureWaitForShell()
+            val mounts = request.optJSONArray("mounts")
+            assertTrue("the unnamed workspace was mounted",
+                mounts == null || (0 until mounts.length()).none { mounts.getJSONObject(it).getString("path").contains("papers") })
+        }
+    }
+
+    /** TW10: a follow-up note adds a workspace; the worker's next shell call sees it. */
+    @Test fun tw10TheMasterAddsAWorkspaceAndTheNextCommandSeesIt() {
+        val lab = folder.newFolder("tw10-lab").canonicalFile
+        val papers = folder.newFolder("tw10-papers").canonicalFile
+        fixture("tw10", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = emptyList()
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.submit("先整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(emptyList<String>(), h.workspaceNames(ticket.id))
+
+            h.gateway.followUpAddsWorkspaces = listOf("papers")
+            h.submit("还要看论文文件夹")
+            h.await("the ticket gained the workspace") { h.workspaceNames(ticket.id) == listOf("papers") }
+
+            h.gateway.workerGate.countDown()
+            val request = h.fixtureWaitForShell()
+            assertEquals(papers.path, File(request.getString("workspace")).canonicalFile.path)
+        }
+    }
+
+    /** TW11: revoking the ticket's workspace authorization stops the next command before it starts. */
+    @Test fun tw11RevokingTheWorkspaceStopsTheNextCommand() {
+        val lab = folder.newFolder("tw11-lab").canonicalFile
+        fixture("tw11", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.submit("在实验室里整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.settings = h.settings.copy(agentDirectories = emptyList())
+            h.gateway.workerGate.countDown()
+            Thread.sleep(1_000)
+            assertTrue("a revoked workspace must not reach the execution layer", h.shellRequests().isEmpty())
         }
     }
 
