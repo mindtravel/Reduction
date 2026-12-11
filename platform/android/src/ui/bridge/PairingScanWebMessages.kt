@@ -28,9 +28,9 @@ internal object PairingScanWebMessages {
             if (web.url?.substringBefore('#')?.substringBefore('?') != PAGE) return
             val reply = JSONObject().put("id", request.id).put("result", result)
             parsed?.let { value ->
-                reply.put("code", value.code).put("transport", value.transport)
-                value.route?.let { route ->
-                    reply.put("route", JSONObject().put("transport", "tailscale").put("host", route.host)
+                reply.put("code", value.code).put("library", value.library).put("relay", value.relay)
+                value.direct?.let { route ->
+                    reply.put("direct", JSONObject().put("host", route.host)
                         .put("port", route.port).put("user", route.user).put("hostKey", route.hostKey))
                 }
             }
@@ -40,11 +40,12 @@ internal object PairingScanWebMessages {
             val request = pending ?: return@registerForActivityResult
             pending = null
             val raw = result.contents
-            val parsed = PairingQrPayload.parse(raw)
-            when {
-                parsed != null -> send(request, "ok", parsed)
-                raw == null -> send(request, "cancelled")
-                else -> send(request, "invalid")
+            when (val parsed = PairingQrPayload.parseResult(raw)) {
+                is PairingQrPayload.Result.Parsed -> send(request, "ok", parsed.value)
+                PairingQrPayload.Result.Outdated -> send(request, "outdated")
+                PairingQrPayload.Result.Invalid -> {
+                    if (raw == null) send(request, "cancelled") else send(request, "invalid")
+                }
             }
         }
 

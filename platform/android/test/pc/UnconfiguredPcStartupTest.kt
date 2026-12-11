@@ -5,15 +5,16 @@ import com.mindtravel.reduction.platform.android.pc.HostPins
 import com.mindtravel.reduction.platform.android.pc.PinnedHostKeyRepository
 import com.mindtravel.reduction.platform.android.pc.SshPcClient
 
-import android.content.SharedPreferences
-import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
-import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
-import com.mindtravel.reduction.platform.android.sync.AccountComputerGateway
+import com.mindtravel.reduction.platform.android.sync.PcConnectionGateway
+import com.mindtravel.reduction.platform.android.sync.RelayChoice
+import com.mindtravel.reduction.platform.android.sync.RelayDirectory
+import com.mindtravel.reduction.platform.android.sync.RelayIdentity
+import com.mindtravel.reduction.platform.android.sync.RelayIdentitySource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,37 +26,31 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
-import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 
 class UnconfiguredPcStartupTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    @Test fun freshSettingsReachTheControllerThroughRealAccountAndSshGateways() {
+    @Test fun freshSettingsReachTheControllerThroughRealRelayAndSshGateways() {
         for (host in listOf("", " \t ")) {
             val settings = AppSettings(pcHost = host, pcPort = 22, pcUser = "")
             val directory = temporary.newFolder()
             var sshRequests = 0
             var keyRequests = 0
-            var accountRequests = 0
             val ssh = SshPcClient(HostPins(directory), { _, _, _ ->
                 sshRequests++
                 error("An unconfigured startup must not connect SSH")
             }) { keyRequests++; error("A pin read must not generate an identity key") }
-            val choices = Proxy.newProxyInstance(SharedPreferences::class.java.classLoader,
-                arrayOf(SharedPreferences::class.java)) { _, method, args ->
-                when (method.name) {
-                    "contains" -> false
-                    "getString" -> args[1]
-                    else -> error("Unexpected preference operation: " + method.name)
-                }
-            } as SharedPreferences
-            val account = AccountDeviceClient("android", object : AccountSessionStore {
-                override fun load(): String? = null
-                override fun save(value: String) { error("Startup must not write account credentials") }
-                override fun clear() { error("Startup must not clear account credentials") }
-            }, { _, _, _, _ -> accountRequests++; error("Startup must not contact an account service") }, { 0L })
-            val gateway = AccountComputerGateway(choices, ssh, account)
+            val keys = object : RelayIdentitySource {
+                override fun current(): RelayIdentity? = null
+                override fun clear() = Unit
+            }
+            val directoryChoice = object : RelayDirectory {
+                override fun load(): RelayChoice? = null
+                override fun save(choice: RelayChoice) { error("Startup must not save a relay") }
+                override fun clear() = Unit
+            }
+            val gateway = PcConnectionGateway(ssh, keys, directoryChoice)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val events = mutableListOf<NativeEvent>()
             val profile = PcProfile(settings.pcHost, settings.pcPort, settings.pcUser)
@@ -63,7 +58,7 @@ class UnconfiguredPcStartupTest {
                 val controller = PcController(object : SettingsGateway { override fun load() = settings }, gateway,
                     object : EventSink { override fun emit(event: NativeEvent) { events += event } }, scope,
                     { _, _ -> error("Startup must not probe a relay") },
-                    configuredProfile = { gateway.profile(profile) }, cloudSelected = { gateway.selected },
+                    configuredProfile = { gateway.profile(profile) }, relaySelected = { gateway.relaySelected() },
                     clock = { 0L }, ioDispatcher = Dispatchers.Unconfined)
                 try {
                     controller.connectSaved()
@@ -79,7 +74,6 @@ class UnconfiguredPcStartupTest {
                     assertEquals(0L, status.getLong("validForMs"))
                     assertEquals(0, sshRequests)
                     assertEquals(0, keyRequests)
-                    assertEquals(0, accountRequests)
                     assertTrue(events.isEmpty())
                     assertFalse(File(directory, "hosts").exists())
                 } finally { controller.close() }
