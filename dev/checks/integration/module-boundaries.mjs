@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {forbiddenImplementation} from './agent-tool-independence.mjs';
-import {kotlinCode,sourceOwnershipProblems} from './module-inventory.mjs';
+import {kotlinCode,moduleRoots,sourceOwnershipProblems} from './module-inventory.mjs';
 
 const modules = {
   ':runtime:api': {directory:'runtime/api', projects:[':logging:diagnostics'], http:false},
@@ -123,7 +123,7 @@ function forbiddenProject(from, to, configuration = '') {
   if (from.startsWith(':platform:')) return to.startsWith(':app:');
   if (to.startsWith(':platform:')) return true;
   // Logging is infrastructure: runtime engines may use it, but it may not reach back into features.
-  if (from.startsWith(':runtime:')) return !runtime && !to.startsWith(':logging:') && to !== ':data:contracts';
+  if (from.startsWith(':runtime:')) return !runtime && !to.startsWith(':logging:');
   // Logging itself is an infrastructure layer: audit records may use the data contracts.
   const fromLogging = from === ':logging' || from.startsWith(':logging:');
   if (fromLogging) return !(to === ':runtime:api' || to === ':data' || to === ':logging' || to.startsWith(':logging:'));
@@ -329,8 +329,8 @@ export function verifySourceLayout(report) {
 }
 function classified(directory) {
   const [first, second] = directory.split('/');
-  if (['app','platform','runtime','data','logging','services'].includes(first)) return true;
-  return first === 'plugin' && pluginOwners.has(second);
+  if (first === 'plugin') return pluginOwners.has(second);
+  return moduleRoots.includes(first);
 }
 function files(directory, extension) {
   if (!fs.existsSync(directory)) return [];
