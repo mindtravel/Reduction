@@ -7,8 +7,7 @@ import org.json.JSONObject
 
 /**
  * The engine's `orchestrator.sqlite` is a rebuildable cache, not the application's session fact.
- * These read-only views may query it directly; [SessionProjection.taskCounts] can recompute the
- * same counts from committed ticket snapshots in `session-log.sqlite3` alone.
+ * These read-only views query it directly.
  *
  * Polling for questions should only start a runtime when a committed Ticket has a question.
  */
