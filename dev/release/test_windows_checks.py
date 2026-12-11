@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -67,7 +68,7 @@ class WindowsCheckReceiptTest(unittest.TestCase):
     def test_passed_check_is_not_run_again_for_the_same_package_and_scripts(self):
         failures = self.run_checks()
         self.assertEqual(failures, [])
-        self.assertEqual(self.calls, [check.id for check in windows_checks.CHECKS])
+        self.assertEqual(set(self.calls), {check.id for check in windows_checks.CHECKS})
         self.calls.clear()
         self.assertEqual(self.run_checks(), [])
         self.assertEqual(self.calls, [])
@@ -83,13 +84,13 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.run_checks()
         self.calls.clear()
         self.assertEqual(self.run_checks(package=self.other), [])
-        self.assertEqual(self.calls, [check.id for check in windows_checks.CHECKS])
+        self.assertEqual(set(self.calls), {check.id for check in windows_checks.CHECKS})
 
     def test_one_failure_does_not_stop_the_others_and_lists_exactly_that_id(self):
         self.failures.add("CAPTURE01")
         failures = self.run_checks()
         self.assertEqual(failures, ["CAPTURE01"])
-        self.assertEqual(self.calls, [check.id for check in windows_checks.CHECKS])
+        self.assertEqual(set(self.calls), {check.id for check in windows_checks.CHECKS})
         record = json.loads((self.store() / "CAPTURE01.failed.json").read_text())
         self.assertEqual(len(record["output"]), windows_checks.FAILED_LINES)
         self.assertEqual(record["output"][-1], "line 49")
@@ -136,6 +137,37 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.calls.clear()
         self.assertEqual(self.run_checks(), [])
         self.assertEqual(self.calls, ["CARD01"])
+
+    def test_independent_checks_overlap_in_the_bounded_pool(self):
+        spans = {}
+        def execute(check, evidence, command, env, timeout):
+            started = time.monotonic()
+            try:
+                time.sleep(0.2)
+                identity = windows_checks.package_identity(self.active_package)
+                digest = windows_checks.scripts_sha256(self.source, check.scripts)
+                target = evidence / "checks"
+                target.mkdir(parents=True, exist_ok=True)
+                (target / (check.id + ".json")).write_text(json.dumps(
+                    dict(schema=1, check=check.id, **identity, scriptsSha256=digest,
+                         completedUtc="2026-12-04T00:00:00Z")))
+                return 0, "PASS " + check.id
+            finally:
+                spans[check.id] = (started, time.monotonic())
+        start = time.monotonic()
+        failures = windows_checks.run(self.package, self.source, state=self.state,
+                                      evidence=self.evidence, only=["CARD01", "GESTURE01"],
+                                      powershell="powershell.exe", timeout=5, execute=execute)
+        elapsed = time.monotonic() - start
+        self.assertEqual([], failures)
+        self.assertEqual({"CARD01", "GESTURE01"}, set(spans))
+        self.assertLess(elapsed, sum(end - begin for begin, end in spans.values()))
+        self.assertTrue(spans["CARD01"][0] < spans["GESTURE01"][1]
+                        and spans["GESTURE01"][0] < spans["CARD01"][1])
+
+    def test_parallel_failures_keep_the_check_order(self):
+        self.failures.update({"REPLY01", "CARD01", "CAPTURE01"})
+        self.assertEqual(self.run_checks(), ["CARD01", "CAPTURE01", "REPLY01"])
 
 
 if __name__ == "__main__":

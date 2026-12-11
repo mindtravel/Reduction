@@ -3,12 +3,16 @@ import fcntl
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+import platform
 import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from contextlib import nullcontext
 from zipfile import ZipFile
@@ -138,12 +142,150 @@ def build_environment(work, internal):
     return env
 
 
-def gradle(snapshot, version, code, env, log, timing=None):
+GATE_SCHEMA = 1
+GATE_TASK = ":verifyRelease"
+# The gate reads these through build_environment(). Work-directory variables are
+# deliberately absent: they change on every attempt and never enter the source.
+GATE_ENVIRONMENT_KEYS = (
+    "PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+    "GRADLE_USER_HOME", "GRADLE", "PYTHON", "NODE", "TMPDIR", "WSL_DISTRO_NAME",
+    "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+)
+GATE_WRAPPERS = ("dev/build/gradle/wrapper/gradle-wrapper.properties",
+                 "gradle/wrapper/gradle-wrapper.properties")
+
+
+def _command_version(command, env):
+    result = subprocess.run(command, env=env, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError("Cannot measure " + " ".join(str(part) for part in command))
+    return (result.stdout + result.stderr).strip()
+
+
+def _java_version(env):
+    executable = str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else shutil.which("java")
+    if not executable:
+        raise ValueError("java is unavailable")
+    return {"executable": executable, "version": _command_version([executable, "-version"], env)}
+
+
+def _node_version(env):
+    executable = env.get("NODE") or shutil.which("node")
+    if not executable:
+        raise ValueError("node is unavailable")
+    return {"executable": executable, "version": _command_version([executable, "--version"], env)}
+
+
+def _python_version(env):
+    executable = env.get("PYTHON") or sys.executable
+    if not executable:
+        raise ValueError("python is unavailable")
+    return {"executable": executable, "version": _command_version([executable, "--version"], env)}
+
+
+def _android_sdk(env):
+    for candidate in dict.fromkeys(value for value in
+                                   (env.get("ANDROID_HOME"), env.get("ANDROID_SDK_ROOT")) if value):
+        path = Path(candidate)
+        if not path.is_dir():
+            continue
+        tools = path / "build-tools"
+        platforms = path / "platforms"
+        if not tools.is_dir() and not platforms.is_dir():
+            continue
+        return {"path": str(path.resolve()),
+                "buildTools": sorted(child.name for child in tools.iterdir() if child.is_dir())
+                if tools.is_dir() else [],
+                "platforms": sorted(child.name for child in platforms.iterdir() if child.is_dir())
+                if platforms.is_dir() else []}
+    raise ValueError("Android SDK is unavailable")
+
+
+def _gradle_wrapper(snapshot):
+    for relative in GATE_WRAPPERS:
+        path = Path(snapshot) / relative
+        if path.is_file():
+            values = {key.strip(): value.strip() for key, _, value in
+                      (line.partition("=") for line in path.read_text(encoding="utf-8").splitlines())}
+            url = values.get("distributionUrl", "").replace("\\:", ":")
+            if not url:
+                raise ValueError("Gradle wrapper distribution URL is missing")
+            return {"properties": relative, "distributionUrl": url, "propertiesSha256": sha(path)}
+    raise ValueError("Gradle wrapper is unavailable")
+
+
+def _environment_values(env):
+    return {key: env[key] if key in env else os.environ.get(key) for key in GATE_ENVIRONMENT_KEYS}
+
+
+def gate_fingerprint(snapshot, env, sealed_inputs):
+    """Measure everything that changes the :verifyRelease result but not the frozen source.
+
+    Returns ``{"fingerprint": ..., "inputs": ...}``. Any input this host cannot measure
+    makes the fingerprint unavailable, so the receipt is neither read nor written.
+    """
+    try:
+        inputs = {
+            "platform": {"system": platform.system(), "release": platform.release(),
+                         "machine": platform.machine()},
+            "java": _java_version(env),
+            "gradleWrapper": _gradle_wrapper(snapshot),
+            "androidSdk": _android_sdk(env),
+            "node": _node_version(env),
+            "python": _python_version(env),
+            "modelInputs": {name: digest for name, digest in sorted(sealed_inputs.items())
+                            if name in source_archive.MODEL_INPUTS},
+            "environment": _environment_values(env),
+        }
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    encoded = json.dumps(inputs, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    return {"fingerprint": hashlib.sha256(encoded).hexdigest(), "inputs": inputs}
+
+
+def gate_root(state):
+    return Path(state).parent / "gates"
+
+
+def gate_receipt_path(state, candidate, fingerprint):
+    return gate_root(state) / candidate / (fingerprint + ".json")
+
+
+def passed_gate_receipt(path, candidate, fingerprint):
+    try:
+        record = json.loads(Path(path).read_bytes())
+    except (OSError, ValueError):
+        return None
+    if (isinstance(record, dict) and record.get("schema") == GATE_SCHEMA
+            and record.get("candidate") == candidate and record.get("fingerprint") == fingerprint
+            and record.get("status") == "passed" and record.get("task") == GATE_TASK):
+        return record
+    return None
+
+
+def write_gate_receipt(path, candidate, identity, source_identity, source_hash, duration, log_path):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    record = {"schema": GATE_SCHEMA, "candidate": candidate, "fingerprint": identity["fingerprint"],
+              "status": "passed", "task": GATE_TASK,
+              "at": datetime.now(timezone.utc).isoformat(),
+              "durationSeconds": round(duration, 3),
+              "sourceIdentity": {**source_identity, "sourceTarSha256": source_hash},
+              "log": str(log_path), "inputs": identity["inputs"]}
+    atomic_json(path, record)
+    return record
+
+
+def gradle(snapshot, version, code, env, log, timing=None, verify_gate=True):
     command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
     command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
-    args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}",
-            "-PupdateManifestUrl=", ":verifyRelease", source_layout(snapshot).android_task + ":assembleInternal",
-            source_layout(snapshot).windows_task + ":installDist"]
+    args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}", "-PupdateManifestUrl="]
+    if verify_gate:
+        args.append(GATE_TASK)
+    args.extend([source_layout(snapshot).android_task + ":assembleInternal",
+                 source_layout(snapshot).windows_task + ":installDist"])
     if timing is None:
         subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
     else:
@@ -315,7 +457,8 @@ def pending_internal(state):
     return result
 
 
-def build_internal(repo: Path, state: Path, timing=None):
+def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
+    reuse_gate = reuse_gate and not os.environ.get("REDUCTION_NO_GATE_REUSE")
     repo, state = Path(repo).resolve(), Path(state).resolve()
     branch = trusted_branch(repo)
     require(not state.is_relative_to(repo), "Release state must be outside the development worktree")
@@ -526,12 +669,26 @@ def build_internal(repo: Path, state: Path, timing=None):
             else:
                 sealed_inputs = dict(stage["sealedInputs"])
             if run("gradle"):
+                gate_identity = gate_fingerprint(snapshot, env, sealed_inputs)
+                gate_path = (gate_receipt_path(state, candidate, gate_identity["fingerprint"])
+                             if gate_identity is not None else None)
+                reused = bool(reuse_gate and gate_path is not None
+                              and passed_gate_receipt(gate_path, candidate, gate_identity["fingerprint"]))
+                if reused:
+                    stage["gateReused"] = str(gate_path)
+                else:
+                    stage.pop("gateReused", None)
+                write_stage()
+                gate_started = time.monotonic()
                 with (timing.phase("gradle", parent="internal") if timing else nullcontext()):
                     if timing is None:
                         with log_path.open("w", encoding="utf-8") as log:
-                            gradle(snapshot, version, code, env, log)
+                            gradle(snapshot, version, code, env, log, verify_gate=not reused)
                     else:
-                        gradle(snapshot, version, code, env, log_path, timing=timing)
+                        gradle(snapshot, version, code, env, log_path, timing=timing, verify_gate=not reused)
+                if not reused and gate_identity is not None:
+                    write_gate_receipt(gate_path, candidate, gate_identity, source_identity,
+                                       source_hash, time.monotonic() - gate_started, log_path)
                 phase("gradle")
             apk = source_layout(snapshot).apk(snapshot, "internal")
             distribution = source_layout(snapshot).distribution(snapshot)
@@ -542,17 +699,60 @@ def build_internal(repo: Path, state: Path, timing=None):
                 phase("platformVerification", androidSource=source)
             else:
                 source = stage["androidSource"]
-            if run("frontend"):
+            need_frontend, need_windows = run("frontend"), run("windows")
+            parallel = need_frontend and need_windows
+            frontend_result, windows_result = {}, {}
+
+            def do_frontend():
                 attempts_dir = internal / "frontend-evidence" / candidate
                 attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
                 attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
-                frontend_evidence = attempt / "journey"
-                frontend_evidence.mkdir(mode=0o700)
-                with (timing.phase("frontend.verify", parent="internal") if timing else nullcontext()):
-                    if timing is None:
-                        frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
-                    else:
-                        frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env, timing=timing)
+                evidence = attempt / "journey"
+                evidence.mkdir(mode=0o700)
+                frontend_result["evidence"] = evidence
+                try:
+                    with (timing.phase("frontend.verify", parent="internal") if timing else nullcontext()):
+                        if parallel:
+                            # Windows packaging is another child tree that this journal has not
+                            # registered. Keep command-level timing on the serial path and
+                            # record the parallel stage as one wall-clock phase instead.
+                            frontend_result["report"] = verify_frontend(snapshot, distribution, evidence, env)
+                        elif timing is None:
+                            frontend_result["report"] = verify_frontend(snapshot, distribution, evidence, env)
+                        else:
+                            frontend_result["report"] = verify_frontend(snapshot, distribution, evidence, env,
+                                                                        timing=timing)
+                except BaseException as error:
+                    frontend_result["error"] = error
+
+            def do_windows():
+                from windows_candidate import build_windows
+                output = work/"windows"
+                if output.exists() or output.is_symlink():
+                    require(output.is_dir() and not output.is_symlink(), "Invalid internal Windows output directory")
+                    shutil.rmtree(output)
+                output.mkdir()
+                windows_result["output"] = output
+                try:
+                    with (timing.phase("windows.build", parent="internal") if timing else nullcontext()):
+                        windows_result["package"] = Path(build_windows(
+                            snapshot, distribution, output, version, "internal", source_version=source)).resolve()
+                except BaseException as error:
+                    windows_result["error"] = error
+
+            workers = [threading.Thread(target=target, name="internal-" + name)
+                       for name, target, needed in (("frontend", do_frontend, need_frontend),
+                                                    ("windows", do_windows, need_windows)) if needed]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
+
+            if need_frontend:
+                frontend_evidence = frontend_result["evidence"]
+                if "error" in frontend_result:
+                    raise frontend_result["error"]
+                frontend_report_sha, quick_report_sha = frontend_result["report"]
                 phase("frontend", frontendReportSha256=frontend_report_sha,
                       uiRegressionReportSha256=quick_report_sha,
                       frontendEvidence=frontend_evidence.relative_to(internal).as_posix())
@@ -576,15 +776,11 @@ def build_internal(repo: Path, state: Path, timing=None):
                     require(target.is_file() and not target.is_symlink(),
                             f"Missing resumed candidate artifact: {target.name}")
 
-            if run("windows"):
-                from windows_candidate import build_windows
-                output = work/"windows"
-                if output.exists() or output.is_symlink():
-                    require(output.is_dir() and not output.is_symlink(), "Invalid internal Windows output directory")
-                    shutil.rmtree(output)
-                output.mkdir()
-                with (timing.phase("windows.build", parent="internal") if timing else nullcontext()):
-                    windows = Path(build_windows(snapshot, distribution, output, version, "internal", source_version=source)).resolve()
+            if need_windows:
+                if "error" in windows_result:
+                    raise windows_result["error"]
+                windows = windows_result["package"]
+                output = windows_result["output"]
                 require(windows.is_relative_to(output) and windows.is_file() and windows.suffix.lower() == ".zip",
                         "Unexpected Windows candidate output")
                 jar_hash = sha(jar)
@@ -624,6 +820,8 @@ def build_internal(repo: Path, state: Path, timing=None):
                 result["head"] = source_identity["head"]
             if source_identity.get("dirty") is not None:
                 result["dirty"] = source_identity["dirty"]
+            if "gateReused" in stage:
+                result["gateReused"] = stage["gateReused"]
             require(result["sourceTarSha256"] == source_hash, "Frozen archive changed during internal build")
             result["buildRun"] = run_receipt.relative_to(internal).as_posix()
             atomic_json(publish/"candidate.json", result)

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
@@ -424,7 +425,7 @@ class InternalBuildTest(unittest.TestCase):
         with patch.dict(os.environ, {"REDUCTION_INTERNAL_BRANCH":"other"}):
             self.assertEqual("other", builder.trusted_branch(self.repo))
 
-    def fake_gradle(self, snapshot, version, code, env, log):
+    def fake_gradle(self, snapshot, version, code, env, log, **kwargs):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
@@ -471,7 +472,7 @@ class InternalBuildTest(unittest.TestCase):
                 info.compress_type = 8
                 archive.writestr(info, data)
 
-    def stable_gradle(self, snapshot, version, code, env, log):
+    def stable_gradle(self, snapshot, version, code, env, log, **kwargs):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
@@ -494,12 +495,13 @@ class InternalBuildTest(unittest.TestCase):
         (out/"windows-receipt.json").write_text(json.dumps({"sourceVersion":source_version}))
         return package
 
-    def build_resumable(self, state, fail_windows, calls):
+    def build_resumable(self, state, fail_windows, calls, fingerprint="a"*64):
         def materialize(snapshot, repo):
             calls["materialize"] += 1
             return {}
-        def gradle(snapshot, version, code, env, log):
+        def gradle(snapshot, version, code, env, log, **kwargs):
             calls["gradle"] += 1
+            calls.setdefault("verifyGate", []).append(kwargs.get("verify_gate", True))
             self.fake_gradle(snapshot, version, code, env, log)
         def verify_android(*args):
             calls["platformVerification"] += 1
@@ -512,7 +514,9 @@ class InternalBuildTest(unittest.TestCase):
             if fail_windows[0]:
                 raise RuntimeError("Windows check failed")
             return self.fake_windows(*args, **kwargs)
-        with patch.object(builder, "materialize_inputs", side_effect=materialize), \
+        with patch.object(builder, "gate_fingerprint",
+                          return_value={"fingerprint": fingerprint, "inputs": {"fixture": True}}), \
+                patch.object(builder, "materialize_inputs", side_effect=materialize), \
                 patch.object(builder, "gradle", side_effect=gradle), \
                 patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
                 patch.object(builder, "verify_frontend", side_effect=frontend), \
@@ -600,7 +604,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         self.write("dev/checks/device/windows/extra.ps1", "untracked verification fixture\n")
         ci_distribution = self.root / "ci-distribution"
 
-        def compile_fixture(snapshot, version, code, env, log):
+        def compile_fixture(snapshot, version, code, env, log, **kwargs):
             self.fake_gradle(snapshot, version, code, env, log)
             if not ci_distribution.exists():
                 shutil.copytree(snapshot / "device/windows/build/install/reduction", ci_distribution)
@@ -727,7 +731,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.assertEqual(second,builder.build_internal(self.repo,self.state))
             self.assertEqual(second,json.loads(current.read_bytes()))
             self.assertEqual(3,gradle.call_count)
-            windows_calls = windows.call_count
             def failed_frontend(*args):
                 frontend_gate(*args)
                 raise subprocess.CalledProcessError(17, "test:frontend")
@@ -746,7 +749,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             for attempt in [failed, retried]:
                 self.assertTrue((self.state / "internal" / attempt["frontendEvidence"] / "desktop-mouse-restored.png").is_file())
                 self.assertTrue((self.state / "internal" / attempt["uiRegressionEvidence"] / "report.json").is_file())
-            self.assertEqual(windows_calls, windows.call_count)
             self.assertEqual(second, json.loads(current.read_text()))
 
             def failed_quick_gate(snapshot, distribution, evidence, env):
@@ -764,7 +766,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.assertTrue((self.state / "internal" / failed["frontendLog"]).is_file())
             self.assertEqual("failed", builder.receipt(self.state / "internal" / failed["uiRegressionEvidence"] / "report.json")["status"])
             self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
-            self.assertEqual(windows_calls, windows.call_count)
             self.assertEqual(second, json.loads(current.read_text()))
 
     def test_abrupt_exit_resumes_frozen_source_and_rejects_a_damaged_checkpoint(self):
@@ -773,7 +774,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         context = multiprocessing.get_context("fork")
         def interrupted():
             with patch.object(builder, "materialize_inputs", return_value={}), \
-                    patch.object(builder, "gradle", side_effect=lambda *args: os._exit(23)):
+                    patch.object(builder, "gradle", side_effect=lambda *args, **kwargs: os._exit(23)):
                 builder.build_internal(self.repo, self.state)
         worker = context.Process(target=interrupted)
         worker.start()
@@ -803,7 +804,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             builder.build_internal(self.repo, self.state)
         manifest.write_bytes(manifest_bytes)
 
-        def check_recovered(snapshot, *args):
+        def check_recovered(snapshot, *args, **kwargs):
             self.assertEqual((snapshot / "shared/application/src/main/A.kt").read_text(), "before\n")
             recovered, = builder.pending_internal(self.state)
             self.assertEqual(recovered["candidate"], previous["candidate"])
@@ -933,7 +934,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         def materialize(snapshot, repo):
             calls["materialize"] += 1
             return {}
-        def gradle(snapshot, version, code, env, log):
+        def gradle(snapshot, version, code, env, log, **kwargs):
             calls["gradle"] += 1
             self.stable_gradle(snapshot, version, code, env, log)
         def verify_android(*args):
@@ -947,7 +948,9 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             if fail_windows[0]:
                 raise RuntimeError("Windows check failed")
             return self.stable_windows(*args, **kwargs)
-        with patch.object(builder, "materialize_inputs", side_effect=materialize), \
+        with patch.object(builder, "gate_fingerprint",
+                          return_value={"fingerprint": "a"*64, "inputs": {"fixture": True}}), \
+                patch.object(builder, "materialize_inputs", side_effect=materialize), \
                 patch.object(builder, "gradle", side_effect=gradle), \
                 patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
                 patch.object(builder, "verify_frontend", side_effect=frontend), \
@@ -959,12 +962,155 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             fail_windows[0] = False
             resumed = builder.build_internal(self.repo, self.root/"resume-state")
         self.assertEqual(clean["candidate"], resumed["candidate"])
-        volatile = {"buildRun", "frontendEvidence", "uiRegressionEvidence"}
+        volatile = {"buildRun", "frontendEvidence", "uiRegressionEvidence", "gateReused"}
         def fields(receipt):
             return {name:value for name,value in receipt.items() if name not in volatile}
         self.assertEqual(fields(clean), fields(resumed))
         self.assertEqual(json.dumps(fields(clean), sort_keys=True, separators=(",", ":")),
                          json.dumps(fields(resumed), sort_keys=True, separators=(",", ":")))
+
+    def gate_calls(self):
+        return {"materialize": 0, "gradle": 0, "platformVerification": 0, "frontend": 0, "windows": 0}
+
+    def gate_receipt(self, receipt_fingerprint, **changes):
+        candidate = builder.source_id(inventory(self.repo))
+        path = builder.gate_receipt_path(self.state, candidate, receipt_fingerprint)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {"schema": 1, "candidate": candidate, "fingerprint": receipt_fingerprint,
+                  "status": "passed", "task": ":verifyRelease"}
+        record.update(changes)
+        path.write_text(json.dumps(record))
+        return candidate, path
+
+    def test_matching_gate_receipt_skips_verify_release_and_is_named_by_the_candidate_and_run(self):
+        fingerprint = "b" * 64
+        candidate, path = self.gate_receipt(fingerprint)
+        calls = self.gate_calls()
+        result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
+        self.assertEqual(calls["verifyGate"], [False])
+        self.assertEqual(str(path), result["gateReused"])
+        sealed = json.loads((self.state / "internal" / candidate / "candidate.json").read_text())
+        self.assertEqual(str(path), sealed["gateReused"])
+        run = json.loads((self.state / "internal" / result["buildRun"]).read_text())
+        self.assertEqual(str(path), run["gateReused"])
+        # The matching receipt still lets the build tasks run.
+        self.assertEqual(1, calls["gradle"])
+
+    def test_only_a_matching_passed_receipt_skips_the_gate(self):
+        cases = {
+            "fingerprint": {"fingerprint": "c" * 64},
+            "candidate": {"candidate": "0" * 64},
+            "failed": {"status": "failed"},
+            "other-task": {"task": ":other"},
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                fingerprint = hashlib.sha256(name.encode()).hexdigest()
+                state = self.root / ("gate-state-" + name)
+                self.gate_receipt(fingerprint, **change)
+                calls = self.gate_calls()
+                result = self.build_resumable(state, [False], calls, fingerprint=fingerprint)
+                self.assertEqual([True], calls["verifyGate"])
+                self.assertNotIn("gateReused", result)
+                written = json.loads(builder.gate_receipt_path(
+                    state, builder.source_id(inventory(self.repo)), fingerprint).read_text())
+                self.assertEqual("passed", written["status"])
+                self.assertEqual(":verifyRelease", written["task"])
+
+    def test_no_gate_reuse_forces_a_gate_run_and_still_records_the_new_receipt(self):
+        fingerprint = "d" * 64
+        _, path = self.gate_receipt(fingerprint)
+        calls = self.gate_calls()
+        with patch.dict(os.environ, {"REDUCTION_NO_GATE_REUSE": "1"}):
+            result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
+        self.assertEqual([True], calls["verifyGate"])
+        self.assertNotIn("gateReused", result)
+        self.assertEqual("passed", json.loads(path.read_text())["status"])
+
+    def test_a_passed_gate_run_records_every_fingerprint_input_and_the_log(self):
+        fingerprint = "e" * 64
+        calls = self.gate_calls()
+        result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
+        self.assertEqual([True], calls["verifyGate"])
+        candidate = builder.source_id(inventory(self.repo))
+        record = json.loads(builder.gate_receipt_path(self.state, candidate, fingerprint).read_text())
+        self.assertEqual({"schema": 1, "candidate": candidate, "fingerprint": fingerprint},
+                         {key: record[key] for key in ("schema", "candidate", "fingerprint")})
+        self.assertEqual("passed", record["status"])
+        self.assertEqual(":verifyRelease", record["task"])
+        self.assertIsInstance(record["durationSeconds"], (int, float))
+        self.assertIn("at", record)
+        self.assertLessEqual({"head", "dirty", "sourceTarSha256"}, set(record["sourceIdentity"]))
+        self.assertTrue(record["log"].endswith("gradle.log"))
+        self.assertEqual({"fixture": True}, record["inputs"])
+        self.assertNotIn("gateReused", result)
+
+    def test_gradle_reuse_still_requests_both_build_tasks(self):
+        with patch.object(builder.subprocess, "run") as execute:
+            builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=False)
+        reused = execute.call_args.args[0]
+        self.assertNotIn(":verifyRelease", reused)
+        layout = builder.source_layout(self.repo)
+        self.assertIn(layout.android_task + ":assembleInternal", reused)
+        self.assertIn(layout.windows_task + ":installDist", reused)
+        with patch.object(builder.subprocess, "run") as execute:
+            builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=True)
+        self.assertIn(":verifyRelease", execute.call_args.args[0])
+
+    def test_frontend_and_windows_packaging_overlap_in_the_internal_build(self):
+        spans = {}
+        def materialize(snapshot, repo):
+            return {}
+        def gradle(snapshot, version, code, env, log, **kwargs):
+            self.fake_gradle(snapshot, version, code, env, log)
+        def verify_android(*args):
+            return "a" * 64
+        def frontend(snapshot, distribution, evidence, env):
+            started = time.monotonic()
+            try:
+                time.sleep(0.2)
+                return self.frontend_evidence(snapshot, distribution, evidence, env)
+            finally:
+                spans["frontend"] = (started, time.monotonic())
+        def windows(*args, **kwargs):
+            started = time.monotonic()
+            try:
+                time.sleep(0.2)
+                return self.fake_windows(*args, **kwargs)
+            finally:
+                spans["windows"] = (started, time.monotonic())
+        start = time.monotonic()
+        with patch.object(builder, "gate_fingerprint",
+                          return_value={"fingerprint": "a" * 64, "inputs": {}}), \
+                patch.object(builder, "materialize_inputs", side_effect=materialize), \
+                patch.object(builder, "gradle", side_effect=gradle), \
+                patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
+                patch.object(builder, "verify_frontend", side_effect=frontend), \
+                patch("windows_candidate.build_windows", side_effect=windows):
+            builder.build_internal(self.repo, self.state)
+        elapsed = time.monotonic() - start
+        self.assertEqual({"frontend", "windows"}, set(spans))
+        self.assertLess(elapsed, sum(end - begin for begin, end in spans.values()))
+        self.assertTrue(spans["frontend"][0] < spans["windows"][1]
+                        and spans["windows"][0] < spans["frontend"][1])
+
+    def test_gate_fingerprint_fails_closed_when_an_input_cannot_be_measured(self):
+        snapshot = self.root / "snapshot"
+        (snapshot / "dev/build/gradle/wrapper").mkdir(parents=True)
+        (snapshot / "dev/build/gradle/wrapper/gradle-wrapper.properties").write_text(
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\n")
+        env = {"PATH": "/bin", "JAVA_HOME": "/missing", "ANDROID_HOME": "/missing"}
+        with patch.object(builder, "_java_version", return_value={"version": "fixture"}):
+            self.assertIsNone(builder.gate_fingerprint(snapshot, env, {}))
+        with patch.object(builder, "_java_version", return_value={"version": "fixture"}), \
+                patch.object(builder, "_android_sdk", return_value={"path": "/sdk"}), \
+                patch.object(builder, "_node_version", return_value={"version": "v22"}), \
+                patch.object(builder, "_python_version", return_value={"version": "3.12"}):
+            first = builder.gate_fingerprint(snapshot, env, {"model.onnx": "1" * 64})
+            second = builder.gate_fingerprint(snapshot, env, {"model.onnx": "1" * 64})
+        self.assertEqual(first["fingerprint"], second["fingerprint"])
+        self.assertIn("gradleWrapper", first["inputs"])
+        self.assertIn("environment", first["inputs"])
 
 
 if __name__ == "__main__":

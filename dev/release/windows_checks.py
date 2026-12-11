@@ -9,6 +9,7 @@ again.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -27,6 +28,11 @@ FAILED_LINES = 40
 DEFAULT_TIMEOUT = 3600
 TIMEOUT_ENV = "REDUCTION_WINDOWS_CHECK_TIMEOUT"
 STATE_ENV = "REDUCTION_WINDOWS_CHECKS_STATE"
+# Each contract process takes Local\ReductionWindowsAcceptance-<SID> before it unpacks or
+# installs anything. The pool overlaps process startup and independent work, but that
+# named mutex still serializes the Windows-profile work; do not raise the bound without
+# rechecking which pairs can collide.
+WINDOWS_CHECK_WORKERS = 3
 
 _CHECKDIR = "dev/checks/platform/windows"
 _COMMON = (_CHECKDIR + "/windows-contracts.ps1", _CHECKDIR + "/package-input.ps1")
@@ -225,8 +231,50 @@ def _failure_receipt(identity, check, scripts_digest, output):
             "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
 
 
+def _run_one(check, *, source, staged_package, contract, powershell, java_home, timeout,
+             execute, env, evidence_root, identity):
+    """Run one contract process. It only reads shared inputs and writes inside its own dir."""
+    check_dir = evidence_root / check.id
+    if check_dir.exists():
+        shutil.rmtree(check_dir, ignore_errors=True)
+    check_dir.mkdir(parents=True)
+    scratch = check_dir / "tmp"
+    scratch.mkdir()
+    scripts_digest = scripts_sha256(source, check.scripts)
+    command = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+               "-File", _windows_path(contract), "-Package", _windows_path(staged_package),
+               "-EvidenceDir", _windows_path(check_dir), "-Check", check.id]
+    if java_home:
+        command.extend(["-JavaHome", _windows_path(java_home)])
+    child_env = dict(os.environ if env is None else env)
+    # WSL forwards a variable to a Windows process only when WSLENV names it.
+    child_env["TEMP"] = child_env["TMP"] = _windows_path(scratch)
+    if os.name != "nt":
+        names = [name for name in child_env.get("WSLENV", "").split(":") if name]
+        for name in ("TEMP/w", "TMP/w"):
+            if not any(entry.split("/")[0] == name.split("/")[0] for entry in names):
+                names.append(name)
+        child_env["WSLENV"] = ":".join(names)
+    try:
+        code, output = execute(check, check_dir, command, child_env, timeout)
+    except subprocess.TimeoutExpired as error:
+        code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
+    receipt = None
+    if code == 0:
+        receipt = _read_json(check_dir / "checks" / (check.id + ".json"))
+        if not _receipt_valid(receipt, identity, scripts_digest, check.id):
+            code = 1
+            output += "\nThe check did not write a matching receipt"
+    failure = None
+    if code != 0:
+        failure = json.dumps(_failure_receipt(identity, check, scripts_digest, output),
+                             indent=2) + "\n"
+    return check, check_dir, code, failure
+
+
 def run(package, source, *, state=None, evidence=None, only=None, failed=False,
-        powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False):
+        powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False,
+        workers=None):
     """Run every selected check; return the ids that failed, never stopping early."""
     package = Path(package)
     source = Path(source)
@@ -265,46 +313,27 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     execute = execute or _execute
     contract = source / "dev/checks/platform/windows/windows-contracts.ps1"
+    selected = list(selected)
+    bound = max(1, min(int(workers or WINDOWS_CHECK_WORKERS), len(selected))) if selected else 1
+    results = []
+    if selected:
+        with ThreadPoolExecutor(max_workers=bound) as pool:
+            futures = [pool.submit(_run_one, check, source=source, staged_package=staged_package,
+                                   contract=contract, powershell=powershell, java_home=java_home,
+                                   timeout=timeout, execute=execute, env=env,
+                                   evidence_root=evidence_root, identity=identity)
+                       for check in selected]
+            # Collect in CHECKS order, so receipts and failures do not depend on finish order.
+            for future in futures:
+                results.append(future.result())
     failures = []
-    for check in selected:
-        check_dir = evidence_root / check.id
-        if check_dir.exists():
-            shutil.rmtree(check_dir, ignore_errors=True)
-        check_dir.mkdir(parents=True)
-        scratch = check_dir / "tmp"
-        scratch.mkdir()
-        scripts_digest = scripts_sha256(source, check.scripts)
-        command = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                   "-File", _windows_path(contract), "-Package", _windows_path(staged_package),
-                   "-EvidenceDir", _windows_path(check_dir), "-Check", check.id]
-        if java_home:
-            command.extend(["-JavaHome", _windows_path(java_home)])
-        child_env = dict(os.environ if env is None else env)
-        # WSL forwards a variable to a Windows process only when WSLENV names it.
-        child_env["TEMP"] = child_env["TMP"] = _windows_path(scratch)
-        if os.name != "nt":
-            names = [name for name in child_env.get("WSLENV", "").split(":") if name]
-            for name in ("TEMP/w", "TMP/w"):
-                if not any(entry.split("/")[0] == name.split("/")[0] for entry in names):
-                    names.append(name)
-            child_env["WSLENV"] = ":".join(names)
-        try:
-            code, output = execute(check, check_dir, command, child_env, timeout)
-        except subprocess.TimeoutExpired as error:
-            code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
-        if code == 0:
-            receipt = _read_json(check_dir / "checks" / (check.id + ".json"))
-            if not _receipt_valid(receipt, identity, scripts_digest, check.id):
-                code = 1
-                output += "\nThe check did not write a matching receipt"
+    for check, check_dir, code, failure in results:
         if code == 0:
             _atomic_write(store / (check.id + ".json"),
                           (check_dir / "checks" / (check.id + ".json")).read_bytes())
             (store / (check.id + ".failed.json")).unlink(missing_ok=True)
         else:
-            _atomic_write(store / (check.id + ".failed.json"),
-                          (json.dumps(_failure_receipt(identity, check, scripts_digest, output),
-                                      indent=2) + "\n").encode())
+            _atomic_write(store / (check.id + ".failed.json"), failure.encode())
             failures.append(check.id)
         if not keep_evidence:
             shutil.rmtree(check_dir, ignore_errors=True)

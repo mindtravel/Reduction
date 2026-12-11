@@ -85,6 +85,8 @@ elif kind=="channels":
         folder=state/"internal"/candidate
         folder.mkdir(parents=True,exist_ok=True)
         record={"candidate":candidate,"versionName":"1.2.3","versionCode":123}
+        if os.environ.get("FIXTURE_GATE_REUSED"):
+            record["gateReused"]=os.environ["FIXTURE_GATE_REUSED"]
         (folder/"candidate.json").write_text(json.dumps(record))
         (state/"internal/latest.json").write_text(json.dumps(record))
         print(json.dumps(record)); raise SystemExit(0)
@@ -338,6 +340,21 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         actions = [row[1] for row in self.observed()[before:] if row[0] == "channels"]
         self.assertNotIn("internal", actions)
         self.assertEqual(actions, ["prepare", "promote"])
+
+    def test_check_prints_the_reused_gate_receipt(self):
+        self.init_clean_repo(self.candidate)
+        receipt = str(self.state.parent / "gates" / self.candidate / ("a" * 64 + ".json"))
+        check = self.run_entry("check", FIXTURE_GATE_REUSED=receipt)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertIn(f"check: gate reused {receipt}", check.stdout)
+
+    def test_check_forwards_no_gate_reuse_and_omits_the_reuse_line(self):
+        self.init_clean_repo(self.candidate)
+        check = self.run_entry("check", "--no-gate-reuse")
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual([row for row in self.observed() if row[0] == "channels"],
+                         [["channels", "internal", "--no-gate-reuse"]])
+        self.assertNotIn("check: gate reused", check.stdout)
 
     def test_ship_install_failure_publishes_nothing_and_gives_one_resume_line(self):
         result = self.run_entry("ship", "beta", self.version, FIXTURE_INSTALL_EXIT="1")
