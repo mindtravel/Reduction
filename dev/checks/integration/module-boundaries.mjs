@@ -54,8 +54,11 @@ const testOnlyDependencies = new Map([
   // The harness host producer tests the worker search path against the real model vendor it
   // ships with, without putting that vendor on the production classpath.
   [':app:desktop-superagent-host', new Map([
+    // The beta host test builds the real MemoStore/MemoTool to prove the `todo` tool reaches
+    // workers. It is a test input, never a production dependency of the host.
+    ['testImplementation', new Set([':plugin:standard:tasks'])],
     ['testRuntimeOnly', new Set([':plugin:model:deepseek'])],
-    ['testRuntimeClasspath', new Set([':plugin:model:deepseek'])],
+    ['testRuntimeClasspath', new Set([':plugin:model:deepseek', ':plugin:standard:tasks'])],
   ])],
 ]);
 function explicitlyAllowedTestDependency(from, configuration, to) {
