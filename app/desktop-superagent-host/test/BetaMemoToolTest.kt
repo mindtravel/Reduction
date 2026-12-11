@@ -10,9 +10,8 @@ import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.plugin.standard.tasks.storage.Repeat
 import com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -20,12 +19,12 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.tool.ToolBinding
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,27 +41,11 @@ import java.io.File
 class BetaMemoToolTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private class RecordingSink : EventSink {
-        private val seen = mutableListOf<NativeEvent>()
-        override fun emit(event: NativeEvent) { seen += event }
-        fun memosChanged() = seen.count { it is NativeEvent.MemosChanged }
+    private class RecordingSink : TestEventSink() {
+        fun memosChanged() = events.count { it is NativeEvent.MemosChanged }
     }
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
-    }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root)
 
     private fun catalog(root: File, personal: PersonalStore, memoTool: ChatTool?): ToolCatalog {
         val platform = platform(root)

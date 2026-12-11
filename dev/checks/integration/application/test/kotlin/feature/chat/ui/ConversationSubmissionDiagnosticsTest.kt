@@ -5,10 +5,10 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 
 import com.mindtravel.reduction.checks.application.blockPersonalWrites
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -161,13 +161,11 @@ class ConversationSubmissionDiagnosticsTest {
     private fun fixture(root: File = temporary.newFolder(), store: PersonalStore = testLibrary(root)): Fixture {
         val log = DiagnosticLog(File(root, "diagnostics"), build = "submission-fixture")
         val history = HistoryRepository(store, File(root, "conversation.context")) { log }
-        val settings = object : SettingsGateway {
-            override fun load() = AppSettings(autoSpeak = false).let { value ->
-                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "deepseek",
-                    apis = value.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
-                        "https://fixture.invalid/v1", "fixture-model", "fixture-key"))))) }
-        }
-        val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
+        val settings = TestSettingsGateway(AppSettings(autoSpeak = false).let { value ->
+            value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "deepseek",
+                apis = value.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+                    "https://fixture.invalid/v1", "fixture-model", "fixture-key"))))) })
+        val emitter = TestEventSink()
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val audio = object : AudioGateway {
             override fun transcribe(apiKey: String, wav: ByteArray): String = error("No transcription expected")

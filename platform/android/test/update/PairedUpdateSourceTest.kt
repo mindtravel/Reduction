@@ -2,14 +2,14 @@ package com.mindtravel.reduction.platform.android.update
 
 import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.host.UpdateHost
 import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.PcTransportException
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcTransportPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +51,7 @@ class PairedUpdateSourceTest {
         val files: Map<String, ByteArray>,
         var available: Boolean = true,
         var chunkSize: Int? = null
-    ) : PcGateway {
+    ) : TestPcGateway() {
         val profile = PcProfile("fixture.invalid", 22, "fixture")
         val manifestRequests = java.util.concurrent.atomic.AtomicInteger()
         val fileRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -63,9 +63,7 @@ class PairedUpdateSourceTest {
         override fun isConnected() = available
         override fun isConnectedTo(profile: PcProfile) = available && profile == this.profile
         override fun pairedHostKey(profile: PcProfile) = if (available) "fixture-host-key" else null
-        override fun connect(profile: PcProfile) = Unit
         override fun publicKey() = "fixture-public-key"
-        override fun close() = Unit
         override fun info(profile: PcProfile) = PcInfo(hostname = "fixture")
         override fun exec(profile: PcProfile, command: String) = error("Unexpected SSH execution")
         override fun send(profile: PcProfile, command: String, input: ByteArray) = error("Unexpected SSH request")
@@ -117,9 +115,7 @@ class PairedUpdateSourceTest {
     private fun controller(host: Host, computer: Computer, events: MutableList<NativeEvent>): UpdateController {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         return UpdateController(host, PairedUpdateSource(computer, { computer.profile }) { key },
-            { false }, object : EventSink {
-                override fun emit(event: NativeEvent) { events += event }
-            }, scope, Dispatchers.Unconfined, Dispatchers.Unconfined)
+            { false }, TestEventSink(events), scope, Dispatchers.Unconfined, Dispatchers.Unconfined)
     }
 
     private fun trace(id: String, edges: List<Pair<String, String>>, evidence: JSONObject) {

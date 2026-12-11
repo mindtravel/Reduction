@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -18,10 +18,8 @@ import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
@@ -29,15 +27,15 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
-import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.loading.tool.TestCompanyToolPlugins
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,28 +63,14 @@ class SuperAgentBetaIsolationTest {
 
     private val plugin = SuperAgentBetaHarnessPlugin()
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor {
-            ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
-                "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
-                "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
-        }
-    }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = { WorkspaceCommandSupervisor {
+        ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
+            "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
+            "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
+    } })
 
     /** Answers every master turn with one structured reply that names its own instance. */
-    private class MarkerGateway(private val marker: String) : ChatGateway {
+    private class MarkerGateway(private val marker: String) : TestChatGateway() {
         val masterMessages = CopyOnWriteArrayList<String>()
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             if (request.tools.any { it.name == SubmitReplyTool.NAME }) {
@@ -103,12 +87,6 @@ class SuperAgentBetaIsolationTest {
         }
     }
 
-    private class TestToolPlugins(config: File) : CompanyToolPlugins {
-        override val packages = CapabilityPackages(config)
-        override fun permits(tool: String) = true
-        override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
-    }
-
     private inner class Instance(name: String) : AutoCloseable {
         private val root = folder.newFolder(name)
         private val data = File(root, "data").apply { mkdirs() }
@@ -119,23 +97,14 @@ class SuperAgentBetaIsolationTest {
         private val cards = CardRepository(store, File(data, "card-cache"))
         private val diagnostics = DiagnosticLog(File(data, "diagnostics"), "isolation", freeSpace = { Long.MAX_VALUE })
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val ended = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
-        private val speech = object : SpeechController {
-            override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) {
-                ended[id] = onEnd
-            }
-            override fun push(id: String, text: String) = Unit
-            override fun restart(id: String) = Unit
-            override fun close(id: String) { ended.remove(id)?.invoke() }
-            override fun stop(notify: Boolean) { ended.clear() }
-        }
+        private val speech = TestSpeechController()
         private val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         private val settings = AppSettings(
             agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
             roleModels = RoleModels(profile, profile, profile))
-        private val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
+        private val settingsGateway = TestSettingsGateway(settings)
+        private val emitter = TestEventSink()
         val gateway = MarkerGateway(name.uppercase())
         lateinit var conversation: Conversation
             private set
@@ -146,12 +115,9 @@ class SuperAgentBetaIsolationTest {
             val services = DesktopHarnessServices(
                 data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(), gateway,
                 CardSources(File(config, "mounts.json")), diagnostics, { conversation }, { history },
-                object : DesktopPeerAuthority {
-                    override fun current(): String? = null
-                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user),
+                TestDesktopPeerAuthority(), {}, platform(user),
                 IntegrationConfig(File(config, "integrations.json"), { it }, { it }),
-                TestToolPlugins(config), {},
+                TestCompanyToolPlugins(CapabilityPackages(config)), {},
             )
             val context = PluginContext(CancelSignal(), mapOf(DesktopHarnessServices::class.java to services))
             harness = plugin.create(context)

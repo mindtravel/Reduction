@@ -5,9 +5,9 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -150,7 +150,7 @@ class PhoneWorkspaceReadToolTest {
         assertEquals("电脑返回了旧版工作区目录，请更新配对两端", error?.message)
     }
 
-    private class Fixture(private val folder: File, paired: Boolean = true) : PcGateway {
+    private class Fixture(private val folder: File, paired: Boolean = true) : TestPcGateway() {
         val profile = PcProfile("workspace-read.fixture", 22, "reduction-sync")
         private val phoneStore = PersonalStore(JdbcLedger(File(folder, "phone.sqlite3")))
         private val client = SealedPersonalExchange(phoneStore)
@@ -243,7 +243,6 @@ class PhoneWorkspaceReadToolTest {
         override fun info(profile: PcProfile): PcInfo = error("Unexpected info")
         override fun exec(profile: PcProfile, command: String): String = error("Unpinned execution")
         override fun send(profile: PcProfile, command: String, input: ByteArray): String = error("Unpinned send")
-        override fun close() = Unit
 
         companion object { const val TURN = "workspace-read-turn" }
     }

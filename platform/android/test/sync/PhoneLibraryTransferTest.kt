@@ -7,8 +7,8 @@ import com.mindtravel.reduction.runtime.api.materials.CardId
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
@@ -36,9 +36,7 @@ class PhoneLibraryTransferTest {
             desktop.attach(id,"original-$n.bin","application/octet-stream",bytes.inputStream())
         }
         val profile = PcProfile("fixture",22,"fixture-user")
-        val settings = object : SettingsGateway {
-            override fun load() = AppSettings(pcHost=profile.host,pcUser=profile.user,pcPort=profile.port)
-        }
+        val settings = TestSettingsGateway(AppSettings(pcHost=profile.host,pcUser=profile.user,pcPort=profile.port))
         var pin = "test-host"
         var cut = true
         var revision = 0L
@@ -47,12 +45,10 @@ class PhoneLibraryTransferTest {
         val routes = mutableListOf<String>()
         val states = mutableListOf<Pair<String, Boolean>>()
         val progresses = mutableListOf<Triple<Int, Int, Boolean>>()
-        val gateway = object : PcGateway {
+        val gateway = object : TestPcGateway() {
             override fun publicKey() = "temporary phone key"
             override fun isConnected() = true
             override fun pairedHostKey(profile: PcProfile) = pin
-            override fun connect(profile: PcProfile) = Unit
-            override fun close() = Unit
             override fun info(profile: PcProfile) = error("unused")
             override fun exec(profile: PcProfile,command: String) = error("unpinned command")
             override fun send(profile: PcProfile,command: String,input: ByteArray) = error("unpinned send")
@@ -125,16 +121,12 @@ class PhoneLibraryTransferTest {
         val desktop = PersonalStore(JdbcLedger(File(tmp.root,"empty-desktop.db")))
         val server = SealedPersonalExchange(desktop)
         val profile = PcProfile("fixture",22,"reduction-sync")
-        val settings = object : SettingsGateway {
-            override fun load() = AppSettings(pcHost=profile.host,pcUser=profile.user,pcPort=profile.port)
-        }
+        val settings = TestSettingsGateway(AppSettings(pcHost=profile.host,pcUser=profile.user,pcPort=profile.port))
         val requested = mutableListOf<String>()
-        val gateway = object : PcGateway {
+        val gateway = object : TestPcGateway() {
             override fun publicKey() = "fixture relay phone key"
             override fun isConnected() = true
             override fun pairedHostKey(profile: PcProfile) = "pinned"
-            override fun connect(profile: PcProfile) = Unit
-            override fun close() = Unit
             override fun info(profile: PcProfile) = error("unused")
             override fun exec(profile: PcProfile,command: String) = error("unpinned command")
             override fun send(profile: PcProfile,command: String,input: ByteArray) = error("unpinned send")

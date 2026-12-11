@@ -3,17 +3,17 @@ package com.mindtravel.reduction.platform.android.pc.ui
 import com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.platform.android.update.ui.UpdateControllerTest
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
 import com.mindtravel.reduction.platform.android.ui.bridge.PcBridge
@@ -42,20 +42,18 @@ class PcNativeAuditTest {
         val events = CopyOnWriteArrayList<NativeEvent>()
         var access = ComputerAccess.READY
         val controller = PcController(
-            object : SettingsGateway {
+            object : TestSettingsGateway() {
                 override fun load(): AppSettings { loads.incrementAndGet(); return readSettings() }
             },
-            object : PcGateway {
+            object : TestPcGateway() {
                 override fun isConnected() = true
-                override fun connect(profile: PcProfile) = Unit
                 override fun pairedHostKey(profile: PcProfile) = "fixture-pinned-" + profile.host
                 override fun publicKey() = "fixture-public-key"
                 override fun info(profile: PcProfile) = PcInfo(hostname = "fixture")
                 override fun exec(profile: PcProfile, command: String) = error("Unexpected SSH execution")
                 override fun send(profile: PcProfile, command: String, input: ByteArray) = error("Unexpected SSH request")
-                override fun close() = Unit
             },
-            object : EventSink { override fun emit(event: NativeEvent) { events += event } },
+            TestEventSink(events),
             scope,
             { _, cancellation -> cancellation.ensureActive(); probes.incrementAndGet(); access },
             clock = time::get,

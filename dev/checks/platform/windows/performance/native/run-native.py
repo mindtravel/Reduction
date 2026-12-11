@@ -90,7 +90,8 @@ def execute_version(name,paths,folder,jdk,agent,compiler,strace):
     if not paths:raise RuntimeError('Empty production runtime classpath')
     write(target/'production-inputs.json',manifest)
     cp=os.pathsep.join(map(str,paths));harness=target/'harness';harness.mkdir()
-    cmd=[str(jdk/'bin/java'),'-cp',os.pathsep.join(map(str,compiler)),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-jvm-target','17','-classpath',cp+os.pathsep+str(agent),'-d',str(harness),str(HERE/'NativePerformanceHarness.kt')]
+    fixtures=[ROOT/'runtime/api/testFixtures/TestEventSink.kt',ROOT/'runtime/config/testFixtures/TestSettingsGateway.kt']
+    cmd=[str(jdk/'bin/java'),'-cp',os.pathsep.join(map(str,compiler)),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-jvm-target','17','-classpath',cp+os.pathsep+str(agent),'-d',str(harness),str(HERE/'NativePerformanceHarness.kt'),*map(str,fixtures)]
     if run(cmd,target,'compile-harness')!=0:return {'status':'compile-error','evidence':str(target)}
     runtime=str(harness)+os.pathsep+str(agent)+os.pathsep+cp
     env={k:v for k,v in os.environ.items() if not k.startswith('REDUCTION_') and k not in ['DEEPSEEK_API_KEY','JAVA_TOOL_OPTIONS','JDK_JAVA_OPTIONS','_JAVA_OPTIONS']}

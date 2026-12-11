@@ -12,7 +12,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.http.DiagnosticModelData
-import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 
 
@@ -47,7 +47,7 @@ class DiagnosticChatGatewayTest {
         }
         val registry = com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(listOf(tool), diagnostic = root)
         val requests = mutableListOf<ChatRequest>()
-        val gateway = DiagnosticChatGateway(object : ChatGateway {
+        val gateway = DiagnosticChatGateway(object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 requests += request
                 when (requests.size) {
@@ -148,7 +148,7 @@ class DiagnosticChatGatewayTest {
             override fun get(index: Int): ChatMessage = throw failure
         }
         var invoked = false
-        val gateway = DiagnosticChatGateway(object : ChatGateway {
+        val gateway = DiagnosticChatGateway(object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) { invoked = true }
         })
         val observed = runCatching { gateway.stream(ChatRequest("", "fixture", messages, emptyList(),
@@ -196,7 +196,7 @@ class DiagnosticChatGatewayTest {
 
     private fun completeModel(log: DiagnosticLog, root: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan, id: String) {
         val messages = listOf(ChatMessage(Role.USER, "hello"))
-        DiagnosticChatGateway(object : ChatGateway {
+        DiagnosticChatGateway(object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 val recorded = rows(log, root.traceId)
                 assertEquals(1, recorded.count { it.first.getString("eventType") == "execution.model.planned" &&
@@ -233,7 +233,7 @@ class DiagnosticChatGatewayTest {
             val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
             val entered = java.util.concurrent.CountDownLatch(1)
             val release = java.util.concurrent.CountDownLatch(1)
-            val gateway = DiagnosticChatGateway(object : ChatGateway {
+            val gateway = DiagnosticChatGateway(object : TestChatGateway() {
                 override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                     onEvent(ChatStreamEvent.Content("received-before-cancel"))
                     entered.countDown()
@@ -276,7 +276,7 @@ class DiagnosticChatGatewayTest {
             val trace = log.span("model-evidence-1", "conversation", JSONObject().put("originMessageId", "origin-1"))
             val secret = "private-api-credential-879"
             val image = byteArrayOf(0x50, 0x4e, 0x47, 0x10, 0x33)
-            val actual = object : ChatGateway {
+            val actual = object : TestChatGateway() {
                 override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, "call-1", "write_result",
                         JSONObject().put("text", "PUBLIC_BODY_879").toString()))
@@ -314,7 +314,7 @@ class DiagnosticChatGatewayTest {
         try {
             val log = DiagnosticLog(folder); val trace = log.span("partial-1", "conversation")
             val partial = "PUBLIC_PARTIAL_" + "x".repeat(180_000)
-            val gateway = DiagnosticChatGateway(object : ChatGateway {
+            val gateway = DiagnosticChatGateway(object : TestChatGateway() {
                 override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                     onEvent(ChatStreamEvent.Content(partial))
                     onEvent(ChatStreamEvent.ToolCallDelta(0, "unfinished-call", "write_result", "{\"text\":"))

@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.desktopwindows.http
 
 import com.mindtravel.reduction.app.desktophost.http.PageLink
 
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,7 +89,7 @@ object ChatStreamRecoveryContract {
         check(NativeEvent.ReplyBegin::class.java.getConstructor(String::class.java, String::class.java) != null)
         check(NativeEvent.AgentReplyBegin::class.java.getConstructor(String::class.java) != null)
         val events = mutableListOf<NativeEvent>()
-        val sink = object : EventSink { override fun emit(event: NativeEvent) { events += event } }
+        val sink = TestEventSink(events)
         sink.onReplyBegin("id", " raw\n"); sink.onReplyBegin("id", " raw\n", "origin")
         sink.onAgentReplyBegin("id"); sink.onAgentReplyBegin("id", "origin")
         check(events.take(2).all { it.wire == "onReplyBegin" && it.arguments.toList() == listOf("id", " raw\n") })

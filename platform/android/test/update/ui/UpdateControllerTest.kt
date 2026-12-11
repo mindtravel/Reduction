@@ -3,7 +3,7 @@ package com.mindtravel.reduction.platform.android.update.ui
 import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 import com.mindtravel.reduction.platform.android.update.ui.UpdateStateStore
 import com.mindtravel.reduction.runtime.api.ApiException
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.host.UpdateHost
 import com.mindtravel.reduction.platform.android.update.UpdateInstaller
@@ -96,7 +96,7 @@ class UpdateControllerTest {
         fun controller(main: CoroutineDispatcher = Dispatchers.Unconfined,
                        io: CoroutineDispatcher = Dispatchers.Unconfined) =
             UpdateController(host, computer, { assetChecks++; false },
-            object : EventSink { override fun emit(event: NativeEvent) { events += event; onEvent(event) } },
+            TestEventSink(events, onEvent = { onEvent(it) }),
             scope, main, io)
         override fun close() { scope.cancel() }
     }

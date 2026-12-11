@@ -8,9 +8,8 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.api.prompt.PromptResource
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.TestWorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAccess
-import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
@@ -32,7 +31,7 @@ class CardDeclarationAuthorizationTest {
         CardAction.entries.filter { it.effect == CardEffect.READ }.flatMap { it.modelArguments() }.toSet() - "action"
 
     /** Only card registration is exercised here; the rest of the workspace catalogue is out of scope. */
-    private class FakeWorkspaceToolCatalog : WorkspaceToolCatalog {
+    private class FakeWorkspaceToolCatalog : TestWorkspaceToolCatalog() {
         private val registered = mutableListOf<ChatTool>()
 
         override fun registerCard(
@@ -47,35 +46,6 @@ class CardDeclarationAuthorizationTest {
         }
 
         override val tools: List<ChatTool> get() = registered
-
-        override fun registerHostedTool(tool: ChatTool, origin: String, repeatable: Boolean, enabled: () -> Boolean) =
-            unsupported("registerHostedTool")
-
-        override fun register(
-            tool: ChatTool,
-            origin: String,
-            effect: (JSONObject) -> WorkspaceToolEffect,
-            enabled: () -> Boolean
-        ) = unsupported("register")
-
-        override fun register(
-            spec: ToolSpec,
-            origin: String,
-            enabled: () -> Boolean,
-            effect: (JSONObject) -> WorkspaceToolEffect,
-            metadata: com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata,
-            call: (JSONObject) -> String
-        ) = unsupported("register")
-
-        override fun requireEnabled(name: String) = unsupported("requireEnabled")
-        override fun authorize(name: String, arguments: JSONObject) = unsupported("authorize")
-        override fun effect(name: String, arguments: JSONObject): WorkspaceToolEffect = unsupported("effect")
-        override fun origins(): JSONObject = unsupported("origins")
-        override fun invokeWithOutcome(name: String, arguments: JSONObject): ToolExecution =
-            unsupported("invokeWithOutcome")
-
-        private fun unsupported(method: String): Nothing =
-            throw UnsupportedOperationException("FakeWorkspaceToolCatalog does not implement $method")
     }
 
     private class Fixture(private val project: String = "personal", grant: () -> WorkspaceGrant) : AutoCloseable {

@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.ModelPlugin
 import com.mindtravel.reduction.runtime.model.ToolLifetime
@@ -27,7 +28,7 @@ import java.util.concurrent.TimeUnit
 class RoutingChatGatewayTest {
     @Test fun onlyTheSelectedInstalledAdapterMayReceiveTheRequest() {
         val calls = mutableListOf<String>()
-        val gateway = RoutingChatGateway(mapOf("deepseek" to object : ChatGateway {
+        val gateway = RoutingChatGateway(mapOf("deepseek" to object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) { calls += request.modelPlugin }
         }))
         val request = ChatRequest("", "ignored", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "deepseek")
@@ -47,7 +48,7 @@ class RoutingChatGatewayTest {
             override val id = "fixture"
             override val providers = setOf("deepseek")
             override fun gateway(provider: String, context: PluginContext): ChatGateway =
-                CompletionsEndpointGateway(shared = object : ChatGateway {
+                CompletionsEndpointGateway(shared = object : TestChatGateway() {
                     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                         throw AssertionError("A direct API endpoint must not use the shared transport")
                     }
@@ -117,7 +118,7 @@ class RoutingChatGatewayTest {
 
     @Test fun changingASelectionWithinOneRunFailsBeforeAnotherTransportCall() {
         var requests = 0
-        val gateway = RoutingChatGateway(mapOf("deepseek" to object : ChatGateway {
+        val gateway = RoutingChatGateway(mapOf("deepseek" to object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) { requests++ }
         }))
         ToolLifetime.Run().use { run ->

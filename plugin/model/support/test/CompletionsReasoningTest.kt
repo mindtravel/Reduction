@@ -5,7 +5,7 @@ import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -76,9 +76,7 @@ class CompletionsReasoningTest {
             modelPlugin = provider.id,
             pluginOptions = ModelPluginOptions(provider.id, JSONObject().put("max_tokens", 256)))
         var answer = ""
-        ChatSession(gateway).run(request, ToolRegistry(listOf(tool)), object : ChatCallbacks {
-            override fun onToken(text: String) {}
-            override fun onToolStarted(name: String, summary: String, arguments: String) {}
+        ChatSession(gateway).run(request, ToolRegistry(listOf(tool)), object : TestChatCallbacks() {
             override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {
                 assertTrue(success)
             }

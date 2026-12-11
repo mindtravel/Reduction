@@ -4,10 +4,10 @@ import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
 import com.mindtravel.reduction.runtime.api.audio.WavCapture
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -40,7 +40,7 @@ class PushToTalkDiagnosticsTest {
             it to JSONObject(log.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8))
         } } }
     }
-    private fun settings() = object : SettingsGateway { override fun load()=AppSettings(apiKey="voice-private-test-key") }
+    private fun settings() = TestSettingsGateway(AppSettings(apiKey="voice-private-test-key"))
     private fun audio(transcribe: () -> String) = object : AudioGateway {
         override fun transcribe(apiKey: String,wav: ByteArray)=transcribe()
         override fun synthesize(apiKey: String,text: String,voice: String): ByteArray=error("unused")
@@ -50,7 +50,7 @@ class PushToTalkDiagnosticsTest {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
         val capture=Capture()
         val session=PushToTalkSession(settings(),audio { error("Cancelled input must not transcribe") },capture,{_,_,_,_->},
-            object : EventSink { override fun emit(event:NativeEvent) {} },scope,diagnosticLog={log})
+            TestEventSink(),scope,diagnosticLog={log})
         try {
             assertTrue(session.start("cancelled-input")); session.cancel()
             var events=rows(log)
@@ -70,7 +70,7 @@ class PushToTalkDiagnosticsTest {
         var transcriptions=0
         val published=java.util.concurrent.CopyOnWriteArrayList<NativeEvent>()
         val session=PushToTalkSession(settings(),audio { transcriptions++; "你好" },capture,{_,_,_,_->},
-            object:EventSink { override fun emit(event:NativeEvent) { published += event } },scope,diagnosticLog={null})
+            TestEventSink(published),scope,diagnosticLog={null})
         try {
             assertTrue(session.start("ptt-normal"))
             session.stopAndTranscribe("ptt-normal")
@@ -86,7 +86,7 @@ class PushToTalkDiagnosticsTest {
         var transcriptions=0
         val published=java.util.concurrent.CopyOnWriteArrayList<NativeEvent>()
         val session=PushToTalkSession(settings(),audio { transcriptions++; "should not be used" },capture,{_,_,_,_->},
-            object:EventSink { override fun emit(event:NativeEvent) { published += event } },scope,diagnosticLog={null})
+            TestEventSink(published),scope,diagnosticLog={null})
         try {
             assertTrue(session.start("ptt-interrupted"))
             session.interruptFromSystem("音频被系统打断")
@@ -104,7 +104,7 @@ class PushToTalkDiagnosticsTest {
         val entered=CountDownLatch(1);val release=CountDownLatch(1)
         val published=java.util.concurrent.CopyOnWriteArrayList<NativeEvent>()
         val session=PushToTalkSession(settings(),audio { entered.countDown();check(release.await(5,TimeUnit.SECONDS));"late sentence voice-private-test-key" },
-            capture,{_,_,_,_->},object:EventSink { override fun emit(event:NativeEvent) { published += event } },scope,diagnosticLog={log})
+            capture,{_,_,_,_->},TestEventSink(published),scope,diagnosticLog={log})
         try {
             assertTrue(session.start("late-input"));session.stopAndTranscribe("late-input")
             assertTrue(entered.await(5,TimeUnit.SECONDS));session.cancel();release.countDown()
