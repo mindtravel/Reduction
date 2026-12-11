@@ -92,10 +92,10 @@ stateDiagram-v2
 | DB01 | 夹具服务端收到一次 `session.create`，请求头带 `X-Api-Key`；网关返回就绪 |
 | DB02 | 服务端回 401 或 `error`；`transcribe`/`synthesize` 抛出带原因的失败，日志里没有密钥 |
 | DB03 | 服务端按顺序收到与录音字节一致的 `input_audio_buffer.append` |
-| DB04 | 收到一次 `commit`；`transcribe` 返回的文字等于 `…transcription.completed` 的文字；之后服务端收到 `response.cancel`，没有任何音频被交给播放 |
+| DB04 | 收到一次 `input_audio_buffer.commit`；`transcribe` 返回的文字等于 `…transcription.completed` 的文字；纯识别地址不会作答，因此不发送 `response.cancel`，也没有任何音频被交给播放 |
 | DB05 | 没有 `commit`；`transcribe` 不返回文字；助手没有收到这一轮 |
-| DB06 | 服务端收到的替换文本逐字等于助手的口播文字 |
-| DB07 | `synthesize` 返回的字节等于各 `response.output_audio.delta` 解码后的拼接 |
+| DB06 | 服务端先收到 `input_audio_mute.commit`，再收到 `speech_text_buffer.commit`，其文本逐字等于助手的口播文字 |
+| DB07 | `synthesize` 在 `response.done` 之后返回，字节等于各 `response.output_audio.delta` 解码后的拼接（含 `response.output_audio.done` 之后、`response.done` 之前的块） |
 | DB08 | 服务端收到 `response.cancel`；之后到达的音频块没有进入播放 |
 | DB09 | 服务端回 `…transcription.failed` 或超时不答；调用方得到失败，界面显示普通语音同样的失败提示。合成失败走同一条失败处置，图中为避免重复编号记为 DB11 |
 | DB10 | 服务端收到 `session.close`；套接字和读线程都已结束 |

@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * answer them. It closes every accepted socket when the server is closed.
  */
 class DoubaoFixtureServer(
-    private val rejectAuth: Boolean = false,
+    private val rejectStatus: Int? = null,
+    private val rejectBody: String = "{\"error\":{\"message\":\"requested resource not granted\"}}",
     private val script: (JSONObject, Client) -> Unit = { _, _ -> }
 ) : AutoCloseable {
 
@@ -30,6 +31,7 @@ class DoubaoFixtureServer(
 
     val received = CopyOnWriteArrayList<JSONObject>()
     val requests = CopyOnWriteArrayList<Map<String, String>>()
+    val paths = CopyOnWriteArrayList<String>()
     val sent = CopyOnWriteArrayList<JSONObject>()
     val sessionClose = CountDownLatch(1)
     val connectionClosed = CountDownLatch(1)
@@ -38,7 +40,9 @@ class DoubaoFixtureServer(
     private val server = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
     private val stopped = AtomicBoolean(false)
 
-    val url: String get() = "ws://127.0.0.1:${server.localPort}/api/v3/realtime"
+    val url: String get() = "ws://127.0.0.1:${server.localPort}"
+
+    fun endpoint(path: String): String = url + path
 
     private val acceptor = Thread({ acceptLoop() }, "doubao-fixture-accept").apply {
         isDaemon = true
@@ -88,8 +92,13 @@ class DoubaoFixtureServer(
                 if (colon <= 0) null else line.substring(0, colon).trim().lowercase() to line.substring(colon + 1).trim()
             }.toMap()
             requests.add(headers)
-            if (rejectAuth) {
-                output.write("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            paths.add(header.substringBefore("\r\n").split(" ").getOrNull(1).orEmpty())
+            if (rejectStatus != null) {
+                val body = rejectBody.toByteArray()
+                output.write(("HTTP/1.1 $rejectStatus Rejected\r\n" +
+                    "Content-Type: application/json\r\n" +
+                    "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
+                output.write(body)
                 output.flush()
                 return
             }

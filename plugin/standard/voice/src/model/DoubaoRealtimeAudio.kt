@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
  * 每次调用开一条自己的 WebSocket，结束后发送 session.close 并关闭套接字。
  */
 class DoubaoRealtimeAudio(
-    private val endpoint: String,
+    private val transcriptionEndpoint: String = DEFAULT_TRANSCRIPTION_ENDPOINT,
+    private val dialogueEndpoint: String = DEFAULT_DIALOGUE_ENDPOINT,
     private val model: String = DEFAULT_MODEL,
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
     private val pacer: Pacer = Pacer { Thread.sleep(PACKET_MILLIS) },
@@ -43,9 +44,9 @@ class DoubaoRealtimeAudio(
         if (pcm.sampleRate != INPUT_RATE || pcm.channels != 1) {
             throw ApiException("豆包听写只接受 16 kHz 单声道 16-bit WAV")
         }
-        val session = start(apiKey)
+        val session = start(apiKey, transcriptionEndpoint)
         try {
-            session.open(voice = null)
+            session.open(transcriptionCreate())
             var index = 0
             var offset = 0
             while (offset < pcm.data.size) {
@@ -68,13 +69,13 @@ class DoubaoRealtimeAudio(
 
     override fun synthesize(apiKey: String, text: String, voice: String): ByteArray {
         if (text.isBlank()) throw ApiException("没有可朗读的文本")
-        val session = start(apiKey)
+        val session = start(apiKey, dialogueEndpoint)
         try {
-            session.open(voice)
+            session.open(dialogueCreate(voice))
+            session.send(JSONObject().put("type", "input_audio_mute.commit"))
             session.send(JSONObject()
-                .put("type", "speech_text_buffer.replacement.append")
+                .put("type", "speech_text_buffer.commit")
                 .put("text", text))
-            session.send(JSONObject().put("type", "speech_text_buffer.replacement.commit"))
             return session.awaitAudio()
         } finally {
             session.close()
@@ -92,8 +93,8 @@ class DoubaoRealtimeAudio(
         synchronized(lock) { active }?.interrupt()
     }
 
-    private fun start(apiKey: String): Session {
-        val session = Session(apiKey)
+    private fun start(apiKey: String, endpoint: String): Session {
+        val session = Session(apiKey, endpoint)
         synchronized(lock) {
             check(active == null) { "豆包语音请求正在运行" }
             active = session
@@ -103,6 +104,30 @@ class DoubaoRealtimeAudio(
 
     private fun clear(session: Session) {
         synchronized(lock) { if (active === session) active = null }
+    }
+
+    private fun transcriptionCreate(): JSONObject {
+        val input = JSONObject()
+            .put("format", JSONObject().put("type", "pcm").put("rate", INPUT_RATE))
+            .put("transcription", JSONObject().put("model", TRANSCRIPTION_MODEL))
+        val session = JSONObject()
+            .put("type", "transcription")
+            .put("audio", JSONObject().put("input", input))
+        return JSONObject().put("type", "session.create").put("session", session)
+    }
+
+    private fun dialogueCreate(voice: String?): JSONObject {
+        val output = JSONObject()
+            .put("format", JSONObject().put("type", "pcm_s16le").put("rate", OUTPUT_RATE))
+        if (!voice.isNullOrBlank()) output.put("voice", voice)
+        val session = JSONObject()
+            .put("model", model)
+            .put("audio", JSONObject()
+                .put("input", JSONObject()
+                    .put("format", JSONObject().put("type", "pcm").put("rate", INPUT_RATE))
+                    .put("turn_detection", JSONObject.NULL))
+                .put("output", output))
+        return JSONObject().put("type", "session.create").put("session", session)
     }
 
     /** The provider takes signed 16-bit samples; refuse lossy 8-bit or float input instead of converting. */
@@ -129,7 +154,7 @@ class DoubaoRealtimeAudio(
         throw ApiException("豆包听写只接受 16-bit PCM WAV")
     }
 
-    private inner class Session(private val apiKey: String) {
+    private inner class Session(private val apiKey: String, private val endpoint: String) {
         private val opened = CountDownLatch(1)
         private val closed = CountDownLatch(1)
         private val incoming = LinkedBlockingQueue<Any>()
@@ -159,27 +184,26 @@ class DoubaoRealtimeAudio(
             }
 
             override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
-                val message = if (response != null) "豆包连接失败（HTTP ${response.code}）"
-                else "豆包连接失败：${error.message.orEmpty()}"
-                failure = redact(message)
+                failure = redact(handshakeMessage(response, error))
                 opened.countDown()
                 closed.countDown()
                 incoming.offer(Failure(failure.orEmpty()))
             }
         }
 
-        fun open(voice: String?) {
+        fun open(create: JSONObject) {
             val request = Request.Builder().url(endpoint).header("X-Api-Key", apiKey).build()
             socket = sockets.newWebSocket(request, listener)
             if (!opened.await(timeoutMillis, TimeUnit.MILLISECONDS)) throw ApiException("豆包连接超时")
             failure?.let { throw ApiException(it) }
-            send(sessionCreate(voice))
+            send(create)
             val deadline = deadline()
             while (true) {
                 val event = poll(deadline)
                 when (event.optString("type")) {
                     "session.created" -> return
-                    "error" -> throw ApiException("豆包连接失败：${errorMessage(event)}")
+                    "session.failed", "error" ->
+                        throw ApiException("豆包连接失败：${errorMessage(event)}")
                 }
             }
         }
@@ -209,12 +233,11 @@ class DoubaoRealtimeAudio(
                 val event = poll(deadline)
                 when (event.optString("type")) {
                     "conversation.item.input_audio_transcription.completed" -> {
-                        val text = event.optString("transcript").ifBlank { event.optString("text") }
+                        val text = event.optString("transcript")
                         if (text.isBlank()) throw ApiException("没有识别到文字")
-                        runCatching { send(JSONObject().put("type", "response.cancel")) }
                         return text
                     }
-                    "conversation.item.input_audio_transcription.failed" ->
+                    "conversation.item.input_audio_transcription.failed", "session.failed" ->
                         throw ApiException("豆包听写失败：${errorMessage(event)}")
                     "error" -> throw ApiException("豆包听写失败：${errorMessage(event)}")
                 }
@@ -236,10 +259,9 @@ class DoubaoRealtimeAudio(
                             }
                         }
                     }
-                    "response.output_audio.done", "response.done" -> return audio.toByteArray()
+                    "response.done" -> return audio.toByteArray()
                     "response.canceled" -> if (interrupted) return audio.toByteArray()
-                    "error" -> throw ApiException("豆包合成失败：${errorMessage(event)}")
-                    "speech_text_buffer.replacement.failed" ->
+                    "error", "session.failed", "response.failed" ->
                         throw ApiException("豆包合成失败：${errorMessage(event)}")
                 }
             }
@@ -288,18 +310,13 @@ class DoubaoRealtimeAudio(
             throw ApiException("豆包返回了无效的音频块")
         }
 
-        private fun sessionCreate(voice: String?): JSONObject {
-            val output = JSONObject()
-                .put("format", JSONObject().put("type", "pcm_s16le").put("rate", OUTPUT_RATE))
-            if (!voice.isNullOrBlank()) output.put("voice", voice)
-            val session = JSONObject()
-                .put("model", model)
-                .put("audio", JSONObject()
-                    .put("input", JSONObject()
-                        .put("format", JSONObject().put("type", "pcm").put("rate", INPUT_RATE))
-                        .put("turn_detection", JSONObject.NULL))
-                    .put("output", output))
-            return JSONObject().put("type", "session.create").put("session", session)
+        private fun handshakeMessage(response: Response?, error: Throwable): String {
+            if (response == null) return "豆包连接失败：${error.message.orEmpty()}"
+            val detail = runCatching { response.body?.string() }.getOrNull()
+                ?.let { body -> runCatching { JSONObject(body) }.getOrNull() }
+                ?.optJSONObject("error")?.optString("message").orEmpty()
+            return if (detail.isBlank()) "豆包连接失败（HTTP ${response.code}）"
+            else "豆包连接失败（HTTP ${response.code}）：$detail"
         }
 
         private fun redact(value: String): String =
@@ -311,6 +328,11 @@ class DoubaoRealtimeAudio(
     private class Failure(val message: String)
 
     companion object {
+        const val DEFAULT_TRANSCRIPTION_ENDPOINT =
+            "wss://openspeech.bytedance.com/api/v3/speech-to-text/realtime"
+        const val DEFAULT_DIALOGUE_ENDPOINT =
+            "wss://openspeech.bytedance.com/api/v3/duplex/realtime/dialogue"
+        const val TRANSCRIPTION_MODEL = "seed-asr-realtime-2.0"
         const val DEFAULT_MODEL = "1.2.6.1"
         const val INPUT_RATE = 16_000
         const val OUTPUT_RATE = 24_000

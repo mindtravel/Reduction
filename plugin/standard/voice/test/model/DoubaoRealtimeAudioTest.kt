@@ -28,27 +28,40 @@ class DoubaoRealtimeAudioTest {
     fun db01db03db04TranscribeConnectsStreamsAndCommits() = DoubaoFixtureServer { event, client ->
         when (event.optString("type")) {
             "session.create" -> client.send(event("session.created"))
-            "input_audio_buffer.commit" -> client.send(event(
-                "conversation.item.input_audio_transcription.completed"
-            ).put("transcript", TRANSCRIPT))
+            "input_audio_buffer.commit" -> {
+                client.send(event("conversation.item.input_audio_transcription.partial")
+                    .put("transcript", "你好"))
+                client.send(event("conversation.item.added"))
+                client.send(event("conversation.item.done"))
+                client.send(event("input_audio_buffer.committed"))
+                client.send(event("conversation.item.input_audio_transcription.completed")
+                    .put("transcript", TRANSCRIPT))
+            }
         }
     }.use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         val pcm = pcmBytes(960)
 
         val text = api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcm, 16_000))
 
-        // DB01: one session.create with the independent key and the documented model.
+        // DB01: the pure recognition endpoint, one session.create, the independent key.
         val create = server.events("session.create").single()
-        assertEquals("1.2.6.1", create.getJSONObject("session").getString("model"))
+        val session = create.getJSONObject("session")
+        assertEquals("transcription", session.getString("type"))
+        val input = session.getJSONObject("audio").getJSONObject("input")
+        assertEquals("pcm", input.getJSONObject("format").getString("type"))
+        assertEquals(16_000, input.getJSONObject("format").getInt("rate"))
+        assertEquals("seed-asr-realtime-2.0",
+            input.getJSONObject("transcription").getString("model"))
+        assertEquals(TRANSCRIPTION_PATH, server.paths.single())
         assertEquals(SECRET, server.requests.single()["x-api-key"])
         // DB03: the appended bytes are exactly the WAV PCM, in order, 640 bytes per packet.
         assertArrayEquals(pcm, server.appendedAudio())
         assertEquals(3, server.events("input_audio_buffer.append").size)
-        // DB04: one commit, the completed text, then response.cancel and closing.
+        // DB04: one commit, the completed transcript, and no response.cancel.
         assertEquals(1, server.events("input_audio_buffer.commit").size)
         assertEquals(TRANSCRIPT, text)
-        assertEquals(1, server.events("response.cancel").size)
+        assertTrue(server.events("response.cancel").isEmpty())
         assertTrue(server.awaitSessionClose())
         assertTrue(server.awaitConnectionClosed())
     }
@@ -56,13 +69,18 @@ class DoubaoRealtimeAudioTest {
     @Test
     fun db02AuthRejectionFailsAndNeverLeaksTheKey() {
         val before = Logs.since(0).second
-        DoubaoFixtureServer(rejectAuth = true).use { server ->
-            val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        DoubaoFixtureServer(
+            rejectStatus = 401,
+            rejectBody = "{\"error\":{\"message\":\"invalid api key $SECRET\"}}"
+        ).use { server ->
+            val api = api(server)
             val error = assertThrows(ApiException::class.java) {
                 api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcmBytes(320), 16_000))
             }
-            assertTrue(error.message.orEmpty(), error.message.orEmpty().contains("401"))
-            assertFalse(error.message.orEmpty().contains(SECRET))
+            val message = error.message.orEmpty()
+            assertTrue(message, message.contains("401"))
+            assertTrue(message, message.contains("invalid api key"))
+            assertFalse(message, message.contains(SECRET))
             assertEquals(SECRET, server.requests.single()["x-api-key"])
             assertTrue(server.awaitConnectionClosed())
         }
@@ -71,10 +89,27 @@ class DoubaoRealtimeAudioTest {
     }
 
     @Test
+    fun db02ForbiddenHandshakeSurfacesTheServerReason() {
+        DoubaoFixtureServer(
+            rejectStatus = 403,
+            rejectBody = "{\"error\":{\"message\":\"[resource_id=seed-asr-realtime-2.0] requested resource not granted\"}}"
+        ).use { server ->
+            val api = api(server)
+            val error = assertThrows(ApiException::class.java) {
+                api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcmBytes(320), 16_000))
+            }
+            val message = error.message.orEmpty()
+            assertTrue(message, message.contains("403"))
+            assertTrue(message, message.contains("requested resource not granted"))
+            assertTrue(server.awaitConnectionClosed())
+        }
+    }
+
+    @Test
     fun db02ServerErrorEventFailsWithItsReason() = DoubaoFixtureServer { _, client ->
         client.send(event("error").put("error", JSONObject().put("message", "quota exhausted")))
     }.use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         val error = assertThrows(ApiException::class.java) {
             api.synthesize(SECRET, "你好", "voice")
         }
@@ -95,7 +130,7 @@ class DoubaoRealtimeAudioTest {
         DoubaoFixtureServer { event, client ->
             if (event.optString("type") == "session.create") client.send(event("session.created"))
         }.use { server ->
-            val api = DoubaoRealtimeAudio(server.url, pacer = pacer)
+            val api = api(server, pacer = pacer)
             val pool = Executors.newSingleThreadExecutor()
             try {
                 val future = pool.submit<String> {
@@ -119,32 +154,39 @@ class DoubaoRealtimeAudioTest {
     }
 
     @Test
-    fun db06db07SynthesizeSendsReplacementTextAndReturnsDeltaBytes() {
+    fun db06db07SynthesizeSendsCommitTextAndReturnsDeltasUntilResponseDone() {
         val first = byteArrayOf(0, 1, 2, 3, 4, 5)
         val second = byteArrayOf(6, 7, 8, 9)
+        val afterOutputDone = byteArrayOf(20, 21)
         var spoken: String? = null
         DoubaoFixtureServer { event, client ->
             when (event.optString("type")) {
                 "session.create" -> client.send(event("session.created"))
-                "speech_text_buffer.replacement.append" -> spoken = event.getString("text")
-                "speech_text_buffer.replacement.commit" -> {
+                "speech_text_buffer.commit" -> {
+                    spoken = event.getString("text")
                     client.send(delta(first))
                     client.send(delta(second))
                     client.send(event("response.output_audio.done"))
+                    client.send(delta(afterOutputDone))
+                    client.send(event("response.done"))
                 }
             }
         }.use { server ->
-            val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+            val api = api(server)
 
             val audio = api.synthesize(SECRET, "把这句话念出来", "zh_female")
 
-            // DB06: the replacement text reaches the server exactly as the assistant wrote it.
+            // DB06: input_audio_mute.commit then speech_text_buffer.commit with the exact text.
+            val mute = server.received.indexOfFirst { it.optString("type") == "input_audio_mute.commit" }
+            val commit = server.received.indexOfFirst { it.optString("type") == "speech_text_buffer.commit" }
+            assertTrue("mute must come before the spoken text", mute in 0 until commit)
             assertEquals("把这句话念出来", spoken)
-            // DB07: the returned bytes are the decoded deltas, raw 24 kHz PCM with no WAV header.
-            assertArrayEquals(first + second, audio)
+            assertEquals(DIALOGUE_PATH, server.paths.single())
+            assertTrue(server.events("speech_text_buffer.replacement.append").isEmpty())
+            assertTrue(server.events("speech_text_buffer.replacement.commit").isEmpty())
+            // DB07: still returns only after response.done, including chunks after output_audio.done.
+            assertArrayEquals(first + second + afterOutputDone, audio)
             assertFalse(audio.take(4).toByteArray().contentEquals("RIFF".toByteArray()))
-            val output = server.events("speech_text_buffer.replacement.append").single()
-            assertEquals("把这句话念出来", output.getString("text"))
             assertTrue(server.awaitSessionClose())
             assertTrue(server.awaitConnectionClosed())
         }
@@ -158,18 +200,14 @@ class DoubaoRealtimeAudioTest {
         DoubaoFixtureServer { event, client ->
             when (event.optString("type")) {
                 "session.create" -> client.send(event("session.created"))
-                "speech_text_buffer.replacement.commit" -> client.send(delta(first))
+                "speech_text_buffer.commit" -> client.send(delta(first))
                 "response.cancel" -> {
                     client.send(delta(late))
                     client.send(event("response.canceled"))
                 }
             }
         }.use { server ->
-            val api = DoubaoRealtimeAudio(
-                server.url,
-                pacer = DoubaoRealtimeAudio.Pacer { },
-                onAudioChunk = { firstChunk.countDown() }
-            )
+            val api = api(server, onAudioChunk = { firstChunk.countDown() })
             val pool = Executors.newSingleThreadExecutor()
             try {
                 val future = pool.submit<ByteArray> { api.synthesize(SECRET, "长句", "voice") }
@@ -190,22 +228,24 @@ class DoubaoRealtimeAudioTest {
 
     @Test
     fun db09TranscriptionFailureAndSilentServerFailTheCall() {
-        DoubaoFixtureServer { event, client ->
-            when (event.optString("type")) {
-                "session.create" -> client.send(event("session.created"))
-                "input_audio_buffer.commit" -> client.send(event("conversation.item.input_audio_transcription.failed")
-                    .put("error", JSONObject().put("message", "audio rejected")))
+        for (type in listOf("conversation.item.input_audio_transcription.failed", "session.failed")) {
+            DoubaoFixtureServer { event, client ->
+                when (event.optString("type")) {
+                    "session.create" -> client.send(event("session.created"))
+                    "input_audio_buffer.commit" -> client.send(event(type)
+                        .put("error", JSONObject().put("message", "audio rejected")))
+                }
+            }.use { server ->
+                val api = api(server)
+                val error = assertThrows(ApiException::class.java) {
+                    api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcmBytes(320), 16_000))
+                }
+                assertTrue(error.message.orEmpty().contains("audio rejected"))
             }
-        }.use { server ->
-            val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
-            val error = assertThrows(ApiException::class.java) {
-                api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcmBytes(320), 16_000))
-            }
-            assertTrue(error.message.orEmpty().contains("audio rejected"))
         }
 
         DoubaoFixtureServer().use { server ->
-            val api = DoubaoRealtimeAudio(server.url, timeoutMillis = 300, pacer = DoubaoRealtimeAudio.Pacer { })
+            val api = api(server, timeoutMillis = 300)
             val error = assertThrows(ApiException::class.java) {
                 api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcmBytes(320), 16_000))
             }
@@ -219,11 +259,11 @@ class DoubaoRealtimeAudioTest {
     fun db11SynthesisFailureFailsWithTheServerReason() = DoubaoFixtureServer { event, client ->
         when (event.optString("type")) {
             "session.create" -> client.send(event("session.created"))
-            "speech_text_buffer.replacement.commit" -> client.send(event("speech_text_buffer.replacement.failed")
+            "speech_text_buffer.commit" -> client.send(event("session.failed")
                 .put("error", JSONObject().put("message", "voice unavailable")))
         }
     }.use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         val error = assertThrows(ApiException::class.java) { api.synthesize(SECRET, "你好", "voice") }
         assertTrue(error.message.orEmpty().contains("voice unavailable"))
         assertTrue(server.awaitSessionClose())
@@ -234,10 +274,10 @@ class DoubaoRealtimeAudioTest {
     fun db10SessionCloseIsSentAndTheReadThreadEnds() = DoubaoFixtureServer { event, client ->
         when (event.optString("type")) {
             "session.create" -> client.send(event("session.created"))
-            "speech_text_buffer.replacement.commit" -> client.send(event("response.output_audio.done"))
+            "speech_text_buffer.commit" -> client.send(event("response.done"))
         }
     }.use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         api.synthesize(SECRET, "再见", "voice")
         assertEquals(1, server.events("session.close").size)
         assertTrue(server.awaitSessionClose())
@@ -246,7 +286,7 @@ class DoubaoRealtimeAudioTest {
 
     @Test
     fun rejectsWavThatIsNotSixteenBitPcm() = DoubaoFixtureServer().use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         val wav = WavEncoder.pcm16ToWav(pcmBytes(320), 16_000)
         wav[34] = 8
         wav[35] = 0
@@ -257,7 +297,7 @@ class DoubaoRealtimeAudioTest {
 
     @Test
     fun rejectsWavThatIsNotSixteenKilohertzMono() = DoubaoFixtureServer().use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         val wrongRate = assertThrows(ApiException::class.java) {
             api.transcribe(SECRET, WavEncoder.pcm16ToWav(pcmBytes(320), 8_000))
         }
@@ -267,10 +307,23 @@ class DoubaoRealtimeAudioTest {
 
     @Test
     fun blankSpeechIsRejectedBeforeAnyConnection() = DoubaoFixtureServer().use { server ->
-        val api = DoubaoRealtimeAudio(server.url, pacer = DoubaoRealtimeAudio.Pacer { })
+        val api = api(server)
         assertThrows(ApiException::class.java) { api.synthesize(SECRET, "   ", "voice") }
         assertTrue(server.requests.isEmpty())
     }
+
+    private fun api(
+        server: DoubaoFixtureServer,
+        timeoutMillis: Long = DoubaoRealtimeAudio.DEFAULT_TIMEOUT_MILLIS,
+        pacer: DoubaoRealtimeAudio.Pacer = DoubaoRealtimeAudio.Pacer { },
+        onAudioChunk: (ByteArray) -> Unit = {}
+    ) = DoubaoRealtimeAudio(
+        transcriptionEndpoint = server.endpoint(TRANSCRIPTION_PATH),
+        dialogueEndpoint = server.endpoint(DIALOGUE_PATH),
+        timeoutMillis = timeoutMillis,
+        pacer = pacer,
+        onAudioChunk = onAudioChunk
+    )
 
     private fun event(type: String) = JSONObject().put("type", type)
 
@@ -282,5 +335,7 @@ class DoubaoRealtimeAudioTest {
     private companion object {
         const val SECRET = "doubao-fixture-key-never-real"
         const val TRANSCRIPT = "你好，豆包"
+        const val TRANSCRIPTION_PATH = "/api/v3/speech-to-text/realtime"
+        const val DIALOGUE_PATH = "/api/v3/duplex/realtime/dialogue"
     }
 }
