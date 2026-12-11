@@ -57,7 +57,6 @@ class ProductDefaultAssemblyTest {
         override val windows = false
         override val configDir = File(root, "config").apply { mkdirs() }
         override fun localPath(path: String) = File(path)
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
         override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
         override val cardProgramDirectory: File get() = File(root, "program")
         override val cardPageSlicer = object : CardPageSlicer {
@@ -67,8 +66,7 @@ class ProductDefaultAssemblyTest {
         override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
         override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
         override fun openFolder(folder: File) = Unit
-        override fun startLinuxWorkspaceScope(bootstrap: String): Process = error("no shell in this test")
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = error("no shell in this test")
+        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
     }
 
     private class NoSpeech : SpeechController {

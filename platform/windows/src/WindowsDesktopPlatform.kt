@@ -153,10 +153,6 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
         } finally { if (process.isAlive) process.destroyForcibly() }
     }
 
-    override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> =
-        listOf(File(windowsDir, "System32/wsl.exe").path) +
-            (if (rootDirectory) listOf("--cd", "/") else emptyList()) + "--exec" + arguments
-
     override fun nativeWorkerExecutor(data: File): WorkerExecutor =
         WindowsAgentLauncher(File(data, "native-agent-runs"), this)
 

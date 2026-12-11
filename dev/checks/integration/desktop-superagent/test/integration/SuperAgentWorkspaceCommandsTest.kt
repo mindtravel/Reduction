@@ -50,7 +50,6 @@ class SuperAgentWorkspaceCommandsTest {
         override val cardPageSlicer: CardPageSlicer = SinglePageSlicer
         override fun localPath(path:String)=File(path)
         override fun python(script:String,useConfiguredReader:Boolean):Process=error("Not used")
-        override fun linuxCommand(arguments:List<String>,rootDirectory:Boolean)=arguments
         override fun openFolder(folder:File)=error("Not used")
         override fun copyCardExport(file:File,usePublishedFile:Boolean)=false
     }

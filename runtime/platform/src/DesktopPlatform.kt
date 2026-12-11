@@ -53,8 +53,12 @@ interface DesktopAudio {
 interface DesktopExecution {
     val nativeWorkspacePaths: Boolean
     fun python(script: String, useConfiguredReader: Boolean = false): Process
-    fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
     fun nativeWorkerExecutor(data: File): WorkerExecutor?
+}
+
+/** Linux/WSL-only process entry points; the Windows launcher must not implement this. */
+interface LinuxDesktopExecution : DesktopExecution {
+    fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
 }
 
 interface DesktopPresentation {

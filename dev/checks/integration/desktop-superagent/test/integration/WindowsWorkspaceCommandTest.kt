@@ -34,8 +34,6 @@ class WindowsWorkspaceCommandTest {
 
     private val windows = object : CompanyPlatform by CompanyTestPlatform(DesktopRuntime.company) {
         override val windows = true
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> =
-            error("Native Windows path resolution and workspace commands cannot launch Linux")
     }
 
     @Test fun windowsPathsRequireLocalDriveAuthority() {

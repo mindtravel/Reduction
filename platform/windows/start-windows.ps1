@@ -12,7 +12,7 @@ function Start-InstalledReduction {
     $Port = [int]$config.BackendPort
     $runtimeEnvironment = @{REDUCTION_WINDOWS_PACKAGE_ID = $config.Package.releaseId}
     $variables = @{ConfigDir='REDUCTION_CONFIG_DIR';DataDir='REDUCTION_DATA_DIR';CodexHome='REDUCTION_CODEX_HOME';
-        CodexExe='REDUCTION_CODEX_EXE';ModelCatalog='REDUCTION_MODEL_CATALOG';WslProjectRoot='REDUCTION_WSL_PROJECT_ROOT';ProjectRoot='REDUCTION_ROOT'}
+        CodexExe='REDUCTION_CODEX_EXE';ModelCatalog='REDUCTION_MODEL_CATALOG';ProjectRoot='REDUCTION_ROOT'}
     foreach ($field in $variables.Keys) {
         if ($config.$field) { $runtimeEnvironment[$variables[$field]] = $config.$field }
     }
