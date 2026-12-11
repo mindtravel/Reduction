@@ -6,8 +6,8 @@ import com.mindtravel.reduction.plugin.tool.article.RenderArticleTool
 
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
-import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderOutput
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
 import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
@@ -82,20 +82,14 @@ class RenderArticleToolTest {
     }
 
     /** A computer that answers the render script as the real one does, and keeps what it was sent. */
-    private class Computer(private val answer: String) : PcGateway {
+    private class Computer(private val answer: String) : TestPcGateway() {
         var command = ""
         var page = ""
-        override fun exec(profile: PcProfile, command: String): String = ""
         override fun send(profile: PcProfile, command: String, input: ByteArray): String {
             this.command = command
             page = String(input, Charsets.UTF_8)
             return answer
         }
-        override fun connect(profile: PcProfile) = Unit
-        override fun isConnected() = true
-        override fun info(profile: PcProfile): PcInfo = throw UnsupportedOperationException()
-        override fun publicKey() = ""
-        override fun close() = Unit
     }
 
     /** The same shell round trip the desktop uses: one base64 script, the page on stdin, receipts on stdout. */

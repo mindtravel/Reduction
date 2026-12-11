@@ -2,9 +2,9 @@ package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,7 +20,7 @@ class PcConnectionGatewayTest {
     private val key = ByteArray(32) { 1 }
     private val identity = RelayIdentity(library, "phone", "credential-hex", key)
 
-    private class Direct : PcGateway {
+    private class Direct : TestPcGateway() {
         var connected = true
         var pinned: String? = "ssh-pin"
         var requests = 0

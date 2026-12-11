@@ -20,6 +20,7 @@ import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
@@ -187,7 +188,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     ticketWorkspaces = { ticketWorkspaceNames },
                 ),
                 sessions = WorkspaceHostSessions(
-                    gateway = modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
+                    gateway = modelGateway ?: object:TestChatGateway() { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
                         requests+=request;modelEntered.countDown()
                         modelRelease?.let{check(it.await(10,TimeUnit.SECONDS)) { "Fixture model was not released" }}
                         request.cancellation.ensureActive()

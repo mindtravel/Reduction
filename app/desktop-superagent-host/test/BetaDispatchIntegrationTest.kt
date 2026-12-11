@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -22,10 +22,8 @@ import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
@@ -36,10 +34,9 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
+import com.mindtravel.reduction.runtime.api.workflow.TestWorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
@@ -47,8 +44,10 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
@@ -75,21 +74,8 @@ import java.util.concurrent.TimeUnit
 class BetaDispatchIntegrationTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File, captured: MutableList<JSONObject>): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = FakeSupervisor(captured)
-    }
+    private fun platform(root: File, captured: MutableList<JSONObject>): CompanyPlatform =
+        TestCompanyPlatform(root, supervisor = { FakeSupervisor(captured) })
 
     /**
      * A fake execution layer that records each request the host sends it. Prepare/verify calls get
@@ -157,7 +143,7 @@ class BetaDispatchIntegrationTest {
         override fun pid() = ProcessHandle.current().pid() + 10_000
     }
 
-    private class Gateway : ChatGateway {
+    private class Gateway : TestChatGateway() {
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
         /** Every message a worker's request carried, so a test can see what the worker was told. */
@@ -305,23 +291,17 @@ class BetaDispatchIntegrationTest {
         val captured = CopyOnWriteArrayList<JSONObject>()
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
-        @Volatile var settings = AppSettings(
+        private val settingsGateway = TestSettingsGateway(AppSettings(
             agentDirectories = directories ?: if (authorized)
                 listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
-            roleModels = RoleModels(profile, profile, profile))
-        private val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
-        private val ended = mutableMapOf<String, () -> Unit>()
-        private val speech = object : SpeechController {
-            override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { ended[id] = onEnd }
-            override fun push(id: String, text: String) = Unit
-            override fun restart(id: String) = Unit
-            override fun close(id: String) { ended.remove(id)?.invoke() }
-            override fun stop(notify: Boolean) = Unit
-        }
+            roleModels = RoleModels(profile, profile, profile)))
+        var settings: AppSettings
+            get() = settingsGateway.settings
+            set(value) { settingsGateway.settings = value }
+        private val emitter = TestEventSink()
+        private val speech = TestSpeechController()
         val memos = com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore(store)
-        private val memoTool = com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool(memos,
-            object : EventSink { override fun emit(event: NativeEvent) = Unit })
+        private val memoTool = com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool(memos, TestEventSink())
         lateinit var conversation: Conversation
         private lateinit var host: BetaConversationHost
         private lateinit var owner: DesktopSuperAgent
@@ -330,10 +310,7 @@ class BetaDispatchIntegrationTest {
         init {
             host = BetaConversationHost({ conversation })
             owner = DesktopSuperAgent(
-                authority = DesktopHostAuthority({ settings }, Any(), object : DesktopPeerAuthority {
-                    override fun current(): String? = null
-                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }),
+                authority = DesktopHostAuthority({ settings }, Any(), TestDesktopPeerAuthority()),
                 conversations = DesktopHostConversations(gateway, host.relay),
                 storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
                     CardSources(File(config, "mounts.json"))),
@@ -433,13 +410,7 @@ class BetaDispatchIntegrationTest {
                         nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }): Fixture =
         Fixture(name, authorized, writable, directories, nativeTools)
 
-    private val shellPolicy = object : WorkspaceFilePolicy {
-        override fun requireBinding() = Unit
-        override fun requireFile(file: File): File = file
-        override fun requireWritable(file: File): File = file
-        override fun requireSnapshotFile(file: File) = Unit
-        override fun shellBinding() = WorkspaceShellBinding({})
-    }
+    private val shellPolicy = TestWorkspaceFilePolicy()
 
     /** Materialises the ticket's frozen chat attachments through the same shell-input path the worker uses. */
     private fun materialiseWorkerInputs(h: Fixture, ticketId: String, destination: File) {

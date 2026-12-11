@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -11,7 +11,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
@@ -19,14 +18,15 @@ import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,23 +41,9 @@ import java.util.concurrent.TimeUnit
 class BetaConversationIntegrationTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
-    }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root)
 
-    private class Gateway : ChatGateway {
+    private class Gateway : TestChatGateway() {
         val toolNames = CopyOnWriteArrayList<List<String>>()
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             toolNames += request.tools.map { it.name }
@@ -70,23 +56,10 @@ class BetaConversationIntegrationTest {
         }
     }
 
-    private class RecordingCallbacks : ChatCallbacks {
-        val completed = mutableListOf<String>()
-        val failed = mutableListOf<String>()
-        override fun onToken(text: String) = Unit
-        override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
-        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
-        override fun onCompleted(text: String) { completed += text }
-        override fun onFailed(message: String) { failed += message }
-    }
-
     private fun owner(data: File, config: File, user: File, settings: AppSettings,
                       store: PersonalStore, gateway: ChatGateway): DesktopSuperAgent {
         return DesktopSuperAgent(
-            authority = DesktopHostAuthority({ settings }, Any(), object : DesktopPeerAuthority {
-                override fun current(): String? = null
-                override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            }),
+            authority = DesktopHostAuthority({ settings }, Any(), TestDesktopPeerAuthority()),
             conversations = DesktopHostConversations(gateway,
                 BetaConversationRelay(conversation = { error("no conversation in this test") })),
             storage = DesktopHostStorage(data, config, store, CardRepository(store, File(data, "card-cache")),
@@ -111,7 +84,7 @@ class BetaConversationIntegrationTest {
         val owner = owner(data, config, user, settings, store, gateway)
         try {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
-            val callbacks = RecordingCallbacks()
+            val callbacks = TestChatCallbacks()
             val engine = BetaConversationEngine { BetaConversationRuntime(runtime.masterId, runtime.sessions,
                 runtime, owner.conversationProblem(runtime)) }
             engine.run(ChatRequest("", "test", listOf(ChatMessage(Role.USER, "帮我整理卡片")),
@@ -144,7 +117,7 @@ class BetaConversationIntegrationTest {
         val owner = owner(data, config, user, settings, store, gateway)
         try {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
-            val callbacks = RecordingCallbacks()
+            val callbacks = TestChatCallbacks()
             val engine = BetaConversationEngine { BetaConversationRuntime(runtime.masterId, runtime.sessions,
                 runtime, owner.conversationProblem(runtime)) }
             val started = System.nanoTime()

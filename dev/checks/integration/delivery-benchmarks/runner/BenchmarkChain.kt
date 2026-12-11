@@ -3,10 +3,10 @@ package com.mindtravel.reduction.checks.deliverybenchmarks
 import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -18,19 +18,18 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.TestCompanyToolPlugins
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
@@ -45,13 +44,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-
-/** The benchmark has no plugin switches; it only needs the installed search plugin to be reachable. */
-private class BenchmarkToolPlugins(config: File) : CompanyToolPlugins {
-    override val packages = CapabilityPackages(config)
-    override fun permits(tool: String): Boolean = true
-    override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
-}
 
 /**
  * The desktop conversation and harness chain exactly as the host assembles it, with the real
@@ -91,8 +83,8 @@ internal class BenchmarkChain(
      * than the desktop's per-machine key. It never leaves the isolated profile or reaches an artefact.
      */
     private val integrationConfig = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
-    private val toolPlugins = BenchmarkToolPlugins(config)
-    private val settingsGateway = object : SettingsGateway { override fun load() = settings }
+    private val toolPlugins = TestCompanyToolPlugins(CapabilityPackages(config))
+    private val settingsGateway = TestSettingsGateway(settings)
 
     private val simulatedUser = checkNotNull(com.mindtravel.reduction.runtime.api.settings.ModelPlugins.provider("deepseek"))
     private val simulatedUserModel get() = simulatedUser.defaultModel
@@ -101,15 +93,11 @@ internal class BenchmarkChain(
     /** Which task harness this run assembles; blank in Gradle follows the shipped desktop default. */
     val harnessId = selectedHarness()
 
-    private val events = object : EventSink {
-        override fun emit(event: NativeEvent) = Unit
-        override fun onError(id: String, message: String) { errors.add(message) }
-    }
+    private val events = TestEventSink(onEvent = { event ->
+        if (event is NativeEvent.Error) errors.add(event.message)
+    })
 
-    private val peer = object : DesktopPeerAuthority {
-        override fun current(): String? = null
-        override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-    }
+    private val peer = TestDesktopPeerAuthority()
 
     private val assembly = ConversationAssembly(
         harnessId = harnessId,
@@ -258,17 +246,8 @@ internal class BenchmarkChain(
  * No device and no synthesis: an utterance ends when it is closed, exactly as with speech turned
  * off. Every push is kept in order so a turn can be checked against what it said before its reply.
  */
-internal class RecordingSpeech : SpeechController {
-    private val endings = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
-    private val pushes = CopyOnWriteArrayList<String>()
-
+internal class RecordingSpeech : TestSpeechController() {
     fun mark(): Int = pushes.size
 
-    fun since(mark: Int): List<String> = pushes.drop(mark)
-
-    override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { endings[id] = onEnd }
-    override fun push(id: String, text: String) { pushes.add(text) }
-    override fun restart(id: String) = Unit
-    override fun close(id: String) { endings.remove(id)?.invoke() }
-    override fun stop(notify: Boolean) { endings.clear() }
+    fun since(mark: Int): List<String> = pushes.drop(mark).map { it.second }
 }

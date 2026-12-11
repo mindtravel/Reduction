@@ -2,13 +2,11 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
-import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.services.RoleModelSelector
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.model.ChatGateway
-import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -31,9 +29,7 @@ class WorkspaceRoleModelsTest {
             }
         }
         val models = WorkspaceRoleModels({ RoleModels(assistant, orchestrator, worker) }, selector,
-            object : ChatGateway {
-                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("unused")
-            }, { error("unused") }, { _, _, _ -> })
+            TestChatGateway { _, _ -> error("unused") }, { error("unused") }, { _, _, _ -> })
 
         models.validate(SessionRole.orchestrator, RoleModel("deepseek", "assistant-model"))
         assertEquals("assistant-model", selected.last().api()?.model)

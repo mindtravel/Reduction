@@ -2,7 +2,7 @@ package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -13,24 +13,24 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.audio.Cue
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.TestCompanyToolPlugins
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,31 +53,11 @@ import java.util.concurrent.TimeUnit
 class ProductDefaultAssemblyTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
-    }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = {
+        WorkspaceCommandSupervisor { error("no shell in this test") }
+    })
 
-    private class NoSpeech : SpeechController {
-        override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) = Unit
-        override fun push(id: String, text: String) = Unit
-        override fun restart(id: String) = Unit
-        override fun close(id: String) = Unit
-        override fun stop(notify: Boolean) = Unit
-    }
-
-    private class AnsweringGateway(private val done: CountDownLatch) : ChatGateway {
+    private class AnsweringGateway(private val done: CountDownLatch) : TestChatGateway() {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             if (request.tools.any { it.name == SUBMIT_REPLY }) {
                 onEvent(ChatStreamEvent.ToolCallDelta(0, "reply", SUBMIT_REPLY,
@@ -96,7 +76,7 @@ class ProductDefaultAssemblyTest {
      * the route tool returned is kept: an unknown trigger means the product assembly never told
      * the harness which saved message this turn answers.
      */
-    private class DispatchingGateway(private val done: CountDownLatch) : ChatGateway {
+    private class DispatchingGateway(private val done: CountDownLatch) : TestChatGateway() {
         val routeResults = java.util.concurrent.CopyOnWriteArrayList<String>()
         private val masterRounds = java.util.concurrent.atomic.AtomicInteger()
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
@@ -122,12 +102,6 @@ class ProductDefaultAssemblyTest {
             onEvent(ChatStreamEvent.Finished("tool_calls"))
             onEvent(ChatStreamEvent.Done)
         }
-    }
-
-    private class ToolPlugins(config: File) : CompanyToolPlugins {
-        override val packages = CapabilityPackages(config)
-        override fun permits(tool: String) = false
-        override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
     }
 
     @Test fun theShippedDefaultHarnessSavesOneAssistantReply() {
@@ -161,25 +135,20 @@ class ProductDefaultAssemblyTest {
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val settings = AppSettings(roleModels = RoleModels(profile, profile, profile))
-        val settingsGateway = object : SettingsGateway { override fun load() = settings }
+        val settingsGateway = TestSettingsGateway(settings)
         val errors = mutableListOf<String>()
-        val events = object : EventSink {
-            override fun emit(event: NativeEvent) {
-                when (event) {
-                    is NativeEvent.ChatDone -> done.countDown()
-                    is NativeEvent.ChatError -> errors.add(event.message)
-                    else -> Unit
-                }
+        val events = TestEventSink(onEvent = { event ->
+            when (event) {
+                is NativeEvent.ChatDone -> done.countDown()
+                is NativeEvent.ChatError -> errors.add(event.message)
+                is NativeEvent.Error -> errors.add(event.message)
+                else -> Unit
             }
-            override fun onError(id: String, message: String) { errors.add(message) }
-        }
+        })
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val toolPlugins = ToolPlugins(config)
+        val toolPlugins = TestCompanyToolPlugins(CapabilityPackages(config), permit = { false })
         val integration = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
-        val peer = object : DesktopPeerAuthority {
-            override fun current(): String? = null
-            override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-        }
+        val peer = TestDesktopPeerAuthority()
         val assembly = ConversationAssembly(
             harnessId = DesktopDefaults.taskHarness,
             data = data,
@@ -189,7 +158,7 @@ class ProductDefaultAssemblyTest {
             prompts = PromptPack,
             gateway = gateway,
             emitter = events,
-            speech = NoSpeech(),
+            speech = TestSpeechController(),
             say = { _: Cue -> },
             scope = scope,
             today = { "2026-12-01" },

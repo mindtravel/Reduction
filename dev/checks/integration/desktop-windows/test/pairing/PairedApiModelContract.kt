@@ -3,7 +3,7 @@ package com.mindtravel.reduction.checks.desktopwindows.pairing
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.PairedApiModel
 import com.mindtravel.reduction.runtime.model.PairedModelRole
@@ -20,7 +20,7 @@ import com.mindtravel.reduction.runtime.workspace.objects
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.model.ChatImage
@@ -93,7 +93,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.data.storage.library.LibraryId(library),publicKeyHash) { true }
         val sender = pair.identity
         val routing = RoutingChatGateway.installed()
-        val gateway = object : ChatGateway {
+        val gateway = object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 if (request.messages.last().content == "hold")
                     request.cancellation.onCancel { cancelled.countDown() }.use { routing.stream(request,onEvent) }
@@ -170,10 +170,8 @@ internal fun verifyPairedApiModels(temp: File) {
         val request = ChatRequest("ignored-phone-key","fixture",listOf(ChatMessage(Role.USER,"ordinary")),emptyList(),
             modelPlugin="deepseek",apiBase="https://phone.invalid")
         var reply=""
-        ChatSession(client(PairedModelRole.ASSISTANT),networkAttempts=1).run(request,tools,object:ChatCallbacks {
+        ChatSession(client(PairedModelRole.ASSISTANT),networkAttempts=1).run(request,tools,object:TestChatCallbacks() {
             override fun onToken(text:String) { if (text.contains("前段")) gotText.countDown() }
-            override fun onToolStarted(name:String,summary:String,arguments:String) {}
-            override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String, handedTo: String?) {}
             override fun onCompleted(text:String) { reply=text }
             override fun onFailed(message:String) = error(message)
         })
@@ -190,10 +188,7 @@ internal fun verifyPairedApiModels(temp: File) {
         }))
         val beforeOrchestrator = seen.size
         reply = ""
-        ChatSession(client(PairedModelRole.ORCHESTRATOR), networkAttempts = 1).run(request, orchestratorReads, object : ChatCallbacks {
-            override fun onToken(text: String) {}
-            override fun onToolStarted(name: String, summary: String, arguments: String) {}
-            override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {}
+        ChatSession(client(PairedModelRole.ORCHESTRATOR), networkAttempts = 1).run(request, orchestratorReads, object : TestChatCallbacks() {
             override fun onCompleted(text: String) { reply = text }
             override fun onFailed(message: String) = error(message)
         })

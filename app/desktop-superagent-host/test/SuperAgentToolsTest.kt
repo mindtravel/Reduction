@@ -6,7 +6,7 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.TestCompanyToolPlugins
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,13 +18,6 @@ import java.io.File
 class SuperAgentToolsTest {
     @get:Rule
     val temporary = TemporaryFolder()
-
-    /** The worker assembly only needs the plugin permits it asks for; native tools stay empty here. */
-    private class FixtureToolPlugins(config: File) : CompanyToolPlugins {
-        override val packages = CapabilityPackages(config)
-        override fun permits(tool: String) = true
-        override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
-    }
 
     @Test
     fun registersTheConfiguredWebSearchToolForWorkers() {
@@ -44,7 +37,7 @@ class SuperAgentToolsTest {
                 names += tool.spec.name
             }
         }
-        SuperAgentTools(integrations, FixtureToolPlugins(config)) { AppSettings() }
+        SuperAgentTools(integrations, TestCompanyToolPlugins(CapabilityPackages(config))) { AppSettings() }
             .registerNativeTools(catalog, CancelSignal())
 
         assertTrue("worker catalog should expose web_search, got $names", names.contains("web_search"))
@@ -67,7 +60,7 @@ class SuperAgentToolsTest {
             val integrations = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
             fun search(settings: AppSettings): ChatTool {
                 var found: ChatTool? = null
-                SuperAgentTools(integrations, FixtureToolPlugins(config)) { settings }.registerNativeTools(object : CompanyToolCatalog {
+                SuperAgentTools(integrations, TestCompanyToolPlugins(CapabilityPackages(config))) { settings }.registerNativeTools(object : CompanyToolCatalog {
                     override fun registerHostedTool(tool: ChatTool, origin: String, repeatable: Boolean, enabled: () -> Boolean) {
                         if (tool.spec.name == "web_search") found = tool
                     }

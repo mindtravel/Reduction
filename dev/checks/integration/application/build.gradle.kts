@@ -30,6 +30,10 @@ dependencies {
     testImplementation(project(":logging:runtime-adapter"))
     productionModules.forEach { testImplementation(project(it)) }
     testImplementation(project(":app:desktop-host"))
+    testImplementation(testFixtures(project(":runtime:api")))
+    testImplementation(testFixtures(project(":runtime:config")))
+    testImplementation(testFixtures(project(":runtime:chat")))
+    testImplementation(testFixtures(project(":runtime:model")))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")

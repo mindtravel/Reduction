@@ -4,9 +4,7 @@ import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.MemoReminders
 import com.mindtravel.reduction.plugin.standard.tasks.MemoView
 import com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
-
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.plugin.standard.tasks.storage.DueParser
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
@@ -49,11 +47,7 @@ class MemoStoreTest {
 
     private fun day(date: String): LocalDate = LocalDate.parse(date)
 
-    private class Quiet : EventSink {
-        override fun emit(event: NativeEvent) {}
-    }
-
-    private fun tool(store: MemoStore) = MemoTool(store, Quiet())
+    private fun tool(store: MemoStore) = MemoTool(store, TestEventSink())
 
     // ── what was said becomes a day ─────────────────────────────────────────
 

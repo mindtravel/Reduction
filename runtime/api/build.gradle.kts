@@ -1,11 +1,13 @@
 plugins {
     kotlin("jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 

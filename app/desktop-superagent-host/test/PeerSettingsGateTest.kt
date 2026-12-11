@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
@@ -13,9 +13,7 @@ import kotlin.concurrent.thread
 
 /** AW07: every host operation enters the device gate before the settings gate. */
 class PeerSettingsGateTest {
-    private class FakePeer(private val settings: Any) : DesktopPeerAuthority {
-        override fun current(): String? = "phone"
-
+    private class FakePeer(private val settings: Any) : TestDesktopPeerAuthority("phone") {
         override fun <T> withCurrent(action: (String?) -> T): T = synchronized(this) {
             assertFalse("settings gate was acquired before the device gate", Thread.holdsLock(settings))
             action("phone")
