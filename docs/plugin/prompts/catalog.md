@@ -70,7 +70,7 @@ flowchart TB
 - `plugin/tool/**` 的工具说明和字段说明；
 - `runtime/tool` 的 `read_more`、长结果提示、通用失败前缀、未知工具提示；
 - `plugin/standard/chat` 的 `submit_reply` 说明、字段说明和失败提示；
-- beta harness 的主提示词、主会话工具清单失败提示、工作区问答工具和后台作业工具的说明；
+- beta harness 的主提示词、主会话工具清单失败提示、工作区问答工具和后台作业工具的说明、执行者的成品卡片规则；
 - 以后新增的、我们自己写的模型可见文字。
 
 不覆盖：`plugin/harness/superagent/**` 的固定上游提示词；卡片、待办、设备等标准插件的正文（它们目前仍由各自模块和 `PromptPack` 管理）。

@@ -74,6 +74,7 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsAuthority
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
@@ -127,6 +128,21 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
+/**
+ * The prompt one session receives: the beta master's own text for the orchestrator, otherwise the
+ * composed prompt with the harness's optional worker suffix (the beta card-delivery rule).
+ */
+internal fun composedSessionPrompt(
+    role: SessionRole,
+    master: (() -> String)?,
+    composed: () -> String,
+    workerSuffix: String?,
+): String {
+    if (role == SessionRole.orchestrator && master != null) return master.invoke()
+    val base = composed()
+    return if (role != SessionRole.orchestrator && !workerSuffix.isNullOrBlank()) base + "\n\n" + workerSuffix else base
+}
+
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
     private val peer: DesktopPeerAuthority,
@@ -168,6 +184,8 @@ internal class DesktopSuperAgent(
     private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
     /** The beta master's own prompt, replacing the composed one for the orchestrator only. */
     private val masterPrompt: (() -> String)? = null,
+    /** Extra text appended to every non-orchestrator session prompt; beta's worker delivery rule. */
+    private val workerPromptSuffix: String? = null,
     /** The beta harness's one standing conversation relay; null leaves the old harness unchanged. */
     private val standing: BetaConversationRelay? = null,
     /** The desk's one to-do tool, shared with the desktop so its program card follows every write. */
@@ -295,9 +313,8 @@ internal class DesktopSuperAgent(
                 context.channel
             },
             prompt = { runtime, info ->
-                if (info.role == com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole.orchestrator && masterPrompt != null)
-                    masterPrompt.invoke()
-                else contexts.getValue(runtime).services.systemPrompt(info)
+                composedSessionPrompt(info.role, masterPrompt,
+                    { contexts.getValue(runtime).services.systemPrompt(info) }, workerPromptSuffix)
             },
             orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
             commandAccess = { runtime, _ ->
