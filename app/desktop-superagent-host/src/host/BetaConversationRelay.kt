@@ -88,7 +88,9 @@ internal class BetaConversationRelay(
         override fun output(sessionId: String, text: String) {
             if (sessionId != masterId) return
             val turn = synchronized(lock) { turns.removeFirstOrNull() }
-            val content = takeCause() ?: text
+            // The host's sentence stands in for the master's words in the same reply shape, so a
+            // live turn accepts it exactly as a standing reply does.
+            val content = takeCause()?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
             if (turn != null) { turn.claim(content); return }
             standing(sessionId, content)
         }
