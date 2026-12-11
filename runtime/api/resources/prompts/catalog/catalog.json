@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 1,
+      "version": 2,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "03cc18d3474476e4a288429abe161549f203ba7e41ee24bc985ad7cef5be574f",
+      "sha256": "a8b5ac34955aefaaf0e810284abc2b54743f7cc74c6ba1f74318bec885e767b9",
       "status": "referenced"
     },
     {
@@ -70,13 +70,6 @@
       "file": "harness/superagent-beta/worker/delivery.txt",
       "sha256": "3303cd80fa6e4903c060c26211f398cea2c41584bd27d5dd172a7800ccc6cffa",
       "status": "referenced"
-    },
-    {
-      "id": "harness/superagent-beta/draft/followup-memory",
-      "version": 1,
-      "file": "harness/superagent-beta/draft/followup-memory.txt",
-      "sha256": "f6c57a165f422b00bdb23297062b54e62de61c0b5e2c98fd69d656c7e0e8f44a",
-      "status": "draft"
     },
     {
       "id": "runtime/tool/failure/prefix",
