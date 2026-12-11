@@ -240,6 +240,7 @@ internal class WorkspaceBash(
                 .put("managedJob", managed)
                 .put("private", JSONArray(privateRoots.map { it.absolutePath }))
                 .put("timeoutSeconds",timeout).put("workspaceWritable",access.writable).put("excluded",access.excluded)
+                .put("gitAvailable",platform.gitAvailable)
                 .put("workspace",access.root.toString())
                 .apply { if (access.additional.isNotEmpty()) put("mounts", JSONArray(access.additional.map { mount ->
                     JSONObject().put("path", mount.path).put("source", mount.source.toString())

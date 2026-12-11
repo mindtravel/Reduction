@@ -15,6 +15,8 @@ interface PlatformProcesses : PlatformPaths {
 
 interface GitRuntime {
     fun gitVerification(root: String, writable: Boolean, config: List<String>): List<String>
+    /** False when no usable Git runtime is installed for this platform. */
+    val gitAvailable: Boolean get() = true
 }
 
 interface CardRuntime : PlatformPaths {

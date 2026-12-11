@@ -43,6 +43,24 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
     override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
         listOf("reduction-verify-git", root, if (writable) "write" else "read")
+    override val gitAvailable: Boolean by lazy { gitRuntime() != null }
+    private fun gitRuntime(): File? {
+        fun layout(executable: File): File? {
+            val parent = executable.parentFile ?: return null
+            val root = parent.parentFile ?: return null
+            for (folder in listOf(File(root, "mingw64/bin"), File(root, "ucrt64/bin"), parent)) {
+                val binary = File(folder, executable.name)
+                if (binary.isFile && folder.listFiles()?.any { it.name.endsWith(".dll", ignoreCase = true) } == true) return binary
+            }
+            return null
+        }
+        val configured = System.getenv("REDUCTION_GIT")?.takeIf(String::isNotBlank)
+        if (configured != null) return File(configured).takeIf(File::isAbsolute)?.let(::layout)
+        return System.getenv("PATH").orEmpty().split(File.pathSeparator).firstNotNullOfOrNull { entry ->
+            val folder = runCatching { File(entry.trim('"')) }.getOrNull()
+            if (folder == null || !folder.isAbsolute) null else layout(File(folder, "git.exe"))
+        }
+    }
     override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = true

@@ -7,6 +7,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceChatAttachme
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.shellPath
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
@@ -135,6 +136,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         var forged=false
         val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","orchestrator-model","orchestrator-secret")))
         val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
+        var platform: CompanyPlatform = DesktopRuntime.company
         var settings=AppSettings(agentDirectories=if(beta)listOf(
             AgentDirectory(workspace.path,true,projectId="beta"),
             AgentDirectory(user.path,false,projectId="demo")) else
@@ -180,7 +182,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         fun host():DesktopSuperAgentWorkspaceHost {
             val project=if(beta)"beta" else "personal"
             val binding=DesktopWorkspaceBinding(project,workspaceRef,workspace,source.libraryId.value)
-            val platform = DesktopRuntime.company
+            val platform = this.platform
             val sources = CardSources(File(state, "mounts.json"))
             val roots = if (beta) ({ WorkspaceAccess.readAll(settings, { File(it) }).map { Path.of(it.root) to it.writable } }) else null
             val repository = DesktopWorkspaceRepository(platform, project, workspace, { settings }, { grant }, cards, sources, listOf(state),
@@ -782,6 +784,20 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(JSONObject(result.text).getString("output").contains("prepared-root-sentinel"))
             assertTrue(JSONObject(result.text).getString("output").contains("CWD="+DesktopRuntime.company.shellPath(info.directory)))
             assertEquals("prepared-root-sentinel",File(info.directory,"prepared-tree.txt").readText())
+        }
+    }
+    /** A worker ticket on a Git-less host starts and gets one plain tool error when it calls Git. */
+    @Test fun aGitLessWorkerShellRefusesGitButStillRunsOtherCommands() {
+        Fixture().use { h->
+            h.platform=object:CompanyPlatform by DesktopRuntime.company { override val gitAvailable=false }
+            val runtime=h.open();val info=h.worker(runtime)
+            val tools=h.host().modelHost(runtime).tools(info,CancelSignal())
+            val git=tools.execute(ToolCall("git-less","shell",JSONObject().put("command","git --version").toString()),"git-less-execution","request")
+            val other=tools.execute(ToolCall("non-git","shell",JSONObject().put("command","printf ok").toString()),"non-git-execution","request")
+            snapshotEvidence("git-less-shell",JSONObject().put("git",git.text).put("gitSucceeded",git.succeeded)
+                .put("other",other.text).put("otherSucceeded",other.succeeded))
+            assertFalse(git.succeeded);assertTrue(git.text.contains("Git 未安装"))
+            assertTrue(other.text,other.succeeded);assertTrue(other.text.contains("ok"))
         }
     }
     /** docs/plugin/harness/superagent-delivery.md DV08: writable work starts in the user's folder, read-only work in its draft folder. */

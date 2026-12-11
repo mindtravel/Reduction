@@ -23,6 +23,7 @@ class DesktopCompanyPlatform(
     override fun copyCardExport(file: File, usePublishedFile: Boolean) = desktop.files.copyCardExport(file, usePublishedFile)
     override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
         desktop.git.gitVerification(root, writable, config)
+    override val gitAvailable get() = desktop.git.gitAvailable
     override fun startLinuxWorkspaceScope(bootstrap: String) = launchLinuxWorkspaceScope(bootstrap)
     override fun workspaceSupervisor() = supervisors.create(::startLinuxWorkspaceScope)
 }

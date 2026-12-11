@@ -17,7 +17,8 @@ import uuid
 
 # -I omits the script directory. Load only our sealed sibling modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from workspace_paths import reachable_through_mounts
+from workspace_paths import (GIT_MISSING_EXIT, GIT_MISSING_MESSAGE, find_git_runtime,
+                             git_runtime_layout, reachable_through_mounts)
 from workspace_stage import GitMetadataMount, Mount, publish_all
 
 SYSTEM = Path(os.environ["SystemRoot"], "System32")
@@ -80,25 +81,20 @@ def acl(path, *arguments):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
-def git_runtime():
+def git_runtime(required=True):
     configured = os.environ.get("REDUCTION_GIT")
     if configured:
         exe = local(configured).resolve(strict=True)
-    else:
-        directories = (Path(part.strip('"')) for part in os.get_exec_path())
-        candidates = (shutil.which(str(folder / "git")) for folder in directories
-                      if folder.is_absolute() and ".." not in folder.parts)
-        exe = next((Path(candidate) for candidate in candidates
-                    if candidate and Path(candidate).suffix.lower() == ".exe"), None)
-        if exe is None:
-            raise FileNotFoundError("Git for Windows is required; set REDUCTION_GIT to its executable")
-        exe = local(str(exe)).resolve(strict=True)
-    root = exe.parent.parent
-    for folder in (root / "mingw64" / "bin", root / "ucrt64" / "bin", exe.parent):
-        binary = folder / exe.name
-        if binary.is_file() and any(folder.glob("*.dll")):
-            return binary
-    raise FileNotFoundError("The configured Windows Git runtime lacks its native DLLs")
+        binary = git_runtime_layout(exe)
+        if binary is None:
+            raise FileNotFoundError("The configured Windows Git runtime lacks its native DLLs")
+        return binary
+    exe = find_git_runtime(os.get_exec_path())
+    if exe is None:
+        if not required:
+            return None
+        raise FileNotFoundError("Git for Windows is required; set REDUCTION_GIT to its executable")
+    return local(str(exe)).resolve(strict=True)
 
 
 def verify_git(argv, cwd, roots, mounts, mapped, execute):
@@ -250,6 +246,15 @@ def run(data):
     argv = data["argv"]
     if not argv or argv[0] not in ("/bin/sh", "git", "reduction-verify-git"):
         raise ValueError("Unsupported Windows workspace executable")
+    # Git is optional for a plain shell. A Git command without Git reports a plain
+    # missing-tool receipt instead of failing the whole workspace launcher.
+    git = git_runtime(required=False)
+    if git is None and argv[0] in ("git", "reduction-verify-git"):
+        detail = GIT_MISSING_MESSAGE.encode("utf-8")
+        return dict(exitCode=GIT_MISSING_EXIT, cancelled=closed.is_set(), treeExited=True,
+                    pid=os.getpid(), pids=[os.getpid()], stdout="",
+                    stderr=base64.b64encode(detail).decode("ascii"),
+                    stdoutTruncated=False, stderrTruncated=False)
 
     # The command's private staging must never be reachable through an authorized mount.
     # The host supplies an application-owned directory and, when that directory lives under
@@ -281,10 +286,10 @@ def run(data):
         tools.mkdir()
         if argv[0] == "/bin/sh":
             shutil.copyfile(HERE / "busybox.exe", tools / "busybox.exe")
-        git = git_runtime()
-        for src in [git, *git.parent.glob("*.dll")]:
-            check()
-            shutil.copyfile(src, tools / src.name)
+        if git is not None:
+            for src in [git, *git.parent.glob("*.dll")]:
+                check()
+                shutil.copyfile(src, tools / src.name)
         acl(tools, "/grant", "*" + sid + ":(OI)(CI)RX")
         mounts = {}
         verifying = argv[0] == "reduction-verify-git"
@@ -350,7 +355,7 @@ def run(data):
                 return record
 
             work = Path(mapped(str(cwd)))
-            git_exe = str(drive / "bin" / git.name)
+            git_exe = str(drive / "bin" / git.name) if git is not None else None
             if verifying:
                 observed = set()
                 def execute_git(at, *args):

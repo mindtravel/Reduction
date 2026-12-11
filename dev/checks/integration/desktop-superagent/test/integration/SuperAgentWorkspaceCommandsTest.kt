@@ -28,6 +28,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceCommands
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkspaceDirectories
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray
@@ -43,7 +44,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Integration of the SuperAgent command port with the independent native process tool. */
 class SuperAgentWorkspaceCommandsTest {
     @get:Rule val temporary=TemporaryFolder()
-    private class LinuxPlatform(real: CompanyPlatform) : CompanyPlatform by real {
+    private class LinuxPlatform(real: CompanyPlatform, private val gitAvailableValue: Boolean = true) : CompanyPlatform by real {
+        override val gitAvailable=gitAvailableValue
         override val windows=false
         override val configDir get()=error("No personal config")
         override val cardProgramDirectory get()=error("No card runtime")
@@ -54,7 +56,7 @@ class SuperAgentWorkspaceCommandsTest {
         override fun openFolder(folder:File)=error("Not used")
         override fun copyCardExport(file:File,usePublishedFile:Boolean)=false
     }
-    private inner class Fixture(prepareTimeoutMs:Long=600_000):AutoCloseable {
+    private inner class Fixture(prepareTimeoutMs:Long=600_000, gitAvailable:Boolean=true):AutoCloseable {
         val root=temporary.newFolder("granted")
         val pool=Executors.newCachedThreadPool()
         val records=CopyOnWriteArrayList<WorkspaceCommandResult>()
@@ -65,7 +67,7 @@ class SuperAgentWorkspaceCommandsTest {
         var environment=emptyMap<String,String>()
         var stagingRoot:File?=null
         val signal=CancelSignal()
-        val platform = LinuxPlatform(DesktopRuntime.company)
+        val platform = LinuxPlatform(DesktopRuntime.company,gitAvailable)
         val commands=SuperAgentWorkspaceCommands(pool,{request->
             check(active.get()){"grant revoked"}
             if(request is WorkspaceCommandRequest.Prepare)require(request.command==expected){"Prepare differs from saved setting"}
@@ -132,6 +134,29 @@ class SuperAgentWorkspaceCommandsTest {
         val result=(error as WorkspaceCommandFailed).result
         assertEquals(23,result.exitCode);assertEquals("failure",result.stderr);assertEquals("committed",File(h.root,"marker").readText())
         evidence("failure",h,error)
+    }
+    @Test fun aGitLessTicketPreparesAndReachesItsFirstCommandWithoutInitializingGit() = Fixture(gitAvailable=false).use { h->
+        val control=Executors.newSingleThreadScheduledExecutor()
+        try {
+            val ticket=File(h.root,"ticket")
+            await(NativeWorkspaceDirectories(h.commands,h.pool,control).prepare(ticket.path,"",emptyMap(),h.signal,5000))
+            assertTrue(ticket.isDirectory)
+            assertFalse(File(ticket,".git").exists())
+            assertFalse(File(h.root,".git").exists())
+            assertTrue(h.records.none{it.kind=="verify"})
+            await(h.prepare("printf first > first"))
+            assertEquals("first",File(h.root,"first").readText())
+            assertFalse(File(h.root,".git").exists())
+            evidence("git-less-first-command",h)
+        } finally { control.shutdownNow();assertTrue(control.awaitTermination(5,TimeUnit.SECONDS)) }
+    }
+    @Test fun aGitPresentTicketStillRunsVerification() = Fixture().use { h->
+        val control=Executors.newSingleThreadScheduledExecutor()
+        try {
+            await(NativeWorkspaceDirectories(h.commands,h.pool,control).prepare(File(h.root,"ticket").path,"",emptyMap(),h.signal,5000))
+            assertTrue(h.records.any{it.kind=="verify"})
+            evidence("git-present-verify",h)
+        } finally { control.shutdownNow();assertTrue(control.awaitTermination(5,TimeUnit.SECONDS)) }
     }
     @Test fun noMatchingGitConfigurationExitOneIsAccepted() = Fixture().use { h->
         h.initGit();await(h.commands.verifyDirectory(h.root.path,h.signal))
