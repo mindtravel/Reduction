@@ -3,8 +3,13 @@ import path from 'node:path';
 
 // The filesystem inventory is independent of the compiler report, so a missing project
 // or an accidentally excluded source cannot vanish from both sides of the comparison.
-const moduleTrees = ['app', 'platform', 'runtime', 'data', 'logging', 'plugin', 'services',
-  'tests', 'dev/checks/integration'];
+const settings = fs.readFileSync(new URL('../../../settings.gradle.kts', import.meta.url), 'utf8');
+const declaredRoots = /listOf\(([^)]*)\)\.forEach \{ registerModules/.exec(settings)?.[1];
+// settings.gradle.kts is the one truth for which directories are Gradle production roots.
+export const moduleRoots = declaredRoots
+  ? [...declaredRoots.matchAll(/"([^"]+)"/g)].map(row => row[1])
+  : ['app', 'platform', 'runtime', 'data', 'logging', 'plugin'];
+const moduleTrees = [...moduleRoots, 'tests', 'dev/checks/integration'];
 const outputDirectories = new Set(['.git', '.gradle', '.kotlin', 'node_modules', 'dist', '__pycache__']);
 
 export function authoredJvmFiles(repository) {
