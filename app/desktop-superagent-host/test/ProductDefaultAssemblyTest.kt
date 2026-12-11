@@ -91,6 +91,39 @@ class ProductDefaultAssemblyTest {
         }
     }
 
+    /**
+     * The master routes the user's message with the trigger id it was handed, then answers. What
+     * the route tool returned is kept: an unknown trigger means the product assembly never told
+     * the harness which saved message this turn answers.
+     */
+    private class DispatchingGateway(private val done: CountDownLatch) : ChatGateway {
+        val routeResults = java.util.concurrent.CopyOnWriteArrayList<String>()
+        private val masterRounds = java.util.concurrent.atomic.AtomicInteger()
+        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+            val tools = request.tools.map { it.name }
+            val lastUser = request.messages.lastOrNull { it.role == com.mindtravel.reduction.runtime.api.model.Role.USER }?.content.orEmpty()
+            val trigger = runCatching { JSONObject(lastUser).optString("trigger_id") }.getOrDefault("")
+            request.messages.filter { it.role == com.mindtravel.reduction.runtime.api.model.Role.TOOL }
+                .lastOrNull()?.content?.takeIf { "decision" in it || "refused" in it || "Unknown" in it }?.let(routeResults::add)
+            when {
+                "orchestrator_route" in tools && masterRounds.incrementAndGet() == 1 ->
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, "route", "orchestrator_route", JSONObject()
+                        .put("decisions", org.json.JSONArray().put(JSONObject().put("kind", "accept")
+                            .put("trigger_id", trigger).put("title", "整理卡片").put("worktree_name", "organize-cards")
+                            .put("acknowledgement", "先整理一份清单。"))).toString()))
+                SUBMIT_REPLY in tools -> {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, "reply", SUBMIT_REPLY,
+                        JSONObject().put("summary", "已派工。").put("spoken", "已派工。").toString()))
+                    done.countDown()
+                }
+                else -> onEvent(ChatStreamEvent.ToolCallDelta(0, "report", "orchestrator_report", JSONObject()
+                    .put("state", "ready").put("summary", "清单好了。").put("deliverables", org.json.JSONArray()).toString()))
+            }
+            onEvent(ChatStreamEvent.Finished("tool_calls"))
+            onEvent(ChatStreamEvent.Done)
+        }
+    }
+
     private class ToolPlugins(config: File) : CompanyToolPlugins {
         override val packages = CapabilityPackages(config)
         override fun permits(tool: String) = false
@@ -98,6 +131,26 @@ class ProductDefaultAssemblyTest {
     }
 
     @Test fun theShippedDefaultHarnessSavesOneAssistantReply() {
+        val done = CountDownLatch(1)
+        val saved = runThroughTheProductAssembly(AnsweringGateway(done), done, "你好")
+        assertEquals("exactly one saved assistant reply", 1, saved.size)
+        assertTrue(saved.single().content.isNotBlank())
+    }
+
+    /** A message typed into the shipped assembly must be something the master can dispatch. */
+    @Test fun aMessageThroughTheShippedAssemblyCanBeDispatchedAsATicket() {
+        val done = CountDownLatch(1)
+        val gateway = DispatchingGateway(done)
+        runThroughTheProductAssembly(gateway, done, "把卡片整理一下")
+        val route = gateway.routeResults.firstOrNull()
+        assertTrue("the master never saw a route result", route != null)
+        assertTrue("the route was refused: $route", "Unknown trigger" !in route!! && "refused" !in route)
+        assertTrue("no ticket was created: $route", JSONObject(route).getJSONArray("results")
+            .getJSONObject(0).optJSONObject("ticket")?.optString("ticket_id").orEmpty().isNotEmpty())
+    }
+
+    private fun runThroughTheProductAssembly(gateway: ChatGateway, done: CountDownLatch,
+                                             message: String): List<HistoryRepository.Entry> {
         val root = folder.newFolder()
         val data = File(root, "data").apply { mkdirs() }
         val config = File(root, "config").apply { mkdirs() }
@@ -109,7 +162,6 @@ class ProductDefaultAssemblyTest {
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val settings = AppSettings(roleModels = RoleModels(profile, profile, profile))
         val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        val done = CountDownLatch(1)
         val errors = mutableListOf<String>()
         val events = object : EventSink {
             override fun emit(event: NativeEvent) {
@@ -135,7 +187,7 @@ class ProductDefaultAssemblyTest {
             history = history,
             cards = cards,
             prompts = PromptPack,
-            gateway = AnsweringGateway(done),
+            gateway = gateway,
             emitter = events,
             speech = NoSpeech(),
             say = { _: Cue -> },
@@ -144,7 +196,7 @@ class ProductDefaultAssemblyTest {
             services = { conversation, historyProvider ->
                 DesktopHarnessServices(
                     data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(),
-                    AnsweringGateway(done), CardSources(File(config, "mounts.json")), log,
+                    gateway, CardSources(File(config, "mounts.json")), log,
                     conversation, historyProvider, peer, { message -> errors.add(message) }, platform(root),
                     integration, toolPlugins, {},
                 )
@@ -152,7 +204,7 @@ class ProductDefaultAssemblyTest {
         )
         try {
             assembly.open()
-            assertTrue("the message was rejected", assembly.conversation.submit("你好"))
+            assertTrue("the message was rejected", assembly.conversation.submit(message))
             assertTrue("no reply event: $errors", done.await(30, TimeUnit.SECONDS))
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
             var saved = emptyList<HistoryRepository.Entry>()
@@ -164,8 +216,8 @@ class ProductDefaultAssemblyTest {
                 if (saved.isNotEmpty()) break
                 Thread.sleep(20)
             }
-            assertEquals("exactly one saved assistant reply: $errors", 1, saved.size)
-            assertTrue(saved.single().content.isNotBlank())
+            assertTrue("the turn reported an error: $errors", errors.isEmpty())
+            return saved
         } finally {
             runCatching { assembly.harness.close() }
             scope.cancel()

@@ -216,7 +216,7 @@ class BetaToolStepsTest {
                 }, {}, platform(user),
                 standing = host.relay,
             )
-            val harness = host.harness(desktopSuperAgentHarness { owner })
+            val harness = desktopSuperAgentHarness { owner }
             val engine = host.engine(turnTimeoutMs) {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
@@ -224,12 +224,7 @@ class BetaToolStepsTest {
             }
             val chat = ChatController(
                 settingsGateway, engine,
-                capabilities = { _, turn, _, origin, _ ->
-                    val binding = harness.bindAssistant(origin, turn, owner.assistantAccess(currentSettings),
-                        ConversationDeliveryProtocol.DESKTOP)
-                    AssistantTurnCapabilities(workspaceTools = binding.tools,
-                        completeWorkspaceReply = binding.completeReply, cardsThroughWorkspace = true)
-                },
+                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities(cardsThroughWorkspace = true) },
                 consultation = { _, _, _ -> error("No consultation") },
                 onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
                 speech = speech, say = {}, emitter = emitter, scope = scope)

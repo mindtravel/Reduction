@@ -224,7 +224,7 @@ class BetaDispatchIntegrationTest {
                 }, {}, platform(user),
                 standing = host.relay,
             )
-            harness = DesktopTaskHarnessHolder(host.harness(desktopSuperAgentHarness { owner }))
+            harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
@@ -232,12 +232,7 @@ class BetaDispatchIntegrationTest {
             }
             val chat = ChatController(
                 settingsGateway, engine,
-                capabilities = { _, turn, _, origin, _ ->
-                    val binding = harness.value.bindAssistant(origin, turn, owner.assistantAccess(settings),
-                        ConversationDeliveryProtocol.DESKTOP)
-                    AssistantTurnCapabilities(workspaceTools = binding.tools,
-                        completeWorkspaceReply = binding.completeReply, cardsThroughWorkspace = true)
-                },
+                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities(cardsThroughWorkspace = true) },
                 consultation = { _, _, _ -> error("No consultation") },
                 onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
                 speech = speech, say = {}, emitter = emitter, scope = scope)

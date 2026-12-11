@@ -50,7 +50,6 @@ internal class BetaConversationRuntime(
  * pending list in the same command.
  */
 internal class BetaConversationEngine(
-    private val originOf: (String) -> DispatchOrigin? = { null },
     private val relay: BetaConversationRelay? = null,
     /** A turn that produces no terminal output in this window fails and releases the session. */
     private val turnTimeoutMs: Long = DEFAULT_TURN_TIMEOUT_MS,
@@ -81,7 +80,7 @@ internal class BetaConversationEngine(
             callbacks.onFailed("主会话还没有准备好，请在设置中检查模型配置后再试。")
             return
         }
-        val origin = originOf(request.turnId)
+        val origin = request.origin
         val prompt = if (origin != null && workspace != null && relay != null) {
             val message = try { receive(runtime, workspace, origin, text) } catch (failure: Throwable) {
                 callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)

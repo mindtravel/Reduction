@@ -162,12 +162,7 @@ class SuperAgentBetaIsolationTest {
             val engine = requireNotNull(harness.conversation()) { "the beta harness supplied no engine" }
             chat = ChatController(
                 settingsGateway, engine,
-                capabilities = { _, turn, _, origin, _ ->
-                    val binding = harness.bindAssistant(origin, turn, AssistantWorkspaceAccess(false, false, emptyList()),
-                        ConversationDeliveryProtocol.DESKTOP)
-                    AssistantTurnCapabilities(workspaceTools = binding.tools,
-                        completeWorkspaceReply = binding.completeReply, cardsThroughWorkspace = true)
-                },
+                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities(cardsThroughWorkspace = true) },
                 consultation = { _, _, _ -> error("No consultation") },
                 onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
                 speech = speech, say = {}, emitter = emitter, scope = scope)

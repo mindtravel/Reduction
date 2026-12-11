@@ -32,7 +32,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             standing = conversationHost.relay,
             memoTool = services.memoTool,
         )
-        val harness = conversationHost.harness(desktopSuperAgentHarness { superAgent })
+        val harness = desktopSuperAgentHarness { superAgent }
         return object : DesktopTaskHarness by harness {
             override fun conversation(): ChatEngine = conversationHost.engine {
                 val runtime = superAgent.runtimeFor(DesktopBetaWorkspace.ID)
