@@ -40,7 +40,6 @@ class HarnessChatEngineTest {
                          subjectContext: String): JSONObject = error("not used")
         override fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization?): JSONObject = error("not used")
         override fun answerSource(version: String): String? = null
-        override fun answerAuthorization(version: String): () -> Boolean = { false }
         override fun deliverQueuedAnswers() = Unit
         override fun pending(source: String): JSONArray = JSONArray()
         override fun acknowledge(source: String, id: String, receipt: JSONObject?): Boolean = false
