@@ -31,24 +31,93 @@ function renderAssistantBubble() {
   }
 }
 
+function attachPictures(bubble, urls) {
+  if (!urls?.length || typeof document === 'undefined' || !bubble?.querySelector) return;
+  if (bubble.querySelector('.bubble-pictures')) return;
+  const strip = document.createElement('div');
+  strip.className = 'bubble-pictures';
+  for (const url of urls) {
+    const image = document.createElement('img');
+    image.src = url;
+    strip.appendChild(image);
+  }
+  bubble.appendChild(strip);
+}
+
+/** The host may add attachment labels under the words the user typed. */
+function sameLocalText(message, shown) {
+  const local = message.content || '';
+  if (local === shown) return true;
+  if (!local) return Boolean(message.localPictures?.length);
+  return shown.startsWith(local + '\n');
+}
+
+/** Draws the user's message at once. A host acknowledgement later reuses this bubble. */
+function showLocalMessage(text, urls) {
+  const said = ui.appendMessage('user', text);
+  said.message.id = 'local-' + uid();
+  said.message.localPending = true;
+  if (urls.length) said.message.localPictures = urls;
+  attachPictures(said.bubble, urls);
+  return said;
+}
+
+/** Removes a message the host refused, so a failed send leaves no one behind. */
+function discardLocalMessage(message) {
+  if (!message.localPending || !state.messages.includes(message)) return;
+  delete message.localPending;
+  delete message.localPictures;
+  ui.removeMessage(message);
+}
+
+function drawUserMessage(text, originMessageId) {
+  const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
+  let said;
+  if (existing >= 0) {
+    said = { message: state.messages[existing], bubble: ui.els.messages.children[existing].querySelector('.bubble') };
+  } else {
+    const local = state.messages.findIndex(message =>
+      message.role === 'user' && message.localPending && sameLocalText(message, text));
+    if (local < 0) {
+      said = ui.appendMessage('user', text);
+    } else {
+      const message = state.messages[local];
+      said = { message, bubble: ui.els.messages.children[local].querySelector('.bubble') };
+      delete message.localPending;
+      const pictures = message.localPictures || [];
+      delete message.localPictures;
+      if (message.content !== text) {
+        message.content = text;
+        ui.renderAll();
+        said.bubble = ui.els.messages.children[state.messages.indexOf(message)]?.querySelector('.bubble');
+      }
+      attachPictures(said.bubble, pictures);
+    }
+  }
+  if (originMessageId) said.message.id = originMessageId;
+  return said;
+}
+
 /** Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin. */
 export function sendText(raw, voiceId) {
   const text = String(raw || '').trim();
   if (state.loadingAttachments) return false;
   const going = state.pictures;
   if (!text && !going.length) return false;
+  const picturesToShow = going.filter(attachment => attachment.url).map(attachment => attachment.url);
+  // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
+  const local = showLocalMessage(text, picturesToShow);
   if (!going.length) {
     const accepted = voiceId ? callBridge('submitVoice', voiceId, text, '[]') : callBridge('submitText', text);
+    if (accepted !== true) discardLocalMessage(local.message);
     // A rejection from the host already reports the actual route or storage error.
     if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
     return accepted === true;
   }
-  // Shown in the bubble of the message they go with, once the app says it has begun.
-  state.sentPictures = going.filter(attachment => attachment.url).map(attachment => attachment.url);
   const payload = JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 })));
   const sent = voiceId ? callBridge('submitVoice', voiceId, text, payload) : callBridge('submitPictures', text, payload);
   if (sent !== true) {
-    state.sentPictures = null;
+    discardLocalMessage(local.message);
     if (sent !== false) ui.toast('消息发送失败');
     return false;
   }
@@ -60,22 +129,7 @@ export function sendText(raw, voiceId) {
 export function handleBegin(id, text, originMessageId = '') {
   if (state.busy) closeReply();
   state.speaking = false;
-  const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
-  const said = existing < 0 ? ui.appendMessage('user', text) : {
-    message:state.messages[existing], bubble:ui.els.messages.children[existing].querySelector('.bubble')
-  };
-  if (originMessageId) said.message.id = originMessageId;
-  if (state.sentPictures && state.sentPictures.length) {
-    const strip = document.createElement('div');
-    strip.className = 'bubble-pictures';
-    for (const url of state.sentPictures) {
-      const image = document.createElement('img');
-      image.src = url;
-      strip.appendChild(image);
-    }
-    if (!said.message.attachments?.length) said.bubble.appendChild(strip);
-    state.sentPictures = null;
-  }
+  drawUserMessage(text, originMessageId);
   startAssistantReply(id, originMessageId);
 }
 

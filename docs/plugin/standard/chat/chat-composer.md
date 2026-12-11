@@ -39,13 +39,15 @@ stateDiagram-v2
 - 宿主拒绝提交时，输入框停在原处，保留当前文字和其他草稿。重试成功只产生一次已发送条目。没有可发送内容时，按 Enter 保持当前状态。
 - 普通 ↑ 在首个视觉行、↓ 在最后一个视觉行且没有选区时才翻历史。输入法选词、带修饰键的方向键和多行内的光标移动沿用编辑器行为。Shift+Enter 插入换行。已在最早一项时继续按 ↑，保留该项正在编辑的内容。
 - `Append` 表示一次提交被接受的动作，可以通过新用户消息和随后的空输入框来观察；无需等待助手生成回复。
+- 按 Enter 或点击发送后，用户消息先画在对话里，再等宿主回执；宿主延迟回执时复用这一条，不重复插入。宿主拒绝时撤掉这条消息，输入框保留原文并提示原因。
+- 回复流式进行中或工单执行中仍可继续发送。发送按钮只跟随输入内容和附件加载状态，不跟随是否正在回复；宿主是否排队或中断由引擎决定，界面不静默丢弃这次提交。
 
 ## 从图定位和验证变更
 
 | 图上的路径 | 用户能核对的结果 | 验证入口 |
 | --- | --- | --- |
 | E01–E06、E12 | 输入、逐项编辑、上下切换、回到新草稿和刷新后的文字 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) |
-| E07–E09 | 两个发送入口均只追加一条，旧记录的 ID、正文和顺序保持原样，发送后回空 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) · [真实桌面宿主](../../../../dev/checks/platform/windows/chat-roundtrip-ui.mjs) |
+| E07–E09 | 两个发送入口均只追加一条，旧记录的 ID、正文和顺序保持原样，发送后回空 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) · [立即显示与忙时发送](../../../../dev/checks/plugin/standard/ui/chat-send-immediate.mjs) · [真实桌面宿主](../../../../dev/checks/platform/windows/chat-roundtrip-ui.mjs) |
 | E10、E11 | 宿主拒绝时保留当前草稿，再次发送可以成功 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) |
 | 方向键边界与输入法 | 换行、软换行、选区和输入法确认键的实际行为 | [键盘用例](../../../../dev/checks/plugin/standard/ui/history-arrows.mjs) |
 

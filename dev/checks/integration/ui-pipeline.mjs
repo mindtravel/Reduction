@@ -106,6 +106,7 @@ for (const [id, script] of [
       // the existing release report consumer may accept this stage.
       result.additionalChecks = [];
       for (const [name, checker] of [
+        ['send-immediate', 'chat-send-immediate.mjs'],
         ['resilience', 'chat-resilience-contract.mjs'],
         ['input-performance', 'chat-input-performance-contract.mjs'],
       ]) {
