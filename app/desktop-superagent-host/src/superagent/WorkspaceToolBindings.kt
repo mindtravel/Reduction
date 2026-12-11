@@ -75,8 +75,8 @@ internal class WorkspaceToolBindings(
     private val cardExists: (String) -> Boolean = { false },
     /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
-    /** The ticket's workspace names; null is an old ticket without a record, empty means none named. */
-    private val ticketWorkspaces: (Ticket) -> List<String>? = { null },
+    /** The ticket's workspace names; empty means the ticket named none. */
+    private val ticketWorkspaces: (Ticket) -> List<String> = { emptyList() },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -162,7 +162,7 @@ internal class WorkspaceToolBindings(
                 recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
                 environment = { environmentVariables(runtime, ticket(runtime, info)) },
-                workspaces = { workspaceTicket?.let { runtime.store.tickets.get(it) }?.let(ticketWorkspaces) },
+                workspaces = { workspaceTicket?.let { runtime.store.tickets.get(it) }?.let(ticketWorkspaces) ?: emptyList() },
                 shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
                 shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
                 processStarted = started, diagnostic = trace, workRecord = artifacts

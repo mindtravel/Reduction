@@ -35,12 +35,11 @@ data class TicketWorkspaceLayout(val workspace: ShellWorkspace, val also: List<S
 
 /**
  * The one mapping from a ticket's workspaces and the person's authorized folders to sandbox paths.
- * The first named workspace is /workspace; the rest are /workspace-also/<name>. A ticket without a
- * name (or a new ticket that named none) starts in its own draft. `null` is an old ticket that has
- * no workspace record: it keeps working in its draft with every authorized folder beside it.
+ * The first named workspace is /workspace; the rest are /workspace-also/<name>. A ticket that named
+ * no workspace starts in its own draft and gets no extra mount.
  */
 fun ticketWorkspaceLayout(
-    workspaces: List<String>?,
+    workspaces: List<String>,
     authorized: List<WorkspaceShellMount>,
     draft: ShellWorkspace,
 ): TicketWorkspaceLayout {
@@ -49,17 +48,9 @@ fun ticketWorkspaceLayout(
             ?: throw IllegalArgumentException("工作区不存在或未授权：$name")
     fun at(path: String, mount: WorkspaceShellMount) =
         ShellWorkspace(path, mount.path, mount.writable, mount.excluded)
-    if (workspaces == null) {
-        val also = authorized.filter { it.name.isNotBlank() && workspaceNameProblem(it.name) == null }
-            .distinctBy { it.name.lowercase() }
-            .sortedBy { it.name }
-            .map { at("/workspace-also/${it.name}", it) }
-        return TicketWorkspaceLayout(draft, also)
-    }
-    val names = workspaces
-    require(names.map { it.lowercase() }.toSet().size == names.size) { "工单的工作区重名" }
-    val primary = names.firstOrNull()?.let { at("/workspace", mount(it)) } ?: draft
-    return TicketWorkspaceLayout(primary, names.drop(1).map { at("/workspace-also/$it", mount(it)) })
+    require(workspaces.map { it.lowercase() }.toSet().size == workspaces.size) { "工单的工作区重名" }
+    val primary = workspaces.firstOrNull()?.let { at("/workspace", mount(it)) } ?: draft
+    return TicketWorkspaceLayout(primary, workspaces.drop(1).map { at("/workspace-also/$it", mount(it)) })
 }
 
 /**
@@ -75,9 +66,7 @@ fun workspaceNameProblem(name: String): String? = when {
 }
 
 data class WorkspaceShellBinding(
-    val writable: Boolean,
     val check: () -> Unit,
-    val allowsPath: (Path) -> Boolean,
-    /** Every authorized root, the bound root first. Empty keeps the legacy single-root mount. */
+    /** Every authorized root, the bound root first. */
     val mounts: List<WorkspaceShellMount> = emptyList()
 )

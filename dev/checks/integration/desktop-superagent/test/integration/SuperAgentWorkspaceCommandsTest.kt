@@ -69,7 +69,7 @@ class SuperAgentWorkspaceCommandsTest {
             check(active.get()){"grant revoked"}
             if(request is WorkspaceCommandRequest.Prepare)require(request.command==expected){"Prepare differs from saved setting"}
             WorkspaceCommandAccess(mounts,excluded,environment,stagingRoot){check(active.get()){"grant revoked"}}
-        },records::add,platform,workspaceCommandRunner(platform),prepareTimeoutMs=prepareTimeoutMs)
+        },records::add,workspaceCommandRunner(platform),prepareTimeoutMs=prepareTimeoutMs)
         fun prepare(command:String,env:Map<String,String> = emptyMap()):CompletionStage<Unit> {
             expected=command;return commands.run(command,root.path,env,signal)
         }
@@ -266,7 +266,7 @@ class SuperAgentWorkspaceCommandsTest {
         val pool=Executors.newSingleThreadExecutor()
         val signal=CancelSignal()
         val records=CopyOnWriteArrayList<WorkspaceCommandResult>()
-        val commands=SuperAgentWorkspaceCommands(pool,{access},records::add,LinuxPlatform(DesktopRuntime.company),
+        val commands=SuperAgentWorkspaceCommands(pool,{access},records::add,
             workspaceCommandRunner(LinuxPlatform(DesktopRuntime.company)))
         val environment=mapOf("APP_DATA_FILE" to secret.path,"OTHER_STAGING" to otherStaging.path,
             "READ_ONLY_FILE" to readOnlyFile.path,"NARROW_WRITABLE" to writable.path,

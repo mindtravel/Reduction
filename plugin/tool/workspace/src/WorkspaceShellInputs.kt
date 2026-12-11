@@ -19,8 +19,8 @@ class WorkspaceShellInputs(
     private val policy: WorkspaceFilePolicy,
     private val originals: TaskOriginals,
     private val ticket: JSONObject,
-    /** The ticket's workspace names; null is an old ticket without a record, empty means none named. */
-    private val workspaces: () -> List<String>? = { null },
+    /** The ticket's workspace names; empty means the ticket named none. */
+    private val workspaces: () -> List<String> = { emptyList() },
 ) {
     /** One additional authorized root, mounted at its own namespace path with its own boundary. */
     data class Mount(val path: String, val source: Path, val writable: Boolean, val excluded: JSONArray)

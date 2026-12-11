@@ -408,7 +408,7 @@ class BetaDispatchIntegrationTest {
                 .filter { it.optString("role") == "tool" }.map { it.optString("content") }
         }
 
-        /** What the host recorded for this ticket; null is an old ticket with no record. */
+        /** What the host recorded for this ticket; null means no row was written. */
         fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
 
         /** The shell requests the host sent the fake execution layer. */
@@ -438,7 +438,7 @@ class BetaDispatchIntegrationTest {
         override fun requireFile(file: File): File = file
         override fun requireWritable(file: File): File = file
         override fun requireSnapshotFile(file: File) = Unit
-        override fun shellBinding() = WorkspaceShellBinding(true, {}, { true })
+        override fun shellBinding() = WorkspaceShellBinding({})
     }
 
     /** Materialises the ticket's frozen chat attachments through the same shell-input path the worker uses. */

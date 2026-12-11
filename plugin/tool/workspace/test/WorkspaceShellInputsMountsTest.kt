@@ -20,21 +20,25 @@ class WorkspaceShellInputsMountsTest {
     @Test fun aBroadRootExcludesApplicationStateAndNarrowerAuthorizedFolders() {
         val home = temporary.newFolder("home").canonicalFile
         val workspace = File(home, "workspace").apply { mkdirs() }
+        val bound = temporary.newFolder("broad-bound").canonicalFile
         val appData = File(home, "AppData/Local/Reduction-beta").apply { mkdirs() }
         File(appData, "personal.sqlite3").writeText("private")
         File(home, "visible.txt").writeText("visible")
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
+                AgentDirectory(bound.path, true, projectId = "beta"),
                 AgentDirectory(workspace.path, true, projectId = "work"),
                 AgentDirectory(home.path, true, projectId = "home")
             )
         }
-        val paths = mapOf(workspace.path to workspace, home.path to home)
+        val paths = mapOf(bound.path to bound, workspace.path to workspace, home.path to home)
         val roots: () -> List<Pair<Path, Boolean>> = {
-            listOf(workspace.toPath().toRealPath() to true, home.toPath().toRealPath() to true)
+            listOf(bound.toPath().toRealPath() to true, workspace.toPath().toRealPath() to true,
+                home.toPath().toRealPath() to true)
         }
-        val policy = WorkspaceFileAccess(paths::getValue, "work", workspace, { grants }, listOf(appData), roots = roots)
-        val inputs = WorkspaceShellInputs(workspace, policy, TaskOriginals(File(workspace, "objects"), workspace), JSONObject())
+        val policy = WorkspaceFileAccess(paths::getValue, "beta", bound, { grants }, listOf(appData), roots = roots)
+        val inputs = WorkspaceShellInputs(workspace, policy, TaskOriginals(File(workspace, "objects"), workspace), JSONObject(),
+            workspaces = { listOf("work", "home") })
 
         val access = inputs.access {}
 
@@ -50,11 +54,13 @@ class WorkspaceShellInputsMountsTest {
         val primary = temporary.newFolder("primary").canonicalFile
         val readOnly = temporary.newFolder("ro").canonicalFile
         val writable = temporary.newFolder("rw").canonicalFile
+        val bound = temporary.newFolder("mount-bound").canonicalFile
         File(readOnly, "hidden").mkdir()
         File(readOnly, ".ssh").mkdir()
-        val paths = mapOf(primary.path to primary, readOnly.path to readOnly, writable.path to writable)
+        val paths = mapOf(bound.path to bound, primary.path to primary, readOnly.path to readOnly, writable.path to writable)
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
+                AgentDirectory(bound.path, true, projectId = "beta"),
                 AgentDirectory(primary.path, true, projectId = "work"),
                 AgentDirectory(readOnly.path, false, projectId = "ro"),
                 AgentDirectory(writable.path, true, projectId = "rw")
@@ -62,13 +68,15 @@ class WorkspaceShellInputsMountsTest {
         }
         val roots: () -> List<Pair<Path, Boolean>> = {
             listOf(
+                bound.toPath().toRealPath() to true,
                 primary.toPath().toRealPath() to true,
                 readOnly.toPath().toRealPath() to false,
                 writable.toPath().toRealPath() to true
             )
         }
-        val policy = WorkspaceFileAccess(paths::getValue, "work", primary, { grants }, emptyList(), roots = roots)
-        val inputs = WorkspaceShellInputs(primary, policy, TaskOriginals(File(primary, "objects"), primary), JSONObject())
+        val policy = WorkspaceFileAccess(paths::getValue, "beta", bound, { grants }, emptyList(), roots = roots)
+        val inputs = WorkspaceShellInputs(primary, policy, TaskOriginals(File(primary, "objects"), primary), JSONObject(),
+            workspaces = { listOf("work", "ro", "rw") })
 
         val access = inputs.access {}
 

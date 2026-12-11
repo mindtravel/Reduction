@@ -53,7 +53,7 @@ class WindowsWorkspaceCommandTest {
         val receipts = mutableListOf<WorkspaceCommandResult>()
         val commands = SuperAgentWorkspaceCommands(Executor { it.run() },
             { WorkspaceCommandAccess(listOf(WorkspaceCommandMount(root, true)), emptyList(), checkCurrent = {}) },
-            { receipts += it }, windows, workspaceCommandRunner(windows), workspaceRoot = root)
+            { receipts += it }, workspaceCommandRunner(windows))
         commands.verifyDirectory(ticket.path, CancelSignal()).toCompletableFuture().join()
         assertFalse(File(root, ".git").exists())
         assertTrue(File(ticket, ".git/HEAD").isFile)

@@ -172,7 +172,7 @@ class DesktopSuperAgentWorkspaceHost(
             val mapped=if(directory.isEmpty())"" else executionPaths.computeIfAbsent(executionFile(directory).path) {
                 platform.shellPath(it)
             }
-            val primary = authority.ticketWorkspaces(ticket)?.firstOrNull().orEmpty()
+            val primary = authority.ticketWorkspaces(ticket).firstOrNull().orEmpty()
             variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录 /work；Shell 从 /workspace 开始","This ticket's draft directory /work; the shell starts in /workspace"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("工单 id","The ticket id"),"executor")

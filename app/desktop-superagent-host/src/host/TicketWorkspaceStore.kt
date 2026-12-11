@@ -9,7 +9,7 @@ import java.io.File
 /**
  * Host-owned sidecar with one workspace list per ticket, beside the ticket grant sidecar. The
  * engine Ticket is frozen, so the list lives here. Reading is strict: a row that is not a string
- * array is refused rather than silently dropped. A ticket with no row is an old ticket.
+ * array is refused rather than silently dropped. A ticket with no row has no workspace.
  */
 class TicketWorkspaceStore(private val file: File) {
     private val lock = Any()

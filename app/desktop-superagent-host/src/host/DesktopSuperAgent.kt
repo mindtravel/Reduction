@@ -178,7 +178,7 @@ internal class DesktopSuperAgent(
         JSONObject().put("name", name).put("writable", writable)
     }
 
-    /** What the host recorded for a ticket; null is an old ticket with no record. */
+    /** What the host recorded for a ticket; null means no row was written. */
     internal fun ticketWorkspaceNames(ticketId: String): List<String>? = ticketWorkspaces.read(ticketId)
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
@@ -268,7 +268,7 @@ internal class DesktopSuperAgent(
                 grants = { cardGrant(binding.project) },
                 checkCurrent = ::checkBinding,
                 ticketGrant = { ticket -> ticketGrant(binding, ticket) },
-                ticketWorkspaces = { ticket -> ticketWorkspaces.read(ticket.id) },
+                ticketWorkspaces = { ticket -> ticketWorkspaces.read(ticket.id) ?: emptyList() },
             ),
             sessions = WorkspaceHostSessions(
                 gateway = conversations.gateway,
@@ -304,9 +304,8 @@ internal class DesktopSuperAgent(
                             val trigger = contexts.keys.asSequence().mapNotNull { it.store.tickets.get(id) }
                                 .firstOrNull()?.origin?.triggerId
                             val staged = trigger?.let(pendingWorkspaces::remove)
-                            // A new ticket that named no workspace is unplaced; only old tickets have no row.
-                            if (staged != null || ticketWorkspaces.read(id) == null)
-                                ticketWorkspaces.write(id, staged ?: emptyList())
+                            // A new ticket that named no workspace records an empty list: unplaced, not old.
+                            if (staged != null) ticketWorkspaces.write(id, staged)
                         }
                     }
                     tools.tasksChanged()
