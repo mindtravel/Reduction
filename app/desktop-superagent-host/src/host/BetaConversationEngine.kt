@@ -122,7 +122,7 @@ internal class BetaConversationEngine(
     private fun runThroughRelay(runtime: BetaConversationRuntime, relay: BetaConversationRelay,
                                 request: ChatRequest, prompt: String, images: List<ChatImage>,
                                 callbacks: ChatCallbacks) {
-        val turn = relay.beginTurn()
+        val turn = relay.beginTurn(runtime.masterId, callbacks)
         val cancelHook = request.cancellation.onCancel {
             runtime.sessions.cancel(runtime.masterId)
             relay.cancelTurn(turn)

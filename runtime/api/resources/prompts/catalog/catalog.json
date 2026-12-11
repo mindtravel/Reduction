@@ -721,6 +721,48 @@
       "file": "tool/todo/description.txt",
       "sha256": "e6d91c933083c51f98d71898367fb38ece54f78093e6a18b5f88149cb7712aec",
       "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/step/search_cards",
+      "version": 1,
+      "file": "harness/superagent-beta/step/search_cards.txt",
+      "sha256": "8b19ea97bf269777417a1036f695e776237079453d6f52292216c4863a9c55fb",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/step/read_card",
+      "version": 1,
+      "file": "harness/superagent-beta/step/read_card.txt",
+      "sha256": "8b19ea97bf269777417a1036f695e776237079453d6f52292216c4863a9c55fb",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/step/orchestrator_read",
+      "version": 1,
+      "file": "harness/superagent-beta/step/orchestrator_read.txt",
+      "sha256": "8998d314a461fdfb4c6682a8b0efa5a42738ebe20b0ba5f55c8c0adbfa568c40",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/step/orchestrator_route/accept",
+      "version": 1,
+      "file": "harness/superagent-beta/step/orchestrator_route/accept.txt",
+      "sha256": "027a14c4a923373a92cf3f0e907a7914dc5cbf7cf1d83ec392cad1ede0ce1c72",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/step/orchestrator_route/stop",
+      "version": 1,
+      "file": "harness/superagent-beta/step/orchestrator_route/stop.txt",
+      "sha256": "ad33092bde47adfca27764c19672d3cc49a511f3ebf134602518a62ce7987143",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/step/orchestrator_ticket_note",
+      "version": 1,
+      "file": "harness/superagent-beta/step/orchestrator_ticket_note.txt",
+      "sha256": "9b7a474f7de9c295c353c11f1850010a3ad6428ce7052094c738cd6e1670e89f",
+      "status": "referenced"
     }
   ]
 }

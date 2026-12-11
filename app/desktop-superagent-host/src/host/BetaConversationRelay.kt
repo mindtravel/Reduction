@@ -2,11 +2,16 @@ package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import org.json.JSONObject
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -32,12 +37,15 @@ internal class BetaConversationRelay(
     private val deliver: (String, String, String?, Long, String?) -> Boolean =
         { id, summary, spoken, at, full -> conversation().acceptStandingReply(id, summary, spoken, at, full) },
 ) : AutoCloseable {
-    /** One chat turn waiting for the master's terminal output. */
-    internal class Turn {
+    /** One chat turn waiting for the master's terminal output, and the steps it shows meanwhile. */
+    internal class Turn(val sessionId: String, val callbacks: ChatCallbacks) {
         internal val answer = CompletableFuture<String>()
+        internal val calls = LinkedHashMap<String, StartedStep>()
         internal fun claim(text: String) { answer.complete(text) }
         internal fun fail(failure: Throwable) { answer.completeExceptionally(failure) }
     }
+
+    internal class StartedStep(val name: String, val at: Long)
 
     private data class Standing(val id: String, val summary: String, val spoken: String?,
                                 val fullReply: String?, val at: Long)
@@ -87,12 +95,16 @@ internal class BetaConversationRelay(
 
         override fun error(sessionId: String, failure: Throwable) {
             if (sessionId != masterId) return
-            synchronized(lock) { turns.removeFirstOrNull() }?.fail(failure)
+            val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
+            failPending(turn)
+            turn.fail(failure)
         }
 
         override fun idle(sessionId: String, cancelled: Boolean) {
             if (sessionId != masterId) return
-            synchronized(lock) { turns.removeFirstOrNull() }?.fail(
+            val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
+            failPending(turn)
+            turn.fail(
                 if (cancelled) CancellationException("回复已取消")
                 else IllegalStateException("主会话这一轮没有产生答复"))
         }
@@ -125,16 +137,85 @@ internal class BetaConversationRelay(
             causes.clear()
             turns.toList().also { turns.clear() }
         }
-        waiting.forEach { it.fail(CancellationException("工作区已停止")) }
+        waiting.forEach { failPending(it); it.fail(CancellationException("工作区已停止")) }
     }
 
     /** Registers a chat turn before its prompt is delivered, so its output is claimed first. */
-    fun beginTurn(): Turn = Turn().also { synchronized(lock) { turns.addLast(it) } }
+    fun beginTurn(sessionId: String, callbacks: ChatCallbacks): Turn =
+        Turn(sessionId, callbacks).also { synchronized(lock) { turns.addLast(it) } }
 
     fun cancelTurn(turn: Turn) {
         synchronized(lock) { turns.remove(turn) }
+        failPending(turn)
         turn.fail(CancellationException("回复已取消"))
     }
+
+    /**
+     * A master tool notification became a step. Only the orchestrator role reaches the
+     * conversation; a missing turn means the step belongs to no visible turn and is dropped.
+     */
+    fun observe(info: SessionInfo, type: String, value: JSONObject) {
+        if (info.role != SessionRole.orchestrator) return
+        when (type) {
+            "tool.started" -> started(info.id, value)
+            "tool.completed" -> completed(info.id, value)
+        }
+    }
+
+    private fun started(sessionId: String, value: JSONObject) {
+        val call = value.optJSONObject("call") ?: return
+        val function = call.optJSONObject("function") ?: return
+        val name = function.optString("name")
+        val arguments = function.optString("arguments")
+        if (name.isEmpty() || !showsStep(name, arguments)) return
+        val turn = synchronized(lock) { turns.firstOrNull { it.sessionId == sessionId } } ?: return
+        synchronized(lock) { turn.calls[call.optString("id")] = StartedStep(name, System.nanoTime()) }
+        val phrase = stepPhrase(name, arguments)
+        turn.callbacks.onToolStarted(name, phrase ?: name, arguments)
+        if (phrase != null) turn.callbacks.onToolStep(phrase)
+    }
+
+    private fun completed(sessionId: String, value: JSONObject) {
+        val callId = value.optString("callId")
+        if (callId.isEmpty()) return
+        val turn = synchronized(lock) {
+            turns.firstOrNull { it.sessionId == sessionId && it.calls.containsKey(callId) }
+        } ?: return
+        val step = synchronized(lock) { turn.calls.remove(callId) } ?: return
+        turn.callbacks.onToolFinished(step.name, (System.nanoTime() - step.at) / 1_000_000,
+            value.optBoolean("succeeded"), value.optString("result"))
+    }
+
+    /** A tool that never returned ends with its turn instead of leaving a running line behind. */
+    private fun failPending(turn: Turn) {
+        val pending = synchronized(lock) { turn.calls.values.toList().also { turn.calls.clear() } }
+        for (step in pending) turn.callbacks.onToolFinished(step.name,
+            (System.nanoTime() - step.at) / 1_000_000, false, "")
+    }
+
+    /** submit_reply is the answer itself, and a route with nothing to do has no step. */
+    private fun showsStep(name: String, arguments: String): Boolean = when (name) {
+        "submit_reply" -> false
+        "orchestrator_route" -> routeKind(arguments) in setOf("accept", "attach", "stop")
+        else -> true
+    }
+
+    private fun stepPhrase(name: String, arguments: String): String? = when (name) {
+        "search_cards" -> ModelText.text("harness/superagent-beta/step/search_cards")
+        "read_card" -> ModelText.text("harness/superagent-beta/step/read_card")
+        "orchestrator_read" -> ModelText.text("harness/superagent-beta/step/orchestrator_read")
+        "orchestrator_route" -> when (routeKind(arguments)) {
+            "accept", "attach" -> ModelText.text("harness/superagent-beta/step/orchestrator_route/accept")
+            "stop" -> ModelText.text("harness/superagent-beta/step/orchestrator_route/stop")
+            else -> null
+        }
+        "orchestrator_ticket_note" -> ModelText.text("harness/superagent-beta/step/orchestrator_ticket_note")
+        else -> null
+    }
+
+    private fun routeKind(arguments: String): String? =
+        runCatching { JSONObject(arguments).getJSONArray("decisions").getJSONObject(0).optString("kind") }
+            .getOrNull()
 
     private fun standing(sessionId: String, text: String) {
         val reply = StructuredReply.parse(text)
@@ -188,7 +269,7 @@ internal class BetaConversationRelay(
             causes.clear()
             turns.toList().also { turns.clear() }
         }
-        waiting.forEach { it.fail(CancellationException("工作区已停止")) }
+        waiting.forEach { failPending(it); it.fail(CancellationException("工作区已停止")) }
         scheduler.shutdownNow()
     }
 }

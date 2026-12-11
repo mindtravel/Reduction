@@ -38,8 +38,10 @@ internal class BetaConversationHost(
 
     fun prompt(): String = masterPrompt()
 
-    fun engine(open: () -> BetaConversationRuntime) =
-        BetaConversationEngine(originOf = origins::get, relay = relay, diagnostics = diagnostics, open = open)
+    fun engine(turnTimeoutMs: Long = BetaConversationEngine.DEFAULT_TURN_TIMEOUT_MS,
+               open: () -> BetaConversationRuntime) =
+        BetaConversationEngine(originOf = origins::get, relay = relay, turnTimeoutMs = turnTimeoutMs,
+            diagnostics = diagnostics, open = open)
 
     /**
      * Records the host's existing capabilities hand-off without adding a field to ChatRequest.
