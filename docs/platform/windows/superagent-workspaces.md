@@ -160,7 +160,7 @@ stateDiagram-v2
 
 工作区 Shell 和 prepare 都从已提交的禁止命令列表生成只读 PATH 包装程序。它沿用上游命令名查找方式，保留既有工具隔离与取消机制，不改核心 Settings schema。界面上的停止和重试直接调用 Engine 的人类控制入口。
 
-Assistant 在自己的 `assistant-questions.sqlite3` 保存对话澄清。答复与待投递消息在同一笔 SQLite 事务提交，原对话保存成功后确认投递。重开时按当前工作区和设备授权重试。工单的待回答事项继续由 SuperAgent Engine 管理。
+Assistant 把对话澄清和交付回执保存在应用会话库 `native-runtime/session-log.sqlite3`，答复与待投递消息在同一笔 SQLite 事务提交。这个文件里的 `session_event` 是只追加的事实日志，回执和问题表是它的投影；固定版本引擎的 `orchestrator.sqlite`、`sessions.sqlite` 仍是可重建缓存。原对话保存成功后确认投递，重开时按当前工作区和设备授权重试。工单的待回答事项继续由 SuperAgent Engine 管理。
 
 ### Assistant 对话澄清
 

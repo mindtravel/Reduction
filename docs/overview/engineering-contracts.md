@@ -25,6 +25,7 @@
 - 工单的答复收据、待发送内容、工作区绑定和发起设备授权代次在同一事务写入。会话持久接收后清除待发送内容。
 - 工作区只按当前授权执行工具。撤权立即拒绝新调用和宿主提交；外部进程取得退出证据后才能确认停止。
 - 交付结果回到原对话，并保留原消息身份、原工单和原 harness 归属。查询旧执行不得按工作区当前选择重新解释。[交付与交接](../plugin/harness/superagent-delivery.md)
+- 应用自己的会话交付回执和 Assistant 待答问题只存在 `native-runtime/session-log.sqlite3` 的追加日志及其投影里。固定引擎的 `orchestrator.sqlite`、`sessions.sqlite` 是可重建缓存，不是事实来源。[应用会话存储](../data/storage.md#应用会话存储唯一事实)
 
 ## 卡片写入与导出
 

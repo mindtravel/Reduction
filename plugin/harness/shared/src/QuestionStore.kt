@@ -5,26 +5,20 @@ import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Questions and their answer outbox in a single harness database. */
-class QuestionStore(private val db: LedgerConnection) {
+/**
+ * Questions and their answer outbox. When [sessionLog] is on, the rows live in the application's
+ * single session store and every change is appended to its append-only `session_event` log.
+ */
+class QuestionStore(private val db: LedgerConnection, private val sessionLog: Boolean = false) {
     data class AnswerBinding(val project: String, val scope: String, val origin: String)
     data class AnswerDelivery(val version: String, val binding: AnswerBinding, val message: String, val note: String)
 
 
     init {
         db.transaction { sql ->
-            sql.execute("CREATE TABLE IF NOT EXISTS super_question(id TEXT PRIMARY KEY, project TEXT NOT NULL, " +
-                "root TEXT NOT NULL, prompt TEXT NOT NULL, choices TEXT NOT NULL, recipient TEXT NOT NULL DEFAULT 'super', " +
-                "subject_context TEXT NOT NULL DEFAULT '')")
-            sql.execute("CREATE TABLE IF NOT EXISTS user_answer(version TEXT PRIMARY KEY, answer TEXT NOT NULL, " +
-                "shown_question TEXT, source_question TEXT)")
-            sql.execute("CREATE TABLE IF NOT EXISTS answer_delivery(version TEXT PRIMARY KEY REFERENCES user_answer(version), " +
-                "project TEXT NOT NULL, scope TEXT NOT NULL, origin TEXT NOT NULL, pending TEXT NOT NULL)")
-            sql.execute("CREATE TABLE IF NOT EXISTS question_archive(version TEXT PRIMARY KEY, project TEXT NOT NULL, " +
-                "item TEXT NOT NULL, source TEXT NOT NULL, prompt TEXT NOT NULL, at INTEGER NOT NULL)")
-            val archiveColumns = sql.rows("PRAGMA table_info(question_archive)").map { it[1] }
-            if ("origin" !in archiveColumns) sql.execute("ALTER TABLE question_archive ADD COLUMN origin TEXT")
-            if ("restored_at" !in archiveColumns) sql.execute("ALTER TABLE question_archive ADD COLUMN restored_at INTEGER")
+            if (sessionLog) SessionSchema.installCore(sql)
+            SessionSchema.installQuestionTables(sql)
+            if (sessionLog) SessionSchema.installTriggers(sql)
         }
     }
 

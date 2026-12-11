@@ -5,7 +5,13 @@ import java.nio.file.Files
 import java.sql.DriverManager
 import org.json.JSONObject
 
-/** Polling for questions should only start a runtime when a committed Ticket has a question. */
+/**
+ * The engine's `orchestrator.sqlite` is a rebuildable cache, not the application's session fact.
+ * These read-only views may query it directly; [SessionProjection.taskCounts] can recompute the
+ * same counts from committed ticket snapshots in `session-log.sqlite3` alone.
+ *
+ * Polling for questions should only start a runtime when a committed Ticket has a question.
+ */
 internal fun workspaceHasOpenAttention(database: File): Boolean {
     if (Files.notExists(database.toPath())) return false
     DriverManager.getConnection("jdbc:sqlite:" + database.toURI().toASCIIString() + "?mode=ro").use { connection ->
@@ -21,7 +27,7 @@ internal fun workspaceHasOpenAttention(database: File): Boolean {
     }
 }
 
-/** The directory can be viewed before any workspace engine has started. */
+/** The directory can be viewed before any workspace engine has started. Counts are a cache view. */
 internal fun workspaceTaskCounts(database: File): JSONObject {
     val counts = JSONObject().put("succeeded", 0).put("inProgress", 0).put("waiting", 0).put("interrupted", 0)
     if (Files.notExists(database.toPath())) return counts

@@ -12,9 +12,10 @@ internal fun desktopSuperAgentHarness(
     questionFile: File,
     activePhone: () -> String?,
     receiveAnswer: (String, String, String, String) -> Boolean,
+    sessionLog: Boolean = false,
     createRuntime: () -> DesktopSuperAgent,
 ): DesktopTaskHarness {
-    val harness = SuperAgentHarness(questionFile, activePhone, receiveAnswer, createRuntime)
+    val harness = SuperAgentHarness(questionFile, activePhone, receiveAnswer, sessionLog, createRuntime)
     return object : DesktopTaskHarness, TaskHarness by harness, FolderTaskFacts by harness.runtime {
         override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
                                    target: String, notify: Boolean, authority: WorkspaceAuthorization?) =
