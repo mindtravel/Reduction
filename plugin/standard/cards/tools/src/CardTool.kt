@@ -38,7 +38,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, val prompts: PromptCatalog, private val libraryRoot:File?=null) : ChatTool {
+class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, val prompts: PromptCatalog, private val libraryRoot:File?=null,
+    /** The workspace's live file policy: it decides which paths attach/import may read. Null keeps the library root only. */
+    private val fileScope: ((File) -> File)? = null) : ChatTool {
 
     override val metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
         resources = setOf(CapabilityResource.PATHS), keepsWholeResult = true)
@@ -226,6 +228,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             if(libraryRoot==null)return source
             val base=libraryRoot.canonicalFile
             val resolved=(if(source.isAbsolute)source else File(base,path)).canonicalFile
+            fileScope?.let { return it(resolved) }
             require(resolved.toPath().startsWith(base.toPath())) { "附件需要在当前工作区内" }
             return resolved
         }

@@ -235,8 +235,13 @@ internal class DesktopSuperAgent(
         val roots: (() -> List<Pair<Path, Boolean>>) = {
             WorkspaceAccess.readAll(settings(), execution.platform::localPath).map { Path.of(it.root) to it.writable }
         }
+        // The main session has no ticket and only reads: it may open every authorized folder, never
+        // write one. The worker tools get the ticket layout inside workspaceToolFactory.
+        val readRoots: (() -> List<Pair<Path, Boolean>>) = {
+            WorkspaceAccess.readAll(settings(), execution.platform::localPath).map { Path.of(it.root) to false }
+        }
         val repository = DesktopWorkspaceRepository(execution.platform, binding.project, binding.root, ::settings,
-            { cardGrant(binding.project) }, cards, storage.cardSources, protectedRoots, roots = roots)
+            { cardGrant(binding.project) }, cards, storage.cardSources, protectedRoots, roots = readRoots)
         val factory = workspaceToolFactory(execution.platform, ::settings, cards,
             CardFiles(execution.platform, cards, File(data, "exports"), storage.privacy),
             storage.cardSources, execution.researchSettings, roots = roots,

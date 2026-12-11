@@ -25,8 +25,11 @@ class WorkspaceFileAccessTest {
             override var agentDirectories = listOf(AgentDirectory("bound", true, projectId = "work"))
         }
         val roots = mapOf("bound" to first, "other" to other)
-        val original = WorkspaceFileAccess(roots::getValue, "work", first, { grants }, listOf(privateRoot))
-        val separate = WorkspaceFileAccess({ second }, "work", second, { grants }, emptyList())
+        val original = WorkspaceFileAccess(roots::getValue, "work", first, { grants }, listOf(privateRoot),
+            roots = { listOf(first.toPath().toRealPath() to true) },
+            bindingRoots = { grants.agentDirectories.map { roots.getValue(it.path).toPath().toRealPath() to it.writable } })
+        val separate = WorkspaceFileAccess({ second }, "work", second, { grants }, emptyList(),
+            roots = { listOf(second.toPath().toRealPath() to true) })
 
         assertEquals(source, original.requireFile(File("file")))
         assertEquals(mirror, separate.requireFile(File("file")))
@@ -58,7 +61,7 @@ class WorkspaceFileAccessTest {
             writableRoot.toPath().toRealPath() to true,
             readOnlyRoot.toPath().toRealPath() to false
         )
-        val access = WorkspaceFileAccess(paths::getValue, "work", writableRoot, { grants }, emptyList()) { roots }
+        val access = WorkspaceFileAccess(paths::getValue, "work", writableRoot, { grants }, emptyList(), roots = { roots })
 
         assertEquals(writableFile, access.requireFile(writableFile))
         assertEquals(readOnlyFile, access.requireFile(readOnlyFile))
@@ -97,7 +100,7 @@ class WorkspaceFileAccessTest {
             )
         }
         val roots = listOf(outer.toPath().toRealPath() to true, inner.toPath().toRealPath() to true)
-        val access = WorkspaceFileAccess(paths::getValue, "outer", outer, { grants }, emptyList()) { roots }
+        val access = WorkspaceFileAccess(paths::getValue, "outer", outer, { grants }, emptyList(), roots = { roots })
 
         assertEquals(innerFile, access.requireFile(innerFile))
         assertEquals(innerFile, access.requireWritable(innerFile))
@@ -105,9 +108,8 @@ class WorkspaceFileAccessTest {
         assertTrue(outerMount.excluded.any { innerFile.toPath().startsWith(it) })
 
         // The outer root alone cannot reach the nested workspace, exactly as the single-root path does.
-        val outerOnly = WorkspaceFileAccess(paths::getValue, "outer", outer, { grants }, emptyList()) {
-            listOf(outer.toPath().toRealPath() to true)
-        }
+        val outerOnly = WorkspaceFileAccess(paths::getValue, "outer", outer, { grants }, emptyList(),
+            roots = { listOf(outer.toPath().toRealPath() to true) })
         assertThrows(ToolProblem::class.java) { outerOnly.requireFile(innerFile) }
     }
 

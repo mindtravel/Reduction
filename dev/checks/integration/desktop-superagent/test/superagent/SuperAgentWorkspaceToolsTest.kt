@@ -129,7 +129,7 @@ class SuperAgentWorkspaceToolsTest {
     }
 
     @Test fun readsTheActualWorkspaceFileWithSourceDigest() {
-        val h=Fixture();File(h.bound,"paper.md").writeText("# Paper\nActual evidence 🔬")
+        val h=Fixture();File(h.workspace,"paper.md").writeText("# Paper\nActual evidence 🔬")
         val listing=h.call("read",JSONObject())
         assertTrue(listing.text,listing.succeeded)
         assertTrue(JSONObject(listing.text).getString("ref").startsWith(WorkspaceSourcePages.ROOT + "/version/"))
@@ -142,7 +142,7 @@ class SuperAgentWorkspaceToolsTest {
         assertTrue(result.text.contains("Actual evidence"))
         assertEquals("source",h.outcomes.last().second.receipts.single().kind)
         assertEquals(result.text,h.receipts().last()[3])
-        trace("read",listOf("ST01" to "Authorized","ST03" to "Returned"),JSONObject().put("sourceReadBack",File(h.bound,"paper.md").readText())
+        trace("read",listOf("ST01" to "Authorized","ST03" to "Returned"),JSONObject().put("sourceReadBack",File(h.workspace,"paper.md").readText())
             .put("receiptStatus",h.receipts().last()[2]).put("receiptText",h.receipts().last()[3]))
     }
 
@@ -153,7 +153,8 @@ class SuperAgentWorkspaceToolsTest {
         val originals = TaskOriginals(objectDirectory, h.execution)
         val selected = TaskOriginals.captureInput(objectDirectory, source.name, source)
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", h.workspace, { h.settings }, CardSources(File(h.state, "mounts.json")),
-            listOf(h.state), permissions = { h.grant })
+            listOf(h.state), permissions = { h.grant },
+            roots = { listOf(h.workspace.toPath().toRealPath() to true) })
         fun copy(row: JSONObject, destination: File) {
             val snapshot = JSONObject().put("sources", org.json.JSONArray().put(row))
             WorkspaceShellInputs(h.workspace, policy, originals, snapshot).copyTo(destination.toPath(), policy::requireBinding)
@@ -188,7 +189,7 @@ class SuperAgentWorkspaceToolsTest {
         assertEquals(2,h.outcomes.sumOf{it.third.size})
     }
     @Test fun pdfPicturesArePersistedInTheOutcomeBeforeReturningToTheModel() {
-        val h=Fixture();val file=File(h.bound,"paper.pdf")
+        val h=Fixture();val file=File(h.workspace,"paper.pdf")
         org.apache.pdfbox.pdmodel.PDDocument().use { document->
             document.addPage(org.apache.pdfbox.pdmodel.PDPage());document.save(file)
         }
@@ -249,7 +250,7 @@ class SuperAgentWorkspaceToolsTest {
         val forbidden=h.call("read",JSONObject().put("ref","workspace/source/path/../state/personal.sqlite3"))
         assertFalse(forbidden.succeeded)
         val hidden=File(h.state,"private.txt").apply{writeText("PRIVATE-SENTINEL")}
-        Files.createSymbolicLink(File(h.bound,"linked.txt").toPath(),hidden.toPath())
+        Files.createSymbolicLink(File(h.workspace,"linked.txt").toPath(),hidden.toPath())
         val linked=h.call("read",JSONObject().put("ref","workspace/source/path/linked.txt"))
         assertFalse(linked.succeeded);assertFalse(linked.text.contains("PRIVATE-SENTINEL"))
     }

@@ -388,6 +388,12 @@ class BetaDispatchIntegrationTest {
         /** What the host recorded for this ticket; null means no row was written. */
         fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
 
+        /** A card the worker may attach to, created in the same library the worker writes. */
+        fun createCard(title: String): String = cards.create(title, "<p>fixture</p>").value
+
+        /** The attachment names on a card, so a test can see whether an attach really happened. */
+        fun attachmentNames(title: String): List<String> = cards.listAttachments(title).map { it.filename }
+
         /** The shell requests the host sent the fake execution layer. */
         fun shellRequests(): List<JSONObject> = captured.filter { !it.has("argv") }
 
@@ -702,6 +708,165 @@ class BetaDispatchIntegrationTest {
             val mounts = request.optJSONArray("mounts")
             assertTrue("the unnamed workspace was mounted",
                 mounts == null || (0 until mounts.length()).none { mounts.getJSONObject(it).getString("path").contains("papers") })
+        }
+    }
+
+    /**
+     * TW09 through the card tool: a file in a folder the ticket did not name cannot be attached, and
+     * the failure says it is outside the ticket's read range.
+     */
+    @Test fun tw09CardAttachOfAnUnnamedWorkspaceIsRefused() {
+        val lab = folder.newFolder("attach-lab").canonicalFile
+        val papers = folder.newFolder("attach-papers").canonicalFile
+        val other = File(papers, "other.md").apply { writeText("papers-only") }
+        fixture("attach-denied", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.createCard("QA/Attach")
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Attach")
+                .put("do", JSONObject().put("attach", other.path)).toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只整理实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the attach was not refused: $result", result.contains("超出本工作区"))
+            assertTrue("a refused attach still changed the card: " + h.attachmentNames("QA/Attach"),
+                h.attachmentNames("QA/Attach").isEmpty())
+        }
+    }
+
+    /** TW09 through the read tool: a file only present in an unnamed workspace is not reachable. */
+    @Test fun tw09ReadFromAnUnnamedWorkspaceIsNotReachable() {
+        val lab = folder.newFolder("read-lab").canonicalFile
+        val papers = folder.newFolder("read-papers").canonicalFile
+        File(papers, "papers-only.md").writeText("papers-only-sentinel")
+        fixture("read-denied", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "read" to JSONObject()
+                .put("ref", "workspace/source/path/papers-only.md").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只读实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertFalse("the unnamed workspace's file was read: $result", result.contains("papers-only-sentinel"))
+            assertTrue("the read did not report why: $result", result.contains("不可读") || result.contains("超出"))
+        }
+    }
+
+    /** A ticket that names 甲 and 乙 can attach a file from each; both routes agree with the Shell. */
+    @Test fun tw09ATicketThatNamesTwoWorkspacesAttachesAFileFromEach() {
+        val lab = folder.newFolder("both-lab").canonicalFile
+        val papers = folder.newFolder("both-papers").canonicalFile
+        val labFile = File(lab, "lab.md").apply { writeText("lab bytes") }
+        val papersFile = File(papers, "papers.md").apply { writeText("papers bytes") }
+        for ((index, target) in listOf("QA/FromLab" to labFile, "QA/FromPapers" to papersFile).withIndex()) {
+            fixture("both-$index", directories = listOf(
+                AgentDirectory(lab.path, true, projectId = "lab"),
+                AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+                h.createCard(target.first)
+                h.gateway.acceptWorkspaces = listOf("lab", "papers")
+                h.gateway.workerCallsFirst = "card" to JSONObject().put("card", target.first)
+                    .put("do", JSONObject().put("attach", target.second.path)).toString()
+                h.gateway.workerGate.countDown()
+                h.submit("两个文件夹都要")
+                h.await("one ticket") { h.tickets().size == 1 }
+                h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+                val result = h.gateway.workerToolResults.first()
+                assertTrue("attach ${target.second.name} was refused: $result",
+                    h.attachmentNames(target.first).contains(target.second.name))
+            }
+        }
+    }
+
+    /** TW06: an unplaced ticket's authorized folder is not reachable, but its draft is writable. */
+    @Test fun tw06AnUnplacedTicketCannotAttachAnAuthorizedFile() {
+        val lab = folder.newFolder("unplaced-lab").canonicalFile
+        val file = File(lab, "notes.md").apply { writeText("authorized only") }
+        fixture("unplaced-denied", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.createCard("QA/Unplaced")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Unplaced")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.gateway.workerGate.countDown()
+            h.submit("整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the unplaced ticket reached an authorized folder: $result", result.contains("超出本工作区"))
+            assertTrue(h.attachmentNames("QA/Unplaced").isEmpty())
+        }
+    }
+
+    /** TW06: the draft belongs to the unplaced ticket and accepts an attach. */
+    @Test fun tw06AnUnplacedTicketCanAttachItsOwnDraftFile() {
+        fixture("unplaced-draft").use { h ->
+            h.createCard("QA/Draft")
+            h.submit("整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val draft = File(requireNotNull(ticket.execution).directory).apply { mkdirs() }
+            val file = File(draft, "draft.md").apply { writeText("draft bytes") }
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Draft")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.gateway.workerGate.countDown()
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the draft attach was refused: $result", h.attachmentNames("QA/Draft").contains("draft.md"))
+        }
+    }
+
+    /** TW10: a workspace the master adds mid-run is reachable by the next attach. */
+    @Test fun tw10AddingAWorkspaceMakesItsFileAttachable() {
+        val lab = folder.newFolder("tw10-attach-lab").canonicalFile
+        val papers = folder.newFolder("tw10-attach-papers").canonicalFile
+        val file = File(papers, "added.md").apply { writeText("added bytes") }
+        fixture("tw10-attach", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.createCard("QA/Added")
+            h.gateway.acceptWorkspaces = emptyList()
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Added")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.submit("先整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(emptyList<String>(), h.workspaceNames(ticket.id))
+            h.gateway.followUpAddsWorkspaces = listOf("papers")
+            h.submit("还要看论文文件夹")
+            h.await("the ticket gained the workspace") { h.workspaceNames(ticket.id) == listOf("papers") }
+            h.gateway.workerGate.countDown()
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the added workspace's file was refused: $result",
+                h.attachmentNames("QA/Added").contains("added.md"))
+        }
+    }
+
+    /** TW11: revoking the ticket's workspace makes its file unattachable before the next call runs. */
+    @Test fun tw11RevokingAWorkspaceMakesItsFileUnattachable() {
+        val papers = folder.newFolder("tw11-attach-papers").canonicalFile
+        val file = File(papers, "revoked.md").apply { writeText("revoked bytes") }
+        fixture("tw11-attach", directories = listOf(AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.createCard("QA/Revoked")
+            h.gateway.acceptWorkspaces = listOf("papers")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Revoked")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.submit("在论文里整理")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.settings = h.settings.copy(agentDirectories = emptyList())
+            h.gateway.workerGate.countDown()
+            // The attach must not reach the card. Depending on when the binding changed, the host
+            // refuses at authorization (ending the turn) or returns a tool result that states why.
+            Thread.sleep(1_000)
+            assertFalse("a revoked workspace was still attached", h.attachmentNames("QA/Revoked").contains("revoked.md"))
+            h.gateway.workerToolResults.firstOrNull()?.let { result ->
+                assertTrue("the refusal did not explain the change: $result",
+                    result.contains("工作区绑定已变化") || result.contains("超出本工作区") || result.contains("未授权"))
+            }
         }
     }
 
