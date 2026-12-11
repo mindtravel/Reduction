@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.wechat
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -31,13 +33,12 @@ class WeChatTool(
 
     override val spec = ToolSpec(
         name = "wechat",
-        description = "向微信单向通知。默认只模拟、不推送；check 只做 TCP 连通检查；只有 confirm=true 且本机允许发送时才真正 POST。" +
-            "推送内容不写入卡片。",
+        description = ModelText.text("tool/wechat/description"),
         parameters = listOf(
-            ToolParam("action", "要做什么", choices = listOf("status", "check", "notify")),
-            ToolParam("text", "notify 时必填：要通知的正文", required = false),
-            ToolParam("title", "notify 时可填：标题；ServerChan 与通用 webhook 使用", required = false),
-            ToolParam("confirm", "notify 时填 true 才可能真正推送；默认 false，只模拟", required = false, jsonType = JsonType.Boolean)
+            ToolParam("action", ModelText.text("tool/wechat/param/action"), choices = listOf("status", "check", "notify")),
+            ToolParam("text", ModelText.text("tool/wechat/param/text"), required = false),
+            ToolParam("title", ModelText.text("tool/wechat/param/title"), required = false),
+            ToolParam("confirm", ModelText.text("tool/wechat/param/confirm"), required = false, jsonType = JsonType.Boolean)
         )
     )
 

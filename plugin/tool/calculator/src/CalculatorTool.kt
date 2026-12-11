@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.calculator
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -8,7 +10,7 @@ import org.json.JSONObject
 class CalculatorTool : ChatTool {
     override val spec = ToolSpec(
         name = "calculator",
-        description = "精确计算数学表达式。支持 + - * / % ^、括号、sqrt、sin、cos、tan、log、ln、abs、pi、e；三角函数使用弧度。",
+        description = ModelText.text("tool/calculator/description"),
         parameterName = "expression",
         parameterDescription = "要计算的数学表达式"
     )

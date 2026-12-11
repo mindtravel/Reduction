@@ -1,0 +1,1 @@
+———— 长结果 {number} 第 {piece}/{count} 片 ————

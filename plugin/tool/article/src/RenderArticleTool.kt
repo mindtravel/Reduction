@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.article
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -24,13 +26,10 @@ class RenderArticleTool(
 
     override val spec = ToolSpec(
         name = "render_article",
-        description = "把一张卡片按文章模板渲染成发布用的长图（宽 1080 像素）。在电脑上出图，几秒钟，图片保存在电脑上，" +
-            "同时把画面给你看：短文是整张，长文是开头一段。卡片本身不会被改动。" +
-            "文章的样子由模板决定：有卡片「${ArticlePage.TEMPLATE_CARD}」和「${ArticlePage.STYLE_CARD}」就用它们，没有就用自带的。" +
-            "action=template 可将模板保存为 CARD 代码组件。",
+        description = ModelText.text("tool/render_article/description"),
         parameters = listOf(
-            ToolParam("action", "render：渲染一张卡片（默认）", required = false, choices = listOf("render","template")),
-            ToolParam("card", "render 时必填：要渲染的卡片名称，与目录中的一致", required = false)
+            ToolParam("action", ModelText.text("tool/render_article/param/action"), required = false, choices = listOf("render","template")),
+            ToolParam("card", ModelText.text("tool/render_article/param/card"), required = false)
         )
     )
 

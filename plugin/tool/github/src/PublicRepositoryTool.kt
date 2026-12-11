@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.github
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.JsonType
@@ -13,15 +15,15 @@ import java.util.concurrent.TimeUnit
 
 /** Read-only public GitHub API, without the user's Git or GitHub credentials. */
 class PublicRepositoryTool(private val cancellation: CancelSignal, private val http: OkHttpClient = client) : ChatTool {
-    override val spec = ToolSpec("github_repository", "搜索公开 GitHub 仓库，读取 README，或按资源类型核对上游原始资料。", listOf(
-        ToolParam("query", "搜索公开仓库的关键词，与 repo 二选一", required = false),
-        ToolParam("repo", "公开仓库 owner/repo，与 query 二选一；省略 resource 时读取 README", required = false),
-        ToolParam("resource", "issues、pulls 分页列出全部状态的 Issue、PR，条目的 status 区分草稿和已合并；pull 按编号读取单个 PR", false, listOf("repository","file","issues","pulls","pull","commit","release")),
-        ToolParam("path", "file 的仓库内文件路径", false),
-        ToolParam("ref", "file 的分支、标签或提交；后续页使用首页返回的固定提交。commit 查询填写提交 SHA", false),
-        ToolParam("number", "pull 的 PR 编号", false, jsonType = JsonType.Integer),
-        ToolParam("tag", "release 的发布标签", false),
-        ToolParam("page", "页码从 0 开始。清单按 nextPage 续读，直至为 null（空页也可能有下一页）；正文页数见 pages", false, jsonType = JsonType.Integer)
+    override val spec = ToolSpec("github_repository", ModelText.text("tool/github_repository/description"), listOf(
+        ToolParam("query", ModelText.text("tool/github_repository/param/query"), required = false),
+        ToolParam("repo", ModelText.text("tool/github_repository/param/repo"), required = false),
+        ToolParam("resource", ModelText.text("tool/github_repository/param/resource"), false, listOf("repository","file","issues","pulls","pull","commit","release")),
+        ToolParam("path", ModelText.text("tool/github_repository/param/path"), false),
+        ToolParam("ref", ModelText.text("tool/github_repository/param/ref"), false),
+        ToolParam("number", ModelText.text("tool/github_repository/param/number"), false, jsonType = JsonType.Integer),
+        ToolParam("tag", ModelText.text("tool/github_repository/param/tag"), false),
+        ToolParam("page", ModelText.text("tool/github_repository/param/page"), false, jsonType = JsonType.Integer)
     ))
 
     override fun execute(argumentsJson: String): String {

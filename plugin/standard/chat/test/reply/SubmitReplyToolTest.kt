@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.standard.chat.reply
 
+import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
@@ -11,6 +12,16 @@ import org.junit.Test
 
 class SubmitReplyToolTest {
     private val tool = SubmitReplyTool()
+
+    @Test fun theDeclarationHasThreeTypedFieldsWithTheRightRequiredness() {
+        val parameters = tool.spec.parameters
+        assertEquals(SubmitReplyTool.NAME, tool.spec.name)
+        assertEquals(listOf(StructuredReply.SUMMARY, StructuredReply.SPOKEN, StructuredReply.FULL),
+            parameters.map { it.name })
+        assertEquals(listOf(true, true, false), parameters.map { it.required })
+        assertTrue(parameters.all { it.jsonType == JsonType.Text })
+        assertTrue(parameters.all { it.choices.isEmpty() })
+    }
 
     @Test fun allThreeFieldsBecomeTheTerminalPayloadByteForByte() {
         val summary = "结论已确认。\t"

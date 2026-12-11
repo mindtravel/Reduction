@@ -1,0 +1,1 @@
+Reports and new candidates arrive as messages; end the turn instead of sleeping
