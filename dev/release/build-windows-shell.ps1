@@ -107,6 +107,9 @@ try {
 } finally {
     if (Test-Path -LiteralPath $gitArchive -PathType Leaf) { Remove-Item -LiteralPath $gitArchive -Force }
 }
+if ([IO.Path]::IsPathRooted($git.entry) -or $git.entry -match '(^|[\\/])\.\.([\\/]|$)') {
+    throw "Pinned MinGit entry is not safely relative: $($git.entry)"
+}
 $gitEntry = Join-Path $gitTarget $git.entry
 if (!(Test-Path -LiteralPath $gitEntry -PathType Leaf)) { throw "Pinned MinGit lacks its entry point: $($git.entry)" }
 $gitPaths = @(Get-ChildItem -LiteralPath $gitTarget -Recurse -File -Force |
@@ -114,3 +117,24 @@ $gitPaths = @(Get-ChildItem -LiteralPath $gitTarget -Recurse -File -Force |
 if ($gitPaths.Count -ne [int]$git.fileCount) { throw "Pinned MinGit file count changed: $($gitPaths.Count)" }
 $longest = ($gitPaths | Sort-Object Length -Descending | Select-Object -First 1)
 if ($longest.Length -ne ([string]$git.longestPath).Length) { throw "Pinned MinGit longest path changed: $longest" }
+
+# The launcher reads this manifest instead of repeating the pinned archive layout,
+# so packaging stays the one place that knows where MinGit puts its executable.
+$gitEntryHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $gitEntry).Hash.ToLowerInvariant()
+$gitManifest = [ordered]@{
+    schema = 1
+    version = [string]$git.version
+    release = [string]$git.release
+    entry = [string]$git.entry
+    sha256 = $gitEntryHash
+    archiveSha256 = [string]$git.sha256
+}
+$gitManifestPath = Join-Path $gitTarget 'manifest.json'
+if (Test-Path -LiteralPath $gitManifestPath) { throw "Pinned MinGit unexpectedly ships $gitManifestPath" }
+[IO.File]::WriteAllText($gitManifestPath, (($gitManifest | ConvertTo-Json -Compress) + "`n"),
+    (New-Object System.Text.UTF8Encoding -ArgumentList $false))
+$written = Get-Content -Raw -LiteralPath $gitManifestPath | ConvertFrom-Json
+if ($written.entry -cne [string]$git.entry -or $written.sha256 -ine $gitEntryHash -or
+    $written.archiveSha256 -ine [string]$git.sha256) {
+    throw "Pinned MinGit manifest does not match the extracted runtime: $gitManifestPath"
+}

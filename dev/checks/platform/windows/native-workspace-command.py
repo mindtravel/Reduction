@@ -143,9 +143,9 @@ class NativeWorkspaceContract(unittest.TestCase):
 
     def test_bundled_git_is_the_runtime_without_path_or_override(self):
         git_root = (dispatcher.parent / "git").resolve()
-        bundled = next((path for path in (git_root / "cmd/git.exe", git_root / "ucrt64/bin/git.exe",
-                                          git_root / "mingw64/bin/git.exe") if path.is_file()), None)
-        self.assertIsNotNone(bundled, "the package must ship Git under shell/git")
+        manifest = json.loads((git_root / "manifest.json").read_text(encoding="utf-8"))
+        bundled = (git_root / manifest["entry"]).resolve()
+        self.assertTrue(bundled.is_file(), "the package must ship Git under shell/git")
         probe = subprocess.run(
             [sys.executable, "-I", "-B", "-c",
              "import importlib.util,sys;"

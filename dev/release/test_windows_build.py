@@ -69,6 +69,7 @@ class WindowsBuildContract(unittest.TestCase):
         self.assertEqual(pin["license"], "GPL-2.0-only")
         self.assertIn(f"{windows.GIT_BUNDLE}/{pin['longestPath']}", windows.bundle_paths())
         self.assertIn(f"{windows.GIT_BUNDLE}/{pin['entry']}", windows.bundle_paths())
+        self.assertIn(f"{windows.GIT_BUNDLE}/manifest.json", windows.bundle_paths())
 
     def test_shell_builder_fetches_and_verifies_the_pinned_git(self):
         builder = (Path(__file__).resolve().parents[0] / "build-windows-shell.ps1").read_text(encoding="utf-8")
@@ -76,6 +77,8 @@ class WindowsBuildContract(unittest.TestCase):
         self.assertIn("$git.url", builder)
         self.assertIn("$git.sha256", builder)
         self.assertIn("ExtractToDirectory", builder)
+        self.assertIn("$gitManifestPath", builder)
+        self.assertIn("$gitEntryHash", builder)
 
     def test_generated_programs_are_staged_from_the_distribution(self):
         with TemporaryDirectory() as directory:
@@ -122,12 +125,19 @@ class WindowsBuildContract(unittest.TestCase):
                 (bundle / "shell" / name).write_bytes(payload)
             lock = [{"name": name, "sha256": windows.digest(name.encode())}
                     for name in ("busybox.exe", "busybox-source.tgz")]
-            git_files = ("cmd/git.exe", "ucrt64/bin/git.exe", "LICENSE.txt")
+            entry = "cmd/git.exe"
+            git_files = (entry, "ucrt64/bin/git.exe", "LICENSE.txt")
             for name in git_files:
                 path = bundle / "shell/git" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"MZfixture")
-            git_lock = [{"entry": "cmd/git.exe", "longestPath": "ucrt64/bin/git.exe",
+            git_manifest = {"schema": 1, "version": "2.56.1.2", "release": "v2.56.1.windows.2",
+                            "entry": entry, "sha256": windows.digest(b"MZfixture"),
+                            "archiveSha256": "0" * 64}
+            manifest_path = bundle / "shell/git/manifest.json"
+            manifest_path.write_text(json.dumps(git_manifest), encoding="utf-8")
+            git_lock = [{"entry": entry, "version": "2.56.1.2", "release": "v2.56.1.windows.2",
+                         "longestPath": "ucrt64/bin/git.exe",
                          "fileCount": len(git_files), "sha256": "0" * 64}]
 
             def source(hashes, name):
@@ -145,6 +155,23 @@ class WindowsBuildContract(unittest.TestCase):
                 (bundle / "shell/busybox-source.tgz").write_bytes(b"busybox-source.tgz")
                 (bundle / "shell/git/LICENSE.txt").unlink()
                 with self.assertRaisesRegex(ValueError, "Git runtime lacks its licence"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/git/LICENSE.txt").write_bytes(b"MZfixture")
+                manifest_path.unlink()
+                with self.assertRaisesRegex(ValueError, "Git runtime manifest"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps({**git_manifest, "entry": "../escape"}))
+                with self.assertRaisesRegex(ValueError, "manifest escapes its root"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps({**git_manifest, "sha256": "f" * 64}))
+                with self.assertRaisesRegex(ValueError, "differs from its manifest"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps(git_manifest))
+                (bundle / "shell/git/extra.txt").write_text("extra")
+                with self.assertRaisesRegex(ValueError, "runtime is incomplete"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/git/extra.txt").unlink()
+                with self.assertRaisesRegex(ValueError, "recovery helper"):
                     windows.seal_bundle(bundle)
 
     def test_relay_recovery_marker_requires_matching_deployment_files(self):
