@@ -128,6 +128,8 @@ class BenchmarkWorkspaceTest {
             third.request,
         )
         assertNull(third.workspace)
+        assertEquals("继续", third.questionReply)
+        assertEquals("继续", first.questionReply)
 
         val fourth = cases[3]
         assertEquals("large", fourth.tier)

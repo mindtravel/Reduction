@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 1,
+      "version": 2,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "03cc18d3474476e4a288429abe161549f203ba7e41ee24bc985ad7cef5be574f",
+      "sha256": "a8b5ac34955aefaaf0e810284abc2b54743f7cc74c6ba1f74318bec885e767b9",
       "status": "referenced"
     },
     {
@@ -62,6 +62,13 @@
       "version": 1,
       "file": "harness/superagent-beta/workspace/answer_tool/wording.txt",
       "sha256": "74fd7b15b9525fb2c26a39033a1e65763cbadf258e48c67bf9eb00f09d5c02c4",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/worker/delivery",
+      "version": 1,
+      "file": "harness/superagent-beta/worker/delivery.txt",
+      "sha256": "3303cd80fa6e4903c060c26211f398cea2c41584bd27d5dd172a7800ccc6cffa",
       "status": "referenced"
     },
     {

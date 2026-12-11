@@ -79,6 +79,7 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsAuthority
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
@@ -132,6 +133,34 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
+/**
+ * The prompt one session receives: the beta master's own text for the orchestrator, otherwise the
+ * composed prompt with the harness's optional worker suffix (the beta card-delivery rule).
+ */
+internal fun composedSessionPrompt(
+    role: SessionRole,
+    master: (() -> String)?,
+    composed: () -> String,
+    workerSuffix: String?,
+): String {
+    if (role == SessionRole.orchestrator && master != null) return master.invoke()
+    val base = composed()
+    return if (role != SessionRole.orchestrator && !workerSuffix.isNullOrBlank()) base + "\n\n" + workerSuffix else base
+}
+
+/**
+ * The command mounts a workspace hands its executor. A multi-root harness (beta) reaches every
+ * authorized folder with its own writable flag; a single-root harness keeps only its bound root.
+ */
+internal fun workspaceCommandMounts(
+    multiRoot: Boolean,
+    authorized: List<WorkspaceAccess>,
+    boundRoot: File,
+    boundWritable: Boolean,
+): List<WorkspaceCommandMount> =
+    if (multiRoot) authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
+    else listOf(WorkspaceCommandMount(boundRoot, boundWritable))
+
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
     private val peer: DesktopPeerAuthority,
@@ -173,8 +202,12 @@ internal class DesktopSuperAgent(
     private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
     /** The beta master's own prompt, replacing the composed one for the orchestrator only. */
     private val masterPrompt: (() -> String)? = null,
+    /** Extra text appended to every non-orchestrator session prompt; beta's worker delivery rule. */
+    private val workerPromptSuffix: String? = null,
     /** The beta harness's one standing conversation relay; null leaves the old harness unchanged. */
     private val standing: BetaConversationRelay? = null,
+    /** The desk's one to-do tool, shared with the desktop so its program card follows every write. */
+    private val memoTool: ChatTool? = null,
 ) : SuperAgentWorkspaceHost, FolderTaskFacts {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val peerSettings = PeerSettingsGate(peer, settingsLock)
@@ -202,7 +235,7 @@ internal class DesktopSuperAgent(
     private fun settings() = builtinWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
         AssistantWorkspaceAccess.resolve(builtinWorkspace.effectiveSettings(snapshot), ::scope)
-    private fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
+    internal fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
         WorkflowPolicy.cardGrant(project, builtinWorkspace.defaultGrant(project, snapshot))
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
@@ -270,6 +303,7 @@ internal class DesktopSuperAgent(
             CardFiles(platform, cards, File(data, "exports"), privacy),
             cardSources, researchSettings, roots = roots,
             allowBoundOverProtected = builtinWorkspace.allowBoundOverProtected,
+            memoTool = memoTool,
             registerBusiness = registerNativeTools)
         val contextsForLogs = ConcurrentHashMap<String, DiagnosticSpan>()
         fun diagnostic(info: SessionInfo?) = contextsForLogs.computeIfAbsent(info?.id ?: "workspace") {
@@ -301,9 +335,8 @@ internal class DesktopSuperAgent(
                 context.channel
             },
             prompt = { runtime, info ->
-                if (info.role == com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole.orchestrator && masterPrompt != null)
-                    masterPrompt.invoke()
-                else contexts.getValue(runtime).services.systemPrompt(info)
+                composedSessionPrompt(info.role, masterPrompt,
+                    { contexts.getValue(runtime).services.systemPrompt(info) }, workerPromptSuffix)
             },
             orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
             commandAccess = { runtime, _ ->
@@ -318,9 +351,8 @@ internal class DesktopSuperAgent(
                     ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
                 // The personal harness still exposes only its bound root to commands; the beta
                 // harness opts into every authorized root with its own writable flag.
-                val workspaceMounts = if (builtinWorkspace.multiRoot)
-                    authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
-                else listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable))
+                val workspaceMounts = workspaceCommandMounts(builtinWorkspace.multiRoot, authorized,
+                    binding.root, directoryAccess.writable)
                 val protectedPaths = builtinWorkspace.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
                 // The Windows launcher keeps its private staging under the application's own state
                 // directory, never in the system temp directory a broad authorization may mount.

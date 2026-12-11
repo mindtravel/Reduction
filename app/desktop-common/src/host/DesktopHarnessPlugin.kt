@@ -11,6 +11,7 @@ import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
@@ -52,4 +53,6 @@ class DesktopHarnessServices(
     val integration: IntegrationConfig,
     val toolPlugins: CompanyToolPlugins,
     val tasksChanged: () -> Unit,
+    /** The desktop's one to-do tool, reusing its MemoStore so writes refresh the program card. Null when this host keeps no to-dos. */
+    val memoTool: ChatTool? = null,
 )

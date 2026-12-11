@@ -28,6 +28,7 @@ fun main() {
     val casesFile = File(property("deliveryBenchmarkCasesFile"))
     val casesRoot = casesFile.parentFile.parentFile
     val timeoutMinutes = property("deliveryBenchmarkTimeoutMinutes").toLong()
+    val turnTimeoutSeconds = property("deliveryBenchmarkTurnTimeoutSeconds").toLong()
     val selectors = property("deliveryBenchmarkCases").split(',').map(String::trim).filter(String::isNotEmpty)
     val all = BenchmarkCases.read(casesFile)
     val cases = if (selectors == listOf("all")) all else selectors.map { selector ->
@@ -43,14 +44,14 @@ fun main() {
     val startedAll = System.nanoTime()
     val results = if (sequential) {
         cases.map { case ->
-            try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key, casesRoot, true) }
+            try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true) }
             catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
         }
     } else {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(cases.size.coerceAtLeast(1))
         val futures = cases.map { case ->
             pool.submit<Boolean> {
-                try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key, casesRoot, false) }
+                try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, false) }
                 catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
             }
         }
@@ -96,12 +97,13 @@ private fun runCase(
     runsRoot: File,
     runId: String,
     timeoutMinutes: Long,
+    turnTimeoutSeconds: Long,
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
 ): Boolean {
     if (case.turns.isNotEmpty()) {
-        return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key, casesRoot, configurePrompts)
+        return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, configurePrompts)
     }
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
@@ -123,6 +125,7 @@ private fun runCase(
             .put("case", case.id).put("tier", case.tier)
             .put("entry", if (attachment == null) "desktop.chat.submitText" else "desktop.chat.submitWithPictures")
             .put("text", case.request ?: "")
+            .put("questionReply", case.questionReply)
             .put("attachment", attachment?.let { file ->
                 JSONObject().put("name", file.name).put("bytes", file.length())
                     .put("sha256", case.attachment!!.sha256).put("mediaType", "text/markdown")
@@ -137,7 +140,7 @@ private fun runCase(
             } ?: JSONObject.NULL)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
-        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.persona, case.request.orEmpty())
+        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.persona, case.request.orEmpty(), case.questionReply)
         delivery.startedNs = System.nanoTime()
         val submitted = if (attachment == null) chain.submitText(requireNotNull(case.request))
         else chain.submitAttachment(case.request.orEmpty(), attachment.name, "text/markdown", attachment.readText())
@@ -191,14 +194,12 @@ private fun runCase(
         // The work must have finished as completed, and the user must hold the result itself: a
         // completion message that only points somewhere needs the file or card it points at.
         val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"
-        // A verified file or card is the result, whatever its type; only a sentence with nothing behind it is not.
-        val pointerWithoutBody = cards.isEmpty() && workspaceReports.isEmpty() &&
-            declared.isEmpty() && isPointer(deliveredTexts)
         // Beta delivers through the one card library, so its verdict requires a card even when the
         // case names no snapshot workspace. The old chain keeps the workspace-only card rule.
-        val cardRequired = case.workspace != null || chain.beta
-        val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() &&
-            if (cardRequired) cards.isNotEmpty() else delivered
+        val outcome = deliveryOutcome(completed, delivered, cards.size, workspaceReports.size,
+            declared.size, deliveredTexts, missing, case.workspace != null || chain.beta)
+        val pointerWithoutBody = outcome.pointerWithoutBody
+        val deliveredForVerdict = outcome.deliveredForVerdict
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
 
         val verdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
@@ -229,6 +230,7 @@ private fun runConversationCase(
     runsRoot: File,
     runId: String,
     timeoutMinutes: Long,
+    turnTimeoutSeconds: Long,
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
@@ -258,10 +260,16 @@ private fun runConversationCase(
             .put("startedAt", startedWall.toString()).put("runId", runId))
         val user = ConversationUser(chain, run, case.persona, case.turns.joinToString("。") { it.say })
         val deadline = startedNs + TimeUnit.MINUTES.toNanos(timeoutMinutes)
+        val turnBudget = TimeUnit.SECONDS.toNanos(turnTimeoutSeconds)
         val records = mutableListOf<TurnRecord>()
         for ((index, turn) in case.turns.withIndex()) {
             val number = index + 1
-            if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) waitForDelivery(chain, user, deadline)
+            if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) {
+                val deliveryDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
+                if (!waitForDelivery(chain, user, deliveryDeadline)) {
+                    failTurn(case, run, chain, number, "交付", turnTimeoutSeconds, startedNs)
+                }
+            }
             user.pump()
             val beforeIds = chain.savedConversation().map { it.id }.toSet()
             val beforeTriggers = conversationTriggers(chain)
@@ -269,12 +277,13 @@ private fun runConversationCase(
             val started = System.nanoTime()
             check(chain.submitText(turn.say)) { "[${case.id}] the desktop conversation refused turn $number" }
             run.trace(JSONObject().put("source", "user").put("turn", number).put("say", turn.say))
-            val reply = awaitAssistantReply(chain, user, beforeIds, deadline)
-                ?: throw IllegalStateException("[${case.id}] turn $number produced no saved reply")
+            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
+            val reply = awaitAssistantReply(case, run, chain, user, beforeIds, savedUser?.id,
+                TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
+                number, turnTimeoutSeconds, startedNs)
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             val afterTriggers = conversationTriggers(chain)
             val created = (afterTriggers.keys - beforeTriggers.keys).map { afterTriggers.getValue(it) }
-            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
             val tools = savedUser?.let { AssistantTurnTools.read(chain.log, it.id) }.orEmpty()
             val slow = number < case.confirmationTurn && elapsedMs > TimeUnit.SECONDS.toMillis(case.liveTurnBudgetSeconds)
             val spoken = chain.speech.since(speechMark)
@@ -289,7 +298,8 @@ private fun runConversationCase(
                 .put("spoken", JSONArray(spoken))
                 .put("reply", reply.content.take(400)).put("slow", slow))
         }
-        val workEnded = records.none { it.requestsCreated > 0 } || waitForDelivery(chain, user, deadline)
+        val workEnded = records.none { it.requestsCreated > 0 } ||
+            waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
         user.pump()
         val conversationEntries = chain.savedConversation()
         run.deliveryFile("conversation.jsonl",
@@ -456,21 +466,58 @@ private fun conversationTriggers(chain: BenchmarkChain): Map<String, TriggerSnap
     return found
 }
 
+/**
+ * A live turn that produced nothing is a failed case, not an invitation to wait out the run.
+ * Record what the run looked like at that moment so the next fix starts from facts.
+ */
+private fun failTurn(case: BenchmarkCase, run: BenchmarkRunDirectory, chain: BenchmarkChain,
+                     turn: Int, phase: String, seconds: Long, startedNs: Long): Nothing {
+    val states = personalStates(chain).joinToString("、").ifEmpty { "no-ticket" }
+    val last = runCatching { DiagnosticDigestReader.read(chain.log).interesting.lastOrNull() }.getOrNull()
+    val lastEvent = last?.let { it.optString("eventType") + "@" + it.optLong("elapsedMs") + "ms" } ?: "无"
+    run.trace(JSONObject().put("source", "timeout").put("phase", phase).put("turn", turn)
+        .put("ticketStates", states).put("lastEvent", lastEvent)
+        .put("elapsedMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)))
+    throw IllegalStateException("[${case.id}] " +
+        TurnTimeouts.describe(turn, phase, seconds, states, lastEvent))
+}
+
+/**
+ * Waits for this turn's saved answer. A turn whose conversation already reported a terminal
+ * failure can never produce one, so it fails at once instead of waiting for the turn budget.
+ */
 private fun awaitAssistantReply(
+    case: BenchmarkCase,
+    run: BenchmarkRunDirectory,
     chain: BenchmarkChain,
     user: ConversationUser,
     beforeIds: Set<String>,
+    userMessageId: String?,
     deadline: Long,
-): com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry? {
+    turn: Int,
+    seconds: Long,
+    startedNs: Long,
+): com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry {
     while (System.nanoTime() < deadline) {
         chain.wake()
         user.pump()
         chain.savedConversation().lastOrNull { it.role == "assistant" && it.id !in beforeIds &&
             !WorkspaceDeliveryNaming.isResultLine(it.id) }?.let { return it }
+        if (userMessageId != null && chatTurnFailed(chain, userMessageId)) {
+            failTurn(case, run, chain, turn, "回复失败", seconds, startedNs)
+        }
         Thread.sleep(200)
     }
-    return null
+    failTurn(case, run, chain, turn, "回复", seconds, startedNs)
 }
+
+/** The conversation recorded a terminal failure for this user message, so no reply is coming. */
+private fun chatTurnFailed(chain: BenchmarkChain, messageId: String): Boolean = runCatching {
+    val rows = chain.log.readTrace(messageId)
+    (0 until rows.length()).any {
+        rows.optJSONObject(it)?.optString("eventType") in setOf("chat.failed", "chat.cancelled")
+    }
+}.getOrDefault(false)
 
 /** Waits until the work handed over earlier ended: a personal ticket in a terminal state or a card. */
 /**
@@ -609,7 +656,17 @@ private fun verdict(
     val ticket = last?.let { "${it.state}（项目 ${it.project}${if (it.endedReason.isNotBlank()) "，结束原因 ${it.endedReason}" else ""}）" }
         ?: "没有工单"
     val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
+    // A push that never got the ticket moving still counts: the verdict names how many were sent.
+    val stoppedAfter = when {
+        deliveredForVerdict -> null
+        delivery.stoppedAfterPushes != null -> delivery.stoppedAfterPushes
+        delivery.stopPushes.isNotEmpty() && last?.state?.substringAfterLast('/') in setOf("blocked", "failed") ->
+            delivery.stopPushes.size
+        else -> null
+    }
     val stop = when {
+        stoppedAfter != null ->
+            "未交付：第 $stoppedAfter 次推动「${case.questionReply}」后工单仍未完成，最新报告仍在停问"
         delivery.askedTooOften -> "未交付：向用户提问 ${delivery.questions.size} 次，超过 ${DeliveryRun.MAX_QUESTIONS} 次，这一轮提前结束"
         !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
         pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
@@ -638,9 +695,11 @@ private fun verdict(
         appendLine("- 交付：${deliveries.size} 段（工单结束后进入对话；另有受理回执 ${acknowledgements.size} 条）")
         appendLine("- 模型调用：assistant ${digest.assistantCalls} / orchestrator ${digest.orchestratorCalls} / " +
             "worker ${digest.workerCalls} / subagent ${digest.subagentCalls}（worker 调用数即 worker 回合数）")
-        appendLine("- 向用户提问：${delivery.questions.size} 次" + if (delivery.questions.isEmpty()) "" else
-            "（" + delivery.questions.joinToString("；") { plainText(it).take(80) } + "）")
-        appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}")
+        appendLine("- 向用户提问：${delivery.userPrompts.size} 次" + if (delivery.userPrompts.isEmpty()) "" else
+            "（" + delivery.userPrompts.joinToString("；") { plainText(it).take(80) } + "）")
+        if (delivery.stopPushes.isNotEmpty()) appendLine("- 停问推动：" + delivery.stopPushes.joinToString("；"))
+        appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}" +
+            (if (digest.lastInvalidReason.isBlank()) "" else "；最后一条原因：${digest.lastInvalidReason}"))
         appendLine("- 首个偏离：$stop")
         chain.errorsSeen().takeIf { it.isNotEmpty() }?.let { appendLine("- 宿主报错：" + it.take(5).joinToString("；")) }
         appendLine("- 正文来源：交付正文 ${reportBodies.size} 份（卡片 ${cards.size} 份、workspace ${workspaceReports.size} 份）")
@@ -721,6 +780,32 @@ private fun declaredDeliverables(deliveries: List<String>): List<Pair<String, St
     Regex("""^- (文件：(.+?)（工作区文件夹，\d+ 字节）|卡片：「(.+)」)$""", RegexOption.MULTILINE).findAll(listed).map { match ->
         if (match.groupValues[2].isNotEmpty()) "文件" to match.groupValues[2] else "卡片" to match.groupValues[3]
     }.toList()
+}
+
+internal data class DeliveryOutcome(
+    val pointerWithoutBody: Boolean,
+    val cardRequired: Boolean,
+    val deliveredForVerdict: Boolean,
+)
+
+/**
+ * The delivery rule, separated from the run so a fake worker's report can be judged without a model.
+ * A workspace file counts as a body only for the old chain; beta still needs its card.
+ */
+internal fun deliveryOutcome(
+    completed: Boolean,
+    delivered: Boolean,
+    cards: Int,
+    workspaceReports: Int,
+    declared: Int,
+    deliveries: List<String>,
+    missing: List<String>,
+    cardRequired: Boolean,
+): DeliveryOutcome {
+    val pointerWithoutBody = cards == 0 && workspaceReports == 0 && declared == 0 && isPointer(deliveries)
+    val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() &&
+        if (cardRequired) cards > 0 else delivered
+    return DeliveryOutcome(pointerWithoutBody, cardRequired, deliveredForVerdict)
 }
 
 /** A delivery sentence that only points at a card/report, rather than carrying the report itself. */

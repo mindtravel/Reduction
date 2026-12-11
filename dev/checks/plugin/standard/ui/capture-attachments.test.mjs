@@ -12,11 +12,14 @@ test('captured Page speech submits current image and Markdown attachments once a
   const markdown = '\uFEFF# 资料\r\n原始文字 <sample> 🐈';
   const original = [{name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID',url:'blob:fixture'}];
-  const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{}};
+  const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{},messages:[]};
   let accepted=false,cleared=0;
   const calls=[];
-  const ui={hideRecordingBar(){},toast(){}};
-  const chatContext={state,ui,assistantConfigured:()=>true,
+  const ui={hideRecordingBar(){},toast(){},
+    appendMessage(role,content){const message={role,content};state.messages.push(message);return {message,bubble:{}};},
+    removeMessage(message){const index=state.messages.indexOf(message);if(index>=0)state.messages.splice(index,1);}};
+  let local=0;
+  const chatContext={state,ui,uid:()=>'local-'+(++local),assistantConfigured:()=>true,
     callBridge:(...args)=>{calls.push(args);return accepted;},
     pictures:{clear(){cleared++;state.pictures=[];}}};
   runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/chat/chat.js',['sendText']),chatContext);

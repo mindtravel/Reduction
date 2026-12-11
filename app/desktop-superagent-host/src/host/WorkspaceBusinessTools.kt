@@ -90,5 +90,13 @@ internal fun registerWorkspaceBusiness(
     if (materials != null) materials.register(catalog, resources.organizeEnabled)
     else unbound(WorkspaceMaterialTools.organizeSpec, "builtin", resources.organizeEnabled, "当前调用缺少卡片整理上下文",
         CapabilityMetadata(provider = CapabilityProvider.CARD, resources = setOf(CapabilityResource.PATHS)))
+    // A host that keeps to-dos hands workers the one shared MemoStore tool. Writes are not safe to
+    // repeat and must settle through a receipt; listing the list is repeatable.
+    resources.memoTool?.let { memo ->
+        catalog.register(memo, "tasks", effect = { arguments ->
+            if (arguments.optString("action").trim() == "list") WorkspaceToolEffect.REPEATABLE
+            else WorkspaceToolEffect(needsReconciliation = true)
+        }, enabled = resources.memoEnabled)
+    }
     registerPlugins(catalog)
 }

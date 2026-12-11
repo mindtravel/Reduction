@@ -11,5 +11,8 @@ class WorkspaceBusinessResources(
     val materials: WorkspaceMaterialTools? = null,
     val paperEnabled: () -> Boolean = { true },
     val discoveryEnabled: () -> Boolean = { true },
-    val organizeEnabled: () -> Boolean = { true }
+    val organizeEnabled: () -> Boolean = { true },
+    /** The desk's to-do tool; null means this host keeps no to-dos and workers are not offered `todo`. */
+    val memoTool: ChatTool? = null,
+    val memoEnabled: () -> Boolean = { true }
 )

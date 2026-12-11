@@ -22,6 +22,8 @@
 . dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=05 --console=plain
 ```
 
+每一轮都有自己的等待上限（`-PturnTimeoutSeconds`，默认 300 秒；单轮超时先记下当时的轮次、工单状态和最后事件，再让用例失败，不会等到整轮预算用完）。`{"say":"…","after":"delivered"}` 的交付等待也用同一个上限。
+
 用例文件里，`turns` 按顺序写下用户要说的话。上一轮助手的回复保存进对话后，下一轮才发出，不靠 sleep 猜。`{"say":"…","after":"delivered"}` 表示先等前面交出去的活结束再发这句。`cards` 在开跑前把卡片放进 personal 卡库，给第 1 步读。想试一版还没定稿的助手对话提示词时，给用例加 `promptDraft` 指向那份文本：它只写进本次运行自己的 `<config>/workflow/prompts/assistant-dialogue.txt`，不改仓库里的正式提示词。第 05 个用例现在用的是正式提示词。`confirmationTurn` 只用于报告：标出用户说「记成卡片」的那一轮，并据此标记这一轮之前的慢轮次；它不再决定通过与否。beta 用例可以在 `workerRules` 里列出执行者输入必须覆盖的规则关键词，供 [beta 规则](#规则按-harness-分开)检查；用 `-Pharness=superagent` 或 `-Pharness=superagent-beta` 选 Harness，不写时跟随桌面默认。
 
 两类结论分开：
@@ -65,5 +67,7 @@
 ### 模拟用户
 
 用例的题目是固定的，所以提出它的用户也是固定的：每个用例在 `persona` 里写明这位用户是谁、想要什么。产品向用户提问时，测试让同一个模型按这段设定回答，走的是真人用的入口：某件事停下来问，就在待答里回答；助手没有开工而是反问，就作为一句新的话发出去。
+
+工单的最新报告如果是停问/阻塞（`state=blocked`，或报告正文明确在等用户确认），即使没有登记成待答问题，模拟用户也会发一句最小推动，默认是 `继续`（用例字段 `questionReply`，有 `persona` 的用例默认生效）。它走用户真实入口，作为一句新的话送进工单；每个报告只推动一次，同一张工单最多推动 `MAX_QUESTIONS` 次。推动记录在 `trace.jsonl`（`source=user`、`answered=继续`、`where=ticket`），`verdict.md` 的“向用户提问”计数会带上它；推动到上限后仍停问，判为未交付并写明是第几次推动后仍未完成。
 
 模拟用户的每次回答是一次真实模型调用，算在调模型这组的开销里。`verdict.md` 记录向用户提问了几次、问了什么、答了什么。不提问就完成是更好的结果；同一次运行里提问超过 3 次，按没有交付结束。

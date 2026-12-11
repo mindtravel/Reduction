@@ -6,6 +6,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.LegacySessionMigration
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SessionStore
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 
@@ -26,7 +27,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
         LegacySessionMigration.migrate(services.data)
         val beta = DesktopBetaWorkspace(services.data)
         val tools = SuperAgentTools(services.integration, services.toolPlugins, services.savedSettings)
-        val conversationHost = BetaConversationHost(services.conversation)
+        val conversationHost = BetaConversationHost(services.conversation, diagnostics = services.diagnostics)
         val superAgent = DesktopSuperAgent(
             services.data, services.config, services.savedSettings, services.settingsLock,
             services.originals, services.personalCards, services.privacy, services.gateway,
@@ -39,7 +40,9 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             stateDirectories = { beta.stateDirectory },
             wrapTools = ::betaHarnessTools,
             masterPrompt = conversationHost::prompt,
+            workerPromptSuffix = ModelText.text("harness/superagent-beta/worker/delivery"),
             standing = conversationHost.relay,
+            memoTool = services.memoTool,
         )
         val harness = conversationHost.harness(desktopSuperAgentHarness(
             SessionStore.file(services.data),

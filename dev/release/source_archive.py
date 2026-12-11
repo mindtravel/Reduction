@@ -112,6 +112,11 @@ def selected(name):
         # The release checks exercise these hooks from the frozen tree too, where there is
         # no .git to supply them, so the hooks travel with the source.
         return True
+    if name.startswith("runtime/api/resources/prompts/catalog/") and (
+            name.endswith(".txt") or name.endswith(".json")):
+        # Catalog ids may use a `runtime/` namespace. The catalog is source, not runtime data;
+        # dropping its bodies makes ModelText fail at class initialization in the frozen tree.
+        return True
     p = PurePosixPath(name)
     if name == "dev/release/requirements.env":
         return True  # The committed contract template is source, not a local .env secret.

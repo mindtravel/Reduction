@@ -25,6 +25,7 @@ internal class SuperAgentHarnessPlugin : DesktopHarnessPlugin {
             researchSettings = tools.researchSettings,
             registerNativeTools = tools::registerNativeTools,
             tasksChanged = services.tasksChanged,
+            memoTool = services.memoTool,
         )
         return desktopSuperAgentHarness(
             SessionStore.file(services.data),

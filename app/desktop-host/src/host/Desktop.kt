@@ -64,6 +64,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
@@ -385,7 +386,8 @@ class Desktop(
                     override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
                 }, { Logs.add(it) }, company,
                 integrationConfig, toolPlugins,
-                { page.onTasksChanged() })
+                { page.onTasksChanged() },
+                memoTool = MemoTool(memos, page))
         },
         cardsThroughWorkspace = true,
         extensions = { sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) } },
