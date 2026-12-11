@@ -11,56 +11,19 @@ import java.nio.file.Path
  */
 data class RelayIntent(
     val desired: Desired = Desired.Stopped,
-    val pause: String = "",
-    val completedPause: String = "",
     val runtime: String = "",
     val identity: String = "",
     val schema: Int = 1,
 ) {
     enum class Desired { Running, Stopped }
 
-    /** Running intent is effective only while no installation transaction holds a pause. */
-    val isRunning: Boolean get() = desired == Desired.Running && pause.isEmpty()
+    val isRunning: Boolean get() = desired == Desired.Running
 
     fun apply(operation: Operation): IntentResult = when (operation) {
-        Operation.Start -> {
-            if (pause.isNotEmpty()) {
-                IntentResult.Refused("The relay is paused by an installation transaction.")
-            } else {
-                IntentResult.Applied(copy(desired = Desired.Running))
-            }
-        }
-
+        Operation.Start -> IntentResult.Applied(copy(desired = Desired.Running))
         Operation.Stop -> IntentResult.Applied(copy(desired = Desired.Stopped))
-
-        is Operation.Pause -> when {
-            !PAUSE_TOKEN.matches(operation.token) ->
-                IntentResult.Refused("Relay pause belongs to another transaction.")
-
-            pause.isNotEmpty() && pause != operation.token ->
-                IntentResult.Refused("Relay pause belongs to another transaction.")
-
-            else -> IntentResult.Applied(copy(pause = operation.token))
-        }
-
-        is Operation.Resume -> when {
-            !PAUSE_TOKEN.matches(operation.token) ->
-                IntentResult.Refused("Relay resume does not own this pause.")
-
-            pause.isNotEmpty() && pause != operation.token ->
-                IntentResult.Refused("Relay resume does not own this pause.")
-
-            pause.isEmpty() && completedPause != operation.token ->
-                IntentResult.Refused("Relay resume does not own this pause.")
-
-            else -> IntentResult.Applied(copy(pause = "", completedPause = operation.token))
-        }
-
         is Operation.Runtime -> IntentResult.Applied(copy(runtime = operation.path))
-
-        Operation.Remove -> IntentResult.Applied(
-            copy(desired = Desired.Stopped, pause = "", completedPause = ""),
-        )
+        Operation.Remove -> IntentResult.Applied(copy(desired = Desired.Stopped))
     }
 
     /** Serialise in the same field order and with the same names as `Write-RelayOwner`. */
@@ -69,8 +32,6 @@ data class RelayIntent(
         append("\n    \"schema\":  ").append(schema).append(',')
         append("\n    \"identity\":  ").append(JSONObject.quote(identity)).append(',')
         append("\n    \"desired\":  ").append(JSONObject.quote(desired.name)).append(',')
-        append("\n    \"pause\":  ").append(JSONObject.quote(pause)).append(',')
-        append("\n    \"completedPause\":  ").append(JSONObject.quote(completedPause)).append(',')
         append("\n    \"runtime\":  ").append(JSONObject.quote(runtime))
         append("\n}")
     }
@@ -79,16 +40,12 @@ data class RelayIntent(
         .put("schema", schema)
         .put("identity", identity)
         .put("desired", desired.name)
-        .put("pause", pause)
-        .put("completedPause", completedPause)
         .put("runtime", runtime)
 
     companion object {
-        private val PAUSE_TOKEN = Regex("^[a-f0-9]{32}$")
-
         fun parse(text: String): RelayIntent = fromJson(JSONObject(text))
 
-        /** An absent owner file is Stopped with no pause. */
+        /** An absent owner file is Stopped. */
         fun parse(file: Path): RelayIntent {
             if (!Files.exists(file)) return RelayIntent()
             return parse(Files.readString(file, StandardCharsets.UTF_8))
@@ -102,14 +59,8 @@ data class RelayIntent(
                 Desired.Stopped.name -> Desired.Stopped
                 else -> throw IllegalArgumentException("Invalid relay owner desired state: $name")
             }
-            val pause = stringValue(value, "pause", "")
-            if (pause.isNotEmpty() && !PAUSE_TOKEN.matches(pause)) {
-                throw IllegalArgumentException("Invalid relay owner pause token")
-            }
             return RelayIntent(
                 desired = desired,
-                pause = pause,
-                completedPause = stringValue(value, "completedPause", ""),
                 runtime = stringValue(value, "runtime", ""),
                 identity = stringValue(value, "identity", ""),
                 schema = schema,
@@ -137,8 +88,6 @@ data class RelayIntent(
 sealed interface Operation {
     data object Start : Operation
     data object Stop : Operation
-    data class Pause(val token: String) : Operation
-    data class Resume(val token: String) : Operation
     data class Runtime(val path: String) : Operation
     data object Remove : Operation
 }

@@ -82,7 +82,6 @@ class SourceAddressLookupTest {
         val stopped = RelayIntent(desired = RelayIntent.Desired.Stopped)
         val source = MutableIntentSource(running, temporary.newFolder("tunnel-exit").toPath())
         val launcher = FakeLauncher()
-        val probe = MutableListenerProbe(listening = true)
         val underlying = MutableSourceAddress("192.0.2.10")
         val clock = FakeClock()
         val cache = CachingSourceAddressLookup(underlying, clock, refreshMillis = 1_000_000_000)
@@ -92,8 +91,6 @@ class SourceAddressLookupTest {
             launcher,
             clock,
             settings,
-            localPort = 18_781,
-            listenerProbe = probe,
             sourceAddressLookup = cache,
         )
         val executor = Executors.newSingleThreadExecutor()

@@ -68,33 +68,17 @@ class FakeHandle(
 }
 
 class FakeLauncher : RelayLauncher {
-    val listenerHandles = CopyOnWriteArrayList<FakeHandle>()
     val tunnelHandles = CopyOnWriteArrayList<FakeHandle>()
     val tunnelSourceAddresses = CopyOnWriteArrayList<String?>()
     private val nextPid = AtomicLong(100)
 
     override fun start(child: Child, sourceAddress: String?): ChildHandle {
+        require(child == Child.Tunnel)
         val pid = nextPid.incrementAndGet()
         val handle = FakeHandle(pid, Instant.ofEpochMilli(pid))
-        when (child) {
-            Child.Listener -> listenerHandles += handle
-            Child.Tunnel -> {
-                tunnelHandles += handle
-                tunnelSourceAddresses += sourceAddress
-            }
-        }
+        tunnelHandles += handle
+        tunnelSourceAddresses += sourceAddress
         return handle
-    }
-}
-
-class MutableListenerProbe(
-    @Volatile var listening: Boolean = false,
-) : ListenerProbe {
-    val calls = AtomicInteger()
-
-    override fun isListening(port: Int, ownerPid: Long): Boolean {
-        calls.incrementAndGet()
-        return listening
     }
 }
 

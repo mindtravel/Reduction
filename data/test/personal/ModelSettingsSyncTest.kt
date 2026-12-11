@@ -99,7 +99,7 @@ class ModelSettingsSyncTest {
     private fun PersonalStore.status(role: String) = transaction { modelSettings.status(role) }
     private fun PersonalStore.encrypted() = transaction { meta(PersonalModelSettings.RECORD) }
     private fun assertSealed(packet: JSONObject) {
-        assertEquals(setOf("protocol", "nonce", "body"), packet.keys().asSequence().toSet())
+        assertEquals(setOf("protocol", "nonce", "body", "sequence"), packet.keys().asSequence().toSet())
         for (marker in listOf("private-key-", "api-endpoint-", "private-options-")) assertFalse(packet.toString().contains(marker))
     }
     private fun evidence(name: String, vararg events: Pair<String, String>) {

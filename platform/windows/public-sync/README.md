@@ -7,8 +7,8 @@
 ## 连接路径
 
 1. 手机的 SSH 公钥可读取 `GET /personal/health`，并发送加密的配对、同步和工作区请求，配对使用 `POST /personal/join`，目录和原件分块分别使用 `POST /personal/exchange` 和 `POST /personal/parts`，工作区使用 `POST /control/exchange`。
-2. 中继在本机回环端口 18782 接受请求，经反向 SSH 隧道送到 Windows 回环监听器（默认 18781）。监听器验证专用 Bearer 凭据。
-3. 监听器检查密文包的协议、字段和编码，再将密文转至原生后端（默认 8780）。密钥登记路由 `/personal/pair` 仅可从电脑本地及可信直连 SSH 使用。
+2. 中继在本机回环端口 18782 接受请求，经反向 SSH 隧道直接送到桌面的转接入口（默认 8781）。入口按已配对手机重算转接凭证，常数时间比较通过后才进入与本机回环相同的处理代码。
+3. 没有单独的转发进程，也没有 Bearer 文件：密文包的协议、字段、编码和序号由桌面后端自己核对。密钥登记路由 `/personal/pair` 仅可从电脑本地及可信直连 SSH 使用。
 4. 两端交换所有已保存的个人卡片、附件原件、待办、消息、建议、分享规则与可同步偏好。探测只读库 ID 和协议版本。Chief 在桌面工作区运行。
 
 ## 安装
@@ -29,7 +29,7 @@ bash install-server.sh phone.pub desktop-tunnel.pub relay-token
 .\install-windows.ps1 -HostName <公网主机> -InterfaceAlias <到公网主机的网卡> -IdentityFile <本机专用私钥> -KnownHostsFile <固定主机公钥文件> -TokenFile <本机凭据文件>
 ~~~
 
-桌面运行时从 installation.json 读取 Python。启动配置写入 %LOCALAPPDATA%\Reduction\public-sync.json，由当前用户任务计划程序中带安装身份的 Reduction-PublicPhoneSync 任务负责登录启动及异常恢复。网络中断后，监督进程会重新获取指定网卡的源地址并建立 SSH 隧道。用桌面安装器的 -BackendPort 设置桌面启动端口，公网同步安装器默认沿用这个端口。同步监听端口用 -LocalPort 指定，公网 SSH 端口用 -Port 指定。这条路径只依赖 Windows 本机运行时、网络、云端 SSH 和获准的手机公钥。
+启动配置写入 %LOCALAPPDATA%\Reduction\public-sync.json，由当前用户任务计划程序中带安装身份的 Reduction-PublicPhoneSync 任务负责登录启动及异常恢复。网络中断后，监督进程会重新获取指定网卡的源地址并重建这一条 SSH 隧道。用桌面安装器的 -BackendPort 设置桌面启动端口，公网同步安装器默认沿用这个端口。转接入口端口用 -LocalPort 指定（默认 8781），公网 SSH 端口用 -Port 指定。这条路径只依赖网络、云端 SSH、桌面后端和获准的手机公钥。
 
 用安装目录的 `public-sync/owner.ps1 -Operation Stop -InstallDir <目录>` 持久停用；用 `-Operation Start` 再启用，`-Operation Inspect` 查看期望状态和调度任务。停用不会删除配对、密钥或配置。异常退出最多等待一个一分钟调度间隔再恢复；因此手机仍须通过端到端探测判断此刻是否可用。
 
@@ -61,9 +61,9 @@ ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "$ADMIN" 'sudo -n /usr/bin/
 
 ## Windows 转发服务生命周期
 
-用户启用手机转发后，即使监督进程异常退出，Windows 任务计划程序也会恢复它。主动停用会先保存停止意图；安装升级会保存带事务身份的暂停。恢复只能解除原事务的暂停，不能覆盖暂停期间的用户停用。
+用户启用手机转发后，即使监督进程异常退出，Windows 任务计划程序也会恢复它。主动停用会先保存停止意图；安装升级按“先停后起”处理：记住升级前是否在运行，停止隧道，替换文件后按原意图再启动。期间手机转接短时中断。
 
-任务计划程序是监督进程的唯一恢复所有者。每份安装用规范化安装目录和当前用户 SID 派生任务名、互斥量和停止事件；另一安装、测试夹具和正式服务互不操作。监督进程负责本实例监听器与 SSH 子进程，任务仍须满足当前用户交互登录和持久 Running 意图。监听成功只代表本机监听可用，不能声明远端隧道或手机已连通。
+任务计划程序是监督进程的唯一恢复所有者。每份安装用规范化安装目录和当前用户 SID 派生任务名、互斥量和停止事件；另一安装、测试夹具和正式服务互不操作。监督进程只负责本实例的一条 SSH 隧道，任务仍须满足当前用户交互登录和持久 Running 意图。隧道进程存活只代表本机尝试连接，不代表手机已经连通。
 
 ```mermaid
 %%{init: {"layout": "elk", "state": {"rankSpacing": 140, "nodeSpacing": 140}}}%%
@@ -82,14 +82,14 @@ stateDiagram-v2
     Stopped --> Stopped: RL09 停用状态经过调度仍不启动
 ```
 
-RL01–RL09 的转换、拒绝和进程看护由 `platform/relay-supervisor/test` 的单元与集成测试检查：用假时钟、假启动器和真实子进程，核对子进程随守护进程结束、退出确认、重复启动保持单实例，以及暂停和停用之后不再启动。
+RL01–RL09 的转换、拒绝和进程看护由 `platform/relay-supervisor/test` 的单元与集成测试检查：用假时钟、假启动器和真实子进程，核对隧道随守护进程结束、退出确认、重复启动保持单实例，以及停用之后不再启动。
 
 升级到一半时用哪个版本的脚本（RU01–RU06）由 `dev/checks/platform/windows/windows-relay-upgrade-contract.ps1` 检查，源地址由 `windows-relay-source-address.ps1` 检查；两者都不注册计划任务、不启动看门程序。真实的任务注册与升级交接由发版最后一步在本机的实际安装验证。
 
 ## 验证
 
-Windows 发布包会在已有 `public-sync.json` 的安装目录升级本机转发器。安装事务先保存旧 `serve.py`，暂停接收请求并等候旧请求结束；新后端通过身份核对后，再从原回环端口验证 v3。安装回滚或执行 `-Recover` 时会恢复原脚本和原运行状态。SSH 主机、网卡、专用密钥、凭据文件、登录启动项及配对记录继续使用原配置。
+Windows 发布包会在已有 `public-sync.json` 的安装目录升级本机隧道守护。安装事务先停隧道，替换脚本后按原意图再启动；安装回滚或执行 `-Recover` 时恢复原脚本和原运行状态。升级期间转接短时中断。SSH 主机、网卡、专用密钥、凭据文件、登录启动项及配对记录继续使用原配置。
 
 包内 `public-sync/phone-command.py` 与 `install-server.sh` 供公网主机管理员维护服务端使用。公网 SSH 固定命令也需要支持 `/personal/parts`。本机升级只处理 Windows 转发器，服务端可在保留既有账户、强制命令路径与公钥授权的情况下单独更新。
 
-在仓库根目录运行 `python -B platform/windows/public-sync/test_personal_relay.py`，测试会创建临时回环监听器。使用 `./gradlew :data:test` 验证整库事务、配对、密文篡改、重试、离线改名和原件内容。手机「电脑连接 → 测试」显示最近一次成功探测的时刻。
+使用 `./gradlew :platform:relay-supervisor:test` 验证隧道重连、停用确认和单实例；`./gradlew :data:test` 验证整库事务、配对、密文篡改、序号重放、重试、离线改名和原件内容。手机「电脑连接 → 测试」显示最近一次成功探测的时刻。

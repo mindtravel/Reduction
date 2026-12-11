@@ -46,7 +46,12 @@ class UpdatePlacementTest(unittest.TestCase):
 
         result = update_placement.place(self.source / "seal.json", self.source, self.destination)
 
-        self.assertEqual((self.destination / "manifest.json").read_bytes(), raw)
+        placed = json.loads((self.destination / "manifest.json").read_bytes())
+        self.assertEqual(placed["versionName"], "1.2.3")
+        self.assertEqual({row["name"]: row["size"] for row in placed["files"]},
+                         {"Reduction-v1.2.3.apk": len(apk), manifest["patch"]["apk"]: len(patch_bytes)})
+        self.assertTrue(all(len(row["sha256"]) == 64 for row in placed["files"]))
+        first_placed = (self.destination / "manifest.json").read_bytes()
         self.assertEqual((self.destination / "Reduction-v1.2.3.apk").read_bytes(), apk)
         self.assertEqual((self.destination / manifest["patch"]["apk"]).read_bytes(), patch_bytes)
         self.assertEqual(result["version"], "1.2.3")
@@ -60,12 +65,15 @@ class UpdatePlacementTest(unittest.TestCase):
         with patch.object(update_placement, "_replace_manifest", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 update_placement.place(self.source / "seal.json", self.source, self.destination)
-        self.assertEqual((self.destination / "manifest.json").read_bytes(), raw)
+        self.assertEqual((self.destination / "manifest.json").read_bytes(), first_placed)
         self.assertEqual((self.destination / "Reduction-v1.3.0.apk").read_bytes(), next_apk)
 
         # Retrying the same sealed release switches the manifest and keeps both versions.
         update_placement.place(self.source / "seal.json", self.source, self.destination)
-        self.assertEqual((self.destination / "manifest.json").read_bytes(), next_raw)
+        latest = json.loads((self.destination / "manifest.json").read_bytes())
+        self.assertEqual(latest["versionName"], "1.3.0")
+        self.assertEqual(latest["files"], [{"name": "Reduction-v1.3.0.apk", "size": len(next_apk),
+                                            "sha256": digest(next_apk)}])
         self.assertTrue((self.destination / "Reduction-v1.2.3.apk").is_file())
         evidence = {
             "schema": 1, "producer": "test_update_placement",
@@ -79,11 +87,12 @@ class UpdatePlacementTest(unittest.TestCase):
     def test_bad_digest_keeps_the_old_manifest(self):
         old_seal, _, old_raw = write_release(self.source, "1.2.3", 123, b"old apk")
         update_placement.place(self.source / "seal.json", self.source, self.destination)
+        old_placed = (self.destination / "manifest.json").read_bytes()
         seal, manifest, _ = write_release(self.source, "1.3.0", 124, b"new apk")
         (self.source / manifest["apk"]).write_bytes(b"tampered")
         with self.assertRaisesRegex(ValueError, "digest differs"):
             update_placement.place(self.source / "seal.json", self.source, self.destination)
-        self.assertEqual((self.destination / "manifest.json").read_bytes(), old_raw)
+        self.assertEqual((self.destination / "manifest.json").read_bytes(), old_placed)
         self.assertFalse((self.destination / "Reduction-v1.3.0.apk").exists())
 
     def test_older_versions_are_removed_but_manifest_files_stay(self):
@@ -99,7 +108,7 @@ class UpdatePlacementTest(unittest.TestCase):
         for kept in (second[1]["apk"], second[1]["patch"]["apk"],
                      third[1]["apk"], third[1]["patch"]["apk"]):
             self.assertTrue((self.destination / kept).is_file(), kept)
-        self.assertEqual((self.destination / "manifest.json").read_bytes(), third[2])
+        self.assertEqual(json.loads((self.destination / "manifest.json").read_bytes())["versionName"], "1.4.0")
 
 
 if __name__ == "__main__":
