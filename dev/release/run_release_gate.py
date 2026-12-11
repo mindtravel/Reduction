@@ -58,11 +58,29 @@ def frontend(repo, distribution, evidence, allow_not_run):
     return 0
 
 
+def generated_sources(repo):
+    env = {**os.environ, "PYTHONPATH": str(repo)}
+    env.pop("PYTHONHOME", None)
+    return subprocess.run([sys.executable, "-B", str(repo / "dev/release/preflight.py"),
+                           "--generated-only"], cwd=repo, env=env).returncode
+
+
 def python_tests(repo):
     env = {**os.environ, "PYTHONPATH": str(repo)}
     env.pop("PYTHONHOME", None)
     return subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "dev/release",
                            "-p", "test_*.py"], cwd=repo, env=env).returncode
+
+
+# The gate stage names come from dev/release/stages.json; this mapping is the
+# executor each one names. A manifest stage without a callable here fails
+# `python3 dev/release/stages.py check`.
+GATE_COMMANDS = {
+    "quick": quick,
+    "frontend": frontend,
+    "python": python_tests,
+    "generated": generated_sources,
+}
 
 
 def main(argv=None):
@@ -76,6 +94,7 @@ def main(argv=None):
     frontend_parser.add_argument("--evidence", type=Path, required=True)
     frontend_parser.add_argument("--allow-not-run", action="store_true")
     sub.add_parser("python")
+    sub.add_parser("generated")
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     if args.command == "quick":
@@ -83,7 +102,7 @@ def main(argv=None):
         return 0
     if args.command == "frontend":
         return frontend(repo, args.distribution, args.evidence, args.allow_not_run)
-    return python_tests(repo)
+    return GATE_COMMANDS[args.command](repo)
 
 
 if __name__ == "__main__":

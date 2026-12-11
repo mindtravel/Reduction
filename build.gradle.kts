@@ -21,6 +21,21 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform") version "2.0.21" apply false
 }
 
+// One data manifest lists every release stage and the command that runs it. The
+// Gradle gate, release.sh, the frozen-source check and the Windows runner all read
+// dev/release/stages.json instead of keeping their own lists.
+val stageManifestFile = file("dev/release/stages.json")
+val stageRows = ((groovy.json.JsonSlurper().parse(stageManifestFile) as Map<*, *>)["stages"] as List<*>)
+    .map { it as Map<*, *> }
+fun stageEntry(id: String, surface: String): List<String> {
+    val row = stageRows.firstOrNull { it["id"] == id }
+        ?: error("Release stage $id is missing from dev/release/stages.json")
+    val entries = row["entries"] as Map<*, *>
+    return (entries[surface] as? List<*>)?.map { it.toString() }
+        ?: error("Release stage $id has no $surface executor")
+}
+val gateStageTasks: List<String> = stageRows.mapNotNull { it["gradleTask"] as? String }
+
 // The everyday gate: the SuperAgent suites and both hosts still package. Everything else waits for verifyRelease.
 val superAgentSuites = listOf(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test",
     ":app:desktop-superagent-host:test", ":dev:checks:integration:superagent-runtime:test")
@@ -52,7 +67,7 @@ gradle.projectsEvaluated {
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
     dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
-    dependsOn("verifyReleaseQuickUi", "verifyReleaseFrontend", "verifyReleasePythonTests", "verifyGeneratedSources")
+    dependsOn(gateStageTasks)
     dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
@@ -376,10 +391,12 @@ val verifyReleaseQuickUi by tasks.registering(Exec::class) {
     dependsOn(assembleWebAssets, releaseGateChecks)
     workingDir(rootProject.projectDir)
     inputs.file(releaseGate)
+    inputs.file(stageManifestFile)
     outputs.upToDateWhen { false }
     val evidence = layout.buildDirectory.dir("reports/release-quick-ui")
-    commandLine(releaseGatePython.get(), releaseGate.absolutePath, "quick",
-        "--evidence", evidence.get().asFile.absolutePath)
+    val stage = stageEntry("quick-ui", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath,
+        *stage.drop(1).toTypedArray(), "--evidence", evidence.get().asFile.absolutePath)
 }
 
 val verifyReleaseFrontend by tasks.registering(Exec::class) {
@@ -388,11 +405,13 @@ val verifyReleaseFrontend by tasks.registering(Exec::class) {
     dependsOn(assembleWebAssets, ":platform:windows:installDist")
     workingDir(rootProject.projectDir)
     inputs.file(releaseGate)
+    inputs.file(stageManifestFile)
     outputs.upToDateWhen { false }
     val evidence = layout.buildDirectory.dir("reports/release-frontend")
     val distribution = layout.projectDirectory.dir("platform/windows/build/install/reduction")
-    commandLine(releaseGatePython.get(), releaseGate.absolutePath, "frontend",
-        "--distribution", distribution.asFile.absolutePath,
+    val stage = stageEntry("frontend", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath,
+        *stage.drop(1).toTypedArray(), "--distribution", distribution.asFile.absolutePath,
         "--evidence", evidence.get().asFile.absolutePath)
     if (providers.gradleProperty("allowFrontendNotRun").orNull == "true") args("--allow-not-run")
 }
@@ -402,8 +421,10 @@ val verifyReleasePythonTests by tasks.registering(Exec::class) {
     description = "Run the release tooling Python tests."
     workingDir(rootProject.projectDir)
     inputs.file(releaseGate)
+    inputs.file(stageManifestFile)
     outputs.upToDateWhen { false }
-    commandLine(releaseGatePython.get(), releaseGate.absolutePath, "python")
+    val stage = stageEntry("python-tests", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath, *stage.drop(1).toTypedArray())
 }
 
 // The packaging preflight refuses a committed generated file that no longer matches its source.
@@ -412,8 +433,10 @@ val verifyGeneratedSources by tasks.registering(Exec::class) {
     group = "verification"
     description = "Check that committed generated files match their sources."
     workingDir(rootProject.projectDir)
+    inputs.file(stageManifestFile)
     outputs.upToDateWhen { false }
-    commandLine(releaseGatePython.get(), rootProject.file("dev/release/preflight.py").absolutePath, "--generated-only")
+    val stage = stageEntry("generated-sources", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath, *stage.drop(1).toTypedArray())
 }
 
 // Pure JVM suites run their classes in parallel; suites that bind ports, drive a browser or

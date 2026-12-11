@@ -293,55 +293,37 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual((self.readonly / "only.txt").read_text(), "readable")
 
     def test_broad_profile_keeps_staging_and_application_data_private(self):
-        # A person may authorize their whole profile. The fixture then contains the system
-        # temp directory, the application data directory and two narrower folders.
-        profile = self.base / "profile"
-        profile.mkdir()
-        appdata = profile / "AppData/Local/Reduction-beta"
-        appdata.mkdir(parents=True)
-        staging = appdata / "command-staging"
-        other = staging / "another-command"
-        other.mkdir(parents=True)
-        sentinel = other / "sentinel.txt"
-        sentinel.write_text("STAGING-SENTINEL")
-        secret = appdata / "personal.sqlite3"
-        secret.write_text("APP-DATA-SECRET")
-        temp = profile / "Temp"
-        temp.mkdir()
-        read_only = profile / "read-only"
-        read_only.mkdir()
-        read_only_file = read_only / "only.txt"
-        read_only_file.write_text("readable")
-        writable = profile / "narrow-writable"
-        writable.mkdir()
-        ticket = profile / "ticket"
-        ticket.mkdir()
-        environment = {"APP_DATA_FILE": str(secret), "OTHER_STAGING": str(sentinel),
-                       "READ_ONLY_FILE": str(read_only_file), "NARROW_WRITABLE": str(writable)}
-        mounts = [dict(path=str(profile), writable=True),
-                  dict(path=str(read_only), writable=False),
-                  dict(path=str(writable), writable=True)]
-        process_env = {"TEMP": str(temp), "TMP": str(temp)}
+        # A person may authorize their whole profile. The shared fixture contains the
+        # system temp directory, the application data directory and two narrower folders.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "support/workspace"))
+        from large_authorization import create
+        fixture = create(self.base)
+        environment = {"APP_DATA_FILE": str(fixture.secret),
+                       "OTHER_STAGING": str(fixture.sentinel),
+                       "READ_ONLY_FILE": str(fixture.read_only_file),
+                       "NARROW_WRITABLE": str(fixture.writable)}
+        mounts, excluded = fixture.mounts(), fixture.excluded()
+        process_env = {"TEMP": str(fixture.temp), "TMP": str(fixture.temp)}
         record = self.command(["/bin/sh", "-ec",
             'test ! -e "$APP_DATA_FILE" && test ! -e "$OTHER_STAGING" && test -f "$READ_ONLY_FILE" && '
             '! printf blocked > "$READ_ONLY_FILE.new" 2>/dev/null && '
             'printf written > "$NARROW_WRITABLE/result.txt" && printf broad > broad.txt'],
-            env=environment, cwd=ticket, mounts=mounts, excluded=[str(appdata)],
-            staging=staging, process_env=process_env)
+            env=environment, cwd=fixture.ticket, mounts=mounts, excluded=excluded,
+            staging=fixture.staging, process_env=process_env)
         self.assertEqual(record["exitCode"], 0, record)
-        self.assertEqual(secret.read_text(), "APP-DATA-SECRET")
-        self.assertEqual(sentinel.read_text(), "STAGING-SENTINEL")
-        self.assertEqual(read_only_file.read_text(), "readable")
-        self.assertFalse((read_only / "only.txt.new").exists())
-        self.assertEqual((writable / "result.txt").read_text(), "written")
-        self.assertEqual((ticket / "broad.txt").read_text(), "broad")
-        self.assertEqual([path.name for path in staging.glob("reduction-command-*")], [])
+        self.assertEqual(fixture.secret.read_text(), "APP-DATA-SECRET")
+        self.assertEqual(fixture.sentinel.read_text(), "STAGING-SENTINEL")
+        self.assertEqual(fixture.read_only_file.read_text(), "readable")
+        self.assertFalse((fixture.read_only / "only.txt.new").exists())
+        self.assertEqual((fixture.writable / "result.txt").read_text(), "written")
+        self.assertEqual((fixture.ticket / "broad.txt").read_text(), "broad")
+        self.assertEqual([path.name for path in fixture.staging.glob("reduction-command-*")], [])
 
         # The same staging inside a broad mount is refused until the host excludes it.
         with self.assertRaisesRegex(RuntimeError, "overlaps private staging"):
-            self.command(["/bin/sh", "-ec", "printf ran > ran"], cwd=ticket, mounts=mounts,
-                         excluded=[], staging=staging, process_env=process_env)
-        self.assertFalse((ticket / "ran").exists())
+            self.command(["/bin/sh", "-ec", "printf ran > ran"], cwd=fixture.ticket, mounts=mounts,
+                         excluded=[], staging=fixture.staging, process_env=process_env)
+        self.assertFalse((fixture.ticket / "ran").exists())
 
     def test_cancelled_work_is_not_published(self):
         result = self.command(["/bin/sh", "-ec", "echo pending > transient; while :; do :; done"], cancel=True)

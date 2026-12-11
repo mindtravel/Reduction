@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "surfaces": ["release", "gate", "frozen", "windows"],
+  "stages": [
+    {
+      "id": "doctor",
+      "entries": {"release": ["dev/release/release.sh", "doctor"]}
+    },
+    {
+      "id": "check",
+      "entries": {"release": ["dev/release/release.sh", "check"]}
+    },
+    {
+      "id": "internal",
+      "entries": {"release": ["dev/release/release.sh", "internal"]}
+    },
+    {
+      "id": "quick",
+      "entries": {"release": ["dev/release/release.sh", "quick"]}
+    },
+    {
+      "id": "prepare",
+      "entries": {"release": ["dev/release/release.sh", "prepare"]}
+    },
+    {
+      "id": "install",
+      "entries": {"release": ["dev/release/release.sh", "install"]}
+    },
+    {
+      "id": "promote",
+      "entries": {"release": ["dev/release/release.sh", "promote"]}
+    },
+    {
+      "id": "verify",
+      "entries": {"release": ["dev/release/release.sh", "verify"]}
+    },
+    {
+      "id": "quick-ui",
+      "gradleTask": "verifyReleaseQuickUi",
+      "entries": {"gate": ["dev/release/run_release_gate.py", "quick"]}
+    },
+    {
+      "id": "frontend",
+      "gradleTask": "verifyReleaseFrontend",
+      "entries": {"gate": ["dev/release/run_release_gate.py", "frontend"]}
+    },
+    {
+      "id": "python-tests",
+      "gradleTask": "verifyReleasePythonTests",
+      "entries": {
+        "gate": ["dev/release/run_release_gate.py", "python"],
+        "frozen": ["dev/release/run_release_gate.py", "python"]
+      }
+    },
+    {
+      "id": "generated-sources",
+      "gradleTask": "verifyGeneratedSources",
+      "entries": {
+        "gate": ["dev/release/run_release_gate.py", "generated"],
+        "frozen": ["dev/release/run_release_gate.py", "generated"]
+      }
+    },
+    {
+      "id": "windows-checks",
+      "checksFile": "dev/checks/platform/windows/checks.json",
+      "entries": {"windows": ["dev/release/windows_checks.py", "run"]}
+    }
+  ]
+}
