@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +45,43 @@ class TicketGrantTest {
         json.getJSONObject("workspace").put("surprise", JSONArray())
         val failure = runCatching { TicketGrant.fromJson(json) }
         assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test fun aFreshTicketWritesAndReadsItsGroups() {
+        val original = TicketGrant(
+            workspace = WorkspaceGrant(card = setOf("read")),
+            groups = setOf("card.read", "workspace.read")
+        )
+        val json = original.toJson()
+        assertEquals(setOf("card.read", "workspace.read"),
+            (0 until json.getJSONArray("groups").length()).map { json.getJSONArray("groups").getString(it) }.toSet())
+        assertEquals(original, TicketGrant.fromJson(JSONObject(json.toString())))
+        assertEquals(json.toString(), TicketGrant.fromJson(JSONObject(json.toString())).toJson().toString())
+    }
+
+    @Test fun anOldRowWithoutGroupsStillOpensWithNoGroups() {
+        val json = grant().toJson().also { it.remove("groups") }
+        val read = TicketGrant.fromJson(json)
+        assertEquals(grant().capabilities, read.capabilities)
+        assertEquals(emptySet<String>(), read.groups)
+    }
+
+    @Test fun aBlankGroupNameIsRefused() {
+        assertThrows(IllegalArgumentException::class.java) { TicketGrant(groups = setOf(" ")) }
+        val json = grant().toJson().put("groups", JSONArray().put(""))
+        assertThrows(IllegalArgumentException::class.java) { TicketGrant.fromJson(json) }
+    }
+
+    @Test fun groupsAreGrantedOnlyWhenListed() {
+        val current = TicketGrant(groups = setOf("card.read"))
+        assertTrue(current.permitsGroup("card.read"))
+        assertFalse(current.permitsGroup("card.mutate"))
+    }
+
+    @Test fun theReadOnlyViewDropsAnyWriteGroup() {
+        val write = TicketGrant(groups = setOf("card.mutate", "workspace.mutate"))
+        assertEquals(emptySet<String>(), write.readOnly().groups)
+        assertEquals(emptySet<String>(), TicketGrant.readOnly().groups)
     }
 
     @Test fun emptyGrantDeniesEverything() {
