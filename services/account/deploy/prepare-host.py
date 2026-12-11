@@ -1,4 +1,4 @@
-"""First install on the existing Reduction relay. Starts the relay service on loopback only."""
+"""First install on the existing Reduction relay. Starts the account service on loopback only."""
 import argparse
 import grp
 import hashlib
@@ -37,8 +37,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--owner", required=True)
     args = parser.parse_args()
-    require(os.geteuid() == 0, "Invalid service setup")
+    require(os.geteuid() == 0 and re.fullmatch(r"[a-z][a-z0-9._-]{2,63}", args.owner), "Invalid service setup")
     binary = args.binary.read_bytes()
     require(binary.startswith(b"\x7fELF") and hashlib.sha256(binary).hexdigest() == args.sha256, "Binary differs from verified build")
     os.umask(0o077)
@@ -75,7 +76,7 @@ def main():
     private_file(bindir / "account", binary, 0, 0o755)
     token_path = conf / "relay.token"
     private_file(token_path, header.group(1) + b"\n", gid, 0o640)
-    mapping = {"library": library, "port": 18782, "tokenFile": str(token_path)}
+    mapping = {"owner": args.owner, "library": library, "port": 18782, "tokenFile": str(token_path)}
     private_file(conf / "sync.json", (json.dumps(mapping, sort_keys=True) + "\n").encode(), gid, 0o640)
     unit = Path("/etc/systemd/system/reduction-account.service")
     private_file(unit, Path(__file__).with_name(unit.name).read_bytes(), 0, 0o644)
@@ -83,10 +84,8 @@ def main():
     subprocess.run(["systemctl", "start", unit.name], check=True, timeout=25)
     for attempt in range(20):
         try:
-            request = urllib.request.Request("http://127.0.0.1:18794/Reduction/account/healthz",
-                                             headers={"X-Reduction-Relay": "reduction-relay-v2"})
-            with local.open(request, timeout=2) as res:
-                require(json.load(res).get("status") == "ok", "Unexpected relay health")
+            with local.open("http://127.0.0.1:18794/Reduction/account/healthz", timeout=2) as res:
+                require(json.load(res).get("status") == "ok", "Unexpected account health")
             break
         except OSError:
             if attempt == 19:
