@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.search.research
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
@@ -25,13 +27,13 @@ class WorkspaceResearchTools(
     private val alphaKey: () -> String, private val prepareQuery: (JSONObject) -> JSONObject
 ) {
     companion object {
-        val paperSpec = ToolSpec("arxiv_pdf", "获取并保存固定版本的官方 PDF，返回来源和摘要。用 read 指定论文和页码审阅正文。", listOf(
-            ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
-            ToolParam("id","arXiv 编号或官方链接")
+        val paperSpec = ToolSpec("arxiv_pdf", ModelText.text("tool/arxiv_pdf/description"), listOf(
+            ToolParam("deliverable", ModelText.text("tool/arxiv_pdf/param/deliverable"), false),
+            ToolParam("id",ModelText.text("tool/arxiv_pdf/param/id"))
         ))
-        val discoverySpec = ToolSpec("alphaxiv_discover", "选择一个主题编号或更短的公开原文。宿主准备关键词，检索候选论文。", listOf(
-            ToolParam("topic", "要公开检索的主题编号，按任务原文中的独立分句从 1 起算", false, jsonType = JsonType.Integer),
-            ToolParam("query", "可改选需求中的连续公开原文", false)
+        val discoverySpec = ToolSpec("alphaxiv_discover", ModelText.text("tool/alphaxiv_discover/description"), listOf(
+            ToolParam("topic", ModelText.text("tool/alphaxiv_discover/param/topic"), false, jsonType = JsonType.Integer),
+            ToolParam("query", ModelText.text("tool/alphaxiv_discover/param/query"), false)
         ))
     }
 

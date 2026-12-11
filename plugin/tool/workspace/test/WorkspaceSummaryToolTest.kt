@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,13 +90,13 @@ class WorkspaceSummaryToolTest {
         assertEquals("个人", summaries.read().getValue("personal").text)
     }
 
-    @Test fun ws06DescriptionsDeriveTheLimitFromTheConstant() {
+    @Test fun ws06DescriptionsComeFromTheCatalog() {
         val tool = WorkspaceSummaryTool(WorkspaceSummaries(file()), "lab") { 1L }
 
-        assertTrue("tool description must carry ${WorkspaceSummaryTool.MAX_CODE_POINTS}",
+        assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.description)
+        assertEquals(ModelText.text("tool/workspace_summary/param/text"),
+            tool.spec.parameters.single().description)
+        assertTrue("the catalog still names ${WorkspaceSummaryTool.MAX_CODE_POINTS}",
             tool.spec.description.contains(WorkspaceSummaryTool.MAX_CODE_POINTS.toString()))
-        val text = tool.spec.parameters.single().description
-        assertTrue("text parameter description must carry ${WorkspaceSummaryTool.MAX_CODE_POINTS}",
-            text.contains(WorkspaceSummaryTool.MAX_CODE_POINTS.toString()))
     }
 }

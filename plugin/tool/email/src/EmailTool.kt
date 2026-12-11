@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.email
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -39,14 +41,13 @@ class EmailTool(
 
     override val spec = ToolSpec(
         name = "email",
-        description = "邮件接口。status 看配置；check 只做连通/握手，不发信；draft 生成预览；send 默认模拟，" +
-            "只有 confirm=true 且本机 EMAIL_ALLOW_SEND=1 才真正发送。邮件正文不写入卡片。",
+        description = ModelText.text("tool/email/description"),
         parameters = listOf(
-            ToolParam("action", "要做什么", choices = listOf("status", "check", "draft", "send")),
-            ToolParam("to", "收件人；send/draft 时可填，缺省用 SMTP_TO", required = false),
-            ToolParam("subject", "主题", required = false),
-            ToolParam("text", "正文", required = false),
-            ToolParam("confirm", "send 时填 true 才可能真正发送；默认 false", required = false, jsonType = JsonType.Boolean)
+            ToolParam("action", ModelText.text("tool/email/param/action"), choices = listOf("status", "check", "draft", "send")),
+            ToolParam("to", ModelText.text("tool/email/param/to"), required = false),
+            ToolParam("subject", ModelText.text("tool/email/param/subject"), required = false),
+            ToolParam("text", ModelText.text("tool/email/param/text"), required = false),
+            ToolParam("confirm", ModelText.text("tool/email/param/confirm"), required = false, jsonType = JsonType.Boolean)
         )
     )
 

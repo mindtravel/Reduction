@@ -13,6 +13,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
 import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
@@ -53,13 +54,8 @@ internal class BetaConversationHost(
         }
 }
 
-private fun readResource(path: String): String =
-    BetaConversationHost::class.java.classLoader.getResourceAsStream(path)
-        ?.use { String(it.readBytes(), Charsets.UTF_8) }
-        ?: error("Missing packaged file: $path")
-
 /** The beta master's own draft prompt; it names only the six tools the shelf leaves visible. */
-internal fun betaMasterPrompt(): String = readResource("superagent-beta/prompts/orchestrator.md")
+internal fun betaMasterPrompt(): String = ModelText.text("harness/superagent-beta/master")
 
 /** The same identities AssistantIngress.submit uses, so the engine treats the message as one event. */
 internal fun betaUserTrigger(runtime: WorkspaceRuntime, origin: DispatchOrigin, text: String): Trigger {

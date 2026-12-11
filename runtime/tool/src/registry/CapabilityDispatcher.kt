@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.inspectModelCalls
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.ToolFailures
 import com.mindtravel.reduction.runtime.tool.ToolInvocationAborted
@@ -51,7 +52,8 @@ class CapabilityDispatcher(
         onRawResult: ((ToolExecution) -> Unit)? = null
     ): ToolExecution {
         val capability = registry.find(name)
-            ?: return ToolExecution("未知工具：$name", status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
+            ?: return ToolExecution(ModelText.text("runtime/tool/unknown_tool", "name" to name),
+                status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
         val arguments = try {
             JSONObject(argumentsJson)
         } catch (failure: Exception) {

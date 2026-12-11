@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.tool.registry
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
@@ -171,7 +173,7 @@ class ToolRegistry(
 
         val SUMMARY = ToolParam(
             "summary",
-            "用一句不超过二十个字的话说明这次调用在做什么，给用户看。写能读顺的话，不写代码、路径和网址。",
+            ModelText.text("tool/registry/param/summary"),
             required = true
         )
     }

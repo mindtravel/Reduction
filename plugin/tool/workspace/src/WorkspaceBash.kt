@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.shellPath
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
@@ -358,12 +360,12 @@ internal class WorkspaceBash(
     companion object {
         fun supervisor(platform: CompanyPlatform) = platform.workspaceSupervisor(bootstrap)
 
-        val specification = ToolSpec("shell", "在断网 Shell 中执行工作区命令。工作目录、挂载范围、限时和后台执行按本次会话授权检查。", listOf(
-            ToolParam("command", "要运行的 Bash 脚本。修改工作区授权时省略。", false),
-            ToolParam("summary", "本次操作的简要说明。", false),
-            ToolParam("timeoutSeconds", "命令限时秒数。", false, jsonType = JsonType.Integer),
-            ToolParam("workspaceWritable", "单独提交，修改工作区读写设置。", false, jsonType = JsonType.Boolean),
-            ToolParam("run_in_background", "在获得授权后后台运行。", false, jsonType = JsonType.Boolean)
+        val specification = ToolSpec("shell", ModelText.text("tool/shell/description"), listOf(
+            ToolParam("command", ModelText.text("tool/shell/param/command"), false),
+            ToolParam("summary", ModelText.text("tool/shell/param/summary"), false),
+            ToolParam("timeoutSeconds", ModelText.text("tool/shell/param/timeoutSeconds"), false, jsonType = JsonType.Integer),
+            ToolParam("workspaceWritable", ModelText.text("tool/shell/param/workspaceWritable"), false, jsonType = JsonType.Boolean),
+            ToolParam("run_in_background", ModelText.text("tool/shell/param/run_in_background"), false, jsonType = JsonType.Boolean)
         ))
 
         fun discardInputs(ticketFolder: File) {

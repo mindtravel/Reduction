@@ -15,6 +15,7 @@ import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
@@ -122,7 +123,7 @@ class BetaConversationIntegrationTest {
                 "search_cards", "read_card", "submit_reply"), gateway.toolNames.single().toSet())
             val history = runtime.inbox.messages(runtime.masterId, SessionBox.history)
                 .map { it.message() }
-            assertTrue(history.any { it.optString("role") == "tool" && it.optString("content") == "答复已提交" })
+            assertTrue(history.any { it.optString("role") == "tool" && it.optString("content") == ModelText.text("tool/submit_reply/success") })
         } finally { owner.close() }
     }
 

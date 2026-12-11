@@ -1,0 +1,1 @@
+［包含 {words} 的片：{pieces}，共 {count} 片］

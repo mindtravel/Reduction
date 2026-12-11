@@ -2,6 +2,7 @@ package com.mindtravel.reduction.runtime.tool
 
 import com.mindtravel.reduction.runtime.api.HttpStatusException
 import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONException
@@ -29,7 +30,8 @@ internal object ToolFailures {
     private val bearer = Regex("(?i)\\bbearer\\s+[\\w.~+/=-]+")
 
     fun resultFor(error: Throwable): ToolExecution =
-        ToolExecution("工具执行失败：${reason(error)}", status = ToolExecution.Status.FAILED, errorCode = codeFor(error))
+        ToolExecution(ModelText.text("runtime/tool/failure/prefix") + reason(error),
+            status = ToolExecution.Status.FAILED, errorCode = codeFor(error))
 
     fun codeFor(error: Throwable): String = when (error) {
         is ToolProblem -> error.code

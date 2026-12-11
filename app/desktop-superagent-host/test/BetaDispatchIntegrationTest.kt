@@ -101,7 +101,7 @@ class BetaDispatchIntegrationTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
             val lastUser = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
-            if (system.startsWith("你是这台电脑上的 Super-agent")) {
+            if (system == betaMasterPrompt()) {
                 masterSystemPrompts += system
                 masterMessages += lastUser
                 masterTools += request.tools.map { it.name }
