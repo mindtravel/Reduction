@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
+import installed_http_check as httpcheck
 import internal_build as builder
 import run_release_gate
 import source_archive
@@ -35,6 +36,33 @@ def quick_ui_fixture(schema=3):
     matrices[6] = (*matrices[5], "dividers")
     return {"schema": schema, "mode": "quick", "status": "passed",
             "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
+
+
+def http_frontend_fixture(jar_sha, assets):
+    return {
+        "schema": 3, "status": "passed", "negativeControl": None, "desktopJarSha256": jar_sha,
+        "assetManifestSha256": httpcheck.manifest_digest(assets),
+        "scenarios": [{
+            "id": "installed-http", "status": "passed",
+            "steps": [{"label": "fixture http check", "status": "passed"}],
+            "assets": assets, "assetManifestSha256": httpcheck.manifest_digest(assets),
+            "settings": {"autoSpeakBefore": True, "autoSpeakAfter": False, "saved": True},
+            "card": {"cardId": "fixture-card", "createdStatus": "created", "savedStatus": "saved",
+                     "path": "regression/path-sample", "resolvedId": "fixture-card", "listed": True,
+                     "seededText": "first body", "editedText": "edited body",
+                     "documentSha256": "a" * 64, "editedDocumentSha256": "b" * 64},
+            "history": {"before": [], "after": [], "reload": [], "ids": []},
+            "reload": {"indexSha256": assets["index.html"], "historySame": True},
+            "host": {"pid": 4321, "ready": True},
+            "shutdown": {"pid": 4321, "state": "gone"},
+        }],
+    }
+
+
+def write_http_evidence(snapshot, distribution, evidence):
+    manifest, jar_sha = httpcheck.write_manifest(snapshot, distribution, evidence)
+    (evidence / "report.json").write_text(json.dumps(http_frontend_fixture(jar_sha, manifest["assets"])))
+    return jar_sha
 
 
 def frontend_fixture(jar_sha, schema=1):
@@ -272,6 +300,42 @@ class FrontendReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "screenshot"):
             verify(current)
 
+    def test_browserless_report_binds_assets_history_and_the_stopped_host(self):
+        assets = {name: hashlib.sha256(name.encode()).hexdigest() for name in httpcheck.ASSETS}
+        manifest = {"schema": 1, "assets": assets, "assetManifestSha256": httpcheck.manifest_digest(assets),
+                    "desktopJarSha256": self.jar_sha}
+        (self.evidence / "asset-manifest.json").write_text(json.dumps(manifest))
+        current = http_frontend_fixture(self.jar_sha, assets)
+        self.report.write_text(json.dumps(current))
+        self.assertEqual(builder.verify_frontend_report(self.evidence, self.jar_sha, require_schema=3),
+                         builder.sha(self.report))
+        command = [sys.executable, "-B", str(Path(builder.__file__).with_name("verify_frontend_report.py")),
+                   "--require-schema", "3", "--evidence", str(self.evidence), "--jar", str(self.jar)]
+        self.assertEqual(subprocess.check_output(command, text=True).strip(), builder.sha(self.report))
+        for location, value in [
+            (("scenarios", 0, "id"), "desktop-mouse"),
+            (("scenarios", 0, "card", "savedStatus"), "created"),
+            (("scenarios", 0, "card", "resolvedId"), "another-card"),
+            (("scenarios", 0, "card", "editedDocumentSha256"), "a" * 64),
+            (("scenarios", 0, "history", "after"), [{"id": "1", "role": "user", "content": "x"}]),
+            (("scenarios", 0, "reload", "historySame"), False),
+            (("scenarios", 0, "reload", "indexSha256"), "0" * 64),
+            (("scenarios", 0, "shutdown", "state"), "alive"),
+            (("assetManifestSha256",), "0" * 64),
+        ]:
+            with self.subTest(location=location):
+                result = json.loads(json.dumps(current))
+                item = result
+                for key in location[:-1]:
+                    item = item[key]
+                item[location[-1]] = value
+                self.report.write_text(json.dumps(result))
+                with self.assertRaises(ValueError):
+                    builder.verify_frontend_report(self.evidence, self.jar_sha, require_schema=3)
+        self.report.write_text(json.dumps(frontend_fixture(self.jar_sha, 2)))
+        with self.assertRaisesRegex(ValueError, "schema 3"):
+            builder.verify_frontend_report(self.evidence, self.jar_sha, require_schema=3)
+
     def test_rejects_incomplete_results_and_cross_batch_evidence(self):
         for location, value in [
             (("negativeControl",), "reject-move"), (("scenarios",), []),
@@ -363,27 +427,38 @@ class FrontendPlatformTest(unittest.TestCase):
 
 
 class ReleaseGateFrontendTest(unittest.TestCase):
-    def test_the_gate_runs_the_shared_journey_under_the_windows_java(self):
+    def test_the_gate_runs_the_shared_http_check_under_the_windows_java(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             java = root / "java"
             java.write_text("#!/bin/sh\nexit 0\n")
             java.chmod(0o755)
-            calls = []
+            calls, checks = [], []
 
             def fake_run(command, **kwargs):
                 calls.append((list(command), kwargs.get("env", {})))
                 return subprocess.CompletedProcess(command, 0)
 
+            def fake_http(source, distribution, evidence, selected_java, **kwargs):
+                checks.append((source, distribution, evidence, selected_java, kwargs.get("env", {})))
+
             with patch.dict(os.environ, {"REDUCTION_WINDOWS_JAVA": str(java)}, clear=True), \
+                    patch.object(run_release_gate.installed_http_check, "run", side_effect=fake_http), \
                     patch("run_release_gate.subprocess.run", side_effect=fake_run):
                 status = run_release_gate.frontend(
                     root, Path("platform/windows/build/install/reduction"), root / "frontend", False)
             self.assertEqual(0, status)
-            journeys = [call for call in calls if call[0] == list(builder.FRONTEND_JOURNEY)]
-            self.assertEqual(1, len(journeys))
-            self.assertEqual(str(java), journeys[0][1]["REDUCTION_TEST_JAVA"])
-            self.assertEqual(str(java), journeys[0][1]["REDUCTION_WINDOWS_JAVA"])
+            self.assertEqual(1, len(checks))
+            source, distribution, evidence, selected_java, env = checks[0]
+            self.assertEqual(root, source)
+            self.assertEqual((root / "platform/windows/build/install/reduction").resolve(), distribution)
+            self.assertEqual(root / "frontend", evidence)
+            self.assertEqual(str(java), selected_java)
+            self.assertEqual(str(java), env["REDUCTION_TEST_JAVA"])
+            self.assertEqual(str(java), env["REDUCTION_WINDOWS_JAVA"])
+            verify = [command for command, _ in calls if "--require-schema" in command]
+            self.assertEqual(1, len(verify))
+            self.assertEqual("3", verify[0][verify[0].index("--require-schema") + 1])
 
 
 class InternalBuildTest(unittest.TestCase):
@@ -609,10 +684,9 @@ class InternalBuildTest(unittest.TestCase):
             return builder.build_internal(self.repo, state)
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
-    def test_frontend_runs_frozen_npm_entry_in_empty_evidence_directory(self):
+    def test_frontend_runs_quick_ui_and_browserless_check_in_empty_evidence_directory(self):
         self.write("dev/checks/package.json", json.dumps({
-            "name": "fixture", "scripts": {"test:ui": "node integration/ui-pipeline.mjs",
-                                          "test:frontend": "node integration/frontend-journey.mjs"}}))
+            "name": "fixture", "scripts": {"test:ui": "node integration/ui-pipeline.mjs"}}))
         self.write("dev/checks/device/windows/quick-template.json", json.dumps(quick_ui_fixture()))
         self.write("dev/checks/integration/ui-pipeline.mjs", '''
 import assert from "node:assert/strict";
@@ -624,31 +698,15 @@ mkdirSync(dir);
 copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), join(dir, "report.json"));''')
         self.write("dev/checks/package-lock.json", json.dumps({
             "name": "fixture", "lockfileVersion": 3, "packages": {"": {"name": "fixture"}}}))
-        self.write("dev/checks/device/windows/report-template.json", json.dumps(frontend_fixture("0" * 64, 2)))
-        (self.repo / "dev/checks/device/windows/fixture.png").write_bytes(PNG)
-        self.write("dev/checks/integration/frontend-journey.mjs", '''
-import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const { REDUCTION_UI_EVIDENCE, REDUCTION_TEST_JAVA, REDUCTION_TEST_LIBRARY, CHROME_PATH } = process.env;
-assert.deepEqual(readdirSync(REDUCTION_UI_EVIDENCE), []);
-const report = JSON.parse(readFileSync(new URL("../device/windows/report-template.json", import.meta.url)));
-for (const scene of report.scenarios) {
-    for (const image of scene.screenshots) {
-        writeFileSync(join(REDUCTION_UI_EVIDENCE, image), readFileSync(new URL("../device/windows/fixture.png", import.meta.url)));
-    }
-}
-writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
-    ...report, cwd: process.cwd(), REDUCTION_TEST_JAVA, REDUCTION_TEST_LIBRARY, CHROME_PATH,
-    desktopJarSha256: createHash("sha256").update(readFileSync(join(REDUCTION_TEST_LIBRARY, "desktop.jar"))).digest("hex")
-}));''')
         snapshot = self.root / "frozen"
         archive = self.root / "source.tar"
         write_source_archive(self.repo, archive, inventory(self.repo))
         snapshot.mkdir()
         unpack_source(archive, snapshot, builder.sha(archive))
-        self.write("dev/checks/integration/frontend-journey.mjs", "process.exit(23);")
+        for name in httpcheck.ASSETS:
+            target = snapshot / "build/generated/webAssets" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("fixture content " + name + "\n")
         evidence = self.root / "batch" / "journey"
         evidence.mkdir(parents=True)
         distribution = snapshot / "device/windows/build/install/reduction"
@@ -661,12 +719,16 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         env = {**os.environ, "HOME": str(self.root), "REDUCTION_WINDOWS_JAVA": str(fake_java),
                "NPM_CONFIG_OFFLINE": "true",
                "NPM_CONFIG_CACHE": str(self.root / "npm-cache"), "NPM_CONFIG_USERCONFIG": os.devnull}
-        with patch.dict(os.environ, {"CHROME_PATH": "/fixture/chrome"}):
+
+        def fake_http(source, selected, target, java, **kwargs):
+            return write_http_evidence(source, selected, target)
+
+        with patch.dict(os.environ, {"CHROME_PATH": "/fixture/chrome"}), \
+                patch.object(httpcheck, "run", side_effect=fake_http):
             builder.verify_frontend(snapshot, distribution, evidence, env)
-        self.assertEqual(json.loads((evidence / "report.json").read_text()), {
-            **frontend_fixture(builder.sha(jar), 2),
-            "cwd": str(snapshot / "dev/checks"), "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
-            "REDUCTION_TEST_JAVA": str(fake_java), "CHROME_PATH": "/fixture/chrome"})
+        expected = http_frontend_fixture(builder.sha(jar), httpcheck.asset_manifest(snapshot))
+        self.assertEqual(json.loads((evidence / "report.json").read_text()), expected)
+        self.assertEqual(json.loads((evidence / "asset-manifest.json").read_text())["assets"], expected["scenarios"][0]["assets"])
         self.assertTrue((evidence.parent / "npm.log").is_file())
         self.assertEqual(json.loads((evidence.parent / "ui-regression/report.json").read_text()), quick_ui_fixture())
         # Even an exit code of zero cannot admit a missing or failing quick report.
@@ -683,8 +745,12 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         with self.assertRaises(subprocess.CalledProcessError):
             builder.verify_frontend(snapshot, distribution, retry, env)
         self.assertFalse((retry / "report.json").exists())
-        with patch("internal_build.subprocess.run"), patch.object(builder, "windows_java_runs", return_value=True):
-            jar.write_bytes(b"another build")
+        def mutating_http(source, selected, target, java, **kwargs):
+            write_http_evidence(source, selected, target)
+            (selected / "lib/desktop.jar").write_bytes(b"another build")
+
+        with patch("internal_build.subprocess.run"), patch.object(builder, "windows_java_runs", return_value=True), \
+                patch.object(httpcheck, "run", side_effect=mutating_http):
             with self.assertRaisesRegex(ValueError, "frozen desktop JAR"):
                 builder.verify_frontend(snapshot, distribution, evidence, env)
 

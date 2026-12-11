@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 
+import installed_http_check
 import internal_build
 
 
@@ -49,10 +50,10 @@ def frontend(repo, distribution, evidence, allow_not_run):
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)
-    subprocess.run(list(internal_build.FRONTEND_JOURNEY), cwd=repo, env=env, check=True)
+    installed_http_check.run(repo, (repo / distribution).resolve(), target, java, env=env)
     jar = (repo / distribution / "lib/desktop.jar").resolve()
     subprocess.run([sys.executable, "-B", str(repo / "dev/release/verify_frontend_report.py"),
-                    "--require-chat", "--evidence", str(target), "--jar", str(jar)],
+                    "--require-schema", "3", "--evidence", str(target), "--jar", str(jar)],
                    cwd=repo, env=env, check=True)
     return 0
 
