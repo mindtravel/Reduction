@@ -28,6 +28,9 @@ internal class BetaConversationRelay(
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "superagent-beta-conversation").apply { isDaemon = true }
     },
+    /** The one place a standing reply is persisted; a test can hold it to expose concurrent flushes. */
+    private val deliver: (String, String, String?, Long, String?) -> Boolean =
+        { id, summary, spoken, at, full -> conversation().acceptStandingReply(id, summary, spoken, at, full) },
 ) : AutoCloseable {
     /** One chat turn waiting for the master's terminal output. */
     internal class Turn {
@@ -159,13 +162,17 @@ internal class BetaConversationRelay(
         synchronized(lock) { queued = pending.values.toList() }
         var retry = false
         for (item in queued) {
-            val saved = runCatching { conversation().acceptStandingReply(item.id, item.summary, item.spoken, item.at, item.fullReply) }
+            val saved = runCatching { deliver(item.id, item.summary, item.spoken, item.at, item.fullReply) }
                 .getOrDefault(false)
             if (saved) synchronized(lock) { pending.remove(item.id) } else retry = true
         }
         flushing.set(false)
-        if (retry && !closed.get() && synchronized(lock) { pending.isNotEmpty() })
-            runCatching { scheduler.schedule(::flush, 1, TimeUnit.SECONDS) }
+        if (closed.get()) return
+        // A relayed result can be queued while this flush is running. If the flush had no failed
+        // item it must still look again: otherwise that newly queued result waits forever.
+        if (!synchronized(lock) { pending.isNotEmpty() }) return
+        if (retry) runCatching { scheduler.schedule(::flush, 1, TimeUnit.SECONDS) }
+        else schedule()
     }
 
     /** Permanent shutdown of the relay itself, not of one runtime it follows. */

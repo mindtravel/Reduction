@@ -25,6 +25,7 @@ class BetaConversationEngineTest {
         var promptedId: String? = null
         var promptedText: String? = null
         var promptedMode: DeliveryMode? = null
+        var cancels = 0
         var respond: (NativeSessionListener) -> Unit = {}
 
         override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
@@ -47,7 +48,7 @@ class BetaConversationEngineTest {
         override fun removePending(sessionId: String, messageId: String): CompletionStage<Unit> = error("removePending is not used")
         override fun exists(sessionId: String): Boolean = error("exists is not used")
         override fun running(sessionId: String): Boolean = error("running is not used")
-        override fun cancel(sessionId: String, keepInbox: Boolean) = Unit
+        override fun cancel(sessionId: String, keepInbox: Boolean) { cancels++ }
         override fun whenIdle(sessionId: String): CompletionStage<Unit> = error("whenIdle is not used")
         override fun lastAssistantText(sessionId: String): String = error("lastAssistantText is not used")
         override fun resume(sessionId: String): CompletionStage<Unit> = error("resume is not used")
@@ -99,6 +100,25 @@ class BetaConversationEngineTest {
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(emptyList<String>(), callbacks.completed)
         assertTrue(callbacks.failed.single().contains("模型掉线"))
+    }
+
+    @Test fun aSilentMasterFailsWithinTheBoundAndTheNextTurnStillRuns() {
+        val sessions = FakeSessions(master)
+        val submitted = StructuredReply("摘要。", "摘要。", "正文。")
+        var calls = 0
+        sessions.respond = { listener ->
+            calls++
+            if (calls > 1) listener.output(master, submitted.toJson().toString())
+        }
+        val callbacks = RecordingCallbacks()
+        val engine = BetaConversationEngine(turnTimeoutMs = 150L) { BetaConversationRuntime(master, sessions) }
+
+        engine.run(request("turn-1", "第一条"), ToolRegistry(emptyList()), callbacks)
+        assertEquals(listOf(BetaConversationEngine.NO_RESULT), callbacks.failed)
+        assertTrue("a timed-out master must be cancelled to release the next message", sessions.cancels >= 1)
+
+        engine.run(request("turn-2", "第二条"), ToolRegistry(emptyList()), callbacks)
+        assertEquals(listOf(submitted.toJson().toString()), callbacks.completed)
     }
 
     @Test fun outputAndIdleAndErrorStillProduceOneTerminalCallback() {

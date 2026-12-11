@@ -28,6 +28,7 @@ fun main() {
     val casesFile = File(property("deliveryBenchmarkCasesFile"))
     val casesRoot = casesFile.parentFile.parentFile
     val timeoutMinutes = property("deliveryBenchmarkTimeoutMinutes").toLong()
+    val turnTimeoutSeconds = property("deliveryBenchmarkTurnTimeoutSeconds").toLong()
     val selectors = property("deliveryBenchmarkCases").split(',').map(String::trim).filter(String::isNotEmpty)
     val all = BenchmarkCases.read(casesFile)
     val cases = if (selectors == listOf("all")) all else selectors.map { selector ->
@@ -43,14 +44,14 @@ fun main() {
     val startedAll = System.nanoTime()
     val results = if (sequential) {
         cases.map { case ->
-            try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key, casesRoot, true) }
+            try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true) }
             catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
         }
     } else {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(cases.size.coerceAtLeast(1))
         val futures = cases.map { case ->
             pool.submit<Boolean> {
-                try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key, casesRoot, false) }
+                try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, false) }
                 catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
             }
         }
@@ -96,12 +97,13 @@ private fun runCase(
     runsRoot: File,
     runId: String,
     timeoutMinutes: Long,
+    turnTimeoutSeconds: Long,
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
 ): Boolean {
     if (case.turns.isNotEmpty()) {
-        return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key, casesRoot, configurePrompts)
+        return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, configurePrompts)
     }
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
@@ -229,6 +231,7 @@ private fun runConversationCase(
     runsRoot: File,
     runId: String,
     timeoutMinutes: Long,
+    turnTimeoutSeconds: Long,
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
@@ -258,10 +261,16 @@ private fun runConversationCase(
             .put("startedAt", startedWall.toString()).put("runId", runId))
         val user = ConversationUser(chain, run, case.persona, case.turns.joinToString("。") { it.say })
         val deadline = startedNs + TimeUnit.MINUTES.toNanos(timeoutMinutes)
+        val turnBudget = TimeUnit.SECONDS.toNanos(turnTimeoutSeconds)
         val records = mutableListOf<TurnRecord>()
         for ((index, turn) in case.turns.withIndex()) {
             val number = index + 1
-            if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) waitForDelivery(chain, user, deadline)
+            if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) {
+                val deliveryDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
+                if (!waitForDelivery(chain, user, deliveryDeadline)) {
+                    failTurn(case, run, chain, number, "交付", turnTimeoutSeconds, startedNs)
+                }
+            }
             user.pump()
             val beforeIds = chain.savedConversation().map { it.id }.toSet()
             val beforeTriggers = conversationTriggers(chain)
@@ -269,12 +278,13 @@ private fun runConversationCase(
             val started = System.nanoTime()
             check(chain.submitText(turn.say)) { "[${case.id}] the desktop conversation refused turn $number" }
             run.trace(JSONObject().put("source", "user").put("turn", number).put("say", turn.say))
-            val reply = awaitAssistantReply(chain, user, beforeIds, deadline)
-                ?: throw IllegalStateException("[${case.id}] turn $number produced no saved reply")
+            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
+            val reply = awaitAssistantReply(case, run, chain, user, beforeIds, savedUser?.id,
+                TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
+                number, turnTimeoutSeconds, startedNs)
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             val afterTriggers = conversationTriggers(chain)
             val created = (afterTriggers.keys - beforeTriggers.keys).map { afterTriggers.getValue(it) }
-            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
             val tools = savedUser?.let { AssistantTurnTools.read(chain.log, it.id) }.orEmpty()
             val slow = number < case.confirmationTurn && elapsedMs > TimeUnit.SECONDS.toMillis(case.liveTurnBudgetSeconds)
             val spoken = chain.speech.since(speechMark)
@@ -289,7 +299,8 @@ private fun runConversationCase(
                 .put("spoken", JSONArray(spoken))
                 .put("reply", reply.content.take(400)).put("slow", slow))
         }
-        val workEnded = records.none { it.requestsCreated > 0 } || waitForDelivery(chain, user, deadline)
+        val workEnded = records.none { it.requestsCreated > 0 } ||
+            waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
         user.pump()
         val conversationEntries = chain.savedConversation()
         run.deliveryFile("conversation.jsonl",
@@ -456,21 +467,58 @@ private fun conversationTriggers(chain: BenchmarkChain): Map<String, TriggerSnap
     return found
 }
 
+/**
+ * A live turn that produced nothing is a failed case, not an invitation to wait out the run.
+ * Record what the run looked like at that moment so the next fix starts from facts.
+ */
+private fun failTurn(case: BenchmarkCase, run: BenchmarkRunDirectory, chain: BenchmarkChain,
+                     turn: Int, phase: String, seconds: Long, startedNs: Long): Nothing {
+    val states = personalStates(chain).joinToString("、").ifEmpty { "no-ticket" }
+    val last = runCatching { DiagnosticDigestReader.read(chain.log).interesting.lastOrNull() }.getOrNull()
+    val lastEvent = last?.let { it.optString("eventType") + "@" + it.optLong("elapsedMs") + "ms" } ?: "无"
+    run.trace(JSONObject().put("source", "timeout").put("phase", phase).put("turn", turn)
+        .put("ticketStates", states).put("lastEvent", lastEvent)
+        .put("elapsedMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)))
+    throw IllegalStateException("[${case.id}] " +
+        TurnTimeouts.describe(turn, phase, seconds, states, lastEvent))
+}
+
+/**
+ * Waits for this turn's saved answer. A turn whose conversation already reported a terminal
+ * failure can never produce one, so it fails at once instead of waiting for the turn budget.
+ */
 private fun awaitAssistantReply(
+    case: BenchmarkCase,
+    run: BenchmarkRunDirectory,
     chain: BenchmarkChain,
     user: ConversationUser,
     beforeIds: Set<String>,
+    userMessageId: String?,
     deadline: Long,
-): com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry? {
+    turn: Int,
+    seconds: Long,
+    startedNs: Long,
+): com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry {
     while (System.nanoTime() < deadline) {
         chain.wake()
         user.pump()
         chain.savedConversation().lastOrNull { it.role == "assistant" && it.id !in beforeIds &&
             !WorkspaceDeliveryNaming.isResultLine(it.id) }?.let { return it }
+        if (userMessageId != null && chatTurnFailed(chain, userMessageId)) {
+            failTurn(case, run, chain, turn, "回复失败", seconds, startedNs)
+        }
         Thread.sleep(200)
     }
-    return null
+    failTurn(case, run, chain, turn, "回复", seconds, startedNs)
 }
+
+/** The conversation recorded a terminal failure for this user message, so no reply is coming. */
+private fun chatTurnFailed(chain: BenchmarkChain, messageId: String): Boolean = runCatching {
+    val rows = chain.log.readTrace(messageId)
+    (0 until rows.length()).any {
+        rows.optJSONObject(it)?.optString("eventType") in setOf("chat.failed", "chat.cancelled")
+    }
+}.getOrDefault(false)
 
 /** Waits until the work handed over earlier ended: a personal ticket in a terminal state or a card. */
 /**
