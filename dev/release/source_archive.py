@@ -39,6 +39,7 @@ ROOT_FILES = {
     "docs/plugin/standard/settings/shared-model-settings.md",
     "docs/data/sync/model-settings.md",
     "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
+    "docs/plugin/harness/superagent-beta.md",
     "docs/plugin/harness/model-harness-protocol.md",
     "docs/plugin/model/model-harness-boundary.md",
     "docs/plugin/standard/settings/model-resolution.md",

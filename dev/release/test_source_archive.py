@@ -341,6 +341,11 @@ class SourceArchiveTest(unittest.TestCase):
                 self.assertTrue((ROOT / name).is_file())
                 self.assertTrue(selected(name), name)
 
+    def test_the_document_the_tool_step_check_reads_is_frozen(self):
+        # BetaToolStepsTest verifies its traces against the state diagram in this document;
+        # without it the frozen gate fails where the checkout passes.
+        self.assertTrue(selected("docs/plugin/harness/superagent-beta.md"))
+
     def test_every_module_gradle_registers_is_frozen(self):
         # settings.gradle.kts registers a module wherever a build file exists; the frozen
         # source must carry every one of them or the frozen build cannot resolve its projects.
