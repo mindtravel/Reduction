@@ -333,6 +333,17 @@ class SourceArchiveTest(unittest.TestCase):
                 self.assertTrue((ROOT / name).is_file())
                 self.assertTrue(selected(name))
 
+    def test_every_prompt_catalog_body_is_frozen(self):
+        # ModelText loads the catalog at class initialization. A body missing from the frozen
+        # source fails every test that touches a tool, so every catalog byte is release input.
+        catalog = json.loads((ROOT / "runtime/api/resources/prompts/catalog/catalog.json")
+                             .read_text(encoding="utf-8"))
+        for row in catalog["entries"]:
+            name = "runtime/api/resources/prompts/catalog/" + row["file"]
+            with self.subTest(id=row["id"]):
+                self.assertTrue((ROOT / name).is_file())
+                self.assertTrue(selected(name), name)
+
     def test_every_module_gradle_registers_is_frozen(self):
         # settings.gradle.kts registers a module wherever a build file exists; the frozen
         # source must carry every one of them or the frozen build cannot resolve its projects.
