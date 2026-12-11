@@ -7,6 +7,11 @@ interface ChatCallbacks {
     /** Called before a tool can commit an effect. False stops the turn before the call. */
     fun beforeToolExecution(): Boolean = true
     fun onToken(text: String)
+    /**
+     * A step sentence the turn may speak once, before any later step. [summary] is already
+     * shown by [onToolStarted]; this is only the voice, and only the first call of a turn is read.
+     */
+    fun onToolStep(summary: String) = Unit
     /** [summary] is the one line shown for this call. */
     fun onToolStarted(name: String, summary: String, arguments: String)
     /** [handedTo] names the workspace when this call handed work over and it was taken. */

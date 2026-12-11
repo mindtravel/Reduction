@@ -61,7 +61,7 @@ flowchart LR
 
 主线在忙期间你连说几句，都接在同一条旁支上，并回时整段一起并入。
 
-### 状态与边
+### 旁支状态与边
 
 ```mermaid
 stateDiagram-v2
@@ -226,6 +226,8 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
+  state "这一轮还没念过步骤话" as Quiet
+  state "这一轮已念过步骤话" as Run
   [*] --> Quiet
   Quiet --> Run: TS01 工具开始，显示一行并念这一句
   Run --> Run: TS02 同一串里的下一个工具，只显示

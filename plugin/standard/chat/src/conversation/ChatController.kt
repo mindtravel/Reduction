@@ -75,6 +75,7 @@ class ChatController(
         var generated = false
         var receivedToken = false
         var spoken = false
+        var stepSpoken = false
         var closed = false
         var job: Job? = null
         fun checkAuthorization() = check(authorized()) { "原工作区或手机授权已变化，已停止处理答复" }
@@ -311,13 +312,22 @@ class ChatController(
             speech.push(reply.id, text)
         }
 
+        override fun onToolStep(summary: String) {
+            if (!isCurrent(reply) || reply.stepSpoken) return
+            // The first step sentence of this turn is the only one read; later steps stay visual.
+            reply.stepSpoken = true
+            if (summary.isBlank() || !speaks()) return
+            speech.push(reply.id, summary)
+        }
+
         override fun onToolStarted(name: String, summary: String, arguments: String) {
             if (!isCurrent(reply)) return
             if (structured && name == SubmitReplyTool.NAME) return
             Logs.add("chat tool started=$name")
             reply.record("chat.tool.started", name)
-            // Text before a tool call is a preamble the UI discards; stop saying it.
-            speech.restart(reply.id)
+            // Text before a tool call is a preamble the UI discards; stop saying it. Once this
+            // turn's step sentence is being read, leave it playing through the later steps.
+            if (!reply.stepSpoken) speech.restart(reply.id)
             emitter.onToolStarted(reply.id, name, summary, arguments)
         }
 

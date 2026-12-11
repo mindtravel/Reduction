@@ -297,6 +297,8 @@ internal class DesktopSuperAgent(
             diagnostic = { diagnostic(it) },
             observation = { info, type, value ->
                 diagnostic(info).event("workspace." + type, value)
+                if (info != null && (type == "tool.started" || type == "tool.completed"))
+                    standing?.observe(info, type, value)
                 // Acceptance is the moment the host grants the ticket its one authorization.
                 if (type == "ticket.created") {
                     value.optJSONObject("data")?.optString("ticketId")?.takeIf { it.isNotEmpty() }?.let { id ->
