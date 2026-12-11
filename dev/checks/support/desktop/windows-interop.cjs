@@ -13,6 +13,7 @@ const net = require('node:net');
 const path = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
 
+// One relay process carries one TCP connection; each direction has its own pump.
 const RELAY_SOURCE = `import java.io.*;
 import java.net.*;
 public class Relay {
@@ -24,7 +25,10 @@ public class Relay {
         try {
           new FileInputStream(FileDescriptor.in).transferTo(socket.getOutputStream());
           socket.shutdownOutput();
-        } catch (IOException ignored) {}
+        } catch (IOException error) {
+          // Surfaced by spawnRelay; a swallowed error here is an invisible lost connection.
+          System.err.println("RELAY_UP_ERROR " + error.getClass().getSimpleName() + ": " + error.getMessage());
+        }
       });
       up.setDaemon(true);
       up.start();
@@ -100,13 +104,18 @@ function spawnRelay(java, relay, port) {
   const args = relay.classes
     ? ['-cp', relay.classes, 'Relay', String(port)] : [relay.source, String(port)];
   const child = spawn(java, args, {stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
-  const state = {child, winPid: null, exited: false, marker: relay.marker};
-  let stderr = '';
+  const state = {child, winPid: null, exited: false, marker: relay.marker, stderr: '', spawnError: null};
+  child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => {
-    stderr = (stderr + chunk).slice(-4096);
-    const match = /RELAY_PID (\d+)/.exec(stderr);
+    state.stderr = (state.stderr + chunk).slice(-4096);
+    const match = /RELAY_PID (\d+)/.exec(state.stderr);
     if (match && state.winPid === null) state.winPid = Number(match[1]);
+    for (const line of chunk.split(/\r?\n/)) {
+      // Keep a relay failure visible instead of swallowing it with the stream.
+      if (line.startsWith('RELAY_UP_ERROR')) process.stderr.write('windows-interop: ' + line + '\n');
+    }
   });
+  child.on('error', error => { state.spawnError = error; });
   child.on('close', () => { state.exited = true; });
   return state;
 }
@@ -142,22 +151,41 @@ async function stopOwned(pid, marker) {
 async function bridgePort(java, relay, port) {
   const sockets = new Set();
   const relays = [];
-  const server = net.createServer(socket => {
-    const state = spawnRelay(java, relay, port);
+  // allowHalfOpen keeps the writable side alive after the caller sends FIN: an HTTP
+  // client that half-closes once its request is complete must still receive the
+  // response. With Node's default, the response side ended immediately and the
+  // served bytes were lost (windows-interop.test.cjs pins this down).
+  const server = net.createServer({allowHalfOpen: true}, socket => {
+    let state;
+    try { state = spawnRelay(java, relay, port); }
+    catch { socket.destroy(); return; }
     relays.push(state);
     sockets.add(socket);
+    let finished = false;
+    // End the writable side only once the relay has flushed its last bytes; a bare
+    // destroy here truncates the tail of a half-closed response.
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { socket.end(); } catch {}
+    };
     const close = () => {
       sockets.delete(socket);
       try { state.child.stdin.end(); } catch {}
       setTimeout(() => { if (!state.exited) { try { state.child.kill(); } catch {} } }, 250).unref();
     };
-    for (const stream of [socket, state.child.stdin, state.child.stdout]) {
-      stream.on('error', () => socket.destroy());
-    }
+    // A failed write in either direction is a real connection failure. Once the
+    // relay has exited, its stdout is finished and the drain path owns the socket.
+    socket.on('error', () => socket.destroy());
+    state.child.stdin.on('error', () => { if (!state.exited) socket.destroy(); });
+    state.child.stdout.on('error', () => { if (!state.exited) socket.destroy(); });
     socket.on('close', close);
-    state.child.on('close', () => socket.destroy());
+    state.child.on('close', finish);
+    // Client → relay: end the relay's stdin on the caller's FIN so the target sees
+    // the half-close, but keep the socket writable so the response can still return.
     socket.pipe(state.child.stdin);
-    state.child.stdout.pipe(socket);
+    state.child.stdout.pipe(socket, {end: false});
+    state.child.stdout.on('end', finish);
   });
   const error = await new Promise(resolve => {
     server.once('error', resolve);
