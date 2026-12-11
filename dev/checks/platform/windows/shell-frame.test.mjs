@@ -40,7 +40,8 @@ function parse(frame) {
     'print(module.frame(json.loads(sys.argv[2])))',
   ].join('\n');
   return execFileSync('python3', ['-I', '-B', '-c', script, dispatcher, JSON.stringify(frame)],
-    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
+    // The dispatcher reads SystemRoot at import; the test supplies it rather than the product defaulting it.
+    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env, SystemRoot: 'C:/Windows'}}).trim();
 }
 
 test('the Windows supervisor accepts the shell frame WorkspaceBash writes', () => {

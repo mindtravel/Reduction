@@ -19,7 +19,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workspace_paths import bundled_git_executable, reachable_through_mounts
 
-SYSTEM = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+SYSTEM = Path(os.environ["SystemRoot"], "System32")
 HERE = Path(__file__).resolve().parent
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

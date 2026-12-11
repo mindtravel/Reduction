@@ -34,6 +34,7 @@ def quick_ui_fixture(schema=3):
     matrices[4] = (*matrices[3], "card-directory")
     matrices[5] = (*matrices[4], "card-directory-workspaces")
     matrices[6] = (*matrices[5], "dividers")
+    matrices[7] = tuple(name for name in matrices[6] if name != "question-inbox")
     return {"schema": schema, "mode": "quick", "status": "passed",
             "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
 
@@ -159,6 +160,20 @@ class FrontendReportTest(unittest.TestCase):
         self.report.write_text(json.dumps(quick_ui_fixture()))
         with self.assertRaises(ValueError):
             builder.verify_quick_report(self.evidence, allow_legacy=True)
+
+    def test_schema_seven_is_schema_six_without_the_question_inbox(self):
+        # The question inbox left with the two-layer chain. A report may not keep that stage under
+        # the new number, nor drop it under the old one.
+        current = quick_ui_fixture(7)
+        self.assertNotIn("question-inbox", [row["id"] for row in current["stages"]])
+        self.report.write_text(json.dumps(current))
+        self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
+        self.report.write_text(json.dumps({**quick_ui_fixture(6), "schema": 7}))
+        with self.assertRaisesRegex(ValueError, "all required passing stages"):
+            builder.verify_quick_report(self.evidence)
+        self.report.write_text(json.dumps({**current, "schema": 6}))
+        with self.assertRaisesRegex(ValueError, "all required passing stages"):
+            builder.verify_quick_report(self.evidence)
 
     def test_each_later_schema_requires_exactly_the_stage_it_added(self):
         # A report cannot claim a newer schema while leaving out the stage that schema introduced,
