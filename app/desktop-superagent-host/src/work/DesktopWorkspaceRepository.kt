@@ -21,7 +21,10 @@ class DesktopWorkspaceRepository(
     private val cards: CardRepository,
     sources: CardSources,
     protectedRoots: List<File>,
-    roots: (() -> List<Pair<Path, Boolean>>)? = null,
+    roots: () -> List<Pair<Path, Boolean>> = {
+        settings().agentDirectories.filter { it.projectId.isNotBlank() }
+            .map { platform.localPath(it.path).toPath() to it.writable }
+    },
 ) : WorkspaceRepository {
     private val scope = cards.cardWriteScope()
     private val policy = WorkspaceCardPolicy(platform, project, root, settings, sources, protectedRoots, grants,

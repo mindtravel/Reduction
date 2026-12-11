@@ -36,8 +36,9 @@ class WorkspaceFileToolProvider(
             platform: CompanyPlatform, cancellation: CancelSignal, checkAccess: () -> Unit,
             privateRoots: List<File>, ticketFolder: File, originals: WorkspaceShellInputs,
             cardsAvailable: () -> Boolean, cardCall: (JSONObject, DiagnosticSpan?) -> ToolExecution,
+            workingDirectory: File,
             mayManageWorkspace: () -> Boolean = { false }, updateWorkspaceAccess: ((Boolean) -> Unit)? = null,
-            workingDirectory: File? = null, environmentVariables: () -> Map<String, String> = { emptyMap() },
+            environmentVariables: () -> Map<String, String> = { emptyMap() },
             onUnconfirmedStop: (() -> Unit)? = null, supervisor: WorkspaceCommandSupervisor = WorkspaceBash.supervisor(platform),
             shellDefaultTimeoutSeconds: Int = 35, shellMaximumTimeoutSeconds: Int = 300
         ): WorkspaceShellTool = WorkspaceBash(platform, cancellation, checkAccess, privateRoots, ticketFolder,

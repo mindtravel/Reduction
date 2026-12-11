@@ -25,20 +25,19 @@ class WorkspaceFileAccess(
      */
     private val allowBoundOverProtected: Boolean = false,
     /**
-     * The optional multi-root grant: canonical directories with their own writable flag. The
-     * single-root harness leaves this null and keeps behaving exactly as before.
+     * The optional multi-root grant: canonical directories with their own writable flag. Defaults to
+     * every authorized directory in the current settings snapshot.
      */
-    roots: (() -> List<Pair<Path, Boolean>>)? = null
+    private val roots: () -> List<Pair<Path, Boolean>> = {
+        settings().agentDirectories.filter { it.projectId.isNotBlank() }
+            .map { localPath(it.path).toPath() to it.writable }
+    },
 ) : WorkspaceFilePolicy {
     private val bound = root.toPath().toRealPath()
     private val protectedPaths = protectedRoots.map { it.canonicalFile.toPath() }
-    private val initialWritable =
-        settings().agentDirectories.singleOrNull { it.projectId == project }?.writable ?: false
-    private val suppliedRoots: () -> List<Pair<Path, Boolean>> =
-        roots ?: { listOf(bound to initialWritable) }
     /** The whole (path, writable) set seen at construction; any change invalidates the binding. */
     private val authorized: List<Pair<Path, Boolean>> =
-        canonical(suppliedRoots()).sortedWith(primaryFirst())
+        canonical(roots()).sortedWith(primaryFirst())
 
     override fun requireBinding() = requireBinding(settings())
 
@@ -46,7 +45,7 @@ class WorkspaceFileAccess(
         val projectGrant = cfg.agentDirectories.singleOrNull { it.projectId == project }
         if (projectGrant == null || localPath(projectGrant.path).toPath().toRealPath() != bound)
             throw ToolProblem("permission", "工作区绑定已变化")
-        if (canonical(suppliedRoots()).sortedWith(primaryFirst()) != authorized)
+        if (canonical(roots()).sortedWith(primaryFirst()) != authorized)
             throw ToolProblem("permission", "工作区绑定已变化")
     }
 
@@ -55,16 +54,13 @@ class WorkspaceFileAccess(
         requireBinding(before)
         val access = requireNotNull(WorkspaceAccess.read(project,before,localPath))
         val writable = before.agentDirectories.single { it.projectId == project }.writable
-        val prohibited = protectedPaths + access.excluded.map { Path.of(it) }
         val check = {
             val current = settings()
             requireBinding(current)
             if (WorkspaceAccess.read(project,current,localPath) != access)
                 throw ToolProblem("permission", "Shell 运行期间工作区授权已变化，命令已停止")
         }
-        return WorkspaceShellBinding(writable, check, allowsPath = { path ->
-            path.startsWith(bound) && (allowBoundOverProtected || prohibited.none(path::startsWith))
-        }, mounts = mounts(before, writable))
+        return WorkspaceShellBinding(check, mounts(before, writable))
     }
 
     /** Every authorized root the Shell may mount, the bound root first, each with its own exclusions. */

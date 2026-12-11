@@ -34,8 +34,8 @@ class WorkspaceHostAuthority(
     val checkCurrent: (DesktopWorkspaceBinding) -> Unit,
     /** The persisted authorization for a ticket; may create its one sidecar record (side effect); null keeps the legacy workspace-only gate. */
     val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
-    /** The ticket's persisted workspace names; null is an old ticket without a record. Pure read. */
-    val ticketWorkspaces: (Ticket) -> List<String>? = { null },
+    /** The ticket's persisted workspace names; empty means the ticket named none. Pure read. */
+    val ticketWorkspaces: (Ticket) -> List<String> = { emptyList() },
 )
 
 /** The models this workspace calls and the person's conversation it reads from and writes back into. */

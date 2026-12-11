@@ -36,11 +36,11 @@ fun workspaceToolFactory(
     files: CardFileAccess,
     sources: CardSources,
     researchSettings: WorkspaceResearchSettings? = null,
-    /**
-     * Opt-in multi-root grant. The current harness leaves this null, so it keeps the one bound
-     * root; a beta caller can pass every authorized directory with its own writable flag.
-     */
-    roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
+    /** Every authorized directory with its own writable flag; defaults to the current settings. */
+    roots: () -> List<Pair<java.nio.file.Path, Boolean>> = {
+        settings().agentDirectories.filter { it.projectId.isNotBlank() }
+            .map { platform.localPath(it.path).toPath() to it.writable }
+    },
     /** The desk's to-do tool; null means this host keeps no to-dos, so workers are not offered `todo`. */
     memoTool: ChatTool? = null,
     registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit

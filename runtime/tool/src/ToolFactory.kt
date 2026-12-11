@@ -101,8 +101,8 @@ data class ToolBinding(
     val diagnostic: DiagnosticSpan? = null,
     val aroundCall: ((ToolInvocation, String, DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
     val workRecord: ToolWorkRecord? = null,
-    /** The ticket's workspace names; null is an old ticket without a record, empty means none named. */
-    val workspaces: () -> List<String>? = { null },
+    /** The ticket's workspace names; empty means the ticket named none. */
+    val workspaces: () -> List<String> = { emptyList() },
     /** The ticket capability allow-list; the default keeps the legacy workspace-only gate. */
     val permitsCapability: (String) -> Boolean = { true }
 )
