@@ -78,7 +78,7 @@ val attachmentFixtures by tasks.registering(JavaExec::class) {
 val standaloneCheck by tasks.registering(Exec::class) {
     group = "verification"
     description = "Check CARD formats and editing without launching either device host."
-    dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
+    dependsOn(attachmentFixtures, prepareCardBrowserDependencies)
     // Keep browser timing isolated from concurrently scheduled host and unit-test workers.
     mustRunAfter(":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
     workingDir(rootProject.projectDir)
@@ -116,7 +116,7 @@ val performanceCheck by tasks.registering(Exec::class) {
 tasks.register("modelCheck") {
     group = "verification"
     description = "Verify the test model, all standalone CARD contracts, and the real export lifecycle."
-    dependsOn(standaloneCheck, ":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":dev:checks:integration:desktop-windows:observeCardComponentOperations")
+    dependsOn(standaloneCheck)
 }
 
 val rendererZip by tasks.registering(Zip::class) {

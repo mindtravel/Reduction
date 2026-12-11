@@ -592,7 +592,11 @@ check() {
     if [ "$check_status" -ne 0 ]; then
         status="$check_status"
         timing_record check "$started"
-        reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+        if grep -q '^verifyRelease summary:' "$log" 2>/dev/null; then
+            awk '/^verifyRelease summary:/{found=1} found' "$log" >&2
+        fi
+        reason="$(grep -m1 '^verifyRelease summary:' "$log" 2>/dev/null | tr -d '\r')"
+        [ -n "$reason" ] || reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
         [ -n "$reason" ] || reason="exit status $status"
         printf 'check: failed: %s; log: %s\n' "${reason:0:500}" "$log" >&2
         timing_table

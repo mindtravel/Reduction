@@ -141,4 +141,3 @@ val desktopStartupPerformance by tasks.registering(Exec::class) {
 tasks.named("compileTestKotlin") {
     dependsOn(":dev:checks:integration:desktop-windows:compileTestKotlin", ":app:desktop-host:compileTestKotlin")
 }
-tasks.check { dependsOn(":dev:checks:integration:desktop-windows:check") }

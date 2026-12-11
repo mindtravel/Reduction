@@ -23,5 +23,3 @@ dependencies {
 }
 
 tasks.jar { archiveBaseName.set("superagent-runtime") }
-
-tasks.check { dependsOn(":dev:checks:integration:superagent-runtime:check") }

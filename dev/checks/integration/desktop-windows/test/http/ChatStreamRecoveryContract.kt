@@ -26,20 +26,7 @@ object ChatStreamRecoveryContract {
     }
     private fun snapshot(link: PageLink) = link.subscribe().let { try { take(it) } finally { it.close() } }
 
-    @JvmStatic fun main(args: Array<String>) {
-        offlineTurnsAndHistoryWindow()
-        originalWireAndEpoch()
-        atomicSubscriptionOrdering()
-        slowAndDisconnectedConsumers()
-        failedHistoryLeavesTaskStateAlone()
-        audioAndApprovalsAreNotReplayed()
-        println(JSONObject().put("chatStreamRecovery", "passed").put("checks", JSONArray(listOf(
-            "offline-A-to-B", "offline-terminal", "initial-active", "persist-before-done",
-            "same-name-tools", "wire-and-epoch", "atomic-order", "slow-and-disconnected",
-            "history-read-failure", "no-audio-or-approval-replay"))))
-    }
-
-    private fun offlineTurnsAndHistoryWindow() {
+    internal fun offlineTurnsAndHistoryWindow() {
         val history = AtomicReference(JSONArray().put(row("uA", "user", "Question A")).toString())
         val page = PageLink({ history.get() })
         check(snapshot(page).isNull("active"))
@@ -85,7 +72,7 @@ object ChatStreamRecoveryContract {
         }
     }
 
-    private fun originalWireAndEpoch() {
+    internal fun originalWireAndEpoch() {
         check(NativeEvent.ReplyBegin::class.java.getConstructor(String::class.java, String::class.java) != null)
         check(NativeEvent.AgentReplyBegin::class.java.getConstructor(String::class.java) != null)
         val events = mutableListOf<NativeEvent>()
@@ -105,7 +92,7 @@ object ChatStreamRecoveryContract {
         subscriber.close()
     }
 
-    private fun atomicSubscriptionOrdering() {
+    internal fun atomicSubscriptionOrdering() {
         val pool = Executors.newCachedThreadPool()
         try {
             val entered = CountDownLatch(1); val release = CountDownLatch(1); val reads = AtomicInteger()
@@ -146,7 +133,7 @@ object ChatStreamRecoveryContract {
         } finally { pool.shutdownNow() }
     }
 
-    private fun slowAndDisconnectedConsumers() {
+    internal fun slowAndDisconnectedConsumers() {
         val page = PageLink({ "[]" }, 4)
         val slow = page.subscribe(); val fast = page.subscribe(); take(fast)
         repeat(20) { page.onStatus("other", it.toString()); check(take(fast).getString("fn") == "onStatus") }
@@ -171,7 +158,7 @@ object ChatStreamRecoveryContract {
         } finally { release.countDown(); pool.shutdownNow() }
     }
 
-    private fun failedHistoryLeavesTaskStateAlone() {
+    internal fun failedHistoryLeavesTaskStateAlone() {
         val failing = AtomicBoolean(true)
         val page = PageLink({
             if (failing.get()) throw IOException("fixture history unavailable")
@@ -185,7 +172,7 @@ object ChatStreamRecoveryContract {
         check(snapshot(page).getJSONObject("active").getString("content") == "still running\n")
     }
 
-    private fun audioAndApprovalsAreNotReplayed() {
+    internal fun audioAndApprovalsAreNotReplayed() {
         val page = PageLink()
         page.audio(1, byteArrayOf(1, 2)); page.audioEnd(1); page.askApproval("approval", "title", "message")
         val subscriber = page.subscribe()
