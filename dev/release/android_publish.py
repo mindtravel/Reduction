@@ -105,15 +105,21 @@ def gradle(args, m, extra_env=None):
                    cwd=ROOT, env=env, check=True)
 
 
+# The one test the release runs by name while sealing. test_android_channels proves it exists.
+PATCH_CHECK_CLASS = "UpdateFlowTest"
+PATCH_CHECK_TEST = "verifiedReleaseFilesApplyToTheInstalledApk"
+PATCH_CHECK_SOURCE = "platform/android/test/update/UpdateFlowTest.kt"
+
+
 def compiled_patch_check(old, folder, m):
     if not m.get("patch"):
         return
-    name = "verifiedReleaseFilesApplyToTheInstalledApk"
+    name = PATCH_CHECK_TEST
     variant = {"beta": "Beta"}.get(m.get("channel"), "Release")
     gradle([f"{source_layout(ROOT).android_task}:test{variant}UnitTest", "--rerun", "--tests",
-            "*UpdateFlowTest." + name], m,
+            "*" + PATCH_CHECK_CLASS + "." + name], m,
            {"REDUCTION_INSTALLED_APK": str(old), "REDUCTION_RELEASE_FILES": str(folder)})
-    files = list((ROOT / source_layout(ROOT).android / f"build/test-results/test{variant}UnitTest").glob("TEST-*UpdateFlowTest.xml"))
+    files = list((ROOT / source_layout(ROOT).android / f"build/test-results/test{variant}UnitTest").glob("TEST-*" + PATCH_CHECK_CLASS + ".xml"))
     cases = [c for f in files for c in ET.parse(f).getroot().findall("testcase") if c.get("name") == name]
     require(len(cases) == 1 and not list(cases[0]), "Android patch verification was skipped or failed")
 

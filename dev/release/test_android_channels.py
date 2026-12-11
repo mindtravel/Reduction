@@ -16,6 +16,15 @@ from android_transport import ANDROID_UPDATE_KEYS, assets
 
 
 class AndroidChannelsTest(unittest.TestCase):
+    def test_the_test_the_release_runs_by_name_exists(self):
+        # Sealing runs one Android test by name. If that test is renamed or deleted the release
+        # only fails at the sealing step, after the gate has already passed; fail here instead.
+        source = (Path(__file__).resolve().parents[2] / publisher.PATCH_CHECK_SOURCE)
+        self.assertTrue(source.is_file(), publisher.PATCH_CHECK_SOURCE)
+        text = source.read_text(encoding="utf-8")
+        self.assertIn("class " + publisher.PATCH_CHECK_CLASS, text)
+        self.assertIn("fun " + publisher.PATCH_CHECK_TEST + "(", text)
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
