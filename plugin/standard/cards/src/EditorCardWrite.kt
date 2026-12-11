@@ -9,10 +9,10 @@ import java.util.UUID
 internal data class EditorCardWrite(
     val scope: String, val operationId: String, val action: String, val cardId: CardId?,
     val trashId: String?, val revision: String?, val path: String?, val content: String?,
-    val purpose: String?
+    val purpose: String?, val rejectExistingPath: Boolean
 ) {
     fun signature(): JSONArray = JSONArray(listOf(
-        "card-editor-v1", scope, action, cardId?.value, trashId, revision, path, content, purpose
+        "card-editor-v1", scope, action, cardId?.value, trashId, revision, path, content, purpose, rejectExistingPath
     ))
 
     companion object {
@@ -28,7 +28,7 @@ internal data class EditorCardWrite(
             require(UUID.fromString(operationId).toString() == operationId)
             val action = requireNotNull(optional("action"))
             val fields = setOf("scope", "operationId", "action") + when (action) {
-                "create" -> setOf("path", "content", "purpose")
+                "create" -> setOf("path", "content", "purpose", "rejectExistingPath")
                 "save" -> setOf("cardId", "revision", "content", "purpose", "path")
                 "move" -> setOf("cardId", "revision", "path")
                 "delete" -> setOf("cardId", "revision")
@@ -42,6 +42,9 @@ internal data class EditorCardWrite(
             val path = optional("path")
             val content = optional("content")
             val purpose = optional("purpose")
+            val rejectExistingPath = if (json.has("rejectExistingPath")) {
+                json.get("rejectExistingPath") as? Boolean ?: throw IllegalArgumentException("Invalid card path policy")
+            } else false
             require(when (action) {
                 "create" -> path != null && content != null
                 "save" -> id != null && revision != null && content != null
@@ -50,7 +53,7 @@ internal data class EditorCardWrite(
                 else -> !trashId.isNullOrBlank() && trashId.length <= 256 && trashId.none(Char::isISOControl)
             })
             revision?.let(::BlobHash)
-            return EditorCardWrite(scope, operationId, action, id, trashId, revision, path, content, purpose)
+            return EditorCardWrite(scope, operationId, action, id, trashId, revision, path, content, purpose, rejectExistingPath)
         }
     }
 }

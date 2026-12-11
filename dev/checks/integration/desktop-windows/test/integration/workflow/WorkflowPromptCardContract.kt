@@ -1,8 +1,5 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.checks.desktopwindows.support.deleteThroughEditor
-import com.mindtravel.reduction.checks.desktopwindows.support.moveThroughEditor
-
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
@@ -80,9 +77,9 @@ internal fun verifyWorkflowPromptCards(temp:File){
     val conflict = runCatching { tool.spec }.exceptionOrNull()?.message.orEmpty()
     check(conflict.contains(first.value) && conflict.contains(second.value))
     check(cards.read(first.value) == toolText && cards.read(second.value) == "另一份手改版本")
-    check(cards.deleteThroughEditor(first.value))
+    check(cards.delete(first.value))
     check(tool.spec.description.endsWith("另一份手改版本"))
-    check(cards.deleteThroughEditor(second.value))
+    check(cards.delete(second.value))
     check(tool.spec.description.endsWith(toolDefault))
     bind()
     fun call(card:String,op:JSONObject)=tool.execute(JSONObject().put("card",card).put("do",op).toString())
@@ -106,7 +103,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     val customAnnotation = "只解释圈出的测试数字。\n---\n保留这一行以上的指令。"
     check(cards.save(annotationName,customAnnotation))
     check(annotation.annotationInstructions() == customAnnotation)
-    check(cards.deleteThroughEditor(annotationName) && annotation.annotationInstructions() == originalAnnotation)
+    check(cards.delete(annotationName) && annotation.annotationInstructions() == originalAnnotation)
     check(cards.save("提示词/Harness/handoff/background","新的后台交接"))
     check(PromptPack.backgroundHandoff=="新的后台交接")
     check(cards.save("提示词/工作流/worker-skills", "已定稿的旧技能说明"))
@@ -119,7 +116,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(cards.save("提示词/Harness/roles/staff", "新的执行提示"))
     check(PromptPack.compose(com.mindtravel.reduction.plugin.skill.PromptRole.STAFF, emptyList())
         .any { it.id == "roles/staff" && it.body == "新的执行提示" })
-    check(cards.deleteThroughEditor(name) && PromptPack.resource("workflow/work").body==fallback)
+    check(cards.delete(name) && PromptPack.resource("workflow/work").body==fallback)
     val research = PromptPack.resource("skill/alphaxiv-research")
     // A missing config file means the bundled text is used and no copy is written to the user's folder.
     check(research.source == PromptPack.definitions.single { it.id == research.id }.source)
@@ -165,7 +162,7 @@ private fun verifyPlanningPromptSync(temp: File) {
     val error = runCatching { PromptPack.resource("workflow/plan") }.exceptionOrNull()?.message.orEmpty()
     check(selected.value in error && alternative.value in error)
 
-    check(desktop.moveThroughEditor(alternative.value, draft))
+    check(desktop.rename(alternative.value, draft))
     repeat(2) { check(exchange().conflicts.isEmpty()) }
     val reopened = open(desktopDirectory)
     WorkflowPromptCards.bind(CardRepository(reopened, desktopDirectory), PromptSources)
@@ -189,7 +186,7 @@ private fun verifyPlanningPromptDuplicates(cards: CardRepository) {
 
     check(planningPrompt().replace("\r\n", "\n") == original)
     check(cards.read(selected.value) == original && cards.read(copy.value) == equivalent)
-    check(cards.moveThroughEditor(copy.value, "提示词/工作流/plan-equivalent"))
+    check(cards.rename(copy.value, "提示词/工作流/plan-equivalent"))
 
     val different = "直接汇总，不列验收项"
     val conflictCard = cards.create(path, different)
@@ -199,7 +196,7 @@ private fun verifyPlanningPromptDuplicates(cards: CardRepository) {
     check(path in message && selected.value in message && conflictCard.value in message) { message }
     check(cards.read(selected.value) == original && cards.read(conflictCard.value) == different)
 
-    check(cards.moveThroughEditor(conflictCard.value, "提示词/工作流/plan-alternative"))
+    check(cards.rename(conflictCard.value, "提示词/工作流/plan-alternative"))
     check(planningPrompt() == original)
     check(cards.read(selected.value) == original && cards.read(copy.value) == equivalent)
     check(cards.read(conflictCard.value) == different)

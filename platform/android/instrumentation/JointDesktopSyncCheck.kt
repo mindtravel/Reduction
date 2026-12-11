@@ -78,7 +78,7 @@ internal fun checkJointDesktopSync(context: Context, args: Bundle): JSONObject {
         check(incoming.contentEquals(ByteArray(320137) { (it * 37 + 11).toByte() }))
 
         val renamed = "Renamed-$run"
-        check(cards.moveThroughEditor(desktopCard.value, renamed))
+        check(cards.rename(desktopCard.value, renamed))
         val phoneCard = cards.create("Phone-$run", "<p>from-phone-$run</p>")
         val outgoing = ByteArray(210071) { (it * 19 + 7).toByte() }
         val phoneAttachment = cards.attach(phoneCard.value, "phone.bin", "application/octet-stream", outgoing.inputStream())
@@ -121,13 +121,4 @@ internal fun checkJointDesktopSync(context: Context, args: Bundle): JSONObject {
     } finally {
         directory.deleteRecursively()
     }
-}
-
-private fun CardRepository.moveThroughEditor(id: String, target: String): Boolean {
-    val snapshot = JSONObject(cardEditorSnapshot(id))
-    val request = JSONObject().put("scope", snapshot.getString("scope"))
-        .put("operationId", UUID.randomUUID().toString())
-        .put("action", "move").put("cardId", id)
-        .put("revision", snapshot.getString("revision")).put("path", target)
-    return JSONObject(submitCardWrite(request.toString())).getString("status") == "moved"
 }

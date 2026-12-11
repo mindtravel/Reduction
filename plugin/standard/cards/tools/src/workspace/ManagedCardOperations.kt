@@ -93,8 +93,10 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 ?: throw ToolProblem("permission","写入目标与请求不一致")
             if (policy.check(args,path) != target.source)
                 throw ToolProblem("permission","导入源文件的绑定已变化")
-            if (action.effect == CardEffect.EDIT && (cards.isProgramCard(actual) || cards.isProgramCard(path)))
-                throw ToolProblem("permission","程序卡只读")
+            if (action.effect == CardEffect.EDIT) {
+                if (cards.isProgramCard(actual) || cards.isProgramCard(path)) throw ToolProblem("permission","程序卡只读")
+                WorkflowPromptCards.requireEditable(path, writer, creatingDraft = action == CardAction.CREATE)
+            }
         }
     }
 
@@ -209,6 +211,8 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         val destination = request.to ?: target.path
         policy.requireEdit(destination)
         if (cards.isProgramCard(target.id.value) || cards.isProgramCard(destination)) throw ToolProblem("permission","程序卡只读")
+        WorkflowPromptCards.requireEditable(target.path, writer)
+        WorkflowPromptCards.requireEditable(destination, writer)
     }
 
     fun currentPath(id: String): String? = cardById(id)?.path
@@ -246,18 +250,9 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
             val raw = args.optString("card")
             val source = if (raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
             policy.check(args,source)
-            if (action.effect == CardEffect.EDIT) {
-                WorkflowPromptCards.requireEditable(source, writer, creatingDraft = action == CardAction.CREATE)
-                if (op.has("rename")) WorkflowPromptCards.requireEditable(op.getString("rename"), writer)
-            }
             return
         }
-        cards.cardTransaction {
-            val target = target(request,lifecycleReceipt(operationId))
-            verify(request,target)
-            WorkflowPromptCards.requireEditable(target.path, writer)
-            request.to?.let { WorkflowPromptCards.requireEditable(it, writer) }
-        }
+        cards.cardTransaction { verify(request,target(request,lifecycleReceipt(operationId))) }
     }
 
     fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution {

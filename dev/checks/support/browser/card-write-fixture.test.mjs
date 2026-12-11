@@ -139,7 +139,7 @@ test('preview public cards copy complete plain text while program cards reject e
         submit({action:'save', cardId:programId, revision, content:'不得保存'}),
         submit({action:'delete', cardId:programId, revision}),
         submit({action:'move', cardId:programId, revision, path:'移动后的程序卡'}),
-        submit({action:'create', path:programId, content:'不得覆盖'}),
+        submit({action:'create', path:programId, content:'不得覆盖', rejectExistingPath:true}),
         submit({action:'create', path:'  ' + programId + '  ', content:'不得用空白绕过保留名'}),
         submit({action:'create', path:'/task-ledger', content:'不得覆盖账本'}),
         submit({action:'save', cardId:ordinaryId, revision, path:programId, content:'不得借改名覆盖'}),

@@ -45,13 +45,13 @@ export function installPreviewCardWrites() {
   };
 
   function apply(request) {
-    const {action, cardId, trashId, content, purpose} = request;
+    const {action, cardId, trashId, content, purpose, rejectExistingPath} = request;
     const path = request.path === undefined ? undefined : cleanName(request.path);
     if (request.path !== undefined && (!path || program(path))) return receipt('invalid');
     if ((purpose?.length ?? 0) > 120) return receipt('limit');
     if (action === 'create') {
       if (!path || typeof content !== 'string') return receipt('invalid');
-      if (occupied(path)) return receipt('path_conflict');
+      if (rejectExistingPath && occupied(path)) return receipt('path_conflict');
       const card = {id:crypto.randomUUID(), path, purpose:purpose ?? '', text:content};
       insert(card);
       return receipt('created', card);

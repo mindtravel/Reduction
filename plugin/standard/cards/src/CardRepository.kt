@@ -96,6 +96,9 @@ class CardRepository(
     override fun pathOf(reference: String): String = generated[reference]?.info?.name ?: resolve(reference)?.path ?: reference
     override fun isProgramCard(reference: String) = reference == TASK_LEDGER_ID || generated.containsKey(reference)
     override fun exportId(reference: String): String = if (isProgramCard(reference)) reference else idOf(reference).value
+    override fun agentEditable(reference: String, creatingDraft: Boolean) =
+        WorkflowPromptCards.requireAgentEditable(pathOf(reference), creatingDraft)
+
     fun publishTaskLedger(document: String, purpose: String) = publish(TASK_LEDGER_ID, document, purpose, "任务账本")
     fun writeProgramCard(name: String, content: String, purpose: String): Boolean {
         publish(requireNotNull(cleanName(name)), content, purpose, null)
@@ -221,31 +224,6 @@ class CardRepository(
         notifyChanges(listOf(id.value))
         return id
     }
-
-    /** One new-card strategy: a path already in use is a conflict for every write entry. */
-    private fun PersonalTransaction.createCard(path: String, content: String, purpose: String, id: CardId): Card {
-        require(!isProgramCard(path))
-        check(!hasCardId(id))
-        val folder = path.substringBeforeLast('/', "")
-        val title = path.substringAfterLast('/')
-        if (cardDestinationOccupied(id, folder, title)) throw CardLifecycleException("path_conflict", "目标路径已有另一张卡片")
-        val row = Card(id, title, folder, content, normalize(purpose), updatedAt = System.currentTimeMillis())
-        putWithMedia(row)
-        return requireNotNull(card(id))
-    }
-
-    /** A read-only occupancy check that callers can use before a transaction writes. */
-    fun pathOccupied(name: String, id: CardId = CardId.new()): Boolean {
-        val path = cleanName(name) ?: return true
-        return store.transaction { cardDestinationOccupied(id, path.substringBeforeLast('/', ""), path.substringAfterLast('/')) }
-    }
-
-    fun createCard(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId {
-        val path = requireNotNull(cleanName(name)) { "卡名无效" }
-        val created = store.transaction { createCard(path, content, purpose, id).id }
-        notifyChanges(listOf(created.value))
-        return created
-    }
     fun save(name: String, content: String, purpose: String? = null): Boolean {
         if (isProgramCard(name) || cleanName(name) == null) return false
         val path = requireNotNull(cleanName(name))
@@ -308,19 +286,25 @@ class CardRepository(
         val title = path?.substringAfterLast('/')
         if ((request.purpose?.length ?: 0) > MAX_PURPOSE) return editorWriteResult("limit")
         if (request.action == "create") {
-            if (pathOccupied(requireNotNull(path))) return editorWriteResult("path_conflict")
-            val row = createCard(requireNotNull(path), CardDocument.from(requireNotNull(request.content)),
-                request.purpose.orEmpty(), CardId.new())
-            return editorWriteResult("created", row)
+            WorkflowPromptCards.requireEditable(requireNotNull(path), WorkflowPromptCards.Writer.USER)
+            val id = CardId.new()
+            if (request.rejectExistingPath && cardDestinationOccupied(id, requireNotNull(folder), requireNotNull(title)))
+                return editorWriteResult("path_conflict")
+            val row = Card(id, requireNotNull(title), requireNotNull(folder), CardDocument.from(requireNotNull(request.content)),
+                normalize(request.purpose.orEmpty()), updatedAt = System.currentTimeMillis())
+            putWithMedia(row)
+            return editorWriteResult("created", requireNotNull(card(id)))
         }
         if (request.action == "restore") {
             val info = trashInfo(requireNotNull(request.trashId)) ?: return editorWriteResult("not_found")
             if (isProgramCard(info.cardId.value) || isProgramCard(info.path)) return editorWriteResult("invalid")
+            WorkflowPromptCards.requireEditable(path ?: info.path, WorkflowPromptCards.Writer.USER)
             return applyEditorLifecycle(request.action, request.operationId, null, null, request.trashId, folder, title)
         }
         val current = card(requireNotNull(request.cardId)) ?: return editorWriteResult("not_found")
         if (isProgramCard(current.id.value) || isProgramCard(current.path)) return editorWriteResult("invalid")
         if (request.revision != current.lifecycleRevision()) return editorWriteResult("version_conflict")
+        WorkflowPromptCards.requireEditable(path ?: current.path, WorkflowPromptCards.Writer.USER)
         if (request.action != "save") {
             return applyEditorLifecycle(request.action, request.operationId, current.id, request.revision, null, folder, title)
         }
@@ -346,9 +330,49 @@ class CardRepository(
         (findCard(reference) ?: throw CardLifecycleException("not_found","卡片不存在")).lifecycleRevision()
     }
 
+    @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null): Boolean {
+        val path = cleanName(to) ?: return false
+        if (isProgramCard(from) || isProgramCard(path)) return false
+        WorkflowPromptCards.requireEditable(path, WorkflowPromptCards.Writer.USER)
+        val receipt = try {
+            store.transaction {
+                val row = findCard(from) ?: return@transaction null
+                moveCard(row.id,path.substringBeforeLast('/',""),path.substringAfterLast('/'),
+                    expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
+            }
+        } catch (error: CardLifecycleException) {
+            if (error.code == "path_conflict") return false
+            throw error
+        } ?: return false
+        notifyChanges(listOf(receipt.cardId.value))
+        return true
+    }
+
+    @JvmOverloads fun delete(name: String, expectedRevision: String? = null): Boolean {
+        if (isProgramCard(name)) return false
+        WorkflowPromptCards.requireEditable(name, WorkflowPromptCards.Writer.USER)
+        val receipt = store.transaction {
+            val row = findCard(name) ?: return@transaction null
+            trashCard(row.id,expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
+        } ?: return false
+        notifyChanges(listOf(receipt.cardId.value))
+        return true
+    }
+
     fun trashListJson(): String = JSONArray(store.transaction { trashIndex() }.map {
         JSONObject().put("trashId",it.trashId).put("id",it.cardId.value).put("path",it.path).put("deletedAt",it.deletedAt)
     }).toString()
+
+    fun restoreFromTrash(trashId: String): Boolean {
+        val receipt = store.transaction {
+            val entry = trashedCard(trashId) ?: return@transaction null
+            if (isProgramCard(entry.card.path)) return@transaction null
+            WorkflowPromptCards.requireEditable(entry.card.path, WorkflowPromptCards.Writer.USER)
+            restoreCard(trashId,UUID.randomUUID().toString())
+        } ?: return false
+        notifyChanges(listOf(receipt.cardId.value))
+        return true
+    }
 
     fun addSuggestion(name: String, args: JSONObject): String = suggestions.add(name,args).also { notifyChanges(listOf(idOf(name).value)) }
     fun resolveSuggestion(name: String, id: String): Boolean = suggestions.resolve(name,id).also { if(it) notifyChanges(listOf(idOf(name).value)) }

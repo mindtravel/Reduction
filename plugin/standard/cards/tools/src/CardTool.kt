@@ -201,12 +201,11 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         if (action == CREATE) {
             require(libraryEditing)
             val path = requireNotNull(CardRepository.cleanName(name))
+            cards.agentEditable(path,creatingDraft=true)
             val document = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(op.getString("create"))
-            val id = commit?.creationId ?: com.mindtravel.reduction.runtime.api.materials.CardId.new()
-            if (cards.pathOccupied(path, id)) throw ToolProblem("path_conflict", "目标路径已有另一张卡片")
-            val created = commit.edit(cards,path) { cards.createCard(path,document,id=id) }
-            delivery?.invoke(created.value,cards.deliverySnapshot(created.value))
-            return JSONObject().put("status","created").put("id",created.value).put("name",path).toString()
+            val id = commit.edit(cards,path) { cards.create(path,document,id=commit?.creationId ?: com.mindtravel.reduction.runtime.api.materials.CardId.new()) }
+            delivery?.invoke(id.value,cards.deliverySnapshot(id.value))
+            return JSONObject().put("status","created").put("id",id.value).put("name",path).toString()
         }
         val row = if(name.isEmpty() || action == LIST) null else cards.resolve(name)
         val reference = row?.id?.value ?: name
@@ -220,6 +219,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
 
     private fun operate(name:String,op:JSONObject,action:CardAction,commit:CardCommit?):String {
         val request = JSONObject().put("card", name)
+        if(action.effect == CardEffect.EDIT)com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(cards.pathOf(name),creatingDraft=op.has("create"))
+        if(op.has("rename"))com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(op.getString("rename"))
         fun scopedFile(path:String):File {
             val source=File(path)
             if(libraryRoot==null)return source

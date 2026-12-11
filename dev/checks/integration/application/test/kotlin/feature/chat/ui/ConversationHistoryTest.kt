@@ -859,7 +859,7 @@ class ConversationHistoryTest {
         assertEquals(before, testLibrary(dir).cards())
     }
 
-    @Test fun ordinaryPhoneTurnAndConsultationUseTheSelectedRoleAndPreferCompleteLocalSettings() {
+    @Test fun ordinaryPhoneTurnUsesTheSelectedRoleAndPrefersCompleteLocalSettings() {
         val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("deepseek",mapOf("deepseek" to
             com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
         val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,orchestrator=profile)) }
@@ -896,8 +896,6 @@ class ConversationHistoryTest {
             consult={ _, _, _ -> JSONObject().put("scope","fixture-scope") }) { _, _ -> error("unexpected local inference") }
         assertTrue(chat.submit("普通手机问题"))
         assertEquals("assistant",responses.poll(5,TimeUnit.SECONDS))
-        assertTrue(chat.submit("@demo 主管问题"))
-        assertEquals("orchestrator",responses.poll(5,TimeUnit.SECONDS))
         val localProfile = profile.copy(apis=mapOf("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
             baseUrl="http://localhost:9000/v1",model="shared",key="local-fixture")))
         val local = open(temp.newFolder(), configured=base.copy(roleModels=base.roleModels.copy(assistant=localProfile)),

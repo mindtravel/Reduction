@@ -81,7 +81,7 @@ export async function importPaperHelper(files) {
       appendPdfVersion(group, 'media:' + id, label, title);
     }
     const source='<!doctype html>\n'+doc.documentElement.outerHTML;
-    return submitImport({action:'create', path:name, content:source});
+    return submitImport({action:'create', path:name, content:source, rejectExistingPath:true});
   } finally {
     releaseSettledAttachments(staged);
   }

@@ -24,6 +24,7 @@ internal class CardBlocksTool(private val cards: CardRepository) {
             val source = row?.let { CardDocument.from(it.document) } ?: cards.document(card) ?: error("卡片不存在")
             return directory(source,row?.id?.value ?: card,row?.lifecycleRevision()).toString()
         }
+        cards.agentEditable(card)
         val change = args.getJSONObject("change")
         val target = CardWriteTarget.read(cards,card,allowCreate=true)
         val saved = target.content

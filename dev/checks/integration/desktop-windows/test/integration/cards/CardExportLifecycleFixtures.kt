@@ -1,8 +1,5 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.checks.desktopwindows.support.deleteThroughEditor
-import com.mindtravel.reduction.checks.desktopwindows.support.moveThroughEditor
-
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
@@ -176,7 +173,7 @@ object CardExportLifecycleFixtures {
                         record("addOriginal", "attachments" to JSONArray(cards.listAttachments(id).map { it.filename }))
                     }
                     "card-made-private" -> {
-                        check(cards.moveThroughEditor(id, "个人/稿件"))
+                        check(cards.rename(id, "个人/稿件"))
                         record("makePrivate", "shareable" to runCatching { cards.requireShareable(id) }.isSuccess)
                     }
                     "permission-revoked" -> {

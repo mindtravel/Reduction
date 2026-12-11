@@ -1,9 +1,5 @@
 package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.checks.application.core.card.editorDelete
-import com.mindtravel.reduction.checks.application.core.card.editorMove
-import com.mindtravel.reduction.checks.application.core.card.editorRestore
-
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
@@ -73,7 +69,7 @@ class CardReadToolsTest {
         assertEquals(original, repository.list())
 
         assertEquals("FIRST_BODY", read("#card=" + first).getString("text"))
-        assertTrue(repository.editorMove(first, "Reduction/归档/短期需求", repository.lifecycleRevision(first)))
+        assertTrue(repository.rename(first, "Reduction/归档/短期需求", repository.lifecycleRevision(first)))
         repository.create(name, "REPLACEMENT_BODY")
         assertEquals("FIRST_BODY", read(first).getString("text"))
         assertEquals("Reduction/归档/短期需求", read(first).getJSONObject("card").getString("name"))
@@ -135,17 +131,17 @@ class CardReadToolsTest {
         val original = repository.create("原目录/需求", "ORIGINAL_BODY").value
         val registry = ToolRegistry(CardReadTools({ repository }).tools())
         fun read(ref: String) = JSONObject(registry.execute("read_card", JSONObject().put("card_ref", ref).toString()))
-        assertTrue(repository.editorMove(original, "归档/原需求", repository.lifecycleRevision(original)))
+        assertTrue(repository.rename(original, "归档/原需求", repository.lifecycleRevision(original)))
         repository.create("原目录/需求", "REPLACEMENT_BODY", original)
         assertEquals("ORIGINAL_BODY", read("#card=原目录%2F需求").getString("text"))
-        assertTrue(repository.editorDelete(original, repository.lifecycleRevision(original)))
+        assertTrue(repository.delete(original, repository.lifecycleRevision(original)))
         assertEquals("not_found", read(original).getString("status"))
         assertEquals("not_found", read("#card=" + original).getString("status"))
         assertEquals("not_found", read("#card=原目录%2F需求").getString("status"))
         assertEquals("not_found", read("#card=REPLACEMENT_BODY").getString("status"))
         assertEquals("REPLACEMENT_BODY", read("原目录/需求").getString("text"))
         val legacy = repository.create("旧格式身份", "LEGACY_BODY", id = com.mindtravel.reduction.runtime.api.materials.CardId("legacy-card")).value
-        assertTrue(repository.editorDelete(legacy, repository.lifecycleRevision(legacy)))
+        assertTrue(repository.delete(legacy, repository.lifecycleRevision(legacy)))
         repository.create("其他候选", "OTHER_BODY", legacy)
         assertEquals("not_found", read(legacy).getString("status"))
     }

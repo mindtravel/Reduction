@@ -50,8 +50,8 @@ fun CardCommit?.save(cards: CardRepository, target: CardWriteTarget, document: S
         val newId = this?.creationId
         if (target.cardId == null && newId != null) {
             if (cards.cardWriteScope() != target.scope) return@edit "scope_changed"
-            if (cards.pathOccupied(target.path, newId)) return@edit "path_conflict"
-            cards.createCard(target.path,document,id=newId)
+            if (cards.resolve(target.path) != null) return@edit "path_conflict"
+            cards.create(target.path,document,id=newId)
             "saved"
         } else {
             val result = JSONObject(cards.submitCardWrite(target.request(document))).getString("status")
