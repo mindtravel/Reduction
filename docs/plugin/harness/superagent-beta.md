@@ -108,6 +108,15 @@ stateDiagram-v2
 
 Super-agent 因此在你面前只做三件事：听你说、读、派活。活都在执行者那边跑，它自己不会长时间卡在某个操作里。
 
+### worker 通过 todo 工具写程序卡
+
+你说“把某天的讲座加到计划卡”时，主会话只读，不能自己写卡，也不能自己记待办。它把这件事派成一张工单；工单的 worker 在自己的工具清单里拿到 `todo`，用它登记、改期、完成或删除待办。
+
+- **写入走同一个 `MemoStore`。** 桌面宿主启动时只建一个 `MemoStore`，计划卡由它的 `onChange` 重写成程序卡。worker 的 `todo` 复用这个实例，所以每次 `add/update/done/delete` 都会照现有路径刷新计划卡；`list` 只读，不触发通知。
+- **周期待办不变。** `repeat` 交给现有 `MemoStore`/`DueParser` 处理，worker 不另存一份数据。
+- **主会话仍然看不到它。** 主会话的工具清单还是 `orchestrator_route`、`orchestrator_read`、`orchestrator_ticket_note`、`search_cards`、`read_card` 和 `submit_reply`；即使模型硬要调用 `todo`，宿主也按“不在主会话工具清单”拒绝。
+- **没有待办的宿主不声明它。** 测试、benchmark 或没有注入 `MemoStore` 的宿主不会列出 `todo`；硬调用得到失败的普通工具结果，不会让进程崩溃。
+
 ## 工具：一个都不新增
 
 原始 SuperAgent 的工具全部留着，但 beta 只用其中三个，其余藏掉。藏工具在宿主包装层做，不动引擎。
