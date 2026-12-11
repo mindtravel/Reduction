@@ -13,8 +13,6 @@ import re
 import tarfile
 from pathlib import Path, PurePosixPath
 
-import source_archive
-
 LIBRARY = "personal library"
 DECLARATION = re.compile(
     r"\b(?:UserFile|EntryFile)(?:<[^()]*>)?\(\s*name\s*=\s*\"([^\"]+)\",\s*"
@@ -50,14 +48,6 @@ def declared(sources):
     if LIBRARY not in formats:
         raise ValueError("The personal library schema version was not found in this source")
     return formats
-
-
-def from_tree(root):
-    """Read the sources of a checkout or frozen snapshot; walking build output would take minutes."""
-    root = Path(root)
-    listed = source_archive.source_paths(root)
-    return declared((name, (root / name).read_text(encoding="utf-8"))
-                    for name in listed if name.endswith(".kt") and production(name) and (root / name).is_file())
 
 
 def from_archive(archive):

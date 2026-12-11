@@ -197,13 +197,24 @@ class DesktopUpdateRoutesTest {
             .put("producer", "DesktopUpdateRoutesTest")
             .put("testTask", ":app:desktop-host:test")
             .put("cases", JSONArray(cases))
-        evidenceDirectory().mkdirs()
-        File(evidenceDirectory(), "routes.json").writeText(report.toString(2))
+        // Check the documented update state machine here, in the test process. The node suite
+        // fills the install-placement edge from the Python preflight when it is not present.
+        val evidence = Files.createTempDirectory("desktop-update-routes-evidence").toFile()
+        try {
+            File(evidence, "routes.json").writeText(report.toString(2))
+            val root = repoRoot()
+            val process = ProcessBuilder("node", "--test",
+                File(root, "dev/checks/dev/release/desktop-update-state.test.mjs").path)
+                .directory(root).redirectErrorStream(true)
+            process.environment()["REDUCTION_UPDATE_EVIDENCE_DIR"] = evidence.path
+            process.environment()["PYTHONPATH"] = root.path
+            val started = process.start()
+            val output = started.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(output, 0, started.waitFor())
+        } finally {
+            evidence.deleteRecursively()
+        }
     }
-
-    private fun evidenceDirectory(): File =
-        System.getenv("REDUCTION_UPDATE_EVIDENCE_DIR")?.let(::File)
-            ?: repoRoot().resolve("app/desktop-host/build/reports/update-routes")
 
     private fun repoRoot(): File {
         var current = File(System.getProperty("user.dir")).absoluteFile

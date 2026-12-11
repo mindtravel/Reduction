@@ -66,14 +66,13 @@ gradle.projectsEvaluated {
 
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
-    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
+    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts")
     dependsOn(gateStageTasks)
     dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
-    dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
+    dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",
-        ":app:desktop-host:verifyUpdateSource",
         ":platform:windows:check", ":plugin:standard:cards:format:modelCheck", ":plugin:harness:superagent:core:verifyCoreBoundary",
         ":dev:checks:integration:superagent-runtime:verifyNativeSessions", ":dev:checks:integration:superagent-runtime:verifyWorkspaceRuntimeShutdown",
         ":dev:checks:integration:superagent-runtime:verifyManagementApi",
@@ -99,21 +98,6 @@ tasks.register("compileCiDebugInputs") {
     group = "build"
     description = "Compile the debug and instrumentation APKs with the CI-selected empty update channel property."
     dependsOn(":platform:android:assembleDebug", ":platform:android:assembleDebugAndroidTest")
-}
-
-val verifyModelHarnessStates by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check generic adapter/shared-loop model and session observations against the documented state machines."
-    // The legacy Chief harness and its production observation task were archived, so this
-    // gate keeps only the offline generic adapter/shared-loop observations that run on every
-    // host. SuperAgent is now the only task harness: its desktop Windows suite records real
-    // session/resource evidence (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry),
-    // and release prepare runs the live DeepSeek acceptance through
-    // :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency.
-    dependsOn(":dev:checks:integration:application:modelHarnessCombinationCheck")
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/model/model-combinations.mjs", "--observed",
-        project(":dev:checks:integration:application").layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath)
 }
 
 fun productionSources(module: Project): Pair<List<String>, List<String>> {

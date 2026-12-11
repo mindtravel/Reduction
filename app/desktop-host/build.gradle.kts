@@ -91,19 +91,11 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-// The paired-computer update edges are checked against receipts the route tests and the
-// install placement test write, so the check runs after them rather than on its own.
-val verifyUpdateSource by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(tasks.named("test"))
-    workingDir(rootProject.projectDir)
-    val evidence = layout.buildDirectory.dir("reports/update-routes")
-    environment("REDUCTION_UPDATE_EVIDENCE_DIR", evidence.get().asFile.absolutePath)
-    environment("PYTHONPATH", rootProject.projectDir.absolutePath)
-    commandLine("node", "--test", "dev/checks/dev/release/desktop-update-state.test.mjs")
+// DesktopUpdateRoutesTest checks the paired-computer update edges in-process, including the
+// install placement receipt it asks the Python preflight to write.
+tasks.test {
     inputs.files(rootProject.file("dev/checks/dev/release/desktop-update-state.test.mjs"),
         rootProject.file("docs/platform/android/update.md"),
         rootProject.file("dev/release/update_placement.py"),
         rootProject.file("dev/release/test_update_placement.py"))
 }
-tasks.named("check") { dependsOn(verifyUpdateSource) }

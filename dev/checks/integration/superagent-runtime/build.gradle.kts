@@ -37,17 +37,15 @@ tasks.named<KotlinCompile>("compileTestKotlin") {
     compilerOptions.freeCompilerArgs.add(provider { "-Xfriend-paths=" + runtimeJar.singleFile.absolutePath })
 }
 
-val runtimeServicesEvidence = layout.buildDirectory.dir("reports/superagent-runtime-services")
 val nativeSessionEvidence = layout.buildDirectory.dir("reports/superagent-native-sessions")
 val workspaceRuntimeEvidence = layout.buildDirectory.dir("reports/superagent-workspace-runtime")
 val managementApiEvidence = layout.buildDirectory.dir("reports/superagent-management-api")
 tasks.test {
-    systemProperty("runtimeServicesEvidence", runtimeServicesEvidence.get().asFile.absolutePath)
     systemProperty("nativeSessionEvidence", nativeSessionEvidence.get().asFile.absolutePath)
     systemProperty("workspaceRuntimeEvidence", workspaceRuntimeEvidence.get().asFile.absolutePath)
     systemProperty("superagent.management.evidence", managementApiEvidence.get().asFile.absolutePath)
-    outputs.dirs(runtimeServicesEvidence, nativeSessionEvidence, workspaceRuntimeEvidence, managementApiEvidence)
-    doFirst { delete(runtimeServicesEvidence, nativeSessionEvidence, workspaceRuntimeEvidence, managementApiEvidence) }
+    outputs.dirs(nativeSessionEvidence, workspaceRuntimeEvidence, managementApiEvidence)
+    doFirst { delete(nativeSessionEvidence, workspaceRuntimeEvidence, managementApiEvidence) }
 }
 
 val verifyNativeSessions by tasks.registering(Exec::class) {

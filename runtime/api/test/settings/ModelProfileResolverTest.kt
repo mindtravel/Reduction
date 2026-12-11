@@ -124,8 +124,8 @@ class ModelProfileResolverTest {
             .put(observed("MR07",profile(),paired()))
             .put(observed("MR06",profile()))
             .put(observed("MR08",profile(base="http://127.0.0.1:8080", key="fixture"))))
-        val output=File(System.getProperty("reduction.modelResolutionTrace","build/model-resolution-trace.json"))
-        output.parentFile.mkdirs();output.writeText(JSONObject().put("traces",traces).toString(2))
+        val output=java.nio.file.Files.createTempFile("model-resolution", ".json").toFile().apply { deleteOnExit() }
+        output.writeText(JSONObject().put("traces",traces).toString(2))
         assertEquals("local", traces.getJSONArray(0).getJSONObject(8).getJSONObject("result").getString("route"))
         val check=ProcessBuilder("node",System.getProperty("reduction.modelResolutionCheck"),output.absolutePath)
             .redirectErrorStream(true).start()

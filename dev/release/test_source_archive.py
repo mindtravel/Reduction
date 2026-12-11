@@ -10,8 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from source_archive import (MODEL_INPUTS, inventory, manifest_paths, selected, source_paths,
-                            unpack_source, write_ci_inputs, write_source_archive)
+from source_archive import inventory, manifest_paths, source_paths, unpack_source, write_ci_inputs
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -299,32 +298,6 @@ class SourceArchiveTest(unittest.TestCase):
         self.assertIn(names[0], selected)
         self.assertIn(names[1], selected)
         self.assertEqual([name for name in names[2:] if name in selected], [])
-
-    def test_current_account_sources_and_process_documents_are_frozen(self):
-        required = {}
-        for directory in ("services/account", "docs/overview", "docs/dev"):
-            for path in sorted((ROOT / directory).rglob("*")):
-                if path.is_file() and not path.is_symlink():
-                    name = path.relative_to(ROOT).as_posix()
-                    if selected(name):
-                        required[name] = f"fixture {name}\n".encode()
-        for name, data in required.items():
-            self.write(name, data)
-        records = inventory(self.repo)
-        archive = self.root / "account/source.tar"
-        archive.parent.mkdir(parents=True)
-        write_source_archive(self.repo, archive, records)
-        members = self.members(archive)
-        self.assertEqual(sorted(set(required) - set(members)), [])
-        for name in (
-            "services/account/main.go", "services/account/http.go", "services/account/go.mod",
-            "services/account/go.sum", "services/account/account_test.go",
-            "services/account/deploy/prepare-host.py", "services/account/deploy/reduction-account.service",
-            "docs/overview/architecture.md", "docs/overview/engineering-contracts.md",
-            "docs/dev/DEVELOPMENT.md", "docs/dev/release-workflow.md",
-        ):
-            self.assertIn(name, members)
-
 
 if __name__ == "__main__":
     unittest.main()

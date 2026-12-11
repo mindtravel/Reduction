@@ -198,7 +198,7 @@ class WindowsBuildContract(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Relay payload differs"):
                     windows.seal_bundle(bundle)
                 owner.write_bytes(b"public-sync/owner.ps1")
-                (bundle / "public-sync/serve.py").write_bytes(b"stale adapter")
+                (bundle / "public-sync/supervise.ps1").write_bytes(b"stale adapter")
                 with self.assertRaisesRegex(ValueError, "Relay payload differs"):
                     windows.seal_bundle(bundle)
 

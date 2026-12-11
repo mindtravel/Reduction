@@ -194,14 +194,7 @@ val observeCardComponentOperations by tasks.registering(JavaExec::class) {
     outputs.file(componentOperationsTrace)
     outputs.upToDateWhen { false }
 }
-val cardComponentOperationsCheck by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(observeCardComponentOperations)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/platform/windows/card-component-operations.mjs", "--trace",
-        componentOperationsTrace.get().asFile.absolutePath)
-}
-tasks.check { dependsOn(cardComponentOperationsCheck) }
+tasks.check { dependsOn(observeCardComponentOperations) }
 
 val sharedModelSettingsCheck by tasks.registering(JavaExec::class) {
     group = "verification"

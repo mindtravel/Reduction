@@ -13,8 +13,7 @@ class CardPrivacyTest {
         "/com/mindtravel/reduction/plugin/standard/cards/format/privacy-cases.json")).bufferedReader().use { it.readText() }).getJSONArray("cases")
 
     @Test fun sharedGrammarCasesProduceObservedPublicProjectionStates() {
-        val trace = File(System.getProperty("reduction.cardPrivacyTrace", "build/reports/privacy/trace.json"))
-        check(!trace.exists() || trace.delete())
+        val trace = java.nio.file.Files.createTempFile("card-privacy", ".json").toFile().apply { deleteOnExit() }
         val scenarios = JSONArray()
         val fixtures = cases()
         for (index in 0 until fixtures.length()) {
@@ -58,8 +57,14 @@ class CardPrivacyTest {
             }
             scenarios.put(JSONObject().put("id", id).put("records", records))
         }
-        requireNotNull(trace.parentFile).mkdirs()
         trace.writeText(JSONObject().put("schema", 1).put("contract", "card-privacy").put("scenarios", scenarios).toString(2))
+        val assets = File(requireNotNull(System.getProperty("reduction.webAssets")))
+        val repository = assets.parentFile.parentFile.parent
+        val process = ProcessBuilder("node",
+            File(repository, "dev/checks/plugin/standard/cards/format/card-privacy.mjs").path,
+            "--trace", trace.path).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        assertTrue("CARD privacy state machine check failed:\n$output", process.waitFor() == 0)
     }
 
     @Test fun nestedRangesRetainTheirAuthoredBoundaries() {

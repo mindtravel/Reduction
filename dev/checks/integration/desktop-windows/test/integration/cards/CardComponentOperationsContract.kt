@@ -206,6 +206,12 @@ object CardComponentOperationsContract {
             output.parentFile.mkdirs()
             output.writeText(JSONObject().put("schema",1).put("contract","card-component-operations").put("scenarios",scenarios)
                 .put("tableCases",tableCases).toString(2))
+            val repository=File(requireNotNull(System.getenv("REDUCTION_ROOT")))
+            val process=ProcessBuilder("node",
+                File(repository,"dev/checks/platform/windows/card-component-operations.mjs").path,
+                "--trace",output.path).redirectErrorStream(true).start()
+            val report=process.inputStream.bufferedReader().use { it.readText() }
+            check(process.waitFor()==0) { "CARD component state machine check failed:\n$report" }
             println("PASS registered CARD declarations, headings, literal text, citations, scoped help and component operations")
         } finally { root.deleteRecursively() }
     }

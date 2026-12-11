@@ -20,7 +20,7 @@
 | [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |
 | [工单原件](../../../../docs/overview/task-originals.md) | R 系列。核对工单实际保存的原件版本、交付回执、下载字节和撤权后的拒绝结果 | `node dev/checks/platform/windows/workspace-delivery-contract.cjs --task-originals` |
 | [Android 应用更新](../../../../docs/platform/android/update.md) | U 系列与 UT 系列。核对从已配对电脑读清单、续传、摘要校验、安装时机及草稿保存 | `./gradlew :platform:android:verifyUpdateContracts` |
-| [电脑更新来源](../../../../docs/platform/android/update.md#更新来源状态机) | UT01–UT04、UT06。真实放置文件与真实本机路由的回执；UT05、UT07 由手机侧用例覆盖 | `./gradlew :app:desktop-host:verifyUpdateSource` |
+| [电脑更新来源](../../../../docs/platform/android/update.md#更新来源状态机) | UT01–UT04、UT06。真实放置文件与真实本机路由的回执；UT05、UT07 由手机侧用例覆盖 | `./gradlew :app:desktop-host:test --tests '*DesktopUpdateRoutesTest*'`（测试进程内核对） |
 | [Android 浮窗保存](../../../../docs/data/storage/card-management.md#android-浮窗保存状态) | FO 系列。原生控制器和真实个人库产出草稿、请求、回执及重开后的状态，适配器核对顺序与覆盖 | `node dev/checks/platform/android/overlay-card-save.mjs --trace <原生控制器测试回执>` |
 
 浏览器用例使用 `dev/checks/plugin/standard/ui` 的锁定依赖和本机 Chromium。Assistant 用例使用项目 Gradle/JDK 与 Node，工单用例使用本次 `:platform:windows:installDist` 生成的分发包。Android 更新用例在 Linux 或 WSL 上使用 API 35 Google APIs x86_64 镜像、KVM 和两个同签名的测试 APK。其他阶段的设计与待验项继续由 [harness 清单](../../../../docs/plugin/harness/harness-loop-cases.md) 跟踪。

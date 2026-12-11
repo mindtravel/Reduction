@@ -65,22 +65,9 @@ tasks.test {
         rootProject.file("plugin/standard/cards/format/export-commit.md"), rootProject.file("dev/checks/integration/card-copy-native.mjs"),
         rootProject.file("docs/plugin/standard/cards/format/copy-selection.md"))
     inputs.file(rootProject.file("plugin/standard/cards/format/test/resources/com/mindtravel/reduction/plugin/standard/cards/format/resource-address-cases.json"))
+    // ModelHarnessCombinationTest runs this same script against its observations in-process.
     inputs.files(rootProject.file("docs/plugin/model/model-harness-boundary.md"),
         rootProject.file("dev/checks/plugin/model/model-combinations.mjs"))
-    outputs.file(layout.buildDirectory.file("reports/model-combinations/observed.json"))
-}
-
-// Offline adapter/shared-loop observations. The legacy Chief production observation was
-// archived with that harness, so it is not part of this check; SuperAgent session evidence
-// comes from the desktop Windows suite (verifySuperAgentDesktopEntry) and live DeepSeek
-// acceptance from release prepare (runSuperAgentDeepSeekConcurrency).
-val modelHarnessCombinationCheck by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check actual adapter/Harness wire observations against the model and session state machines."
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/model/model-combinations.mjs", "--observed",
-        layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath)
 }
 
 tasks.test {
