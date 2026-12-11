@@ -17,6 +17,7 @@ import com.mindtravel.reduction.runtime.tool.ToolMaterials
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -68,6 +69,8 @@ internal class WorkspaceToolBindings(
     private val questions: WorkspaceQuestions? = null,
     private val requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     private val cardExists: (String) -> Boolean = { false },
+    /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
+    private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -77,7 +80,11 @@ internal class WorkspaceToolBindings(
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
         val shellLimit = WorkspaceToolPolicy.shellLimit(child != null)
-        fun roleGrants() = WorkspaceToolPolicy.grants(grants(), main)
+        fun roleGrant(): TicketGrant =
+            if (main) ticketGrant?.invoke(null)?.readOnly()
+                ?: TicketGrant.legacy(WorkspaceToolPolicy.grants(grants(), main = true))
+            else ticketGrant?.invoke(ticket(runtime, info)) ?: TicketGrant.legacy(grants())
+        fun roleGrants() = roleGrant().workspace
         fun assignmentActive() {
             runtime.lifetime.ensureActive()
             val current=ticket(runtime,info)
@@ -145,7 +152,8 @@ internal class WorkspaceToolBindings(
             }, checkCurrent = check)
             return SuperAgentWorkspaceTools(factory.create(ToolBinding(
                 project = binding.project, workspace = access, executionDirectory = execution,
-                stateDirectory = folder, materials = snapshot, signal = signal, grants = ::roleGrants, checkActive = check,
+                stateDirectory = folder, materials = snapshot, signal = signal, grants = ::roleGrants,
+                permitsCapability = { roleGrant().permitsCapability(it) }, checkActive = check,
                 authorize = { name, _ -> if (!roleGrants().permitsTool(name)) throw ToolProblem("permission", "当前工作区未授权 $name") },
                 nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
                 operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
@@ -208,7 +216,7 @@ internal class WorkspaceToolBindings(
         }
         fun extraSpecs(): List<ToolSpec> =
             (if (managedJobs==null) emptyList() else WorkspaceToolPolicy.JOB_TOOLS).plus(if (childService==null) emptyList() else WorkspaceToolPolicy.CHILD_TOOLS)
-                .filter { roleGrants().permitsTool(it.name) }
+                .filter { roleGrants().permitsTool(it.name) && roleGrant().permitsCapability(it.name) }
         fun record(intent: SessionToolIntent, answer: HarnessToolResult) =
             receipts.persist(runtime,info,intent,answer,JSONArray(),JSONArray())
         fun runShell(intent: SessionToolIntent): HarnessToolResult {
@@ -230,9 +238,12 @@ internal class WorkspaceToolBindings(
             native()
             val frozen = requireNotNull(materials)
             val startingGrant = roleGrants()
+            val startingTicketGrant = roleGrant()
             fun authorized() {
                 assignmentActive()
-                if (roleGrants() != startingGrant || !startingGrant.permitsTool("shell") || !startingGrant.permitsTool("bash"))
+                if (roleGrants() != startingGrant || roleGrant() != startingTicketGrant ||
+                    !startingGrant.permitsTool("shell") || !startingGrant.permitsTool("bash") ||
+                    !startingTicketGrant.permitsCapability("shell") || !startingTicketGrant.permitsCapability("bash"))
                     throw ToolProblem("permission","Shell job authorization changed")
             }
             val id = key("native-shell-job",intent.executionId)
@@ -312,6 +323,12 @@ internal class WorkspaceToolBindings(
             }
             private fun run(call:ToolCall,executionId:String,requestId:String,intent:SessionToolIntent):HarnessToolResult {
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
+                if (!roleGrant().permitsCapability(call.name)) {
+                    val denied = HarnessToolResult(
+                        JSONObject().put("error", "工单未授权能力 ${call.name}").toString(), false, "denied")
+                    receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
+                    return denied
+                }
                 if(extraSpecs().any{it.name==call.name}) {
                     val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call,managed=true) else null
                     return (when {

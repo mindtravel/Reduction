@@ -81,7 +81,9 @@ data class ToolBinding(
     val processStarted: (() -> Unit)? = null,
     val diagnostic: DiagnosticSpan? = null,
     val aroundCall: ((ToolInvocation, String, DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
-    val workRecord: ToolWorkRecord? = null
+    val workRecord: ToolWorkRecord? = null,
+    /** The ticket capability allow-list; the default keeps the legacy workspace-only gate. */
+    val permitsCapability: (String) -> Boolean = { true }
 )
 
 /** The provider may dispatch a nested call only during an outstanding invocation on this context. */

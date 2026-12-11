@@ -23,6 +23,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ModelSelections
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
@@ -103,6 +104,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val hostCause: (String) -> Unit = {},
     /** A host fact with no master turn behind it, written straight into the conversation. */
     private val hostNotice: (String) -> Unit = {},
+    /** The persisted authorization for a ticket; null keeps the legacy workspace-only gate. */
+    private val ticketGrantFor: ((Ticket?) -> TicketGrant)? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -116,7 +119,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        requestAttachments, questions, requestTool, cardExists
+        requestAttachments, questions, requestTool, cardExists, ticketGrantFor
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null

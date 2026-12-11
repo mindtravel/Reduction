@@ -29,10 +29,10 @@ class DesktopWorkspaceToolFactory(
 ) : ToolFactory {
     override fun create(binding: ToolBinding): ToolCatalog {
         val context = ToolContext(binding, platform)
-        val catalog = WorkspaceTools(binding.grants) {
+        val catalog = WorkspaceTools(binding.grants, {
             binding.signal.ensureActive()
             binding.checkActive()
-        }
+        }, binding.permitsCapability)
         val installed = install(context, catalog)
         val business = ToolProvider {
             val previous = catalog.tools.map { it.spec.name }.toSet()
