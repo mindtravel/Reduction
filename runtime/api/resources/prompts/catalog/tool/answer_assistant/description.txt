@@ -1,1 +1,0 @@
-Answer a question the assistant put to this workspace. Say what you know from the work in hand; the answer goes back to the assistant only, not into the conversation, and starts no work.

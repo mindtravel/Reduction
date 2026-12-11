@@ -5,7 +5,6 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
@@ -22,15 +21,12 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
-import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
@@ -54,7 +50,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Steps shown and read during a beta turn, observed through the real relay, controller and history. */
@@ -67,6 +62,9 @@ class BetaToolStepsTest {
         val workerToolCalls = AtomicInteger()
         @Volatile var mode = Mode.READ_ROUTE_SUBMIT
         @Volatile var failAfterTimeout = false
+        /** Holds the master's round after its first tool, so the turn times out mid-work. */
+        @Volatile var holdAfterFirstTool: CountDownLatch? = null
+        val heldRound = CountDownLatch(1)
         private val rounds = ConcurrentHashMap<String, AtomicInteger>()
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
@@ -76,6 +74,7 @@ class BetaToolStepsTest {
                 val prompt = runCatching { JSONObject(lastUser) }.getOrDefault(JSONObject())
                 val key = prompt.optString("trigger_id", lastUser.take(80))
                 val round = rounds.computeIfAbsent(key) { AtomicInteger() }.incrementAndGet()
+                if (round == 2) holdAfterFirstTool?.let { hold -> heldRound.countDown(); hold.await(10, TimeUnit.SECONDS) }
                 if (failAfterTimeout && round > 1) throw IllegalStateException("round after timeout")
                 val actionable = prompt.optString("kind") == "message" && prompt.optString("trigger_id").isNotEmpty()
                 when (if (actionable) mode else Mode.ONLY_SUBMIT) {
@@ -165,7 +164,6 @@ class BetaToolStepsTest {
     private inner class Fixture(
         name: String,
         turnTimeoutMs: Long = BetaConversationEngine.DEFAULT_TURN_TIMEOUT_MS,
-        private val toolWrap: ((SessionInfo, HarnessTools) -> HarnessTools)? = null,
     ) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
@@ -196,7 +194,6 @@ class BetaToolStepsTest {
             override fun close(id: String) { ended.remove(id)?.invoke() }
             override fun stop(notify: Boolean) = Unit
         }
-        private val beta = DesktopBetaWorkspace(data)
         private val workerGate = CountDownLatch(1)
         lateinit var conversation: Conversation
         private lateinit var host: BetaConversationHost
@@ -216,20 +213,10 @@ class BetaToolStepsTest {
                 object : DesktopPeerAuthority {
                     override fun current(): String? = null
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user), builtinWorkspace = beta,
-                stateDirectories = { beta.stateDirectory },
-                wrapTools = { info, tools ->
-                    val base = betaHarnessTools(info, tools)
-                    toolWrap?.invoke(info, base) ?: base
-                },
-                masterPrompt = host::prompt,
-                workerPromptSuffix = ModelText.text("harness/superagent-beta/worker/delivery"),
+                }, {}, platform(user),
                 standing = host.relay,
             )
-            val harness = host.harness(desktopSuperAgentHarness(
-                File(beta.stateDirectory, "assistant-questions.sqlite3"),
-                activePhone = { null }, receiveAnswer = { _, _, _, _ -> false },
-            ) { owner })
+            val harness = host.harness(desktopSuperAgentHarness { owner })
             val engine = host.engine(turnTimeoutMs) {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
@@ -382,30 +369,19 @@ class BetaToolStepsTest {
             recordTrace(traces, step("TS01", "Run"), step("TS03", "Run"), step("TS04", "Quiet"))
         }
 
-        val blocked = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val blockOnce = AtomicBoolean(true)
-        Fixture("timeout", turnTimeoutMs = 2_000, toolWrap = { info, tools ->
-            if (info.role != SessionRole.orchestrator) tools else object : HarnessTools by tools {
-                override fun execute(call: com.mindtravel.reduction.runtime.api.model.ToolCall,
-                                    executionId: String, requestId: String): HarnessToolResult {
-                    if (call.name == "search_cards" && blockOnce.compareAndSet(true, false)) {
-                        blocked.countDown()
-                        release.await(10, TimeUnit.SECONDS)
-                    }
-                    return tools.execute(call, executionId, requestId)
-                }
-            }
-        }).use { f ->
+        Fixture("timeout", turnTimeoutMs = 2_000).use { f ->
+            f.gateway.holdAfterFirstTool = release
             f.gateway.mode = Mode.READ_ROUTE_SUBMIT
             f.submit("超时的一轮")
-            assertTrue("the tool must start before the turn times out", blocked.await(10, TimeUnit.SECONDS))
+            assertTrue("the tool must run before the turn times out", f.gateway.heldRound.await(10, TimeUnit.SECONDS))
             f.await("turn timeout") { f.events.any { it is NativeEvent.ChatError } }
             assertEquals(listOf("我查一下。"), f.starts().map { it.summary })
-            assertFalse("an interrupted step must not stay running", f.finishes().single().success)
+            assertEquals("no step may stay running after the turn ends", f.starts().size, f.finishes().size)
             recordTrace(traces, step("TS01", "Run"), step("TS07", "Quiet"))
 
             f.gateway.failAfterTimeout = true
+            f.gateway.holdAfterFirstTool = null
             release.countDown()
             f.runtime().sessions.whenIdle(f.runtime().masterId).get(15, TimeUnit.SECONDS)
             f.gateway.failAfterTimeout = false

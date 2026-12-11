@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
-import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,19 +63,17 @@ internal object LiveCaseRequests {
     }
 }
 
-/** What the turn said before its own reply: the look-up announcement and any hand-over sentence. */
+/** What the turn said before its own reply: the step sentences the master spoke while it worked. */
 internal val TurnRecord.spokenBeforeReply: List<String>
     get() {
-        val reply = spoken.indexOfLast { !isControlSpeech(this, it) }
+        val reply = spoken.indexOfLast { it.trim() !in stepSentences }
         return if (reply < 0) spoken else spoken.take(reply)
     }
 
-private fun isWaiting(text: String): Boolean = text.trim() == ChatController.WAITING
-
-private fun isHandedOver(text: String): Boolean = text.trim().let { it.startsWith("已交给") && it.endsWith("。") }
-
-private fun isControlSpeech(turn: TurnRecord, text: String): Boolean =
-    isWaiting(text) || isHandedOver(text) || turn.requestProjects.any { text.trim() == ChatController.handedOver(it) }
+/** The catalogue's step sentences; the report tells them apart from the reply itself. */
+private val stepSentences: Set<String> by lazy {
+    ModelText.entries().filter { it.id.startsWith("harness/superagent-beta/step/") }.map { it.body.trim() }.toSet()
+}
 
 /**
  * The checks that need no model, judged from the outcome: a card exists, and each chain's own

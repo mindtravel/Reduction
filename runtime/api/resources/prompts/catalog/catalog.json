@@ -37,34 +37,6 @@
       "status": "referenced"
     },
     {
-      "id": "harness/superagent-beta/workspace/answer_tool/answered",
-      "version": 1,
-      "file": "harness/superagent-beta/workspace/answer_tool/answered.txt",
-      "sha256": "7cd48cc422608cd4157d700deee92c480d9df13c9b191bf17009c8ead4603359",
-      "status": "referenced"
-    },
-    {
-      "id": "harness/superagent-beta/workspace/answer_tool/error/missing",
-      "version": 1,
-      "file": "harness/superagent-beta/workspace/answer_tool/error/missing.txt",
-      "sha256": "6ae635063b3419305bcb05111799bffb39eb56fd3695e6a93ea9d1bea1d74d78",
-      "status": "referenced"
-    },
-    {
-      "id": "harness/superagent-beta/workspace/answer_tool/error/not_waiting",
-      "version": 1,
-      "file": "harness/superagent-beta/workspace/answer_tool/error/not_waiting.txt",
-      "sha256": "1caaf391a1099c842b9270800b520aa924ae6dae03803ca668ea17a10104da27",
-      "status": "referenced"
-    },
-    {
-      "id": "harness/superagent-beta/workspace/answer_tool/wording",
-      "version": 1,
-      "file": "harness/superagent-beta/workspace/answer_tool/wording.txt",
-      "sha256": "74fd7b15b9525fb2c26a39033a1e65763cbadf258e48c67bf9eb00f09d5c02c4",
-      "status": "referenced"
-    },
-    {
       "id": "harness/superagent-beta/worker/delivery",
       "version": 1,
       "file": "harness/superagent-beta/worker/delivery.txt",
@@ -181,27 +153,6 @@
       "version": 1,
       "file": "tool/alphaxiv_discover/param/topic.txt",
       "sha256": "c444c464b33fcac1351060591d8ffa7d5d3eb3998ff4b945c52d34e3aaead551",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/answer_assistant/description",
-      "version": 1,
-      "file": "tool/answer_assistant/description.txt",
-      "sha256": "03370b5ac0572d7bb56ca2780ab6a5ca74400460baec50fd95b236cbe191d6da",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/answer_assistant/param/answer",
-      "version": 1,
-      "file": "tool/answer_assistant/param/answer.txt",
-      "sha256": "adc9d51b01d0bd0727523a185f08d23c63e4c009d9af0f801a2604c8c04f8d3c",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/answer_assistant/param/question",
-      "version": 1,
-      "file": "tool/answer_assistant/param/question.txt",
-      "sha256": "b499fcb8431af844b790f302a604fff5fd63af339d4985bb5744cd8affdf968c",
       "status": "referenced"
     },
     {
