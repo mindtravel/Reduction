@@ -1,10 +1,10 @@
 # 标准测试与发版流程
 
-发布一个版本时，先取得通过验收的源码候选，再用同一候选准备目标渠道安装包。然后在本次发布机上装好这个封存包并确认启动的是这一版，最后才上传、完整回读公网文件并复核清单。先在本机装好并确认启动的是这一版，再切公网。测试成功、本机安装成功和公开发布成功分别汇报。
+发布一个版本时，先取得通过验收的源码候选，再用同一候选准备目标渠道安装包。然后在本次发布机上装好这个封存包并确认启动的是这一版，并把这一版的手机文件放进电脑的更新目录。测试成功和本机安装成功分别汇报；到这里发布就结束了。
 
-日常改代码先走[迭代内环](iteration.md)：只测试改动模块和依赖方，并从源码启动桌面；需要完整门禁、渠道包或公开发布时再回到本页。
+日常改代码先走[迭代内环](iteration.md)：只测试改动模块和依赖方，并从源码启动桌面；需要完整门禁或渠道包时再回到本页。
 
-日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和发布事务。执行者不再编写串联这些步骤的包装脚本。
+日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和本机安装事务。执行者不再编写串联这些步骤的包装脚本。
 
 发布渠道新版本用一条不提问的命令：
 
@@ -12,9 +12,9 @@
 bash dev/release/release.sh ship CHANNEL VERSION
 ```
 
-它依次执行 `doctor`、`internal`、`prepare`、`install`、`promote`、`verify`。`internal` 生成的候选摘要自动传给 `prepare`，不需要手写 `--candidate`。某个阶段的回执已经存在且与当前输入一致时，命令跳过该阶段并用一行说明。失败时只输出一行：阶段、原因和恢复命令；修复后重跑同一条 `ship` 就从失败阶段继续。`install` 失败时不会上传任何文件，公网清单保持不变。`ship` 不会询问任何问题。
+它依次执行 `doctor`、`internal`、`prepare`、`install`，到本机安装和手机文件放置成功就结束。`internal` 生成的候选摘要自动传给 `prepare`，不需要手写 `--candidate`。某个阶段的回执已经存在且与当前输入一致时，命令跳过该阶段并用一行说明。失败时只输出一行：阶段、原因和恢复命令；修复后重跑同一条 `ship` 就从失败阶段继续。`install` 失败时不会改动更新目录里的清单。`ship` 不会询问任何问题。
 
-一个版本号只封存一份源码。这个版本已经封存、而当前源码算出的候选与封存里的不同（例如试装之后又改了代码）时，`ship` 在构建和上传之前拒绝，并提示换一个版本号；它不会把旧封存件当作新代码发出去。源码没变时照常从失败阶段继续。
+一个版本号只封存一份源码。这个版本已经封存、而当前源码算出的候选与封存里的不同（例如试装之后又改了代码）时，`ship` 在构建之前拒绝，并提示换一个版本号；它不会把旧封存件当作新代码发出去。源码没变时照常从失败阶段继续。
 
 ```mermaid
 flowchart LR
@@ -22,8 +22,7 @@ flowchart LR
   Internal ==> Beta[准备并验收渠道安装包]
   Beta ==> Seal[候选封存]
   Seal ==> Install[本机安装并确认运行版本]
-  Install ==> Public[上传与公网完整回读]
-  Public ==> Verify[公网清单复核]
+  Install ==> Updates[放置手机更新文件]
 ```
 
 ## 一份阶段清单，两个入口
@@ -52,8 +51,6 @@ flowchart LR
 | `quick` | `bash dev/release/release.sh quick` | `release` |
 | `prepare` | `bash dev/release/release.sh prepare CHANNEL VERSION --candidate SHA256` | `release` |
 | `install` | `bash dev/release/release.sh install CHANNEL VERSION` | `release` |
-| `promote` | `bash dev/release/release.sh promote CHANNEL VERSION --candidate SHA256` | `release` |
-| `verify` | `bash dev/release/release.sh verify CHANNEL VERSION` | `release` |
 | `quick-ui` | `dev/release/run_release_gate.py quick` | `gate` |
 | `frontend` | `dev/release/run_release_gate.py frontend` | `gate` |
 | `python-tests` | `dev/release/run_release_gate.py python` | `gate` / `frozen` |
@@ -70,7 +67,7 @@ bash dev/release/release.sh stage python-tests --frozen
 
 `--frozen` 先按发版流程生成不含 `.git` 的源码快照，再在快照里执行同一阶段，只转发流水线白名单里的环境变量。`stage python-tests` 与 `check_frozen_source.py` 默认运行清单里所有标了 `frozen` 的阶段；`stage NAME --frozen` 可指定其中任意一个阶段。`python3 dev/release/stages.py check` 检查清单里的每个阶段都有执行入口、每个执行入口都在清单里。
 
-门禁、Windows 验收和本机安装使用同一个候选摘要：`:verifyRelease` 的结论按候选摘要写入内部回执，`prepare` 把同一 `candidate.json` 传给产物构建并复用候选里的桌面分发，Windows 回执绑定被检查 ZIP 的摘要与源码身份，`install` 核对封存 ZIP 的摘要后才执行安装。这些绑定由 `dev/release/test_stage_manifest.py`、`test_channel_promotion.py` 和 `test_release_entry.py` 锁住。
+门禁、Windows 验收和本机安装使用同一个候选摘要：`:verifyRelease` 的结论按候选摘要写入内部回执，`prepare` 把同一 `candidate.json` 传给产物构建并复用候选里的桌面分发，Windows 回执绑定被检查 ZIP 的摘要与源码身份，`install` 核对封存 ZIP 的摘要后才执行安装。这些绑定由 `dev/release/test_stage_manifest.py`、`test_update_placement.py` 和 `test_release_entry.py` 锁住。
 
 ## Beta 与 Stable
 
@@ -85,7 +82,7 @@ bash dev/release/release.sh stage python-tests --frozen
 3. 执行 `release.sh doctor` 核对本机工具和下载入口。环境来自 `dev/local/local.env` 和仓库固定工具链。不要把密钥、令牌或整份环境打印到日志。
 4. 从成功的内部构建结果取得完整候选摘要，记录候选、源码身份和证据位置。后面的准备和发布都显式传入这个摘要，不依赖可能变化的 `latest`。
 
-发布工具的位置由统一契约解析：已提交的 `dev/release/requirements.env` 列出变量，机器相关的 `dev/local/requirements.env`（已忽略）覆盖模板，进程环境变量优先；可推导的 WSL 路径在值为空时通过 `cmd.exe`/`wslpath` 得到。`release.sh` 在 `doctor`、`internal`、`prepare`、`promote`、`verify`、`install` 和 `background` 开始时统一校验，打印一行 `env: N values, M from local`，缺少必需值会在任何构建前一次性列出。
+发布工具的位置由统一契约解析：已提交的 `dev/release/requirements.env` 列出变量，机器相关的 `dev/local/requirements.env`（已忽略）覆盖模板，进程环境变量优先；可推导的 WSL 路径在值为空时通过 `cmd.exe`/`wslpath` 得到。`release.sh` 在 `doctor`、`internal`、`prepare`、`install` 和 `background` 开始时统一校验，打印一行 `env: N values, M from local`，缺少必需值会在任何构建前一次性列出。
 
 后台运行调用同一入口的 `background` 子命令，向发布机现有用户服务管理器提交一次性服务。提交成功只表明管理器接单；服务使用固定 checkout 和其中的环境文件，不拷贝终端的临时密钥。
 
@@ -103,11 +100,9 @@ bash dev/release/release.sh stage python-tests --frozen
 | 发版前验证 | `bash dev/release/release.sh check` | 工作树干净；内部源码门禁通过并在私有状态里留下可复用的已封存候选 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
 | 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；已有通过的真实联网回执会随候选保存，没有则记录未运行 |
-| 公开发布 | `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` | 原封存件上传并完整公网回读，生成匹配的验证回执；执行命令即为发布决定，不再弹窗 |
-| 清单复核 | `bash dev/release/release.sh verify beta X.Y.Z` | 当前公网清单字节摘要及版本、构建号、APK 摘要与封存一致 |
-| 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 该版本封存存在、ZIP 摘要正确，安装程序和本机健康检查均成功，运行中的后端属于这一版；已安装且正在运行同一封存件时识别并跳过，不重新安装 |
+| 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 该版本封存存在、ZIP 摘要正确，安装程序和本机健康检查均成功，运行中的后端属于这一版；随后把手机文件放进本机更新目录 |
 
-`release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。`release.sh release beta X.Y.Z --candidate CANDIDATE_SHA256` 可串行调用准备、本机安装、发布和清单复核，使用指定的已有内部候选，不先构建当前工作树。需要逐阶段汇报或恢复中断时使用独立命令。
+`release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。需要逐阶段汇报或恢复中断时使用 `prepare` 和 `install` 独立命令，两者显式传入同一候选摘要。
 
 本机安装等待安装器最多 673 秒，这个数字是安装器内部各段已有时限之和（安装锁、中继排空和操作、进程停止、后端就绪、页面与身份请求、改名重试）。安装器超过时限仍未退出时，`install` 输出 `installer did not exit` 和当时的健康探测结果后失败；安装已经健康也不会再执行恢复，避免把成功的安装回滚掉。测试可以用 `REDUCTION_INSTALL_TIMEOUT_SECONDS` 缩短这个等待。
 
@@ -151,9 +146,9 @@ python3 dev/release/check_frozen_source.py
 
 它按发布流程生成源码归档，解压到没有 `.git` 的临时目录，只转发流水线白名单里的环境变量，再运行 `dev/release` 的 Python 测试。退出 0 表示这组门禁在开发 checkout 和冻结快照里含义相同。依赖真实 Caddy 的检查在缺少 `REDUCTION_TEST_CADDY` 时记录 `not-run: caddy not configured`，而不是抛 `KeyError`；源码清单和构建脚本检查在快照里遍历解压出的同一批文件，不要求 git 仓库。
 
-存在本地安装但未公开的较高 Android 构建号时，准备阶段可附加 `--minimum-version-code N`；该值必须来自实际安装身份。它不会改写已有封存件，不能靠手改构建号修复身份不匹配。
+存在本机安装但尚未封存的较高 Android 构建号时，准备阶段可附加 `--minimum-version-code N`；该值必须来自实际安装身份。它不会改写已有封存件，不能靠手改构建号修复身份不匹配。
 
-不要把 `verify` 的清单复核称为安装包完整验收；完整制品回读由 `promote` 负责。安装入口先核对目标版本的封存和 ZIP 摘要，再执行包内安装程序；安装不再要求发布回执。已经装好并正在运行同一封存件时，安装入口会识别出来并跳过，不会重装，因此中断后重跑不会让应用再次重启。安装失败后即使恢复程序成功回到旧版，也必须继续报告本次安装失败。健康检查会确认运行中的后端就是刚安装的这一版，不是任意一个能响应的后端；它仍不代表全部真实设备功能验收。
+安装入口先核对目标版本的封存和 ZIP 摘要，再执行包内安装程序；安装不再要求发布回执。安装成功后，安装入口把这一版的手机文件放进电脑的更新目录，并最后原子替换清单。已经装好并正在运行同一封存件时，安装入口会识别出来并跳过，不会重装，因此中断后重跑不会让应用再次重启。安装失败后即使恢复程序成功回到旧版，也必须继续报告本次安装失败。健康检查会确认运行中的后端就是刚安装的这一版，不是任意一个能响应的后端；它仍不代表全部真实设备功能验收。
 
 ## 哪个阶段负责哪些检查
 
@@ -162,8 +157,7 @@ python3 dev/release/check_frozen_source.py
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
 | 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；已有通过的真实联网回执随候选保存，不作为封存条件 |
-| 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码检查 |
-| 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，不重新构建安装包 |
+| 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，然后把手机文件放进本机更新目录 |
 
 独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
 
@@ -183,7 +177,7 @@ python3 dev/release/check_frozen_source.py
 
 Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPowerShell/v1.0/powershell.exe`）的机器上启动。门禁复用 `internal_build.frontend_platform_reason` 判定：无法运行时打印一行 `not-run: <原因>` 并让门禁失败，只有显式传入 `-PallowFrontendNotRun=true` 才把它记为已知未运行。快速界面只依赖 Chrome，不需要 Windows，始终运行。
 
-发布工具 Python 测试显式选择它们验证的旧路由发布模式（`REDUCTION_UPDATE_PUBLISH=`），因为发行机环境可能已切到文件发布；文件发布由 `test_publish_files.py` 单独覆盖，不能用环境兜底把失败测试跳过。
+发布工具 Python 测试不访问网络或服务器：Android 准备在本地封存目录上核对摘要，手机更新放置由 `test_update_placement.py` 覆盖。
 
 快速界面回归、安装包 HTTP 检查和手工浏览器旅程覆盖不同观察，不能只凭名称相近删掉其中一个。原浏览器旅程的 13 个交互步骤现在这样覆盖：
 
@@ -213,7 +207,7 @@ INSTALL01 和 RELAY01 检查的是安装器与中继脚本的决定：用小文�
 
 真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。冻结源码的桌面检查把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。通过的回执如果已经存在于当前源码的构建报告，`prepare` 会复制到候选并记录 `liveAcceptance: "passed"` 和回执摘要；不存在时记录 `liveAcceptance: "not-run"`，仍然可以封存。封存或提升时，只要携带了回执摘要，就继续校验对应字节。
 
-因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、渠道基线与构建号冲突、本机安装健康检查和公网完整回读。缺少凭据、模型验收失败或没有回执都不再阻止发布。
+因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。缺少凭据、模型验收失败或没有回执都不再阻止发布。
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。
 
@@ -238,11 +232,10 @@ Windows 安装包在 `bundle_windows_cards.py` 的 `stage` 阶段固定执行运
 | 源码已改变 | 明确生成新候选；旧候选和旧回执继续保留，不混用 |
 | 准备失败，尚无封存 | 定位失败后用同版本、同候选重试；没有完整封存就不能发布。Windows 检查失败时保留构建好的包，重试会核对包身份后只补跑缺少有效回执的检查；身份不符就丢弃重建 |
 | 已有封存，候选或渠道不匹配 | 停止并核对本次发布身份。已有版本不可换字节，需要新的发布意图和版本 |
-| 发布上传或首次公网回读中断 | 重跑原版本、原候选的发布。复用原封存；已切换则继续回读，尚需写入渠道时沿用原事务继续 |
-| 本机安装失败 | 尚未发布，公网清单未改动；修复后用同一条 ship 继续，已匹配回执的阶段会跳过 |
-| 线上基线变化、摘要不匹配、缺失验收 | 保留原证据并报告具体冲突；不改旧封存、批准文件或检查条件来继续 |
+| 本机安装失败 | 手机更新目录未改动；修复后用同一条 ship 继续，已匹配回执的阶段会跳过 |
+| 版本号冲突、摘要不匹配、缺失验收 | 保留原证据并报告具体冲突；不改旧封存或检查条件来继续 |
 
-发布在已有且匹配封存时复用封存件，不再构建；主动再次调用已经完成的发布阶段会重新公网核验，所以无复核需求时直接进入下一阶段。
+发布在已有且匹配封存时复用封存件，不再构建。安装成功后直接结束，没有后续的公网核验或切换阶段。
 
 ## 清理发布状态
 
@@ -272,9 +265,9 @@ cd dev/release && python3 -m unittest test_state_retention
 
 读取本页，按固定入口运行已经授权的阶段。保存原命令的进程句柄、退出码和日志位置；长时间构建继续跟踪原执行，不靠反复发起新命令判断进度。按候选身份归属检查结果，不把其它工作树或其它包的通过结果混入本次汇报。
 
-不要生成新的发布包装脚本，不复制发布协议到一次性命令，不直接改公网指针。已有入口不能完成时先定位到负责模块并报告；需要修入口时修改现有实现并运行隔离回归。不得在临近发布时临时重新设计流程。
+不要生成新的发布包装脚本，不复制发布协议到一次性命令，不直接改电脑上的更新清单。已有入口不能完成时先定位到负责模块并报告；需要修入口时修改现有实现并运行隔离回归。不得在临近发布时临时重新设计流程。
 
-发布不弹窗。运行 `ship` 或 `promote` 就是发布决定；发布器只记录执行命令的 Windows 账户，写入批准记录供审计和服务器端路由程序核对。设计见[发布就是放文件](release-publish.md)。
+发布不弹窗。运行 `ship` 就是本机安装决定，不写服务器，也不要求批准记录。设计见[发版到本机为止](release-publish.md)。
 
 阶段状态必须根据实际证据汇报：
 
@@ -285,7 +278,7 @@ cd dev/release && python3 -m unittest test_state_retention
 验证：对应候选已完成的检查；缓存、未执行和失败分别说明
 封存：路径与安装包摘要
 安装：未开始 / 失败 / 入口健康检查通过；运行中的后端版本
-发布：未开始 / 公网回读中 / 已验证；验证回执路径
+更新：未开始 / 已放置；更新目录与清单路径
 下一步：唯一需要执行的原阶段命令
 ```
 

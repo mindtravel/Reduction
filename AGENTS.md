@@ -8,7 +8,7 @@
 
 # 测试与发版
 
-测试与发版统一遵循[标准测试与发版流程](docs/dev/release-workflow.md)。执行 Agent 复用 `dev/release/release.sh` 的固定阶段入口；`ship CHANNEL VERSION` 自动把内部候选传给准备阶段，手工逐阶段执行时准备和发布必须显式指定同一候选摘要。日常执行不另写发布包装脚本。验证、封存、公网发布和本机安装按各自实际回执汇报，失败恢复沿用原候选与阶段，不临时跳过门禁。
+测试与发版统一遵循[标准测试与发版流程](docs/dev/release-workflow.md)。执行 Agent 复用 `dev/release/release.sh` 的固定阶段入口；`ship CHANNEL VERSION` 自动把内部候选传给准备阶段，手工逐阶段执行时准备和安装必须显式指定同一候选摘要。日常执行不另写发布包装脚本。验证、封存和本机安装按各自实际回执汇报，`install` 成功后把手机文件放进电脑的更新目录；失败恢复沿用原候选与阶段，不临时跳过门禁。
 
 发布期间 `release.sh` 在 `$ROOT/.git/reduction-release.lock` 上持有排它锁，源码树冻结；同一时间只能有一个发布阶段运行。`dev/build/bootstrap-dev.sh` 用 `git config core.hooksPath .githooks` 安装仓库钩子，`.githooks/pre-commit` 与 `.githooks/pre-push` 在锁被持有时拒绝提交或推送。
 
