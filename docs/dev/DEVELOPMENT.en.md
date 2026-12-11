@@ -89,7 +89,7 @@ See [Architecture](../overview/architecture.md) and [Plugin architecture](../ove
 
 Tests live with the module they verify and do not pile up across modules. When adding or changing stateful interaction, tool calls, or ticket flows, write the state machine and observable evidence in the docs first, then implement and add regressions. [Testing](testing.en.md)
 
-Release through the [standard release workflow](release-workflow.md). Preparation and promotion must explicitly use the same candidate digest; report verification, sealing, public publication, and local installation from their own receipts.
+Release through the [standard release workflow](release-workflow.md). Preparation and installation must explicitly use the same candidate digest; report verification, sealing, and local installation from their own receipts.
 
 ## Documentation
 

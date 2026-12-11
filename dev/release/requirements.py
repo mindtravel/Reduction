@@ -11,8 +11,6 @@ import sys
 CONTRACT_NAMES = (
     "REDUCTION_POWERSHELL",
     "REDUCTION_WINDOWS_CMD",
-    "REDUCTION_UPDATE_WINDOWS_BIN",
-    "REDUCTION_SANDBOX_PYTHON",
     "REDUCTION_WINDOWS_TEMP",
     "REDUCTION_WINDOWS_JAVA_HOME",
     "REDUCTION_WINDOWS_JAVA_RUNTIME",
@@ -129,10 +127,6 @@ def _derive(values, sources):
         if cmd:
             values["REDUCTION_WINDOWS_CMD"] = cmd
             sources["REDUCTION_WINDOWS_CMD"] = "derived"
-
-    if not values.get("REDUCTION_UPDATE_WINDOWS_BIN") and cmd:
-        values["REDUCTION_UPDATE_WINDOWS_BIN"] = str(Path(cmd).parent)
-        sources["REDUCTION_UPDATE_WINDOWS_BIN"] = "derived"
 
     if not values.get("REDUCTION_POWERSHELL") and cmd:
         powershell = Path(cmd).parent / "WindowsPowerShell/v1.0/powershell.exe"

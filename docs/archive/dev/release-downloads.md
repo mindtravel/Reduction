@@ -2,7 +2,7 @@
 
 发布新版本时，手机和 Windows 继续使用原来的下载地址。发布器先将文件传到公开根目录之外的私有目录，核对完整文件后再让下载服务读取。所有公开制品的 GET 内容与封存摘要一致后，才切换渠道清单。中断后沿用同一候选和已经验证的传输进度。
 
-Caddy 的下载入口由 [发布路由](../../../dev/release/public_routes.py) 从封存清单逐项生成。公开目录只保存发布文件，账户接口独立匹配。GET、HEAD 和 Range 读取相同文件。现有 `/Reduction/manifest.json`、`/Reduction/beta/manifest.json` 及其引用的文件名继续有效。
+Caddy 的下载入口由 [发布路由](../../dev/release/public_routes.py) 从封存清单逐项生成。公开目录只保存发布文件，账户接口独立匹配。GET、HEAD 和 Range 读取相同文件。现有 `/Reduction/manifest.json`、`/Reduction/beta/manifest.json` 及其引用的文件名继续有效。
 
 ## 发布状态机
 
@@ -93,15 +93,15 @@ ROUTE01 读取 Caddy 的实际适配结果并比较其他路由。ROUTE02 注入
 只读预览可直接读取新 seal，不会获得初始化或配置写入权限：
 
 ~~~sh
-/usr/bin/python3.11 /private/sealed-tools/publish-routes.py \
+"$REDUCTION_SANDBOX_PYTHON" /private/sealed-tools/publish-routes.py \
   --preview --evidence /private/route-preview < /private/candidate/seal.json
 ~~~
 
 正常 promote 在用户确认前执行同样的只读预览。批准后，以原 seal、原 approved.json 和原 transaction 初始化投影及精确路由；公开文件未完整就位时不会接管其读取。随后上传、完整 GET/HEAD、摘要与原渠道 CAS 依次执行。无需另一份批准记录。没有 routeUpdate 的候选必须预先具有描述和精确路由，入口未就绪会在上传前停止。
 
-公开根由部署入口初始化并绑定当前配置，拒绝接管混合目录。所有父目录必须允许下载服务遍历，公开子目录使用 0755，文件使用 0644，私有暂存保留 0700。发布账号需能写入公开目录及私有暂存目录。Caddy 的新读取范围由封存清单限定。后续版本按同一流程添加精确路径，安装包和补丁的现有 URL 保持兼容。部署命令使用服务器已具备的 Python 3.11。
+公开根由部署入口初始化并绑定当前配置，拒绝接管混合目录。所有父目录必须允许下载服务遍历，公开子目录使用 0755，文件使用 0644，私有暂存保留 0700。发布账号需能写入公开目录及私有暂存目录。Caddy 的新读取范围由封存清单限定。后续版本按同一流程添加精确路径，安装包和补丁的现有 URL 保持兼容。部署命令使用环境契约中的 `REDUCTION_SANDBOX_PYTHON`；helper 与发布入口在同一主机时可缺省为当前解释器。
 
-发布事务用例位于 [发布契约](../../../dev/release/test_channel_promotion.py) 和 [渠道传输](../../../dev/release/test_android_channels.py)。[真实下载路由集成](../../../dev/release/test_release_downloads.py) 启动独立 Caddy，加载生产下载配置，仅替换临时根目录、监听地址和证书。随机版本、GET、HEAD、Range、旧 URL、私有目录、错误内容、并发 CAS 与恢复均由实际 HTTP 和文件状态判断。
+发布事务用例位于 [发布契约](../../dev/release/test_channel_promotion.py) 和 [渠道传输](../../dev/release/test_android_channels.py)。[真实下载路由集成](../../dev/release/test_release_downloads.py) 启动独立 Caddy，加载生产下载配置，仅替换临时根目录、监听地址和证书。随机版本、GET、HEAD、Range、旧 URL、私有目录、错误内容、并发 CAS 与恢复均由实际 HTTP 和文件状态判断。
 
 通过 `REDUCTION_TEST_CADDY` 指定经过校验的 Caddy 二进制。Caddy 的版本和二进制摘要记录在测试环境证据中。测试使用独立 Caddy 进程、临时 TLS CA 和目录，真实重载配置并验证回滚。
 
@@ -112,7 +112,7 @@ REDUCTION_TEST_CADDY=/absolute/path/to/caddy \
 
 `REDUCTION_RELEASE_TEST_EVIDENCE` 保存状态边观察，`node dev/checks/dev/release/publication.mjs <观察.json>` 验证 PUB01–PUB10、ROUTE01–ROUTE05 全部边和错误观测反例。随机版本覆盖 stable 和 beta，超过 8 MiB 的制品会实际经过分块公网读取。同长度坏 ZIP、CAS 竞争、连接中断和部署重载失败均保留原失败判断。
 
-新 Windows 候选的 Interactive 回执必须包含 `RELAY01`。仅供旧 Android 已上线事务恢复的 `local-windows-contracts` 回执继续按其原有九项检查核验。恢复还要求原 APK、回执摘要和已上线清单匹配，旧回执字节不会被重写或补充新检查。
+新 Windows 候选的 Interactive 回执必须包含 `RELAY01`。仅供旧 Android 已上线事务恢复的 `local-windows-contracts` 回执继续按其原有八项检查核验。恢复还要求原 APK、回执摘要和已上线清单匹配，旧回执字节不会被重写或补充新检查。
 
 
 ## 封存清单统一的公共投影

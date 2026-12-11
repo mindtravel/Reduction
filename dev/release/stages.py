@@ -25,7 +25,7 @@ MANIFEST = Path(__file__).with_name("stages.json")
 SURFACES = ("release", "gate", "frozen", "windows")
 # Commands on the release entry that are not pipeline stages: they inspect or
 # orchestrate other stages, or clean private state.
-RELEASE_NON_STAGES = {"status", "background", "rollback", "prune", "release", "ship", "stage"}
+RELEASE_NON_STAGES = {"status", "background", "prune", "ship", "stage"}
 GATE_DEFAULT_EVIDENCE = {"quick", "frontend"}
 
 

@@ -35,7 +35,7 @@ class StageManifestTest(unittest.TestCase):
     def test_release_entries_are_dispatchable_release_subcommands(self):
         declared = {row["id"] for row in stages.stage_rows(self.data)
                     if "release" in row["entries"]}
-        self.assertTrue({"doctor", "check", "internal", "prepare", "install", "promote", "verify"}
+        self.assertTrue({"doctor", "check", "internal", "prepare", "install"}
                         <= declared)
         for name in declared:
             self.assertEqual(stages.entry(name, "release", self.data),

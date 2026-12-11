@@ -24,6 +24,8 @@ flowchart LR
 
 下面的更新状态机（U01–U16）不变：补丁优先、断点续传、校验后只提示不自动安装、忙碌时暂缓。变的只有“清单和文件从哪里读”这一件事，所以它是同一个 `UpdateController` 换一个来源，不是第二套更新流程。
 
+### 电脑更新状态机（UT01–UT07）
+
 ```mermaid
 stateDiagram-v2
   direction LR
@@ -31,6 +33,7 @@ stateDiagram-v2
   state "电脑上已放好" as Offered
   state "手机已知有新版" as Known
   state "手机已取得字节" as Fetched
+  state "已交给更新状态机" as Handed
   [*] --> Absent
   Absent --> Offered: UT01 安装阶段放入文件，最后换清单
   Offered --> Known: UT02 手机经配对连接读到更大的版本号
@@ -38,7 +41,8 @@ stateDiagram-v2
   Known --> Fetched: UT04 经配对连接下载并续传
   Known --> Known: UT05 电脑连不上，保留已下载部分
   Fetched --> Offered: UT06 摘要不符，丢弃并保持当前版本
-  Fetched --> [*]: UT07 交给更新状态机 U06 或 U09
+  Fetched --> Handed: UT07 交给更新状态机 U06 或 U09
+  Handed --> [*]
 ```
 
 | 边 | 能区分结果的证据 |

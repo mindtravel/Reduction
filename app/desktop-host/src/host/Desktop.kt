@@ -662,7 +662,7 @@ class Desktop(
     }
     private val http by lazy {
         DesktopHttpRoutes(
-            port = port, accountProvider = { accountHandler }, sync = sync, page = page,
+            port = port, data = data, accountProvider = { accountHandler }, sync = sync, page = page,
             petState = ::petState, resources = httpResources, assistantAuthorization = assistantAuthorization,
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
