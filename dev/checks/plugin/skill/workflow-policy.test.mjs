@@ -13,8 +13,7 @@ test('packaged role capabilities match the intended trust boundaries',()=>{
   assert.deepEqual(roles.orchestrator,['web_search']);
   assert.deepEqual(roles.worker,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover',
     'read','shell','bash','card','workspace_summary','subagent','list_agents','send_message','interrupt_agent',
-    'job_list','job_output','job_kill','search_cards','read_card','orchestrator_report','orchestrator_ack',
-    'orchestrator_trigger_handback','orchestrator_thread_unrelated']);
+    'job_list','job_output','job_kill','search_cards','read_card']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);
   assert.deepEqual(roles.windowsApiStaff,['zhihu_cli']);
   assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover','organize_cards']);

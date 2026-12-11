@@ -37,6 +37,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationTools
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
@@ -74,6 +75,8 @@ internal class WorkspaceToolBindings(
         val main=info.role==SessionRole.orchestrator
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
+        // The engine scopes its orchestration tools to this worker's own ticket; a grant only names host tools.
+        val engineTools=if(!main && child==null) OrchestrationTools.roleToolNames(worker = true) else emptySet()
         val managedJobs = shellJobs
         val shellLimit = WorkspaceToolPolicy.shellLimit(child != null)
         fun roleGrant(): TicketGrant =
@@ -282,7 +285,7 @@ internal class WorkspaceToolBindings(
             }
             private fun run(call:ToolCall,executionId:String,requestId:String,intent:SessionToolIntent):HarnessToolResult {
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
-                if (!roleGrant().permitsCapability(call.name)) {
+                if (call.name !in engineTools && !roleGrant().permitsCapability(call.name)) {
                     val denied = HarnessToolResult(
                         JSONObject().put("error", "工单未授权能力 ${call.name}").toString(), false, "denied")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
