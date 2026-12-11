@@ -28,7 +28,10 @@ class ToolRegistry(
     private val long: LongResults? = null,
     private val declaration: ((ToolSpec) -> ToolSpec)? = null,
     private val observe: ((String, String, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
-    private val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
+    private val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
+    authorizer: CapabilityAuthorizer = CapabilityAuthorizer.ALLOW,
+    confirmation: ConfirmationGate = ConfirmationGate.ALLOW,
+    profile: CapabilityProfiler = CapabilityProfiles.DEFAULT
 ) : HarnessTools {
     private val byName = buildMap {
         val registered = if (long == null) tools else tools + ReadMoreTool(long)
@@ -37,16 +40,38 @@ class ToolRegistry(
             require(put(name, tool) == null) { "重复的工具名：$name" }
         }
     }
+    private val capabilities = CapabilityRegistry(byName.values.map { tool ->
+        val hint = profile.profile(tool)
+        Capability(
+            name = tool.spec.name,
+            declared = { declaredSpec(tool) },
+            risk = hint.risk,
+            resources = hint.resources,
+            provider = hint.provider,
+            timeoutMillis = hint.timeoutMillis,
+            keepsWholeResult = tool is ReadMoreTool || tool.spec.name == "card",
+            execute = { arguments, trace ->
+                if (trace != null && tool is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool)
+                    tool.executeWithDiagnostic(arguments, trace)
+                else tool.executeWithOutcome(arguments)
+            }
+        )
+    })
+    private val dispatcher = CapabilityDispatcher(capabilities, long, authorizer, confirmation)
 
-    fun specs(): List<ToolSpec> = byName.values.map { tool ->
+    private fun declaredSpec(tool: ChatTool): ToolSpec {
         val spec = tool.spec
-        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } ||
+        return declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } ||
             spec.name in com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names ||
             tool is com.mindtravel.reduction.runtime.loading.tool.StructuredReplyTool) spec
             else spec.copy(parameters = listOf(SUMMARY) + spec.parameters)
     }
 
+    fun specs(): List<ToolSpec> = dispatcher.specs()
+
     override fun declarations() = specs()
+
+    override fun prepare(calls: List<ToolCall>) = dispatcher.prepare(calls)
 
     override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments))
 
@@ -118,13 +143,14 @@ class ToolRegistry(
     }
 
     private fun perform(name: String, argumentsJson: String, trace: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): ToolExecution {
-        val tool = byName[name] ?: return ToolExecution("未知工具：$name", status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
-        trace?.event("tool.executing",JSONObject().put("name",name).put("arguments",argumentsJson).put("declaration",tool.spec.toJson()))
-        val answer = if (trace != null && tool is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool) tool.executeWithDiagnostic(argumentsJson, trace)
-            else tool.executeWithOutcome(argumentsJson)
+        byName[name]?.let { tool ->
+            trace?.event("tool.executing",JSONObject().put("name",name).put("arguments",argumentsJson).put("declaration",tool.spec.toJson()))
+        }
+        // The dispatcher decides unknown tools, authorization, confirmation, timeout, failures and long results.
         // A long answer is handed over a piece at a time and kept whole; the tool that fetches pieces is not itself cut.
-        trace?.event("tool.raw_result",JSONObject().put("text",answer.text).put("status",answer.status.name).put("errorCode",answer.errorCode))
-        return if (long == null || name == "card" || tool is ReadMoreTool) answer else answer.copy(text = long.first(name, answer.text))
+        return dispatcher.dispatch(name, argumentsJson, trace) { answer ->
+            trace?.event("tool.raw_result",JSONObject().put("text",answer.text).put("status",answer.status.name).put("errorCode",answer.errorCode))
+        }
     }
 
     /** The pictures that go with the answer the named tool has just given. */
