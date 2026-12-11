@@ -17,7 +17,12 @@ fun runMain(args: Array<String>): Int = try {
         "Inspect" -> inspect(requireInstallDir(parsed))
         "Status" -> status(requireInstallDir(parsed))
         "SourceAddress" -> sourceAddress(parsed.interfaceAlias)
-        else -> applyOperation(requireInstallDir(parsed), operation, parsed.runtimePath)
+        else -> applyOperation(
+            requireInstallDir(parsed),
+            operation,
+            parsed.pauseToken ?: "",
+            parsed.runtimePath,
+        )
     }
 } catch (error: Exception) {
     System.err.println("relay-supervisor: ${error.message ?: error.javaClass.simpleName}")
@@ -27,6 +32,7 @@ fun runMain(args: Array<String>): Int = try {
 private data class Arguments(
     val installDir: Path?,
     val operation: String?,
+    val pauseToken: String?,
     val runtimePath: String?,
     val interfaceAlias: String?,
 )
@@ -37,6 +43,7 @@ private fun requireInstallDir(arguments: Arguments): Path =
 private fun parseArguments(args: Array<String>): Arguments {
     var installDir: Path? = null
     var operation: String? = null
+    var pauseToken: String? = null
     var runtimePath: String? = null
     var interfaceAlias: String? = null
     var index = 0
@@ -49,6 +56,7 @@ private fun parseArguments(args: Array<String>): Arguments {
         when (argument) {
             "--install-dir" -> installDir = Paths.get(value())
             "--operation" -> operation = value()
+            "--pause-token" -> pauseToken = value()
             "--runtime-path" -> runtimePath = value()
             "--interface-alias" -> interfaceAlias = value()
             else -> throw IllegalArgumentException("Unknown argument: $argument")
@@ -56,7 +64,10 @@ private fun parseArguments(args: Array<String>): Arguments {
         index++
     }
     if (operation != null &&
-        operation !in setOf("Start", "Stop", "Runtime", "Remove", "Inspect", "Status", "SourceAddress")
+        operation !in setOf(
+            "Start", "Stop", "Pause", "Resume", "Runtime", "Remove",
+            "Inspect", "Status", "SourceAddress",
+        )
     ) {
         throw IllegalArgumentException("Unknown operation: $operation")
     }
@@ -71,6 +82,7 @@ private fun parseArguments(args: Array<String>): Arguments {
     return Arguments(
         installDir?.toAbsolutePath()?.normalize(),
         operation,
+        pauseToken,
         runtimePath?.let { Paths.get(it).toAbsolutePath().normalize().toString() },
         interfaceAlias,
     )
@@ -97,13 +109,27 @@ private fun sourceAddress(interfaceAlias: String?): Int {
     return 0
 }
 
-private fun applyOperation(installDir: Path, name: String, runtimePath: String?): Int {
+private fun applyOperation(
+    installDir: Path,
+    name: String,
+    pauseToken: String,
+    runtimePath: String?,
+): Int {
     val source = FileIntentSource(installDir)
     val stored = source.read()
-    val intent = if (runtimePath != null && name != "Runtime") stored.copy(runtime = runtimePath) else stored
+    // A caller may hand a new runtime receipt to any operation, exactly like the old
+    // owner.ps1 did before it wrote the intent. Keeping it in this one writer avoids a
+    // second implementation that could race the supervisor.
+    val intent = if (runtimePath != null && name != "Runtime") {
+        stored.copy(runtime = runtimePath)
+    } else {
+        stored
+    }
     val operation = when (name) {
         "Start" -> Operation.Start
         "Stop" -> Operation.Stop
+        "Pause" -> Operation.Pause(pauseToken)
+        "Resume" -> Operation.Resume(pauseToken)
         "Runtime" -> Operation.Runtime(runtimePath ?: "")
         "Remove" -> Operation.Remove
         else -> throw IllegalArgumentException("Unknown operation: $name")
@@ -143,25 +169,37 @@ private fun stateJson(
     fields += "\"schema\":" + intent.schema
     fields += "\"identity\":" + JSONObject.quote(intent.identity)
     fields += "\"desired\":" + JSONObject.quote(intent.desired.name)
+    fields += "\"pause\":" + JSONObject.quote(intent.pause)
+    fields += "\"completedPause\":" + JSONObject.quote(intent.completedPause)
     fields += "\"runtime\":" + JSONObject.quote(intent.runtime)
     return fields.joinToString(prefix = "{", postfix = "}", separator = ",")
 }
 
 private fun runSupervisor(installDir: Path): Int {
     val source = FileIntentSource(installDir)
+    val childRecords = ChildRecordStore(installDir)
     val initial = source.read()
     val settings: RelaySettings
     val launcher: RelayLauncher
+    var localPort = 0
+    var listenerProbe: ListenerProbe = ListenerProbe { _, _ -> false }
     var sourceAddressLookup: SourceAddressLookup = SourceAddressLookup { null }
     if (initial.isRunning) {
         val config = RelayServiceConfig.fromFile(installDir.resolve("public-sync.json"))
         settings = config.settings
+        localPort = config.localPort
+        val runtimePath = initial.runtime.takeIf(String::isNotBlank)
+            ?: installDir.resolve("installation.json").toString()
         val systemRoot = System.getenv("SystemRoot")
             ?: throw IllegalStateException("SystemRoot is unavailable.")
+        val commands = RelayCommandBuilder(config, installDir, Paths.get(systemRoot))
         launcher = ProcessRelayLauncher(
-            RelayCommandBuilder(config, Paths.get(systemRoot)),
+            commands,
+            runtimePath,
+            listenerErrorFile = installDir.resolve("public-sync").resolve(ChildErrorLog.LISTENER_FILE_NAME),
             transportErrorFile = installDir.resolve("public-sync").resolve(ChildErrorLog.TUNNEL_FILE_NAME),
         )
+        listenerProbe = SocketListenerProbe()
         sourceAddressLookup = CachingSourceAddressLookup(
             platformSourceAddressLookup(config.interfaceAlias),
             SystemRelayClock,
@@ -180,8 +218,11 @@ private fun runSupervisor(installDir: Path): Int {
         launcher,
         SystemRelayClock,
         settings,
+        localPort,
+        listenerProbe,
         sourceAddressLookup,
         FileStopSignal(installDir),
+        childRecords,
         RelayStatusStore(installDir),
     )
     return when (supervisor.run()) {

@@ -24,9 +24,6 @@ import com.mindtravel.reduction.logging.audit.VoiceTrace
  *   page ──POST /bridge/<method>──▶ the calls the phone's page makes to its app
  *   page ◀──GET /events (stream)── the events the app sends its page, and speech as PCM
  */
-/** Dedicated loopback entry for requests forwarded by the relay tunnel. */
-private const val DEFAULT_RELAY_PORT = 8781
-
 internal fun prepareDesktopSockets() = DesktopRuntime.platform.ui.prepareSockets()
 
 /** The same shutdown boundary is exercised by the isolated workspace process test. */
@@ -88,19 +85,7 @@ fun main(args: Array<String>) {
             null
         }
     } else null
-    val relayPort = System.getenv("REDUCTION_RELAY_PORT")?.toIntOrNull() ?: DEFAULT_RELAY_PORT
-    val relay = if (relayPort != port && relayPort != DesktopDefaults.port) {
-        try {
-            HttpServer.create(InetSocketAddress(DesktopDefaults.bindAddress, relayPort), 0).apply {
-                executor = requests
-                createContext("/", desktop::handleRelay)
-            }
-        } catch (_: java.net.BindException) {
-            System.err.println("转接入口端口 $relayPort 已被占用。")
-            null
-        }
-    } else null
-    installDesktopShutdown({ phone?.stop(0); relay?.stop(0); server.stop(0); requests.shutdown() }, desktop::closeWorkspaces)
+    installDesktopShutdown({ phone?.stop(0); server.stop(0); requests.shutdown() }, desktop::closeWorkspaces)
     server.createContext("/") { exchange ->
         runCatching { desktop.handle(exchange) }.onFailure {
             // Said in the log: a request that fails without a word leaves nothing to go on.
@@ -110,7 +95,6 @@ fun main(args: Array<String>) {
     }
     server.start()
     phone?.start()
-    relay?.start()
     desktop.serverReady()
     println("Reduction 已启动：http://localhost:$port")
     println(if (desktop.usesSystemAudio) "声音和麦克风：这台电脑自己的设备" else "声音和麦克风：没找到系统音频工具，由打开页面的浏览器代劳（运行 platform/wsl/install.sh 可装上）")

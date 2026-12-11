@@ -42,11 +42,14 @@ data class SupervisorStatus(
 
 /**
  * What `--operation Status` prints and what the running supervisor keeps in
- * `public-sync/status.json`. This is a report only; it may lag a tunnel exit.
+ * `public-sync/status.json`. This is a report only: `children.json` remains the sole source
+ * of truth for stale-child cleanup, because a status file is allowed to lag an exit.
  */
 data class RelayStatus(
     val desired: RelayIntent.Desired = RelayIntent.Desired.Stopped,
+    val paused: Boolean = false,
     val supervisor: SupervisorStatus? = null,
+    val listener: ChildStatus = ChildStatus.ABSENT,
     val tunnel: ChildStatus = ChildStatus.ABSENT,
     val sourceAddress: String? = null,
 )
@@ -92,6 +95,7 @@ fun readStatus(installDir: Path): RelayStatus {
     return try {
         stored.copy(
             supervisor = null,
+            listener = ChildStatus.ABSENT,
             tunnel = ChildStatus.ABSENT,
         )
     } finally {
@@ -130,7 +134,9 @@ internal fun parseRelayStatus(json: JSONObject): RelayStatus {
     }
     return RelayStatus(
         desired = desired,
+        paused = json.optBoolean("paused", false),
         supervisor = supervisor,
+        listener = parseChildStatus(json.optJSONObject("listener")),
         tunnel = parseChildStatus(json.optJSONObject("tunnel")),
         sourceAddress = stringValue(json, "sourceAddress"),
     )
@@ -169,6 +175,7 @@ private fun parseChildStatus(value: JSONObject?): ChildStatus {
 
 internal fun renderRelayStatus(status: RelayStatus): JSONObject = JSONObject()
     .put("desired", status.desired.name)
+    .put("paused", status.paused)
     .put(
         "supervisor",
         status.supervisor?.let { supervisor ->
@@ -177,6 +184,7 @@ internal fun renderRelayStatus(status: RelayStatus): JSONObject = JSONObject()
                 .put("startedAt", supervisor.startedAt.toString())
         } ?: JSONObject.NULL,
     )
+    .put("listener", renderChildStatus(status.listener))
     .put("tunnel", renderChildStatus(status.tunnel))
     .put("sourceAddress", status.sourceAddress ?: JSONObject.NULL)
 

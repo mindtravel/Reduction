@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,6 +42,7 @@ class RelayStopOperationTest {
             pollMillis = 1_000,
             restartBackoffMillis = 1_000,
             stopTimeoutMillis = 5_000,
+            drainTimeoutMillis = 1_000,
             signalPollMillis = 10,
         )
         val supervisor = RelaySupervisor(
@@ -48,14 +50,17 @@ class RelayStopOperationTest {
             launcher,
             SystemRelayClock,
             settings,
+            localPort = 18_781,
+            listenerProbe = ListenerProbe { _, _ -> true },
+            sourceAddressLookup = SourceAddressLookup { LoopbackHosts.ipv4 },
             stopSignal = FileStopSignal(install),
         )
         val executor = Executors.newSingleThreadExecutor()
         val future = executor.submit<SupervisorOutcome> { supervisor.run() }
 
         try {
-            awaitUntil("the supervisor never launched a tunnel") {
-                launcher.tunnelHandles.isNotEmpty()
+            awaitUntil("the supervisor never launched a listener") {
+                launcher.listenerHandles.isNotEmpty()
             }
 
             val before = System.nanoTime()
@@ -65,7 +70,7 @@ class RelayStopOperationTest {
             assertEquals(0, exitCode)
             assertTrue("Stop took ${elapsedMillis}ms", elapsedMillis < 1_000)
             assertEquals(SupervisorOutcome.STOPPED, future.get(1, TimeUnit.SECONDS))
-            assertTrue(launcher.tunnelHandles.all { it.terminated })
+            assertTrue(launcher.listenerHandles.all { it.terminated })
         } finally {
             source.write(stopped)
             if (!future.isDone) {

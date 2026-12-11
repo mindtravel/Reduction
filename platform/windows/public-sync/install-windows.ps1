@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory=$true)][string]$TokenFile,
     [Parameter(Mandatory=$true)][string]$InterfaceAlias,
     [ValidateRange(1,65535)][int]$Port=22,
-    [ValidateRange(1,65535)][int]$LocalPort=8781,
+    [ValidateRange(1,65535)][int]$LocalPort=18781,
     [ValidateRange(1,65535)][int]$BackendPort=8780
 )
 $ErrorActionPreference='Stop'
@@ -56,6 +56,7 @@ elseif(Test-Path -LiteralPath (Join-Path $dir 'supervise.ps1')) {
     }while($true)
 }
 $config | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $InstallDir 'public-sync.json') -Encoding UTF8
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'serve.py') -Destination (Join-Path $dir 'serve.py') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'supervise.ps1') -Destination (Join-Path $dir 'supervise.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'owner.ps1') -Destination $installedOwner -Force
 # Retain the existing launcher as an explicit enable entry; Task Scheduler owns login/recovery.

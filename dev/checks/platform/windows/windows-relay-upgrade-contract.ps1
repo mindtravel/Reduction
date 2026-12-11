@@ -57,7 +57,7 @@ try {
 
     # RU01: run from its bundle, the owner uses that bundle for every operation, while
     # installation.json still names a release without entry-points.json.
-    foreach($operation in 'Inspect','Stop','Remove','Start','Runtime'){
+    foreach($operation in 'Inspect','Stop','Pause','Remove','Start','Resume','Runtime'){
         . $bundleOwner -InstallDir $install -Operation $operation
         Assert-Candidate (Get-RelayRuntimePaths) "RU01 $operation"
     }
@@ -74,8 +74,11 @@ try {
     $direct=@([regex]::Matches($hook,'(?m)^.*&\s*\$owner\s+-Operation.*$'))
     if($direct.Count){throw ('RU02 activation.ps1 calls the installed owner directly: '+$direct[0].Value.Trim())}
     $driven=@([regex]::Matches($hook,'&\s*\$(bundleOwner|actor)\s+-Operation\s+(\w+)'))
-    if($driven.Count -lt 2){throw 'RU02 found too few owner calls in activation.ps1; the pattern no longer matches.'}
-    Pass 'RU02' ("the hook makes all $($driven.Count) owner calls through its own bundle")
+    if($driven.Count -lt 8){throw 'RU02 found too few owner calls in activation.ps1; the pattern no longer matches.'}
+    if($hook -notmatch [regex]::Escape("`$actor=if(`$Operation -eq 'activate'){`$bundleOwner}else{`$owner}")){
+        throw 'RU02 the hand-back to the installed owner is no longer limited to restore.'
+    }
+    Pass 'RU02' ("the hook makes all $($driven.Count) owner calls through its own bundle, except the hand-back after a rollback")
 
     # RU03: the installed copy has no bundle around it; it uses the named receipt, else the installed one.
     . $owner -InstallDir $install -RuntimePath $staged -Operation Resume

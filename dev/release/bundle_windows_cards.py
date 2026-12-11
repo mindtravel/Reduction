@@ -358,7 +358,7 @@ PRIVACY_ASSETS = (
 )
 SHELL_FILES = (
     "start-windows.ps1", "windows-release.ps1", "windows-installation.ps1",
-    "public-sync/activation.ps1", "public-sync/supervise.ps1", "public-sync/owner.ps1",
+    "public-sync/activation.ps1", "public-sync/serve.py", "public-sync/supervise.ps1", "public-sync/owner.ps1",
     "public-sync/install-windows.ps1", "public-sync/install-server.sh", "public-sync/phone-command.py", "public-sync/README.md",
 )
 NATIVE_INPUTS = ("pet.cs", "pet-capture.cs", "pet-gestures.cs", "pet-gaze.cs", "pet-annotation.cs", "pet-annotation-media.cs", "pet-m6-input.cs", "reduction.ico", "webview2-sdk.lock",

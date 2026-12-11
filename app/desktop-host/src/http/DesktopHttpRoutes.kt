@@ -3,12 +3,12 @@ package com.mindtravel.reduction.app.desktophost.http
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
+import com.mindtravel.reduction.app.desktophost.host.AccountHandler
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktophost.pairing.RelayAllowlist
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -57,6 +57,7 @@ private fun workspaceErrorMessage(error: Throwable): String {
 internal class DesktopHttpRoutes(
     private val port: Int,
     private val data: java.io.File,
+    private val accountProvider: () -> AccountHandler,
     private val sync: SealedPersonalExchange,
     private val page: PageLink,
     private val petState: () -> String,
@@ -76,7 +77,6 @@ internal class DesktopHttpRoutes(
     private val cardSources: CardSources,
     private val integrationConfig: IntegrationConfig,
     private val phoneAssistant: PhoneAssistantEndpoint,
-    private val relayAllowlist: RelayAllowlist? = null,
     private val chat: ChatController,
     private val cards: CardRepository,
     private val cardFiles: CardFiles,
@@ -91,19 +91,10 @@ internal class DesktopHttpRoutes(
     private val taskHarnessSettings: (JSONObject) -> JSONObject,
     private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
 ) {
+    private val accountHandler get() = accountProvider()
     private val phonePaths = setOf("/personal/health", "/personal/pair", "/personal/join",
         "/personal/exchange", "/personal/parts", "/control/exchange", "/update/manifest", "/update/file")
-    private val updateRoutes by lazy { DesktopUpdateRoutes(data, port, signer = sync::signUpdateManifest) }
-    private val relayGate by lazy { RelayGate(sync::authorizeRelay) { exchange, listener ->
-        handle(exchange, listener, relayAuthorized = true)
-    } }
-
-    /**
-     * Requests forwarded from the server's tunnel enter through the desktop's dedicated loopback
-     * port. The credential in `Authorization` is recomputed from the paired key and compared in
-     * constant time; a wrong or missing credential never reaches the business handler.
-     */
-    fun handleRelay(exchange: HttpExchange) = relayGate.handle(exchange)
+    private val updateRoutes by lazy { DesktopUpdateRoutes(data, port) }
 
     fun handlePhone(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
@@ -118,24 +109,27 @@ internal class DesktopHttpRoutes(
         handle(exchange, exchange.localAddress.port)
     }
 
-    fun handle(exchange: HttpExchange, listenerPort: Int = port, relayAuthorized: Boolean = false) {
+    fun handle(exchange: HttpExchange, listenerPort: Int = port) {
         val headers=exchange.requestHeaders
         val path = exchange.requestURI.path
         val origin = headers.getFirst("Origin")
         val opaqueGazeAsset = origin == "null" && exchange.requestMethod == "GET" &&
             path.startsWith("/gaze-webgazer/vendor/") && ".." !in path
-        if (!relayAuthorized && (headers["Host"]?.size!=1 || (headers["Origin"]?.size ?: 0)>1 ||
-            !LocalOrigin.allows(listenerPort,headers.getFirst("Host"),if (opaqueGazeAsset) null else origin))) {
+        if (headers["Host"]?.size!=1 || (headers["Origin"]?.size ?: 0)>1 ||
+            !LocalOrigin.allows(listenerPort,headers.getFirst("Host"),if (opaqueGazeAsset) null else origin)) {
             return replyJson(exchange,403,"{}")
+        }
+        if (path == "/account-client") {
+            val (status, body) = accountHandler.respond(exchange)
+            return replyJson(exchange, status, body)
         }
         if (path == "/personal/health") {
             if (exchange.requestMethod != "GET") return replyJson(exchange, 405, "{}")
-            if (!relayAuthorized && headers.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")
+            if (headers.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")
             exchange.responseHeaders.set("Cache-Control", "no-store")
             return replyJson(exchange, 200, sync.health().toString())
         }
-        if ((path == "/update/manifest" || path == "/update/file") &&
-            updateRoutes.handle(exchange, listenerPort, relayAuthorized)) return
+        if ((path == "/update/manifest" || path == "/update/file") && updateRoutes.handle(exchange, listenerPort)) return
         if (exchange.requestMethod == "GET" && path == "/events") return page.serve(exchange)
         if (exchange.requestMethod == "GET" && path == "/pet") return replyJson(exchange, 200, petState())
         if (exchange.requestMethod == "GET" && path == "/runtime-identity.json") {
@@ -394,13 +388,9 @@ internal class DesktopHttpRoutes(
                         exchange.responseHeaders.set("Cache-Control", "no-store")
                         val operation = args.getString("action")
                         require(args.keySet() == if (operation == "grant") setOf("action","peer") else setOf("action"))
-                        if (operation == "revoke") {
-                            sync.cancelInvitation()
-                            sync.pairedPhone()?.let { relayAllowlist?.revoke(it) }
-                        }
+                        if (operation == "revoke") sync.cancelInvitation()
                         phoneAssistant.manage(operation,args.optString("peer").ifBlank { null }).also {
                             it.put("invitationPending", sync.hasPendingInvitation())
-                            relayAllowlist?.status()?.let { status -> it.put("relay", status) }
                             if (operation == "revoke") chat.cancelUnauthorized()
                         }
                     }
@@ -475,7 +465,6 @@ internal class DesktopHttpRoutes(
                 val response = runCatching {
                     sync.acceptInvitation(JSONObject(String(body,Charsets.UTF_8)),phoneAssistant::authorizeLibraryPeer)
                 }.getOrElse { return replyJson(exchange,400,"{}") }
-                sync.relayAllowance()?.let { (peer, digest) -> relayAllowlist?.allow(peer, digest) }
                 exchange.responseHeaders.set("Cache-Control","no-store")
                 replyJson(exchange,200,response.toString())
             }

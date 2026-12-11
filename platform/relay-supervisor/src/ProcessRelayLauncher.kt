@@ -4,37 +4,70 @@ import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/** Starts the real SSH tunnel process with [ProcessBuilder]. */
+/** Starts the real listener and tunnel processes with [ProcessBuilder]. */
 class ProcessRelayLauncher private constructor(
+    private val listenerCommand: () -> List<String>,
     private val tunnelCommand: (String?) -> List<String>,
+    private val listenerErrorLog: ChildErrorLog?,
     private val tunnelErrorLog: ChildErrorLog?,
 ) : RelayLauncher {
-    constructor(commands: RelayCommandBuilder, transportErrorFile: Path? = null) : this(
-        { source ->
-            commands.tunnelCommand(source ?: throw IllegalStateException("Relay network interface has no IPv4 source address."))
-        },
+    constructor(
+        commands: RelayCommandBuilder,
+        runtimePath: String,
+        listenerErrorFile: Path? = null,
+        transportErrorFile: Path? = null,
+    ) : this(
+        { commands.listenerCommand(runtimePath) },
+        { source -> commands.tunnelCommand(source ?: throw IllegalStateException("Relay network interface has no IPv4 source address.")) },
+        listenerErrorFile?.let { ChildErrorLog(it) },
         transportErrorFile?.let { ChildErrorLog(it) },
     )
 
     /** Static-command form used by process-level tests that do not need the real builder. */
-    constructor(tunnelCommand: List<String>, transportErrorFile: Path? = null) : this(
+    constructor(
+        listenerCommand: List<String>,
+        tunnelCommand: List<String>,
+        transportErrorFile: Path? = null,
+    ) : this(
+        { listenerCommand },
         { _ -> tunnelCommand },
+        null,
+        transportErrorFile?.let { ChildErrorLog(it) },
+    )
+
+    /** Static-command form that also keeps the listener's stderr for status evidence. */
+    constructor(
+        listenerCommand: List<String>,
+        tunnelCommand: List<String>,
+        listenerErrorFile: Path?,
+        transportErrorFile: Path?,
+    ) : this(
+        { listenerCommand },
+        { _ -> tunnelCommand },
+        listenerErrorFile?.let { ChildErrorLog(it) },
         transportErrorFile?.let { ChildErrorLog(it) },
     )
 
     override fun start(child: Child, sourceAddress: String?): ChildHandle {
-        require(child == Child.Tunnel)
-        val builder = ProcessBuilder(tunnelCommand(sourceAddress))
+        val command = when (child) {
+            Child.Listener -> listenerCommand()
+            Child.Tunnel -> tunnelCommand(sourceAddress)
+        }
+        val errorLog = when (child) {
+            Child.Listener -> listenerErrorLog
+            Child.Tunnel -> tunnelErrorLog
+        }
+        val builder = ProcessBuilder(command)
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-        val startOffset = if (tunnelErrorLog != null) {
-            tunnelErrorLog.prepare()
-            builder.redirectError(ProcessBuilder.Redirect.appendTo(tunnelErrorLog.file.toFile()))
-            tunnelErrorLog.size()
+        val startOffset = if (errorLog != null) {
+            errorLog.prepare()
+            builder.redirectError(ProcessBuilder.Redirect.appendTo(errorLog.file.toFile()))
+            errorLog.size()
         } else {
             builder.redirectError(ProcessBuilder.Redirect.DISCARD)
             0L
         }
-        return ProcessChildHandle(builder.start(), tunnelErrorLog, startOffset)
+        return ProcessChildHandle(builder.start(), errorLog, startOffset)
     }
 
     private class ProcessChildHandle(

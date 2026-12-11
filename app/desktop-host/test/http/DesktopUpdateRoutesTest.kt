@@ -3,7 +3,6 @@ package com.mindtravel.reduction.app.desktophost.http
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.data.sync.RelayProtocol
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -25,13 +24,11 @@ class DesktopUpdateRoutesTest {
     private val temporary = Files.createTempDirectory("desktop-update-routes-").toFile()
     private val updates = File(temporary, "updates/beta").apply { mkdirs() }
     private val client = HttpClient.newHttpClient()
-    private val secret = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
     private lateinit var server: HttpServer
 
     @Before fun start() {
         server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
-        val routes = DesktopUpdateRoutes(temporary, server.address.port, "beta",
-            signer = { manifest -> RelayProtocol.updateSignature(secret, manifest) })
+        val routes = DesktopUpdateRoutes(temporary, server.address.port, "beta")
         server.createContext("/") { exchange ->
             if (!routes.handle(exchange)) {
                 exchange.sendResponseHeaders(404, -1)
@@ -76,16 +73,7 @@ class DesktopUpdateRoutesTest {
 
         val manifest = request("/update/manifest")
         assertEquals(200, manifest.statusCode())
-        val signed = JSONObject(manifest.body().toString(Charsets.UTF_8))
-        assertEquals(JSONObject(raw.toString(Charsets.UTF_8)).getString("versionName"),
-            signed.getJSONObject("manifest").getString("versionName"))
-        assertTrue(RelayProtocol.verifyUpdateSignature(secret, signed.getJSONObject("manifest"),
-            signed.getString("signature")))
-        val files = signed.getJSONObject("manifest").getJSONArray("files")
-        val apkEntry = (0 until files.length()).map { files.getJSONObject(it) }
-            .single { it.getString("name") == "Reduction-v1.2.3.apk" }
-        assertEquals(apk.size.toLong(), apkEntry.getLong("size"))
-        assertEquals(sha(apk), apkEntry.getString("sha256"))
+        assertArrayEquals(raw, manifest.body())
         assertEquals("application/json; charset=utf-8", manifest.headers().firstValue("Content-Type").orElse(""))
 
         assertEquals(404, request("/update/file?name=Reduction-v9.9.9.apk").statusCode())
@@ -130,23 +118,6 @@ class DesktopUpdateRoutesTest {
     @Test fun emptyUpdateDirectoryHasNoManifest() {
         assertEquals(404, request("/update/manifest").statusCode())
         assertTrue(updates.listFiles().isNullOrEmpty())
-    }
-
-    @Test fun changingOneManifestByteBreaksTheSignature() {
-        val apk = "apk bytes\n".toByteArray()
-        write("Reduction-v1.2.3.apk", apk)
-        write("patch-122-123.bin", byteArrayOf(9, 8, 7))
-        writeManifest(apk)
-        val signed = JSONObject(request("/update/manifest").body().toString(Charsets.UTF_8))
-        assertTrue(RelayProtocol.verifyUpdateSignature(secret, signed.getJSONObject("manifest"),
-            signed.getString("signature")))
-        val tampered = JSONObject(signed.getJSONObject("manifest").toString())
-            .put("versionName", "1.2.4")
-        assertFalse("a changed manifest byte must not verify",
-            RelayProtocol.verifyUpdateSignature(secret, tampered, signed.getString("signature")))
-        val wrongKey = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { (it + 1).toByte() })
-        assertFalse(RelayProtocol.verifyUpdateSignature(wrongKey, signed.getJSONObject("manifest"),
-            signed.getString("signature")))
     }
 
     @Test fun writeEvidenceForTheDocumentedEdges() {

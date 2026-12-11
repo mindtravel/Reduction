@@ -28,7 +28,6 @@ import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
 import com.mindtravel.reduction.app.desktophost.http.PageLink
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktophost.pairing.RelayAllowlist
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
@@ -117,6 +116,13 @@ class Desktop(
     private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
 ) : ToolApprovalHost {
     private val company = DesktopRuntime.company
+    private val accountHandler by lazy {
+        val platform = DesktopRuntime.platform
+        if (platform.account.accountSupported) {
+            val handler = WindowsAccountHttp(configDir, { personalStore.libraryId.value }, platform.browser::openBrowser)
+            AccountHandler(handler::respond)
+        } else AccountHandler { 404 to "{}" }
+    }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
     private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
@@ -158,7 +164,6 @@ class Desktop(
     private val personalStore = data.let { directory ->
         com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
     }
-    private val relayAllowlist = RelayAllowlist(personalStore)
     private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)
     private val settingsEditLock = Any()
@@ -657,13 +662,13 @@ class Desktop(
     }
     private val http by lazy {
         DesktopHttpRoutes(
-            port = port, data = data, sync = sync, page = page,
+            port = port, data = data, accountProvider = { accountHandler }, sync = sync, page = page,
             petState = ::petState, resources = httpResources, assistantAuthorization = assistantAuthorization,
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
             captures = captures, settings = settings, speech = speech,
             routingGateway = routingGateway, cardSources = cardSources,
-            integrationConfig = integrationConfig, phoneAssistant = phoneAssistant, relayAllowlist = relayAllowlist, chat = chat,
+            integrationConfig = integrationConfig, phoneAssistant = phoneAssistant, chat = chat,
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
@@ -673,7 +678,6 @@ class Desktop(
 
     fun handle(exchange: HttpExchange) = http.handle(exchange)
     internal fun handlePhone(exchange: HttpExchange) = http.handlePhone(exchange)
-    internal fun handleRelay(exchange: HttpExchange) = http.handleRelay(exchange)
 
     private fun persistSettings(current: AppSettings, proposed: AppSettings, context: JSONObject? = null,
                                 beforeCommit: (AppSettings, AppSettings) -> Unit = { _, _ -> }): String {

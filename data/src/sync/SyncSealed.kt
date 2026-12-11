@@ -37,9 +37,7 @@ class SealedPersonalExchange(private val store: PersonalStore) {
             stillPaired() && pairing(pair.library, pair.phone) == pair
         }, onProgress) { request, part ->
             val protocol = if (part) PART else CATALOG
-            val sequence = request.getLong("sequence")
-            val reply = send(seal(request, pair, "phone", protocol, sequence), part)
-            require(reply.getLong("sequence") == sequence) { "个人库回执序号不匹配" }
+            val reply = send(seal(request, pair, "phone", protocol), part)
             open(reply, pair, "desktop", protocol)
         }
 
@@ -48,35 +46,7 @@ class SealedPersonalExchange(private val store: PersonalStore) {
         val protocol = if (part) PART else CATALOG
         val clear = open(packet, pair, "phone", protocol)
         val result = transfers.accept(pair, clear, part)
-        result.copy(payload = seal(result.payload, pair, "desktop", protocol, packet.getLong("sequence")))
-    }
-
-    /** The long-lived relay credential for this library's paired phone, or null before pairing. */
-    fun relayCredential(): String? = store.transaction {
-        val phone = meta("seal.phone") ?: return@transaction null
-        val key = meta("seal.key") ?: return@transaction null
-        RelayProtocol.credentialHex(key, libraryId.value, phone)
-    }
-
-    fun relayAllowance(): Pair<String, String>? = store.transaction {
-        val phone = meta("seal.phone") ?: return@transaction null
-        val key = meta("seal.key") ?: return@transaction null
-        phone to RelayProtocol.credentialDigest(RelayProtocol.credentialHex(key, libraryId.value, phone))
-    }
-
-    /** Constant-time check of `Authorization: Bearer <credential>` against the paired phone. */
-    fun authorizeRelay(authorization: String?): Boolean = store.transaction {
-        val phone = meta("seal.phone") ?: return@transaction false
-        val key = meta("seal.key") ?: return@transaction false
-        RelayProtocol.matches(authorization, RelayProtocol.credential(key, libraryId.value, phone))
-    }
-
-    fun pairedPhone(): String? = store.transaction { meta("seal.phone") }
-
-    /** Sign the exact manifest the phone will verify; null when this desktop is not paired. */
-    fun signUpdateManifest(manifest: JSONObject): String? = store.transaction {
-        val key = meta("seal.key") ?: return@transaction null
-        RelayProtocol.updateSignature(key, manifest)
+        result.copy(payload = seal(result.payload, pair, "desktop", protocol))
     }
 
     /** The desktop serves this only on its loopback service. The public adapter never forwards this route. */
@@ -143,9 +113,6 @@ class SealedPersonalExchange(private val store: PersonalStore) {
             current
         }
         val code = randomBytes(16).joinToString("") { "%02x".format(it) }
-        // A fresh invitation starts a new JOIN epoch; the code-derived key already makes old
-        // packets undecryptable, and the window only needs to guard this code's retries.
-        RelayWindow(store).reset("phone", "join")
         invitation = Invitation(code, System.nanoTime() + 300_000_000_000L, replaceIdentity)
         return code
     }
@@ -166,9 +133,8 @@ class SealedPersonalExchange(private val store: PersonalStore) {
     fun requestInvitation(code: String, library: LibraryId, phone: String): JoinRequest {
         val key = invitationKey(code, library)
         val id = java.util.UUID.randomUUID().toString()
-        val sequence = RelayWindow(store).next("phone", "join")
         val clear = JSONObject().put("id",id).put("library",library.value).put("phone",BlobHash(phone).value)
-        return JoinRequest(key,id,phone,seal(clear,key,"phone",JOIN,sequence))
+        return JoinRequest(key,id,phone,seal(clear,key,"phone",JOIN))
     }
 
     @Synchronized fun acceptInvitation(packet: JSONObject, authorize: (String) -> Unit): JSONObject {
@@ -184,17 +150,11 @@ class SealedPersonalExchange(private val store: PersonalStore) {
         val requestId = id + "/" + phone
         require(current.requestId == null || current.requestId == requestId) { "连接码已使用" }
         current.response?.let { return JSONObject(it) }
-        val sequence = packet.getLong("sequence")
-        // A retry of the same request id resumes the interrupted grant; only a new request
-        // has to advance the JOIN window.
-        if (current.requestId == null) {
-            require(RelayWindow(store).accept("phone", "join", sequence)) { "relay.replay.dropped" }
-        }
         val pairing = bindPhone(phone, key.library, current.replaceIdentity)
         // A grant write can fail after SQLite committed. Only this request may resume it.
         current.requestId = requestId
         authorize(Pairing(store.libraryId,phone,pairing.getString("key")).identity)
-        val result = seal(JSONObject().put("id",id).put("pairing",pairing),key,"desktop",JOIN,sequence)
+        val result = seal(JSONObject().put("id",id).put("pairing",pairing),key,"desktop",JOIN)
         current.response = result.toString()
         return result
     }
@@ -216,8 +176,7 @@ class SealedPersonalExchange(private val store: PersonalStore) {
         }
     }
 
-    data class ControlRequest internal constructor(val packet: JSONObject, internal val pairing: Pairing,
-                                                   internal val id: String, internal val sequence: Long)
+    data class ControlRequest internal constructor(val packet: JSONObject, internal val pairing: Pairing, internal val id: String)
 
     /** Private to this device. The secret never enters a card, task body or relay log. */
     fun controlPairing(phone: String): Pairing? = store.transaction {
@@ -232,13 +191,11 @@ class SealedPersonalExchange(private val store: PersonalStore) {
 
     fun controlRequest(pair: Pairing, payload: JSONObject): ControlRequest {
         val id = java.util.UUID.randomUUID().toString()
-        val sequence = RelayWindow(store).next("phone", "control")
         val clear = JSONObject().put("id",id).put("expires",System.currentTimeMillis() + 120000L).put("payload",payload)
-        return ControlRequest(seal(clear,pair,"phone",CONTROL,sequence),pair,id,sequence)
+        return ControlRequest(seal(clear,pair,"phone",CONTROL),pair,id)
     }
 
     fun controlReply(request: ControlRequest, packet: JSONObject): JSONObject {
-        require(packet.getLong("sequence") == request.sequence) { "控制回执序号不匹配" }
         val clear = open(packet,request.pairing,"desktop",CONTROL)
         PersonalWire.fields(clear,"id","payload")
         require(clear.getString("id")==request.id) { "控制回执不属于本次请求" }
@@ -253,15 +210,18 @@ class SealedPersonalExchange(private val store: PersonalStore) {
         val expires = clear.getLong("expires")
         val now = System.currentTimeMillis()
         require(expires in now..(now+180000L)) { "控制请求已过期，请检查两端时间" }
-        // Claim before side effects. The persisted window is the only replay record.
-        val sequence = packet.getLong("sequence")
-        require(RelayWindow(store).accept("phone", "control", sequence)) { "relay.replay.dropped" }
+        // Claim before side effects. Business retries use their stable task turn or notification id.
+        store.transaction {
+            val seen = meta("workspace.control.seen")?.let(::JSONObject) ?: JSONObject()
+            seen.keys().asSequence().toList().filter { seen.getLong(it) < now }.forEach(seen::remove)
+            require(!seen.has(id) && seen.length()<2048) { "重复或过量的控制请求" }
+            setMeta("workspace.control.seen",seen.put(id,expires).toString())
+        }
         val reply = handle(pair.identity, clear.getJSONObject("payload"))
-        return seal(JSONObject().put("id",id).put("payload",reply),pair,"desktop",CONTROL,sequence)
+        return seal(JSONObject().put("id",id).put("payload",reply),pair,"desktop",CONTROL)
     }
 
-    private fun cipher(mode: Int, pair: Pairing, direction: String, nonce: ByteArray, protocol: String,
-                       sequence: Long): Cipher {
+    private fun cipher(mode: Int, pair: Pairing, direction: String, nonce: ByteArray, protocol: String): Cipher {
         require(nonce.size == 12)
         // High-entropy pairing material; independent keys for the two directions.
         val key = Mac.getInstance("HmacSHA256").run {
@@ -273,31 +233,27 @@ class SealedPersonalExchange(private val store: PersonalStore) {
             updateAAD(pair.library.value.toByteArray(Charsets.UTF_8))
             updateAAD(byteArrayOf(0))
             updateAAD(pair.phone.toByteArray(Charsets.US_ASCII))
-            updateAAD(byteArrayOf(0))
-            updateAAD(java.nio.ByteBuffer.allocate(8).putLong(sequence).array())
         }
     }
 
-    private fun seal(value: JSONObject, pair: Pairing, direction: String, protocol: String, sequence: Long): JSONObject {
+    private fun seal(value: JSONObject, pair: Pairing, direction: String, protocol: String): JSONObject {
         val bytes = value.toString().toByteArray(Charsets.UTF_8)
         if (protocol == CONTROL) require(bytes.size <= CONTROL_CLEAR_BYTES) { "控制报文过大" }
         val nonce = randomBytes(12)
-        val body = cipher(Cipher.ENCRYPT_MODE, pair, direction, nonce, protocol, sequence).doFinal(bytes)
+        val body = cipher(Cipher.ENCRYPT_MODE, pair, direction, nonce, protocol).doFinal(bytes)
         val encoded = if (protocol==PART) Base64.getUrlEncoder().encodeToString(body) else encode(body)
         return JSONObject().put("protocol", protocol).put("nonce", encode(nonce)).put("body", encoded)
-            .put("sequence", sequence)
     }
 
     private fun open(packet: JSONObject, pair: Pairing, direction: String, protocol: String): JSONObject {
-        PersonalWire.fields(packet, "protocol", "nonce", "body", "sequence")
+        PersonalWire.fields(packet, "protocol", "nonce", "body")
         require(packet.get("protocol") == protocol) { "需要加密的个人库交换" }
         val nonce = Base64.getDecoder().decode(packet.get("nonce") as String)
         val encoded = packet.get("body") as String
         if (protocol == CONTROL) require(encoded.length <= 4*((CONTROL_CLEAR_BYTES+16+2)/3)) { "控制报文过大" }
         if (protocol == PART) require(encoded.length < MAX_PART_PACKET)
         val body = (if (protocol==PART) Base64.getUrlDecoder() else Base64.getDecoder()).decode(encoded)
-        val sequence = packet.getLong("sequence")
-        val clear = cipher(Cipher.DECRYPT_MODE, pair, direction, nonce, protocol, sequence).doFinal(body)
+        val clear = cipher(Cipher.DECRYPT_MODE, pair, direction, nonce, protocol).doFinal(body)
         return JSONObject(String(clear, Charsets.UTF_8))
     }
 
