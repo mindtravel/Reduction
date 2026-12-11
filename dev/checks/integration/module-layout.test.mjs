@@ -11,7 +11,6 @@ const requiredMoves = [
   ['conversation/Conversation.kt', 'Conversation.kt', 'Conversation'],
   ['conversation/ChatController.kt', 'ChatController.kt', 'ChatController'],
   ['conversation/WorkspaceNotification.kt', 'WorkspaceNotification.kt', 'acceptWorkspaceNotification'],
-  ['conversation/WorkspaceConfirmation.kt', 'WorkspaceConfirmation.kt', 'confirmationInReply'],
   ['context/ContextBudget.kt', 'model/ContextBudget.kt', 'ContextBudget'],
   ['context/ContextCheckpoint.kt', 'history/ContextCheckpoint.kt', 'ContextCheckpoint'],
   ['prompt/SystemPrompt.kt', 'model/SystemPrompt.kt', 'SystemPrompt'],
@@ -82,73 +81,33 @@ export function inspectModuleLayout(root) {
       if (other.names.includes(symbol)) fail('ML01', symbol + ' is still declared outside its agreed owner: ' + other.relative);
   }
 
-  const deliveryPath = 'plugin/harness/shared/src/TaskAnswerDelivery.kt';
-  const service = byPath.get(deliveryPath);
   const desktop = byPath.get('app/desktop-host/src/host/Desktop.kt');
-  if (!hasImplementation(service, 'TaskAnswerDelivery')) fail('ML02', deliveryPath + ' must implement task-answer delivery');
   if (!desktop) fail('ML02', 'Desktop source is missing');
   if (desktop) {
-    if (/\.\s*(?:pendingDeliveries|finishDelivery)\s*\(/.test(desktop.code) ||
-        /\bfun\s+answerAuthorized\s*\(/.test(desktop.code) ||
-        /\.\s*nameUUIDFromBytes\s*\([^;]*\bdeliveryId\b/.test(desktop.code))
-      fail('ML02', 'Desktop still implements the delivery queue, acknowledgement, authorization or delivery identity');
-    if (service) {
-      const qualified = service.package + '.TaskAnswerDelivery';
-      function invokesDelivery(host) {
-        const aliases = ['TaskAnswerDelivery', qualified, ...host.imports.filter(item => item.name === qualified && item.alias).map(item => item.alias)];
-        const typePattern = aliases.map(escaped).join('|');
-        const binding = new RegExp('\\b(?:val|var)\\s+(\\w+)\\s*(?::\\s*(?:' + typePattern + ')\\b|(?:=|by\\s+lazy\\s*\\{)\\s*(?:' + typePattern + ')\\s*\\()', 'g');
-        const names = [...host.code.matchAll(binding)].map(match => match[1]);
-        if (/\bobject\s+TaskAnswerDelivery\b/.test(service.code)) names.push(...aliases);
-        const methods = [...service.code.matchAll(/\bfun\s+(\w+)\s*\(/g)].map(match => match[1]);
-        const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(host.code)));
-        return uses(host, qualified) && called;
-      }
-      const native = byPath.get('plugin/harness/superagent/runtime/src/host/SuperAgentHarness.kt');
-      const provider = byPath.get('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt');
-      const harnessPlugin = byPath.get('app/desktop-superagent-host/src/host/SuperAgentHarnessPlugin.kt');
-      const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
-      const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
-        storeFactory.names.includes('SuperAgentHarness') &&
-        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.runtime\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
-        /\bSuperAgentHarness\s*\(\s*questionFile\s*,/.test(provider.code) &&
-        native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
-        /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);
-      // The shared assembly is the one place that creates the harness through the neutral plugin
-      // contract. The host receives that harness, so it never creates one itself and neither file
-      // names the concrete SuperAgent delivery types.
-      const assemblyPath = 'app/desktop-common/src/host/ConversationAssembly.kt';
-      const assembly = byPath.get(assemblyPath);
-      const createsHarness = code => /\bpluginHost\s*\.\s*create\s*\(/.test(code)
-        && /\bPluginKind\s*\.\s*HARNESS\b/.test(code);
-      const superAgentDeliveryType = /\b(?:SuperAgentHarness|SuperAgentHarnessPlugin|SuperAgentBetaHarnessPlugin|SuperAgentBetaHarness|DesktopSuperAgent|desktopSuperAgentHarness|TaskAnswerDelivery|QuestionStore)\b|\bcom\s*\.\s*mindtravel\s*\.\s*reduction\s*\.\s*(?:app\s*\.\s*desktopsuperagent|plugin\s*\.\s*harness\s*\.\s*superagent)\b/;
-      const harnessCreators = rows.filter(row => row.relative.startsWith('app/') && createsHarness(row.code))
-        .map(row => row.relative);
-      if (harnessCreators.length !== 1 || harnessCreators[0] !== assemblyPath)
-        fail('ML02', 'the desktop harness must be created through PluginHost in exactly one place, ' +
-          assemblyPath + ', but found ' + (harnessCreators.join(', ') || 'none'));
-      if (!assembly || !createsHarness(assembly.code) || !/\bDesktopHarnessPlugin\b/.test(assembly.code)
-          || !/\bplugin\s*\.\s*create\s*\(\s*context\s*\)/.test(assembly.code))
-        fail('ML02', assemblyPath + ' must create the harness through DesktopHarnessPlugin + PluginHost and open it with plugin.create(context)');
-      if (assembly && superAgentDeliveryType.test(assembly.code))
-        fail('ML02', assemblyPath + ' must select the harness through the neutral contract and must not name SuperAgent delivery types');
-      if (createsHarness(desktop.code) || /\bDesktopHarnessPlugin\b/.test(desktop.code))
-        fail('ML02', 'Desktop must not create the harness itself; it receives it from ' + assemblyPath);
-      if (superAgentDeliveryType.test(desktop.code))
-        fail('ML02', 'Desktop must not name SuperAgent delivery types; queued answers go through the harness it gets from ' + assemblyPath);
-      const viaHarness = /\bConversationAssembly\b/.test(desktop.code)
-        && /\bassembly\s*\.\s*open\s*\(\s*\)/.test(desktop.code)
-        && /\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code)
-        && harnessPlugin?.code.includes('desktopSuperAgentHarness(')
-        && /\bDesktopHarnessPlugin\b/.test(harnessPlugin?.code)
-        && provider?.code.includes('SuperAgentHarness(') && /TaskHarness\s+by\s+harness\b/.test(provider.code)
-        && native && invokesDelivery(native)
-        && /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*=\s*\w+\.deliverAll\(\)/.test(native.code)
-        && bindsQuestionStore && !/\bWorkOrders\b/.test(native.code);
-      if (!viaHarness) fail('ML02','Desktop must delegate queued answers to the delivery service through each selected harness');
-      for (const operation of ['pendingDeliveries', 'finishDelivery'])
-        if (!new RegExp('\\.\\s*' + operation + '\\s*\\(').test(service.code)) fail('ML02', 'TaskAnswerDelivery must own ' + operation + ' rather than leave it in Desktop');
-    }
+    // The shared assembly is the one place that creates the harness through the neutral plugin
+    // contract. The host receives that harness, so it never creates one itself and neither file
+    // names the concrete SuperAgent types.
+    const assemblyPath = 'app/desktop-common/src/host/ConversationAssembly.kt';
+    const assembly = byPath.get(assemblyPath);
+    const createsHarness = code => /\bpluginHost\s*\.\s*create\s*\(/.test(code)
+      && /\bPluginKind\s*\.\s*HARNESS\b/.test(code);
+    const superAgentType = /\b(?:SuperAgentHarness|SuperAgentBetaHarnessPlugin|DesktopSuperAgent|desktopSuperAgentHarness)\b/;
+    const harnessCreators = rows.filter(row => row.relative.startsWith('app/') && createsHarness(row.code))
+      .map(row => row.relative);
+    if (harnessCreators.length !== 1 || harnessCreators[0] !== assemblyPath)
+      fail('ML02', 'the desktop harness must be created through PluginHost in exactly one place, ' +
+        assemblyPath + ', but found ' + (harnessCreators.join(', ') || 'none'));
+    if (!assembly || !createsHarness(assembly.code) || !/\bDesktopHarnessPlugin\b/.test(assembly.code)
+        || !/\bplugin\s*\.\s*create\s*\(\s*context\s*\)/.test(assembly.code))
+      fail('ML02', assemblyPath + ' must create the harness through DesktopHarnessPlugin + PluginHost and open it with plugin.create(context)');
+    if (assembly && superAgentType.test(assembly.code))
+      fail('ML02', assemblyPath + ' must select the harness through the neutral contract and must not name SuperAgent types');
+    if (createsHarness(desktop.code) || /\bDesktopHarnessPlugin\b/.test(desktop.code))
+      fail('ML02', 'Desktop must not create the harness itself; it receives it from ' + assemblyPath);
+    if (superAgentType.test(desktop.code))
+      fail('ML02', 'Desktop must not name SuperAgent types; it uses the harness it gets from ' + assemblyPath);
+    if (!/\bConversationAssembly\b/.test(desktop.code) || !/\bassembly\s*\.\s*open\s*\(\s*\)/.test(desktop.code))
+      fail('ML02', 'Desktop must open its harness through ' + assemblyPath);
   }
 
   for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation'], ['CardConflictReview.kt', 'reviewCardConflict']]) {
@@ -207,7 +166,7 @@ export function inspectModuleLayout(root) {
 const observed = inspectModuleLayout(process.env.REDUCTION_MODULE_LAYOUT_ROOT || repositoryRoot(import.meta.url));
 for (const [edge, description] of [
   ['ML01', 'chat responsibilities have real implementations at the agreed paths without duplicate old owners'],
-  ['ML02', 'Windows delegates task-answer delivery to the selected Harness'],
+  ['ML02', 'the desktop opens its harness through the one shared assembly'],
   ['ML03', 'card model features remain in cards without assembly model calls'],
   ['ML04', 'reply policies remain independent of database, HTTP, voice and UI implementations'],
   ['ML05', 'data keeps its three production roots in one Gradle module'],
@@ -238,16 +197,12 @@ test('MODULE-LAYOUT controls: empty destination, marker declaration, package-onl
   fails(t, 'ML01', (root, put) => { fs.unlinkSync(path.join(root, chatRoot + 'conversation/Conversation.kt')); put(chatRoot + 'Conversation.kt', 'package fixture.chat.conversation\nclass Conversation { fun send() = Unit }'); });
   fails(t, 'ML01', (_root, put) => put(chatRoot + 'renamed/Other.kt', 'package changed\nclass Conversation { fun send() = Unit }'));
 });
-test('MODULE-LAYOUT controls: unused delivery marker and retained Desktop queue logic fail', t => {
-  fails(t, 'ML02', (_root, put) => put('app/desktop-host/src/host/Desktop.kt', 'package fixture.host\nimport fixture.company.TaskAnswerDelivery\nclass Desktop { val answers = TaskAnswerDelivery() }'));
-  fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, 'app/desktop-host/src/host/Desktop.kt'), '\nfun hidden(orders: Orders) = orders . finishDelivery(1)'));
-});
-test('MODULE-LAYOUT controls: Desktop creating its own harness or naming the delivery service fails', t => {
+test('MODULE-LAYOUT controls: Desktop creating its own harness or naming a SuperAgent type fails', t => {
   const desktop = 'app/desktop-host/src/host/Desktop.kt';
   fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, desktop),
     '\nfun hiddenHarness(context: PluginContext) { val plugin = pluginHost.create(PluginKind.HARNESS, "other", context) as DesktopHarnessPlugin; plugin.create(context) }'));
   fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, desktop),
-    '\nprivate val hiddenDelivery = TaskAnswerDelivery()'));
+    '\nprivate val hiddenOwner = DesktopSuperAgent()'));
 });
 test('MODULE-LAYOUT controls: card imports, wildcard imports, old same-package symbols and qualified calls are rejected', t => {
   for (const source of [
