@@ -71,7 +71,7 @@ stateDiagram-v2
   Speaking --> Ready: DB07 念完
   Speaking --> Ready: DB08 被打断
   Hearing --> Failed: DB09 听写失败或超时
-  Speaking --> Failed: DB09 合成失败或超时
+  Speaking --> Failed: DB11 合成失败或超时
   Failed --> Idle: DB10 关闭连接
 ```
 
@@ -85,7 +85,7 @@ stateDiagram-v2
 | DB06 | 服务端收到的替换文本逐字等于助手的口播文字 |
 | DB07 | `synthesize` 返回的字节等于各 `response.output_audio.delta` 解码后的拼接 |
 | DB08 | 服务端收到 `response.cancel`；之后到达的音频块没有进入播放 |
-| DB09 | 服务端回 `…transcription.failed` 或超时不答；调用方得到失败，界面显示普通语音同样的失败提示 |
+| DB09 | 服务端回 `…transcription.failed` 或超时不答；调用方得到失败，界面显示普通语音同样的失败提示。合成失败走同一条失败处置，图中为避免重复编号记为 DB11 |
 | DB10 | 服务端收到 `session.close`；套接字和读线程都已结束 |
 
 ## 设置
