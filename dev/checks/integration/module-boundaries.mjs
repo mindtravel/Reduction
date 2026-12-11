@@ -492,6 +492,41 @@ export function pluginStateProblems(report) {
   return issues;
 }
 
+// Tool authorization must come from a provider's registered group, not from a hand-written set of
+// tool names. A registration point may name the members it hands to ToolGroup.of; anywhere else a
+// `val ...Tools/Capabilities/Permits = setOf("tool_a", "tool_b")` is a second authority list.
+const toolNameRegistrationSites = new Set([
+  'app/desktop-superagent-host/src/superagent/WorkspaceToolBindings.kt',
+  'runtime/loading/src/tool/ToolGroup.kt',
+  'runtime/permissions/src/TicketGrant.kt',
+]);
+const authorizationName = /(?:tools?|capabilit|allow|deny|role|permit|grant)/i;
+const toolLike = /^[a-z][a-z0-9_]{1,}$/;
+export function toolNameAuthorizationProblems(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const sources = (report.sourceOwners ?? []).flatMap(owner => (owner.sourceFiles ?? []).map(source =>
+    ({owner: owner.id, source, file: portable(path.relative(root, source))})));
+  // Tool names are read from the tools' own declarations, so this check keeps no second list.
+  const declared = new Set();
+  for (const {source} of sources) for (const match of kotlinCode(fs.readFileSync(source, 'utf8'), true)
+      .matchAll(/\bToolSpec\s*\(\s*"([a-z][a-z0-9_]*)"/g)) declared.add(match[1]);
+  const issues = [];
+  for (const {owner, source, file} of sources) {
+    if (toolNameRegistrationSites.has(file)) continue;
+    const code = kotlinCode(fs.readFileSync(source, 'utf8'), true);
+    for (const match of code.matchAll(/\b(?:val|var)\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*(?:setOf|listOf|linkedSetOf|mutableSetOf|hashSetOf|arrayOf)\s*\(([^)]*)\)/g)) {
+      if (!authorizationName.test(match[1])) continue;
+      // A plugin's own manifest lists the tools it provides; that is the registration source.
+      if (match[1] === 'tools' && file.startsWith('plugin/')) continue;
+      const names = [...match[2].matchAll(/"([a-z][a-z0-9_]*)"|'([a-z][a-z0-9_]*)'/g)]
+        .map(row => row[1] ?? row[2]).filter(name => declared.has(name));
+      if (names.length < 2) continue;
+      issues.push({owner, file, declaration: match[1], tools: names});
+    }
+  }
+  return issues;
+}
+
 export function verifyReport(report) {
   if(report.schema!==1 || !Array.isArray(report.modules) || !Array.isArray(report.sourceOwners) ||
      !report.sourceOwners.length) fail('BM00','invalid Gradle boundary report or missing compiler source ownership');
@@ -671,9 +706,11 @@ export function verifyReport(report) {
   if (protocol.length) fail('BM04', protocol[0].owner + ' names provider wire field ' + protocol[0].field + ' in ' + protocol[0].file);
   const pluginState = pluginStateProblems(report);
   if (pluginState.length) fail('BM13', pluginState[0].plugin + ' ' + pluginState[0].reason + ' (' + pluginState[0].file + ')');
+  const toolNames = toolNameAuthorizationProblems(report);
+  if (toolNames.length) fail('BM14', toolNames[0].file + ' declares ' + toolNames[0].declaration + ' as a second tool-name authorization list');
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
     pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13','BM14']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {

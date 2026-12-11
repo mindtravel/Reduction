@@ -14,7 +14,11 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import org.json.JSONObject
 
-/** The beta main session's whole tool shelf: read, route and answer; everything else is not granted. */
+/**
+ * The beta main session's shelf. The harness group already decided which wrapped tools are
+ * visible; this adds `submit_reply`, which belongs to the main session's group rather than to an
+ * unconditional exception.
+ */
 internal fun betaHarnessTools(
     info: SessionInfo,
     tools: HarnessTools,
@@ -28,29 +32,24 @@ internal class MasterToolShelf(
 ) : HarnessTools {
     private val reply = SubmitReplyTool()
 
-    /** The shelf is a view of the grant: a tool appears only when the grant names its capability. */
-    private fun kept(name: String) = grant.permitsCapability(name)
+    private fun keepsReply() = grant.permitsGroup(TicketGrant.HARNESS_MAIN)
 
     override fun declarations(): List<ToolSpec> =
-        wrapped.declarations().filter { kept(it.name) } + reply.spec
+        wrapped.declarations() + if (keepsReply()) listOf(reply.spec) else emptyList()
 
     override fun prepare(calls: List<ToolCall>) {
-        // submit_reply belongs to this shelf; the wrapped catalog does not declare it.
-        val delegated = calls.filter { it.name != SubmitReplyTool.NAME && kept(it.name) }
-        if (delegated.isNotEmpty()) wrapped.prepare(delegated)
+        wrapped.prepare(calls.filter { it.name != SubmitReplyTool.NAME })
     }
 
-    override fun presentation(call: ToolCall): ToolPresentation = when {
-        call.name == SubmitReplyTool.NAME -> ToolPresentation(reply.describe(call.arguments))
-        kept(call.name) -> wrapped.presentation(call)
-        else -> ToolPresentation(call.name)
-    }
+    override fun presentation(call: ToolCall): ToolPresentation =
+        if (call.name == SubmitReplyTool.NAME) ToolPresentation(reply.describe(call.arguments))
+        else wrapped.presentation(call)
 
     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult = when {
-        call.name == SubmitReplyTool.NAME -> submit(call)
-        kept(call.name) -> wrapped.execute(call, executionId, requestId)
-        else -> HarnessToolResult(
+        call.name == SubmitReplyTool.NAME && keepsReply() -> submit(call)
+        call.name == SubmitReplyTool.NAME -> HarnessToolResult(
             JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "denied")
+        else -> wrapped.execute(call, executionId, requestId)
     }
 
     private fun submit(call: ToolCall): HarnessToolResult = try {

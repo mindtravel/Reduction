@@ -106,6 +106,4 @@ class WorkspaceHostTools(
     val orchestration: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     /** Narrows or decorates the offered tools; pure construction. */
     val wrap: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
-    /** Tools this harness hands every ticket's worker; a pure set. */
-    val workerHarnessTools: Set<String> = emptySet(),
 )

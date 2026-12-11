@@ -14,8 +14,6 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.SearchToolService
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
-import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
 /**
  * The worker tool assembly a SuperAgent runtime expects from this desktop: research permissions,
@@ -27,10 +25,8 @@ class SuperAgentTools(
     private val toolPlugins: CompanyToolPlugins,
     private val settings: () -> AppSettings,
 ) {
-    val researchSettings = WorkspaceResearchSettings({ project, name ->
-        toolPlugins.permits(name) && (WorkflowPolicy.allows(WorkflowRole.WORKER, name) ||
-            WorkflowPolicy.personalProject(project) && WorkflowPolicy.allows(WorkflowRole.PERSONAL, name))
-    }) {
+    /** Research tools are enabled by their plugin; a ticket's groups decide who may call them. */
+    val researchSettings = WorkspaceResearchSettings({ _, name -> toolPlugins.permits(name) }) {
         integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY)
     }
 

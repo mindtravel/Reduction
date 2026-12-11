@@ -93,7 +93,11 @@ internal fun registerWorkspaceBusiness(
     // A host that keeps to-dos hands workers the one shared MemoStore tool. Writes are not safe to
     // repeat and must settle through a receipt; listing the list is repeatable.
     resources.memoTool?.let { memo ->
-        catalog.register(memo, "tasks", effect = { arguments ->
+        // The desk hands this tool with the worker role, so it belongs to the harness group.
+        val declared = object : ChatTool by memo {
+            override val metadata = memo.metadata.copy(provider = CapabilityProvider.HARNESS)
+        }
+        catalog.register(declared, "tasks", effect = { arguments ->
             if (arguments.optString("action").trim() == "list") WorkspaceToolEffect.REPEATABLE
             else WorkspaceToolEffect(needsReconciliation = true)
         }, enabled = resources.memoEnabled)

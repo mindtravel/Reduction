@@ -21,6 +21,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.events.EventSink
@@ -28,6 +29,7 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
@@ -38,6 +40,11 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
@@ -206,7 +213,8 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true) : AutoCloseable {
+    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
+        private val nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -253,7 +261,7 @@ class BetaDispatchIntegrationTest {
                 diagnostics = DesktopHostDiagnostics(
                     DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }), {}),
                 execution = DesktopHostExecution(platform(user)),
-                tools = DesktopHostTools(memoTool = memoTool),
+                tools = DesktopHostTools(nativeTools, memoTool = memoTool),
             )
             harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {
@@ -322,8 +330,9 @@ class BetaDispatchIntegrationTest {
 
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
-    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true): Fixture =
-        Fixture(name, authorized, writable)
+    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
+                        nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }): Fixture =
+        Fixture(name, authorized, writable, nativeTools)
 
     private val shellPolicy = object : WorkspaceFilePolicy {
         override fun requireBinding() = Unit
@@ -570,6 +579,56 @@ class BetaDispatchIntegrationTest {
             val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
             assertFalse("the worker was refused its own ticket: $answer", answer.contains("未授权"))
             assertTrue("the read returned no ticket: $answer", answer.contains(h.tickets().single().id))
+        }
+    }
+
+    /**
+     * Baseline recorded before tools became groups: the master is offered six tools and the
+     * worker these twenty-three. The move to groups must not change either set (card_files is
+     * not registered by any provider in this build, so it is absent from both sides).
+     */
+    @Test fun theMasterAndWorkerAreOfferedTheSameToolSetsAsBeforeGroups() {
+        fixture("tool-groups-baseline").use { h ->
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("master tools") { h.gateway.masterTools.isNotEmpty() }
+            h.await("worker tools") { h.gateway.workerTools.isNotEmpty() }
+            assertEquals(
+                setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
+                    "search_cards", "read_card", "submit_reply"),
+                h.gateway.masterTools.first().toSet())
+            assertEquals(
+                setOf(
+                    "orchestrator_read", "orchestrator_ack", "orchestrator_thread_unrelated",
+                    "orchestrator_thread_follow", "orchestrator_trigger_handback", "orchestrator_report",
+                    "skill",
+                    "job_list", "job_output", "job_kill", "subagent", "list_agents", "send_message", "interrupt_agent",
+                    "read", "shell", "workspace_summary", "card", "search_cards", "read_card",
+                    "arxiv_pdf", "alphaxiv_discover", "todo"),
+                h.gateway.workerTools.first().toSet())
+        }
+    }
+
+    /** A tool a provider registers in its own group needs no other registration to reach a worker. */
+    @Test fun aToolRegisteredOnlyByItsProviderReachesTheWorker() {
+        val fake = object : ChatTool {
+            override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.PLUGIN)
+            override val spec = ToolSpec("fake_group_tool", "Provider-only test tool", emptyList())
+            override fun execute(argumentsJson: String) = "fake ok"
+        }
+        fixture("provider-only-tool", nativeTools = { catalog, _ ->
+            catalog.registerHostedTool(fake, "fake", repeatable = true) { true }
+        }).use { h ->
+            h.gateway.workerCallsFirst = "fake_group_tool" to JSONObject().put("summary", "调用").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("worker tools") { h.gateway.workerTools.isNotEmpty() }
+            assertTrue("the worker was not offered the provider's tool: " + h.gateway.workerTools.first(),
+                h.gateway.workerTools.first().contains("fake_group_tool"))
+            h.await("the fake tool ran") { h.gateway.workerRounds.get() >= 2 }
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("a provider-registered tool was refused: $answer", answer.contains("未授权"))
+            assertTrue("the fake tool was not called: $answer", answer.contains("fake ok"))
         }
     }
 

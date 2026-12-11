@@ -71,7 +71,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, storage.repository::current, storage.toolFactory, authority.grants, storage.originals, execution.protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, tools.orchestration, diagnostics.span,
-        storage.cardExists, authority.ticketGrant, tools.workerHarnessTools
+        storage.cardExists, authority.ticketGrant
     )
     private val platform get() = execution.platform
     private val io get() = execution.io

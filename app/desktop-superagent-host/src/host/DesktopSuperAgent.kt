@@ -16,7 +16,6 @@ import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.TicketGrantStore
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import com.mindtravel.reduction.runtime.permissions.workspaceDirectories
 
@@ -321,7 +320,6 @@ internal class DesktopSuperAgent(
             tools = WorkspaceHostTools(
                 orchestration = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
                 wrap = ::betaHarnessTools,
-                workerHarnessTools = setOfNotNull(tools.memoTool?.spec?.name),
             ),
         )
         return host
@@ -347,14 +345,10 @@ internal class DesktopSuperAgent(
     private fun createdBeforeInstalled(at: String): Boolean =
         runCatching { java.time.Instant.parse(at).isBefore(grantsInstalledAt) }.getOrDefault(false)
 
-    /** Newly accepted tickets get an explicit capability allow-list. */
+    /** Newly accepted tickets get the executor's groups; members come from the providers. */
     private fun deriveTicketGrant(project: String): TicketGrant {
         val snapshot = settings()
-        val workspace = cardGrant(project, snapshot)
-        return TicketGrant(
-            workspace = workspace,
-            capabilities = TicketGrant.freshCapabilities(workspace.personal)
-        )
+        return TicketGrant(workspace = cardGrant(project, snapshot), groups = TicketGrant.WORKER_GROUPS)
     }
 
     /** Old tickets had no capability list, so this keeps the old workspace/tool gate exactly. */

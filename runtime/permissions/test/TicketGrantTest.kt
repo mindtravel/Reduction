@@ -80,8 +80,9 @@ class TicketGrantTest {
 
     @Test fun theReadOnlyViewDropsAnyWriteGroup() {
         val write = TicketGrant(groups = setOf("card.mutate", "workspace.mutate"))
-        assertEquals(emptySet<String>(), write.readOnly().groups)
-        assertEquals(emptySet<String>(), TicketGrant.readOnly().groups)
+        assertFalse(write.readOnly().permitsGroup("card.mutate"))
+        assertFalse(write.readOnly().permitsGroup("workspace.mutate"))
+        assertEquals(TicketGrant.READ_ONLY_GROUPS, write.readOnly().groups)
     }
 
     @Test fun emptyGrantDeniesEverything() {
@@ -99,11 +100,12 @@ class TicketGrantTest {
         assertFalse(current.permitsCard("export", "研究/结果"))
     }
 
-    @Test fun theReadOnlyViewHasNoWriteAuthority() {
+    @Test fun theReadOnlyViewCarriesOnlyTheMainGroupsAndNoWriteAuthority() {
         val readOnly = grant().readOnly()
-        assertTrue(readOnly.permitsCapability("read_card"))
+        assertEquals(TicketGrant.READ_ONLY_GROUPS, readOnly.groups)
+        assertTrue(readOnly.permitsGroup("card.read"))
+        assertFalse(readOnly.permitsGroup("card.mutate"))
         assertFalse(readOnly.permitsCapability("shell"))
-        assertFalse(readOnly.permitsCapability("write_file"))
         assertFalse(readOnly.permitsCard("edit", "研究/结果"))
         assertTrue(readOnly.permitsCard("read", "研究/结果"))
     }
@@ -114,14 +116,13 @@ class TicketGrantTest {
         assertFalse(readOnly.permitsCard("edit", "任意"))
     }
 
-    @Test fun theReadOnlyViewIsDerivedFromTheGrantNotFromASeparateList() {
+    @Test fun theReadOnlyViewIsTheMainGroupsNotTheInputGroups() {
         val explicit = grant(capabilities = setOf("orchestrator_route", "read_card", "shell"))
         val readOnly = explicit.readOnly()
-        assertTrue(readOnly.permitsCapability("orchestrator_route"))
-        assertTrue(readOnly.permitsCapability("read_card"))
-        assertFalse(readOnly.permitsCapability("shell"))
-        // The main session's authority is now the same set for every grant, not the input list.
-        assertEquals(TicketGrant.MAIN_SESSION_CAPABILITIES, readOnly.capabilities)
+        assertEquals(emptySet<String>(), readOnly.capabilities)
+        // The main session's authority is the same two groups for every grant.
+        assertEquals(TicketGrant.READ_ONLY_GROUPS, readOnly.groups)
+        assertFalse(readOnly.permitsGroup("workspace.mutate"))
     }
 
     @Test fun aMigratedOldTicketKeepsTheOldGateExactly() {

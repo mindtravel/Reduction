@@ -24,6 +24,9 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.save
 import com.mindtravel.reduction.runtime.api.card.CardAction
 import com.mindtravel.reduction.runtime.api.card.CardEffect
 
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityResource
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CardOperationProof
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -104,6 +107,8 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                  delivery: (String,CardSnapshot?) -> Unit, reconcile: (String,String?) -> Unit, requireAttempt: () -> Unit = {}) {
         val boundTool = lazy(openTool)
         catalog.registerCard(object : ChatTool {
+            override val metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+                resources = setOf(CapabilityResource.PATHS))
             override val spec = CardTool.workspaceDeclaration(prompts)
             override fun pictures() = if (boundTool.isInitialized()) boundTool.value.pictures() else emptyList()
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
