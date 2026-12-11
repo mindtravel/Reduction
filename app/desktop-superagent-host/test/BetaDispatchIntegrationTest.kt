@@ -221,16 +221,10 @@ class BetaDispatchIntegrationTest {
                 object : DesktopPeerAuthority {
                     override fun current(): String? = null
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user), builtinWorkspace = beta,
-                stateDirectories = { beta.stateDirectory }, wrapTools = ::betaHarnessTools,
-                masterPrompt = host::prompt,
-                workerPromptSuffix = ModelText.text("harness/superagent-beta/worker/delivery"),
+                }, {}, platform(user),
                 standing = host.relay,
             )
-            harness = DesktopTaskHarnessHolder(host.harness(desktopSuperAgentHarness(
-                File(beta.stateDirectory, "assistant-questions.sqlite3"),
-                activePhone = { null }, receiveAnswer = { _, _, _, _ -> false },
-            ) { owner }))
+            harness = DesktopTaskHarnessHolder(host.harness(desktopSuperAgentHarness { owner }))
             val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)

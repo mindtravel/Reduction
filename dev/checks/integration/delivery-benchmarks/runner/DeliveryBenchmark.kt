@@ -150,8 +150,8 @@ private fun runCase(
         val delivered = delivery.wait()
         // The asked workspace may report before or after its ticket ends; the card is what counts.
         // Beta's own delivery definition is the same: a ticket, a ready worker, a card and a reply.
-        if ((case.workspace != null || chain.beta) && delivery.sightings.any { it.ticketsTotal > 0 }) {
-            delivery.waitForCard({ chain.savedCards().isNotEmpty() }, if (chain.beta) DesktopBetaWorkspace.ID else "personal")
+        if (delivery.sightings.any { it.ticketsTotal > 0 }) {
+            delivery.waitForCard({ chain.savedCards().isNotEmpty() }, DesktopBetaWorkspace.ID)
         }
         val endedWall = java.time.Instant.now()
         val wallMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - delivery.startedNs)
@@ -180,7 +180,6 @@ private fun runCase(
         }
         for (event in digest.interesting.take(4000)) run.trace(JSONObject(event.toString()).put("source", "diagnostics"))
         run.copyWorkspace(chain.workspace, 0L)
-        run.copyWorkspace(chain.personalRoot, 0L)
         // A snapshot's own files are inputs, not reports the assistant wrote during the run.
         val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"), snapshotFiles)
         // What the completion message says was handed over must be there for this run's reader too.
@@ -189,7 +188,7 @@ private fun runCase(
         val declared = declaredDeliverables(chain.savedConversation().filter { it.role == "assistant" }.map { it.content })
         val missing = declared.filterNot { (kind, name) ->
             if (kind == "卡片") cards.any { it.title == name || "${it.folder}/${it.title}".trim('/') == name }
-            else listOf(chain.workspace, chain.personalRoot).any { File(it, name).isFile }
+            else chain.workspace.let { File(it, name).isFile }
         }.map { (kind, name) -> "$kind「$name」" }
         // The work must have finished as completed, and the user must hold the result itself: a
         // completion message that only points somewhere needs the file or card it points at.
@@ -197,7 +196,7 @@ private fun runCase(
         // Beta delivers through the one card library, so its verdict requires a card even when the
         // case names no snapshot workspace. The old chain keeps the workspace-only card rule.
         val outcome = deliveryOutcome(completed, delivered, cards.size, workspaceReports.size,
-            declared.size, deliveredTexts, missing, case.workspace != null || chain.beta)
+            declared.size, deliveredTexts, missing, true)
         val pointerWithoutBody = outcome.pointerWithoutBody
         val deliveredForVerdict = outcome.deliveredForVerdict
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
@@ -310,8 +309,8 @@ private fun runConversationCase(
         val cards = chain.savedCards()
         val cardExists = cards.isNotEmpty()
         val personalBriefs = runCatching { LiveCaseRequests.briefs(chain.read(taskWorkspace(chain))) }.getOrDefault(emptyList())
-        val ruleSet = if (chain.beta) LiveRuleSet.BETA else LiveRuleSet.OLD
-        val betaFacts = if (chain.beta) runCatching { betaTicketFacts(chain) }.getOrNull() else null
+        val ruleSet = LiveRuleSet.BETA
+        val betaFacts = runCatching { betaTicketFacts(chain) }.getOrNull()
         betaFacts?.let { facts ->
             run.trace(JSONObject().put("source", "beta").put("ruleSet", ruleSet.name)
                 .put("ticketCount", facts.ticketCount)
@@ -586,8 +585,7 @@ private fun betaTicketFacts(chain: BenchmarkChain): BetaTicketFacts {
 }
 
 /** The workspace a ticket lands in: beta's one hidden workspace, or the old personal folder. */
-private fun taskWorkspace(chain: BenchmarkChain): String =
-    if (chain.beta) DesktopBetaWorkspace.ID else "personal"
+private fun taskWorkspace(chain: BenchmarkChain): String = DesktopBetaWorkspace.ID
 
 /** The one judge call: full transcript, per-turn measurements and the final card text in, strict JSON out. */
 private fun judgeDialogue(chain: BenchmarkChain, records: List<TurnRecord>, cards: List<com.mindtravel.reduction.runtime.api.materials.Card>): String? {
@@ -671,11 +669,11 @@ private fun verdict(
         !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
         pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
         missing.isNotEmpty() -> "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、")
-        (case.workspace != null || chain.beta) && cards.isEmpty() -> "未交付：没有卡片"
+        (true) && cards.isEmpty() -> "未交付：没有卡片"
         deliveredForVerdict && case.workspace != null -> "无；personal 卡片库已有卡片。"
         deliveredForVerdict -> "无；工单结束且交付落回原对话。"
         else -> delivery.declinedText?.let { "主管未受理，且已在对话中给出可见答复：" + plainText(it).take(200) }
-            ?: firstDeviation(last, chain.errorsSeen(), chain.beta)
+            ?: firstDeviation(last, chain.errorsSeen())
     }
     val text = buildString {
         appendLine("# ${case.id} — 交付：${if (deliveredForVerdict) "是" else "否"}")
@@ -818,27 +816,19 @@ private fun isPointer(deliveries: List<String>): Boolean {
 private fun plainText(text: String): String =
     text.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
 
-private fun firstDeviation(last: TicketSighting?, errors: List<String>, beta: Boolean = false): String {
+private fun firstDeviation(last: TicketSighting?, errors: List<String>): String {
     if (last == null || last.state == "no-ticket") {
-        return if (beta) {
-            "对话 → 主会话 orchestrator_route accept：beta Super-agent 没有为这条消息派出工单。"
-        } else {
-            "对话 → assistant 工具 send_request：桌面 SuperAgent 没有为这条消息创建工单。"
-        }
+        return "对话 → 主会话 orchestrator_route accept：beta Super-agent 没有为这条消息派出工单。"
     }
     val turn = last.turnStatus.ifBlank { "-" }
     val error = if (last.lastError.isNotBlank()) "，lastError=${last.lastError.take(300)}" else ""
     return when {
         last.ticketsTotal == 0 || last.state == "idle" ->
-            (if (beta) "orchestrator_route accept" else "send_request → orchestrator_route accept") +
-                "：工单停在 ${last.state}（worker turnStatus=$turn）。"
+            "orchestrator_route accept：工单停在 ${last.state}（worker turnStatus=$turn）。"
         last.state.startsWith("working") ->
             "worker 回合（workspace executor → orchestrator_report）：工单仍在 ${last.state}，worker turnStatus=$turn$error。"
-        last.state == "completed" && beta ->
-            "worker ready → 主会话 submit_reply → 对话：工单 completed，但结果没有成为 workspace-result 行。" +
-                if (errors.isNotEmpty()) "（宿主报错：${errors.take(3).joinToString("；")}）" else ""
         last.state == "completed" ->
-            "orchestrator_reply(result) → Outbox → SuperAgentConversationDelivery：工单 completed，但交付没有回到原对话。" +
+            "worker ready → 主会话 submit_reply → 对话：工单 completed，但结果没有成为 workspace-result 行。" +
                 if (errors.isNotEmpty()) "（宿主报错：${errors.take(3).joinToString("；")}）" else ""
         else -> "工单停在 ${last.state}（worker turnStatus=$turn）$error。"
     }

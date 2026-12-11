@@ -5,7 +5,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
@@ -124,7 +124,7 @@ class Desktop(
         } else AccountHandler { 404 to "{}" }
     }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
-    private val personalWorkspace = DesktopPersonalWorkspace(data)
+    private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
     internal fun serverReady() = workspaceStartup.serverReady()
@@ -268,7 +268,9 @@ class Desktop(
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
-        require(args.isEmpty() || args.keySet() == setOf("kind") && args.getString("kind") == WORKSPACE_HARNESS) {
+        val requested = args.optString("kind")
+        require(args.isEmpty() || args.keySet() == setOf("kind") &&
+            (requested == WORKSPACE_HARNESS || requested == "superagent")) {
             "The desktop has one workspace harness"
         }
         return JSONObject().put("kind", WORKSPACE_HARNESS)
@@ -384,10 +386,6 @@ class Desktop(
                 memoTool = MemoTool(memos, page))
         },
         cardsThroughWorkspace = true,
-        target = { origin, harness ->
-            origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
-        },
         journal = personalLog,
         taskAnswerAuthorization = { version ->
             val owner: TaskHarnessOwner<Unit, DesktopTaskHarness> = workspacesOwner

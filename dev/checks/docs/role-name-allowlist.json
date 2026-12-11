@@ -144,21 +144,9 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/integration/desktop-superagent/test/superagent/DesktopSuperAgentWorkspaceHostTest.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Stored legacy ledger filename kept to prove old libraries are not moved or rewritten.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/integration/desktop-windows/test/host/DesktopSettingsMigrationContract.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
-    "class": "A"
-  },
-  {
-    "glob": "dev/checks/integration/desktop-windows/test/integration/workflow/SuperAgentDesktopEntryTest.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
     "class": "A"
   },
   {

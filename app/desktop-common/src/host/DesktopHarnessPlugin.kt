@@ -23,11 +23,6 @@ import java.io.File
  */
 interface DesktopHarnessPlugin : HarnessPlugin {
     fun create(context: PluginContext): DesktopTaskHarness
-    /**
-     * True when the plugin owns the conversation itself. The host then leaves the old assistant
-     * workspace tools, pending questions and result delivery out of the chat: the plugin answers.
-     */
-    val ownsConversation: Boolean get() = false
 }
 
 /**

@@ -76,7 +76,7 @@ class LegacyFrozenTicketTest {
         val source = WorkspaceConversationSource(binding, store, object : AssistantIngressHost {
             override fun <T> withAuthorizedMessage(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
                                                    accept: (PersistedAssistantMessage) -> T): T = error("not used")
-        }, { error("not used") }, WorkspaceAttachmentCapture { _, _, _ -> JSONArray() }, {}, { null })
+        }, WorkspaceAttachmentCapture { _, _, _ -> JSONArray() }, {})
 
         val frozen = source.verifiedFrozenOriginal(trigger, reference, saved, objects)
         assertEquals(1, frozen.size)
