@@ -72,7 +72,7 @@ class WorkspaceShellInputsMountsTest {
 
         val access = inputs.access {}
 
-        assertEquals(listOf("/workspace-roots/0", "/workspace-roots/1"), access.additional.map { it.path })
+        assertEquals(listOf("/workspace-also/ro", "/workspace-also/rw"), access.additional.map { it.path })
         assertEquals(listOf(false, true), access.additional.map { it.writable })
         assertEquals(listOf(readOnly.toPath().toRealPath(), writable.toPath().toRealPath()),
             access.additional.map { it.source })
@@ -81,5 +81,37 @@ class WorkspaceShellInputsMountsTest {
         }
         assertTrue("Private names stay hidden inside an additional root", readOnlyExcluded.contains(".ssh"))
         assertFalse("Ordinary files of an additional root stay visible", readOnlyExcluded.contains("hidden"))
+    }
+
+    @Test fun theTicketsFirstNamedWorkspaceIsWorkspaceAndTheRestAreWorkspaceAlso() {
+        val bound = temporary.newFolder("bound").canonicalFile
+        val readOnly = temporary.newFolder("named-ro").canonicalFile
+        val writable = temporary.newFolder("named-rw").canonicalFile
+        val paths = mapOf(bound.path to bound, readOnly.path to readOnly, writable.path to writable)
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(bound.path, true, projectId = "work"),
+                AgentDirectory(readOnly.path, false, projectId = "ro"),
+                AgentDirectory(writable.path, true, projectId = "rw")
+            )
+        }
+        val roots: () -> List<Pair<Path, Boolean>> = {
+            listOf(
+                bound.toPath().toRealPath() to true,
+                readOnly.toPath().toRealPath() to false,
+                writable.toPath().toRealPath() to true
+            )
+        }
+        val policy = WorkspaceFileAccess(paths::getValue, "work", bound, { grants }, emptyList(), roots = roots)
+        val inputs = WorkspaceShellInputs(bound, policy, TaskOriginals(File(bound, "objects"), bound), JSONObject(),
+            workspaces = { listOf("rw", "ro") })
+
+        val access = inputs.access {}
+
+        assertEquals(writable.toPath().toRealPath(), access.root)
+        assertTrue(access.writable)
+        assertEquals(listOf("/workspace-also/ro"), access.additional.map { it.path })
+        assertEquals(readOnly.toPath().toRealPath(), access.additional.single().source)
+        assertFalse(access.additional.single().writable)
     }
 }

@@ -156,6 +156,10 @@ internal class DesktopSuperAgent(
         { beta.stateDirectory })
     /** One host-owned authorization sidecar per ticket; no second copy lives in the engine Ticket. */
     private val ticketGrants = TicketGrantStore(File(data, "native-runtime/ticket-grants.json"))
+    /** The ticket's workspaces live beside its grant in the same host-owned sidecar pattern. */
+    private val ticketWorkspaces = TicketWorkspaceStore(File(data, "native-runtime/ticket-workspaces.json"))
+    /** Workspaces staged by the route call before the engine creates the ticket and starts its worker. */
+    private val pendingWorkspaces = ConcurrentHashMap<String, List<String>>()
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
 
@@ -164,6 +168,19 @@ internal class DesktopSuperAgent(
         AssistantWorkspaceAccess.resolve(beta.effectiveSettings(snapshot), ::scope)
     internal fun cardGrant(project: String, snapshot: AppSettings = authority.savedSettings()) =
         WorkflowPolicy.cardGrant(project, beta.defaultGrant(project, snapshot))
+
+    /** The person's workspaces by name and writable flag; the harness's own root is not one. */
+    internal fun authorizedWorkspaces(snapshot: AppSettings = settings()): List<Pair<String, Boolean>> =
+        snapshot.agentDirectories.filter { it.projectId.isNotBlank() && it.projectId != beta.id }
+            .map { it.projectId to it.writable }
+
+    /** The master's per-turn fact: which workspaces it may name, without any path. */
+    internal fun masterWorkspaces(): List<JSONObject> = authorizedWorkspaces().map { (name, writable) ->
+        JSONObject().put("name", name).put("writable", writable)
+    }
+
+    /** What the host recorded for a ticket; null is an old ticket with no record. */
+    internal fun ticketWorkspaceNames(ticketId: String): List<String>? = ticketWorkspaces.read(ticketId)
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
     init { timer.scheduleWithFixedDelay({ runCatching {
@@ -252,6 +269,7 @@ internal class DesktopSuperAgent(
                 grants = { cardGrant(binding.project) },
                 checkCurrent = ::checkBinding,
                 ticketGrant = { ticket -> ticketGrant(binding, ticket) },
+                ticketWorkspaces = { ticket -> ticketWorkspaces.read(ticket.id) },
             ),
             sessions = WorkspaceHostSessions(
                 gateway = conversations.gateway,
@@ -283,6 +301,13 @@ internal class DesktopSuperAgent(
                     if (type == "ticket.created") {
                         value.optJSONObject("data")?.optString("ticketId")?.takeIf { it.isNotEmpty() }?.let { id ->
                             ticketGrants.ensure(id) { deriveTicketGrant(binding.project) }
+                            // The route call staged the names before the engine started the worker.
+                            val trigger = contexts.keys.asSequence().mapNotNull { it.store.tickets.get(id) }
+                                .firstOrNull()?.origin?.triggerId
+                            val staged = trigger?.let(pendingWorkspaces::remove)
+                            // A new ticket that named no workspace is unplaced; only old tickets have no row.
+                            if (staged != null || ticketWorkspaces.read(id) == null)
+                                ticketWorkspaces.write(id, staged ?: emptyList())
                         }
                     }
                     tools.tasksChanged()
@@ -320,7 +345,14 @@ internal class DesktopSuperAgent(
             ),
             tools = WorkspaceHostTools(
                 orchestration = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
-                wrap = ::betaHarnessTools,
+                wrap = { info, offered ->
+                    val master = betaHarnessTools(info, offered)
+                    if (info.role == SessionRole.orchestrator)
+                        TicketWorkspaceShelf(master, ::authorizedWorkspaces,
+                            { id -> ticketWorkspaces.read(id) }, { id, value -> ticketWorkspaces.write(id, value) },
+                            { trigger, value -> pendingWorkspaces[trigger] = value })
+                    else master
+                },
                 workerHarnessTools = setOfNotNull(tools.memoTool?.spec?.name),
             ),
         )

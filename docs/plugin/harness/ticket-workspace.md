@@ -16,7 +16,7 @@ flowchart LR
   class W main;
 ```
 
-状态：**设计稿，尚未实现**。它取代 [SuperAgent Beta](superagent-beta.md#谁能做什么) 里“告知执行者文件夹位置”（WF01–WF03）的做法。
+状态：**已实现**。它取代 [SuperAgent Beta](superagent-beta.md#谁能做什么) 里“告知执行者文件夹位置”（WF01–WF03）的做法。
 
 ## 为什么这样做
 
@@ -67,6 +67,7 @@ stateDiagram-v2
   Running --> Running: TW09 访问工单没写到的文件夹被拒
   Running --> Placed: TW10 Super-agent 给工单补一个工作区
   Running --> Refused: TW11 运行中授权被撤销
+  Refused --> [*]
 ```
 
 | 边 | 能区分结果的证据 |
@@ -100,4 +101,4 @@ Windows 原生执行层和 Linux 执行层对每一条都给出同样的结果�
 
 ## 删除
 
-实现后删除：环境事实 `DSH_SUPERAGENT_FOLDERS` 及其说明、`/workspace-roots/<编号>` 的挂载与两个执行层里对它的校验、内置工作区的空目录作为落地点、在用户文件夹里建仓库的步骤，以及 WF01–WF03 三条边和它们的测试。
+实现后已删除：环境事实 `DSH_SUPERAGENT_FOLDERS` 及其说明、`/workspace-roots/<编号>` 的挂载、内置工作区的空目录作为落地点、在用户文件夹里建仓库的步骤，以及 WF01–WF03 三条边和它们的测试。两个执行层里对 `/workspace-roots/<编号>` 的校验由平台任务随后删除。

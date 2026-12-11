@@ -74,6 +74,8 @@ internal class WorkspaceToolBindings(
      * does not have to repeat them; the workspace grant can still deny one.
      */
     private val workerHarnessTools: Set<String> = emptySet(),
+    /** The ticket's workspace names; null is an old ticket without a record, empty means none named. */
+    private val ticketWorkspaces: (Ticket) -> List<String>? = { null },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -126,6 +128,7 @@ internal class WorkspaceToolBindings(
             Files.createDirectories(execution.toPath())
             val access = workspace()
             val artifactOwner = initial?.id ?: info.id
+            val workspaceTicket = initial?.id
             val artifacts = workspaceToolArtifacts(runtime, binding.project, access.root, artifactOwner, goal = {
                 // The worker's source is an explicit Ticket binding. A master needs an unambiguous original.
                 val triggers = materialTriggers(runtime, info)
@@ -143,6 +146,7 @@ internal class WorkspaceToolBindings(
                 recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
                 environment = { environmentVariables(runtime, ticket(runtime, info)) },
+                workspaces = { workspaceTicket?.let { runtime.store.tickets.get(it) }?.let(ticketWorkspaces) },
                 shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
                 shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
                 processStarted = started, diagnostic = trace, workRecord = artifacts

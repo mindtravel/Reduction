@@ -3,7 +3,6 @@ package com.mindtravel.reduction.plugin.tool.workspace
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.platform.shellPath
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.*
@@ -48,7 +47,6 @@ internal class WorkspaceBash(
 ) : WorkspaceShellTool {
     override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
         resources = setOf(CapabilityResource.PATHS, CapabilityResource.PROCESS))
-    private val nativeWorkPath:String? by lazy { workingDirectory?.let { platform.shellPath(it.path) } }
     override fun beginNode() = cards.beginNode()
     override var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
     override var processStarted: (() -> Unit)? = null
@@ -56,9 +54,9 @@ internal class WorkspaceBash(
 
     private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
 
-    // Work that may write the user's folder starts in it, so what it writes is what the user sees.
+    // Both execution layers start in /workspace: the ticket's primary workspace, or its draft.
     override fun environment() = originals.description().let { workspace ->
-        JSONObject().put("cwd",if(nativeWorkPath!=null && workspace.getBoolean("writable")) "/workspace" else nativeWorkPath ?: "/work")
+        JSONObject().put("cwd","/workspace")
             .put("input",JSONObject().put("path","/input").put("writable",false))
             .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
         .put("network",false).put("defaultTimeoutSeconds",shellDefaultTimeoutSeconds)

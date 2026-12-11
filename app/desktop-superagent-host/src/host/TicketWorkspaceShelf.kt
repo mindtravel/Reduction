@@ -1,0 +1,189 @@
+package com.mindtravel.reduction.app.desktopsuperagent.host
+
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.workflow.workspaceNameProblem
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Adds the host-owned workspace parameter to the master's dispatch tools. The engine schema is
+ * frozen, so the shelf declares the field, takes it off the call before the engine sees it, and
+ * stores the accepted ticket's workspace list in the host sidecar. A bad name refuses that one
+ * decision before any ticket exists.
+ */
+internal class TicketWorkspaceShelf(
+    private val wrapped: HarnessTools,
+    /** The person's workspace names and writable flags, read fresh on every call. */
+    private val authorized: () -> List<Pair<String, Boolean>>,
+    private val stored: (String) -> List<String>?,
+    private val save: (String, List<String>) -> Unit,
+    /** Records an accept's names by trigger before the engine creates and starts the ticket. */
+    private val stage: (String, List<String>) -> Unit = { _, _ -> },
+) : HarnessTools {
+    override fun declarations(): List<ToolSpec> = wrapped.declarations().map { spec ->
+        when (spec.name) {
+            ROUTE -> addField(spec, decisions = true)
+            NOTE -> addField(spec, decisions = false)
+            else -> spec
+        }
+    }
+
+    override fun prepare(calls: List<ToolCall>) = wrapped.prepare(calls.map(::strip))
+
+    override fun presentation(call: ToolCall): ToolPresentation = wrapped.presentation(strip(call))
+
+    override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult =
+        when (call.name) {
+            ROUTE -> route(call, executionId, requestId)
+            NOTE -> note(call, executionId, requestId)
+            else -> wrapped.execute(call, executionId, requestId)
+        }
+
+    private fun route(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+        val arguments = runCatching { JSONObject(call.arguments) }.getOrNull()
+            ?: return wrapped.execute(call, executionId, requestId)
+        val original = arguments.optJSONArray("decisions")
+            ?: return wrapped.execute(call, executionId, requestId)
+        val delegated = JSONArray()
+        val requested = linkedMapOf<String, List<String>>()
+        val refused = linkedMapOf<String, JSONObject>()
+        for (index in 0 until original.length()) {
+            val decision = JSONObject(original.getJSONObject(index).toString())
+            val trigger = decision.optString("trigger_id")
+            val accept = decision.optString("kind") == "accept"
+            if (accept) {
+                val parsed = runCatching { names(decision.opt("workspaces")) }
+                val problem = parsed.exceptionOrNull()?.let { it.message ?: "工作区列表无效" }
+                    ?: validate(parsed.getOrDefault(emptyList()))
+                if (problem != null) {
+                    refused[trigger] = refusal(trigger, problem)
+                    continue
+                }
+                requested[trigger] = parsed.getOrDefault(emptyList())
+                stage(trigger, requested.getValue(trigger))
+            }
+            decision.remove("workspaces")
+            delegated.put(decision)
+        }
+        val raw = if (delegated.length() == 0) null
+            else wrapped.execute(call.copy(arguments = arguments.put("decisions", delegated).toString()),
+                executionId, requestId)
+        val output = raw?.let { runCatching { JSONObject(it.text) }.getOrNull() }
+        if (raw != null && output == null) return raw
+        val results = output?.optJSONArray("results") ?: JSONArray()
+        val byTrigger = linkedMapOf<String, JSONObject>()
+        for (index in 0 until results.length()) {
+            val result = results.getJSONObject(index)
+            byTrigger[result.optString("trigger_id")] = result
+        }
+        val merged = JSONArray()
+        for (index in 0 until original.length()) {
+            val trigger = original.getJSONObject(index).optString("trigger_id")
+            val refusal = refused[trigger]
+            if (refusal != null) {
+                merged.put(refusal)
+                continue
+            }
+            val result = byTrigger.remove(trigger)
+            if (result == null) continue
+            if (result.optString("kind") == "accept") {
+                result.optJSONObject("ticket")?.optString("ticket_id")?.takeIf(String::isNotEmpty)?.let { ticketId ->
+                    save(ticketId, requested[trigger] ?: emptyList())
+                }
+            }
+            merged.put(result)
+        }
+        for (result in byTrigger.values) merged.put(result)
+        val body = (output ?: JSONObject()).put("results", merged)
+        return raw?.copy(text = body.toString()) ?: HarnessToolResult(body.toString(), true)
+    }
+
+    private fun note(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+        val arguments = runCatching { JSONObject(call.arguments) }.getOrNull()
+            ?: return wrapped.execute(call, executionId, requestId)
+        if (!arguments.has("add_workspaces") || arguments.isNull("add_workspaces"))
+            return wrapped.execute(call, executionId, requestId)
+        val names = runCatching { names(arguments.opt("add_workspaces")) }.getOrElse { error ->
+            return failed(error.message ?: "工作区列表无效")
+        }
+        validate(names)?.let { return failed(it) }
+        val ticketId = arguments.optString("ticket_id")
+        if (ticketId.isBlank()) return failed("缺少工单编号")
+        val before = stored(ticketId) ?: emptyList()
+        val duplicate = names.firstOrNull { name -> before.any { it.equals(name, ignoreCase = true) } }
+        if (duplicate != null) return failed("工单已经有工作区：$duplicate")
+        val result = wrapped.execute(call.copy(arguments = arguments.also { it.remove("add_workspaces") }.toString()),
+            executionId, requestId)
+        if (result.succeeded) save(ticketId, before + names)
+        return result
+    }
+
+    private fun failed(reason: String) =
+        HarnessToolResult(JSONObject().put("error", reason).toString(), false, "invalid_arguments")
+
+    private fun refusal(trigger: String, reason: String) =
+        JSONObject().put("trigger_id", trigger).put("kind", "accept").put("refused", reason)
+
+    /** The field is host-owned: the wrapped engine never receives it. */
+    private fun strip(call: ToolCall): ToolCall {
+        if (call.name != ROUTE && call.name != NOTE) return call
+        val arguments = runCatching { JSONObject(call.arguments) }.getOrNull() ?: return call
+        val decisions = arguments.optJSONArray("decisions")
+        if (decisions != null) for (index in 0 until decisions.length())
+            decisions.getJSONObject(index).remove("workspaces")
+        arguments.remove("add_workspaces")
+        return call.copy(arguments = arguments.toString())
+    }
+
+    private fun addField(spec: ToolSpec, decisions: Boolean): ToolSpec {
+        val declaration = spec.toJson()
+        val function = declaration.getJSONObject("function")
+        val parameters = function.getJSONObject("parameters")
+        val properties = parameters.getJSONObject("properties")
+        if (decisions) {
+            val item = properties.getJSONObject("decisions").getJSONObject("items")
+            item.getJSONObject("properties").put("workspaces", JSONObject().put("type", "array")
+                .put("description", "accept：这张工单涉及的工作区名，第一个是主工作区；省略或空数组表示与文件夹无关。")
+                .put("items", JSONObject().put("type", "string")))
+        } else {
+            properties.put("add_workspaces", JSONObject().put("type", "array")
+                .put("description", "给这张进行中的工单补上的工作区名，下一条命令生效。")
+                .put("items", JSONObject().put("type", "string")))
+        }
+        return ToolSpec.fromDeclaration(declaration)
+    }
+
+    private fun names(value: Any?): List<String> {
+        if (value == null || value === JSONObject.NULL) return emptyList()
+        val array = value as? JSONArray ?: throw IllegalArgumentException("workspaces 必须是字符串数组")
+        return (0 until array.length()).map { index ->
+            array.opt(index) as? String ?: throw IllegalArgumentException("workspaces 必须是字符串数组")
+        }
+    }
+
+    /** null when the names may be used, otherwise the reason the dispatch is refused. */
+    private fun validate(names: List<String>): String? {
+        val folded = mutableSetOf<String>()
+        for (name in names) {
+            workspaceNameProblem(name)?.let { return it }
+            if (!folded.add(name.lowercase())) return "工作区重名：$name"
+        }
+        val auth = authorized()
+        for (name in names) {
+            val matches = auth.filter { it.first.equals(name, ignoreCase = true) }
+            if (matches.isEmpty()) return "工作区不存在或未授权：$name"
+            if (matches.size > 1) return "工作区重名：" + matches.joinToString("、") { it.first }
+            if (auth.none { it.first == name }) return "工作区不存在或未授权：$name"
+        }
+        return null
+    }
+
+    private companion object {
+        const val ROUTE = "orchestrator_route"
+        const val NOTE = "orchestrator_ticket_note"
+    }
+}
