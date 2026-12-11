@@ -720,6 +720,12 @@
     "class": "B"
   },
   {
+    "glob": "docs/dev/checks/redundancy-audit.md",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "Read-only audit report cites retired file names while documenting findings.",
+    "class": "A"
+  },
+  {
     "glob": "docs/logging/diagnostics/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Diagnostic event and field names recorded by older traces.",
@@ -906,12 +912,6 @@
     "class": "B"
   },
   {
-    "glob": "plugin/skill/src/jvm/WorkerSkillCatalog.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "prompt lookup key.",
-    "class": "B"
-  },
-  {
     "glob": "plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
@@ -1048,12 +1048,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"
-  },
-  {
-    "glob": "runtime/api/src/capability/Capability.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Reads the retired actor wire spellings from older clients and traces.",
-    "class": "A"
   },
   {
     "glob": "runtime/api/src/io/RetiredNames.kt",

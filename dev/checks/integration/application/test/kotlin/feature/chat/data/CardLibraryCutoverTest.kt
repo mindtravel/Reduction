@@ -4,9 +4,6 @@ import com.mindtravel.reduction.runtime.api.materials.Card
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
-import com.mindtravel.reduction.plugin.standard.cards.CardPatch
-
-import com.mindtravel.reduction.data.storage.library.Record
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
@@ -19,70 +16,6 @@ import java.util.Base64
 
 class CardLibraryCutoverTest {
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test fun batchRenamePreservesBothIdsAndUnmountedOriginalAcrossRestart() {
-        val dir = temporary.newFolder()
-        val cards = testCards(dir)
-        val a = cards.create("A","source")
-        val b = cards.create("B","different")
-        val data = byteArrayOf(0,1,-1,10)
-        val original = cards.attach(a.value,"source.pdf","application/pdf",data.inputStream())
-        assertThrows(CardPatch.Invalid::class.java) { cards.patch("*** Move Card: " + a.value + " -> B") }
-        assertEquals(a,cards.idOf("A"))
-        assertEquals("different",cards.read(b.value))
-        cards.patch("*** Move Card: " + a.value + " -> B\n*** Move Card: B -> C")
-        val reopened = testCards(dir)
-        assertEquals(a, reopened.idOf("C"))
-        assertEquals(b, reopened.idOf("B"))
-        assertEquals("different",reopened.read(b.value))
-        assertEquals(listOf(original),reopened.listAttachments(a.value))
-        assertArrayEquals(data,reopened.openOriginal(original.id).use { it.readBytes() })
-        assertEquals(setOf(a,b),reopened.store.snapshot().cards.keys)
-    }
-
-    @Test fun movingByIdTwiceReleasesTheIntermediateNameBeforeDeletingByName() {
-        val dir = temporary.newFolder()
-        val cards = testCards(dir)
-        val moving = cards.create("A", "moving")
-        val independent = cards.create("B", "independent")
-        val bytes = byteArrayOf(1, 0, -1)
-        val original = cards.attach(moving.value, "source.pdf", "application/pdf", bytes.inputStream())
-
-        cards.patch("""*** Move Card: ${moving.value} -> B
-            |*** Move Card: ${moving.value} -> C
-            |*** Delete Card: B""".trimMargin())
-
-        val reopened = testCards(dir)
-        assertEquals("C", reopened.pathOf(moving.value))
-        assertEquals("moving", reopened.read(moving.value))
-        assertNull(reopened.read(independent.value))
-        assertEquals(Record.Deleted, reopened.store.snapshot().cards[independent])
-        assertEquals(listOf(original), reopened.listAttachments(moving.value))
-        assertArrayEquals(bytes, reopened.openOriginal(original.id).use { it.readBytes() })
-    }
-
-    @Test fun aTemporaryTitleMatchingAnotherCardIdCannotRedirectAnExplicitDelete() {
-        val cards = testCards(temporary.newFolder())
-        val first = cards.create("A", "keep")
-        val second = cards.create("B", "delete")
-        assertThrows(CardPatch.Invalid::class.java) {
-            cards.patch("""*** Move Card: ${first.value} -> ${second.value}
-                |*** Delete Card: ${second.value}
-                |*** Delete Card: ${second.value}""".trimMargin())
-        }
-        assertEquals(first, cards.idOf("A"))
-        assertEquals(second, cards.idOf("B"))
-        cards.patch("""*** Move Card: ${first.value} -> ${second.value}
-            |*** Delete Card: ${second.value}""".trimMargin())
-        assertEquals(second.value, cards.pathOf(first.value))
-        assertEquals("keep", cards.read(first.value))
-        assertEquals(Record.Deleted, cards.store.snapshot().cards[second])
-        assertNull(cards.read(second.value))
-        assertEquals("", cards.resolveLink(second.value))
-        assertFalse(cards.delete(second.value))
-        assertFalse(cards.save(second.value, "late edit"))
-        assertEquals("keep", cards.read(first.value))
-    }
 
     @Test fun desktopAttachmentAndOfflinePhoneRenameConvergeThroughTwoCompleteExchanges() {
         val computer = testCards(temporary.newFolder())

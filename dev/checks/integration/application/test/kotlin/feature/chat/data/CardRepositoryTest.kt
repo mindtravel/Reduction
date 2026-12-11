@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.plugin.standard.cards.CardPatch
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.path
 
@@ -33,7 +32,7 @@ class CardRepositoryTest {
         assertEquals(names.toSet(), repository.store.cards().map { it.path }.toSet())
     }
 
-    @Test fun longBodySurvivesSaveEditorWritePatchAndSync() {
+    @Test fun longBodySurvivesSaveEditorWriteAndSync() {
         val source = cards()
         val copy = cards()
         val full = "<!doctype html><html><body><pre>\n" + "文".repeat(60_000) + "END\n</pre></body></html>"
@@ -44,12 +43,8 @@ class CardRepositoryTest {
         val edited = full.replace("</pre>", "尾段\n</pre>")
         assertEquals("saved",saveEditor(source,"长文",edited))
         assertEquals(edited,source.read("长文"))
-        source.patch("*** Update Card: 长文\n@@\n-尾段\n+最后一段\n")
-        // CardPatch terminates the resulting document with one newline.
-        val patched = edited.replace("尾段","最后一段") + "\n"
-        assertEquals(patched,source.read("长文"))
         copy.store.transaction { replace(source.store.snapshot().copy(libraryId = libraryId)) }
-        assertEquals(patched,copy.read("长文"))
+        assertEquals(edited,copy.read("长文"))
     }
 
     @Test fun existingMoveAndDeleteEntryPointsHonorRevisionAndRestoreTheOriginalCardId() {
@@ -200,8 +195,6 @@ class CardRepositoryTest {
         assertTrue(cards.writeProgramCard("任务记录", "原文一", "程序写入"))
         assertFalse(cards.save("任务记录", "改过的"))
         assertFalse(cards.delete("任务记录"))
-        val refused = runCatching { cards.patch("*** Update Card: 任务记录\n+加一行") }.exceptionOrNull()
-        assertTrue(refused is CardPatch.Invalid && refused.message!!.contains("由程序写入"))
         assertEquals("原文一", cards.read("任务记录"))
 
         // The program itself can go on writing it, and it is marked in the directory.
@@ -216,10 +209,9 @@ class CardRepositoryTest {
         val changed = ArrayList<String>()
         cards.onChange = { changed += it }
         cards.save("备忘", "- 买电池", "零碎待办")
-        cards.patch("*** Update Card: 备忘\n+- 交报告")
         val id = cards.idOf("备忘").value
         cards.delete("备忘")
-        assertEquals(listOf(id,id,id), changed)
+        assertEquals(listOf(id,id), changed)
     }
 
     @Test
@@ -230,34 +222,6 @@ class CardRepositoryTest {
         assertEquals(listOf("产品需求/短期"), cards.list().map { it.name })
         assertFalse(cards.save("产品需求/", "x"))
         assertFalse(cards.save("/短期", "x"))
-    }
-
-    @Test
-    fun movingACardKeepsItsTextAndPurpose() {
-        val cards = cards()
-        cards.save("需求·短期", "- 耳机手势", "近期要动手的")
-        cards.save("备忘", "- 买电池", "零碎待办")
-        val said = cards.patch("*** Move Card: 需求·短期 -> 产品需求/短期\n*** Update Card: 产品需求/短期\n+- 悬浮卡片")
-        assertEquals(2, said.size)
-        assertEquals(null, cards.read("需求·短期"))
-        assertEquals(listOf("- 耳机手势", "- 悬浮卡片"), cards.read("产品需求/短期")!!.lines().filter { it.isNotBlank() })
-        assertEquals("近期要动手的", cards.purpose("产品需求/短期"))
-
-        val original = cards.idOf("产品需求/短期")
-        val preserved = cards.read(original.value)
-        val other = cards.idOf("备忘")
-        assertFalse(cards.rename(other.value,"产品需求/短期"))
-        assertEquals(original,cards.idOf("产品需求/短期"))
-        assertEquals(other,cards.idOf("备忘"))
-        assertEquals("- 买电池",cards.read(other.value))
-        assertEquals(original.value,cards.resolveLink("需求·短期"))
-
-        // Independent identities can still arrive at the same path through sync or import.
-        cards.store.transaction { put(checkNotNull(card(other)).copy(folder="产品需求",title="短期")) }
-        assertEquals(2,cards.list().count { it.name == "产品需求/短期" })
-        assertEquals("- 买电池",cards.read(other.value))
-        assertEquals(preserved,cards.read(original.value))
-        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { cards.read("产品需求/短期") }
     }
 
     @Test
@@ -276,7 +240,7 @@ class CardRepositoryTest {
         cards.save("相册", "![白板](media:$picture)\n\n![口述](media:$sound)")
         assertTrue(cards.mediaFile(picture) != null && cards.mediaFile(sound) != null)
 
-        cards.patch("*** Update Card: 相册\n-![口述](media:$sound)")
+        cards.save("相册", "![白板](media:$picture)")
         assertTrue(cards.mediaFile(picture) != null)
         assertTrue(cards.listAttachments("相册").any { it.filename == sound })
         cards.delete("相册")

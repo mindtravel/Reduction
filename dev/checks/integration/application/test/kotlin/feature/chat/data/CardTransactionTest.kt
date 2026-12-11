@@ -1,7 +1,5 @@
 package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.plugin.standard.cards.CardPatch
-
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -13,22 +11,6 @@ import java.nio.file.Files
 
 class CardTransactionTest {
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test fun aFailedBatchDoesNotNotifyOrChangeAnyCard() {
-        val cards = testCards(temporary.newFolder())
-        val a = cards.create("A","first","intent")
-        val before = cards.store.snapshot()
-        val events = mutableListOf<String>()
-        cards.onChange = { events += it }
-        assertThrows(CardPatch.Invalid::class.java) {
-            cards.patch("*** Move Card: A -> B\n*** Delete Card: missing")
-        }
-        assertEquals(before,cards.store.snapshot())
-        assertTrue(events.isEmpty())
-        cards.patch("*** Move Card: A -> B")
-        assertEquals(a,cards.idOf("B"))
-        assertEquals(listOf(a.value),events)
-    }
 
     @Test fun saveAndSyncRejectAPurposeWriteThatWouldSplitTheCard() {
         val directory = temporary.newFolder()
