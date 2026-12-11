@@ -139,22 +139,10 @@ try {
   assert.deepEqual(originReceipts,['origin-2','origin-3'],'Changing only originMessageId must acknowledge the new origin identity');
   assert.equal(await page.evaluate(()=>window.oldOriginRow===document.querySelector('#messages').firstElementChild),false);
   evidence.checks.push('A changed origin with the same conversation, message ID and content receives a distinct acknowledgement');
-  const enriched={...originOnly,attachments:[{id:'attachment-1',name:'synthetic.txt',mime:'text/plain'}],retryTaskAnswer:true};
+  const enriched={...originOnly,attachments:[{id:'attachment-1',name:'synthetic.txt',mime:'text/plain'}]};
   await page.evaluate(entry=>{window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();},enriched);
   assert.equal(await page.$eval('#messages .message-original',node=>node.textContent),'synthetic.txt');
-  assert((await page.$eval('#messages',node=>node.textContent)).includes('重试处理'));
-  evidence.checks.push('Changed content, diagnostic identity and attachment/retry metadata are rendered even when the message ID is retained');
-
-  const retryEnabled=await page.evaluate(()=>{
-    window.Android.retryTaskAnswer=()=>true;
-    const button=document.querySelector('#messages .msg-row > button');
-    button.click();
-    const disabled=button.disabled;
-    window.Native.onHistoryChanged();
-    return {disabled,enabled:!document.querySelector('#messages .msg-row > button').disabled};
-  });
-  assert(retryEnabled.disabled&&retryEnabled.enabled,'An authoritative retryable snapshot must restore the retry control');
-  evidence.checks.push('An unchanged retryable host snapshot restores the retry button after an accepted attempt');
+  evidence.checks.push('Changed content, diagnostic identity and attachment metadata are rendered even when the message ID is retained');
 
   await page.evaluate(()=>document.querySelector('#messages').replaceChildren());
   await page.evaluate(()=>window.Native.onHistoryChanged());

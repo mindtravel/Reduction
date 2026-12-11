@@ -7,7 +7,6 @@ export const LEDGER_CARD = '/task-ledger';
  * @typedef {Object} ChatMessage
  * @property {string} [role]
  * @property {string} [content]
- * @property {boolean} [retryTaskAnswer]
  * @property {any} [id]
  */
 

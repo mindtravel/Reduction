@@ -10,28 +10,9 @@
 - 程序生成的视图根据底层数据重建，不作为第二份事实。
 - 运行时只打开当前 schema。存在旧资料而没有已完成初始化的当前库时，拒绝创建空库；原件不改写。
 
-## 应用会话存储（唯一事实）
+## 应用会话存储
 
-应用自己的会话状态只放在 `native-runtime/session-log.sqlite3` 一个数据库里。对话交付回执、Assistant 待答问题和随后的视图都读写这个文件，不再各自建库。
-
-- `session_store_schema` 只有一行 `version`，当前为 1。版本更高时拒绝打开并说明原因；空库和只有部分表的库会补齐缺的表。
-- `session_event` 是只追加日志：`seq` 单调递增，另存会话 id、事件类型、内容 JSON、时间和来源。更新或删除日志会被数据库触发器拒绝。
-- 读取按会话和序号向前翻页；截断或损坏的记录会连同序号明确报错，不会静默跳过。
-- 交付回执表、问题表及其行变更由同一事务写入日志；这些表是日志的投影，可用 `SessionProjection.rebuild` 只凭日志重建。日志由 SQLite 事务和 WAL 保护，同一进程多线程读写安全；单实例仍由 `DataDirectoryLock` 约束。
-
-`orchestrator.sqlite` 和 `sessions.sqlite` 属于固定版本 SuperAgent 引擎，是可重建缓存，不是应用会话事实来源。任务计数可以继续只读查询这份缓存；同样的工单快照写入日志后，`SessionProjection.taskCounts` 能只凭日志得到一致结果。
-
-```mermaid
-flowchart LR
-  L["session_event<br/>只追加日志"] ==> D["交付回执视图"]
-  L ==> Q["待答问题视图"]
-  L -.-> C["任务计数重建"]
-  E["orchestrator.sqlite<br/>引擎缓存"] -.-> C
-```
-
-### 从旧版本迁移
-
-打开旧数据目录时，应用扫描 `native-runtime` 下的 `conversation-delivery.sqlite3` 和 `assistant-questions.sqlite3`，把表中的记录复制进新库。每个旧文件先复制为同名 `.pre-session-log.bak`，原文件保留不动；迁移成功后写入 `legacy_session_migration` 标记，重复打开不会重复复制。复制中途失败时，原文件仍在，下一次打开可继续；无法识别的文件不会被改写或阻塞其他文件。
+对话历史与交付回执存放在个人库；任务与待答问题由固定版本 SuperAgent 引擎的 `orchestrator.sqlite` / `sessions.sqlite` 提供，它们不是个人库的事实来源。应用不再维护独立的会话日志数据库或 schema 投影。
 
 ## SQLite 事务
 
@@ -81,7 +62,7 @@ flowchart TD
 - 读后再写得到 SQLITE_BUSY 或 SQLITE_BUSY_SNAPSHOT 时都按上图重跑；`BEGIN IMMEDIATE` 会按 busy timeout 等待，而不是立即失败。
 - 有些事务在第一次写之前就已经碰了数据库外的东西（写诊断证据、删除暂存文件、调用 `beforeCommit` 回调、导入前写临时文件）。这些入口显式调用 `PersonalStore.writeTransaction`，一开始就用 `BEGIN IMMEDIATE`，保证整段只跑一次。其余调用方沿用普通 `transaction`。
 - 手机端在 Android 15 起用只读事务读；遇到第一条写语句就回滚，再以 `BEGIN IMMEDIATE` 重跑整段。Android 14 及更早仍按原方式取写锁，未在真机上验证。
-- 这套规则放在 `LedgerConnection`，不放在只属于个人库的窄接口：延迟开始是原生连接的能力，`JdbcLedger` 和 `AndroidLedger` 各自实现；另外两个使用者 `RunLedgerDatabase` 和 `QuestionStore` 只执行 SQL，重跑没有外部副作用。需要“整段只跑一次”的业务入口由 `PersonalStore.writeTransaction` 显式选择。
+- 这套规则放在 `LedgerConnection`，不放在只属于个人库的窄接口：延迟开始是原生连接的能力，`JdbcLedger` 和 `AndroidLedger` 各自实现；另外的使用者 `RunLedgerDatabase` 只执行 SQL，重跑没有外部副作用。需要“整段只跑一次”的业务入口由 `PersonalStore.writeTransaction` 显式选择。
 
 ### 每个事务一条连接
 

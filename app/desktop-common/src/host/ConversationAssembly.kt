@@ -51,7 +51,6 @@ class ConversationAssembly(
     place: String = "电脑",
     journal: PersonalLog? = null,
     summarizeDelivery: ((String, String, DiagnosticSpan?) -> String)? = null,
-    taskAnswerAuthorization: (String) -> (() -> Boolean) = { { true } },
     diagnosticUiSubscribed: () -> Boolean = { true },
     diagnosticNotificationSource: () -> String? = { null },
 ) {
@@ -110,7 +109,6 @@ class ConversationAssembly(
         place = place,
         journal = journal,
         summarizeDelivery = summarizeDelivery,
-        taskAnswerAuthorization = taskAnswerAuthorization,
         diagnosticUiSubscribed = diagnosticUiSubscribed,
         diagnosticNotificationSource = diagnosticNotificationSource,
     )

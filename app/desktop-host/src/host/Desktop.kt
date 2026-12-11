@@ -387,13 +387,6 @@ class Desktop(
         },
         cardsThroughWorkspace = true,
         journal = personalLog,
-        taskAnswerAuthorization = { version ->
-            val owner: TaskHarnessOwner<Unit, DesktopTaskHarness> = workspacesOwner
-            val harness: DesktopTaskHarness = workspaces
-            val checkAnswer = harness.answerAuthorization(version)
-            val authorized: () -> Boolean = { owner.isCurrent(harness) && checkAnswer() }
-            authorized
-        },
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { "desktop" },
     )

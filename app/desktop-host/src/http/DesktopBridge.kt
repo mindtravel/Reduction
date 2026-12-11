@@ -113,7 +113,6 @@ internal class DesktopBridge(
         "chatPageState" -> conversation.chatPageState(args.getString(0))
         "acknowledgeChatRender" -> conversation.acknowledgeChatRender(args.getString(0))
         "recordChatDraft" -> conversation.recordChatDraft(args.getString(0))
-        "retryTaskAnswer" -> conversation.retryTaskAnswer(args.getString(0))
         "clearHistory" -> conversation.clear()
         "voiceStart" -> VoiceTrace.start(args.getString(0))
         "voiceRelease" -> VoiceTrace.mark(args.getString(0), "release")

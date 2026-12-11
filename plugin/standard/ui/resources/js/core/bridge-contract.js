@@ -74,7 +74,6 @@ export const bridgeMethods = {
     floatCard: ['boolean', 'string'],
     submitVoice: ['boolean', 'string', 'string', 'string'],
     submitText: ['boolean', 'string'],
-    retryTaskAnswer: ['boolean', 'string'],
     submitPictures: ['boolean', 'string', 'string'],
     pcConnect: ['void'],
     pcConnected: ['boolean'],
@@ -106,7 +105,7 @@ export const bridgeMethods = {
 };
 /** Methods shared by the two JVM desktops and absent from the Android WebView. */
 export const desktopOnlyMethods = [
-    'agentActivity', 'agentActivityHistory', 'agentActivityDetail', 'retryTaskAnswer',
+    'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
     'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
     'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
 ];

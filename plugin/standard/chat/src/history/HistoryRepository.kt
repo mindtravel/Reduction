@@ -38,13 +38,12 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
 
     data class Original(val name: String, val mime: String, val bytes: ByteArray)
     data class Entry(val id: String, val role: String, val content: String, val at: Long,
-                     val shown: String? = null, val retrySession: String? = null,
+                     val shown: String? = null,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
                      val speech: String? = null, val spoken: String? = null,
                      val attachments: List<OriginAttachment> = emptyList()) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
-            require(retrySession == null || retrySession.isNotBlank())
         }
         val visible: String get() = shown ?: content
         internal fun persisted() = copy(originals = emptyList(), authoredText = null, attachments = emptyList())
@@ -303,16 +302,9 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
             return
         }
         val existing = message(id)
-        if (previous?.retrySession != null && row.retrySession == null) {
-            val saved = meta(privateKey)?.let(::JSONObject)
-            check(existing?.content == previous.visible && saved?.optString("retrySession") == previous.retrySession) {
-                "答复已变化或已由其他执行者处理"
-            }
-        }
         if (previous != null && existing?.content != previous.visible) return
         val extra = JSONObject()
         if (row.visible != row.content) extra.put("modelContent", row.content)
-        row.retrySession?.let { extra.put("retrySession", it) }
         if (extra.length() > 0) extra.put("visible", row.visible)
         setMeta(privateKey, extra.takeIf { it.length() > 0 }?.toString())
         setMeta("history.speech." + row.id, row.speech)
@@ -406,10 +398,9 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         message.attachments.filter { ref -> ref.mediaType == ChatUpload.MARKDOWN }.map { ref -> ref.filename })
                 }
                 val modelContent = local?.opt("modelContent") as? String
-                val retry = local?.opt("retrySession") as? String
                 val summary = meta("history.speech." + message.id.value)
                 Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
-                    shown = message.content.takeIf { modelContent != null || retry != null }, retrySession = retry,
+                    shown = message.content.takeIf { modelContent != null },
                     authoredText = authored,
                     speech = summary,
                     spoken = meta("history.spoken." + message.id.value) ?: summary,
