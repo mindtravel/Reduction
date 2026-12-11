@@ -24,7 +24,12 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import com.mindtravel.reduction.runtime.api.card.CardEffect
+import com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace
+import com.mindtravel.reduction.runtime.api.workflow.TicketWorkspaceLayout
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
+import com.mindtravel.reduction.runtime.api.workflow.ticketWorkspaceLayout
 import java.io.File
+import java.nio.file.Path
 import org.json.JSONObject
 
 class WorkspaceResearchSettings(val permits: (String, String) -> Boolean, val alphaKey: () -> String)
@@ -36,11 +41,11 @@ fun workspaceToolFactory(
     files: CardFileAccess,
     sources: CardSources,
     researchSettings: WorkspaceResearchSettings? = null,
-    /**
-     * Opt-in multi-root grant. The current harness leaves this null, so it keeps the one bound
-     * root; a beta caller can pass every authorized directory with its own writable flag.
-     */
-    roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
+    /** The authorized folders a ticket may name; changing this set invalidates the tool binding. */
+    roots: () -> List<Pair<java.nio.file.Path, Boolean>> = {
+        settings().agentDirectories.filter { it.projectId.isNotBlank() }
+            .map { platform.localPath(it.path).toPath() to it.writable }
+    },
     /** The desk's to-do tool; null means this host keeps no to-dos, so workers are not offered `todo`. */
     memoTool: ChatTool? = null,
     registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit
@@ -55,11 +60,24 @@ fun workspaceToolFactory(
     }
     require(!objects.toPath().startsWith(work.toPath())) { "Frozen original objects cannot be inside the execution root" }
     val protectedDirectories = binding.protectedRoots + state + objects
+    // The card, file and read tools open exactly what the Shell mounts: the ticket's named
+    // workspaces plus its draft/inputs. The same ticketWorkspaceLayout decides both, so the two
+    // routes cannot disagree about which folders a ticket can touch.
+    val reachable: () -> List<Pair<Path, Boolean>> = {
+        val layout = ticketFileLayout(binding.workspaces(), settings, platform::localPath, work)
+        // A ticket with no workspace reads its own draft. The harness's bound root stays readable
+        // (it is not one of the person's folders); an authorized folder the ticket did not name
+        // does not enter this list.
+        val bound = if (binding.workspaces().isEmpty()) listOf(root.toPath() to false) else emptyList()
+        bound + (listOf(layout.workspace) + layout.also).map { it.source to it.writable } + (work.toPath() to true)
+    }
     val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories,
-        roots = roots, allowBoundOverProtected = true, permissions = binding.grants)
+        roots = reachable, bindingRoots = roots, scratchRoots = { listOf(work.toPath()) },
+        allowBoundOverProtected = true, permissions = binding.grants)
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
     val atStart = binding.grants()
-    val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root) }
+    val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root,
+        fileScope = policy::requireFile) }
     val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack)
     val originals = TaskOriginals(objects, state)
     val selection = binding.materials.snapshot()
@@ -78,7 +96,8 @@ fun workspaceToolFactory(
         check()
         catalog.authorize("shell", JSONObject())
         if (binding.grants() != atStart) throw ToolProblem("permission", "本次 Shell 的工作区授权已变化")
-    }, protectedDirectories + root, state, WorkspaceShellInputs(root, policy, originals, selection),
+    }, protectedDirectories + root, state,
+        WorkspaceShellInputs(work, policy, originals, selection, workspaces = binding.workspaces),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
         workingDirectory = work, environmentVariables = binding.environment,
         shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
@@ -86,16 +105,22 @@ fun workspaceToolFactory(
         it.processStarted = binding.processStarted
         it.diagnostic = binding.diagnostic
     }
-    val pages = WorkspaceSourcePages(root, policy::requireFile, check)
+    // The read tool asks the live layout for its root on every call, so a workspace the master adds
+    // or revokes mid-ticket applies to the next read rather than a range captured at construction.
+    fun pages(): WorkspaceSourcePages {
+        val layout = ticketFileLayout(binding.workspaces(), settings, platform::localPath, work)
+        val primary = if (binding.workspaces().isEmpty()) root else layout.workspace.source.toFile()
+        return WorkspaceSourcePages(primary, policy::requireFile, check)
+    }
     val read = WorkspaceReadTool(
-        workspacePage = { ref, offset -> pages.page(ref, offset) },
+        workspacePage = { ref, offset -> pages().page(ref, offset) },
         paper = { id ->
             if (!allowed("arxiv_pdf")) throw ToolProblem("permission", "工作区没有论文读取授权")
             val bound = research ?: throw ToolProblem("unavailable", "当前调用缺少论文存档上下文")
             bound.paperSource({ allowed("arxiv_pdf") }, id)
         },
         attachment = { name, selector -> policy.requireRead(name); tool.pdfAttachment(name, selector) },
-        filePdf = { ref, inspect -> pages.inspectPdf(ref, inspect) },
+        filePdf = { ref, inspect -> pages().inspectPdf(ref, inspect) },
         imageEncoder = com.mindtravel.reduction.platform.desktopcommon.DesktopRasterImageEncoder()
     )
     val cardReads = CardReadTools({ cards }, {
@@ -111,8 +136,27 @@ fun workspaceToolFactory(
         WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json"))),
         WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
             discoveryEnabled = { allowed("alphaxiv_discover") },
-            organizeEnabled = { allowed("organize_cards") },
+            organizeEnabled = { binding.grants().personal && binding.grants().permitsTool("organize_cards") },
             memoTool = memoTool,
             memoEnabled = { binding.grants().permitsTool("todo") })
     ) { registerBusiness(it, context.signal) }
+}
+
+/**
+ * The one ticket layout the file and card tools share with the Shell. A ticket that names a
+ * folder that is no longer authorized (runtime revocation) falls back to its draft, and the binding
+ * check on the authorized set still refuses the attempt.
+ */
+internal fun ticketFileLayout(
+    workspaces: List<String>,
+    settings: () -> AppSettings,
+    localPath: (String) -> File,
+    draft: File,
+): TicketWorkspaceLayout {
+    val mounts = settings().agentDirectories
+        .filter { it.projectId.isNotBlank() && it.path.isNotBlank() }
+        .map { WorkspaceShellMount(localPath(it.path).toPath(), it.writable, name = it.projectId) }
+    val draftShell = ShellWorkspace("/workspace", draft.toPath(), true)
+    return runCatching { ticketWorkspaceLayout(workspaces, mounts, draftShell) }
+        .getOrElse { TicketWorkspaceLayout(draftShell, emptyList()) }
 }

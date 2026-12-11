@@ -44,5 +44,4 @@ val checkCardEditorWeb by tasks.registering(Exec::class) {
             "dev/checks/plugin/standard/cards/fixtures/card-write-receipts.json") }
     }
 }
-tasks.named("test") { dependsOn(checkCardEditorWeb) }
 tasks.named("check") { dependsOn(checkCardEditorWeb) }

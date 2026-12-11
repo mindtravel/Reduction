@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
@@ -101,8 +102,10 @@ data class ToolBinding(
     val diagnostic: DiagnosticSpan? = null,
     val aroundCall: ((ToolInvocation, String, DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
     val workRecord: ToolWorkRecord? = null,
-    /** The ticket capability allow-list; the default keeps the legacy workspace-only gate. */
-    val permitsCapability: (String) -> Boolean = { true }
+    /** The ticket's workspace names; empty means the ticket named none. */
+    val workspaces: () -> List<String> = { emptyList() },
+    /** The ticket authorization carrying groups; null keeps the legacy workspace-only gate. */
+    val ticketGrant: (() -> TicketGrant)? = null
 )
 
 /** The provider may dispatch a nested call only during an outstanding invocation on this context. */

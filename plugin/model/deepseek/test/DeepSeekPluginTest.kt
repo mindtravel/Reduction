@@ -21,7 +21,7 @@ import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.http.ModelHttp
@@ -99,9 +99,8 @@ class DeepSeekPluginTest {
             var tokens = ""
             val request = ChatRequest(credentials,"fixture",listOf(ChatMessage(Role.USER,"fixture")),emptyList(),
                 modelPlugin=provider, pluginOptions=model.api()!!.pluginOptions)
-            ChatSession(gateway).run(request, ToolRegistry(listOf(tool)), object : ChatCallbacks {
+            ChatSession(gateway).run(request, ToolRegistry(listOf(tool)), object : TestChatCallbacks() {
                 override fun onToken(text:String) { tokens += text }
-                override fun onToolStarted(name:String,summary:String,arguments:String) {}
                 override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String, handedTo: String?) { assertTrue(success) }
                 override fun onCompleted(text:String) { assertEquals("visible",text) }
                 override fun onFailed(message:String) { fail(message) }

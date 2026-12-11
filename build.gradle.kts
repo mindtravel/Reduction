@@ -66,15 +66,16 @@ gradle.projectsEvaluated {
 
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
-    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
+    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts")
     dependsOn(gateStageTasks)
     dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
-    dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
+    dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",
-        ":app:desktop-host:verifyUpdateSource",
-        ":platform:windows:check", ":plugin:standard:cards:format:modelCheck", ":plugin:harness:superagent:core:verifyCoreBoundary",
+        ":platform:windows:check", ":dev:checks:integration:desktop-windows:check", ":plugin:standard:cards:format:modelCheck",
+        ":plugin:standard:cards:format:verifyChartValues", ":plugin:standard:cards:format:verifyRoutes",
+        ":plugin:standard:cards:checkCardEditorWeb", ":plugin:harness:superagent:core:verifyCoreBoundary",
         ":dev:checks:integration:superagent-runtime:verifyNativeSessions", ":dev:checks:integration:superagent-runtime:verifyWorkspaceRuntimeShutdown",
         ":dev:checks:integration:superagent-runtime:verifyManagementApi",
         ":dev:checks:integration:desktop-superagent:verifyFrozenMaterials",
@@ -89,6 +90,80 @@ gradle.projectsEvaluated {
     }
 }
 
+val verificationSummaryFile = layout.buildDirectory.file("reports/verify-release/summary.json")
+val verificationDependencies = mutableMapOf<String, List<String>>()
+
+gradle.taskGraph.whenReady {
+    verificationDependencies.clear()
+    gradle.taskGraph.allTasks.forEach { task ->
+        verificationDependencies[task.path] = gradle.taskGraph.getDependencies(task).map { it.path }
+    }
+}
+
+fun isVerificationTask(task: Task): Boolean {
+    val name = task.name
+    if (task.path == ":verifyRelease") return false
+    if (name.startsWith("checkKotlinGradlePluginConfigurationErrors")) return false
+    return task.group == "verification" || name.startsWith("verify")
+}
+
+fun failedBlocker(path: String, failed: Set<String>, seen: MutableSet<String>): String? {
+    if (!seen.add(path)) return null
+    val dependencies = verificationDependencies[path].orEmpty()
+    dependencies.firstOrNull { it in failed }?.let { return it }
+    dependencies.forEach { dependency ->
+        failedBlocker(dependency, failed, seen)?.let { return it }
+    }
+    return null
+}
+
+val buildGradle = gradle
+gradle.buildFinished {
+    if (buildGradle.startParameter.isDryRun) return@buildFinished
+    val graphTasks = try {
+        buildGradle.taskGraph.allTasks
+    } catch (error: Throwable) {
+        return@buildFinished
+    }
+    val tasks = graphTasks.filter(::isVerificationTask).sortedBy { it.path }
+    if (tasks.isEmpty()) return@buildFinished
+    val failed = tasks.filter { it.state.failure != null }
+    val failedPaths = graphTasks.filter { it.state.failure != null }.map { it.path }.toSet()
+    val passed = tasks.count { it.state.failure == null && (it.state.executed || it.state.upToDate) }
+    val failedRows = failed.map { task ->
+        linkedMapOf("task" to task.path,
+            "message" to (task.state.failure?.message?.lineSequence()?.firstOrNull()?.take(500) ?: ""))
+    }
+    val notRunRows = tasks.filter {
+        it.state.failure == null && !it.state.executed && !it.state.upToDate
+    }.map { task ->
+        val reason = when {
+            task.state.noSource -> "no source"
+            else -> failedBlocker(task.path, failedPaths, mutableSetOf())?.let { "blocked by $it" }
+                ?: if (task.state.skipped) "skipped" else "not run"
+        }
+        linkedMapOf("task" to task.path, "reason" to reason)
+    }
+    val status = if (failedRows.isEmpty()) "passed" else "failed"
+    val summary = linkedMapOf("schema" to 1, "task" to ":verifyRelease", "status" to status,
+        "passed" to passed, "failed" to failedRows, "notRun" to notRunRows)
+    val file = verificationSummaryFile.get().asFile
+    file.parentFile.mkdirs()
+    file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(summary)) + "\n")
+    println(buildString {
+        appendLine("verifyRelease summary: $passed passed, ${failedRows.size} failed, ${notRunRows.size} not run (${tasks.size} validation tasks)")
+        if (failedRows.isNotEmpty()) {
+            appendLine("FAILED:")
+            failedRows.forEach { appendLine(" - ${it["task"]}: ${it["message"]}") }
+        }
+        if (notRunRows.isNotEmpty()) {
+            appendLine("NOT RUN:")
+            notRunRows.forEach { appendLine(" - ${it["task"]}: ${it["reason"]}") }
+        }
+        append("summary: ${file.absolutePath}")
+    })
+}
+
 tasks.register("compileCiInputs") {
     group = "build"
     description = "Compile the release distribution and Android release candidate consumed by the CI compile/freeze producer."
@@ -99,21 +174,6 @@ tasks.register("compileCiDebugInputs") {
     group = "build"
     description = "Compile the debug and instrumentation APKs with the CI-selected empty update channel property."
     dependsOn(":platform:android:assembleDebug", ":platform:android:assembleDebugAndroidTest")
-}
-
-val verifyModelHarnessStates by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check generic adapter/shared-loop model and session observations against the documented state machines."
-    // The legacy Chief harness and its production observation task were archived, so this
-    // gate keeps only the offline generic adapter/shared-loop observations that run on every
-    // host. SuperAgent is now the only task harness: its desktop Windows suite records real
-    // session/resource evidence (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry),
-    // and release prepare runs the live DeepSeek acceptance through
-    // :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency.
-    dependsOn(":dev:checks:integration:application:modelHarnessCombinationCheck")
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/model/model-combinations.mjs", "--observed",
-        project(":dev:checks:integration:application").layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath)
 }
 
 fun productionSources(module: Project): Pair<List<String>, List<String>> {

@@ -44,7 +44,6 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
         private const val PAGE_BYTES = 256 * 1024
         private val safeOpen = arrayOf(NOFOLLOW_LINKS)
 
-        fun workFolder(ticketFolder: File) = File(ticketFolder, "shell")
         private fun outputFolder(ticketFolder: File) = File(ticketFolder,"originals")
 
         fun archiveOutput(ticketFolder: File, captured: File, revision: String, size: Long) =

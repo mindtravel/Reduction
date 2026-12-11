@@ -22,6 +22,8 @@ internal class DeliveryRun(
     private val chain: BenchmarkChain,
     private val run: BenchmarkRunDirectory,
     private val timeoutMillis: Long,
+    /** One wait gets this long: a stopped ticket that never reports again ends the run. */
+    private val turnTimeoutMillis: Long,
     /** Who this case's user is and what they want; the simulated user answers questions from it. */
     private val persona: String = "",
     private val request: String = "",
@@ -35,11 +37,16 @@ internal class DeliveryRun(
     /** How many times the ticket was pushed before another stop ended the run. */
     var stoppedAfterPushes: Int? = null
         private set
+    /** A stopped ticket that produced nothing within the turn budget; the run ends undelivered. */
+    var stopStalled: StopStallRecord? = null
+        private set
     /** Both kinds of user contact as the verdict counts them. */
     val userPrompts: List<String> get() = questions + stopPushes
     private val answeredVersions = mutableSetOf<String>()
     private var lastUserNs = System.nanoTime()
     private var conversationCheckedNs = 0L
+    private val stopStall = StopStall(TimeUnit.MILLISECONDS.toNanos(turnTimeoutMillis))
+    private var lastReportKey: String? = null
 
     /**
      * A stopped report that names no registered question is answered as the same simulated user:
@@ -55,6 +62,8 @@ internal class DeliveryRun(
                 stopPushes.add("第${push}次推动：${report.summary.ifBlank { questionReply }}")
                 run.trace(StopReports.trace(report, questionReply, push, elapsedMs()))
                 lastUserNs = System.nanoTime()
+                lastReportKey = report.key
+                stopStall.pushed(push)
             },
             onExhausted = { push ->
                 stoppedAfterPushes = push
@@ -84,6 +93,7 @@ internal class DeliveryRun(
                 chain.taskHarness.answer(JSONObject(question.toString()).put("decision", "input").put("note", answer), "")
             }.onFailure { run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("note", "answer refused: $it")) }
             lastUserNs = System.nanoTime()
+            stopStall.progress()
         }
         val quiet = System.nanoTime() - lastUserNs > TimeUnit.SECONDS.toNanos(30)
         if (sightings.any { it.ticketsTotal > 0 } || !quiet || System.nanoTime() - conversationCheckedNs < TimeUnit.SECONDS.toNanos(10)) return
@@ -94,7 +104,10 @@ internal class DeliveryRun(
         val answer = simulatedAnswer(questions.last())
         run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("asked", last.content.take(400))
             .put("answered", answer ?: JSONObject.NULL).put("where", "conversation"))
-        if (answer != null && chain.submitText(answer)) lastUserNs = System.nanoTime()
+        if (answer != null && chain.submitText(answer)) {
+            lastUserNs = System.nanoTime()
+            stopStall.progress()
+        }
     }
 
     /** The product kept asking; the run was ended without a result. */
@@ -132,6 +145,7 @@ internal class DeliveryRun(
                 val signature = "${now.project}|${now.state}|${now.turnStatus}|${now.ticketsTotal}|${now.endedReason}"
                 if (signature != lastSignature) {
                     lastSignature = signature
+                    stopStall.progress()
                     run.trace(JSONObject().put("source", "workspace").put("elapsedMs", elapsedMs())
                         .put("project", now.project).put("state", now.state).put("preview", now.preview.take(400))
                         .put("workerTurnStatus", now.turnStatus).put("lastError", now.lastError.take(400))
@@ -143,12 +157,30 @@ internal class DeliveryRun(
                 if (now.state in TERMINAL) {
                     if (terminalAtNs == null) terminalAtNs = System.nanoTime()
                 } else terminalAtNs = null
+                val report = latestStopReport(now)
+                if (report != null && report.key != lastReportKey) {
+                    lastReportKey = report.key
+                    stopStall.progress()
+                }
+                if (waitingOnUser(now, report)) stopStall.waiting() else stopStall.clear()
                 stopPrompter?.observe(now.ticketId, now.state)
-                stopPrompter?.consider(latestStopReport(now))
+                stopPrompter?.consider(report)
+                // The user pushed "继续", then the worker said nothing new: end here, not at the
+                // run budget. This is the path that used to hang until a person stopped it.
+                if (stopStall.expired() && stopPrompter?.exhaustedAfter == null) {
+                    stopStalled = stopStall.record(now.state, report)
+                    run.trace(JSONObject().put("source", "timeout").put("phase", "停问推动")
+                        .put("ticketStates", now.state).put("pushes", stopStalled!!.pushes)
+                        .put("lastReport", stopStalled!!.report?.summary?.take(400) ?: JSONObject.NULL)
+                        .put("elapsedMs", elapsedMs()))
+                    finishedAt = System.nanoTime()
+                    return false
+                }
             }
             val count = chain.deliveriesSoFar().size
             if (count != lastDeliveryCount) {
                 lastDeliveryCount = count
+                stopStall.progress()
                 run.trace(JSONObject().put("source", "conversation").put("elapsedMs", elapsedMs())
                     .put("deliveries", count).put("note", "message reached the desktop conversation"))
             }
@@ -162,6 +194,7 @@ internal class DeliveryRun(
             val sinceTerminal = terminalAtNs?.let { chain.deliveriesSince(it) }.orEmpty()
             if (sinceTerminal.isNotEmpty()) {
                 deliveredAt = sinceTerminal.first().atNs
+                stopStall.clear()
                 finishedAt = System.nanoTime()
                 return true
             }
@@ -200,6 +233,7 @@ internal class DeliveryRun(
             val state = ticket?.optString("state") ?: "no-ticket"
             if (state != last) {
                 last = state
+                stopStall.progress()
                 run.trace(JSONObject().put("source", "workspace").put("elapsedMs", elapsedMs()).put("project", personal).put("state", state))
             }
             if (ticket == null && System.nanoTime() - began > TimeUnit.MINUTES.toNanos(3)) return false
@@ -209,8 +243,22 @@ internal class DeliveryRun(
                 val report = detail?.let(StopReports::from)
                     ?: StopReports.fromCompact(ticketId, state,
                         detail?.optString("text")?.takeIf(String::isNotBlank) ?: ticket.optString("preview"))
+                if (report.key != lastReportKey) {
+                    lastReportKey = report.key
+                    stopStall.progress()
+                }
+                if (state.startsWith("person/") || state.substringAfterLast('/') in setOf("blocked", "failed") ||
+                    StopReports.waitsForUser(report)) stopStall.waiting() else stopStall.clear()
                 stopPrompter?.consider(report)
                 if (stopPrompter?.exhaustedAfter != null) return hasCard()
+                if (stopStall.expired()) {
+                    stopStalled = stopStall.record(state, report)
+                    run.trace(JSONObject().put("source", "timeout").put("phase", "停问推动")
+                        .put("ticketStates", state).put("pushes", stopStalled!!.pushes)
+                        .put("lastReport", stopStalled!!.report?.summary?.take(400) ?: JSONObject.NULL)
+                        .put("elapsedMs", elapsedMs()))
+                    return hasCard()
+                }
             }
             if (ticket != null && (state in TERMINAL || state.startsWith("person/"))) {
                 val at = endedAt ?: System.nanoTime().also { endedAt = it }
@@ -253,13 +301,19 @@ internal class DeliveryRun(
     private fun latestStopReport(sighting: TicketSighting): StopReport? {
         if (sighting.ticketId.isBlank()) return null
         val state = sighting.state.substringAfterLast('/')
-        if (state != "blocked" && state != "failed") return null
+        if (state != "blocked" && state != "failed" && !sighting.state.startsWith("person/")) return null
         val detail = runCatching { chain.read(sighting.project, "ticket/${sighting.ticketId}") }.getOrNull()
         detail?.let(StopReports::from)?.let { return it }
         // The ticket resource view carries the latest report's full sentence in `text`.
         val summary = detail?.optString("text")?.takeIf(String::isNotBlank) ?: sighting.preview
         return StopReports.fromCompact(sighting.ticketId, sighting.state, summary)
     }
+
+    /** The ticket is stopped, so the user's answer is the only thing that can move it. */
+    private fun waitingOnUser(sighting: TicketSighting, report: StopReport?): Boolean =
+        sighting.state.startsWith("person/") ||
+            sighting.state.substringAfterLast('/') in setOf("blocked", "failed") ||
+            report?.let(StopReports::waitsForUser) == true
 
     companion object {
         /** A user who is asked more often than this has not been served; the run ends undelivered. */

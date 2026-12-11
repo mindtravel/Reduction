@@ -70,6 +70,16 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.private.mkdir()
         (self.private / "only.txt").write_text("excluded")
         (self.readonly / "only.txt").write_text("readable")
+        self.workspace = self.base / "主工作区"
+        self.workspace.mkdir()
+        (self.workspace / "alpha.txt").write_text("alpha", encoding="utf-8")
+        self.also = self.base / "旁 边"
+        self.also.mkdir()
+        (self.also / "beta.txt").write_text("beta", encoding="utf-8")
+        self.state = self.base / "state"
+        self.state.mkdir()
+        self.input = self.state / ".shell-input-1"
+        self.input.mkdir()
 
     def command(self, argv, env=None, cwd=None, cancel=False, timeout=8000, entry=dispatcher, mounts=None,
                 excluded=None, staging=None, trace=None, process_env=None):
@@ -117,14 +127,174 @@ class NativeWorkspaceContract(unittest.TestCase):
             child.stdout.close()
             child.stderr.close()
 
-    def test_git_verifies_both_roots_and_reports_local_credentials(self):
+    def shell_request(self, command, workspace=None, writable=True, mounts=None, environment=None):
+        return dict(command=command, input=str(self.input), work=str(self.work), nativeWork=True,
+                    privateTools=str(self.state), environment=environment or {},
+                    outputMarker=str(uuid.uuid4()), exitToken=str(uuid.uuid4()), managedJob=True,
+                    private=[str(self.state)], timeoutSeconds=30,
+                    workspaceWritable=writable, excluded=[],
+                    workspace=str(workspace or self.workspace), mounts=mounts or [])
+
+    def shell_raw(self, request, entry=dispatcher, timeout=60):
+        child = subprocess.Popen([sys.executable, "-I", "-B", str(entry)], stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        error = []
+        drainer = threading.Thread(target=lambda: error.append(child.stderr.read()))
+        drainer.start()
+        lines = []
+
+        def read_stdout():
+            for line in child.stdout:
+                lines.append(line)
+                if line.startswith(b"EXIT ") or line.startswith(b"NOT_STARTED "):
+                    break
+
+        reader = threading.Thread(target=read_stdout)
+        try:
+            child.stdin.write(json.dumps(request).encode() + b"\n")
+            child.stdin.flush()
+            reader.start()
+            reader.join(timeout)
+            if reader.is_alive():
+                child.kill()
+                child.wait()
+                self.fail("The Windows supervisor did not produce a terminal frame")
+            try:
+                child.stdin.close()
+            except OSError:
+                pass
+            child.wait(timeout=30)
+            drainer.join(timeout)
+            return child.returncode, b"".join(lines), error[0] if error else b""
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            for stream in (child.stdin, child.stdout, child.stderr):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    def shell(self, command, **options):
+        request = self.shell_request(command, **options)
+        code, output, error = self.shell_raw(request)
+        self.assertEqual(0, code, error.decode("utf-8", "replace"))
+        marker = request["outputMarker"].encode() + b"\n"
+        self.assertIn(b"READY", output)
+        self.assertIn(b"EXIT ", output)
+        self.assertTrue(error.startswith(marker), error)
+        return error[len(marker):].decode("utf-8", "replace")
+
+    def assert_shell_rejected(self, mounts):
+        request = self.shell_request("printf ran > /workspace/should-not-exist", mounts=mounts)
+        code, output, error = self.shell_raw(request)
+        self.assertEqual(125, code, error.decode("utf-8", "replace"))
+        token = request["exitToken"].encode()
+        self.assertTrue(output.startswith(b"NOT_STARTED " + token + b" "), output)
+        self.assertNotIn(b"READY", output)
+        self.assertNotIn(b"EXIT ", output)
+        self.assertNotIn(request["outputMarker"].encode(), error)
+        self.assertFalse((self.workspace / "should-not-exist").exists())
+        return json.loads(output[len(b"NOT_STARTED " + token + b" "):])
+
+    def test_shell_starts_at_the_main_workspace_and_mounts_the_also_directory(self):
+        output = self.shell(
+            'pwd; printf "\\n--\\n"; ls -1 /workspace; printf "\\n--\\n"; '
+            'cat "/workspace-also/旁 边/beta.txt"; printf "\\n"; ls -1 /workspace-also',
+            mounts=[dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])])
+        lines = [line for line in output.splitlines() if line]
+        self.assertEqual(["/workspace", "--", "alpha.txt", "--", "beta", "旁 边"], lines)
+
+    def test_shell_without_a_main_workspace_uses_the_draft(self):
+        (self.work / "draft.txt").write_text("draft", encoding="utf-8")
+        output = self.shell(
+            'printf written > /workspace/from-draft.txt; pwd; ls -1 /workspace; '
+            'test ! -e /workspace-also && echo no-also',
+            workspace=self.work, writable=False)
+        lines = [line for line in output.splitlines() if line]
+        self.assertEqual("/workspace", lines[0])
+        self.assertIn("draft.txt", lines)
+        self.assertIn("from-draft.txt", lines)
+        self.assertIn("no-also", lines)
+        self.assertEqual("written", (self.work / "from-draft.txt").read_text(encoding="utf-8"))
+
+    def test_shell_writes_reach_the_main_workspace(self):
+        self.shell('printf new > /workspace/from-ticket.txt')
+        self.assertEqual("new", (self.workspace / "from-ticket.txt").read_text(encoding="utf-8"))
+
+    def test_shell_read_only_workspace_and_also_refuse_writes(self):
+        output = self.shell(
+            'if (printf x > /workspace/blocked.txt) 2>/dev/null; then echo WROTE; else echo DENIED; fi',
+            writable=False)
+        self.assertEqual("DENIED", output.strip())
+        self.assertFalse((self.workspace / "blocked.txt").exists())
+
+        output = self.shell(
+            'if (printf x > "/workspace-also/旁 边/blocked.txt") 2>/dev/null; '
+            'then echo WROTE; else echo DENIED; fi',
+            mounts=[dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])])
+        self.assertEqual("DENIED", output.strip())
+        self.assertFalse((self.also / "blocked.txt").exists())
+        self.assertEqual("beta", (self.also / "beta.txt").read_text(encoding="utf-8"))
+
+    def test_shell_unlisted_host_directory_is_unreachable(self):
+        unlisted = self.base / "未列出的文件夹"
+        unlisted.mkdir()
+        (unlisted / "secret.txt").write_text("secret", encoding="utf-8")
+        output = self.shell(
+            'test ! -e "$UNLISTED/secret.txt" && test ! -e "$UNLISTED" && echo hidden',
+            environment={"UNLISTED": str(unlisted)})
+        self.assertEqual("hidden", output.strip())
+
+    def test_shell_rejects_old_targets_and_invalid_names_before_start(self):
+        second = self.base / "第二个"
+        second.mkdir()
+        cases = [
+            ("old numbered target", [dict(path="/workspace-roots/0", source=str(self.also),
+                                          writable=False, excluded=[])]),
+            ("dot-dot name", [dict(path="/workspace-also/..", source=str(self.also),
+                                   writable=False, excluded=[])]),
+            ("name with a slash", [dict(path="/workspace-also/a/b", source=str(self.also),
+                                        writable=False, excluded=[])]),
+            ("duplicate target", [dict(path="/workspace-also/dup", source=str(self.also),
+                                       writable=False, excluded=[]),
+                                  dict(path="/workspace-also/dup", source=str(second),
+                                       writable=False, excluded=[])]),
+            ("case-only duplicate", [dict(path="/workspace-also/Lab", source=str(self.also),
+                                          writable=False, excluded=[]),
+                                     dict(path="/workspace-also/lab", source=str(second),
+                                          writable=False, excluded=[])]),
+            ("source equals input", [dict(path="/workspace-also/input", source=str(self.input),
+                                          writable=False, excluded=[])]),
+        ]
+        for name, mounts in cases:
+            with self.subTest(name=name):
+                receipt = self.assert_shell_rejected(mounts)
+                self.assertEqual("before_worker_spawn", receipt["stage"])
+                self.assertTrue(receipt["error"])
+
+    def test_shell_chinese_name_with_space_can_be_read_and_written(self):
+        experiment = self.base / "实验 室"
+        experiment.mkdir()
+        (experiment / "资料.txt").write_text("原始", encoding="utf-8")
+        output = self.shell(
+            'cat "/workspace-also/实验 室/资料.txt"; '
+            'printf 新增 > "/workspace-also/实验 室/结果.txt"; '
+            'printf "\\n"; cat "/workspace-also/实验 室/结果.txt"',
+            mounts=[dict(path="/workspace-also/实验 室", source=str(experiment),
+                         writable=True, excluded=[])])
+        self.assertEqual("原始\n新增", output.strip())
+        self.assertEqual("新增", (experiment / "结果.txt").read_text(encoding="utf-8"))
+
+    def test_git_verifies_only_the_ticket_repository(self):
         ticket = self.work / "ticket"
         ticket.mkdir()
         argv = ["reduction-verify-git", str(self.work), "write"]
         empty = self.command(argv, cwd=ticket)
         self.assertEqual(empty["exitCode"], 1)
-        for root in (self.work, ticket):
-            self.assertTrue((root / ".git/HEAD").is_file())
+        self.assertFalse((self.work / ".git").exists())
+        self.assertTrue((ticket / ".git/HEAD").is_file())
         with (ticket / ".git/config").open("a") as stream:
             stream.write("\n[credential]\n helper = example\n")
         credential = self.command(argv, cwd=ticket)
@@ -163,7 +333,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         record = self.command(["reduction-verify-git", str(self.work), "write"], cwd=ticket,
                               process_env={"REDUCTION_GIT": "", "PATH": ""})
         self.assertEqual(record["exitCode"], 1, record)
-        self.assertTrue((self.work / ".git/HEAD").is_file())
+        self.assertFalse((self.work / ".git").exists())
+        self.assertTrue((ticket / ".git/HEAD").is_file())
 
     def test_git_verification_never_reads_or_enumerates_large_project_contents(self):
         size = 17 << 30
@@ -211,7 +382,7 @@ class NativeWorkspaceContract(unittest.TestCase):
             self.assertTrue((ticket / ".git/HEAD").is_file())
             if prior is not None:
                 self.assertEqual((ticket / ".git/HEAD").stat().st_ino, prior)
-            self.assertEqual((self.readonly / ".git/HEAD").is_file(), writable)
+            self.assertFalse((self.readonly / ".git").exists())
             observed = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(observed["enumerations"], [])
             content = [p for p in observed["opens"] if ".git" not in Path(p).parts]

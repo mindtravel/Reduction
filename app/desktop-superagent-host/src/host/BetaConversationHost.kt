@@ -20,6 +20,7 @@ import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import org.json.JSONArray
+import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
@@ -85,11 +86,12 @@ internal fun betaLiveTickets(runtime: WorkspaceRuntime, reference: AssistantMess
         } == true
     }
 
-/** One card-shaped prompt: the message, and where the engine already delivered it. */
-internal fun betaPrompt(trigger: Trigger, delivered: List<Ticket>): String {
+/** One card-shaped prompt: the message, where the engine delivered it, and the workspaces it may name. */
+internal fun betaPrompt(trigger: Trigger, delivered: List<Ticket>, workspaces: List<JSONObject> = emptyList()): String {
     val value = triggerMessage(trigger).put("kind", "message")
     val attachments = betaAttachmentNames(trigger)
     if (attachments.isNotEmpty()) value.put("attachments", JSONArray(attachments))
     if (delivered.isNotEmpty()) value.put("delivered_to", JSONArray(delivered.map(::ticketCard)))
+    value.put("workspaces", JSONArray(workspaces))
     return jsonText(value)
 }

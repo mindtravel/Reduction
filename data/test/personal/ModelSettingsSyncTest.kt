@@ -15,12 +15,14 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
 import org.json.JSONArray
+import org.junit.AfterClass
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -103,9 +105,8 @@ class ModelSettingsSyncTest {
         for (marker in listOf("private-key-", "api-endpoint-", "private-options-")) assertFalse(packet.toString().contains(marker))
     }
     private fun evidence(name: String, vararg events: Pair<String, String>) {
-        val output = System.getProperty("modelSettingsEvidence") ?: return
-        File(output).mkdirs()
-        File(output, "$name.json").writeText(JSONArray(events.map { (id, state) -> JSONObject().put("event", id).put("state", state) }).toString())
+        evidenceDirectory.mkdirs()
+        File(evidenceDirectory, "$name.json").writeText(JSONArray(events.map { (id, state) -> JSONObject().put("event", id).put("state", state) }).toString())
     }
 
     @Test fun allThreeRolesTravelSealedAndAreReencryptedOnlyWhenLogicalContentChanges() {
@@ -526,5 +527,25 @@ class ModelSettingsSyncTest {
         assertFalse(second.changed); assertEquals(received, f.pc.encrypted())
         PersonalExchange(f.phone).finish(pending, second.payload) { true }
         assertTrue(f.equalRoles()); f.assertNoCleartext()
+    }
+
+    companion object {
+        private val evidenceDirectory: File = Files.createTempDirectory("model-settings-evidence").toFile()
+
+        // Verify the documented sync state machine here instead of leaving a receipt for a
+        // second Gradle task to read.
+        @JvmStatic @AfterClass fun verifyEvidence() {
+            try {
+                val assets = File(requireNotNull(System.getProperty("reduction.webAssets")))
+                val repository = assets.parentFile.parentFile.parent
+                val process = ProcessBuilder("node",
+                    File(repository, "dev/checks/data/src/sync/model-settings.mjs").path,
+                    evidenceDirectory.path).redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                if (process.waitFor() != 0) fail("Model settings sync state machine check failed:\n$output")
+            } finally {
+                evidenceDirectory.deleteRecursively()
+            }
+        }
     }
 }

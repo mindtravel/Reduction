@@ -1,19 +1,16 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.model.ChatGateway
-import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,21 +27,7 @@ import java.sql.DriverManager
 class FolderTaskFactsTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
-    }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root)
 
     private inner class Fixture : AutoCloseable {
         val data = folder.newFolder("data")
@@ -54,19 +37,16 @@ class FolderTaskFactsTest {
         val cards = CardRepository(store, File(data, "card-cache"))
         val settings = AppSettings()
         val owner = DesktopSuperAgent(
-            data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(),
-            object : ChatGateway {
-                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test")
-            },
-            CardSources(File(config, "mounts.json")),
-            DiagnosticLog(File(data, "diagnostics"), "folder-task-facts", freeSpace = { Long.MAX_VALUE }),
-            { error("no conversation in this test") }, { error("no history in this test") },
-            object : DesktopPeerAuthority {
-                override fun current(): String? = null
-                override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            },
-            {}, platform(workspace),
-            standing = BetaConversationRelay(conversation = { error("no conversation in this test") }),
+            authority = DesktopHostAuthority({ settings }, Any(), TestDesktopPeerAuthority()),
+            conversations = DesktopHostConversations(
+                TestChatGateway { _, _ -> error("no model in this test") },
+                BetaConversationRelay(conversation = { error("no conversation in this test") }),
+            ),
+            storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
+                CardSources(File(config, "mounts.json"))),
+            diagnostics = DesktopHostDiagnostics(
+                DiagnosticLog(File(data, "diagnostics"), "folder-task-facts", freeSpace = { Long.MAX_VALUE }), {}),
+            execution = DesktopHostExecution(platform(workspace)),
         )
 
         /** The one global runtime's task store. */

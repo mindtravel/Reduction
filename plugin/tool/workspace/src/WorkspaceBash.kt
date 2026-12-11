@@ -3,7 +3,6 @@ package com.mindtravel.reduction.plugin.tool.workspace
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.platform.shellPath
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.*
@@ -39,7 +38,7 @@ internal class WorkspaceBash(
     private val cards: WorkspaceCardCommand,
     private val mayManageWorkspace: () -> Boolean = { false },
     private val updateWorkspaceAccess: ((Boolean) -> Unit)? = null,
-    private val workingDirectory: File? = null,
+    private val workingDirectory: File,
     private val environmentVariables: () -> Map<String,String> = { emptyMap() },
     private val onUnconfirmedStop: (() -> Unit)? = null,
     private val supervisor: WorkspaceCommandSupervisor,
@@ -48,7 +47,6 @@ internal class WorkspaceBash(
 ) : WorkspaceShellTool {
     override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
         resources = setOf(CapabilityResource.PATHS, CapabilityResource.PROCESS))
-    private val nativeWorkPath:String? by lazy { workingDirectory?.let { platform.shellPath(it.path) } }
     override fun beginNode() = cards.beginNode()
     override var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
     override var processStarted: (() -> Unit)? = null
@@ -56,9 +54,9 @@ internal class WorkspaceBash(
 
     private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
 
-    // Work that may write the user's folder starts in it, so what it writes is what the user sees.
+    // Both execution layers start in /workspace: the ticket's primary workspace, or its draft.
     override fun environment() = originals.description().let { workspace ->
-        JSONObject().put("cwd",if(nativeWorkPath!=null && workspace.getBoolean("writable")) "/workspace" else nativeWorkPath ?: "/work")
+        JSONObject().put("cwd","/workspace")
             .put("input",JSONObject().put("path","/input").put("writable",false))
             .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
         .put("network",false).put("defaultTimeoutSeconds",shellDefaultTimeoutSeconds)
@@ -110,9 +108,9 @@ internal class WorkspaceBash(
         mounted?.let { return it }
         val folder = Files.createDirectories(ticketFolder.toPath()).toRealPath()
         discardInputs(folder.toFile())
-        val work = Files.createDirectories((workingDirectory ?: com.mindtravel.reduction.runtime.workspace.TaskOriginals.workFolder(folder.toFile())).toPath().toAbsolutePath().normalize())
+        val work = Files.createDirectories(workingDirectory.toPath().toAbsolutePath().normalize())
         require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "工单工作目录不可用" }
-        if(workingDirectory!=null)require(!folder.startsWith(work) && !work.startsWith(folder)) { "Private tool state cannot overlap the working root" }
+        require(!folder.startsWith(work) && !work.startsWith(folder)) { "Private tool state cannot overlap the working root" }
         val input = Files.createTempDirectory(folder, ".shell-input-")
         try {
             originals.copyTo(input, checkAccess)
@@ -236,7 +234,7 @@ internal class WorkspaceBash(
                 input.write(payload); input.write("\n"); input.flush()
             }
             send(JSONObject().put("command", command).put("input", inputPath.toString()).put("work", work.toString())
-                .put("nativeWork",workingDirectory!=null).put("privateTools",ticketFolder.absolutePath).put("environment",JSONObject(variables))
+                .put("nativeWork",true).put("privateTools",ticketFolder.absolutePath).put("environment",JSONObject(variables))
                 .put("outputMarker", marker).put("exitToken", exitToken)
                 .put("managedJob", managed)
                 .put("private", JSONArray(privateRoots.map { it.absolutePath }))

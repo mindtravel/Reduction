@@ -75,6 +75,26 @@ def host_directory(raw, field="mount"):
     return path.resolve(strict=True)
 
 
+WORKSPACE_ALSO = "/workspace-also/"
+
+
+def mount_component(target):
+    """Return the single name after /workspace-also/, rejecting anything that could escape it."""
+    if type(target) is not str or not target.startswith(WORKSPACE_ALSO):
+        raise ValueError("Invalid workspace mount path")
+    name = target[len(WORKSPACE_ALSO):]
+    if not name or name in (".", "..") or any(
+            character in "/\\\0" or ord(character) < 0x20 or ord(character) == 0x7f for character in name):
+        raise ValueError("Invalid workspace mount path")
+    if len(name.encode("utf-8")) > 255:
+        raise ValueError("Invalid workspace mount path")
+    return name
+
+
+def overlaps(first, second):
+    return first == second or first.is_relative_to(second) or second.is_relative_to(first)
+
+
 def hidden_from_mount(path, source, excluded):
     """True when the mount rooted at source does not expose path."""
     try:
@@ -218,6 +238,9 @@ def shell_args(data, descriptors):
         raise ValueError("Invalid workspace access or command timeout")
     if writable and workspace == inputs:
         raise ValueError("Frozen inputs cannot be writable")
+    # A ticket without a main workspace uses its draft folder for both /workspace and /work.
+    if workspace == work:
+        writable = True
     if native_work:
         private_tools = host_directory(data["privateTools"], "privateTools")
         if inputs.parent != private_tools or not inputs.name.startswith(".shell-input-") or \
@@ -252,8 +275,8 @@ def shell_args(data, descriptors):
             if parent != Path("/"):
                 args.extend(("--tmpfs" if parent == native_scaffold else "--dir", str(parent)))
         args.extend(("--bind", str(work), str(work)))
-    # Work that may write the user's folder starts in it; otherwise it starts in its own draft folder.
-    args.extend(("--chdir", ("/workspace" if writable else str(work)) if native_work else "/work"))
+    # Every executor starts at /workspace, whether it points at the main workspace or the draft folder.
+    args.extend(("--chdir", "/workspace"))
     for key, value in environment.items():
         args.extend(("--setenv", key, value))
     blocked_args(args, environment, descriptors, native_work)
@@ -270,19 +293,24 @@ def shell_args(data, descriptors):
     if type(extra_mounts) is not list:
         raise ValueError("Invalid workspace mounts")
     exposed = [(workspace, data.get("excluded", []))]
+    granted = [(workspace, writable), (work, True)]
     if extra_mounts:
-        args.extend(("--dir", "/workspace-roots"))
-        seen = set()
+        args.extend(("--dir", "/workspace-also"))
+        seen_paths, seen_folded = set(), set()
         for mount in extra_mounts:
             if type(mount) is not dict or type(mount.get("writable")) is not bool:
                 raise ValueError("Invalid workspace mount")
             target = mount.get("path")
-            if type(target) is not str or not re.fullmatch(r"/workspace-roots/[0-9]+", target) or target in seen:
+            name = mount_component(target)
+            folded = name.casefold()
+            if target in seen_paths or folded in seen_folded:
                 raise ValueError("Invalid workspace mount path")
-            seen.add(target)
+            seen_paths.add(target)
+            seen_folded.add(folded)
             source = host_directory(mount["source"], "mounts")
-            if source in (inputs, work, workspace):
+            if source in (inputs, work, workspace) or overlaps(source, inputs):
                 raise ValueError("Workspace mount duplicates a reserved directory")
+            granted.append((source, mount["writable"]))
             exposed.append((source, mount.get("excluded", [])))
             args.extend(("--bind" if mount["writable"] else "--ro-bind", str(source), target))
             for entry in mount.get("excluded", []):
@@ -294,6 +322,14 @@ def shell_args(data, descriptors):
                     args.extend(("--tmpfs", excluded, "--remount-ro", excluded))
                 else:
                     args.extend(("--ro-bind", "/dev/null", excluded))
+        access = {}
+        for path, writable_root in granted:
+            access[path] = access.get(path, False) or writable_root
+        writable_roots = [path for path, can_write in access.items() if can_write]
+        readonly_roots = [path for path, can_write in access.items() if not can_write]
+        if any(other == root or other.is_relative_to(root)
+               for root in writable_roots for other in readonly_roots):
+            raise ValueError("A writable workspace contains a read-only mount")
     if native_work and any(not hidden_from_mount(private_tools, source, exclusions)
                            for source, exclusions in exposed):
         raise ValueError("Private tool state is reachable through the workspace mount")

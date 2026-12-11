@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +47,44 @@ class TicketGrantTest {
         assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
     }
 
+    @Test fun aFreshTicketWritesAndReadsItsGroups() {
+        val original = TicketGrant(
+            workspace = WorkspaceGrant(card = setOf("read")),
+            groups = setOf("card.read", "workspace.read")
+        )
+        val json = original.toJson()
+        assertEquals(setOf("card.read", "workspace.read"),
+            (0 until json.getJSONArray("groups").length()).map { json.getJSONArray("groups").getString(it) }.toSet())
+        assertEquals(original, TicketGrant.fromJson(JSONObject(json.toString())))
+        assertEquals(json.toString(), TicketGrant.fromJson(JSONObject(json.toString())).toJson().toString())
+    }
+
+    @Test fun anOldRowWithoutGroupsStillOpensWithNoGroups() {
+        val json = grant().toJson().also { it.remove("groups") }
+        val read = TicketGrant.fromJson(json)
+        assertEquals(grant().capabilities, read.capabilities)
+        assertEquals(emptySet<String>(), read.groups)
+    }
+
+    @Test fun aBlankGroupNameIsRefused() {
+        assertThrows(IllegalArgumentException::class.java) { TicketGrant(groups = setOf(" ")) }
+        val json = grant().toJson().put("groups", JSONArray().put(""))
+        assertThrows(IllegalArgumentException::class.java) { TicketGrant.fromJson(json) }
+    }
+
+    @Test fun groupsAreGrantedOnlyWhenListed() {
+        val current = TicketGrant(groups = setOf("card.read"))
+        assertTrue(current.permitsGroup("card.read"))
+        assertFalse(current.permitsGroup("card.mutate"))
+    }
+
+    @Test fun theReadOnlyViewDropsAnyWriteGroup() {
+        val write = TicketGrant(groups = setOf("card.mutate", "workspace.mutate"))
+        assertFalse(write.readOnly().permitsGroup("card.mutate"))
+        assertFalse(write.readOnly().permitsGroup("workspace.mutate"))
+        assertEquals(TicketGrant.READ_ONLY_GROUPS, write.readOnly().groups)
+    }
+
     @Test fun emptyGrantDeniesEverything() {
         val empty = TicketGrant()
         assertFalse(empty.permitsCapability("read"))
@@ -61,11 +100,12 @@ class TicketGrantTest {
         assertFalse(current.permitsCard("export", "研究/结果"))
     }
 
-    @Test fun theReadOnlyViewHasNoWriteAuthority() {
+    @Test fun theReadOnlyViewCarriesOnlyTheMainGroupsAndNoWriteAuthority() {
         val readOnly = grant().readOnly()
-        assertTrue(readOnly.permitsCapability("read_card"))
+        assertEquals(TicketGrant.READ_ONLY_GROUPS, readOnly.groups)
+        assertTrue(readOnly.permitsGroup("card.read"))
+        assertFalse(readOnly.permitsGroup("card.mutate"))
         assertFalse(readOnly.permitsCapability("shell"))
-        assertFalse(readOnly.permitsCapability("write_file"))
         assertFalse(readOnly.permitsCard("edit", "研究/结果"))
         assertTrue(readOnly.permitsCard("read", "研究/结果"))
     }
@@ -76,14 +116,13 @@ class TicketGrantTest {
         assertFalse(readOnly.permitsCard("edit", "任意"))
     }
 
-    @Test fun theReadOnlyViewIsDerivedFromTheGrantNotFromASeparateList() {
+    @Test fun theReadOnlyViewIsTheMainGroupsNotTheInputGroups() {
         val explicit = grant(capabilities = setOf("orchestrator_route", "read_card", "shell"))
         val readOnly = explicit.readOnly()
-        assertTrue(readOnly.permitsCapability("orchestrator_route"))
-        assertTrue(readOnly.permitsCapability("read_card"))
-        assertFalse(readOnly.permitsCapability("shell"))
-        // The main session's authority is now the same set for every grant, not the input list.
-        assertEquals(TicketGrant.MAIN_SESSION_CAPABILITIES, readOnly.capabilities)
+        assertEquals(emptySet<String>(), readOnly.capabilities)
+        // The main session's authority is the same two groups for every grant.
+        assertEquals(TicketGrant.READ_ONLY_GROUPS, readOnly.groups)
+        assertFalse(readOnly.permitsGroup("workspace.mutate"))
     }
 
     @Test fun aMigratedOldTicketKeepsTheOldGateExactly() {

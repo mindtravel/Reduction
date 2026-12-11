@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -21,27 +21,33 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
+import com.mindtravel.reduction.runtime.api.workflow.TestWorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
@@ -68,29 +74,86 @@ import java.util.concurrent.TimeUnit
 class BetaDispatchIntegrationTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor {
-            ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
-                "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
-                "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
-        }
+    private fun platform(root: File, captured: MutableList<JSONObject>): CompanyPlatform =
+        TestCompanyPlatform(root, supervisor = { FakeSupervisor(captured) })
+
+    /**
+     * A fake execution layer that records each request the host sends it. Prepare/verify calls get
+     * the old "exit 1" receipt; a Shell call answers READY and a complete exit frame.
+     */
+    private class FakeSupervisor(private val captured: MutableList<JSONObject>) : WorkspaceCommandSupervisor {
+        override fun start(): Process = FakeProcess(captured)
     }
 
-    private class Gateway : ChatGateway {
+    private class FakeProcess(private val captured: MutableList<JSONObject>) : Process() {
+        private val stdinWrite = java.io.PipedOutputStream()
+        private val stdinRead = java.io.PipedInputStream(stdinWrite, 1 shl 16)
+        private val stdoutWrite = java.io.PipedOutputStream()
+        private val stdoutRead = java.io.PipedInputStream(stdoutWrite, 1 shl 16)
+        private val stderrWrite = java.io.PipedOutputStream()
+        private val stderrRead = java.io.PipedInputStream(stderrWrite, 1 shl 16)
+        private val done = CountDownLatch(1)
+        @Volatile private var code = 1
+        private val worker = kotlin.concurrent.thread(isDaemon = true, name = "fake-execution-layer") {
+            val reader = stdinRead.bufferedReader()
+            val line = reader.readLine()
+            if (line == null) {
+                done.countDown()
+                return@thread
+            }
+            val request = JSONObject(line)
+            captured += request
+            val out = stdoutWrite.bufferedWriter()
+            val err = stderrWrite.bufferedWriter()
+            if (request.has("argv")) {
+                out.write(JSONObject().put("treeExited", true).put("exitCode", 1)
+                    .put("stdout", "").put("stderr", "")
+                    .put("stdoutTruncated", false).put("stderrTruncated", false)
+                    .put("cancelled", false).put("pid", 1).put("pids", JSONArray()).toString() + "\n")
+                out.flush()
+            } else {
+                out.write("READY\n")
+                out.flush()
+                err.write(request.optString("outputMarker") + "\n")
+                err.flush()
+                val token = request.optString("exitToken")
+                val pid = ProcessHandle.current().pid()
+                out.write("EXIT $token " + JSONObject().put("timedOut", false)
+                    .put("supervisorLinuxPid", pid)
+                    .put("observedLinuxPids", JSONArray().put(pid)).toString() + "\n")
+                out.flush()
+                code = 0
+            }
+            runCatching { out.close() }
+            runCatching { err.close() }
+            done.countDown()
+        }
+        override fun getOutputStream() = stdinWrite
+        override fun getInputStream() = stdoutRead
+        override fun getErrorStream() = stderrRead
+        override fun waitFor(timeout: Long, unit: TimeUnit) = done.await(timeout, unit)
+        override fun waitFor(): Int { done.await(); return code }
+        override fun exitValue(): Int {
+            check(done.count == 0L) { "process has not exited" }
+            return code
+        }
+        override fun destroy() { code = 143; done.countDown() }
+        override fun destroyForcibly(): Process { destroy(); return this }
+        override fun isAlive() = done.count > 0
+        override fun pid() = ProcessHandle.current().pid() + 10_000
+    }
+
+    private class Gateway : TestChatGateway() {
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
+        /** Every message a worker's request carried, so a test can see what the worker was told. */
+        val workerRequests = CopyOnWriteArrayList<String>()
+        /** The names a worker was offered, and what its first read of its own ticket returned. */
+        val workerTools = CopyOnWriteArrayList<List<String>>()
+        val workerToolResults = CopyOnWriteArrayList<String>()
+        @Volatile var workerReadsTicketFirst = false
+        /** A host tool the worker calls in its first round, with these arguments. */
+        @Volatile var workerCallsFirst: Pair<String, String>? = null
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
@@ -102,6 +165,10 @@ class BetaDispatchIntegrationTest {
         @Volatile var echoWorkerSummary = false
         @Volatile var stopOnFollowUp = false
         @Volatile var followUpAware = false
+        /** What the master writes on an accept's workspaces field; null omits it. */
+        @Volatile var acceptWorkspaces: List<String>? = null
+        /** What the master adds to a live ticket on a follow-up note. */
+        @Volatile var followUpAddsWorkspaces: List<String>? = null
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
@@ -124,6 +191,13 @@ class BetaDispatchIntegrationTest {
                         routeStop(onEvent, prompt.getString("trigger_id"), ticketId)
                         submit(onEvent, "已停止。", "已停止。")
                     }
+                    followUpAddsWorkspaces != null && prompt?.has("delivered_to") == true -> {
+                        val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_ticket_note",
+                            JSONObject().put("ticket_id", ticketId).put("text", "这张工单还要用这些工作区。")
+                                .put("add_workspaces", JSONArray(followUpAddsWorkspaces!!)).toString()))
+                        submit(onEvent, "已补上工作区。", "已补上。")
+                    }
                     followUpAware && prompt?.has("delivered_to") == true -> {
                         val title = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("title")
                         submit(onEvent, "已更新到工单《$title》。", "已更新。")
@@ -138,9 +212,27 @@ class BetaDispatchIntegrationTest {
                 }
             } else {
                 workerSystemPrompts += system
+                workerRequests += request.messages.joinToString("\n") { it.content.orEmpty() }
+                workerTools += request.tools.map { it.name }
+                request.messages.filter { it.role == Role.TOOL }.forEach { workerToolResults += it.content.orEmpty() }
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
+                val first = workerCallsFirst
+                if (first != null && round == 1) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
+                if (workerReadsTicketFirst && round == 1) {
+                    val ticket = Regex("\"ticket_id\":\"([a-f0-9]{32})\"").find(workerRequests.last())?.groupValues?.get(1).orEmpty()
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_read",
+                        JSONObject().put("resource", "ticket/$ticket").toString()))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 if (workerMalformedFirst && round == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
                         JSONObject().put("state", "ready").toString()))
@@ -159,11 +251,13 @@ class BetaDispatchIntegrationTest {
         }
 
         private fun routeAccept(onEvent: (ChatStreamEvent) -> Unit, triggerId: String) {
-            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
-                .put("decisions", JSONArray().put(JSONObject()
-                    .put("kind", "accept").put("trigger_id", triggerId)
-                    .put("title", "整理卡片").put("worktree_name", "organize-cards")
-                    .put("acknowledgement", "先给你一份整理清单。"))).toString()))
+            val decision = JSONObject()
+                .put("kind", "accept").put("trigger_id", triggerId)
+                .put("title", "整理卡片").put("worktree_name", "organize-cards")
+                .put("acknowledgement", "先给你一份整理清单。")
+            acceptWorkspaces?.let { decision.put("workspaces", JSONArray(it)) }
+            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route",
+                JSONObject().put("decisions", JSONArray().put(decision)).toString()))
         }
 
         private fun routeStop(onEvent: (ChatStreamEvent) -> Unit, triggerId: String, ticketId: String) {
@@ -180,7 +274,9 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String) : AutoCloseable {
+    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
+                                directories: List<AgentDirectory>? = null,
+        private val nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -191,21 +287,21 @@ class BetaDispatchIntegrationTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val announcements = CopyOnWriteArrayList<Pair<String, String>>()
         val beta = DesktopBetaWorkspace(data)
+        /** Every request the host sent the fake execution layer. */
+        val captured = CopyOnWriteArrayList<JSONObject>()
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
-        val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
-            roleModels = RoleModels(profile, profile, profile))
-        private val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
-        private val ended = mutableMapOf<String, () -> Unit>()
-        private val speech = object : SpeechController {
-            override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { ended[id] = onEnd }
-            override fun push(id: String, text: String) = Unit
-            override fun restart(id: String) = Unit
-            override fun close(id: String) { ended.remove(id)?.invoke() }
-            override fun stop(notify: Boolean) = Unit
-        }
+        private val settingsGateway = TestSettingsGateway(AppSettings(
+            agentDirectories = directories ?: if (authorized)
+                listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
+            roleModels = RoleModels(profile, profile, profile)))
+        var settings: AppSettings
+            get() = settingsGateway.settings
+            set(value) { settingsGateway.settings = value }
+        private val emitter = TestEventSink()
+        private val speech = TestSpeechController()
+        val memos = com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore(store)
+        private val memoTool = com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool(memos, TestEventSink())
         lateinit var conversation: Conversation
         private lateinit var host: BetaConversationHost
         private lateinit var owner: DesktopSuperAgent
@@ -214,21 +310,21 @@ class BetaDispatchIntegrationTest {
         init {
             host = BetaConversationHost({ conversation })
             owner = DesktopSuperAgent(
-                data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(), gateway,
-                CardSources(File(config, "mounts.json")),
-                DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }),
-                { conversation }, { history },
-                object : DesktopPeerAuthority {
-                    override fun current(): String? = null
-                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user),
-                standing = host.relay,
+                authority = DesktopHostAuthority({ settings }, Any(), TestDesktopPeerAuthority()),
+                conversations = DesktopHostConversations(gateway, host.relay),
+                storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
+                    CardSources(File(config, "mounts.json"))),
+                diagnostics = DesktopHostDiagnostics(
+                    DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }), {}),
+                execution = DesktopHostExecution(platform(user, captured)),
+                tools = DesktopHostTools(nativeTools, memoTool = memoTool),
             )
             harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
-                BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime)
+                BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime,
+                    workspaces = owner.masterWorkspaces())
             }
             val chat = ChatController(
                 settingsGateway, engine,
@@ -282,6 +378,30 @@ class BetaDispatchIntegrationTest {
 
         fun tickets() = runtime().store.tickets.list()
 
+        /** Every tool result the master turn received, so a refusal reason can be read. */
+        fun masterToolResults(): List<String> {
+            val runtime = runtime()
+            return runtime.inbox.messages(runtime.masterId, SessionBox.history).map { it.message() }
+                .filter { it.optString("role") == "tool" }.map { it.optString("content") }
+        }
+
+        /** What the host recorded for this ticket; null means no row was written. */
+        fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
+
+        /** A card the worker may attach to, created in the same library the worker writes. */
+        fun createCard(title: String): String = cards.create(title, "<p>fixture</p>").value
+
+        /** The attachment names on a card, so a test can see whether an attach really happened. */
+        fun attachmentNames(title: String): List<String> = cards.listAttachments(title).map { it.filename }
+
+        /** The shell requests the host sent the fake execution layer. */
+        fun shellRequests(): List<JSONObject> = captured.filter { !it.has("argv") }
+
+        fun fixtureWaitForShell(timeoutMs: Long = 20_000): JSONObject {
+            await("a shell request", timeoutMs) { shellRequests().isNotEmpty() }
+            return shellRequests().last()
+        }
+
         override fun close() {
             runCatching { gateway.workerGate.countDown() }
             runCatching { owner.close() }
@@ -291,15 +411,12 @@ class BetaDispatchIntegrationTest {
 
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
-    private fun fixture(name: String): Fixture = Fixture(name)
+    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
+                        directories: List<AgentDirectory>? = null,
+                        nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }): Fixture =
+        Fixture(name, authorized, writable, directories, nativeTools)
 
-    private val shellPolicy = object : WorkspaceFilePolicy {
-        override fun requireBinding() = Unit
-        override fun requireFile(file: File): File = file
-        override fun requireWritable(file: File): File = file
-        override fun requireSnapshotFile(file: File) = Unit
-        override fun shellBinding() = WorkspaceShellBinding(true, {}, { true })
-    }
+    private val shellPolicy = TestWorkspaceFilePolicy()
 
     /** Materialises the ticket's frozen chat attachments through the same shell-input path the worker uses. */
     private fun materialiseWorkerInputs(h: Fixture, ticketId: String, destination: File) {
@@ -447,6 +564,482 @@ class BetaDispatchIntegrationTest {
             materialiseWorkerInputs(h, ticket.id, destination)
             assertTrue("the worker input directory did not receive the image",
                 destination.walkTopDown().filter { it.isFile }.any { it.readBytes().contentEquals(bytes) })
+        }
+    }
+
+    /**
+     * docs/plugin/harness/ticket-workspace.md TW01/TW05: accepting with a primary workspace stores
+     * its name, and the worker's first shell call lands in that folder; the other named workspace
+     * appears under /workspace-also/<name>.
+     */
+    @Test fun tw01AcceptStoresThePrimaryWorkspaceAndTheWorkerLandsInIt() {
+        val lab = folder.newFolder("lab").canonicalFile
+        val papers = folder.newFolder("papers").canonicalFile
+        fixture("tw01", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab", "papers")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("汇总实验室和论文里的资料")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(listOf("lab", "papers"), h.workspaceNames(ticket.id))
+
+            val request = h.fixtureWaitForShell()
+            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
+            val mounts = request.getJSONArray("mounts")
+            assertEquals(1, mounts.length())
+            assertEquals("/workspace-also/papers", mounts.getJSONObject(0).getString("path"))
+            assertEquals(papers.path, File(mounts.getJSONObject(0).getString("source")).canonicalFile.path)
+            assertTrue("the ticket's other workspace is writable", mounts.getJSONObject(0).getBoolean("writable"))
+        }
+    }
+
+    /** The master is told which workspaces it may name, with their writable flag and no path. */
+    @Test fun theMasterSeesEveryWorkspaceNameAndWritableFlag() {
+        val lab = folder.newFolder("master-lab").canonicalFile
+        val papers = folder.newFolder("master-papers").canonicalFile
+        fixture("master-workspaces", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, false, projectId = "papers"))).use { h ->
+            h.submit("汇总资料")
+            h.await("the master ran") { h.gateway.masterMessages.isNotEmpty() }
+            val prompt = h.gateway.masterMessages.map(::JSONObject).first { it.has("workspaces") }
+            val rows = prompt.getJSONArray("workspaces")
+            assertEquals(listOf("lab", "papers"),
+                (0 until rows.length()).map { rows.getJSONObject(it).getString("name") })
+            assertEquals(listOf(true, false),
+                (0 until rows.length()).map { rows.getJSONObject(it).getBoolean("writable") })
+            assertFalse("the master must not receive workspace paths", prompt.toString().contains(lab.path))
+        }
+    }
+
+    /** TW02/TW06: an accept without workspaces stores an empty list and the worker lands in its draft. */
+    @Test fun tw02AcceptWithoutWorkspacesLeavesTheWorkerInItsDraft() {
+        fixture("tw02").use { h ->
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(emptyList<String>(), h.workspaceNames(ticket.id))
+
+            val request = h.fixtureWaitForShell()
+            assertEquals(File(requireNotNull(ticket.execution).directory).canonicalFile.path,
+                File(request.getString("workspace")).canonicalFile.path)
+            assertEquals(0, request.optJSONArray("mounts")?.length() ?: 0)
+        }
+    }
+
+    /** TW03: an unknown workspace refuses that decision and no ticket is created. */
+    @Test fun tw03UnknownWorkspaceRefusesTheDispatch() {
+        fixture("tw03").use { h ->
+            h.gateway.acceptWorkspaces = listOf("missing")
+            h.submit("汇总不存在的文件夹")
+            h.await("the master received the refusal") {
+                h.masterToolResults().any { it.contains("工作区不存在或未授权：missing") }
+            }
+            assertTrue("a refused dispatch must not create a ticket", h.tickets().isEmpty())
+        }
+    }
+
+    /** TW04: two authorized folders with the same name (here only by case) refuse the dispatch. */
+    @Test fun tw04ConflictingWorkspaceNamesRefuseTheDispatch() {
+        val first = folder.newFolder("conflict-a").canonicalFile
+        val second = folder.newFolder("conflict-b").canonicalFile
+        fixture("tw04", directories = listOf(
+            AgentDirectory(first.path, true, projectId = "Lab"),
+            AgentDirectory(second.path, true, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("Lab")
+            h.submit("汇总实验室")
+            h.await("the master received the conflict") {
+                h.masterToolResults().any {
+                    it.contains("工作区重名") && it.contains("Lab") && it.contains("lab")
+                }
+            }
+            assertTrue("a conflicting dispatch must not create a ticket", h.tickets().isEmpty())
+        }
+    }
+
+    /** TW07: a writable primary workspace is offered to the sandbox as writable. */
+    @Test fun tw07ThePrimaryWorkspaceIsWritableWhenAuthorized() {
+        val lab = folder.newFolder("tw07-lab").canonicalFile
+        fixture("tw07", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("在实验室里写一个清单")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val request = h.fixtureWaitForShell()
+            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
+            assertTrue(request.getBoolean("workspaceWritable"))
+        }
+    }
+
+    /** TW08: a read-only primary workspace is offered as read-only. */
+    @Test fun tw08AReadOnlyPrimaryWorkspaceIsNotWritable() {
+        val lab = folder.newFolder("tw08-lab").canonicalFile
+        fixture("tw08", directories = listOf(AgentDirectory(lab.path, false, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只读看看实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val request = h.fixtureWaitForShell()
+            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
+            assertFalse(request.getBoolean("workspaceWritable"))
+        }
+    }
+
+    /** TW09: an authorized folder the ticket did not name is not mounted into its sandbox. */
+    @Test fun tw09AnUnnamedAuthorizedFolderIsNotMounted() {
+        val lab = folder.newFolder("tw09-lab").canonicalFile
+        val papers = folder.newFolder("tw09-papers").canonicalFile
+        fixture("tw09", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只看实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val request = h.fixtureWaitForShell()
+            val mounts = request.optJSONArray("mounts")
+            assertTrue("the unnamed workspace was mounted",
+                mounts == null || (0 until mounts.length()).none { mounts.getJSONObject(it).getString("path").contains("papers") })
+        }
+    }
+
+    /**
+     * TW09 through the card tool: a file in a folder the ticket did not name cannot be attached, and
+     * the failure says it is outside the ticket's read range.
+     */
+    @Test fun tw09CardAttachOfAnUnnamedWorkspaceIsRefused() {
+        val lab = folder.newFolder("attach-lab").canonicalFile
+        val papers = folder.newFolder("attach-papers").canonicalFile
+        val other = File(papers, "other.md").apply { writeText("papers-only") }
+        fixture("attach-denied", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.createCard("QA/Attach")
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Attach")
+                .put("do", JSONObject().put("attach", other.path)).toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只整理实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the attach was not refused: $result", result.contains("超出本工作区"))
+            assertTrue("a refused attach still changed the card: " + h.attachmentNames("QA/Attach"),
+                h.attachmentNames("QA/Attach").isEmpty())
+        }
+    }
+
+    /** TW09 through the read tool: a file only present in an unnamed workspace is not reachable. */
+    @Test fun tw09ReadFromAnUnnamedWorkspaceIsNotReachable() {
+        val lab = folder.newFolder("read-lab").canonicalFile
+        val papers = folder.newFolder("read-papers").canonicalFile
+        File(papers, "papers-only.md").writeText("papers-only-sentinel")
+        fixture("read-denied", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "read" to JSONObject()
+                .put("ref", "workspace/source/path/papers-only.md").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("只读实验室")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertFalse("the unnamed workspace's file was read: $result", result.contains("papers-only-sentinel"))
+            assertTrue("the read did not report why: $result", result.contains("不可读") || result.contains("超出"))
+        }
+    }
+
+    /** A ticket that names 甲 and 乙 can attach a file from each; both routes agree with the Shell. */
+    @Test fun tw09ATicketThatNamesTwoWorkspacesAttachesAFileFromEach() {
+        val lab = folder.newFolder("both-lab").canonicalFile
+        val papers = folder.newFolder("both-papers").canonicalFile
+        val labFile = File(lab, "lab.md").apply { writeText("lab bytes") }
+        val papersFile = File(papers, "papers.md").apply { writeText("papers bytes") }
+        for ((index, target) in listOf("QA/FromLab" to labFile, "QA/FromPapers" to papersFile).withIndex()) {
+            fixture("both-$index", directories = listOf(
+                AgentDirectory(lab.path, true, projectId = "lab"),
+                AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+                h.createCard(target.first)
+                h.gateway.acceptWorkspaces = listOf("lab", "papers")
+                h.gateway.workerCallsFirst = "card" to JSONObject().put("card", target.first)
+                    .put("do", JSONObject().put("attach", target.second.path)).toString()
+                h.gateway.workerGate.countDown()
+                h.submit("两个文件夹都要")
+                h.await("one ticket") { h.tickets().size == 1 }
+                h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+                val result = h.gateway.workerToolResults.first()
+                assertTrue("attach ${target.second.name} was refused: $result",
+                    h.attachmentNames(target.first).contains(target.second.name))
+            }
+        }
+    }
+
+    /** TW06: an unplaced ticket's authorized folder is not reachable, but its draft is writable. */
+    @Test fun tw06AnUnplacedTicketCannotAttachAnAuthorizedFile() {
+        val lab = folder.newFolder("unplaced-lab").canonicalFile
+        val file = File(lab, "notes.md").apply { writeText("authorized only") }
+        fixture("unplaced-denied", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.createCard("QA/Unplaced")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Unplaced")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.gateway.workerGate.countDown()
+            h.submit("整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the unplaced ticket reached an authorized folder: $result", result.contains("超出本工作区"))
+            assertTrue(h.attachmentNames("QA/Unplaced").isEmpty())
+        }
+    }
+
+    /** TW06: the draft belongs to the unplaced ticket and accepts an attach. */
+    @Test fun tw06AnUnplacedTicketCanAttachItsOwnDraftFile() {
+        fixture("unplaced-draft").use { h ->
+            h.createCard("QA/Draft")
+            h.submit("整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val draft = File(requireNotNull(ticket.execution).directory).apply { mkdirs() }
+            val file = File(draft, "draft.md").apply { writeText("draft bytes") }
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Draft")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.gateway.workerGate.countDown()
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the draft attach was refused: $result", h.attachmentNames("QA/Draft").contains("draft.md"))
+        }
+    }
+
+    /** TW10: a workspace the master adds mid-run is reachable by the next attach. */
+    @Test fun tw10AddingAWorkspaceMakesItsFileAttachable() {
+        val lab = folder.newFolder("tw10-attach-lab").canonicalFile
+        val papers = folder.newFolder("tw10-attach-papers").canonicalFile
+        val file = File(papers, "added.md").apply { writeText("added bytes") }
+        fixture("tw10-attach", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.createCard("QA/Added")
+            h.gateway.acceptWorkspaces = emptyList()
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Added")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.submit("先整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(emptyList<String>(), h.workspaceNames(ticket.id))
+            h.gateway.followUpAddsWorkspaces = listOf("papers")
+            h.submit("还要看论文文件夹")
+            h.await("the ticket gained the workspace") { h.workspaceNames(ticket.id) == listOf("papers") }
+            h.gateway.workerGate.countDown()
+            h.await("worker tool result") { h.gateway.workerToolResults.isNotEmpty() }
+            val result = h.gateway.workerToolResults.first()
+            assertTrue("the added workspace's file was refused: $result",
+                h.attachmentNames("QA/Added").contains("added.md"))
+        }
+    }
+
+    /** TW11: revoking the ticket's workspace makes its file unattachable before the next call runs. */
+    @Test fun tw11RevokingAWorkspaceMakesItsFileUnattachable() {
+        val papers = folder.newFolder("tw11-attach-papers").canonicalFile
+        val file = File(papers, "revoked.md").apply { writeText("revoked bytes") }
+        fixture("tw11-attach", directories = listOf(AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.createCard("QA/Revoked")
+            h.gateway.acceptWorkspaces = listOf("papers")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Revoked")
+                .put("do", JSONObject().put("attach", file.path)).toString()
+            h.submit("在论文里整理")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.settings = h.settings.copy(agentDirectories = emptyList())
+            h.gateway.workerGate.countDown()
+            // The attach must not reach the card. Depending on when the binding changed, the host
+            // refuses at authorization (ending the turn) or returns a tool result that states why.
+            Thread.sleep(1_000)
+            assertFalse("a revoked workspace was still attached", h.attachmentNames("QA/Revoked").contains("revoked.md"))
+            h.gateway.workerToolResults.firstOrNull()?.let { result ->
+                assertTrue("the refusal did not explain the change: $result",
+                    result.contains("工作区绑定已变化") || result.contains("超出本工作区") || result.contains("未授权"))
+            }
+        }
+    }
+
+    /** TW10: a follow-up note adds a workspace; the worker's next shell call sees it. */
+    @Test fun tw10TheMasterAddsAWorkspaceAndTheNextCommandSeesIt() {
+        val lab = folder.newFolder("tw10-lab").canonicalFile
+        val papers = folder.newFolder("tw10-papers").canonicalFile
+        fixture("tw10", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = emptyList()
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.submit("先整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals(emptyList<String>(), h.workspaceNames(ticket.id))
+
+            h.gateway.followUpAddsWorkspaces = listOf("papers")
+            h.submit("还要看论文文件夹")
+            h.await("the ticket gained the workspace") { h.workspaceNames(ticket.id) == listOf("papers") }
+
+            h.gateway.workerGate.countDown()
+            val request = h.fixtureWaitForShell()
+            assertEquals(papers.path, File(request.getString("workspace")).canonicalFile.path)
+        }
+    }
+
+    /** TW11: revoking the ticket's workspace authorization stops the next command before it starts. */
+    @Test fun tw11RevokingTheWorkspaceStopsTheNextCommand() {
+        val lab = folder.newFolder("tw11-lab").canonicalFile
+        fixture("tw11", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
+            h.submit("在实验室里整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            h.settings = h.settings.copy(agentDirectories = emptyList())
+            h.gateway.workerGate.countDown()
+            Thread.sleep(1_000)
+            assertTrue("a revoked workspace must not reach the execution layer", h.shellRequests().isEmpty())
+        }
+    }
+
+    /**
+     * docs/plugin/harness/superagent-beta.md, "worker 通过 todo 工具写程序卡": a ticket's worker is
+     * handed `todo`. The tool being in the catalog is not enough; the ticket's grant must let it run.
+     */
+    @Test fun aRealTicketsWorkerCanWriteATodo() {
+        fixture("worker-todo").use { h ->
+            h.gateway.workerCallsFirst = "todo" to JSONObject().put("action", "add").put("text", "交周报").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("把交周报记进待办")
+            h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+            assertTrue("the worker was not offered todo: " + h.gateway.workerTools.first(), h.gateway.workerTools.first().contains("todo"))
+            h.await("the worker called todo and went on") { h.gateway.workerRounds.get() >= 2 }
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("the worker's todo was refused: $answer", answer.contains("未授权"))
+            assertTrue("the to-do was not stored: $answer", h.memos.all().any { it.text == "交周报" })
+        }
+    }
+
+    /** Coming with the role does not override the person's own denial for the workspace. */
+    @Test fun aWorkspaceThatDeniesTodoStillKeepsItFromTheWorker() {
+        fixture("worker-todo-denied").use { h ->
+            File(h.config, "workflow").mkdirs()
+            File(h.config, "workflow/workspaces.json").writeText(
+                JSONObject().put(DesktopBetaWorkspace.ID, JSONObject().put("denyTools", JSONArray().put("todo"))).toString())
+            com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(h.config)
+            try {
+                h.gateway.workerGate.countDown()
+                h.submit("把交周报记进待办")
+                h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+                assertFalse("a denied tool was still offered", h.gateway.workerTools.first().contains("todo"))
+            } finally {
+                com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(folder.newFolder("bundled-policy"))
+            }
+        }
+    }
+
+    /** Upstream's worker prompt says to load the matching skill; the worker's group must allow it. */
+    @Test fun aRealTicketsWorkerCanLoadASkill() {
+        fixture("worker-skill").use { h ->
+            h.gateway.workerCallsFirst = "skill" to JSONObject().put("name", "dsh-superagent-github").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+            assertTrue("the worker was not offered skill: " + h.gateway.workerTools.first(),
+                h.gateway.workerTools.first().contains("skill"))
+            h.await("the worker loaded the skill and went on") { h.gateway.workerRounds.get() >= 2 }
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("the worker's skill was refused: $answer", answer.contains("未授权"))
+            assertTrue("no skill content came back: $answer", answer.contains("dsh-superagent-github"))
+        }
+    }
+
+    /** A workspace's own deny list beats the role's harness group, just as it does for todo. */
+    @Test fun aWorkspaceThatDeniesSkillKeepsItFromTheWorker() {
+        fixture("worker-skill-denied").use { h ->
+            File(h.config, "workflow").mkdirs()
+            File(h.config, "workflow/workspaces.json").writeText(
+                JSONObject().put(DesktopBetaWorkspace.ID, JSONObject().put("denyTools", JSONArray().put("skill"))).toString())
+            com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(h.config)
+            try {
+                h.gateway.workerGate.countDown()
+                h.submit("帮我整理卡片")
+                h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+                assertFalse("a denied skill was still offered", h.gateway.workerTools.first().contains("skill"))
+            } finally {
+                com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(folder.newFolder("bundled-policy-skill"))
+            }
+        }
+    }
+
+    /** Upstream's worker prompt tells it to read with orchestrator_read; the ticket's grant must allow it. */
+    @Test fun theWorkerCanReadItsOwnTicket() {
+        fixture("worker-read").use { h ->
+            h.gateway.workerReadsTicketFirst = true
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("the worker read and went on") { h.gateway.workerRounds.get() >= 2 }
+            assertTrue(h.gateway.workerTools.first().contains("orchestrator_read"))
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("the worker was refused its own ticket: $answer", answer.contains("未授权"))
+            assertTrue("the read returned no ticket: $answer", answer.contains(h.tickets().single().id))
+        }
+    }
+
+    /**
+     * Baseline recorded before tools became groups: the master is offered six tools and the
+     * worker these twenty-three. The move to groups must not change either set (card_files is
+     * not registered by any provider in this build, so it is absent from both sides).
+     */
+    @Test fun theMasterAndWorkerAreOfferedTheSameToolSetsAsBeforeGroups() {
+        fixture("tool-groups-baseline").use { h ->
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("master tools") { h.gateway.masterTools.isNotEmpty() }
+            h.await("worker tools") { h.gateway.workerTools.isNotEmpty() }
+            assertEquals(
+                setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
+                    "search_cards", "read_card", "submit_reply"),
+                h.gateway.masterTools.first().toSet())
+            assertEquals(
+                setOf(
+                    "orchestrator_read", "orchestrator_ack", "orchestrator_thread_unrelated",
+                    "orchestrator_thread_follow", "orchestrator_trigger_handback", "orchestrator_report",
+                    "skill",
+                    "job_list", "job_output", "job_kill", "subagent", "list_agents", "send_message", "interrupt_agent",
+                    "read", "shell", "workspace_summary", "card", "search_cards", "read_card",
+                    "arxiv_pdf", "alphaxiv_discover", "todo"),
+                h.gateway.workerTools.first().toSet())
+        }
+    }
+
+    /** A tool a provider registers in its own group needs no other registration to reach a worker. */
+    @Test fun aToolRegisteredOnlyByItsProviderReachesTheWorker() {
+        val fake = object : ChatTool {
+            override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.PLUGIN)
+            override val spec = ToolSpec("fake_group_tool", "Provider-only test tool", emptyList())
+            override fun execute(argumentsJson: String) = "fake ok"
+        }
+        fixture("provider-only-tool", nativeTools = { catalog, _ ->
+            catalog.registerHostedTool(fake, "fake", repeatable = true) { true }
+        }).use { h ->
+            h.gateway.workerCallsFirst = "fake_group_tool" to JSONObject().put("summary", "调用").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("worker tools") { h.gateway.workerTools.isNotEmpty() }
+            assertTrue("the worker was not offered the provider's tool: " + h.gateway.workerTools.first(),
+                h.gateway.workerTools.first().contains("fake_group_tool"))
+            h.await("the fake tool ran") { h.gateway.workerRounds.get() >= 2 }
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("a provider-registered tool was refused: $answer", answer.contains("未授权"))
+            assertTrue("the fake tool was not called: $answer", answer.contains("fake ok"))
         }
     }
 

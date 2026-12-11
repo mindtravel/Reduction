@@ -36,9 +36,18 @@ class WorkspaceCardPolicy(
     writePrefix: String? = null,
     /** A harness whose bound root sits under an application directory opts in; default unchanged. */
     allowBoundOverProtected: Boolean = false,
-    /** Optional multi-root grant; null keeps the single bound root of the current harness. */
-    roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null
-) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots, roots = roots, allowBoundOverProtected = allowBoundOverProtected) {
+    /**
+     * The directories this tool may open right now. A caller without a ticket context must pass its
+     * scope explicitly; the empty default reaches nothing.
+     */
+    roots: () -> List<Pair<java.nio.file.Path, Boolean>> = { emptyList() },
+    /** The authorized folders that invalidate the binding when they change; defaults to [roots]. */
+    bindingRoots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
+    /** Ticket-owned scratch paths reachable even under a protected application directory. */
+    scratchRoots: () -> List<java.nio.file.Path> = { emptyList() }
+) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots,
+    roots = roots, bindingRoots = bindingRoots ?: roots, scratchRoots = scratchRoots,
+    allowBoundOverProtected = allowBoundOverProtected) {
 
     private val initial = permissions()
 

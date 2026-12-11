@@ -4,12 +4,17 @@ import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAccess
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.tool.registry.ToolAuthorization
+import com.mindtravel.reduction.runtime.tool.registry.ToolDecision
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
@@ -17,11 +22,14 @@ import org.json.JSONObject
 class WorkspaceTools(
     private val grants: () -> WorkspaceGrant,
     private val checkActive: () -> Unit,
-    /** The ticket's capability allow-list; the two-argument constructors keep the legacy gate. */
-    private val permitsCapability: (String) -> Boolean
+    /** The ticket authorization a ticket carries; the two-argument constructors keep the legacy gate. */
+    private val ticket: () -> TicketGrant
 ) : WorkspaceToolCatalog {
-    constructor(grants: () -> WorkspaceGrant, checkActive: () -> Unit) : this(grants, checkActive, { true })
-    constructor(project: String, checkActive: () -> Unit) : this({ WorkflowPolicy.workspace(project) }, checkActive, { true })
+    /** Keeps the legacy workspace-only gate for callers that have no ticket grant. */
+    constructor(grants: () -> WorkspaceGrant, checkActive: () -> Unit) :
+        this(grants, checkActive, { TicketGrant.legacy(grants()) })
+    constructor(project: String, checkActive: () -> Unit) :
+        this({ WorkflowPolicy.workspace(project) }, checkActive, { TicketGrant.legacy(WorkflowPolicy.workspace(project)) })
     override fun registerHostedTool(tool: ChatTool, origin: String, repeatable: Boolean, enabled: () -> Boolean) {
         val effect = if (repeatable) WorkspaceToolEffect.REPEATABLE else WorkspaceToolEffect.UNKNOWN
         register(tool, origin, effect = { effect }, enabled = enabled)
@@ -34,19 +42,41 @@ class WorkspaceTools(
     )
     private val entries = linkedMapOf<String, Entry>()
 
+    /** Every group a provider registered; one id keeps one membership set. */
+    private val groups = linkedMapOf<String, ToolGroup>()
+    private val groupOfTool = linkedMapOf<String, String>()
+
+    override fun registerGroup(group: ToolGroup) {
+        val previous = groups[group.id]
+        val merged = if (previous == null) group else ToolGroup(
+            group.id, group.provider, group.risk, previous.members + group.members)
+        groups[group.id] = merged
+        merged.members.forEach { groupOfTool[it] = group.id }
+    }
+
+    /** The provider's tool declares its own provider and risk; harness tools name their role. */
+    private fun registerDeclared(tool: ChatTool) {
+        val scope = if (tool.metadata.provider == CapabilityProvider.HARNESS) "worker" else null
+        registerGroup(ToolGroup.of(tool, scope))
+    }
+
     override fun register(tool: ChatTool, origin: String,
                  effect: (JSONObject) -> WorkspaceToolEffect, enabled: () -> Boolean) {
         require(tool.spec.name != "card") { "卡片工具必须绑定工作区资源授权" }
         bind(tool, origin, enabled, effect)
+        registerDeclared(tool)
     }
 
     override fun registerCard(tool: ChatTool, policy: WorkspaceCardAccess,
                      describe: (JSONObject) -> WorkspaceToolEffect, authorizeCard: (JSONObject) -> Unit) {
         require(tool.spec.name == "card")
         // What the model is shown follows the live grant: a read-only workspace sees no write operations or private fields.
-        bind(object : ChatTool by tool {
+        val declared = object : ChatTool by tool {
+            override val metadata: CapabilityMetadata get() = tool.metadata
             override val spec: ToolSpec get() = policy.declaration(tool.spec)
-        }, "builtin", policy::enabled, describe, authorizeCard)
+        }
+        bind(declared, "builtin", policy::enabled, describe, authorizeCard)
+        registerDeclared(declared)
     }
 
     private fun bind(tool: ChatTool, origin: String, enabled: () -> Boolean, effect: (JSONObject) -> WorkspaceToolEffect,
@@ -54,6 +84,7 @@ class WorkspaceTools(
         val name = tool.spec.name
         require(name !in entries) { "重复的工具名：$name" }
         val guarded = object : ChatTool by tool {
+            override val metadata: CapabilityMetadata get() = tool.metadata
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {
                 authorize(name, JSONObject(argumentsJson))
@@ -63,21 +94,31 @@ class WorkspaceTools(
         entries[name] = Entry(guarded, origin, enabled, effect, checkArguments)
     }
 
+    private fun groupFor(name: String): ToolGroup? = groupOfTool[name]?.let(groups::get)
+
+    private fun allowed(name: String, grant: TicketGrant): Boolean {
+        val group = groupFor(name) ?: return false
+        return ToolAuthorization.decide(grant, group, name, groups.keys).allowed
+    }
+
     override fun enabled(names: Collection<String>): Set<String> {
         checkActive()
-        val current = grants()
+        val grant = ticket()
         return names.filterTo(linkedSetOf()) { name ->
             val entry = entries[name]
-            entry != null && permitsCapability(name) && atStart.permitsTool(name) && current.permitsTool(name) && entry.enabled()
+            entry != null && atStart.permitsTool(name) && allowed(name, grant) && entry.enabled()
         }
     }
 
     override fun requireEnabled(name: String) {
         checkActive()
         val entry = entries[name] ?: throw ToolProblem("permission", "工作区未安装工具 $name")
-        if (!permitsCapability(name)) throw ToolProblem("permission", "工单未授权能力 $name")
-        if (!atStart.permitsTool(name) || !grants().permitsTool(name))
-            throw ToolProblem("permission", "工作区未授权调用 $name")
+        if (!atStart.permitsTool(name)) throw ToolProblem("permission", "工作区未授权调用 $name")
+        val decision = groupFor(name)?.let { group -> ToolAuthorization.decide(ticket(), group, name, groups.keys) }
+        if (decision !is ToolDecision.Allowed) {
+            val detail = (decision as? ToolDecision.Denied)?.detail ?: "工单未授权工具组 $name"
+            throw ToolProblem("permission", detail)
+        }
         if (!entry.enabled()) throw ToolProblem("permission", "当前配置未启用 $name")
     }
 

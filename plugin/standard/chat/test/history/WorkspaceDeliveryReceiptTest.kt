@@ -29,19 +29,6 @@ class WorkspaceDeliveryReceiptTest {
     private fun read(history: HistoryRepository, identity: HistoryRepository.DeliveryIdentity) =
         history.workspaceDeliveryReceipt(identity.deliveryId, identity.originMessageId, identity.originAt,
             identity.targetSource, identity.recipientSource, identity.expectedLibraryId)
-    private fun step(trace: JSONArray, event: String, history: HistoryRepository, identity: HistoryRepository.DeliveryIdentity,
-                     rejected: JSONObject? = null) {
-        val receipt = read(history, identity)
-        val state = when (receipt?.getString("outcome")) { "saved" -> "Saved"; "cleared" -> "Cleared"; else -> "Pending" }
-        trace.put(JSONObject().put("event", event).put("state", state).put("receipt", receipt ?: JSONObject.NULL)
-            .apply { if (rejected != null) put("rejectedLookup", rejected) })
-    }
-    private fun evidence(name: String, trace: JSONArray) {
-        System.getProperty("workspaceReceiptEvidence")?.let { dir ->
-            File(dir).mkdirs(); File(dir, "$name.json").writeText(JSONObject().put("trace", trace).toString(2))
-        }
-    }
-
     @Test fun committedIdentityAndDisplaySurviveReopenAndClearIsASeparateFact() {
         val dir = temp.newFolder()
         val file = File(dir, "personal.sqlite3")
@@ -49,12 +36,10 @@ class WorkspaceDeliveryReceiptTest {
         val history = history(store, dir)
         val identity = identity(store)
         val writer = history.load {}
-        val trace = JSONArray()
         assertNull(read(history, identity))
         assertEquals(HistoryRepository.SaveResult.SAVED, writer.save(result(identity), false))
         assertEquals(text, read(history, identity)!!.getString("displayed"))
         assertEquals(setOf("outcome", "displayed"), read(history, identity)!!.keySet())
-        step(trace, "HR01", history, identity)
 
         val reopened = history(PersonalStore(JdbcLedger(file)), dir)
         val restored = mutableListOf<HistoryRepository.Snapshot>()
@@ -64,18 +49,15 @@ class WorkspaceDeliveryReceiptTest {
         assertEquals(speech, saved.speech)
         assertEquals(HistoryRepository.SaveResult.SAVED, nextWriter.save(restored.single().copy(delivery = identity), false))
         assertEquals(2, restored.single().entries.size)
-        step(trace, "HR03", reopened, identity)
         for (wrong in listOf(identity.copy(originMessageId = "another"), identity.copy(originAt = 9),
             identity.copy(targetSource = "phone:x"), identity.copy(recipientSource = "phone:x"),
             identity.copy(expectedLibraryId = "other-library"))) assertNull(read(reopened, wrong))
         assertEquals(HistoryRepository.SaveResult.FAILED,
             nextWriter.save(result(identity.copy(originMessageId = "another")), false))
         assertEquals(text, read(reopened, identity)!!.getString("displayed"))
-        step(trace, "HR04", reopened, identity, JSONObject().put("outcome", JSONObject.NULL).put("rejected", true))
 
         assertEquals(HistoryRepository.SaveResult.SAVED, nextWriter.save(HistoryRepository.Snapshot(emptyList(), 100, emptySet()), true))
         assertEquals("cleared", read(reopened, identity)!!.getString("outcome"))
-        step(trace, "HR05", reopened, identity)
         assertFalse(reopened.recordClearedNotification(identity.deliveryId, "another", identity.originAt,
             identity.targetSource, identity.recipientSource, identity.expectedLibraryId) { emptyList() })
         assertTrue(reopened.recordClearedNotification(identity.deliveryId, identity.originMessageId, identity.originAt,
@@ -87,8 +69,6 @@ class WorkspaceDeliveryReceiptTest {
         assertNull(read(afterClear, identity.copy(originMessageId = "another")))
         assertFalse(afterClear.recordClearedNotification(identity.deliveryId, identity.originMessageId, identity.originAt,
             identity.targetSource, identity.recipientSource, "other-library") { emptyList() })
-        step(trace, "HR07", afterClear, identity)
-        evidence("lifecycle", trace)
     }
 
     @Test fun unboundLegacyRowNeedsAnExplicitClearReceiptBeforeItCanConfirmAnything() {
@@ -102,11 +82,8 @@ class WorkspaceDeliveryReceiptTest {
         assertNull(read(history, identity))
         assertTrue(history.recordClearedNotification(identity.deliveryId, identity.originMessageId, identity.originAt,
             identity.targetSource, identity.recipientSource, identity.expectedLibraryId) { emptyList() })
-        val trace = JSONArray()
-        step(trace, "HR06", history, identity)
         assertEquals(100L, read(history, identity)!!.getLong("clearedAt"))
         assertNull(store.transaction { meta("history.results") })
-        evidence("unseen-clear", trace)
     }
 
     @Test fun failedTransactionLeavesNeitherResultNorReceiptAndLegacyRowsCannotBackfillOne() {
@@ -131,16 +108,12 @@ class WorkspaceDeliveryReceiptTest {
         assertNull(independent.transaction { meta("history.results") })
         assertNull(independent.transaction { meta(identity.receiptKey) })
         val reopened = history(independent, dir)
-        val trace = JSONArray()
-        step(trace, "HR02", reopened, identity)
         val legacyWriter = reopened.load {}
         assertEquals(HistoryRepository.SaveResult.SAVED, legacyWriter.save(result(identity).copy(delivery = null), false))
         assertNull(read(reopened, identity))
         assertEquals(HistoryRepository.SaveResult.SAVED, legacyWriter.save(result(identity), false))
         assertNull(read(reopened, identity))
         assertNull(independent.transaction { meta(identity.receiptKey) })
-        step(trace, "HR02", reopened, identity)
-        evidence("unproven", trace)
     }
 
     @Test fun committedClearAndLibraryAdoptionRejectStaleDeliveryWriters() {

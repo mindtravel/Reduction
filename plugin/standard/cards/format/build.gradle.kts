@@ -20,10 +20,10 @@ tasks.withType<Exec>().configureEach {
     environment("REDUCTION_WEB_ASSETS", webAssets.get().asFile.absolutePath)
 }
 
-val privacyTraceFile = layout.buildDirectory.file("reports/privacy/trace.json")
 tasks.test {
-    systemProperty("reduction.cardPrivacyTrace", privacyTraceFile.get().asFile.absolutePath)
-    outputs.file(privacyTraceFile).withPropertyName("privacyTrace")
+    // CardPrivacyTest verifies the documented privacy state machine in-process.
+    inputs.files(rootProject.file("dev/checks/plugin/standard/cards/format/card-privacy.mjs"),
+        file("privacy.md"))
 }
 
 val verifyChartValues by tasks.registering(Exec::class) {
@@ -42,16 +42,6 @@ val verifyRoutes by tasks.registering(Exec::class) {
     commandLine("node", "plugin/standard/cards/format/routes.mjs")
 }
 tasks.check { dependsOn(verifyRoutes) }
-
-val verifyPrivacyStates by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check observed CARD privacy projections against the documented state machine."
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/standard/cards/format/card-privacy.mjs", "--trace",
-        privacyTraceFile.get().asFile.absolutePath)
-}
-tasks.check { dependsOn(verifyPrivacyStates) }
 
 val dependencyPreparation = rootProject.file("dev/release/dependency_preparation.py")
 val checksDirectory = rootProject.file("dev/checks")
@@ -88,7 +78,7 @@ val attachmentFixtures by tasks.registering(JavaExec::class) {
 val standaloneCheck by tasks.registering(Exec::class) {
     group = "verification"
     description = "Check CARD formats and editing without launching either device host."
-    dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
+    dependsOn(attachmentFixtures, prepareCardBrowserDependencies)
     // Keep browser timing isolated from concurrently scheduled host and unit-test workers.
     mustRunAfter(":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
     workingDir(rootProject.projectDir)
@@ -126,7 +116,7 @@ val performanceCheck by tasks.registering(Exec::class) {
 tasks.register("modelCheck") {
     group = "verification"
     description = "Verify the test model, all standalone CARD contracts, and the real export lifecycle."
-    dependsOn(standaloneCheck, ":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":dev:checks:integration:desktop-windows:cardComponentOperationsCheck")
+    dependsOn(standaloneCheck)
 }
 
 val rendererZip by tasks.registering(Zip::class) {

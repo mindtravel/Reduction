@@ -289,17 +289,43 @@ def write_gate_receipt(path, candidate, identity, source_identity, source_hash, 
 def gradle(snapshot, version, code, env, log, timing=None, verify_gate=True):
     command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
     command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
-    args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}", "-PupdateManifestUrl="]
+    args = ["--console=plain", "--continue", f"-PappVersionName={version}", f"-PappVersionCode={code}", "-PupdateManifestUrl="]
     if verify_gate:
         args.append(GATE_TASK)
     args.extend([source_layout(snapshot).android_task + ":assembleInternal",
                  source_layout(snapshot).windows_task + ":installDist"])
-    if timing is None:
-        subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
-    else:
-        log_path = Path(log) if isinstance(log, (str, os.PathLike)) else Path(log.name)
-        timing.subprocess("gradle", [*command, *args], parent="internal", cwd=snapshot, env=env,
-                          stdout_path=log_path, stderr_path=log_path)
+    try:
+        if timing is None:
+            subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+        else:
+            log_path = Path(log) if isinstance(log, (str, os.PathLike)) else Path(log.name)
+            timing.subprocess("gradle", [*command, *args], parent="internal", cwd=snapshot, env=env,
+                              stdout_path=log_path, stderr_path=log_path)
+    except subprocess.CalledProcessError:
+        print_gate_summary(gate_summary(snapshot))
+        raise
+
+
+def gate_summary(snapshot):
+    path = Path(snapshot) / "build/reports/verify-release/summary.json"
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def print_gate_summary(record):
+    if not record:
+        return
+    failed = record.get("failed") if isinstance(record.get("failed"), list) else []
+    not_run = record.get("notRun") if isinstance(record.get("notRun"), list) else []
+    print("gate summary: {} passed, {} failed, {} not run".format(
+        record.get("passed", 0), len(failed), len(not_run)), flush=True)
+    for row in failed:
+        print("FAILED {}: {}".format(row.get("task"), row.get("message", "")), flush=True)
+    for row in not_run:
+        print("NOT RUN {}: {}".format(row.get("task"), row.get("reason", "")), flush=True)
 
 
 def verify_quick_report(evidence, *, allow_legacy=False):

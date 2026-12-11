@@ -10,10 +10,10 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspac
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
@@ -27,6 +27,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
@@ -586,7 +587,7 @@ class ConversationHistoryTest {
                 val body = JSONObject(String(bytes,Charsets.UTF_8))
                 check(!body.toString().contains("desktop-only") && !body.toString().contains("fixture.invalid"))
                 val inference = body.getJSONObject("inference")
-                val upstream = object : com.mindtravel.reduction.runtime.model.ChatGateway {
+                val upstream = object : com.mindtravel.reduction.runtime.model.TestChatGateway() {
                     override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) {
                         check(request.apiKey == "desktop-only" && request.model == "shared")
                         // An assistant turn answers through its reply tool; a consultation answers in text.
@@ -1314,16 +1315,12 @@ class ConversationHistoryTest {
         consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },
         runEngine: (ChatRequest, ChatCallbacks) -> Unit = { _, _ -> error("Unexpected model request") }
     ): Conversation {
-        val settings = object : SettingsGateway {
-            override fun load() = configured ?: AppSettings(autoSpeak = false).let {
-                it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "deepseek",
-                    apis = it.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
-                        "https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
-            }
-        }
-        val emitter = object : EventSink {
-            override fun emit(event: NativeEvent) = events(event)
-        }
+        val settings = TestSettingsGateway(configured ?: AppSettings(autoSpeak = false).let {
+            it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "deepseek",
+                apis = it.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+                    "https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
+        })
+        val emitter = TestEventSink(onEvent = events)
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val cache = TtsCache(File(dir, "tts"))
         val audio = object : AudioGateway {

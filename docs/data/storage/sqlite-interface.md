@@ -105,4 +105,4 @@ node dev/checks/data/src/storage/sqlite/verify-state-traces.mjs --close JVM_CLOS
 
 本次发现并修复了三个跨端问题：全字符串绑定导致数值比较错误；Android 对有结果 PRAGMA 的调用方式不同；Android 默认本地化配置会给空库添加元数据表。对应契约为 SQL02、SQL14、SQL15。
 
-关闭重试测试另通过 sqliteCloseEvidence JVM 属性输出 DC01–DC08 的真实 JDBC 轨迹。这组关闭故障注入不替代 Android 原生验证。
+关闭重试测试在 `JdbcSqliteCloseTest` 结束时直接读取同一份 DC01–DC08 真实 JDBC 轨迹并核对状态图。这组关闭故障注入不替代 Android 原生验证。

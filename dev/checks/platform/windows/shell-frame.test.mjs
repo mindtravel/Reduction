@@ -24,7 +24,7 @@ const shellFrame = {
   excluded: [{path: 'private', directory: true}],
   workspace: 'C:/Users/example/Cards',
   mounts: [{
-    path: '/workspace-roots/0',
+    path: '/workspace-also/Extra',
     source: 'C:/Users/example/Extra',
     writable: false,
     excluded: [{path: 'hidden.txt', directory: false}],

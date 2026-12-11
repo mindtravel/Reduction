@@ -12,7 +12,6 @@ import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
-import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
@@ -65,9 +64,12 @@ class SuperAgentWorkspaceToolsTest {
     private inner class Fixture(writable:Boolean=true, names:Set<String>?=null, denied:Set<String> = emptySet()) {
         val workspace=directory.newFolder("workspace")
         val state=directory.newFolder("state")
+        val bound=File(state,"beta/workspace").apply{mkdirs()}
         val execution=File(state,"execution").apply{mkdirs()}
         val cancellation=CancelSignal()
-        var settings=AppSettings(agentDirectories=listOf(AgentDirectory(workspace.absolutePath,writable,projectId="personal")))
+        var settings=AppSettings(agentDirectories=listOf(
+            AgentDirectory(bound.absolutePath,true,projectId="beta"),
+            AgentDirectory(workspace.absolutePath,writable,projectId="personal")))
         var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),cardNames=names,denyTools=denied)
         val library=File(state,"personal.sqlite3")
         val receiptDb=JdbcLedger(File(state,"tool-receipts.sqlite3")).also { db->db.transaction { it.execute("CREATE TABLE receipt(id TEXT PRIMARY KEY,tool TEXT NOT NULL,status TEXT NOT NULL,result TEXT NOT NULL,pictures TEXT NOT NULL)") } }
@@ -75,17 +77,22 @@ class SuperAgentWorkspaceToolsTest {
         val outcomes=mutableListOf<Triple<ToolInvocation,ToolExecution,List<ToolCardSnapshot>>>()
         var outcomeFailure:RuntimeException?=null
         private val toolState = File(state, "tools")
+        private val roots:()->List<Pair<java.nio.file.Path,Boolean>> = {
+            listOf(bound.toPath().toRealPath() to true, workspace.toPath().toRealPath() to writable)
+        }
         private val factory = workspaceToolFactory(DesktopRuntime.company, { settings }, cards,
-            CardFiles(DesktopRuntime.company, cards, File(state,"exports")), CardSources(File(state,"mounts.json"))) { _, _ -> }
+            CardFiles(DesktopRuntime.company, cards, File(state,"exports")), CardSources(File(state,"mounts.json")),
+            roots = roots) { _, _ -> }
         val tools = SuperAgentWorkspaceTools(factory.create(ToolBinding(
-            project = "personal", workspace = requireNotNull(WorkspaceAccess.read("personal", settings, DesktopRuntime.company::localPath)),
+            project = "beta", workspace = requireNotNull(WorkspaceAccess.read("beta", settings, DesktopRuntime.company::localPath)),
             executionDirectory = execution, stateDirectory = toolState, materials = ToolMaterials(File(state, "objects"), JSONObject()),
             signal = cancellation, grants = { grant },
             // As in production, the caller refuses once the workspace is no longer bound or the run was cancelled.
             checkActive = {
                 cancellation.ensureActive()
-                checkNotNull(WorkspaceAccess.read("personal", settings, DesktopRuntime.company::localPath)) { "Workspace binding changed" }
+                checkNotNull(WorkspaceAccess.read("beta", settings, DesktopRuntime.company::localPath)) { "Workspace binding changed" }
             }, authorize = { _, _ -> },
+            workspaces = { listOf("personal") },
             nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
             operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
             freezeCard = { id, card ->
@@ -146,7 +153,8 @@ class SuperAgentWorkspaceToolsTest {
         val originals = TaskOriginals(objectDirectory, h.execution)
         val selected = TaskOriginals.captureInput(objectDirectory, source.name, source)
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", h.workspace, { h.settings }, CardSources(File(h.state, "mounts.json")),
-            listOf(h.state), permissions = { h.grant })
+            listOf(h.state), permissions = { h.grant },
+            roots = { listOf(h.workspace.toPath().toRealPath() to true) })
         fun copy(row: JSONObject, destination: File) {
             val snapshot = JSONObject().put("sources", org.json.JSONArray().put(row))
             WorkspaceShellInputs(h.workspace, policy, originals, snapshot).copyTo(destination.toPath(), policy::requireBinding)
@@ -215,7 +223,9 @@ class SuperAgentWorkspaceToolsTest {
         val h=Fixture();h.settings=h.settings.copy(agentDirectories=emptyList())
         assertThrows(RuntimeException::class.java){h.card("New",JSONObject().put("create","<p>No</p>"))}
         assertTrue(h.outcomes.isEmpty());assertNull(h.cards.document("New"))
-        h.settings=h.settings.copy(agentDirectories=listOf(AgentDirectory(h.workspace.path,true,projectId="personal")))
+        h.settings=h.settings.copy(agentDirectories=listOf(
+            AgentDirectory(h.bound.path,true,projectId="beta"),
+            AgentDirectory(h.workspace.path,true,projectId="personal")))
         h.cancellation.cancel()
         assertThrows(CancellationException::class.java){h.call("shell",JSONObject().put("command","touch /work/no"))}
         assertFalse(File(h.execution,"no").exists())
@@ -358,19 +368,6 @@ class SuperAgentWorkspaceToolsTest {
                 .put("futureFinished",running.isDone).put("lateFileExists",File(h.execution,"late").exists())
                 .put("observedPids",org.json.JSONArray(processes.map{it.pid()})).put("allObservedProcessesExited",processes.none{it.isAlive}))
         } finally {h.cancellation.cancel();pool.shutdownNow();assertTrue(pool.awaitTermination(5,TimeUnit.SECONDS))}
-    }
-    @Test fun legacyWorkspaceBashKeepsItsDefaultShellSubdirectory() {
-        val h=Fixture();val legacy=File(h.state,"legacy").apply{mkdirs()}
-        val mounts=CardSources(File(h.state,"legacy-mounts.json"))
-        val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",h.workspace,{h.settings},mounts,listOf(h.state),permissions={h.grant})
-        val inputs=WorkspaceShellInputs(h.workspace,policy,TaskOriginals(File(h.state,"legacy-objects"),legacy),JSONObject())
-        val shell=WorkspaceFileToolProvider.shell(DesktopRuntime.company, h.cancellation,{policy.requireBinding()},listOf(h.state,h.workspace),legacy,inputs,{false},
-            { _,_->error("No card CLI in this legacy Shell fixture") })
-        val result=shell.executeWithOutcome(JSONObject().put("command","printf legacy > legacy.txt").toString())
-        assertEquals(result.text,ToolExecution.Status.SUCCEEDED,result.status)
-        assertEquals("legacy",File(legacy,"shell/legacy.txt").readText())
-        assertFalse(File(legacy,"legacy.txt").exists())
-        assertEquals("/work",JSONObject(result.text).getString("cwd"))
     }
     private fun trace(name:String,edges:List<Pair<String,String>>,proof:JSONObject) {
         System.getProperty("superagentToolsEvidence")?.let { path->

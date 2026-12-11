@@ -8,10 +8,10 @@ import com.mindtravel.reduction.platform.android.pc.SshPcClient
 import android.content.SharedPreferences
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import com.mindtravel.reduction.platform.android.sync.AccountComputerGateway
 import kotlinx.coroutines.CoroutineScope
@@ -60,8 +60,8 @@ class UnconfiguredPcStartupTest {
             val events = mutableListOf<NativeEvent>()
             val profile = PcProfile(settings.pcHost, settings.pcPort, settings.pcUser)
             try {
-                val controller = PcController(object : SettingsGateway { override fun load() = settings }, gateway,
-                    object : EventSink { override fun emit(event: NativeEvent) { events += event } }, scope,
+                val controller = PcController(TestSettingsGateway(settings), gateway,
+                    TestEventSink(events), scope,
                     { _, _ -> error("Startup must not probe a relay") },
                     configuredProfile = { gateway.profile(profile) }, cloudSelected = { gateway.selected },
                     clock = { 0L }, ioDispatcher = Dispatchers.Unconfined)

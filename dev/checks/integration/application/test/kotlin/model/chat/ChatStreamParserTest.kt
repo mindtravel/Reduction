@@ -5,12 +5,14 @@ import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolCallAccumulator
 import com.mindtravel.reduction.plugin.tool.calculator.CalculatorTool
@@ -128,7 +130,7 @@ class ToolCallAccumulatorTest {
 
 class ChatSessionTest {
 
-    private class FakeChatGateway(private val rounds: List<List<ChatStreamEvent>>) : ChatGateway {
+    private class FakeChatGateway(private val rounds: List<List<ChatStreamEvent>>) : TestChatGateway() {
         val requests = mutableListOf<ChatRequest>()
         private var index = 0
 
@@ -139,30 +141,7 @@ class ChatSessionTest {
         }
     }
 
-    private open class RecordingCallbacks : ChatCallbacks {
-        val tokens = mutableListOf<String>()
-        val tools = mutableListOf<String>()
-        var completed: String? = null
-        var failed: String? = null
-
-        override fun onToken(text: String) {
-            tokens += text
-        }
-
-        override fun onToolStarted(name: String, summary: String, arguments: String) {
-            tools += "$name｜$summary"
-        }
-
-        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
-
-        override fun onCompleted(text: String) {
-            completed = text
-        }
-
-        override fun onFailed(message: String) {
-            failed = message
-        }
-    }
+    private open class RecordingCallbacks : TestChatCallbacks()
 
     @Test
     fun `leading literal null tokens are dropped`() {
@@ -188,7 +167,7 @@ class ChatSessionTest {
             ToolRegistry(emptyList()),
             callbacks
         )
-        assertEquals("你好", callbacks.completed)
+        assertEquals("你好", callbacks.completed.lastOrNull())
         assertEquals(listOf("你好"), callbacks.tokens)
     }
 
@@ -229,9 +208,9 @@ class ChatSessionTest {
             callbacks
         )
 
-        assertEquals("答案是 2", callbacks.completed)
+        assertEquals("答案是 2", callbacks.completed.lastOrNull())
         assertEquals(listOf("答案", "是 2"), callbacks.tokens)
-        assertEquals(listOf("calculator｜计算：1+1"), callbacks.tools)
+        assertEquals(listOf("calculator｜计算：1+1"), callbacks.toolSteps)
         assertEquals(2, api.requests.size)
         assertEquals(4, api.requests[1].messages.size)
         assertEquals(Role.ASSISTANT, api.requests[1].messages[2].role)
@@ -241,7 +220,7 @@ class ChatSessionTest {
     }
 
     /** Fails with a network error the first [failures] times it is asked, then answers. */
-    private class FlakyGateway(private val failures: Int, private val failAfterContent: Boolean = false) : ChatGateway {
+    private class FlakyGateway(private val failures: Int, private val failAfterContent: Boolean = false) : TestChatGateway() {
         var asked = 0
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             if (++asked <= failures) {
@@ -268,7 +247,7 @@ class ChatSessionTest {
             override fun onRetrying(attempt: Int, attempts: Int) { retries += attempt }
         }
         ask(gateway, callbacks)
-        assertEquals("通了", callbacks.completed)
+        assertEquals("通了", callbacks.completed.lastOrNull())
         assertEquals(3, gateway.asked)
         assertEquals(listOf(2, 3), retries)
     }
@@ -283,7 +262,7 @@ class ChatSessionTest {
         } catch (_: com.mindtravel.reduction.runtime.api.NetworkException) {
         }
         assertEquals(ChatSession.ATTEMPTS, gateway.asked)
-        assertEquals(null, callbacks.completed)
+        assertEquals(null, callbacks.completed.lastOrNull())
     }
 
     @Test
@@ -300,7 +279,7 @@ class ChatSessionTest {
     }
 
     /** Emits a tool call, then cancels the reply before the tool can run. */
-    private class CancellingAfterToolCall : ChatGateway {
+    private class CancellingAfterToolCall : TestChatGateway() {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             onEvent(ChatStreamEvent.ToolCallDelta(0, "call_1", "touch", "{}"))
             onEvent(ChatStreamEvent.Finished("tool_calls"))
@@ -309,7 +288,7 @@ class ChatSessionTest {
     }
 
     /** Cancels the reply and then reports a network error, as a cancelled call does. */
-    private class CancellingFailure : ChatGateway {
+    private class CancellingFailure : TestChatGateway() {
         var asked = 0
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
@@ -353,8 +332,8 @@ class ChatSessionTest {
         }
 
         assertEquals(0, api.requests.size)
-        assertEquals(null, callbacks.completed)
-        assertEquals(null, callbacks.failed)
+        assertEquals(null, callbacks.completed.lastOrNull())
+        assertEquals(null, callbacks.failed.lastOrNull())
     }
 
     @Test
@@ -379,8 +358,8 @@ class ChatSessionTest {
         }
 
         assertEquals("the tool must not run after the reply was cancelled", 0, tool.executions)
-        assertEquals(null, callbacks.completed)
-        assertEquals(null, callbacks.failed)
+        assertEquals(null, callbacks.completed.lastOrNull())
+        assertEquals(null, callbacks.failed.lastOrNull())
     }
 
     @Test
@@ -405,6 +384,6 @@ class ChatSessionTest {
         }
 
         assertEquals(1, gateway.asked)
-        assertEquals(null, callbacks.failed)
+        assertEquals(null, callbacks.failed.lastOrNull())
     }
 }

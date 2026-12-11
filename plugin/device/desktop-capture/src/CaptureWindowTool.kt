@@ -29,7 +29,7 @@ class CaptureWindowTool(
     private val outputDir: File,
     private val chrome: String?
 ) : ChatTool {
-    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.SCREEN))
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.DEVICE, resources = setOf(CapabilityResource.SCREEN))
 
     /** Uses the browser [platform] finds on this machine. */
     constructor(baseUrl: () -> String, outputDir: File, platform: BrowserRuntime) : this(baseUrl, outputDir, findChrome(platform))

@@ -229,6 +229,10 @@ dependencies {
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("org.ow2.asm:asm-tree:9.6")
     testImplementation("org.json:json:20240303")
+    testImplementation(testFixtures(project(":runtime:api")))
+    testImplementation(testFixtures(project(":runtime:config")))
+    testImplementation(testFixtures(project(":runtime:chat")))
+    testImplementation(testFixtures(project(":runtime:model")))
     // Unit-test desktop subprocesses exercise the production sealed-control receiver.
     testImplementation(testFixtures(project(":dev:checks:integration:phone-control")))
     testImplementation(project(":plugin:harness:superagent:runtime"))

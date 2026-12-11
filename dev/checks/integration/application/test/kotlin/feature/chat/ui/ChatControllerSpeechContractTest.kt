@@ -5,11 +5,11 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.PreparedChat
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.events.ReplyObserver
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
@@ -63,8 +63,8 @@ class ChatControllerSpeechContractTest {
                 orchestrator = it.roleModels.orchestrator.copy(plugin = "deepseek", apis = it.roleModels.orchestrator.apis +
                     ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
         }
-        private val settings = object : SettingsGateway { override fun load() = settingsValue }
-        private val emitter = object : EventSink { override fun emit(event: NativeEvent) { events.add(event) } }
+        private val settings = TestSettingsGateway(settingsValue)
+        private val emitter = TestEventSink(events)
         private val audio = object : AudioGateway {
             override fun transcribe(apiKey: String, wav: ByteArray): String = error("No recording belongs to this test")
             override fun synthesize(apiKey: String, text: String, voice: String): ByteArray {

@@ -177,9 +177,11 @@ open class CardFileOperations(
                 val path = localPath(raw)
                 require(path.isAbsolute)
                 val real = path.toPath().toRealPath()
-                require(settings.agentDirectories.any { real.startsWith(localPath(it.path.replace("~/", System.getProperty("user.home") + "/")).canonicalFile.toPath()) }) { "文件在授权目录之外" }
+                // A managed workspace already authorized this exact file through its live policy (the
+                // commit's source). Only the unmanaged card tool still falls back to the settings list.
+                if (commit != null) commit.requireSource(real.toFile())
+                else require(settings.agentDirectories.any { real.startsWith(localPath(it.path.replace("~/", System.getProperty("user.home") + "/")).canonicalFile.toPath()) }) { "文件在授权目录之外" }
                 require(real.toFile().isFile)
-                commit?.requireSource(real.toFile())
                 return java.nio.channels.FileChannel.open(real,java.nio.file.StandardOpenOption.READ,java.nio.file.LinkOption.NOFOLLOW_LINKS).use { channel ->
                     val input = java.nio.channels.Channels.newInputStream(channel)
                     val ref = commit.edit(cards,name) {

@@ -1,6 +1,7 @@
 plugins {
     id("org.jetbrains.kotlin.jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 sourceSets.main {
@@ -9,6 +10,7 @@ sourceSets.main {
 }
 
 sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
+sourceSets.testFixtures { kotlin.setSrcDirs(listOf("testFixtures")) }
 
 dependencies {
     api(project(":runtime:platform"))
@@ -30,6 +32,7 @@ dependencies {
     implementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation(testFixtures(project(":runtime:chat")))
 }
 
 kotlin {

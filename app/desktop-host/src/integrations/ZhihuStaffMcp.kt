@@ -1,7 +1,5 @@
 package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.plugin.tool.zhihu.ZhihuCliTool
@@ -14,10 +12,9 @@ object ZhihuStaffMcp {
     @JvmStatic fun main(args: Array<String>) {
         val config = if (args.isEmpty()) DesktopRuntime.platform.paths.configDir else File(args.single())
         require(config.isAbsolute) { "配置目录须为绝对路径" }
-        WorkflowPolicy.useConfig(config)
         val plugins = ToolPlugins(config)
         val tool = plugins.guard(ZhihuCliTool())
-        fun enabled() = plugins.permits(tool.spec.name) && WorkflowPolicy.allows(WorkflowRole.WINDOWS_CODEX,tool.spec.name)
+        fun enabled() = plugins.permits(tool.spec.name)
         val function = tool.spec.toJson().getJSONObject("function")
         val entry = JSONObject().put("name", tool.spec.name).put("description", tool.spec.description)
             .put("inputSchema", function.getJSONObject("parameters"))

@@ -67,7 +67,7 @@ class SuperAgentExecutionDirectories(
         },{ result->observe("workspace.command",JSONObject().put("kind",result.kind).put("directory",result.directory)
             .put("exitCode",result.exitCode).put("cancelled",result.cancelled).put("processTreeExited",result.processTreeExited)
             .put("supervisorPid",result.supervisorPid).put("observedPids",JSONArray(result.observedPids))) },
-            platform = platform, runner = runner, workspaceRoot = root, recordTransport = { observe("workspace.command.transport", it) })
+            runner = runner, recordTransport = { observe("workspace.command.transport", it) })
         val directories=NativeWorkspaceDirectories(commands,io,runtime.control)
         fun checkDirectory(directory:String) {
             checkWorkspace()

@@ -16,6 +16,9 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.runtime.api.card.CardAction
 import com.mindtravel.reduction.runtime.api.card.CardEffect
 
+import com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
+import com.mindtravel.reduction.runtime.api.workflow.ticketWorkspaceLayout
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -53,7 +56,16 @@ internal fun verifyWorkspacePermissions(temp: File) {
     var settings = AppSettings(agentDirectories = dirs)
     var live = named
     var active = true
-    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir), permissions = { live })
+    // The same ticketWorkspaceLayout the Shell uses decides what a file tool can open: a ticket
+    // that named only 甲 cannot reach 乙, and one that named both can reach both.
+    fun ticketRoots(names: List<String>): List<Pair<java.nio.file.Path, Boolean>> {
+        val authorized = dirs.map { WorkspaceShellMount(File(it.path).toPath(), it.writable, name = it.projectId) }
+        val layout = ticketWorkspaceLayout(names, authorized,
+            ShellWorkspace("/workspace", project.canonicalFile.toPath(), false))
+        return (listOf(layout.workspace) + layout.also).map { it.source to it.writable }
+    }
+    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),
+        roots = { ticketRoots(listOf("personal")) }, permissions = { live })
     val workspace = WorkspaceTools({ live }) { if (!active) throw ToolProblem("permission", "binding changed") }
     var called = 0
     val fields = listOf("list", "source", "deliver", "attach", "rename").map { ToolParam(it, it, false) }
@@ -117,13 +129,14 @@ internal fun verifyWorkspacePermissions(temp: File) {
     live = named.copy(cardNames = setOf("实验室/另一张卡"))
     check(policy.cardPermissions().getJSONArray("cardNames").length() == 0)
     denied { workspace.invoke("card",args("source",true)) }
-    // Multi-root opt-in: every authorized directory is reachable through its own root. Reads
-    // never inherit write access, so a file under a read-only root still refuses writes.
+    // A ticket that named both workspaces can attach a file from either; one that named only one
+    // still refuses the other (the `denied attach otherInput` above). Reads never inherit write
+    // access, so a file under a read-only workspace still refuses writes.
     val readable = File(other, "readable.md").apply { writeText("readable") }
     val readOnlyBound = File(project, input.name)
+    live = WorkspaceGrant(card = full)
     val multi = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),
-        roots = { listOf(project.canonicalFile.toPath().toRealPath() to false,
-            other.canonicalFile.toPath().toRealPath() to true) }, permissions = { live })
+        roots = { ticketRoots(listOf("personal", "other")) }, permissions = { live })
     check(multi.requireFile(readable) == readable.canonicalFile) { "A second authorized root was not readable" }
     check(multi.requireFile(readOnlyBound) == readOnlyBound.canonicalFile) { "The bound root stopped reading" }
     check(runCatching { multi.requireWritable(readOnlyBound) }.exceptionOrNull() is ToolProblem) {
@@ -131,6 +144,29 @@ internal fun verifyWorkspacePermissions(temp: File) {
     }
     check(runCatching { multi.requireWritable(readable) }.exceptionOrNull() == null) {
         "A write under a writable root was refused"
+    }
+    fun attachThrough(policy: WorkspaceCardPolicy): WorkspaceTools {
+        val tools = WorkspaceTools({ live }) {}
+        var calls = 0
+        val card = object : ChatTool {
+            override val spec = ToolSpec("card", "card", listOf(ToolParam("do", "operation", jsonType = JsonType.Object, fields = fields)))
+            override fun execute(argumentsJson: String): String = (++calls).toString()
+        }
+        tools.registerCard(card, policy)
+        return tools
+    }
+    val multiTools = attachThrough(multi)
+    check(multiTools.invoke("card", args("attach", input.path)) == "1") { "甲 attach 被误拒" }
+    check(multiTools.invoke("card", args("attach", readable.path)) == "2") { "乙 attach 被误拒" }
+    // A read-only 乙 can still be attached (the attach reads the file) but never written.
+    val readOnlyOther = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),
+        roots = { ticketRoots(listOf("other")).map { (path, _) -> path to false } }, permissions = { live })
+    check(readOnlyOther.requireFile(readable) == readable.canonicalFile) { "A read-only workspace was not readable" }
+    check(runCatching { readOnlyOther.requireWritable(readable) }.exceptionOrNull() is ToolProblem) {
+        "A write under a read-only workspace was not refused"
+    }
+    check(attachThrough(readOnlyOther).invoke("card", args("attach", readable.path)) == "1") {
+        "A read-only workspace could not attach its file"
     }
     settings = settings.copy(agentDirectories = listOf(AgentDirectory(other.path, true, projectId="personal")))
     denied { policy.requireFile(input) }

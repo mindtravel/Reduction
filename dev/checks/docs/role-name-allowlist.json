@@ -42,12 +42,6 @@
     "class": "B"
   },
   {
-    "glob": "build.gradle.kts",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Build comment explaining an already-archived legacy harness.",
-    "class": "A"
-  },
-  {
     "glob": "data/src/storage/library/PersonalTypes.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
@@ -88,12 +82,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
     "class": "B"
-  },
-  {
-    "glob": "dev/checks/integration/application/build.gradle.kts",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Build comment explaining an already-archived legacy harness.",
-    "class": "A"
   },
   {
     "glob": "dev/checks/integration/application/plugin-tools/github-feedback-card.cjs",
@@ -153,12 +141,6 @@
     "glob": "dev/checks/integration/desktop-windows/test/host/DesktopSettingsMigrationContract.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
-    "class": "A"
-  },
-  {
-    "glob": "dev/checks/integration/desktop-windows/test/integration/workflow/WorkerRoleContract.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Historical session/endpoint retained for already-registered clients; no current launcher is renamed.",
     "class": "A"
   },
   {
@@ -630,12 +612,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/local/profile-template.example/workflow/tools.json",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Version-1 tools.json template still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys.",
-    "class": "B"
-  },
-  {
     "glob": "dev/maintenance/convert-chief-ledger.py",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Offline converter for the retired chief ledger; the old name is its input domain.",
@@ -964,23 +940,5 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "paired-phone operation name.",
     "class": "B"
-  },
-  {
-    "glob": "runtime/permissions/resources/workflow/tools.json",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Bundled version-1 tools.json still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys.",
-    "class": "B"
-  },
-  {
-    "glob": "runtime/permissions/src/WorkflowPolicy.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "runtime/permissions/test/workflow/WorkflowPolicyTest.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
-    "class": "A"
   }
 ]

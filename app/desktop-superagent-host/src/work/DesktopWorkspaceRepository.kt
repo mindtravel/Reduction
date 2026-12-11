@@ -21,7 +21,8 @@ class DesktopWorkspaceRepository(
     private val cards: CardRepository,
     sources: CardSources,
     protectedRoots: List<File>,
-    roots: (() -> List<Pair<Path, Boolean>>)? = null,
+    /** The explicit read scope; a repository without one reaches nothing. */
+    roots: () -> List<Pair<Path, Boolean>>,
 ) : WorkspaceRepository {
     private val scope = cards.cardWriteScope()
     private val policy = WorkspaceCardPolicy(platform, project, root, settings, sources, protectedRoots, grants,

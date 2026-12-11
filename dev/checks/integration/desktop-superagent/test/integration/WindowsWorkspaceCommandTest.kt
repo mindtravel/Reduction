@@ -53,9 +53,9 @@ class WindowsWorkspaceCommandTest {
         val receipts = mutableListOf<WorkspaceCommandResult>()
         val commands = SuperAgentWorkspaceCommands(Executor { it.run() },
             { WorkspaceCommandAccess(listOf(WorkspaceCommandMount(root, true)), emptyList(), checkCurrent = {}) },
-            { receipts += it }, windows, workspaceCommandRunner(windows), workspaceRoot = root)
+            { receipts += it }, workspaceCommandRunner(windows))
         commands.verifyDirectory(ticket.path, CancelSignal()).toCompletableFuture().join()
-        assertTrue(File(root, ".git/HEAD").isFile)
+        assertFalse(File(root, ".git").exists())
         assertTrue(File(ticket, ".git/HEAD").isFile)
         File(ticket, ".git/config").appendText("\n[credential]\n helper = sample\n")
         val failure = assertThrows(CompletionException::class.java) {

@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -15,10 +15,9 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
-import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
@@ -26,11 +25,13 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,7 @@ class BetaToolStepsTest {
 
     private enum class Mode { READ_ROUTE_SUBMIT, ONLY_SUBMIT, FAIL_READ, STOP, IGNORE }
 
-    private class Gateway : ChatGateway {
+    private class Gateway : TestChatGateway() {
         val workerToolCalls = AtomicInteger()
         @Volatile var mode = Mode.READ_ROUTE_SUBMIT
         @Volatile var failAfterTimeout = false
@@ -141,25 +142,11 @@ class BetaToolStepsTest {
         }
     }
 
-    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
-        override val windows = false
-        override val configDir = File(root, "config").apply { mkdirs() }
-        override fun localPath(path: String) = File(path)
-        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        override val cardProgramDirectory: File get() = File(root, "program")
-        override val cardPageSlicer = object : CardPageSlicer {
-            override fun pageCount(file: File) = 1
-            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
-        }
-        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
-        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
-        override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor {
-            ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
-                "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
-                "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
-        }
-    }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = { WorkspaceCommandSupervisor {
+        ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
+            "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
+            "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
+    } })
 
     private inner class Fixture(
         name: String,
@@ -175,24 +162,17 @@ class BetaToolStepsTest {
         val events = CopyOnWriteArrayList<NativeEvent>()
         val speechPushes = CopyOnWriteArrayList<Pair<String, String>>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        @Volatile var currentSettings: AppSettings
         private val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
-        private val settingsGateway: SettingsGateway
-        private val emitter = object : EventSink {
-            override fun emit(event: NativeEvent) { events += event }
-        }
-        private val ended = ConcurrentHashMap<String, () -> Unit>()
-        private val speech = object : SpeechController {
-            override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) {
-                ended[id] = onEnd
-            }
+        private val settingsGateway = TestSettingsGateway()
+        var currentSettings: AppSettings
+            get() = settingsGateway.settings
+            set(value) { settingsGateway.settings = value }
+        private val emitter = TestEventSink(events)
+        private val speech = object : TestSpeechController() {
             override fun push(id: String, text: String) {
                 if (currentSettings.autoSpeak) speechPushes += id to text
             }
-            override fun restart(id: String) = Unit
-            override fun close(id: String) { ended.remove(id)?.invoke() }
-            override fun stop(notify: Boolean) = Unit
         }
         private val workerGate = CountDownLatch(1)
         lateinit var conversation: Conversation
@@ -203,18 +183,15 @@ class BetaToolStepsTest {
             currentSettings = AppSettings(
                 agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
                 roleModels = RoleModels(profile, profile, profile))
-            settingsGateway = object : SettingsGateway { override fun load() = currentSettings }
             host = BetaConversationHost({ conversation })
             owner = DesktopSuperAgent(
-                data, config, { currentSettings }, Any(), store, cards, desktopPublicPrivacy(), gateway,
-                CardSources(File(config, "mounts.json")),
-                DiagnosticLog(File(data, "diagnostics"), "beta-tool-steps", freeSpace = { Long.MAX_VALUE }),
-                { conversation }, { history },
-                object : DesktopPeerAuthority {
-                    override fun current(): String? = null
-                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user),
-                standing = host.relay,
+                authority = DesktopHostAuthority({ currentSettings }, Any(), TestDesktopPeerAuthority()),
+                conversations = DesktopHostConversations(gateway, host.relay),
+                storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
+                    CardSources(File(config, "mounts.json"))),
+                diagnostics = DesktopHostDiagnostics(
+                    DiagnosticLog(File(data, "diagnostics"), "beta-tool-steps", freeSpace = { Long.MAX_VALUE }), {}),
+                execution = DesktopHostExecution(platform(user)),
             )
             val harness = desktopSuperAgentHarness { owner }
             val engine = host.engine(turnTimeoutMs) {
@@ -251,7 +228,7 @@ class BetaToolStepsTest {
             val before = events.size
             submit(text)
             await("terminal event for $text") {
-                events.subList(before, events.size).any { it is NativeEvent.ChatDone || it is NativeEvent.ChatError || it is NativeEvent.ChatAborted }
+                events.toList().drop(before).any { it is NativeEvent.ChatDone || it is NativeEvent.ChatError || it is NativeEvent.ChatAborted }
             }
         }
 

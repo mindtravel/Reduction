@@ -8,9 +8,9 @@ import com.mindtravel.reduction.runtime.api.materials.CardId
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import kotlinx.coroutines.CoroutineScope
@@ -40,12 +40,10 @@ class PhoneSyncQueueCancellationTest {
         val maximum = AtomicInteger()
         val routes = CopyOnWriteArrayList<String>()
         val card = Card(CardId("queue-sample"),"queue sample",document="healthy exchange survives")
-        val gateway = object : PcGateway {
+        val gateway = object : TestPcGateway() {
             override fun isConnected() = true
             override fun pairedHostKey(profile: PcProfile) = "fixture-pin"
             override fun publicKey() = "queue-fixture-phone"
-            override fun connect(profile: PcProfile) = Unit
-            override fun close() = Unit
             override fun info(profile: PcProfile) = error("unused")
             override fun exec(profile: PcProfile,command:String) = error("unused")
             override fun send(profile: PcProfile,command:String,input:ByteArray) = error("unpinned")
@@ -68,9 +66,9 @@ class PhoneSyncQueueCancellationTest {
                 }finally{active.decrementAndGet()}
             }
         }
-        val sync=PhoneSync(client,gateway,object:SettingsGateway{
-            override fun load()=AppSettings(pcHost=profile.host,pcPort=profile.port,pcUser=profile.user)
-        },CoroutineScope(Dispatchers.Unconfined))
+        val sync=PhoneSync(client,gateway,
+            TestSettingsGateway(AppSettings(pcHost=profile.host,pcPort=profile.port,pcUser=profile.user)),
+            CoroutineScope(Dispatchers.Unconfined))
         init {
             desktop.transaction{put(card)}
             val phoneId=BlobHash.of(gateway.publicKey().toByteArray()).value

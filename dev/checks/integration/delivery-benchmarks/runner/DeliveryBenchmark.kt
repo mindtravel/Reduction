@@ -140,7 +140,8 @@ private fun runCase(
             } ?: JSONObject.NULL)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
-        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.persona, case.request.orEmpty(), case.questionReply)
+        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes),
+            TimeUnit.SECONDS.toMillis(turnTimeoutSeconds), case.persona, case.request.orEmpty(), case.questionReply)
         delivery.startedNs = System.nanoTime()
         val submitted = if (attachment == null) chain.submitText(requireNotNull(case.request))
         else chain.submitAttachment(case.request.orEmpty(), attachment.name, "text/markdown", attachment.readText())
@@ -150,7 +151,8 @@ private fun runCase(
         val delivered = delivery.wait()
         // The asked workspace may report before or after its ticket ends; the card is what counts.
         // Beta's own delivery definition is the same: a ticket, a ready worker, a card and a reply.
-        if (delivery.sightings.any { it.ticketsTotal > 0 }) {
+        // A stopped ticket that made no progress in its turn budget cannot still write that card.
+        if (delivery.stopStalled == null && delivery.sightings.any { it.ticketsTotal > 0 }) {
             delivery.waitForCard({ chain.savedCards().isNotEmpty() }, DesktopBetaWorkspace.ID)
         }
         val endedWall = java.time.Instant.now()
@@ -657,6 +659,7 @@ private fun verdict(
     val ticket = last?.let { "${it.state}（项目 ${it.project}${if (it.endedReason.isNotBlank()) "，结束原因 ${it.endedReason}" else ""}）" }
         ?: "没有工单"
     val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
+    val stall = delivery.stopStalled
     // A push that never got the ticket moving still counts: the verdict names how many were sent.
     val stoppedAfter = when {
         deliveredForVerdict -> null
@@ -668,6 +671,7 @@ private fun verdict(
     val stop = when {
         stoppedAfter != null ->
             "未交付：第 $stoppedAfter 次推动「${case.questionReply}」后工单仍未完成，最新报告仍在停问"
+        stall != null -> TurnTimeouts.describeStop(case.questionReply, stall.state, stall.report, stall.pushes, stall.seconds)
         delivery.askedTooOften -> "未交付：向用户提问 ${delivery.questions.size} 次，超过 ${DeliveryRun.MAX_QUESTIONS} 次，这一轮提前结束"
         !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
         pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"

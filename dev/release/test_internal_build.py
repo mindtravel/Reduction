@@ -1,5 +1,7 @@
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -1356,12 +1358,32 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=False)
         reused = execute.call_args.args[0]
         self.assertNotIn(":verifyRelease", reused)
+        self.assertIn("--continue", reused)
         layout = builder.source_layout(self.repo)
         self.assertIn(layout.android_task + ":assembleInternal", reused)
         self.assertIn(layout.windows_task + ":installDist", reused)
         with patch.object(builder.subprocess, "run") as execute:
             builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=True)
         self.assertIn(":verifyRelease", execute.call_args.args[0])
+        self.assertIn("--continue", execute.call_args.args[0])
+
+    def test_gate_summary_reads_and_prints_every_failed_and_blocked_task(self):
+        record = {"passed": 4,
+                  "failed": [{"task": ":a:test", "message": "first"}, {"task": ":b:test", "message": "second"}],
+                  "notRun": [{"task": ":c:verify", "reason": "blocked by :a:test"}]}
+        path = self.repo / "build/reports/verify-release/summary.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(record))
+        self.assertEqual(record, builder.gate_summary(self.repo))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            builder.print_gate_summary(record)
+        text = output.getvalue()
+        self.assertIn("gate summary: 4 passed, 2 failed, 1 not run", text)
+        self.assertIn("FAILED :a:test: first", text)
+        self.assertIn("FAILED :b:test: second", text)
+        self.assertIn("NOT RUN :c:verify: blocked by :a:test", text)
+        self.assertIsNone(builder.gate_summary(self.repo / "missing"))
 
     def test_frontend_and_windows_packaging_overlap_in_the_internal_build(self):
         spans = {}

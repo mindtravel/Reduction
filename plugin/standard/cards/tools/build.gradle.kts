@@ -21,6 +21,7 @@ dependencies {
     compileOnly("org.json:json:20240303")
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    testImplementation(testFixtures(project(":runtime:loading")))
     testImplementation("junit:junit:4.13.2")
 }
 tasks.jar { archiveBaseName.set("card-tools") }

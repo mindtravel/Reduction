@@ -6,11 +6,13 @@ import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.data.storage.sqlite.ManagedSqliteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.AfterClass
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.CompletableFuture
@@ -115,8 +117,8 @@ class JdbcSqliteCloseTest {
         fun proof()=JSONObject().put("connectionClosed",connection.isClosed).put("attempts",attempts.get()).put("stored",readIndependently())
         fun observe(event:String,proof:JSONObject){trace+=JSONObject().put("event",event).put("proof",proof)}
         fun save(name:String) {
-            val output=System.getProperty("sqliteCloseEvidence")?:return
-            File(output,"$name.json").apply {parentFile!!.mkdirs();writeText(JSONObject().put("case",name).put("backend","jdbc").put("trace",JSONArray(trace)).toString(2))}
+            evidenceDirectory.mkdirs()
+            File(evidenceDirectory,"$name.json").writeText(JSONObject().put("case",name).put("backend","jdbc").put("trace",JSONArray(trace)).toString(2))
         }
         fun closeOnThread(name:String):Pair<Thread,CompletableFuture<Throwable?>> {
             val result=CompletableFuture<Throwable?>()
@@ -124,5 +126,26 @@ class JdbcSqliteCloseTest {
             return thread to result
         }
         override fun close() {release.countDown();runCatching{db.close()};connection.close()}
+    }
+
+    companion object {
+        private val evidenceDirectory: File = Files.createTempDirectory("sqlite-close-evidence").toFile()
+
+        // Verify the documented close state machine here instead of leaving traces for a
+        // second Gradle task to read.
+        @JvmStatic @AfterClass fun verifyEvidence() {
+            try {
+                val assets = File(requireNotNull(System.getProperty("reduction.webAssets")))
+                val repository = assets.parentFile.parentFile.parent
+                val process = ProcessBuilder("node",
+                    File(repository, "dev/checks/data/src/storage/sqlite/verify-state-traces.mjs").path,
+                    "--close-traces", evidenceDirectory.path,
+                    File(evidenceDirectory, "verified.json").path).redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                if (process.waitFor() != 0) fail("SQLite close state machine check failed:\n$output")
+            } finally {
+                evidenceDirectory.deleteRecursively()
+            }
+        }
     }
 }

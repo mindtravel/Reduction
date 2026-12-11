@@ -20,6 +20,7 @@ import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
@@ -39,6 +40,12 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostAuthority
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostDiagnostics
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostExecution
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostSessions
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostStorage
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostTools
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -117,24 +124,25 @@ class DesktopSuperAgentWorkspaceHostTest {
         override fun declarations()=emptyList<ToolSpec>()
         override fun execute(call:ToolCall,executionId:String,requestId:String)=error("No fixture core tool")
     }
-    private inner class Fixture(val name:String="one", val beta:Boolean=false):AutoCloseable {
+    private inner class Fixture(val name:String="one", val beta:Boolean=false, val userWritable:Boolean=true):AutoCloseable {
         val root=folder.newFolder(name)
         val state=File(root,if(beta)"native-runtime" else "state").apply{mkdirs()}
-        val workspace=(if(beta)File(state,"superagent-beta/workspace") else File(root,"workspace")).apply{mkdirs()}
-        val user=File(root,"user").apply{mkdirs()}
+        val bound=(if(beta)File(state,"superagent-beta/workspace") else File(root,"workspace")).apply{mkdirs()}
+        val workspace=(if(beta)File(root,"user") else bound).apply{mkdirs()}
         val source=PersonalStore(JdbcLedger(File(state,"personal.sqlite3")))
         val cards=CardRepository(source,File(state,"cache"))
         val io=Executors.newCachedThreadPool()
         val log=DiagnosticLog(File(state,"diagnostics"),"host-test",freeSpace={Long.MAX_VALUE})
         var workspaceRef=AssistantWorkspaceRef(if(beta)"beta" else name,"binding-1")
+        var ticketWorkspaceNames: List<String> = if(beta)listOf("demo") else emptyList()
         var authorized=true
         var forged=false
         val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","orchestrator-model","orchestrator-secret")))
         val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
         var settings=AppSettings(agentDirectories=if(beta)listOf(
-            AgentDirectory(workspace.path,true,projectId="beta"),
-            AgentDirectory(user.path,false,projectId="demo")) else
-            listOf(AgentDirectory(workspace.path,true,projectId="personal")),
+            AgentDirectory(bound.path,true,projectId="beta"),
+            AgentDirectory(workspace.path,userWritable,projectId="demo")) else
+            listOf(AgentDirectory(bound.path,true,projectId="personal")),
             roleModels=RoleModels(model,model,worker))
         var grant=if(beta)WorkspaceGrant(card=setOf("read","edit","deliver")) else WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"))
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
@@ -162,28 +170,67 @@ class DesktopSuperAgentWorkspaceHostTest {
         }
         fun host():DesktopSuperAgentWorkspaceHost {
             val project=if(beta)"beta" else "personal"
-            val binding=DesktopWorkspaceBinding(project,workspaceRef,workspace,source.libraryId.value)
+            val binding=DesktopWorkspaceBinding(project,workspaceRef,bound,source.libraryId.value)
             val platform = DesktopRuntime.company
             val sources = CardSources(File(state, "mounts.json"))
-            val roots = if (beta) ({ WorkspaceAccess.readAll(settings, { File(it) }).map { Path.of(it.root) to it.writable } }) else null
-            val repository = DesktopWorkspaceRepository(platform, project, workspace, { settings }, { grant }, cards, sources, listOf(state),
+            val roots:()->List<Pair<Path,Boolean>> = { WorkspaceAccess.readAll(settings, { File(it) }).map { Path.of(it.root) to it.writable } }
+            val repository = DesktopWorkspaceRepository(platform, project, bound, { settings }, { grant }, cards, sources, listOf(state),
                 roots = roots)
             val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources,
                 roots = roots) { _, _ -> }
-            return DesktopSuperAgentWorkspaceHost(binding,{settings},{grant},{ saved->check(authorized && saved.workspace==workspaceRef) },source,trusted,
-                modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
-                    requests+=request;modelEntered.countDown()
-                    modelRelease?.let{check(it.await(10,TimeUnit.SECONDS)) { "Fixture model was not released" }}
-                    request.cancellation.ensureActive()
-                    modelFailure?.let{throw it}
-                    onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
-                } },platform,workspaceCommandRunner(platform),WorkspaceChatAttachments(source),repository,factory,listOf(state),{},
-                {runtime,info->rolePrompt(runtime,info)},{_,_,_->emptyTools},{runtime,request->
-                    requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime,request)
-                },io,ambientEnvironment,null,null,
-                { info->log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
-                {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs,
-                enableSubagents=enableSubagents)
+            return DesktopSuperAgentWorkspaceHost(
+                binding = binding,
+                authority = WorkspaceHostAuthority(
+                    settings = { settings },
+                    grants = { grant },
+                    checkCurrent = { saved -> check(authorized && saved.workspace == workspaceRef) },
+                    ticketGrant = null,
+                    ticketWorkspaces = { ticketWorkspaceNames },
+                ),
+                sessions = WorkspaceHostSessions(
+                    gateway = modelGateway ?: object:TestChatGateway() { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
+                        requests+=request;modelEntered.countDown()
+                        modelRelease?.let{check(it.await(10,TimeUnit.SECONDS)) { "Fixture model was not released" }}
+                        request.cancellation.ensureActive()
+                        modelFailure?.let{throw it}
+                        onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
+                    } },
+                    ingress = trusted,
+                    attachments = WorkspaceChatAttachments(source),
+                    onOpen = {},
+                    prompt = { runtime, info -> rolePrompt(runtime, info) },
+                    validateImText = { text -> require(text.length <= 1000); text },
+                ),
+                storage = WorkspaceHostStorage(
+                    originals = source,
+                    repository = repository,
+                    toolFactory = factory,
+                    cardExists = { false },
+                ),
+                diagnostics = WorkspaceHostDiagnostics(
+                    span = { info -> log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
+                    observation = { _, type, _ -> observed += type },
+                    hostCause = {},
+                    hostNotice = {},
+                ),
+                execution = WorkspaceHostExecution(
+                    platform = platform,
+                    commandRunner = workspaceCommandRunner(platform),
+                    protectedRoots = listOf(state),
+                    commandAccess = { runtime, request ->
+                        requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime, request)
+                    },
+                    io = io,
+                    workerEnvironment = ambientEnvironment,
+                    jobs = null,
+                    children = null,
+                    enableShellJobs = enableJobs,
+                    enableSubagents = enableSubagents,
+                ),
+                tools = WorkspaceHostTools(
+                    orchestration = { _, _, _ -> emptyTools },
+                ),
+            )
         }
         val directoryFor: (String)->File = if(beta) { { File(state,"superagent-beta") } } else { { id -> File(File(state,"superagent-workspaces"),id) } }
         val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io,directoryFor)
@@ -746,9 +793,9 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertEquals("prepared-root-sentinel",File(info.directory,"prepared-tree.txt").readText())
         }
     }
-    /** docs/plugin/harness/superagent-delivery.md DV08: writable work starts in the user's folder, read-only work in its draft folder. */
-    @Test fun dv08ShellStartsInTheWorkspaceFolderWhenWritableAndInTheDraftFolderWhenReadOnly() {
-        Fixture().use { h->
+    /** docs/plugin/harness/superagent-delivery.md DV08: the worker always starts at /workspace; a read-only primary refuses writes and /work stays writable. */
+    @Test fun dv08ShellStartsInThePrimaryWorkspaceAndReadOnlyWritesAreRefused() {
+        Fixture(beta=true).use { h->
             val runtime=h.open();val info=h.worker(runtime)
             val command="printf 'made here' > made.txt; printf 'CWD=%s\\n' \"\$PWD\""
             val writable=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
@@ -759,21 +806,25 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertEquals("made here",File(h.workspace,"made.txt").readText())
             assertFalse(File(info.directory,"made.txt").exists())
         }
-        Fixture("two").use { h->
-            h.settings=h.settings.copy(agentDirectories=listOf(AgentDirectory(h.workspace.path,false,projectId="personal")))
+        Fixture("two", beta=true, userWritable=false).use { h->
             val runtime=h.open();val info=h.worker(runtime)
-            val command="printf 'made here' > made.txt; printf 'CWD=%s\\n' \"\$PWD\""
+            val command="cd /workspace; printf 'CWD=%s\\n' \"\$PWD\"; "+
+                "if printf 'made here' > made.txt 2>/dev/null; then echo WORKSPACE_WRITE_SUCCEEDED; else echo WORKSPACE_WRITE_REFUSED; fi; "+
+                "printf 'made in work' > /work/made.txt"
             val readOnly=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
                 ToolCall("dv08-read-only","shell",JSONObject().put("command",command).toString()),"dv08-read-only-execution","request")
             assertTrue(readOnly.text,readOnly.succeeded)
-            assertEquals(DesktopRuntime.company.shellPath(info.directory),JSONObject(readOnly.text).getString("cwd"))
-            assertEquals("made here",File(info.directory,"made.txt").readText())
+            assertEquals("/workspace",JSONObject(readOnly.text).getString("cwd"))
+            assertFalse(readOnly.text,JSONObject(readOnly.text).getJSONObject("workspace").getBoolean("writable"))
+            assertTrue(readOnly.text,JSONObject(readOnly.text).getString("output").contains("CWD=/workspace"))
+            assertTrue(readOnly.text,JSONObject(readOnly.text).getString("output").contains("WORKSPACE_WRITE_REFUSED"))
+            assertEquals("made in work",File(info.directory,"made.txt").readText())
             assertFalse(File(h.workspace,"made.txt").exists())
         }
     }
-    /** A file sent with the message is extra material under /input; the workspace folder stays the user's folder and stays writable. */
+    /** A file sent with the message is extra material under /input; the ticket's primary workspace stays the user's folder and stays writable. */
     @Test fun aChatAttachmentDoesNotReplaceOrLockTheWorkspaceFolder() {
-        Fixture().use { h->
+        Fixture(beta=true).use { h->
             val bytes="Attached original".toByteArray()
             h.source.transaction {
                 val digest=putBlob(bytes.inputStream())
@@ -781,8 +832,13 @@ class DesktopSuperAgentWorkspaceHostTest {
                     listOf(AttachmentRef(AttachmentId("attachment"),"attached.txt","text/plain",digest))))
             }
             File(h.workspace,"own.txt").writeText("workspace-own-file")
-            val runtime=h.open();h.submit(runtime)
-            val info=h.main(runtime)
+            val runtime=h.open()
+            val received=h.submit(runtime)
+            val info=h.worker(runtime)
+            runtime.command {
+                runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!
+                    .copy(origin=Origin(received.triggerId,listOf(received.triggerId))))
+            }.get(5,TimeUnit.SECONDS)
             val command="set -eu; cat /workspace/own.txt; printf written > /workspace/made.txt; printf '\\nINPUTS=%s\\n' \"\$(find /input -type f | wc -l)\""
             val result=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
                 ToolCall("attached","shell",JSONObject().put("command",command).put("timeoutSeconds",20).toString()),"attached-execution","request")
@@ -796,7 +852,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     }
     /** A shell call the host will not run comes back as a result the model can correct; it must not end the work. */
     @Test fun aShellCallOutsideItsLimitsIsRefusedWithAReasonInsteadOfFailingTheWork() {
-        Fixture().use { h->
+        Fixture(beta=true).use { h->
             val runtime=h.open();val info=h.worker(runtime);val tools=h.host().modelHost(runtime).tools(info,CancelSignal())
             fun refused(id:String,arguments:JSONObject,vararg words:String) {
                 val result=tools.execute(ToolCall(id,"shell",arguments.toString()),"$id-execution","request")
@@ -846,7 +902,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         }
     }
     @Test fun actualPrepareShellAndPromptUseTheSameDeclaredEnvironment() {
-        Fixture().use { h->
+        Fixture(beta=true).use { h->
             val prepare="mkdir -p \"\$DSH_SUPERAGENT_DIR\"; printf '%s|%s|%s' \"\$DSH_SUPERAGENT_NAME\" \"\$DSH_SUPERAGENT_TICKET\" \"\$DSH_SUPERAGENT_BLOCKED_COMMANDS\" > \"\$DSH_SUPERAGENT_DIR/prepared.txt\""
             h.initial=h.initial.copy(executor=h.initial.executor.copy(prepare=prepare,blockedCommands=listOf("curl","wget")))
             h.ambientEnvironment=mapOf("ALLOWED_AMBIENT" to "ambient-value","PRIVATE_TOKEN" to "must-not-enter-process-or-prompt")
@@ -882,7 +938,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertTrue(output,output.contains("AMBIENT=ambient-value"));assertTrue(output,output.contains("TOKEN=\n"))
                 assertEquals("private-original",privateFile.readText());assertEquals("input-original",File(h.workspace,"source.txt").readText())
                 val displayed=host.publicEnvironment(runtime,ticket)
-                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
+                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_WORKSPACE","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
                 assertTrue(displayed.all{environment[it.key]==it.value})
                 assertFalse(environment.containsKey("PRIVATE_TOKEN"));assertFalse(displayed.any{it.key=="ALLOWED_AMBIENT"})
                 assertFalse(displayed.any{it.key=="UNDECLARED_PRIVATE"})
@@ -902,7 +958,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         }
     }
     @Test fun nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs() {
-        Fixture().use { h->
+        Fixture(beta=true).use { h->
             File(h.workspace,"source.txt").writeText("input-original")
             val runtime=h.open();val info=h.worker(runtime);val bridge=h.host().modelHost(runtime);val tools=bridge.tools(info,CancelSignal())
             val created=tools.execute(ToolCall("private-card","card","{\"card\":\"PrivatePackage\",\"do\":{\"create\":\"<p>Frozen</p>\"}}"),"private-card-execution","request")

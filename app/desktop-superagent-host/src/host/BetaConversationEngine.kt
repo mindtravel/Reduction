@@ -38,6 +38,8 @@ internal class BetaConversationRuntime(
     val problem: String? = null,
     /** The step inbox pictures are written to; the workspace supplies it in the real host. */
     val inbox: SessionInbox? = null,
+    /** The workspaces the master may name this turn: names and writable flags, no paths. */
+    val workspaces: List<JSONObject> = emptyList(),
 )
 
 /**
@@ -86,7 +88,7 @@ internal class BetaConversationEngine(
                 callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
                 return
             }
-            betaPrompt(message.first, message.second)
+            betaPrompt(message.first, message.second, runtime.workspaces)
         } else text
         relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
         if (relay != null) runThroughRelay(runtime, relay, request, prompt, images, callbacks)

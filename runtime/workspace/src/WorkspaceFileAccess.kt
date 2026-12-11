@@ -25,20 +25,28 @@ class WorkspaceFileAccess(
      */
     private val allowBoundOverProtected: Boolean = false,
     /**
-     * The optional multi-root grant: canonical directories with their own writable flag. The
-     * single-root harness leaves this null and keeps behaving exactly as before.
+     * The directories this session may open by path right now: the ticket's workspaces plus its
+     * draft. Evaluated on every check so a workspace the master adds or revokes applies to the next
+     * call. There is no default; a caller without a ticket context must name its scope or reach
+     * nothing.
      */
-    roots: (() -> List<Pair<Path, Boolean>>)? = null
+    private val roots: () -> List<Pair<Path, Boolean>>,
+    /**
+     * The person's authorized folders at the time the tool was bound. A change here invalidates the
+     * binding; a change to the ticket's own workspace list does not, because that is the live [roots].
+     */
+    private val bindingRoots: () -> List<Pair<Path, Boolean>> = roots,
+    /**
+     * Ticket-owned scratch paths (its draft and inputs) that sit under an application directory the
+     * protected-root list would otherwise hide. They stay reachable only through the live [roots].
+     */
+    private val scratchRoots: () -> List<Path> = { emptyList() },
 ) : WorkspaceFilePolicy {
     private val bound = root.toPath().toRealPath()
     private val protectedPaths = protectedRoots.map { it.canonicalFile.toPath() }
-    private val initialWritable =
-        settings().agentDirectories.singleOrNull { it.projectId == project }?.writable ?: false
-    private val suppliedRoots: () -> List<Pair<Path, Boolean>> =
-        roots ?: { listOf(bound to initialWritable) }
-    /** The whole (path, writable) set seen at construction; any change invalidates the binding. */
+    /** The authorized set seen at construction; any change invalidates the binding. */
     private val authorized: List<Pair<Path, Boolean>> =
-        canonical(suppliedRoots()).sortedWith(primaryFirst())
+        canonical(bindingRoots()).sortedWith(primaryFirst())
 
     override fun requireBinding() = requireBinding(settings())
 
@@ -46,7 +54,7 @@ class WorkspaceFileAccess(
         val projectGrant = cfg.agentDirectories.singleOrNull { it.projectId == project }
         if (projectGrant == null || localPath(projectGrant.path).toPath().toRealPath() != bound)
             throw ToolProblem("permission", "工作区绑定已变化")
-        if (canonical(suppliedRoots()).sortedWith(primaryFirst()) != authorized)
+        if (canonical(bindingRoots()).sortedWith(primaryFirst()) != authorized)
             throw ToolProblem("permission", "工作区绑定已变化")
     }
 
@@ -55,27 +63,28 @@ class WorkspaceFileAccess(
         requireBinding(before)
         val access = requireNotNull(WorkspaceAccess.read(project,before,localPath))
         val writable = before.agentDirectories.single { it.projectId == project }.writable
-        val prohibited = protectedPaths + access.excluded.map { Path.of(it) }
         val check = {
             val current = settings()
             requireBinding(current)
             if (WorkspaceAccess.read(project,current,localPath) != access)
                 throw ToolProblem("permission", "Shell 运行期间工作区授权已变化，命令已停止")
         }
-        return WorkspaceShellBinding(writable, check, allowsPath = { path ->
-            path.startsWith(bound) && (allowBoundOverProtected || prohibited.none(path::startsWith))
-        }, mounts = mounts(before, writable))
+        return WorkspaceShellBinding(check, mounts(before, writable))
     }
 
-    /** Every authorized root the Shell may mount, the bound root first, each with its own exclusions. */
+    /** The ticket's live roots the Shell may mount, the bound root first, each with its own exclusions. */
     private fun mounts(cfg: WorkspaceDirectoryGrants, primaryWritable: Boolean): List<WorkspaceShellMount> {
         val nested = cfg.agentDirectories.filter { it.projectId.isNotBlank() }
             .map { localPath(it.path).canonicalFile.toPath() }
-        return authorized.map { (path, writable) ->
+        val named = cfg.agentDirectories.filter { it.projectId.isNotBlank() }
+            .associate { localPath(it.path).canonicalFile.toPath() to it.projectId }
+        return canonical(roots()).sortedWith(primaryFirst()).map { (path, writable) ->
             val excluded = (protectedPaths + nested.filter { it != path && it.startsWith(path) })
                 .distinctBy { it.toString() }
+            // The bound root belongs to the harness itself, not to a person's workspace.
             // The primary mount follows the live grant flag; the other roots follow their snapshot.
-            WorkspaceShellMount(path, if (path == bound) primaryWritable else writable, excluded)
+            WorkspaceShellMount(path, if (path == bound) primaryWritable else writable, excluded,
+                name = if (path == bound) "" else named[path].orEmpty())
         }
     }
 
@@ -115,10 +124,13 @@ class WorkspaceFileAccess(
      * every root, under a protected root, or inside another workspace nested under the chosen root.
      */
     private fun requireContaining(resolved: Path, cfg: WorkspaceDirectoryGrants): Pair<Path, Boolean> {
-        val containing = authorized.filter { resolved.startsWith(it.first) }
+        val containing = canonical(roots()).filter { resolved.startsWith(it.first) }
             .maxByOrNull { it.first.nameCount }
             ?: throw ToolProblem("permission", "源文件超出本工作区读取范围")
-        if (!(allowBoundOverProtected && resolved.startsWith(bound)) && protectedPaths.any(resolved::startsWith))
+        val scratch = scratchRoots()
+        val protectedExempt = allowBoundOverProtected && resolved.startsWith(bound) ||
+            scratch.any(resolved::startsWith)
+        if (!protectedExempt && protectedPaths.any(resolved::startsWith))
             throw ToolProblem("permission", "源文件超出本工作区读取范围")
         val otherProject = cfg.agentDirectories.any {
             if (it.projectId.isBlank()) false else {

@@ -13,8 +13,6 @@ import com.mindtravel.reduction.data.storage.library.LibraryId
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -38,22 +36,11 @@ class WorkspaceOriginalSyncTest {
         var returned: DispatchOrigin? = null
         fun run(origin: DispatchOrigin = this.origin, signal: CancelSignal = CancelSignal(), sync: () -> Unit = {}): DispatchOrigin =
             synchronizeWorkspaceOriginal(store, origin, signal) { calls++; sync() }.also { returned = it }
-        fun record(name: String, edge: String) {
-            System.getProperty("workspaceReceiptEvidence")?.let { dir ->
-                val snapshot = store.transaction { libraryId.value to message(message.id) }
-                val observation = JSONObject().put("event", edge).put("state", if (returned == null) "Saved" else "Ready")
-                    .put("returned", returned?.let { JSONObject().put("libraryId", it.libraryId).put("messageId", it.messageId) } ?: JSONObject.NULL)
-                    .put("beforeLibrary", origin.libraryId).put("afterLibrary", snapshot.first)
-                    .put("sameMessage", snapshot.second == message).put("syncCalls", calls)
-                File(dir).mkdirs(); File(dir, "sync-$name.json").writeText(JSONObject().put("trace", JSONArray().put(observation)).toString(2))
-            }
-        }
     }
     @Test fun textOnlyMessageStillSynchronizesAndReturnsPersistedIdentity() {
         val f = Fixture()
         assertEquals(f.origin, f.run())
         assertEquals(1, f.calls)
-        f.record("same", "SX01")
     }
     @Test fun libraryAdoptionReturnsIdentityReadAfterRealMigrationAndPreservesOriginalBytes() {
         val f = Fixture(true)
@@ -67,7 +54,6 @@ class WorkspaceOriginalSyncTest {
         val independent = PersonalStore(JdbcLedger(File(f.root, "personal.sqlite3")))
         assertEquals(adopted, independent.libraryId)
         assertEquals(f.message, independent.transaction { message(f.message.id) })
-        f.record("adopted", "SX02")
     }
     @Test fun wrongLibraryConversationTimestampAndManifestCannotStartSync() {
         val f = Fixture(true)
@@ -78,7 +64,6 @@ class WorkspaceOriginalSyncTest {
             ?: IllegalStateException::class.java) { f.run(origin) }
         assertEquals(0, f.calls)
         assertNull(f.returned)
-        f.record("identity", "SX04")
     }
     @Test fun synchronizationMustNotChangeTheCapturedBodyTimestampRoleOrAttachments() {
         val mutations: List<(PersonalMessage) -> PersonalMessage> = listOf(
@@ -95,16 +80,15 @@ class WorkspaceOriginalSyncTest {
                 }
             }
             assertNull(f.returned)
-            f.record("changed-$index", "SX04")
         }
     }
     @Test fun failedOrCancelledSyncCannotReturnASubmittableReference() {
         val failed = Fixture()
         assertThrows(IllegalStateException::class.java) { failed.run { error("transport unavailable") } }
-        assertNull(failed.returned); failed.record("failed", "SX03")
+        assertNull(failed.returned)
         val cancelled = Fixture(true)
         val signal = CancelSignal()
         assertThrows(CancellationException::class.java) { cancelled.run(signal = signal) { signal.cancel() } }
-        assertNull(cancelled.returned); cancelled.record("cancelled", "SX03")
+        assertNull(cancelled.returned)
     }
 }

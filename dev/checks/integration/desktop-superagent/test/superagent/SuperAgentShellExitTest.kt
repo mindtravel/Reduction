@@ -40,7 +40,8 @@ class SuperAgentShellExitTest {
         val signal = CancelSignal()
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", workspace,
             { AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, false, projectId = "personal"))) },
-            CardSources(File(state, "mounts.json")), listOf(state), permissions = { WorkspaceGrant(personal = true) })
+            CardSources(File(state, "mounts.json")), listOf(state), permissions = { WorkspaceGrant(personal = true) },
+            roots = { listOf(workspace.toPath().toRealPath() to false) })
         val shell = WorkspaceFileToolProvider.shell(DesktopRuntime.company, signal, { policy.requireBinding(); checkAccess() }, listOf(workspace, state), state,
             WorkspaceShellInputs(workspace, policy, TaskOriginals(File(state, "objects"), state), JSONObject()),
             { false }, { _, _ -> error("Card CLI was not enabled") }, workingDirectory = work)
@@ -203,30 +204,35 @@ class SuperAgentShellExitTest {
         val writable = directory.newFolder("mount-writable").canonicalFile
         File(readOnly, "seed.txt").writeText("seed")
         val state = directory.newFolder("mount-state")
+        val bound = File(state, "beta/workspace").apply { mkdirs() }.canonicalFile
         val work = directory.newFolder("mount-work")
         val signal = CancelSignal()
         val settings = AppSettings(agentDirectories = listOf(
+            AgentDirectory(bound.path, true, projectId = "beta"),
             AgentDirectory(primary.path, true, projectId = "personal"),
             AgentDirectory(readOnly.path, false, projectId = "readonly"),
             AgentDirectory(writable.path, true, projectId = "writable")))
-        val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", primary, { settings },
-            CardSources(File(state, "mounts.json")), listOf(state), { WorkspaceGrant(personal = true) }, null) {
-            listOf(
-                primary.toPath().toRealPath() to true,
-                readOnly.toPath().toRealPath() to false,
-                writable.toPath().toRealPath() to true
-            )
-        }
+        val policy = WorkspaceCardPolicy(DesktopRuntime.company, "beta", bound, { settings },
+            CardSources(File(state, "mounts.json")), listOf(state), { WorkspaceGrant(personal = true) }, null,
+            roots = {
+                listOf(
+                    bound.toPath().toRealPath() to true,
+                    primary.toPath().toRealPath() to true,
+                    readOnly.toPath().toRealPath() to false,
+                    writable.toPath().toRealPath() to true
+                )
+            })
         val shell = WorkspaceFileToolProvider.shell(DesktopRuntime.company, signal, { policy.requireBinding() },
             listOf(primary, state), state,
-            WorkspaceShellInputs(primary, policy, TaskOriginals(File(state, "objects"), state), JSONObject()),
+            WorkspaceShellInputs(primary, policy, TaskOriginals(File(state, "objects"), state), JSONObject(),
+                workspaces = { listOf("personal", "readonly", "writable") }),
             { false }, { _, _ -> error("Card CLI was not enabled") }, workingDirectory = work)
         try {
             val result = shell.executeWithOutcome(JSONObject().put("command", listOf(
                 "set -eu",
-                "test \"$(cat /workspace-roots/0/seed.txt)\" = seed",
-                "if (printf CHANGED > /workspace-roots/0/seed.txt) 2>/dev/null; then exit 7; fi",
-                "printf WORKS > /workspace-roots/1/created.txt",
+                "test \"$(cat /workspace-also/readonly/seed.txt)\" = seed",
+                "if (printf CHANGED > /workspace-also/readonly/seed.txt) 2>/dev/null; then exit 7; fi",
+                "printf WORKS > /workspace-also/writable/created.txt",
                 "printf MOUNT_OK"
             ).joinToString("\n")).toString())
             assertEquals(result.text, ToolExecution.Status.SUCCEEDED, result.status)

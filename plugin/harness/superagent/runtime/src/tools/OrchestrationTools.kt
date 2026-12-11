@@ -344,5 +344,14 @@ class OrchestrationTools(
     private fun encode(value: Any?): String = jsonText(value)
     private fun unwrap(error: Throwable): Throwable = if ((error is CompletionException || error is ExecutionException) && error.cause != null) unwrap(error.cause!!) else error
     private fun <T> completed(value: T): CompletionStage<T> = CompletableFuture.completedFuture(value)
-    companion object { const val IM_WORDS = 100; const val NOTE_WORDS = 30 }
+    companion object {
+        const val IM_WORDS = 100; const val NOTE_WORDS = 30
+
+        /**
+         * The orchestration tools the engine itself gives a role. Each is scoped by this class to
+         * the Session's own ticket, so the ticket grant only has to name host tools.
+         */
+        fun roleToolNames(worker: Boolean): Set<String> =
+            OrchestrationSchemas.definitions(worker, "").mapTo(linkedSetOf()) { it.spec.name }
+    }
 }

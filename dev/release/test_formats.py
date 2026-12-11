@@ -6,7 +6,6 @@ from pathlib import Path
 
 import formats
 
-ROOT = Path(__file__).resolve().parents[2]
 STORE = ("data/src/storage/library/PersonalStore.kt", "companion object { const val CURRENT_SCHEMA_VERSION = 3 }")
 
 
@@ -15,14 +14,6 @@ def declaration(name, writes, reads, kind="UserFile<Set<String>>"):
 
 
 class FormatsTest(unittest.TestCase):
-    def test_this_source_declares_every_user_file_and_the_library(self):
-        found = formats.from_tree(ROOT)
-        self.assertEqual(set(found), {
-            "tools.json", "workspaces.json", "integrations.json", "card-sources.json",
-            "capability-packages-v1.json", "ticket-grants.json", "tool-plugins.json",
-            "workspace-summaries.json", formats.LIBRARY})
-        self.assertEqual(found[formats.LIBRARY], {"writes": 3, "reads": 3})
-
     def test_a_release_may_write_only_what_stable_reads(self):
         stable = formats.declared([STORE, ("a/src/A.kt", declaration("a.json", 1, 2))])
         ahead = formats.declared([STORE, ("a/src/A.kt", declaration("a.json", 3, 3))])

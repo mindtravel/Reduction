@@ -11,7 +11,7 @@ import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONObject
@@ -62,16 +62,6 @@ class BetaConversationEngineTest {
         override fun resume(sessionId: String): CompletionStage<Unit> = error("resume is not used")
     }
 
-    private class RecordingCallbacks : ChatCallbacks {
-        val completed = mutableListOf<String>()
-        val failed = mutableListOf<String>()
-        override fun onToken(text: String) = Unit
-        override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
-        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
-        override fun onCompleted(text: String) { completed += text }
-        override fun onFailed(message: String) { failed += message }
-    }
-
     private fun request(turnId: String = "turn-9", text: String = "请读一下这张卡") =
         ChatRequest("", "test", listOf(ChatMessage(Role.USER, "旧的用户消息"), ChatMessage(Role.USER, text)),
             emptyList(), turnId = turnId)
@@ -80,7 +70,7 @@ class BetaConversationEngineTest {
         val sessions = FakeSessions(master)
         val submitted = StructuredReply("摘要。", "摘要。", "正文。")
         sessions.respond = { it.output(master, submitted.toJson().toString()) }
-        val callbacks = RecordingCallbacks()
+        val callbacks = TestChatCallbacks()
         BetaConversationEngine { BetaConversationRuntime(master, sessions) }
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(listOf(submitted.toJson().toString()), callbacks.completed)
@@ -93,7 +83,7 @@ class BetaConversationEngineTest {
     @Test fun idleWithoutOutputFailsOnce() {
         val sessions = FakeSessions(master)
         sessions.respond = { it.idle(master, false) }
-        val callbacks = RecordingCallbacks()
+        val callbacks = TestChatCallbacks()
         BetaConversationEngine { BetaConversationRuntime(master, sessions) }
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(emptyList<String>(), callbacks.completed)
@@ -103,7 +93,7 @@ class BetaConversationEngineTest {
     @Test fun anErrorFailsWithTheSessionMessage() {
         val sessions = FakeSessions(master)
         sessions.respond = { it.error(master, IllegalStateException("模型掉线")) }
-        val callbacks = RecordingCallbacks()
+        val callbacks = TestChatCallbacks()
         BetaConversationEngine { BetaConversationRuntime(master, sessions) }
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(emptyList<String>(), callbacks.completed)
@@ -118,7 +108,7 @@ class BetaConversationEngineTest {
             calls++
             if (calls > 1) listener.output(master, submitted.toJson().toString())
         }
-        val callbacks = RecordingCallbacks()
+        val callbacks = TestChatCallbacks()
         val engine = BetaConversationEngine(turnTimeoutMs = 150L) { BetaConversationRuntime(master, sessions) }
 
         engine.run(request("turn-1", "第一条"), ToolRegistry(emptyList()), callbacks)
@@ -137,7 +127,7 @@ class BetaConversationEngineTest {
             it.idle(master, false)
             it.error(master, IllegalStateException("迟到"))
         }
-        val callbacks = RecordingCallbacks()
+        val callbacks = TestChatCallbacks()
         BetaConversationEngine { BetaConversationRuntime(master, sessions) }
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(listOf(submitted), callbacks.completed)
@@ -149,7 +139,7 @@ class BetaConversationEngineTest {
         SessionInbox(JdbcSqliteDatabase(File(folder.newFolder("sessions"), "sessions.sqlite"))).use { inbox ->
             val sessions = FakeSessions(master)
             sessions.respond = { it.output(master, "纯文本也收到了") }
-            val callbacks = RecordingCallbacks()
+            val callbacks = TestChatCallbacks()
             val engine = BetaConversationEngine(diagnostics = log) {
                 // No master session was ensured, so appending the picture message is refused.
                 BetaConversationRuntime(master, sessions, inbox = inbox)

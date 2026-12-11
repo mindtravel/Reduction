@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.model.ChatRequest
@@ -81,11 +82,5 @@ class HarnessChatEngineTest {
         assertEquals(listOf("second"), second.requests)
     }
 
-    private object SilentCallbacks : ChatCallbacks {
-        override fun onToken(text: String) = Unit
-        override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
-        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
-        override fun onCompleted(text: String) = Unit
-        override fun onFailed(message: String) = Unit
-    }
+    private object SilentCallbacks : TestChatCallbacks()
 }

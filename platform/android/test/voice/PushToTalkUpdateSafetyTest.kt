@@ -3,10 +3,9 @@ package com.mindtravel.reduction.platform.android.voice
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
 import com.mindtravel.reduction.runtime.api.audio.WavCapture
-import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -22,7 +21,7 @@ class PushToTalkUpdateSafetyTest {
         val releaseSaving = CountDownLatch(1)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var microphone = false
-        val session = PushToTalkSession(object : SettingsGateway { override fun load() = AppSettings(apiKey = "fixture") },
+        val session = PushToTalkSession(TestSettingsGateway(AppSettings(apiKey = "fixture")),
             object : AudioGateway {
                 override fun transcribe(apiKey: String, wav: ByteArray): String {
                     transcribing.countDown(); check(releaseTranscription.await(5, TimeUnit.SECONDS)); return "保留这次输入"
@@ -35,7 +34,7 @@ class PushToTalkUpdateSafetyTest {
                 override fun stopRecording(): ByteArray { microphone = false; return ByteArray(2048) }
                 override fun cancelRecording() { microphone = false }
             }, { _, _, _, _ -> saving.countDown(); check(releaseSaving.await(5, TimeUnit.SECONDS)) },
-            object : EventSink { override fun emit(event: NativeEvent) {} }, scope)
+            TestEventSink(), scope)
         try {
             assertFalse(session.isActive())
             assertTrue(session.start("update-safety"))

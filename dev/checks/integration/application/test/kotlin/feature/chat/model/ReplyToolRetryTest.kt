@@ -10,8 +10,8 @@ import com.mindtravel.reduction.runtime.api.model.ModelPlan
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.model.modelBinding
@@ -54,13 +54,10 @@ class ReplyToolRetryTest {
         fun run() {
             val request = ChatRequest("key", "fixture", listOf(ChatMessage(Role.USER, "你看得到现在卡片布局有哪些变化")),
                 emptyList(), modelPlugin = "fixture", requireTool = true)
-            ChatSession(gateway, pause = {}).run(request, ToolRegistry(listOf(SubmitReplyTool())), object : ChatCallbacks {
-                override fun onToken(text: String) = Unit
-                override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
-                override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
-                override fun onCompleted(text: String) { completed += text }
-                override fun onFailed(message: String) { failed += message }
-            })
+            val callbacks = TestChatCallbacks()
+            ChatSession(gateway, pause = {}).run(request, ToolRegistry(listOf(SubmitReplyTool())), callbacks)
+            completed += callbacks.completed
+            failed += callbacks.failed
         }
     }
 

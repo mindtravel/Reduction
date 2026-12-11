@@ -33,6 +33,7 @@ import org.junit.Test
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 import java.net.InetSocketAddress
 import java.net.HttpURLConnection
 import java.net.URI
@@ -432,13 +433,24 @@ class ModelHarnessCombinationTest {
     companion object {
         private val observations: MutableList<JSONObject> = Collections.synchronizedList(mutableListOf())
         private fun observe(row: JSONObject) { observations += row }
-        @JvmStatic @AfterClass fun writeObservations() {
+        @JvmStatic @AfterClass fun verifyObservations() {
             val repository = System.getProperty("reduction.repository")
                 ?: File(requireNotNull(System.getProperty("reduction.webAssets"))).parentFile.parentFile.parent
-            val output = File(repository, "dev/checks/integration/application/build/reports/model-combinations/observed.json")
-            output.parentFile.mkdirs()
-            output.writeText(JSONObject().put("schema", 1).put("contract", "model-harness-boundary")
-                .put("observations", JSONArray(observations.toList())).toString(2))
+            // The documented state machine is checked here, in the test process, instead of
+            // leaving a JSON receipt for a second Gradle task to read.
+            val directory = Files.createTempDirectory("model-harness-observations").toFile()
+            try {
+                val observed = File(directory, "observed.json")
+                observed.writeText(JSONObject().put("schema", 1).put("contract", "model-harness-boundary")
+                    .put("observations", JSONArray(observations.toList())).toString(2))
+                val process = ProcessBuilder("node",
+                    File(repository, "dev/checks/plugin/model/model-combinations.mjs").path,
+                    "--observed", observed.path).redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                if (process.waitFor() != 0) fail("Model/harness documented-machine check failed:\n$output")
+            } finally {
+                directory.deleteRecursively()
+            }
         }
     }
 }
