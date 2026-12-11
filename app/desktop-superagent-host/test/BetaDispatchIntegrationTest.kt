@@ -151,7 +151,7 @@ class BetaDispatchIntegrationTest {
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
                 if (workerReadsTicketFirst && round == 1) {
-                    val ticket = Regex("ticket/([a-f0-9]{32})").find(workerRequests.last())?.groupValues?.get(1).orEmpty()
+                    val ticket = Regex("\"ticket_id\":\"([a-f0-9]{32})\"").find(workerRequests.last())?.groupValues?.get(1).orEmpty()
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_read",
                         JSONObject().put("resource", "ticket/$ticket").toString()))
                     onEvent(ChatStreamEvent.Finished("tool_calls"))
@@ -487,6 +487,7 @@ class BetaDispatchIntegrationTest {
     @Test fun theWorkerCanReadItsOwnTicket() {
         fixture("worker-read").use { h ->
             h.gateway.workerReadsTicketFirst = true
+            h.gateway.workerGate.countDown()
             h.submit("帮我整理卡片")
             h.await("the worker read and went on") { h.gateway.workerRounds.get() >= 2 }
             assertTrue(h.gateway.workerTools.first().contains("orchestrator_read"))

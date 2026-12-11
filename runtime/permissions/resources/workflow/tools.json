@@ -24,11 +24,7 @@
     "job_output",
     "job_kill",
     "search_cards",
-    "read_card",
-    "orchestrator_report",
-    "orchestrator_ack",
-    "orchestrator_trigger_handback",
-    "orchestrator_thread_unrelated"
+    "read_card"
   ],
   "windowsApiStaff": [
     "zhihu_cli"

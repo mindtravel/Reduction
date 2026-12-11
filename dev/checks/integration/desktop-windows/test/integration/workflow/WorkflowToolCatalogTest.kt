@@ -31,10 +31,6 @@ class WorkflowToolCatalogTest {
         "job_kill" to "SuperAgent registers the shell job tools in its own runtime.",
         "search_cards" to "CardReadTools registers the card reader.",
         "read_card" to "CardReadTools registers the card reader.",
-        "orchestrator_report" to "The superagent runtime registers the orchestration tools.",
-        "orchestrator_ack" to "The superagent runtime registers the orchestration tools.",
-        "orchestrator_trigger_handback" to "The superagent runtime registers the orchestration tools.",
-        "orchestrator_thread_unrelated" to "The superagent runtime registers the orchestration tools.",
     )
 
     // A role name the policy still accepts although no provider declares it. It gates the real
