@@ -8,38 +8,46 @@ import org.json.JSONObject
  * form is the only thing persisted, so the same bytes always describe the same permission.
  *
  * [workspace] is the retired per-workspace card grant, kept verbatim so card decisions have one
- * source. [capabilities] names the tools (the Capability names of the tool layer) a ticket may
- * call. A name that is not listed is refused; [LEGACY_ALL] is only written when an old ticket is
- * migrated and therefore inherits the old workspace gate unchanged.
+ * source. [groups] names the tool groups a fresh ticket may use; [capabilities] is the retired
+ * tool-name list, still read so an old row keeps exactly its old gate. A name that is not listed
+ * is refused; [LEGACY_ALL] is only written when an old ticket is migrated and therefore inherits
+ * the old workspace gate unchanged.
  */
 data class TicketGrant(
     val workspace: WorkspaceGrant = WorkspaceGrant(),
-    val capabilities: Set<String> = emptySet()
+    val capabilities: Set<String> = emptySet(),
+    val groups: Set<String> = emptySet()
 ) {
     init {
         require(capabilities.none { it.isBlank() }) { "能力名不能为空" }
+        require(groups.none { it.isBlank() }) { "工具组名不能为空" }
     }
 
     fun permitsCapability(name: String): Boolean =
         workspace.permitsTool(name) && (LEGACY_ALL in capabilities || name in capabilities)
 
+    /** A fresh grant names groups; the workspace's deny list still applies per tool. */
+    fun permitsGroup(id: String): Boolean = id in groups
+
     fun permitsCard(effect: String, name: String): Boolean = workspace.permits(effect, name)
 
-    /** A ticket that only reads: no write capability. */
+    /** A ticket that only reads: no write capability or write group. */
     fun readOnly(): TicketGrant = copy(
         workspace = workspace.copy(card = workspace.card.intersect(READ_EFFECTS)),
-        capabilities = MAIN_SESSION_CAPABILITIES
+        capabilities = MAIN_SESSION_CAPABILITIES,
+        groups = emptySet()
     )
 
     fun toJson(): JSONObject = JSONObject()
         .put("workspace", workspace.toJson())
         .put("capabilities", JSONArray(capabilities.sorted()))
+        .apply { if (groups.isNotEmpty()) put("groups", JSONArray(groups.sorted())) }
 
     companion object {
         /** A stored grant whose capabilities are "all"; only a migrated old ticket gets this. */
         const val LEGACY_ALL = "*"
 
-        private val keys = setOf("workspace", "capabilities")
+        private val keys = setOf("workspace", "capabilities", "groups")
 
         /** Fields an older release persisted on this grant; ignored so an old ticket still opens. */
         private val retiredKeys = setOf("folders", "network", "irreversible")
@@ -61,7 +69,8 @@ data class TicketGrant(
         fun readOnly(workspace: WorkspaceGrant = WorkspaceGrant()): TicketGrant =
             TicketGrant(
                 workspace = workspace.copy(card = workspace.card.intersect(readEffects)),
-                capabilities = MAIN_SESSION_CAPABILITIES
+                capabilities = MAIN_SESSION_CAPABILITIES,
+                groups = emptySet()
             )
 
         /**
@@ -90,7 +99,10 @@ data class TicketGrant(
             val capabilities = current.optJSONArray("capabilities")?.let { array ->
                 (0 until array.length()).map { array.opt(it) as? String ?: throw IllegalArgumentException("能力名不是字符串") }.toSet()
             } ?: throw IllegalArgumentException("工单授权缺少能力字段")
-            return TicketGrant(workspace, capabilities)
+            val groups = current.optJSONArray("groups")?.let { array ->
+                (0 until array.length()).map { array.opt(it) as? String ?: throw IllegalArgumentException("工具组名不是字符串") }.toSet()
+            } ?: emptySet()
+            return TicketGrant(workspace, capabilities, groups)
         }
 
         fun parse(text: String): TicketGrant = fromJson(JSONObject(text))
