@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from zipfile import ZipFile
 
+from release_protocol import sha256_bytes
 from verify_windows_receipts import REQUIRED, load_check_definitions
 import stages
 
@@ -70,12 +71,7 @@ def windows_checks_file():
 CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]))
                for definition in load_check_definitions(windows_checks_file()))
 
-CHECKS_BY_ID = {check.id: check for check in CHECKS}
 ALL_IDS = {check.id for check in CHECKS}
-
-
-def sha256_bytes(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path):

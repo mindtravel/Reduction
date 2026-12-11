@@ -19,23 +19,10 @@ import uuid
 from zipfile import ZipFile
 
 import dependency_preparation as dependencies
+from release_protocol import sha256_bytes
 from source_layout import recorded_layout
 
 REPO = Path(__file__).resolve().parents[2]
-
-# Packaged JARs the packager reads resources out of. The values say what each one
-# contributes, so these names live in one table instead of scattered literals.
-RESOURCE_JARS = {
-    "application.jar": "grouped-layout release settings and model catalog",
-    "config.jar": "standard-layout release settings",
-    "api.jar": "standard-layout model catalog and desktop defaults",
-    "core.jar": "workflow resources, prompts and skills",
-    "permissions.jar": "permission workflow resources",
-    "ui.jar": "compiled Web renderer assets",
-    "desktop.jar": "recorded source manifest and legacy configuration",
-    "desktop-host.jar": "separated desktop host recovery implementation",
-    "desktop-common.jar": "grouped desktop-common recovery implementation",
-}
 ENTRY_POINTS_BUNDLE = "entry-points.json"
 RELAY_BUNDLE = "relay"
 RELAY_PROGRAM_JARS = ("relay-supervisor.jar", "api.jar", "json-20240303.jar",
@@ -467,7 +454,7 @@ def stage_program_files(bundle, distribution):
 
 
 def digest(data):
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def source_bytes(hashes, name, root=None):

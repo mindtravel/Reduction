@@ -2,7 +2,6 @@
 import argparse
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,7 +25,7 @@ from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Trans
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
                                sha, windows_release_name)
 from release_protocol import (publication_manifest, validated_publication, sealed_route_update,
-                              store_route_tools, verify_route_tools)
+                              sha256_bytes, store_route_tools, verify_route_tools)
 from requirements import load_requirements
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -278,7 +277,7 @@ def _next_command(channel, failure=None):
 
 
 def fingerprint(data):
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def record_operator(review, folder):

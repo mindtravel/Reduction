@@ -103,7 +103,7 @@ from requirements import load_requirements
 from release_protocol import (require, sha, parse_manifest, assets, ANDROID_ASSET_KEYS, ANDROID_UPDATE_KEYS,
     parse_android_update_manifest, windows_release_name, check_windows_package, parse_windows_release,
     sealed_windows_assets, channel_manifest_url, artifact_files, validated_publication,
-    validated_route_update, approved_release, verify_route_tools)
+    validated_route_update, approved_release, verify_route_tools, sftp_path)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -131,11 +131,6 @@ def prefix_sha(path, size):
             digest.update(block)
             size -= len(block)
     return digest.hexdigest()
-
-
-def sftp_path(path):
-    require(not any(char in path for char in "\r\n\0"), "Invalid SFTP path")
-    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def verify_remote_file(name, digest):

@@ -68,7 +68,6 @@ class AndroidChannelsTest(unittest.TestCase):
             apk.parent.mkdir(parents=True, exist_ok=True)
             apk.write_bytes(f"signed {variant} {desired['versionCode']} fixture".encode())
         setter = self.enter(patch.object(publisher, "gradle", side_effect=build))
-        self.enter(patch.object(publisher, "tests_passed"))
         self.enter(patch.object(publisher, "apk_identity"))
         self.enter(patch.object(publisher, "embedded_source", return_value="a"*64))
         self.enter(patch.object(publisher, "embedded_channel", side_effect=lambda apk: channel_manifest_url(
