@@ -12,6 +12,7 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.ToolOperationRetry
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
@@ -42,6 +43,8 @@ fun workspaceToolFactory(
     roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
     /** The beta harness keeps its bound root under the runtime state directory. */
     allowBoundOverProtected: Boolean = false,
+    /** The desk's to-do tool; null means this host keeps no to-dos, so workers are not offered `todo`. */
+    memoTool: ChatTool? = null,
     registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit
 ): ToolFactory = DesktopWorkspaceToolFactory(platform) { context, catalog ->
     val binding = context.binding
@@ -110,6 +113,8 @@ fun workspaceToolFactory(
         WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json"))),
         WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
             discoveryEnabled = { allowed("alphaxiv_discover") },
-            organizeEnabled = { allowed("organize_cards") })
+            organizeEnabled = { allowed("organize_cards") },
+            memoTool = memoTool,
+            memoEnabled = { binding.grants().permitsTool("todo") })
     ) { registerBusiness(it, context.signal) }
 }

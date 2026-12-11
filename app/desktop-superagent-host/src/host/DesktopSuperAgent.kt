@@ -170,6 +170,8 @@ internal class DesktopSuperAgent(
     private val masterPrompt: (() -> String)? = null,
     /** The beta harness's one standing conversation relay; null leaves the old harness unchanged. */
     private val standing: BetaConversationRelay? = null,
+    /** The desk's one to-do tool, shared with the desktop so its program card follows every write. */
+    private val memoTool: ChatTool? = null,
 ) : SuperAgentWorkspaceHost, FolderTaskFacts {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val peerSettings = PeerSettingsGate(peer, settingsLock)
@@ -261,6 +263,7 @@ internal class DesktopSuperAgent(
             CardFiles(platform, cards, File(data, "exports"), privacy),
             cardSources, researchSettings, roots = roots,
             allowBoundOverProtected = builtinWorkspace.allowBoundOverProtected,
+            memoTool = memoTool,
             registerBusiness = registerNativeTools)
         val contextsForLogs = ConcurrentHashMap<String, DiagnosticSpan>()
         fun diagnostic(info: SessionInfo?) = contextsForLogs.computeIfAbsent(info?.id ?: "workspace") {

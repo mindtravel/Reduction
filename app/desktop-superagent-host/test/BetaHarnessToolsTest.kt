@@ -23,7 +23,7 @@ class BetaHarnessToolsTest {
         "orchestrator_reply", "orchestrator_eval", "orchestrator_ack", "orchestrator_settings_save",
         "orchestrator_policy_sync", "orchestrator_prompts_save", "orchestrator_ticket_retry",
         "orchestrator_thread_follow", "orchestrator_trigger_handback",
-        "write_file", "shell", "job_output", "subagent")
+        "write_file", "shell", "job_output", "subagent", "todo")
 
     private class RecordingTools(private val names: List<String>) : HarnessTools {
         val executed = mutableListOf<String>()
@@ -60,6 +60,30 @@ class BetaHarnessToolsTest {
         val worker = betaHarnessTools(session(SessionRole.worker), wrapped)
         assertSame(wrapped, worker)
         assertEquals(upstream, worker.declarations().map { it.name })
+    }
+
+    @Test fun theMasterSessionStillHasNoTodoTool() {
+        val wrapped = RecordingTools(upstream)
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
+        assertFalse(master.declarations().any { it.name == "todo" })
+        assertEquals(6, master.declarations().size)
+    }
+
+    @Test fun aWorkerCallToTodoReachesTheWrappedTool() {
+        val wrapped = RecordingTools(upstream)
+        val worker = betaHarnessTools(session(SessionRole.worker), wrapped)
+        val result = worker.execute(ToolCall("todo", "todo", """{"action":"list"}"""), "todo", "turn")
+        assertTrue(result.succeeded)
+        assertEquals(listOf("todo"), wrapped.executed)
+    }
+
+    @Test fun aMasterCallToTodoIsDeniedWithoutReachingTheWrappedTool() {
+        val wrapped = RecordingTools(upstream)
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
+        val result = master.execute(ToolCall("todo", "todo", """{"action":"add","text":"交周报"}"""), "todo", "turn")
+        assertFalse(result.succeeded)
+        assertEquals("unknown_tool", result.errorCode)
+        assertEquals(emptyList<String>(), wrapped.executed)
     }
 
     @Test fun unknownNamesNeverReachTheWrappedTools() {

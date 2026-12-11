@@ -38,6 +38,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             wrapTools = ::betaHarnessTools,
             masterPrompt = conversationHost::prompt,
             standing = conversationHost.relay,
+            memoTool = services.memoTool,
         )
         val harness = conversationHost.harness(desktopSuperAgentHarness(
             File(beta.stateDirectory, "assistant-questions.sqlite3"),
