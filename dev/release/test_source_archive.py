@@ -252,12 +252,20 @@ class SourceArchiveTest(unittest.TestCase):
     def test_the_frozen_source_is_exactly_what_git_tracks(self):
         # No list decides what counts as source. A check that reads a tracked file finds it in
         # the frozen tree too, so the gate cannot pass in the checkout and fail in the snapshot.
+        # Any path at all, including ones no rule ever named, is source once git tracks it.
+        self.write(".gitignore", b"ignored/\n")
+        names = ["docs/anything/new-design.md", "runtime/api/resources/prompts/catalog/runtime/x.txt",
+                 "some/new/top-level/file.bin", ".githooks/pre-commit", "dev/build/tool.mjs"]
+        for name in names:
+            self.write(name, b"tracked\n")
+        self.write("ignored/local.json", b"local\n")
+        self.commit()
+        self.write("untracked/but-not-ignored.txt", b"new\n")
         tracked = {name for name in subprocess.check_output(
-            ["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
-            if name and (ROOT / name).is_file()}
-        frozen = set(inventory(ROOT))
-        self.assertEqual(sorted(tracked - frozen), [])
-        self.assertEqual(sorted(frozen - tracked - MODEL_INPUTS), [])
+            ["git", "ls-files", "-z"], cwd=self.repo).decode("utf-8").split("\0") if name}
+        self.assertTrue(set(names) <= tracked)
+        self.assertEqual(set(inventory(self.repo)),
+                         (tracked - {"ignored/local.json"}) | {"untracked/but-not-ignored.txt"})
 
     def test_snapshot_walk_lists_only_selected_regular_files(self):
         # A snapshot is not a git checkout, so the tests enumerate it by walking. The
