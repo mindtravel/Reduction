@@ -14,7 +14,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceRepository
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
-import com.mindtravel.reduction.plugin.tool.workspace.additionalShellRoots
+import com.mindtravel.reduction.runtime.api.workflow.additionalShellRoots
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.executionFile
 import com.mindtravel.reduction.runtime.platform.shellPath
