@@ -603,6 +603,16 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertTrue(any("-Command" in row for row in calls[installs[0] + 1:]))
         self.assertFalse(any("-Recover" in row for row in calls))
 
+    def test_install_places_phone_files_in_the_data_directory_powershell_names_with_crlf(self):
+        # PowerShell ends the line it prints with CR LF. A kept CR names a sibling directory
+        # the desktop never serves from.
+        self.install_fixture()
+        data = self.work / "windows-data"
+        result = self.run_entry("install", "beta", self.version, FIXTURE_DATA_DIR=str(data) + "\r")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((data / "updates" / "beta" / "manifest.json").is_file())
+        self.assertEqual([path.name for path in self.work.iterdir() if "\r" in path.name], [])
+
     def test_install_uses_the_seal_without_a_publication_receipt(self):
         path, _ = self.install_fixture()
         self.assertFalse(path.with_name("verified.json").exists())

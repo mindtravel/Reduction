@@ -342,6 +342,8 @@ desktop_data_directory() {
         if(!(Test-Path -LiteralPath \$configPath -PathType Leaf)){ exit 1 }
         (Get-Content -LiteralPath \$configPath -Raw | ConvertFrom-Json).DataDir
     ")" || return 1
+    # PowerShell ends its line with CR LF; a kept CR would name a different directory.
+    windows="${windows//$'\r'/}"
     [ -n "$windows" ] || return 1
     wslpath -u "$windows"
 }
