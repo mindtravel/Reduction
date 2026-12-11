@@ -84,4 +84,4 @@ Desktop 必须传入实际 PersonalStore、ChatGateway、卡片服务、当前�
 
 ## 验收
 
-对应测试为 [DesktopSuperAgentWorkspaceHostTest](../../../../dev/checks/integration/desktop-superagent/test/superagent/DesktopSuperAgentWorkspaceHostTest.kt)。测试从实际 SQLite、模型请求、文件和卡片结果验证 DH01–DH13，覆盖原对话 Outbox 回执、重启、跨工作区、撤权、取消尚未打开的运行时以及状态目录链接反例。正式 Desktop/Phone 入口装配和端到端验收另行完成，本文不把隔离宿主测试当作产品切换。
+对应测试为 [BetaWorkspaceTest](../../../../app/desktop-superagent-host/test/BetaWorkspaceTest.kt)。测试从实际 SQLite、模型请求、文件和卡片结果验证 DH01–DH13，覆盖原对话 Outbox 回执、重启、跨工作区、撤权、取消尚未打开的运行时以及状态目录链接反例。正式 Desktop/Phone 入口装配和端到端验收另行完成，本文不把隔离宿主测试当作产品切换。

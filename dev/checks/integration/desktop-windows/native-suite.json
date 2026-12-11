@@ -33,34 +33,6 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.checks.desktopwindows.integration.workflow.SuperAgentDesktopEntryTest",
-    "owner": ":dev:checks:integration:desktop-windows",
-    "tests": 21,
-    "methods": [
-      "aSlowOldSettingsReadCannotOverwriteANewerWorkspaceAuthorization",
-      "aVoiceOriginalGetsAnAssistantSummaryAndPlaysItOnce",
-      "assistantOriginalWaitsForConfigurationThenCreatesARealFileAndReturnsToTheOriginalConversation",
-      "assistantQuestionUsesTheHarnessAndRejectsAQuestionFromAnOldWorkspaceScope",
-      "assistantRoutesAComplexTaskAndTwoNativeSubagentsReturnVerifiedResults",
-      "attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce",
-      "backendShutdownWaitsForActualModelExitBeforeReturningAndRejectsLateTools",
-      "changedOriginIsRejectedBeforeAnyTriggerOrNotificationIsRegistered",
-      "failedOwnerCloseCanRetryTheRetainedRuntimeWithoutRepeatingWork",
-      "failedRetirementCannotBeHiddenByOpeningAndReadingAReplacementBinding",
-      "harnessOwnerKeepsFailedCloseOwnedAndCreatesTheReplacementAfterConfirmedClose",
-      "harnessSwitchRejectsConcurrentRequestsUntilTheOldHarnessCloses",
-      "harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories",
-      "manualStopFencesTheStillRunningModelBeforeItsToolCanWrite",
-      "newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets",
-      "panelReturnsOriginalConflictAndReopensTheSameSettingsAfterScopeRotates",
-      "permissionChangeKeepsTheSameTasksSessionsSourceAndDeliveryHistory",
-      "releaseTrialResearchesOrcaInsideTheKnowledgeWorkspace",
-      "unavailableSummaryStillDeliversTheOriginalResult",
-      "unbindingAndRebindingChangesTheGenerationWhileOrdinaryReopenKeepsIt",
-      "workspaceAuthorizationCanBeReadDuringAPersonalLibraryTransaction"
-    ]
-  },
-  {
     "name": "com.mindtravel.reduction.platform.windows.host.WindowsPlatformDiscoveryTest",
     "owner": ":platform:windows",
     "tests": 1,

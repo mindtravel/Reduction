@@ -151,39 +151,6 @@ class SessionStoreTest {
     }
 
 
-    @Test fun severalWorkspaceScopesCanShareTheDeliveryTablesAndQuestionRows() {
-        val target = file()
-        SessionStore.install(target)
-        QuestionStore(JdbcLedger(target), sessionLog = true)
-            .save("question-1", "project", "scope", "Continue?", JSONArray(), "super", "")
-        val host = object : ConversationDeliveryHost {
-            override val lifetime = CancelSignal()
-            override fun <T> authorized(scope: ConversationDeliveryScope, access: ConversationDeliveryAccess, action: () -> T): T = action()
-            override fun channelAllowed(scope: ConversationDeliveryScope, route: ConversationDeliveryRoute) = false
-            override fun <T : Any> withCurrentOutbound(message: OutboundMessage, action: () -> T): T? = null
-            override fun counterpart(scope: ConversationDeliveryScope, recipient: String): String? = null
-            override fun desktop(scope: ConversationDeliveryScope): ConversationDeliveryReceiver? = null
-            override fun confirmed(message: OutboundMessage, result: SendResult) = CompletableFuture.completedFuture(Unit)
-            override fun wake(scope: ConversationDeliveryScope) = Unit
-            override fun observe(scope: ConversationDeliveryScope, type: String, value: JSONObject) = Unit
-        }
-        val first = SuperAgentConversationDelivery(
-            ConversationDeliveryScope("workspace-1", "binding-1", "library-1"), JdbcSqliteDatabase(target), host)
-        val second = SuperAgentConversationDelivery(
-            ConversationDeliveryScope("workspace-2", "binding-2", "library-1"), JdbcSqliteDatabase(target), host)
-        try {
-            JdbcSqliteDatabase(target).use { database ->
-                database.withSession { sql ->
-                    assertEquals(2, sql.query("SELECT * FROM conversation_delivery_schema").size)
-                    assertEquals(1, sql.query("SELECT * FROM super_question").size)
-                }
-            }
-        } finally {
-            first.close()
-            second.close()
-        }
-    }
-
     @Test fun projectionsRebuildFromTheLogAlone() {
         val target = file()
         SessionStore.install(target)

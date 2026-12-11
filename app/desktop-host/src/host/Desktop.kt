@@ -5,7 +5,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
@@ -125,7 +125,7 @@ class Desktop(
         } else AccountHandler { 404 to "{}" }
     }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
-    private val personalWorkspace = DesktopPersonalWorkspace(data)
+    private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
     internal fun serverReady() = workspaceStartup.serverReady()
@@ -274,7 +274,9 @@ class Desktop(
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
-        require(args.isEmpty() || args.keySet() == setOf("kind") && args.getString("kind") == WORKSPACE_HARNESS) {
+        val requested = args.optString("kind")
+        require(args.isEmpty() || args.keySet() == setOf("kind") &&
+            (requested == WORKSPACE_HARNESS || requested == "superagent")) {
             "The desktop has one workspace harness"
         }
         return JSONObject().put("kind", WORKSPACE_HARNESS)
@@ -391,19 +393,7 @@ class Desktop(
         },
         cardsThroughWorkspace = true,
         extensions = { sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) } },
-        recordQuestion = { turn, prompt, request ->
-            if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
-        },
-        target = { origin, harness ->
-            origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
-        },
         consultation = { _, project, question -> workspaces.read(project, question) },
-        onWorkspaceQuestion = { _, project, expectedScope, turn, prompt, request ->
-            val harness = workspaces
-            require(harness.scope(project) == expectedScope) { "工作区绑定或任务 Harness 已变化" }
-            pendingQuestion = SpokenQuestion(prompt, emptyList(), harness.ask(project, turn, prompt, emptyList(), request))
-        },
         journal = personalLog,
         summarizeDelivery = { request, reply, diagnostic ->
             com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(
@@ -491,19 +481,12 @@ class Desktop(
     @Volatile private var petLine = ""
     @Volatile private var petLineId = 0L
 
-    private data class SpokenQuestion(val prompt:String,val choices:List<String>,val reference:JSONObject)
-    @Volatile private var pendingQuestion: SpokenQuestion? = null
-    @Volatile private var petQuestion: JSONObject? = null
-    private fun recordSpokenQuestion(project:String,turn:String,prompt:String,choices:List<String>,subjectContext:String=""){
-        pendingQuestion=SpokenQuestion(prompt,choices,workspaces.ask(project,turn,prompt,choices,subjectContext))
-    }
     private var petChoices = emptyList<String>()
     @Volatile private var petKind = "say"
     @Volatile private var petReview: Pair<String, String>? = null
 
     /** [kind] is "say" for something to read, "dictation" for text the pet is to put on the clipboard. */
     @Synchronized private fun petSays(line: String, kind: String = "say", choices: List<String> = emptyList()) {
-        if(kind!="question")petQuestion=null
         petChoices = choices
         petLine = line.trim()
         petKind = kind
@@ -527,7 +510,6 @@ class Desktop(
                 put("replyTheme", JSONObject().put("surface", color(palette.surface))
                     .put("ink", color(palette.ink)).put("border", color(palette.border)))
             }
-            petQuestion?.let { put("questionRef",it) }
             petReview?.let { (id, name) -> put("reviewId", id).put("reviewCard", name) }
         }
         .put("ready", voiceSettings.audioHandle("asr").isNotBlank())
@@ -638,15 +620,10 @@ class Desktop(
                 }
                 is NativeEvent.TtsStart -> petSpeaking = true
                 is NativeEvent.TtsDone, is NativeEvent.TtsStopped, is NativeEvent.TtsError -> petSpeaking = false
-                is NativeEvent.ChatAborted -> { pendingQuestion = null; petSpeaking = false }
-                is NativeEvent.ChatDone -> {
-                    val question = pendingQuestion
-                    pendingQuestion = null
-                    if (question == null) petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
-                    else synchronized(this) { petQuestion=question.reference;petSays(question.prompt,"question",question.choices) }
-                }
+                is NativeEvent.ChatAborted -> { petSpeaking = false }
+                is NativeEvent.ChatDone ->
+                    petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
                 is NativeEvent.ChatError -> {
-                    pendingQuestion = null
                     petSpeaking = false
                     petSays(event.message)
                 }
@@ -664,7 +641,7 @@ class Desktop(
         }
         conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {
-                if (petQuestion == null) petSays(text)
+                petSays(text)
                 speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
             }
         }

@@ -28,7 +28,7 @@ class EntryPointsTest {
     }
 
     /** The packaged desktop finds the beta harness through ServiceLoader, not through a host name. */
-    @Test fun distributionCarriesBothHarnessPluginsInOneServiceFile() {
+    @Test fun distributionCarriesTheBetaHarnessInItsServiceFile() {
         val configured = System.getProperty("reduction.distribution")
             ?: throw AssertionError("reduction.distribution is not configured")
         val lib = File(File(configured), "lib")
@@ -43,9 +43,7 @@ class EntryPointsTest {
         assertTrue("the packaged desktop carries a harness service file", declarations.isNotEmpty())
         val text = declarations.joinToString("\n") { it.second }
         val beta = "com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentBetaHarnessPlugin"
-        val old = "com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentHarnessPlugin"
         assertTrue("beta harness is declared in $service", beta in text)
-        assertTrue("old harness stays selectable in $service", old in text)
         val jar = declarations.first { beta in it.second }.first
         ZipFile(jar).use { archive ->
             assertTrue("$beta is in ${jar.name}", archive.getEntry(beta.replace('.', '/') + ".class") != null)

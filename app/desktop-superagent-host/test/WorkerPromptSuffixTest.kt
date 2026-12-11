@@ -7,31 +7,23 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Only beta workers get the card-delivery rule; the orchestrator and the old harness do not. */
+/** Only workers get the card-delivery rule; the master session gets its own prompt. */
 class WorkerPromptSuffixTest {
     private val suffix = ModelText.text("harness/superagent-beta/worker/delivery")
 
     @Test
-    fun betaWorkerPromptAppendsTheCardDeliveryRule() {
-        val prompt = composedSessionPrompt(SessionRole.worker, null, { "BASE" }, suffix)
+    fun workerPromptAppendsTheCardDeliveryRule() {
+        val prompt = composedSessionPrompt(SessionRole.worker) { "BASE" }
 
         assertEquals("BASE\n\n$suffix", prompt)
         assertTrue(prompt.contains("card 工具"))
     }
 
     @Test
-    fun betaOrchestratorKeepsOnlyTheMasterPrompt() {
-        val prompt = composedSessionPrompt(SessionRole.orchestrator, { "MASTER" }, { "BASE" }, suffix)
+    fun orchestratorKeepsOnlyTheMasterPrompt() {
+        val prompt = composedSessionPrompt(SessionRole.orchestrator) { "BASE" }
 
-        assertEquals("MASTER", prompt)
+        assertEquals(betaMasterPrompt(), prompt)
         assertFalse(prompt.contains(suffix))
-    }
-
-    @Test
-    fun oldHarnessWorkerHasNoRule() {
-        val prompt = composedSessionPrompt(SessionRole.worker, null, { "BASE" }, null)
-
-        assertEquals("BASE", prompt)
-        assertFalse(prompt.contains("harness/superagent-beta/worker/delivery"))
     }
 }

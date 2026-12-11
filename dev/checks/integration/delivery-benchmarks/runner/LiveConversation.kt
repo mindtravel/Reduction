@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.RequestBrief
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
@@ -36,14 +35,8 @@ internal data class HardCheckResult(val passed: Boolean, val failure: String?) {
     }
 }
 
-/**
- * The two chains ask different things of a conversation. The old assistant rewrites the user's
- * words into one self-contained brief per hand-over; beta hands the user's own words to one live
- * ticket and expects the ticket's worker inputs to carry them. The rule set is chosen per run, so
- * a beta conversation never fails an old-chain rule and vice versa.
- */
+/** The one rule set: beta hands the user's own words to one live ticket and checks its inputs. */
 internal enum class LiveRuleSet(val label: String) {
-    OLD("旧链路规则（assistant 改写需求正文）"),
     BETA("beta 规则（一张工单 + 执行者输入自足）"),
 }
 
@@ -96,82 +89,25 @@ internal object LiveCaseChecks {
         cardExists: Boolean,
         requestBriefs: List<String>,
         conversation: List<String>,
-        ruleSet: LiveRuleSet = LiveRuleSet.OLD,
+        ruleSet: LiveRuleSet = LiveRuleSet.BETA,
         beta: BetaTicketFacts? = null,
         requiredWorkerRules: List<String> = emptyList(),
     ): HardCheckResult {
         if (turns.isEmpty()) return HardCheckResult(false, "没有可测量的轮次")
-
-        if (ruleSet == LiveRuleSet.BETA) {
-            val facts = beta ?: return HardCheckResult(false, "beta 规则缺少工单输入记录")
-            if (facts.ticketCount != 1) {
-                return HardCheckResult(false, "beta 对话应只产生一张工单，实际 ${facts.ticketCount} 张")
-            }
-            // A live ticket must keep receiving the conversation: with more than one turn, the
-            // worker needs more than the origin trigger. The rules check below then proves the
-            // particular follow-ups (and their rules) actually arrived.
-            if (turns.size > 1 && facts.deliveredFollowUps.isEmpty() && facts.workerInputs.size <= 1) {
-                return HardCheckResult(false, "后续消息没有送到正在执行的工单")
-            }
-            val received = facts.workerInputs.joinToString("\n")
-            requiredWorkerRules.firstOrNull { it !in received }?.let { rule ->
-                return HardCheckResult(false, "执行者的输入缺少用户说过的规则「$rule」")
-            }
-        } else {
-            val repeated = requestBriefs.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
-            if (repeated != null) {
-                return HardCheckResult(false, "有${repeated.value}条请求带着同一份需求正文：" + repeated.key.take(60))
-            }
-            for (brief in requestBriefs) {
-                val pointer = RequestBrief.pointerIn(brief)
-                if (pointer != null) {
-                    return HardCheckResult(false, "需求正文里有指向对话的说法「$pointer」：" + brief.take(60))
-                }
-            }
+        val facts = beta ?: return HardCheckResult(false, "beta 规则缺少工单输入记录")
+        if (facts.ticketCount != 1) {
+            return HardCheckResult(false, "beta 对话应只产生一张工单，实际 ${facts.ticketCount} 张")
         }
-
-        // The spoken cues belong to the old assistant's turn machinery. Beta's master is prompted
-        // and relayed on its own path and never emits them, so those rules are old-chain only.
-        if (ruleSet == LiveRuleSet.OLD) for (turn in turns) {
-            val handed = turn.requestProjects.map { ChatController.handedOver(it) }
-            val waiting = turn.spoken.withIndex().filter { isWaiting(it.value) }
-            if (turn.toolCalls.any { it in LIVE_READ_TOOLS }) {
-                if (waiting.size != 1) {
-                    return HardCheckResult(false, "第${turn.turn}轮调用了读工具，但「${ChatController.WAITING}」被念了${waiting.size}次，应恰好1次")
-                }
-                val replySpeech = turn.spoken.indexOfLast { !isControlSpeech(turn, it) }
-                if (replySpeech < 0) {
-                    return HardCheckResult(false, "第${turn.turn}轮调用了读工具，但回复没有说话")
-                }
-                if (waiting.single().index > replySpeech) {
-                    return HardCheckResult(false, "第${turn.turn}轮先回答了才说「${ChatController.WAITING}」，等待提示应在回复前")
-                }
-            }
-            for ((project, phrase) in turn.requestProjects.zip(handed)) {
-                if (turn.spoken.none { it.trim() == phrase }) {
-                    return HardCheckResult(false, "第${turn.turn}轮把需求交给 $project，但没有念「$phrase」")
-                }
-            }
-            if (turn.toolCalls.isEmpty()) {
-                if (waiting.isNotEmpty()) {
-                    return HardCheckResult(false, "第${turn.turn}轮没有工具调用，却念了「${ChatController.WAITING}」")
-                }
-                if (turn.spoken.any(::isHandedOver)) {
-                    return HardCheckResult(false, "第${turn.turn}轮没有工具调用，却念了交出去的话")
-                }
-            }
+        // A live ticket must keep receiving the conversation: with more than one turn, the
+        // worker needs more than the origin trigger. The rules check below then proves the
+        // particular follow-ups (and their rules) actually arrived.
+        if (turns.size > 1 && facts.deliveredFollowUps.isEmpty() && facts.workerInputs.size <= 1) {
+            return HardCheckResult(false, "后续消息没有送到正在执行的工单")
         }
-
-        if (ruleSet == LiveRuleSet.OLD) {
-            if (conversation.any { it.contains(ChatController.WAITING) }) {
-                return HardCheckResult(false, "保存的对话里出现了口播提示「${ChatController.WAITING}」")
-            }
-            val handedPhrases = turns.flatMap { turn -> turn.requestProjects.map { ChatController.handedOver(it) } }.distinct()
-            handedPhrases.firstOrNull { phrase -> conversation.any { it.contains(phrase) } }?.let { phrase ->
-                return HardCheckResult(false, "保存的对话里出现了口播「$phrase」")
-            }
+        val received = facts.workerInputs.joinToString("\n")
+        requiredWorkerRules.firstOrNull { it !in received }?.let { rule ->
+            return HardCheckResult(false, "执行者的输入缺少用户说过的规则「$rule」")
         }
-
         if (!cardExists) return HardCheckResult(false, "最后没有卡片")
         return HardCheckResult.PASSED
     }

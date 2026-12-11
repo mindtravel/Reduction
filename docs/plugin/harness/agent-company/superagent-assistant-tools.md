@@ -68,6 +68,6 @@ AR01 读取运行库的结果正文和分页版本，核对授权轮换和重开
 
 ## 验证范围
 
-[工具测试](../../../../dev/checks/integration/superagent-runtime/test/SuperAgentAssistantToolsTest.kt) 使用实际工具声明、实际 AssistantIngress/Engine 和 SQLite Store。外部平台的持久消息读取、授权及通知登记使用明确替身。测试包括完整 brief 保存、缺少或过短 brief 的拒绝、只指向对话的短语拒绝、跨端重放、过滤、真实查询、撤权、旧字段与身份注入拒绝、非 UUID 查询及错误宿主回执；轨迹由真实工具调用和存储回读生成。
+[运行时测试](../../../../dev/checks/integration/superagent-runtime/test/SuperAgentWorkspaceRuntimeTest.kt) 使用实际工具声明、实际 AssistantIngress/Engine 和 SQLite Store。外部平台的持久消息读取、授权及通知登记使用明确替身。测试包括完整 brief 保存、缺少或过短 brief 的拒绝、只指向对话的短语拒绝、跨端重放、过滤、真实查询、撤权、旧字段与身份注入拒绝、非 UUID 查询及错误宿主回执；轨迹由真实工具调用和存储回读生成。
 
 这组测试不代替 Desktop、Phone 的配对认证、同步、通知和语音实际入口验收。平台必须把同一 binding 直接交给聊天层与手机代理，不能再经过旧 `DelegateTaskTool` 或旧 `AssistantTools` 的工单包装。

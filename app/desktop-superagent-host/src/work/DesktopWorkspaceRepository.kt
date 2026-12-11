@@ -22,11 +22,10 @@ class DesktopWorkspaceRepository(
     sources: CardSources,
     protectedRoots: List<File>,
     roots: (() -> List<Pair<Path, Boolean>>)? = null,
-    allowBoundOverProtected: Boolean = false
 ) : WorkspaceRepository {
     private val scope = cards.cardWriteScope()
     private val policy = WorkspaceCardPolicy(platform, project, root, settings, sources, protectedRoots, grants,
-        roots = roots, allowBoundOverProtected = allowBoundOverProtected)
+        roots = roots, allowBoundOverProtected = true)
 
     override fun current(): WorkspaceAccess {
         check(cards.cardWriteScope() == scope) { "Card library binding changed" }

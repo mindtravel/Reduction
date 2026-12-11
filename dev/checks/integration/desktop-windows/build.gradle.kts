@@ -92,32 +92,12 @@ tasks.named<KotlinCompile>("compileTestKotlin") {
         "-Xfriend-paths=" + friendJars.files.sortedBy { it.path }.joinToString(",") { it.absolutePath }
     })
 }
-val desktopSuperAgentEvidence = layout.buildDirectory.dir("reports/superagent-desktop-entry")
 tasks.test {
     // The desktop platform resolves the CARD worker from REDUCTION_ROOT; Gradle runs
     // tests with the module directory as user.dir.
     environment("REDUCTION_ROOT", rootDir.absolutePath)
-    systemProperty("desktopSuperAgentEvidence", desktopSuperAgentEvidence.get().asFile.absolutePath)
-    outputs.dir(desktopSuperAgentEvidence)
-    doFirst { delete(desktopSuperAgentEvidence) }
 }
 
-val verifySuperAgentDesktopEntry by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    val report = desktopSuperAgentEvidence.get().asFile
-    commandLine("node", "dev/checks/platform/windows/superagent-desktop-entry.mjs", report, report.resolve("verified.json"))
-    inputs.dir(report)
-    inputs.files(rootProject.file("dev/checks/platform/windows/superagent-desktop-entry.mjs"),
-        rootProject.file("docs/platform/windows/superagent-workspaces.md"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-assistant-tools.md"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-tools.md"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-conversation-delivery.md"),
-        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
-        rootProject.file("dev/checks/support/model/model.mjs"))
-}
-tasks.check { dependsOn(verifySuperAgentDesktopEntry) }
 
 // Exercise the same production services as the native distribution for this JVM.
 val deepSeekDesktopOs = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "windows" else "wsl"
@@ -126,18 +106,6 @@ val deepSeekDistribution = rootProject.configurations.named("${deepSeekDesktopOs
 val deepSeekJUnit = configurations.testRuntimeClasspath.get().incoming.artifactView {
     componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier && it.group in setOf("junit", "org.hamcrest") }
 }.files
-
-tasks.register<JavaExec>("runSuperAgentDeepSeekConcurrency") {
-    group = "verification"
-    dependsOn(tasks.testClasses)
-    classpath = files(sourceSets["test"].output, deepSeekDistribution, deepSeekJUnit)
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.workflow.SuperAgentDesktopEntryTest\$LiveDelegation")
-    val report = layout.buildDirectory.file("reports/superagent-deepseek-concurrency/live-result.json")
-    doFirst {
-        delete(report.get().asFile)
-        args("--deepseek", report.get().asFile.absolutePath)
-    }
-}
 
 tasks.register<JavaExec>("runWorkspacePreviewParity") {
     group = "verification"
@@ -153,20 +121,6 @@ tasks.register<JavaExec>("runWorkspacePreviewParity") {
     }
 }
 
-val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
-    group = "verification"
-    // Reads the evidence the desktop entry tests write; those tests run on every host.
-    dependsOn(verifySuperAgentDesktopEntry, rootProject.tasks.named("assembleWebAssets"),
-        ":plugin:standard:cards:format:prepareCardBrowserDependencies")
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs",
-        "--traces", desktopSuperAgentEvidence.get().asFile,
-        "--evidence", layout.buildDirectory.dir("reports/superagent-workspace-ui").get().asFile)
-    inputs.dir(desktopSuperAgentEvidence)
-    inputs.files(rootProject.file("dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs"),
-        rootProject.file("docs/plugin/standard/tasks/superagent-workspace-ui.md"))
-}
-tasks.check { dependsOn(verifySuperAgentWorkspaceUi) }
 tasks.withType<JavaExec>().configureEach {
     dependsOn(rootProject.tasks.named("assembleWebAssets"))
     // Desktop platforms resolve the CARD worker from REDUCTION_ROOT; Gradle runs

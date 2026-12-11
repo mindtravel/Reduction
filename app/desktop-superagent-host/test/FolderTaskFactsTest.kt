@@ -12,7 +12,6 @@ import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
-import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import org.json.JSONObject
@@ -53,7 +52,7 @@ class FolderTaskFactsTest {
         val workspace = folder.newFolder("workspace")
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         val cards = CardRepository(store, File(data, "card-cache"))
-        val settings = AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, true, projectId = "personal")))
+        val settings = AppSettings()
         val owner = DesktopSuperAgent(
             data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(),
             object : ChatGateway {
@@ -66,23 +65,14 @@ class FolderTaskFactsTest {
                 override fun current(): String? = null
                 override fun <T> withCurrent(action: (String?) -> T): T = action(null)
             },
-            {}, platform(workspace)
+            {}, platform(workspace),
+            standing = BetaConversationRelay(conversation = { error("no conversation in this test") }),
         )
 
-        /** Register the binding the same way the directory does, then find its future task store. */
+        /** The one global runtime's task store. */
         fun ticketDatabase(): File {
             owner.workspaces()
-            val registry = File(data, "native-runtime/workspace-bindings.sqlite3")
-            val stateDirectory = DriverManager.getConnection("jdbc:sqlite:" + registry.absolutePath).use { connection ->
-                connection.prepareStatement("SELECT state_directory FROM native_workspace_machine WHERE library=? AND project='personal'").use { select ->
-                    select.setString(1, store.libraryId.value)
-                    select.executeQuery().use { rows ->
-                        check(rows.next()) { "The personal binding was not registered" }
-                        rows.getString(1)
-                    }
-                }
-            }
-            return File(File(File(data, "native-runtime/superagent-workspaces"), stateDirectory), "orchestrator.sqlite")
+            return File(File(data, "native-runtime/superagent-beta"), "orchestrator.sqlite")
         }
 
         override fun close() = owner.close()
@@ -108,14 +98,14 @@ class FolderTaskFactsTest {
     private fun assertAgreesWithWorkspaces(owner: DesktopSuperAgent) {
         val row = owner.workspaces().getJSONArray("workspaces")
             .let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
-            .single { it.getString("project") == "personal" }
+            .single { it.getString("project") == "beta" }
         assertEquals("the interface must return the same counts the folder row carries",
-            row.getJSONObject("taskCounts").toString(), owner.taskCounts("personal").toString())
+            row.getJSONObject("taskCounts").toString(), owner.taskCounts("beta").toString())
     }
 
     @Test fun unopenedWorkspaceReportsZerosAndDoesNotCreateTheDatabase() {
         Fixture().use { fixture ->
-            val counts = fixture.owner.taskCounts("personal")
+            val counts = fixture.owner.taskCounts("beta")
             assertEquals(listOf(0, 0, 0, 0), allCounts(counts))
             assertEquals(setOf("succeeded", "inProgress", "waiting", "interrupted"), counts.keySet())
             assertAgreesWithWorkspaces(fixture.owner)
@@ -126,7 +116,7 @@ class FolderTaskFactsTest {
     @Test fun emptyDatabaseReportsZeros() {
         Fixture().use { fixture ->
             fixture.ticketDatabase().createTicketDatabase()
-            assertEquals(listOf(0, 0, 0, 0), allCounts(fixture.owner.taskCounts("personal")))
+            assertEquals(listOf(0, 0, 0, 0), allCounts(fixture.owner.taskCounts("beta")))
             assertAgreesWithWorkspaces(fixture.owner)
         }
     }
@@ -139,7 +129,7 @@ class FolderTaskFactsTest {
                 """{"attention":{"question":"Which file?"},"assignments":[{"state":"pending"}]}""",
                 """{"assignments":[{"report":{"state":"failed"}}]}"""
             ))
-            assertEquals(listOf(1, 1, 1, 1), allCounts(fixture.owner.taskCounts("personal")))
+            assertEquals(listOf(1, 1, 1, 1), allCounts(fixture.owner.taskCounts("beta")))
             assertAgreesWithWorkspaces(fixture.owner)
         }
     }

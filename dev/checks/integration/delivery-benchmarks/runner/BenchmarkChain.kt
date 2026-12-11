@@ -66,8 +66,6 @@ internal class BenchmarkChain(
     val data = File(root, "data").apply { mkdirs() }
     val config = File(root, "config").apply { mkdirs() }
     val workspace = File(root, "workspace").apply { mkdirs() }
-    /** Where the desktop keeps its built-in personal workspace. */
-    val personalRoot get() = File(data.parentFile, data.name + "-personal-workspace")
     val log = DiagnosticLog(File(data, "diagnostics"), "delivery-benchmark", freeSpace = { Long.MAX_VALUE })
     val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
     val cards = CardRepository(store, File(data, "cards"))
@@ -102,7 +100,6 @@ internal class BenchmarkChain(
 
     /** Which task harness this run assembles; blank in Gradle follows the shipped desktop default. */
     val harnessId = selectedHarness()
-    val beta get() = harnessId == BETA_HARNESS
 
     private val events = object : EventSink {
         override fun emit(event: NativeEvent) = Unit
@@ -221,8 +218,7 @@ internal class BenchmarkChain(
      * The projects whose tickets this run reads. Beta keeps one hidden internal workspace, which the
      * product hides from the folder list but still reads by id; the old harness lists its folders.
      */
-    fun projects(): List<String> = if (beta) listOf(DesktopBetaWorkspace.ID) else taskHarness.workspaces()
-        .getJSONArray("workspaces").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).getString("project") } }
+    fun projects(): List<String> = listOf(DesktopBetaWorkspace.ID)
 
     fun read(project: String): JSONObject = taskHarness.read(project)
 
@@ -243,16 +239,15 @@ internal class BenchmarkChain(
     }
 
     companion object {
-        const val OLD_HARNESS = "superagent"
         const val BETA_HARNESS = "superagent-beta"
 
-        /** A Gradle property selects a harness; absent, the benchmark follows the shipped default. */
+        /** A Gradle property may name the harness; the old value maps to the one beta harness. */
         fun selectedHarness(): String {
             val id = System.getProperty("deliveryBenchmarkHarness").orEmpty().trim().ifBlank { DesktopDefaults.taskHarness }
-            require(id == OLD_HARNESS || id == BETA_HARNESS) {
-                "Unknown harness '$id'; expected $OLD_HARNESS or $BETA_HARNESS"
+            require(id == "superagent" || id == BETA_HARNESS) {
+                "Unknown harness '$id'; expected $BETA_HARNESS"
             }
-            return id
+            return BETA_HARNESS
         }
 
         fun millis(since: Long): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - since)
