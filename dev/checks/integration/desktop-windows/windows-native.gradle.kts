@@ -85,7 +85,7 @@ fun writeNativeSourceList(target: File) {
     }
     caseOwners.forEach { addInputs(it, "test") }
     fixtureProjects.forEach { addInputs(it, "testFixtures") }
-    sources += listOf(nativeScript, file("native_input.py"), file("native_junit.py"), file("native_picture.py"), nativeSuite, file("windows-native.gradle.kts"))
+    sources += listOf(nativeScript, file("native_input.py"), file("native_junit.py"), nativeSuite, file("windows-native.gradle.kts"))
     val names = sources.filter(File::isFile).map { it.relativeTo(rootDir).invariantSeparatorsPath }.distinct().sorted()
     target.parentFile.mkdirs()
     target.writeText(JsonOutput.toJson(names))

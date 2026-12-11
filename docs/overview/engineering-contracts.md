@@ -79,7 +79,7 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 ## 任务写入的提交点
 
-执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../archive/plugin/harness/legacy/core/test/AgentEventJournalTest.kt)
+执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。`AgentEventJournalTest`
 
 同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/workspace-dag.cjs)
 
@@ -97,7 +97,7 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 生成计划时，模型可为交付项建议卡名。指定的卡片 ID 和已选原件按身份核验，用户明确指定的目的路径按原要求核验。原始请求要求查重或复用，并包含交付主题时，同一节点唯一一张标题确实含该主题的已有卡，可以作为该项成果。旧计划的空槽位回执只有在能唯一对应交付项时才可采用。
 
-验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 [回执归属测试](../../archive/dev/checks/integration/desktop-windows/test/integration/cards/ReusedCardProofContract.kt)。
+验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 回执归属测试。
 
 个人库链接须按本轮真实交付收据逐个核查。三卡回归覆盖固定版本读取、模型漏写链接、消息重启读回，以及逐个点击后的个人卡 ID 与正文。[操作手册与隔离证据](../archive/dev/verification/card-delivery-links.md)
 

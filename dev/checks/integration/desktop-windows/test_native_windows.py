@@ -126,11 +126,9 @@ class NativeClasspathTests(unittest.TestCase):
         rows, version = self.check()
         source_bytes = native.canonical(self.sources)
         (self.stage / "sources.json").write_bytes(source_bytes)
-        (self.stage / "status.txt").write_bytes(b"fixture")
         manifest = {"schema": 2, "sourceVersion": version, "sourceInputsSha256": native.digest(source_bytes),
                     "baseline": self.suite, "classpath": rows, "suite": native.discover(self.stage, rows, native.child),
-                    "picture": {"path": "status.txt", "sha256": native.digest(b"fixture"),
-                                "imagePath": "status.txt", "imageSha256": native.digest(b"fixture")}, "assets": {}}
+                    "assets": {}}
         raw = native.canonical(manifest)
         (self.stage / "manifest.json").write_bytes(raw)
         sealed = self.root / native.digest(raw)

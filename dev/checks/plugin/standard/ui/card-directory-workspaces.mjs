@@ -13,7 +13,7 @@ const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/
     FD01: '画出绑定了磁盘目录的文件夹', FD02: '绑定但未报告四个数', FD03: '匹配到没有可用目录的工作区',
     FD04: '展开', FD05: '收起', FD06: '计数变为未知', FD07: '计数到达', FD08: '目录变为不可用', FD09: '目录恢复',
     FD10: '点管理打开这个文件夹的任务', FD11: '关闭管理回到卡片目录',
-    FD12: '打开一个任务', FD13: '返回任务', FD14: '点设置打开 harness 设置', FD15: '关闭设置回到任务'}});
+    FD12: '打开一个任务', FD13: '返回任务'}});
 
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (output) await fs.mkdir(output, {recursive: true});
@@ -118,22 +118,6 @@ async function open(directory, {tasks, taskDetail} = {}) {
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
   await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory, activity: previewTaskActivity(), tasks, taskDetail});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
-  // The management view itself is the SuperAgent panel's own contract. This check only needs the
-  // dialog to appear for the folder, so keep the fixture from booting the real panel inside it.
-  await page.evaluateOnNewDocument(() => {
-    const stop = frame => {
-      if (frame.dataset.cardDirectoryStub) return;
-      frame.dataset.cardDirectoryStub = '1';
-      frame.src = 'about:blank';
-    };
-    new MutationObserver(records => {
-      for (const record of records) for (const node of record.addedNodes) {
-        if (node.nodeType !== 1) continue;
-        if (node.matches?.('.superagent-panel-frame')) stop(node);
-        else node.querySelectorAll?.('.superagent-panel-frame').forEach(stop);
-      }
-    }).observe(document, {childList: true, subtree: true});
-  });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#splash', {hidden: true});
   await page.click('#tabCards');
@@ -152,7 +136,7 @@ async function waitState(page, name, expected) {
     return expected === 'Decorated';
   }, {}, name, expected);
 }
-// What the page itself shows: rendered text, rendered task counts, and the old panel.
+// What the page itself shows: rendered text, rendered task counts, and the task view.
 async function pageFacts(page) {
   return page.evaluate(() => {
     const shown = element => {
@@ -173,9 +157,6 @@ async function pageFacts(page) {
       bind: bind ? {hidden: bind.hidden, shown: shown(bind), text: bind.textContent.trim()} : null,
     };
   });
-}
-async function managing(page) {
-  return page.evaluate(() => Boolean(document.querySelector('.superagent-panel-shell')?.open));
 }
 async function capture(page, name) {
   if (!output) return;
@@ -326,7 +307,6 @@ try {
     await pageA.waitForSelector('#runRows [data-native-ticket]', {visible: true});
     assert.equal(await pageA.evaluate(() => document.activeElement?.id), 'runProgress',
       'opening the task view moves focus into it');
-    assert.equal(await managing(pageA), false, '管理 opens the task view, not the settings dialog');
     const management = await pageA.$eval('#runRows', el => ({
       screen: el.dataset.screen, workspaces: el.querySelectorAll('[data-workspace]').length,
       text: el.innerText, heading: el.querySelector('h2')?.textContent || ''}));
@@ -357,21 +337,6 @@ try {
     await pageA.click('#runRows button::-p-text(返回任务)');
     await pageA.waitForSelector('#runRows [data-native-ticket]', {visible: true});
     scenarioA.push({event: 'FD13', state: 'Managing'});
-
-    // The harness settings stay one click away under 设置; its title drops the harness name.
-    await pageA.click('#runRows button::-p-text(设置)');
-    await pageA.waitForSelector('.superagent-panel-shell', {visible: true});
-    assert.equal(await managing(pageA), true);
-    const title = await pageA.$eval('.superagent-panel-title h2', el => el.textContent);
-    assert(title.includes('reduction') && title.includes('设置') && !title.includes('SuperAgent'),
-      'settings names the folder and 设置: ' + title);
-    assert(!(await pageA.$eval('body', el => el.innerText)).includes('工作区'));
-    await capture(pageA, 'cards-management-settings');
-    scenarioA.push({event: 'FD14', state: 'Settings'});
-    await pageA.evaluate(() => document.querySelector('.superagent-panel-title button')?.click());
-    await pageA.waitForFunction(() => !document.querySelector('.superagent-panel-shell'));
-    await pageA.waitForSelector('#runRows [data-native-ticket]', {visible: true});
-    scenarioA.push({event: 'FD15', state: 'Managing'});
 
     // 关闭 restores the card directory and puts focus back on the row's 管理 button.
     await pageA.click('#runRows button::-p-text(关闭)');
@@ -583,10 +548,8 @@ try {
   const missingManagement = [scenarioA.filter(item => item.event !== 'FD11'), scenarioB, scenarioC,
     scenarioD.filter(item => item.event !== 'FD11')];
   assert.throws(() => diagram.machine.verifyCoverage(missingManagement), /FD11/);
-  const missingSettings = [scenarioA.filter(item => !['FD14', 'FD15'].includes(item.event)), scenarioB, scenarioC, scenarioD];
-  assert.throws(() => diagram.machine.verifyCoverage(missingSettings), /FD14/);
   report.negativeChecks = {tamperedState: 'rejected at FD01', missingEdge: 'rejected at FD05',
-    missingManagementEdge: 'rejected at FD11', missingSettingsEdge: 'rejected at FD14'};
+    missingManagementEdge: 'rejected at FD11'};
   report.status = 'passed';
   report.edges = covered;
   report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE];

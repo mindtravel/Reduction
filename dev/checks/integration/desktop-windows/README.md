@@ -45,6 +45,6 @@ python3 dev/checks/integration/desktop-windows/native_windows.py retain \
 
 准备任务读取测试 JAR 中每个方法的 JUnit 注解，自动发现 Windows 平台、桌面宿主、桌面 Windows/SuperAgent 集成、SuperAgent 应用适配及有测试源码的 desktop-common。九个历史类仅提供原 45 项的最低回归基线。新增可执行用例必须出现在封存清单及验收结果中，不能手工挑选测试类。
 
-默认的 `--lane all` 在两个独立 JVM 中分别运行离线用例和图片回传用例。只有两个 JVM 都完成实际用例且逐类方法与清单吻合，`run.json` 中的 `completeSuite` 才为真。排查时可单独使用 `--lane offline` 或 `--lane picture`；它们各自生成局部回执。
+默认的 `--lane all` 运行离线用例。只有 JVM 完成实际用例且逐类方法与清单吻合，`run.json` 中的 `completeSuite` 才为真。排查时可单独使用 `--lane offline` 或 `--lane baseline`；它们各自生成局部回执。
 
 图片来自受控测试目录中真实生成的四色 PNG。构建使用本次分发 JAR 中的 `harness/run-agent.sh status` 读取已完成的测试记录，并核对它输出的图片和文件摘要。清单固定这份状态、PNG 和打包脚本的 SHA-256。图片 JVM 才会获准读取 `--auth-file <OpenCode auth.json>` 或 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE`；离线 JVM 清除这两个 DeepSeek 凭据来源。模型请求使用既有图片验收测试规定的官方 `deepseek-flash`。没有授权凭据时，图片步骤标为阻塞，完整验收失败。

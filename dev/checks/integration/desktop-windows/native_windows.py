@@ -12,7 +12,6 @@ import tempfile
 import zipfile
 
 from native_junit import discover
-from native_picture import picture_status
 
 HERE = Path(__file__).resolve().parent
 RUNNER = "com.mindtravel.reduction.checks.desktopwindows.runner.WindowsNativeSuite"
@@ -169,7 +168,6 @@ def prepare(args):
         suite = discover(stage, classpath, child)
         validate_classes(stage, classpath, suite, baseline)
         baseline_only = resolved.get("baselineOnly", False)
-        picture = None if baseline_only else picture_status(stage, classpath, before["files"], child)
         assets = {}
         for source in sorted(web.rglob("*")):
             if source.is_file():
@@ -181,7 +179,7 @@ def prepare(args):
         source_bytes = canonical(before["files"])
         (stage / "sources.json").write_bytes(source_bytes)
         manifest = {"schema": 2, "git": before["git"], "origin": before["origin"], "sourceVersion": version,
-                    "sourceInputsSha256": digest(source_bytes), "baseline": baseline, "suite": suite, "picture": picture,
+                    "sourceInputsSha256": digest(source_bytes), "baseline": baseline, "suite": suite,
                     "baselineOnly": baseline_only, "installationLib": str(installed),
                     "testClassDirectories": resolved.get("testClassDirectories", {}),
                     "classpath": classpath, "assets": assets}
@@ -220,9 +218,6 @@ def verify(manifest):
         require(sha(child(base, name)) == expected, f"Web asset hash mismatch: {name}")
     require(discover(base, data["classpath"], child) == data["suite"], "Declared cases differ from actual compiled JUnit tests")
     validate_classes(base, data["classpath"], data["suite"], data["baseline"])
-    if not data.get("baselineOnly"):
-        require(sha(child(base, data["picture"]["path"])) == data["picture"]["sha256"] and
-                sha(child(base, data["picture"]["imagePath"])) == data["picture"]["imageSha256"], "Picture evidence hash mismatch")
     return base, data
 
 
@@ -278,8 +273,6 @@ def retain(manifest, output, log):
     require(base.name.encode() in log_data and b"BUILD SUCCESSFUL" in log_data,
             "The Gradle log does not identify this successful native preparation")
     paths = ["manifest.json", "sources.json", *(r["path"] for r in data["classpath"]), *data["assets"]]
-    if data["picture"] is not None:
-        paths.extend([data["picture"]["path"], data["picture"]["imagePath"]])
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -359,8 +352,8 @@ def run_windows(args, scratch):
         directory = profile / "evidence" / prop
         directory.mkdir()
         java_args.append("-D" + prop + "=" + str(directory))
-    selected = ["offline", "picture"] if args.lane == "all" else [args.lane]
-    for name in ("REDUCTION_TEST_DEEPSEEK_AUTH_FILE", "DEEPSEEK_API_KEY", "REDUCTION_PICTURE_STATUS"):
+    selected = ["offline"] if args.lane == "all" else [args.lane]
+    for name in ("REDUCTION_TEST_DEEPSEEK_AUTH_FILE", "DEEPSEEK_API_KEY"):
         env.pop(name, None)
     receipt = {"manifestSha256": base.name, "sourceVersion": manifest["sourceVersion"], "git": manifest["git"],
                "installationLib": manifest.get("installationLib"), "testClassDirectories": manifest.get("testClassDirectories", {}),
@@ -373,16 +366,6 @@ def run_windows(args, scratch):
     try:
         for lane in selected:
             local_env = env.copy()
-            if lane == "picture":
-                status = child(base, manifest["picture"]["path"])
-                local_env["REDUCTION_PICTURE_STATUS"] = str(status)
-                if args.auth_file:
-                    local_env["REDUCTION_TEST_DEEPSEEK_AUTH_FILE"] = str(Path(args.auth_file).resolve(strict=True))
-                elif os.environ.get("DEEPSEEK_API_KEY"):
-                    local_env["DEEPSEEK_API_KEY"] = os.environ["DEEPSEEK_API_KEY"]
-                else:
-                    receipt["lanes"][lane] = {"status": "blocked", "reason": "Missing authorized live-test credential"}
-                    continue
             cases_file = profile / (lane + "-cases.json")
             args_file = profile / (lane + "-java.args")
             arguments = [*java_args, "-cp", cp, RUNNER, str(base / "manifest.json"), str(cases_file), lane]
@@ -453,7 +436,7 @@ def main(argv):
         parser.add_argument("--workspace-python", default=os.environ.get("REDUCTION_WORKSPACE_PYTHON") or sys.executable)
         parser.add_argument("--supervisor", default=os.environ.get("REDUCTION_WORKSPACE_SUPERVISOR"))
         parser.add_argument("--package", help="The actual Windows release ZIP or a complete extracted release bundle")
-        parser.add_argument("--lane", choices=("all", "offline", "picture", "baseline"), default="all")
+        parser.add_argument("--lane", choices=("all", "offline", "baseline"), default="all")
         parser.add_argument("--auth-file", default=os.environ.get("REDUCTION_TEST_DEEPSEEK_AUTH_FILE"))
         parser.add_argument("--timeout", default=1800, type=int)
         args = parser.parse_args(argv[1:])

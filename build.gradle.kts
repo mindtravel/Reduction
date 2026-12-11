@@ -365,7 +365,6 @@ val webInputs = listOf("assets", "fragments").flatMap { key ->
     (webLayout[key] as List<*>).map { row -> file((row as Map<*, *>)["source"] as String) }
 }.distinct()
 val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
-    dependsOn(":plugin:harness:superagent:panel:bundle")
     inputs.files(webLayoutFile, file("dev/build/assemble-web-assets.mjs"))
     inputs.files(webInputs).withPathSensitivity(PathSensitivity.RELATIVE)
     outputDirectory.set(layout.buildDirectory.dir("generated/webAssets"))

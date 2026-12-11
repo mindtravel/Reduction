@@ -131,7 +131,7 @@ export function verifyGeneric(data) {
 
 export const machines={model,session};
 
-// The legacy Chief production observation moved to archive/ with that harness. This
+// The legacy Chief production observation was removed with the archived harness. This
 // checker now verifies only the generic adapter/shared-loop observations, which run on
 // every host. SuperAgent supplies the replacement evidence: the desktop Windows suite
 // (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry) records real
