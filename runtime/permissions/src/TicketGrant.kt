@@ -34,8 +34,8 @@ data class TicketGrant(
     /** A ticket that only reads: no write capability or write group. */
     fun readOnly(): TicketGrant = copy(
         workspace = workspace.copy(card = workspace.card.intersect(READ_EFFECTS)),
-        capabilities = MAIN_SESSION_CAPABILITIES,
-        groups = emptySet()
+        capabilities = emptySet(),
+        groups = READ_ONLY_GROUPS
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -56,21 +56,26 @@ data class TicketGrant(
 
         val READ_EFFECTS: Set<String> = readEffects
 
-        /**
-         * The main session's whole authority: read the ticket and the cards, answer, route. It is
-         * derived from a grant, not from a separate list of hidden tools.
-         */
-        val MAIN_SESSION_CAPABILITIES: Set<String> = linkedSetOf(
-            "orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-            "search_cards", "read_card", "submit_reply"
+        /** The harness group a main session carries; members are registered by the harness. */
+        const val HARNESS_MAIN = "harness.main.read"
+
+        /** The main session's whole authority: its own reads and the card library's reads. */
+        val READ_ONLY_GROUPS: Set<String> = linkedSetOf(HARNESS_MAIN, "card.read")
+
+        /** The groups a fresh ticket's executor carries; members are registered by the providers. */
+        val WORKER_GROUPS: Set<String> = linkedSetOf(
+            "harness.worker.mutate",
+            "workspace.read", "workspace.mutate",
+            "card.read", "card.mutate",
+            "plugin.read", "plugin.mutate"
         )
 
         /** Read-only view of a workspace's cards; every write capability is absent. */
         fun readOnly(workspace: WorkspaceGrant = WorkspaceGrant()): TicketGrant =
             TicketGrant(
                 workspace = workspace.copy(card = workspace.card.intersect(readEffects)),
-                capabilities = MAIN_SESSION_CAPABILITIES,
-                groups = emptySet()
+                capabilities = emptySet(),
+                groups = READ_ONLY_GROUPS
             )
 
         /**
@@ -81,13 +86,6 @@ data class TicketGrant(
             workspace = workspace,
             capabilities = setOf(LEGACY_ALL)
         )
-
-        /** The tool names a fresh ticket may call; the live catalog still applies its own gates. */
-        fun freshCapabilities(personal: Boolean): Set<String> =
-            linkedSetOf<String>().apply {
-                addAll(WorkflowRole.WORKER.supported)
-                if (personal) addAll(WorkflowRole.PERSONAL.supported)
-            }
 
         /** Strict: an unknown top-level or nested field is refused, never silently dropped. */
         fun fromJson(value: JSONObject): TicketGrant {

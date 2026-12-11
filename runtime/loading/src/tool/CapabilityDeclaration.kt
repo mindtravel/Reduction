@@ -12,6 +12,7 @@ enum class CapabilityProvider(val id: String) {
     HARNESS("harness"),
     CARD("card"),
     WORKSPACE("workspace"),
+    DEVICE("device"),
     MCP("mcp")
 }
 

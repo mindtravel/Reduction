@@ -46,7 +46,7 @@ class WorkspaceFileToolProvider(
     }
 
     override fun tools(context: ToolContext): List<ChatTool> {
-        catalog.registerFileTools(shell, read, context.binding.grants)
+        catalog.registerFileTools(shell, read)
         // The personal profile's description is fixed, so only the other workspaces keep a summary.
         val summary = if (context.binding.grants().personal) null else WorkspaceSummaryTool(summaries, context.binding.project)
         summary?.let { catalog.register(it, "workspace", effect = { WorkspaceToolEffect.REPEATABLE }) }

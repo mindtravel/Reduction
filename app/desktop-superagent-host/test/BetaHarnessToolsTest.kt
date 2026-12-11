@@ -19,13 +19,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The shelf adds the main session's reply tool; the harness group decides which wrapped tools exist. */
 class BetaHarnessToolsTest {
-    private val upstream = listOf(
-        "orchestrator_route", "orchestrator_read", "orchestrator_ticket_note", "search_cards", "read_card",
-        "orchestrator_reply", "orchestrator_eval", "orchestrator_ack", "orchestrator_settings_save",
-        "orchestrator_policy_sync", "orchestrator_prompts_save", "orchestrator_ticket_retry",
-        "orchestrator_thread_follow", "orchestrator_trigger_handback",
-        "write_file", "shell", "job_output", "subagent", "todo")
+    private val upstream = listOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note", "search_cards", "read_card")
 
     private class RecordingTools(private val names: List<String>) : HarnessTools {
         val executed = mutableListOf<String>()
@@ -41,20 +37,12 @@ class BetaHarnessToolsTest {
 
     private fun session(role: SessionRole) = SessionInfo("session", "/tmp/session", "title", role)
 
-    @Test fun theMasterSessionGetsExactlyTheSixDeclarations() {
+    @Test fun theShelfAddsOnlyTheReplyToTheWrappedDeclaration() {
         val wrapped = RecordingTools(upstream)
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
         assertNotSame(wrapped, master)
-        assertEquals(
-            setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                "search_cards", "read_card", "submit_reply"),
-            master.declarations().map { it.name }.toSet())
-        assertEquals(6, master.declarations().size)
-    }
-
-    @Test fun theUnwrappedSessionStillHasTheUpstreamList() {
-        val wrapped = RecordingTools(upstream)
-        assertEquals(upstream, wrapped.declarations().map { it.name })
+        assertEquals(upstream + SubmitReplyTool.NAME, master.declarations().map { it.name })
+        assertEquals(1, master.declarations().count { it.name == SubmitReplyTool.NAME })
     }
 
     @Test fun aWorkerKeepsTheUndecoratedList() {
@@ -64,45 +52,10 @@ class BetaHarnessToolsTest {
         assertEquals(upstream, worker.declarations().map { it.name })
     }
 
-    @Test fun theMasterSessionStillHasNoTodoTool() {
+    @Test fun prepareDelegatesEveryWrappedCallExceptTheReply() {
         val wrapped = RecordingTools(upstream)
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
-        assertFalse(master.declarations().any { it.name == "todo" })
-        assertEquals(6, master.declarations().size)
-    }
-
-    @Test fun aWorkerCallToTodoReachesTheWrappedTool() {
-        val wrapped = RecordingTools(upstream)
-        val worker = betaHarnessTools(session(SessionRole.worker), wrapped)
-        val result = worker.execute(ToolCall("todo", "todo", """{"action":"list"}"""), "todo", "turn")
-        assertTrue(result.succeeded)
-        assertEquals(listOf("todo"), wrapped.executed)
-    }
-
-    @Test fun aMasterCallToTodoIsDeniedWithoutReachingTheWrappedTool() {
-        val wrapped = RecordingTools(upstream)
-        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
-        val result = master.execute(ToolCall("todo", "todo", """{"action":"add","text":"交周报"}"""), "todo", "turn")
-        assertFalse(result.succeeded)
-        assertEquals("denied", result.errorCode)
-        assertEquals(emptyList<String>(), wrapped.executed)
-    }
-
-    @Test fun unknownNamesNeverReachTheWrappedTools() {
-        val wrapped = RecordingTools(upstream)
-        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
-        val result = master.execute(ToolCall("call", "shell", "{}"), "call", "turn")
-        assertFalse(result.succeeded)
-        assertEquals("denied", result.errorCode)
-        assertEquals(emptyList<String>(), wrapped.executed)
-        master.execute(ToolCall("read", "orchestrator_read", "{}"), "read", "turn")
-        assertEquals(listOf("orchestrator_read"), wrapped.executed)
-    }
-
-    @Test fun prepareDelegatesOnlyKeptToolCalls() {
-        val wrapped = RecordingTools(upstream)
-        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
-        master.prepare(listOf(ToolCall("one", "orchestrator_read", "{}"), ToolCall("two", "shell", "{}")))
+        master.prepare(listOf(ToolCall("one", "orchestrator_read", "{}"), ToolCall("two", SubmitReplyTool.NAME, "{}")))
         assertEquals(listOf("orchestrator_read"), wrapped.prepared)
     }
 
@@ -112,27 +65,25 @@ class BetaHarnessToolsTest {
         assertTrue(master.declarations().any { it.name == SubmitReplyTool.NAME })
     }
 
-    @Test fun aWriteToolIsNotInTheMainSessionGrantAndIsDeniedNotMerelyFiltered() {
+    @Test fun submitReplyBelongsToTheMainGroupRatherThanBeingUnconditional() {
         val wrapped = RecordingTools(upstream)
-        val main = TicketGrant.readOnly()
-        assertFalse(main.permitsCapability("shell"))
-        assertFalse(main.permitsCapability("write_file"))
-        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped, main)
-        val result = master.execute(ToolCall("call", "shell", "{}"), "call", "turn")
-        assertFalse(result.succeeded)
-        assertEquals("denied", result.errorCode)
+        val withoutGroup = betaHarnessTools(session(SessionRole.orchestrator), wrapped,
+            TicketGrant(groups = setOf("card.read")))
+        assertFalse(withoutGroup.declarations().any { it.name == SubmitReplyTool.NAME })
+        val denied = withoutGroup.execute(
+            ToolCall("reply", SubmitReplyTool.NAME, """{"summary":"x","spoken":"x"}"""), "reply", "turn")
+        assertFalse(denied.succeeded)
+        assertEquals("denied", denied.errorCode)
         assertEquals(emptyList<String>(), wrapped.executed)
     }
 
-    @Test fun theShelfIsDerivedFromTheGrantItIsGiven() {
+    @Test fun theMainGroupAddsTheReplyAndDelegatesTheRest() {
         val wrapped = RecordingTools(upstream)
-        val narrow = TicketGrant(capabilities = setOf("read_card"))
-        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped, narrow)
-        assertEquals(setOf("read_card", "submit_reply"), master.declarations().map { it.name }.toSet())
-        assertEquals("wrapped", master.execute(ToolCall("read", "read_card", "{}"), "read", "turn").text)
-        val route = master.execute(ToolCall("route", "orchestrator_route", "{}"), "route", "turn")
-        assertFalse(route.succeeded)
-        assertEquals("denied", route.errorCode)
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped,
+            TicketGrant(groups = TicketGrant.READ_ONLY_GROUPS))
+        assertTrue(master.declarations().any { it.name == SubmitReplyTool.NAME })
+        assertEquals("wrapped", master.execute(ToolCall("read", "orchestrator_read", "{}"), "read", "turn").text)
+        assertEquals(listOf("orchestrator_read"), wrapped.executed)
     }
 
     @Test fun aValidSubmitReplyCompletesTheTurn() {

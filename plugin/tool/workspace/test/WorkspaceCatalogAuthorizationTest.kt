@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -41,13 +44,17 @@ class WorkspaceCatalogAuthorizationTest {
         assertEquals(1, effects)
     }
 
-    @Test fun aCapabilityOutsideTheTicketAllowListIsDenied() {
-        val catalog = WorkspaceTools({ WorkspaceGrant() }, {}, { it != "write_file" })
+    @Test fun aGroupOutsideTheTicketGrantIsDenied() {
+        val catalog = WorkspaceTools({ WorkspaceGrant() }, {}, {
+            com.mindtravel.reduction.runtime.permissions.TicketGrant(groups = setOf("workspace.read"))
+        })
         val read = object : ChatTool {
+            override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.WORKSPACE)
             override val spec = ToolSpec("read", "read", "query", "Read a file")
             override fun execute(argumentsJson: String) = "read"
         }
         val write = object : ChatTool {
+            override val metadata = CapabilityMetadata(risk = CapabilityRisk.MUTATE, provider = CapabilityProvider.WORKSPACE)
             override val spec = ToolSpec("write_file", "write", "query", "Write a file")
             override fun execute(argumentsJson: String) = "wrote"
         }

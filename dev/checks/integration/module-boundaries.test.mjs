@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {classReferences,hardcodedSettings,pluginSharedStateAllowlist,pluginStateProblems,
-  providerProtocolProblems,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
+  providerProtocolProblems,toolNameAuthorizationProblems,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
 
 function bytecode(name,references=[]) {
   const pool=[], entries=[];
@@ -710,4 +710,26 @@ test('an explicit process-wide cache allowlist records the reason for shared sta
   t.after(() => pluginSharedStateAllowlist.delete(key));
   assert.equal(verifyReport(report).status, 'passed');
   assert.deepEqual(pluginStateProblems(report), []);
+});
+
+test('a hand-written tool-name set outside a registration site is a second authorization list',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'tool-name-authority-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const source=path.join(root,'app/example/src/Host.kt');
+  fs.mkdirSync(path.dirname(source),{recursive:true});
+  fs.writeFileSync(source,'package example\nprivate val readSpec = ToolSpec("read", "d", emptyList())\nprivate val shellSpec = ToolSpec("shell", "d", emptyList())\nprivate val allowedTools = setOf("read", "shell")\nfun permits(name: String) = name in allowedTools\n');
+  const report={repository:root,sourceOwners:[{id:':app:example',directory:path.join(root,'app/example'),sourceFiles:[source]}]};
+  const issues=toolNameAuthorizationProblems(report);
+  assert.equal(issues.length,1);
+  assert.equal(issues[0].declaration,'allowedTools');
+});
+test('the same literal set with an ordinary name and tool names at a registration site is allowed',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'tool-name-authority-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const safe=path.join(root,'app/example/src/Model.kt');
+  const registration=path.join(root,'app/desktop-superagent-host/src/superagent/WorkspaceToolBindings.kt');
+  fs.mkdirSync(path.dirname(safe),{recursive:true});fs.mkdirSync(path.dirname(registration),{recursive:true});
+  fs.writeFileSync(safe,'package example\nprivate val complete = setOf("stop", "tool_calls")\n');
+  fs.writeFileSync(registration,'package example\nprivate val MAIN_SESSION_TOOLS = setOf("orchestrator_route", "orchestrator_read")\n');
+  const report={repository:root,sourceOwners:[{id:':app:example',directory:path.join(root,'app/example'),sourceFiles:[safe]},
+    {id:':app:desktop-superagent-host',directory:path.join(root,'app/desktop-superagent-host'),sourceFiles:[registration]}]};
+  assert.deepEqual(toolNameAuthorizationProblems(report),[]);
 });

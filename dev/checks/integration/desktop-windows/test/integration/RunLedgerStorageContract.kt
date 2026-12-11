@@ -9,7 +9,6 @@ import com.mindtravel.reduction.checks.desktopwindows.host.verifyToolPlugins
 import com.mindtravel.reduction.checks.desktopwindows.host.verifyWindowsLibraryRecovery
 import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyPdfReading
 import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyPersonalCardHistory
-import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyHistoricalWorkerMcpAuthorization
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkflowPromptCards
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkspacePermissions
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyAlphaXivDiscovery
@@ -62,7 +61,6 @@ object RunLedgerStorageContract {
             verifyPdfReading(temp)
             verifyPersonalCardHistory(temp)
             verifyAlphaXivDiscovery()
-            verifyHistoricalWorkerMcpAuthorization(temp)
         } finally {
             temp.deleteRecursively()
         }

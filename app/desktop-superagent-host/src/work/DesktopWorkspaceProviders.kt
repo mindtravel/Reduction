@@ -112,7 +112,7 @@ fun workspaceToolFactory(
         WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json"))),
         WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
             discoveryEnabled = { allowed("alphaxiv_discover") },
-            organizeEnabled = { allowed("organize_cards") },
+            organizeEnabled = { binding.grants().personal && binding.grants().permitsTool("organize_cards") },
             memoTool = memoTool,
             memoEnabled = { binding.grants().permitsTool("todo") })
     ) { registerBusiness(it, context.signal) }
