@@ -14,12 +14,9 @@ class TicketGrantTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private fun grant(
-        folders: List<TicketFolderGrant> = listOf(TicketFolderGrant("/work/a", writable = true)),
         card: WorkspaceGrant = WorkspaceGrant(card = setOf("read", "edit", "deliver"), cardNames = setOf("研究/结果")),
-        capabilities: Set<String> = setOf("read", "card"),
-        network: Boolean = false,
-        irreversible: TicketConfirmation = TicketConfirmation.TICKET
-    ) = TicketGrant(folders, card, capabilities, network, irreversible)
+        capabilities: Set<String> = setOf("read", "card")
+    ) = TicketGrant(card, capabilities)
 
     @Test fun serializationRoundTripsExactly() {
         val original = grant()
@@ -34,11 +31,12 @@ class TicketGrantTest {
         assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
     }
 
-    @Test fun anUnknownFolderFieldIsRefused() {
+    @Test fun retiredPermissionFieldsAreIgnoredSoAnOldTicketStillOpens() {
         val json = grant().toJson()
-        json.getJSONArray("folders").put(JSONObject().put("path", "/x").put("writable", true).put("mode", "rw"))
-        val failure = runCatching { TicketGrant.fromJson(json) }
-        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+            .put("folders", JSONArray().put(JSONObject().put("path", "/work/a").put("writable", true)))
+            .put("network", true)
+            .put("irreversible", "ticket")
+        assertEquals(grant(), TicketGrant.fromJson(json))
     }
 
     @Test fun anUnknownWorkspaceFieldIsRefused() {
@@ -50,35 +48,8 @@ class TicketGrantTest {
 
     @Test fun emptyGrantDeniesEverything() {
         val empty = TicketGrant()
-        assertFalse(empty.permitsFolder("/work/a"))
-        assertFalse(empty.permitsFolder("/work/a", write = true))
         assertFalse(empty.permitsCapability("read"))
         assertFalse(empty.permitsCard("read", "研究/结果"))
-        assertFalse(empty.permitsNetwork())
-    }
-
-    @Test fun anUnlistedFolderIsDeniedEvenBesideAWritableOne() {
-        val current = grant()
-        assertTrue(current.permitsFolder("/work/a/inside.txt", write = true))
-        assertFalse(current.permitsFolder("/work/b"))
-        assertFalse(current.permitsFolder("/work/ab"))
-    }
-
-    @Test fun aNestedFolderKeepsItsOwnWriteFlag() {
-        val current = grant(folders = listOf(
-            TicketFolderGrant("/work", writable = true),
-            TicketFolderGrant("/work/readonly", writable = false)
-        ))
-        assertTrue(current.permitsFolder("/work/other", write = true))
-        assertFalse(current.permitsFolder("/work/readonly", write = true))
-        assertTrue(current.permitsFolder("/work/readonly", write = false))
-    }
-
-    @Test fun duplicateFoldersAreRefused() {
-        val failure = runCatching {
-            grant(folders = listOf(TicketFolderGrant("/work/a", true), TicketFolderGrant("/work/a/", false)))
-        }
-        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
     }
 
     @Test fun unlistedCapabilitiesAndCardsAreDenied() {
@@ -92,21 +63,15 @@ class TicketGrantTest {
 
     @Test fun theReadOnlyViewHasNoWriteAuthority() {
         val readOnly = grant().readOnly()
-        assertFalse(readOnly.permitsFolder("/work/a", write = true))
-        assertTrue(readOnly.permitsFolder("/work/a", write = false))
         assertTrue(readOnly.permitsCapability("read_card"))
         assertFalse(readOnly.permitsCapability("shell"))
         assertFalse(readOnly.permitsCapability("write_file"))
         assertFalse(readOnly.permitsCard("edit", "研究/结果"))
         assertTrue(readOnly.permitsCard("read", "研究/结果"))
-        assertFalse(readOnly.permitsNetwork())
     }
 
-    @Test fun theReadOnlyCompanionKeepsFolderReadAccess() {
-        val readOnly = TicketGrant.readOnly(WorkspaceGrant(card = setOf("read", "edit", "deliver")),
-            listOf(TicketFolderGrant("/work/a", writable = true)))
-        assertTrue(readOnly.permitsFolder("/work/a", write = false))
-        assertFalse(readOnly.permitsFolder("/work/a", write = true))
+    @Test fun theReadOnlyCompanionKeepsCardReadAccess() {
+        val readOnly = TicketGrant.readOnly(WorkspaceGrant(card = setOf("read", "edit", "deliver")))
         assertTrue(readOnly.permitsCard("read", "任意"))
         assertFalse(readOnly.permitsCard("edit", "任意"))
     }
@@ -124,42 +89,25 @@ class TicketGrantTest {
     @Test fun aMigratedOldTicketKeepsTheOldGateExactly() {
         val workspace = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"),
             cardNames = setOf("实验室/结果"), denyTools = setOf("subagent"))
-        val current = TicketGrant.legacy(
-            workspace,
-            listOf(TicketFolderGrant("/work/a", writable = true), TicketFolderGrant("/work/b", writable = false))
-        )
+        val current = TicketGrant.legacy(workspace)
         assertEquals(workspace, current.workspace)
-        assertTrue(current.permitsFolder("/work/a", write = true))
-        assertFalse(current.permitsFolder("/work/b", write = true))
         // No capability list existed before, so the old workspace/tool gate is the whole gate.
         assertTrue(current.permitsCapability("shell"))
         assertTrue(current.permitsCapability("anything_installed_later"))
         assertFalse(current.permitsCapability("subagent"))
-        assertTrue(current.permitsNetwork())
     }
 
-    @Test fun aTicketCannotReachAnotherTicketsFolder() {
-        val ticketA = grant(folders = listOf(TicketFolderGrant("/state/a", true)))
-        val ticketB = grant(folders = listOf(TicketFolderGrant("/state/b", true)))
-        assertTrue(ticketA.permitsFolder("/state/a/notes.md", write = true))
-        assertFalse(ticketA.permitsFolder("/state/b/notes.md"))
-        assertFalse(ticketB.permitsFolder("/state/a/notes.md"))
-    }
-
-    @Test fun migratingFromAWorkspacesFileKeepsTheSameCardScopeAndFolders() {
+    @Test fun migratingFromAWorkspacesFileKeepsTheSameCardScope() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }
             .first { File(it, "settings.gradle.kts").isFile }
         val file = File(root, "dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159/workflow/workspaces.json")
         val old = WorkspaceGrant.declaration.readEntriesStrict(file).getValue("实验室")
 
-        val migrated = TicketGrant.legacy(old,
-            listOf(TicketFolderGrant("/lab", writable = true), TicketFolderGrant("/lab/readonly", writable = false)))
+        val migrated = TicketGrant.legacy(old)
 
         assertEquals(old, migrated.workspace)
         assertTrue(migrated.permitsCard("edit", "实验室/报销/硬盘报销核对"))
         assertFalse(migrated.permitsCard("read", "别的/卡"))
-        assertTrue(migrated.permitsFolder("/lab/output", write = true))
-        assertFalse(migrated.permitsFolder("/lab/readonly", write = true))
     }
 
     @Test fun theStoreWritesOnceAndReadsBackTheSameGrant() {
@@ -190,7 +138,7 @@ class TicketGrantTest {
         val file = File(temporary.root, "ticket-grants.json")
         val store = TicketGrantStore(file)
         val migrated = store.ensure("old-ticket") {
-            TicketGrant.legacy(WorkspaceGrant(card = setOf("read")), listOf(TicketFolderGrant("/old", true)))
+            TicketGrant.legacy(WorkspaceGrant(card = setOf("read")))
         }
         assertEquals(setOf(TicketGrant.LEGACY_ALL), migrated.capabilities)
         assertEquals(migrated, store.ensure("old-ticket") { grant() })

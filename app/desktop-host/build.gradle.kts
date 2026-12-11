@@ -49,8 +49,6 @@ dependencies {
     runtimeOnly(project(":plugin:tool:calculator"))
     runtimeOnly(project(":plugin:tool:github"))
     implementation(project(":plugin:tool:zhihu"))
-    implementation(project(":plugin:tool:wechat"))
-    implementation(project(":plugin:tool:email"))
     implementation(project(":plugin:tool:support"))
     runtimeOnly(project(":plugin:device:mika"))
     runtimeOnly(project(":plugin:device:tailscale"))

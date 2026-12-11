@@ -16,11 +16,28 @@ import java.io.File
  * the whole entry and fall back to its bundled tools. Move the templates to [id] only after
  * that Stable ships.
  */
-enum class WorkflowRole(val id:String, val supported:Set<String>, val retiredIds:Set<String> = emptySet()) {
-    ASSISTANT("assistant",setOf("delegate_task")), ORCHESTRATOR("orchestrator",setOf("web_search")), WORKER("worker",setOf("read","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
-    WINDOWS_API("windowsApiWorker",setOf("zhihu_cli"),setOf("windowsApiStaff")),
-    WINDOWS_CODEX("windowsCodexWorker",setOf("zhihu_cli"),setOf("windowsCodexStaff")),
-    PERSONAL("personal",setOf("card","arxiv_pdf","alphaxiv_discover","organize_cards"))
+enum class WorkflowRole(val id:String, val retiredIds:Set<String> = emptySet()) {
+    ASSISTANT("assistant"), ORCHESTRATOR("orchestrator"), WORKER("worker"),
+    WINDOWS_API("windowsApiWorker",setOf("windowsApiStaff")),
+    WINDOWS_CODEX("windowsCodexWorker",setOf("windowsCodexStaff")),
+    PERSONAL("personal");
+
+    /** The one bundled role table; the user's tools.json may only narrow it. */
+    val supported: Set<String> get() = BundledWorkflow.supported(this)
+}
+
+private object BundledWorkflow {
+    private val config: JSONObject by lazy {
+        requireNotNull(WorkflowRole::class.java.getResourceAsStream("/workflow/tools.json")) { "缺少工作流默认配置 tools.json" }
+            .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+    }
+
+    fun supported(role: WorkflowRole): Set<String> {
+        val array = config.optJSONArray(role.id)
+            ?: role.retiredIds.firstNotNullOfOrNull { config.optJSONArray(it) }
+            ?: return emptySet()
+        return (0 until array.length()).map(array::getString).toSet()
+    }
 }
 
 object WorkflowPolicy {
@@ -64,12 +81,7 @@ object WorkflowPolicy {
         return accepted.toSet()
     }
 
-    private val bundledTools by lazy {
-        val config = renameRetiredRoles(JSONObject(bundled("tools.json")))
-        WorkflowRole.entries.associateWith { role ->
-            if (!config.has(role.id)) emptySet() else parseRole(role.id, config.get(role.id), "内置工具配置")
-        }
-    }
+    private val bundledTools by lazy { WorkflowRole.entries.associateWith { it.supported } }
     private val bundledWorkspaces by lazy {
         try { WorkspaceGrant.parse(JSONObject(bundled("workspaces.json"))) }
         catch (error: Exception) {

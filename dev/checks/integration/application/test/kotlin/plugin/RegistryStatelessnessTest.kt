@@ -32,8 +32,8 @@ class RegistryStatelessnessTest {
         val ids = registered.map { it.id }.toSet()
         assertTrue("registered plugin families: $ids", ids.containsAll(setOf(
             "deepseek", "completions", "mika-phone", "tailscale",
-            "github", "email", "wechat", "zhihu", "search", "article", "calculator",
-            "arxiv", "alphaxiv", "cards", "chat", "settings", "tasks", "voice")))
+            "github", "zhihu", "search", "article", "calculator",
+            "cards", "chat", "settings", "tasks", "voice")))
         val (hostA, hostB) = contexts()
         for (plugin in registered) {
             val name = plugin.javaClass.name

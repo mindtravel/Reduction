@@ -51,7 +51,6 @@ class WorkspaceResearchTools(
         catalog.register(paperSpec, "arxiv", paperEnabled, effect = { WorkspaceToolEffect.REPEATABLE },
             metadata = CapabilityMetadata(risk = CapabilityRisk.READ,
                 resources = setOf(CapabilityResource.NETWORK))) { args ->
-            require(args.keySet().all { it in setOf("id","summary","deliverable") })
             fetch(args.getString("id"), paperEnabled).toString()
         }
         catalog.register(discoverySpec,

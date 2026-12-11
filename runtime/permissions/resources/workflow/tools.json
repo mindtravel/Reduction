@@ -10,7 +10,25 @@
     "github_repository",
     "calculator",
     "arxiv_pdf",
-    "alphaxiv_discover"
+    "alphaxiv_discover",
+    "read",
+    "shell",
+    "bash",
+    "card",
+    "workspace_summary",
+    "subagent",
+    "list_agents",
+    "send_message",
+    "interrupt_agent",
+    "job_list",
+    "job_output",
+    "job_kill",
+    "search_cards",
+    "read_card",
+    "orchestrator_report",
+    "orchestrator_ack",
+    "orchestrator_trigger_handback",
+    "orchestrator_thread_unrelated"
   ],
   "windowsApiStaff": [
     "zhihu_cli"
