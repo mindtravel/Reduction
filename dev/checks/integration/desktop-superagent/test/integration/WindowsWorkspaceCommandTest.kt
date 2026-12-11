@@ -50,7 +50,6 @@ class WindowsWorkspaceCommandTest {
     @Test fun nativeVerifyUsesGitAndRejectsLocalCredentials() {
         assumeTrue("needs a Windows host: native drive-letter workspace paths and the Windows Git verification runner",
             File.separatorChar == '\\')
-        assumeTrue("needs Git for Windows", windows.gitAvailable)
         val root = temporary.newFolder("工作区").canonicalFile
         val ticket = File(root, "ticket").apply { mkdir() }
         val receipts = mutableListOf<WorkspaceCommandResult>()
@@ -67,21 +66,6 @@ class WindowsWorkspaceCommandTest {
         assertTrue(failure.cause?.message.orEmpty().contains("credential.helper"))
         assertEquals(listOf(1, 0), receipts.map { it.exitCode })
         assertTrue(receipts.all { it.processTreeExited && it.observedPids.isNotEmpty() })
-    }
-
-    @Test fun nativeVerifyWithoutGitLeavesTheTicketWithoutARepository() {
-        assumeTrue("needs a Windows host without Git for Windows",
-            File.separatorChar == '\\' && !windows.gitAvailable)
-        val root = temporary.newFolder("工作区").canonicalFile
-        val ticket = File(root, "ticket").apply { mkdir() }
-        val receipts = mutableListOf<WorkspaceCommandResult>()
-        val commands = SuperAgentWorkspaceCommands(Executor { it.run() },
-            { WorkspaceCommandAccess(listOf(WorkspaceCommandMount(root, true)), emptyList(), checkCurrent = {}) },
-            { receipts += it }, windows, workspaceCommandRunner(windows), workspaceRoot = root)
-        commands.verifyDirectory(ticket.path, CancelSignal()).toCompletableFuture().join()
-        assertFalse(File(root, ".git").exists())
-        assertFalse(File(ticket, ".git").exists())
-        assertTrue(receipts.isEmpty())
     }
 }
 

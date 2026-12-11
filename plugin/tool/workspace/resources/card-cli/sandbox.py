@@ -116,9 +116,6 @@ def prepare(initial):
         raise ValueError("Invalid native working-directory mode")
     if type(writable) is not bool or type(timeout) is not int or not 1 <= timeout <= 300:
         raise ValueError("Invalid workspace access or command timeout")
-    git_available = initial.get("gitAvailable", True)
-    if type(git_available) is not bool:
-        raise ValueError("Invalid Git availability")
     if writable and workspace == inputs:
         raise ValueError("Frozen inputs cannot be writable")
     if native_work:
@@ -228,28 +225,10 @@ def prepare(initial):
             args.extend(("--symlink", os.readlink(path), path))
         elif os.path.isdir(path):
             args.extend(("--ro-bind", path, path))
-    if "cli" in initial or not git_available:
-        args.extend(("--dir", "/run/bin", "--perms", "0555"))
     if "cli" in initial:
         cli = input_file("reduction-cli", initial["cli"])
         descriptors.append(cli)
-        args.extend(("--ro-bind-data", str(cli), "/run/bin/reduction"))
-    if not git_available:
-        # No Git is offered to the worker. Shadow PATH and every system location the
-        # sandbox otherwise exposes, so a Git call fails with one plain tool error.
-        shim_content = "#!/bin/sh\nprintf '%s\\n' 'Git 未安装' >&2\nexit 127\n"
-        shim_paths = ["/run/bin/git"]
-        shim_paths.extend(path for path in ("/usr/bin/git", "/bin/git")
-                          if os.path.exists(path) and not os.path.islink(path)
-                          and not os.path.islink(os.path.dirname(path)))
-        # bwrap consumes one data fd per bind, so every shadow path gets its own copy.
-        for index, path in enumerate(shim_paths):
-            shim = input_file("git-unavailable-" + str(index), shim_content)
-            descriptors.append(shim)
-            args.extend(("--perms", "0555", "--ro-bind-data", str(shim), path))
-        if os.path.isdir("/usr/lib/git-core") and not os.path.islink("/usr/lib/git-core") \
-                and not os.path.islink("/usr/lib"):
-            args.extend(("--tmpfs", "/usr/lib/git-core"))
+        args.extend(("--dir", "/run/bin", "--perms", "0555", "--ro-bind-data", str(cli), "/run/bin/reduction"))
     if native_scaffold is not None:
         args.extend(("--remount-ro", str(native_scaffold)))
     args.extend(("--perms", "0444", "--ro-bind-data", str(script), "/run/task", "--remount-ro", "/",

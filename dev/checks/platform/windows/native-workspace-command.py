@@ -20,14 +20,11 @@ import unittest
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--shell", type=Path, required=True)
-parser.add_argument("--git", type=Path)
+parser.add_argument("--git", type=Path, required=True)
 parser.add_argument("--trace", type=Path)
 args, remaining = parser.parse_known_args()
 dispatcher = args.shell.resolve() / "workspace_command.py"
-if args.git:
-    os.environ["REDUCTION_GIT"] = str(args.git.resolve())
-else:
-    os.environ.pop("REDUCTION_GIT", None)
+os.environ["REDUCTION_GIT"] = str(args.git.resolve())
 
 if args.trace:
     # Count real broker content opens and directory enumerations. The Git executable, PID and Job are real.
@@ -83,13 +80,7 @@ class NativeWorkspaceContract(unittest.TestCase):
                        timeoutMs=timeout)
         if staging is not None:
             request["stagingRoot"] = str(staging)
-        launcher = [__file__, "--shell", args.shell]
-        if args.git:
-            launcher.extend(("--git", args.git))
-        if trace:
-            launcher.extend(("--trace", trace))
-        else:
-            launcher = [entry]
+        launcher = [__file__, "--shell", args.shell, "--git", args.git, "--trace", trace] if trace else [entry]
         child_env = None if process_env is None else {**os.environ, **process_env}
         child = subprocess.Popen([sys.executable, "-I", "-B", *launcher], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env)
@@ -126,7 +117,6 @@ class NativeWorkspaceContract(unittest.TestCase):
             child.stdout.close()
             child.stderr.close()
 
-    @unittest.skipUnless(args.git, "Git not installed")
     def test_git_verifies_both_roots_and_reports_local_credentials(self):
         ticket = self.work / "ticket"
         ticket.mkdir()
@@ -141,7 +131,6 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual(credential["exitCode"], 0)
         self.assertEqual(base64.b64decode(credential["stdout"]), b"local\0credential.helper\nexample\0")
 
-    @unittest.skipUnless(args.git, "Git not installed")
     def test_git_verification_can_run_without_a_shell_binary(self):
         git_only = self.base / "git-only"
         git_only.mkdir()
@@ -152,7 +141,6 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual(verified["exitCode"], 1)
         self.assertTrue((self.work / ".git/HEAD").exists())
 
-    @unittest.skipUnless(args.git, "Git not installed")
     def test_git_verification_never_reads_or_enumerates_large_project_contents(self):
         size = 17 << 30
         large = self.readonly / "unopened.bin"
@@ -209,7 +197,6 @@ class NativeWorkspaceContract(unittest.TestCase):
             print(f"{mode}: {size} logical bytes, {len(content)} body opens, 0 enumerations, "
                   f"{len(observed['opens'])} Git metadata opens, {len(rec['pids'])} observed PIDs")
 
-    @unittest.skipUnless(args.git, "Git not installed")
     def test_included_ticket_credentials_are_verified(self):
         argv = ["reduction-verify-git", str(self.work), "write"]
         self.assertEqual(self.command(argv)["exitCode"], 1)
@@ -220,7 +207,6 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual(rec["exitCode"], 0, rec)
         self.assertIn(b"local\0http.extraheader\nsynthetic\0", base64.b64decode(rec["stdout"]))
 
-    @unittest.skipUnless(args.git, "Git not installed")
     def test_linked_ticket_reads_worktree_scoped_credentials(self):
         git = str(args.git.resolve())
         env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "NUL"}
@@ -239,7 +225,6 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn(b"worktree\0credential.helper\nsynthetic\0", base64.b64decode(rec["stdout"]))
         self.assertEqual((ticket / ".git").read_bytes(), pointer)
 
-    @unittest.skipUnless(args.git, "Git not installed")
     def test_excluded_config_and_readonly_initialization_are_denied(self):
         argv = ["reduction-verify-git", str(self.work), "write"]
         self.assertEqual(self.command(argv)["exitCode"], 1)
@@ -272,20 +257,6 @@ class NativeWorkspaceContract(unittest.TestCase):
         active = False
         with self.assertRaisesRegex(InterruptedError, "Grant withdrawn"):
             snapshot.changes()
-
-    @unittest.skipIf(args.git, "Git is installed")
-    def test_git_commands_report_not_installed_without_git(self):
-        process_env = {"PATH": ""}
-        self.command(["/bin/sh", "-ec", "printf prepared > prepared"], process_env=process_env)
-        self.assertEqual((self.work / "prepared").read_text(), "prepared")
-        self.assertFalse((self.work / ".git").exists())
-        for argv in (["reduction-verify-git", str(self.work), "write"], ["git", "--version"]):
-            record = self.command(argv, process_env=process_env)
-            self.assertEqual(record["exitCode"], 127, record)
-            self.assertEqual(base64.b64decode(record["stderr"]), b"Git \xe6\x9c\xaa\xe5\xae\x89\xe8\xa3\x85\n")
-            self.assertTrue(record["treeExited"])
-            self.assertTrue(record["pids"])
-        self.assertFalse((self.work / ".git").exists())
 
     def test_writable_readonly_and_excluded_mounts(self):
         env = dict(READ_DIR=str(self.readonly))

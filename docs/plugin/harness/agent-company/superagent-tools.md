@@ -38,8 +38,6 @@ TaskOriginals/WorkspaceShellInputs 复用文件原件冻结与挂载算法。传
 
 启动工单时，Harness 检查已授权工作区根目录的 `.git`，识别普通仓库和 Git worktree 的指针文件。工作区可写且根目录没有 Git 时，Harness 在原目录初始化空仓库。只读工作区的根目录不写入。工单目录若未由准备命令设为 Git 仓库，Harness 在该目录初始化空仓库。初始化不暂存或提交文件。工作区文件列表隐藏 `.git`，普通 Shell 的项目挂载屏蔽其内容。
 
-没有 Git 时，工单不因目录校验而无法启动。应用自有数据目录下的执行目录直接开始工作，不初始化也不校验仓库；Worker Shell 不提供 `git`，PATH 和系统 Git 路径都指向一个只输出“Git 未安装”的拒绝程序，任何调用 Git 的受限命令都得到这一条普通工具错误。已授权目录的既有仓库在未安装 Git 时不会运行 Git 校验；依赖 Git 的准备命令明确失败，Worker 的 Git 调用也被拒绝，因此本机 Git 凭据不会被读取，工单的其余工作仍可继续。安装 Git 后回到上面的状态机，行为与原来一致。
-
 ```mermaid
 stateDiagram-v2
   state "工单目录准备完成" as Prepared

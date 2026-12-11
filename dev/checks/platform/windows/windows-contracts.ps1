@@ -154,25 +154,12 @@ function Invoke-ShellCheck {
     # private staging outside every mount even when the profile contains the system
     # temp and application data directories.
     $python = Join-Path $bundle 'card-runtime/python/python.exe'
+    $git = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
+    if (!$git) { throw 'SHELL01 requires Git for Windows on PATH to run the workspace command.' }
     & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
-        --shell $shell `
+        --shell $shell --git $git `
         NativeWorkspaceContract.test_broad_profile_keeps_staging_and_application_data_private
     if ($LASTEXITCODE) { throw 'Workspace staging contract failed.' }
-    # Staging isolation does not need Git. A Git-dependent assertion only runs where
-    # Git is the thing under test; a missing Git is reported, not failed.
-    $git = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
-    if ($git) {
-        & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
-            --shell $shell --git $git `
-            NativeWorkspaceContract.test_git_verifies_both_roots_and_reports_local_credentials
-        if ($LASTEXITCODE) { throw 'Workspace Git contract failed.' }
-    } else {
-        Write-Host 'not-run: Git not installed'
-        & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
-            --shell $shell `
-            NativeWorkspaceContract.test_git_commands_report_not_installed_without_git
-        if ($LASTEXITCODE) { throw 'Workspace Git-missing contract failed.' }
-    }
     & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
 }
 

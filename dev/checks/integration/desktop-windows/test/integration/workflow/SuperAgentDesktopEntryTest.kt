@@ -94,7 +94,6 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.*
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -171,7 +170,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories() {
-        assumeTrue("needs Git for Windows", DesktopRuntime.company.gitAvailable)
         val workspace = temporary.newFolder("project").canonicalFile
         val ticket = temporary.newFolder("ticket").canonicalFile
         File(workspace, "original.txt").writeText("untouched")

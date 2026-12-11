@@ -47,9 +47,6 @@ class SuperAgentWorkspaceCommands(
         },io)
     override fun verifyDirectory(directory:String,signal:CancelSignal):CompletionStage<Unit> =
         CompletableFuture.supplyAsync({
-            // Without Git nothing is initialised or verified as a repository. The worker shell
-            // also refuses Git, so an authorized repository's local credentials stay unread.
-            if(!platform.gitAvailable)return@supplyAsync Unit
             val request = WorkspaceCommandRequest.Verify(directory)
             val config = listOf("git","config","-z","--show-scope","--get-regexp","^(credential\\..*|http\\..*extraheader)$")
             val result = if (workspaceRoot == null) {
@@ -63,8 +60,6 @@ class SuperAgentWorkspaceCommands(
                     mount?.writable == true, config)
                 processes.execute("verify", directory, argv, emptyMap(), signal, verifyTimeoutMs, access)
             }
-            if(result.exitCode==127 && result.stderr.contains("Git 未安装"))
-                throw WorkspaceCommandFailed(result,result.stderr.trim())
             if(result.exitCode==1)return@supplyAsync Unit
             if(result.exitCode!=0)throw WorkspaceCommandFailed(result,result.stderr.trim().ifEmpty{"Git directory verification exited with "+result.exitCode})
             check(!result.stdoutTruncated) { "Git configuration output exceeded the verification limit" }
