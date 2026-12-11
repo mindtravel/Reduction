@@ -1,0 +1,866 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "harness/superagent-beta/master",
+      "version": 1,
+      "file": "harness/superagent-beta/master.txt",
+      "sha256": "03cc18d3474476e4a288429abe161549f203ba7e41ee24bc985ad7cef5be574f",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/master/error/unknown_tool",
+      "version": 1,
+      "file": "harness/superagent-beta/master/error/unknown_tool.txt",
+      "sha256": "b7553b6360b6bdba53762c4242fd95dce59d958ed7ef860f701ed2daee254a24",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/tool/refusal/job_wait",
+      "version": 1,
+      "file": "harness/superagent-beta/tool/refusal/job_wait.txt",
+      "sha256": "5637d13c90509925f03df0450a4eb088be6e268e775391c9400a9e3d83a205a4",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/tool/refusal/sleep",
+      "version": 1,
+      "file": "harness/superagent-beta/tool/refusal/sleep.txt",
+      "sha256": "65c781227c247a25bc402e66a88c1b6ff8fc528de73c60766467ddaafdc11ba6",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/tool/refusal/timeout",
+      "version": 1,
+      "file": "harness/superagent-beta/tool/refusal/timeout.txt",
+      "sha256": "3e6955ac2bdac16a14886e443489b7309e57cb5032deea39f30688b063faa49e",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/workspace/answer_tool/answered",
+      "version": 1,
+      "file": "harness/superagent-beta/workspace/answer_tool/answered.txt",
+      "sha256": "7cd48cc422608cd4157d700deee92c480d9df13c9b191bf17009c8ead4603359",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/workspace/answer_tool/error/missing",
+      "version": 1,
+      "file": "harness/superagent-beta/workspace/answer_tool/error/missing.txt",
+      "sha256": "6ae635063b3419305bcb05111799bffb39eb56fd3695e6a93ea9d1bea1d74d78",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/workspace/answer_tool/error/not_waiting",
+      "version": 1,
+      "file": "harness/superagent-beta/workspace/answer_tool/error/not_waiting.txt",
+      "sha256": "1caaf391a1099c842b9270800b520aa924ae6dae03803ca668ea17a10104da27",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/workspace/answer_tool/wording",
+      "version": 1,
+      "file": "harness/superagent-beta/workspace/answer_tool/wording.txt",
+      "sha256": "74fd7b15b9525fb2c26a39033a1e65763cbadf258e48c67bf9eb00f09d5c02c4",
+      "status": "referenced"
+    },
+    {
+      "id": "harness/superagent-beta/worker/delivery",
+      "version": 1,
+      "file": "harness/superagent-beta/worker/delivery.txt",
+      "sha256": "3303cd80fa6e4903c060c26211f398cea2c41584bd27d5dd172a7800ccc6cffa",
+      "status": "referenced"
+    },
+    {
+      "id": "runtime/tool/failure/prefix",
+      "version": 1,
+      "file": "runtime/tool/failure/prefix.txt",
+      "sha256": "75133997ac6a913c45e0061ecdb43c56d10a1d716691f9dbea40bb17ed81fb66",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/describe/find",
+      "version": 1,
+      "file": "tool/read_more/describe/find.txt",
+      "sha256": "45ee8deb50b6f0341a417ba5f84c78fdfb95798aafd32213852172241e949e81",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/describe/piece",
+      "version": 1,
+      "file": "tool/read_more/describe/piece.txt",
+      "sha256": "ec7d36df11a12f0d130e2bbee34cfa19e2076c54c7bed7c604b155469a1a6743",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/error/missing_selector",
+      "version": 1,
+      "file": "tool/read_more/error/missing_selector.txt",
+      "sha256": "426fa5897ffe5b62137ae9f50896fa48ba51ee7c4458367d1ca2ce73e1551aed",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/error/no_match",
+      "version": 1,
+      "file": "tool/read_more/error/no_match.txt",
+      "sha256": "51baf9bae5e01f56f8e0bf646107163f9605e86fbf26646960b09f0bb42cb34a",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/error/no_results",
+      "version": 1,
+      "file": "tool/read_more/error/no_results.txt",
+      "sha256": "364e072c8ef70fb4f35fd88476a58e8dd6f73911ecf2e269a0fcc8566b3bf333",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/error/no_such_result",
+      "version": 1,
+      "file": "tool/read_more/error/no_such_result.txt",
+      "sha256": "c1c40b8761b0e04e315676f83d0c2143c120e38db073e80681490bf6c2f43641",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/error/piece_out_of_range",
+      "version": 1,
+      "file": "tool/read_more/error/piece_out_of_range.txt",
+      "sha256": "1a580c72473d2787ca5ba2c1cdf6e24847ec9b6f2a1fcba1fa1361ac53bb85f8",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/found",
+      "version": 1,
+      "file": "tool/read_more/found.txt",
+      "sha256": "a7186be90761f20f6d3574235fa3252181ce23c18cc710395c207ba3cf009585",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/note",
+      "version": 1,
+      "file": "tool/read_more/note.txt",
+      "sha256": "370f7215699997202831d68ef5722371bc9ef29f195970649ccbab530c4f4986",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/piece_header",
+      "version": 1,
+      "file": "tool/read_more/piece_header.txt",
+      "sha256": "e59b4a46cc912fa6f8cfd72924bbb7103f93915e4d42ad998bc0c195e36fe6e6",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/remaining",
+      "version": 1,
+      "file": "tool/read_more/remaining.txt",
+      "sha256": "7cd850c19b284af162d9468ca841cf41ff39930455a00fa8e1c7553d99e41e1a",
+      "status": "referenced"
+    },
+    {
+      "id": "runtime/tool/unknown_tool",
+      "version": 1,
+      "file": "runtime/tool/unknown_tool.txt",
+      "sha256": "e370a7da26300644522cb5bb0de672830dc4964eecbd7fafbaf92ece8d1a4144",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/alphaxiv_discover/description",
+      "version": 1,
+      "file": "tool/alphaxiv_discover/description.txt",
+      "sha256": "1bcc3bcba1ab8bef447c5f086ef01022b4d872653771e1e34209b419d4559e04",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/alphaxiv_discover/param/query",
+      "version": 1,
+      "file": "tool/alphaxiv_discover/param/query.txt",
+      "sha256": "efafd35e9eb365d935618c1182c7093ccc3937ab235271c3178e30573f78a4de",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/alphaxiv_discover/param/topic",
+      "version": 1,
+      "file": "tool/alphaxiv_discover/param/topic.txt",
+      "sha256": "c444c464b33fcac1351060591d8ffa7d5d3eb3998ff4b945c52d34e3aaead551",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/answer_assistant/description",
+      "version": 1,
+      "file": "tool/answer_assistant/description.txt",
+      "sha256": "03370b5ac0572d7bb56ca2780ab6a5ca74400460baec50fd95b236cbe191d6da",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/answer_assistant/param/answer",
+      "version": 1,
+      "file": "tool/answer_assistant/param/answer.txt",
+      "sha256": "adc9d51b01d0bd0727523a185f08d23c63e4c009d9af0f801a2604c8c04f8d3c",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/answer_assistant/param/question",
+      "version": 1,
+      "file": "tool/answer_assistant/param/question.txt",
+      "sha256": "b499fcb8431af844b790f302a604fff5fd63af339d4985bb5744cd8affdf968c",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/arxiv_pdf/description",
+      "version": 1,
+      "file": "tool/arxiv_pdf/description.txt",
+      "sha256": "196b31f08db84f3fef67786033f5c9b91299aefd38e8146e390b5849b9516d73",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/arxiv_pdf/param/deliverable",
+      "version": 1,
+      "file": "tool/arxiv_pdf/param/deliverable.txt",
+      "sha256": "e324e0e924c000f9a5c0ec3473e96d84165883111039cf9e00cf051fdcda9248",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/arxiv_pdf/param/id",
+      "version": 1,
+      "file": "tool/arxiv_pdf/param/id.txt",
+      "sha256": "bf124252af57ce617a183e06fd917a1da677c27a4ead9836fe624da948ee30cf",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/calculator/description",
+      "version": 1,
+      "file": "tool/calculator/description.txt",
+      "sha256": "674129562e7c0344bb40c6d1142e2f09e2781eac480b82a37f47cdbc4a4537e4",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/email/description",
+      "version": 1,
+      "file": "tool/email/description.txt",
+      "sha256": "91b7c3fd4e25b185e569a7aae2956e4834f473c8cbbc9bd559f218eee16da415",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/email/param/action",
+      "version": 1,
+      "file": "tool/email/param/action.txt",
+      "sha256": "9bcbe4a8b7776785b8bdaee78457bfefce2dbb18e8634f2fc62509ed631ed3af",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/email/param/confirm",
+      "version": 1,
+      "file": "tool/email/param/confirm.txt",
+      "sha256": "c0fa00299a348d36323e1fbeb8230ec50dfd71a322eaf1b2018ffa37c3eae4f3",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/email/param/subject",
+      "version": 1,
+      "file": "tool/email/param/subject.txt",
+      "sha256": "788db1cfec2a3db586e72037c22ed21d09b3a370adc6212f896956a729e59cd3",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/email/param/text",
+      "version": 1,
+      "file": "tool/email/param/text.txt",
+      "sha256": "d661c3d96d53ebc0ca8a55aae24b5df4a4d1bf28d37337b982fe8ebf54846eeb",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/email/param/to",
+      "version": 1,
+      "file": "tool/email/param/to.txt",
+      "sha256": "498bc39a90c732baf7b22ec169840676300b78302e01487deee2e1f4046ebdb1",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/description",
+      "version": 1,
+      "file": "tool/github/description.txt",
+      "sha256": "142bac8f41baba8bc54aa19b7bdb2d082a6e883c089561ca90ad2c3cd3e3c1d1",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/body",
+      "version": 1,
+      "file": "tool/github/param/body.txt",
+      "sha256": "4185db91fc3636bfba71999088cc1f191e5d9a7c9a8f91153fda86a17de0f88e",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/card",
+      "version": 1,
+      "file": "tool/github/param/card.txt",
+      "sha256": "08a2de23f7c6f7b3019c2e3a5d42be7d38caac8dcd3a9c298e021a7122598a90",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/kind",
+      "version": 1,
+      "file": "tool/github/param/kind.txt",
+      "sha256": "33a6d63e54d235d345f1c329a660a892545f8086b80023052ce9e5b74788c823",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/number",
+      "version": 1,
+      "file": "tool/github/param/number.txt",
+      "sha256": "ef7f564c5c0ef0e1d49b890f8aabb49304acad32416e6da96ec6422f90ec64ee",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/page",
+      "version": 1,
+      "file": "tool/github/param/page.txt",
+      "sha256": "4730d5273f6e39a44e136c35046b3bab44968ea5e0ae92f4f9f48967d366ba77",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/path",
+      "version": 1,
+      "file": "tool/github/param/path.txt",
+      "sha256": "bec57ed69513e95d79c01608d8f0b40e00e90ff669aac1eab9685954ae2cbe9a",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/preview",
+      "version": 1,
+      "file": "tool/github/param/preview.txt",
+      "sha256": "bad3de2a95c0764f0a1f9c628bcb9ae17f779fa54a6d1e812b4bf77d4855c462",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/repo",
+      "version": 1,
+      "file": "tool/github/param/repo.txt",
+      "sha256": "7bc65069c914845ffb4d26c325a5815960b75569719423132c769d1f923d3d8f",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/state",
+      "version": 1,
+      "file": "tool/github/param/state.txt",
+      "sha256": "0d1856d6c9059954199b8d7d2ebe9c9c84cde2be3dea14e71d7cf2492a005e2c",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github/param/title",
+      "version": 1,
+      "file": "tool/github/param/title.txt",
+      "sha256": "213a3dadb032f14436a0f5024092433dce1b741ac732f151285aadafe83e6b39",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/description",
+      "version": 1,
+      "file": "tool/github_repository/description.txt",
+      "sha256": "a3ce88b2c325c99f4a5655530644ec11125ee3c5811ad743bc94de2cdbaee61b",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/number",
+      "version": 1,
+      "file": "tool/github_repository/param/number.txt",
+      "sha256": "635c86582a9d351c6ec451b6f8f9754f9dcbe062ce23c756437165833644a3b3",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/page",
+      "version": 1,
+      "file": "tool/github_repository/param/page.txt",
+      "sha256": "780201e13e718a807331e4be70c08b7d1d9a1d6eba44106116fd1c3107dc139e",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/path",
+      "version": 1,
+      "file": "tool/github_repository/param/path.txt",
+      "sha256": "873da9f0f01e8466a3161e80dc6c624a7797f884a3df3f4220c75fa4793d371d",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/query",
+      "version": 1,
+      "file": "tool/github_repository/param/query.txt",
+      "sha256": "f7f43bdc0b2cabfc9afc22ae3a68a291a4da7aa72fc8354ddfb5cbbb6ba6598f",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/ref",
+      "version": 1,
+      "file": "tool/github_repository/param/ref.txt",
+      "sha256": "2c6d9e3d518886ce7db92ea674dc22142edb1e783474dce2fb4d7c9f30792c42",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/repo",
+      "version": 1,
+      "file": "tool/github_repository/param/repo.txt",
+      "sha256": "a35d5f4aea20135b57b6b246bc635274c06bf5674f742576919ee4f41a89986f",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/resource",
+      "version": 1,
+      "file": "tool/github_repository/param/resource.txt",
+      "sha256": "054ca6ee2a451799335d9103125416359216ea41763d63fd8400377f5f4ea139",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/github_repository/param/tag",
+      "version": 1,
+      "file": "tool/github_repository/param/tag.txt",
+      "sha256": "f629d7a912dceaa61bb4d15e844d204cee582fc85fda205e59ea2ef6495e7e50",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/interrupt_agent/description",
+      "version": 1,
+      "file": "tool/interrupt_agent/description.txt",
+      "sha256": "824e5a5f993562ad8ae712e251bc52159675802928e01adec486a00069e4f9a1",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/interrupt_agent/param/agent_id",
+      "version": 1,
+      "file": "tool/interrupt_agent/param/agent_id.txt",
+      "sha256": "1c9838dfe6a7503d72fcf7d34dd9b8e827a8b68977864101ba8ce8e5f4e8f53e",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_kill/description",
+      "version": 1,
+      "file": "tool/job_kill/description.txt",
+      "sha256": "bfb49d9b73360d02672373c517275b1d63f9ab5d3705cc0f572de5a0ac2b0da5",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_kill/param/job_id",
+      "version": 1,
+      "file": "tool/job_kill/param/job_id.txt",
+      "sha256": "65432a9dc2b6b502ecc6d36d6bbf95a6dab716a37de22c36d7c6af4874862285",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_list/description",
+      "version": 1,
+      "file": "tool/job_list/description.txt",
+      "sha256": "28d12969ac2624d53601cad4846aca6b31090e62e34495ef444c59770acf3069",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_output/description",
+      "version": 1,
+      "file": "tool/job_output/description.txt",
+      "sha256": "e6d279871114dcc8635735ff7a908f8a94ac72417fc60469708d430657e8fcb9",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_output/param/job_id",
+      "version": 1,
+      "file": "tool/job_output/param/job_id.txt",
+      "sha256": "65432a9dc2b6b502ecc6d36d6bbf95a6dab716a37de22c36d7c6af4874862285",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_output/param/timeout_ms",
+      "version": 1,
+      "file": "tool/job_output/param/timeout_ms.txt",
+      "sha256": "0eef483a4c1e65120ab2c020b5d839bc553f3e9925e3ad1f4da2c2b6421bf18b",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/job_output/param/wait",
+      "version": 1,
+      "file": "tool/job_output/param/wait.txt",
+      "sha256": "753d8cea835866281b89d6c11c88d152ceb3ea56f37f0069baf3b287cd47daac",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/list_agents/description",
+      "version": 1,
+      "file": "tool/list_agents/description.txt",
+      "sha256": "17d52d95d875a49daaf9b041f913bc9960b85965f309e6751fa25f221897e62e",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/organize_cards/description",
+      "version": 1,
+      "file": "tool/organize_cards/description.txt",
+      "sha256": "1189ba001857829355c80b13a34324ec4765760f260064ef6d0cb947c035bf92",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/organize_cards/param/cards",
+      "version": 1,
+      "file": "tool/organize_cards/param/cards.txt",
+      "sha256": "884d72ecfdbed150d02145905b6bc36e12128cfbf0bef3d6929a8cdd1f2dae63",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/organize_cards/param/deliverable",
+      "version": 1,
+      "file": "tool/organize_cards/param/deliverable.txt",
+      "sha256": "e324e0e924c000f9a5c0ec3473e96d84165883111039cf9e00cf051fdcda9248",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/description",
+      "version": 1,
+      "file": "tool/read/description.txt",
+      "sha256": "a3d9127fc03d96e648623e2303a5e23baa5e75b197effce8c71067215bc68899",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/attachment",
+      "version": 1,
+      "file": "tool/read/param/attachment.txt",
+      "sha256": "2b8fc371a1ea833b08fb00f3b2e13dfddd74f86a5312a71b7a3d066f5206c8af",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/card",
+      "version": 1,
+      "file": "tool/read/param/card.txt",
+      "sha256": "4cd00b1792e478c9edaf29d2abe9f1ec4726e8214404a319bac6323d5a4baa16",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/id",
+      "version": 1,
+      "file": "tool/read/param/id.txt",
+      "sha256": "24d44a0241ff7ca715314567f4e3f29198627282aadf053db3e8bdec6aee5efd",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/offset",
+      "version": 1,
+      "file": "tool/read/param/offset.txt",
+      "sha256": "329f6dc3df03e176b388eb059a0436e5f318aacddd0b5e58ee65a5252400f628",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/page",
+      "version": 1,
+      "file": "tool/read/param/page.txt",
+      "sha256": "8c8d0751ebc2ce5c8d50e30647a91264b35d144fb52ab494450baabb07f7e088",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/ref",
+      "version": 1,
+      "file": "tool/read/param/ref.txt",
+      "sha256": "e00aaedd356b290452d66e25991cb4c812459120905c7be41260fd431c8324a3",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/summary",
+      "version": 1,
+      "file": "tool/read/param/summary.txt",
+      "sha256": "4c4af34a384e8a27699e92b15b1f303e9fa36a1aa9d2114981663923efe898bb",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read/param/view",
+      "version": 1,
+      "file": "tool/read/param/view.txt",
+      "sha256": "ddb88afb14bdb83d6fd909d36e2ced3f59d72486b66c3cb7b5bfe1567655c2b2",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/description",
+      "version": 1,
+      "file": "tool/read_more/description.txt",
+      "sha256": "eadfa73276c00fdc44eb171279e47de2eb5f509a485ca917529e23b72bd7ebe2",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/param/find",
+      "version": 1,
+      "file": "tool/read_more/param/find.txt",
+      "sha256": "52d52fe7a952718a13a1048fda159d71ac511ecef321220710f2f06b8e90b2ef",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/param/piece",
+      "version": 1,
+      "file": "tool/read_more/param/piece.txt",
+      "sha256": "fbf6baa666fe859ad4800a4c424533b133015910d8947fd88408e606d32477d3",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/read_more/param/result",
+      "version": 1,
+      "file": "tool/read_more/param/result.txt",
+      "sha256": "720417a0c9214cdcb165a2319f81ff4b80b04e49b8f66a4e760a33594f3e137c",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/registry/param/summary",
+      "version": 1,
+      "file": "tool/registry/param/summary.txt",
+      "sha256": "370023cbea5e6a43952b744653bc5f2e9121b308dbb86cc2c061ef810b0d3ff8",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/render_article/description",
+      "version": 1,
+      "file": "tool/render_article/description.txt",
+      "sha256": "abb4616217ebc524eaef880a1241b640c70d215715983c8a3528cf8fb4c36285",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/render_article/param/action",
+      "version": 1,
+      "file": "tool/render_article/param/action.txt",
+      "sha256": "d6566ece694213ba4aba119b9a168f183f413c84978d25e936469ef608f2b232",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/render_article/param/card",
+      "version": 1,
+      "file": "tool/render_article/param/card.txt",
+      "sha256": "5f819d0c0dbd4c171556a939488f4ae59ac46a0540ac72b0e56c203ffb068f5b",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/send_message/description",
+      "version": 1,
+      "file": "tool/send_message/description.txt",
+      "sha256": "443ee5585313873fa78b16cf9b51081c80cfae9d61d90793456fb0e7ede84b54",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/send_message/param/agent_id",
+      "version": 1,
+      "file": "tool/send_message/param/agent_id.txt",
+      "sha256": "1c9838dfe6a7503d72fcf7d34dd9b8e827a8b68977864101ba8ce8e5f4e8f53e",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/send_message/param/message",
+      "version": 1,
+      "file": "tool/send_message/param/message.txt",
+      "sha256": "1610b19b90a3c9a67d011c6aeec3905a6602d2f22fcfcc7ca9c428787d11f050",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/shell/description",
+      "version": 1,
+      "file": "tool/shell/description.txt",
+      "sha256": "a0c031c2ba75b0086dfced5c30aadfd52acd6bd19c0264dfa6141aa26a151662",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/shell/param/command",
+      "version": 1,
+      "file": "tool/shell/param/command.txt",
+      "sha256": "eaca48d01928a334aa854b42284935261cd0b14c8fce39758d0c76c12ac46c12",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/shell/param/run_in_background",
+      "version": 1,
+      "file": "tool/shell/param/run_in_background.txt",
+      "sha256": "38ea23cc3a3b084b01d4bae87780d28c477da1e1af0785456dcde2f5f455f3dc",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/shell/param/summary",
+      "version": 1,
+      "file": "tool/shell/param/summary.txt",
+      "sha256": "4c4af34a384e8a27699e92b15b1f303e9fa36a1aa9d2114981663923efe898bb",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/shell/param/timeoutSeconds",
+      "version": 1,
+      "file": "tool/shell/param/timeoutSeconds.txt",
+      "sha256": "68a8a168b7e788cb920389d46b6a080f47667f10697ac3327911426d9fd66322",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/shell/param/workspaceWritable",
+      "version": 1,
+      "file": "tool/shell/param/workspaceWritable.txt",
+      "sha256": "8e6a6f5c12971e2de1e6364bcdd0178e8a075b1141502bfc94444b6b9ddb272a",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/subagent/description",
+      "version": 1,
+      "file": "tool/subagent/description.txt",
+      "sha256": "b211b42b931d939fb6b56071265cfc6c759c419ae8ae90c590790b09797dca8c",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/subagent/param/task",
+      "version": 1,
+      "file": "tool/subagent/param/task.txt",
+      "sha256": "d0fa9276a1c4b7805efa2456d272dbe1048831c375ce9a9863624bb20f74ab05",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/subagent/param/title",
+      "version": 1,
+      "file": "tool/subagent/param/title.txt",
+      "sha256": "85ccca741f468b0af62eacac6ce2842c711ae8c1ac526bf5712eac807915b5d0",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/describe",
+      "version": 1,
+      "file": "tool/submit_reply/describe.txt",
+      "sha256": "dadf23034fc592d551a2327e444b408d197f2e2d2a1733b41ff0091ff2f469a6",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/description",
+      "version": 1,
+      "file": "tool/submit_reply/description.txt",
+      "sha256": "5c363a4f42a9d44f0bac205e0e18830d349c5d1333afb70acc5376fc2b3451a5",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/error/full_blank",
+      "version": 1,
+      "file": "tool/submit_reply/error/full_blank.txt",
+      "sha256": "9d5139e043e250d1a59df4d43d9f889659f8bb9d485d93ce734241a517f67e5f",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/error/invalid_json",
+      "version": 1,
+      "file": "tool/submit_reply/error/invalid_json.txt",
+      "sha256": "43fdec9a3b9b4ccc541e5440efbe428c3ad8a2ba7d9ef21cc71be14e7115d6a1",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/error/required_blank",
+      "version": 1,
+      "file": "tool/submit_reply/error/required_blank.txt",
+      "sha256": "426648927e8c4263ce0ca9ac861797203feac1e635f046676c30ed3f855e7570",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/error/required_fields",
+      "version": 1,
+      "file": "tool/submit_reply/error/required_fields.txt",
+      "sha256": "4bdddff218cccaf66e5845dc06b4a9696440cc9697e3b0cf0174165c110499ed",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/param/full_reply",
+      "version": 1,
+      "file": "tool/submit_reply/param/full_reply.txt",
+      "sha256": "3f1261c31aeb36f5fabee1e95240b24835dbe0dbd2f6d18d90b22bf87beef501",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/param/spoken",
+      "version": 1,
+      "file": "tool/submit_reply/param/spoken.txt",
+      "sha256": "76863d6c671878775a8fe757fbcc9e2ab40e2115a82d0a8b01be29093bdf68c2",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/param/summary",
+      "version": 1,
+      "file": "tool/submit_reply/param/summary.txt",
+      "sha256": "a94c4be660ae04cad118d3bc387afde95241c9608789981fd0c05916a1a1a7b3",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/submit_reply/success",
+      "version": 1,
+      "file": "tool/submit_reply/success.txt",
+      "sha256": "2441c03fb08e53f40bf63c020cf6037fc8d23125bb165c942f888495903ef0c4",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/web_search/description",
+      "version": 1,
+      "file": "tool/web_search/description.txt",
+      "sha256": "7310a5994bb68ea2da2dcb31ac77dead30947f0d2ef8b7f438e06b82307c31ef",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/wechat/description",
+      "version": 1,
+      "file": "tool/wechat/description.txt",
+      "sha256": "16b69e60b7e2b6a76127f8f54e0a8b671834789ff6ca5d12c39158869b72904b",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/wechat/param/action",
+      "version": 1,
+      "file": "tool/wechat/param/action.txt",
+      "sha256": "9bcbe4a8b7776785b8bdaee78457bfefce2dbb18e8634f2fc62509ed631ed3af",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/wechat/param/confirm",
+      "version": 1,
+      "file": "tool/wechat/param/confirm.txt",
+      "sha256": "e2791678ff88c0d2402d453b309c0cb641c5b94a4f9e653609ead6c1744683ce",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/wechat/param/text",
+      "version": 1,
+      "file": "tool/wechat/param/text.txt",
+      "sha256": "138fa44913792454ce65ef000094bef61c582ee68659d46f385d78ce332e5829",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/wechat/param/title",
+      "version": 1,
+      "file": "tool/wechat/param/title.txt",
+      "sha256": "1ab6cce56f99d9224b5d0161a31660846a143dda0e5d4e42cdbd94ec72d9c07f",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/workspace_summary/description",
+      "version": 1,
+      "file": "tool/workspace_summary/description.txt",
+      "sha256": "41bebc07c5e18540d05bf4193343a6594f9b269e1bac9b2395be450436537010",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/workspace_summary/param/text",
+      "version": 1,
+      "file": "tool/workspace_summary/param/text.txt",
+      "sha256": "88689727c94fd589ab41269a0402647181986d2e4affdba333bced8d99cb5693",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/zhihu/description",
+      "version": 1,
+      "file": "tool/zhihu/description.txt",
+      "sha256": "fbccd19e0e148ea5e085049d7783a653f756b0d388999e14b16ab8214036e325",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/zhihu/param/action",
+      "version": 1,
+      "file": "tool/zhihu/param/action.txt",
+      "sha256": "9bcbe4a8b7776785b8bdaee78457bfefce2dbb18e8634f2fc62509ed631ed3af",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/zhihu/param/limit",
+      "version": 1,
+      "file": "tool/zhihu/param/limit.txt",
+      "sha256": "1980b9bde3e2e5c482d83963212a33d6d04d49d9d0a5ece85a6013a9335a9ef9",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/zhihu/param/url",
+      "version": 1,
+      "file": "tool/zhihu/param/url.txt",
+      "sha256": "024a02d5aa3245738c1666c556527ba6db705c317431b2865493248a24a808b0",
+      "status": "referenced"
+    }
+  ]
+}

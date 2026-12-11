@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -21,8 +23,8 @@ class WorkspaceQuestions(private val limitMillis: Long = LIMIT_MILLIS) {
     private val waiting = ConcurrentHashMap<String, CompletableFuture<String>>()
 
     /** What the workspace is shown; it carries the id its answer must name. */
-    fun wording(id: String, question: String) =
-        "The assistant asks (question $id): $question\nAnswer it with $ANSWER, then carry on with what you were doing."
+    fun wording(id: String, question: String) = ModelText.text("harness/superagent-beta/workspace/answer_tool/wording",
+        "id" to id, "question" to question, "answer" to ANSWER)
 
     /**
      * Puts [question] to a workspace through [deliver] and waits for its answer. [deliver] hands
@@ -49,10 +51,9 @@ class WorkspaceQuestions(private val limitMillis: Long = LIMIT_MILLIS) {
     /** The one tool a workspace answers the assistant with. */
     val tools: HarnessTools = object : HarnessTools {
         private val spec = ToolSpec(ANSWER,
-            "Answer a question the assistant put to this workspace. Say what you know from the work in hand; " +
-                "the answer goes back to the assistant only, not into the conversation, and starts no work.",
-            listOf(ToolParam("question", "The id the question came with."),
-                ToolParam("answer", "The answer, in plain words.")))
+            ModelText.text("tool/answer_assistant/description"),
+            listOf(ToolParam("question", ModelText.text("tool/answer_assistant/param/question")),
+                ToolParam("answer", ModelText.text("tool/answer_assistant/param/answer"))))
         override fun declarations() = listOf(spec)
         override fun presentation(call: ToolCall) = ToolPresentation(ANSWER)
         override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
@@ -60,9 +61,12 @@ class WorkspaceQuestions(private val limitMillis: Long = LIMIT_MILLIS) {
             val id = (arguments?.opt("question") as? String)?.trim().orEmpty()
             val text = (arguments?.opt("answer") as? String)?.trim().orEmpty()
             if (id.isEmpty() || text.isEmpty())
-                return HarnessToolResult("$ANSWER：question 和 answer 都要填", false, "invalid_arguments")
-            return if (answer(id, text)) HarnessToolResult("Answered.", true)
-            else HarnessToolResult("Nobody is waiting for question $id any more; carry on.", false, "not_waiting")
+                return HarnessToolResult(ModelText.text("harness/superagent-beta/workspace/answer_tool/error/missing",
+                    "answer" to ANSWER), false, "invalid_arguments")
+            return if (answer(id, text)) HarnessToolResult(ModelText.text(
+                "harness/superagent-beta/workspace/answer_tool/answered"), true)
+            else HarnessToolResult(ModelText.text("harness/superagent-beta/workspace/answer_tool/error/not_waiting",
+                "id" to id), false, "not_waiting")
         }
     }
 

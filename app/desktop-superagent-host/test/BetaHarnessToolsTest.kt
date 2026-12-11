@@ -5,6 +5,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
@@ -110,7 +111,7 @@ class BetaHarnessToolsTest {
             .put(StructuredReply.SPOKEN, "结论已确认。").put(StructuredReply.FULL, "完整正文。").toString()
         val result = master.execute(ToolCall("reply", SubmitReplyTool.NAME, arguments), "reply", "turn")
         assertTrue(result.succeeded)
-        assertEquals("答复已提交", result.text)
+        assertEquals(ModelText.text("tool/submit_reply/success"), result.text)
         assertEquals(StructuredReply("结论已确认。", "结论已确认。", "完整正文。"), StructuredReply.parse(result.completion.orEmpty()))
     }
 

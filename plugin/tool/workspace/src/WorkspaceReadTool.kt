@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
@@ -45,15 +47,15 @@ class WorkspaceReadTool(
     override val spec get() = specification
 
     companion object {
-        val specification = ToolSpec("read", "按引用读取工作区目录、随单文件或汇报。读 PDF 时指定页码，默认返回原版式整页图。", listOf(
-            ToolParam("summary", "本次操作的简要说明。", false),
-            ToolParam("ref", "工作区、随单文件或汇报的完整引用，省略时读取本次工作区默认引用。", false),
-            ToolParam("id", "arXiv 编号或官方链接。", false),
-            ToolParam("card", "含 PDF 附件的卡片全名。", false),
-            ToolParam("attachment", "有多份 PDF 时选择附件名或附件编号。", false),
-            ToolParam("page", "PDF 页码，从 1 开始。", false, jsonType = JsonType.Integer),
-            ToolParam("view", "PDF 页的阅读方式，默认 image。", false, listOf("image", "text")),
-            ToolParam("offset", "首次为 0，续读使用上一页的 nextOffset。", false, jsonType = JsonType.Integer)
+        val specification = ToolSpec("read", ModelText.text("tool/read/description"), listOf(
+            ToolParam("summary", ModelText.text("tool/read/param/summary"), false),
+            ToolParam("ref", ModelText.text("tool/read/param/ref"), false),
+            ToolParam("id", ModelText.text("tool/read/param/id"), false),
+            ToolParam("card", ModelText.text("tool/read/param/card"), false),
+            ToolParam("attachment", ModelText.text("tool/read/param/attachment"), false),
+            ToolParam("page", ModelText.text("tool/read/param/page"), false, jsonType = JsonType.Integer),
+            ToolParam("view", ModelText.text("tool/read/param/view"), false, listOf("image", "text")),
+            ToolParam("offset", ModelText.text("tool/read/param/offset"), false, jsonType = JsonType.Integer)
         ))
     }
 

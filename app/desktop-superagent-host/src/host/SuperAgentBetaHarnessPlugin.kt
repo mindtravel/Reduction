@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import java.io.File
@@ -37,6 +38,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
             stateDirectories = { beta.stateDirectory },
             wrapTools = ::betaHarnessTools,
             masterPrompt = conversationHost::prompt,
+            workerPromptSuffix = ModelText.text("harness/superagent-beta/worker/delivery"),
             standing = conversationHost.relay,
             memoTool = services.memoTool,
         )

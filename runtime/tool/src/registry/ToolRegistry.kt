@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.tool.registry
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
@@ -118,7 +120,8 @@ class ToolRegistry(
     }
 
     private fun perform(name: String, argumentsJson: String, trace: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): ToolExecution {
-        val tool = byName[name] ?: return ToolExecution("未知工具：$name", status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
+        val tool = byName[name] ?: return ToolExecution(ModelText.text("runtime/tool/unknown_tool", "name" to name),
+            status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
         trace?.event("tool.executing",JSONObject().put("name",name).put("arguments",argumentsJson).put("declaration",tool.spec.toJson()))
         val answer = if (trace != null && tool is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool) tool.executeWithDiagnostic(argumentsJson, trace)
             else tool.executeWithOutcome(argumentsJson)
@@ -145,7 +148,7 @@ class ToolRegistry(
 
         val SUMMARY = ToolParam(
             "summary",
-            "用一句不超过二十个字的话说明这次调用在做什么，给用户看。写能读顺的话，不写代码、路径和网址。",
+            ModelText.text("tool/registry/param/summary"),
             required = true
         )
     }

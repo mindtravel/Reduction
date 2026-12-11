@@ -1,0 +1,1 @@
+send 时填 true 才可能真正发送；默认 false

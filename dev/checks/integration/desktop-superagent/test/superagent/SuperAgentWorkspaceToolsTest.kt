@@ -10,6 +10,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
@@ -299,7 +300,7 @@ class SuperAgentWorkspaceToolsTest {
             assertEquals(2, requests.size)
             val receipt = requests[1].messages.last { it.role == Role.TOOL }
             assertEquals(callId, receipt.toolCallId)
-            assertTrue(receipt.content.orEmpty(), receipt.content.orEmpty().contains("工具执行失败"))
+            assertTrue(receipt.content.orEmpty(), receipt.content.orEmpty().contains(ModelText.text("runtime/tool/failure/prefix")))
             assertTrue(receipt.content.orEmpty(), receipt.content.orEmpty().contains("_test.md"))
             assertEquals("read the failure", sessions.lastAssistantText(info.id))
             assertNull(h.reopen().document("Research/Missing"))

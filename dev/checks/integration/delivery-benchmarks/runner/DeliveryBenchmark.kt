@@ -194,14 +194,12 @@ private fun runCase(
         // The work must have finished as completed, and the user must hold the result itself: a
         // completion message that only points somewhere needs the file or card it points at.
         val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"
-        // A verified file or card is the result, whatever its type; only a sentence with nothing behind it is not.
-        val pointerWithoutBody = cards.isEmpty() && workspaceReports.isEmpty() &&
-            declared.isEmpty() && isPointer(deliveredTexts)
         // Beta delivers through the one card library, so its verdict requires a card even when the
         // case names no snapshot workspace. The old chain keeps the workspace-only card rule.
-        val cardRequired = case.workspace != null || chain.beta
-        val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() &&
-            if (cardRequired) cards.isNotEmpty() else delivered
+        val outcome = deliveryOutcome(completed, delivered, cards.size, workspaceReports.size,
+            declared.size, deliveredTexts, missing, case.workspace != null || chain.beta)
+        val pointerWithoutBody = outcome.pointerWithoutBody
+        val deliveredForVerdict = outcome.deliveredForVerdict
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
 
         val verdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
@@ -782,6 +780,32 @@ private fun declaredDeliverables(deliveries: List<String>): List<Pair<String, St
     Regex("""^- (文件：(.+?)（工作区文件夹，\d+ 字节）|卡片：「(.+)」)$""", RegexOption.MULTILINE).findAll(listed).map { match ->
         if (match.groupValues[2].isNotEmpty()) "文件" to match.groupValues[2] else "卡片" to match.groupValues[3]
     }.toList()
+}
+
+internal data class DeliveryOutcome(
+    val pointerWithoutBody: Boolean,
+    val cardRequired: Boolean,
+    val deliveredForVerdict: Boolean,
+)
+
+/**
+ * The delivery rule, separated from the run so a fake worker's report can be judged without a model.
+ * A workspace file counts as a body only for the old chain; beta still needs its card.
+ */
+internal fun deliveryOutcome(
+    completed: Boolean,
+    delivered: Boolean,
+    cards: Int,
+    workspaceReports: Int,
+    declared: Int,
+    deliveries: List<String>,
+    missing: List<String>,
+    cardRequired: Boolean,
+): DeliveryOutcome {
+    val pointerWithoutBody = cards == 0 && workspaceReports == 0 && declared == 0 && isPointer(deliveries)
+    val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() &&
+        if (cardRequired) cards > 0 else delivered
+    return DeliveryOutcome(pointerWithoutBody, cardRequired, deliveredForVerdict)
 }
 
 /** A delivery sentence that only points at a card/report, rather than carrying the report itself. */

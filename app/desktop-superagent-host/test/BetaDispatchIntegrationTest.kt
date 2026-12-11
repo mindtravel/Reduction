@@ -27,6 +27,7 @@ import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
@@ -90,6 +91,7 @@ class BetaDispatchIntegrationTest {
 
     private class Gateway : ChatGateway {
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
+        val workerSystemPrompts = CopyOnWriteArrayList<String>()
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
         val workerGate = CountDownLatch(1)
@@ -103,7 +105,7 @@ class BetaDispatchIntegrationTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
             val lastUser = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
-            if (system.startsWith("你是这台电脑上的 Super-agent")) {
+            if (system == betaMasterPrompt()) {
                 masterSystemPrompts += system
                 masterMessages += lastUser
                 masterTools += request.tools.map { it.name }
@@ -129,6 +131,7 @@ class BetaDispatchIntegrationTest {
                     }
                 }
             } else {
+                workerSystemPrompts += system
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
@@ -214,7 +217,9 @@ class BetaDispatchIntegrationTest {
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
                 }, {}, platform(user), builtinWorkspace = beta,
                 stateDirectories = { beta.stateDirectory }, wrapTools = ::betaHarnessTools,
-                masterPrompt = host::prompt, standing = host.relay,
+                masterPrompt = host::prompt,
+                workerPromptSuffix = ModelText.text("harness/superagent-beta/worker/delivery"),
+                standing = host.relay,
             )
             harness = DesktopTaskHarnessHolder(host.harness(desktopSuperAgentHarness(
                 File(beta.stateDirectory, "assistant-questions.sqlite3"),
@@ -427,6 +432,8 @@ class BetaDispatchIntegrationTest {
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
                 "search_cards", "read_card", "submit_reply"), h.gateway.masterTools.single().toSet())
             assertEquals(betaMasterPrompt(), h.gateway.masterSystemPrompts.first())
+            assertFalse("the orchestrator must not receive the worker delivery rule",
+                h.gateway.masterSystemPrompts.first().contains(ModelText.text("harness/superagent-beta/worker/delivery")))
         }
     }
 
@@ -436,6 +443,8 @@ class BetaDispatchIntegrationTest {
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
             h.gateway.workerGate.countDown()
             h.await("worker result line") { h.resultRows().size == 1 }
+            assertTrue("the beta worker must receive the card delivery rule",
+                h.gateway.workerSystemPrompts.single().contains(ModelText.text("harness/superagent-beta/worker/delivery")))
             val line = h.resultRows().single()
             assertEquals("整理完成：第一张卡可以合并。", line.getString("content"))
             assertEquals("第一张卡可以合并。", line.getString("speech"))
