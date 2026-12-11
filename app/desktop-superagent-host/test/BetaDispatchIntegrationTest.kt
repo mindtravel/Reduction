@@ -243,16 +243,17 @@ class BetaDispatchIntegrationTest {
         init {
             host = BetaConversationHost({ conversation })
             owner = DesktopSuperAgent(
-                data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(), gateway,
-                CardSources(File(config, "mounts.json")),
-                DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }),
-                { conversation }, { history },
-                object : DesktopPeerAuthority {
+                authority = DesktopHostAuthority({ settings }, Any(), object : DesktopPeerAuthority {
                     override fun current(): String? = null
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user),
-                standing = host.relay,
-                memoTool = memoTool,
+                }),
+                conversations = DesktopHostConversations(gateway, host.relay),
+                storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
+                    CardSources(File(config, "mounts.json"))),
+                diagnostics = DesktopHostDiagnostics(
+                    DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }), {}),
+                execution = DesktopHostExecution(platform(user)),
+                tools = DesktopHostTools(memoTool = memoTool),
             )
             harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {

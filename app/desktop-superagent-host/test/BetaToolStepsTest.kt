@@ -206,15 +206,16 @@ class BetaToolStepsTest {
             settingsGateway = object : SettingsGateway { override fun load() = currentSettings }
             host = BetaConversationHost({ conversation })
             owner = DesktopSuperAgent(
-                data, config, { currentSettings }, Any(), store, cards, desktopPublicPrivacy(), gateway,
-                CardSources(File(config, "mounts.json")),
-                DiagnosticLog(File(data, "diagnostics"), "beta-tool-steps", freeSpace = { Long.MAX_VALUE }),
-                { conversation }, { history },
-                object : DesktopPeerAuthority {
+                authority = DesktopHostAuthority({ currentSettings }, Any(), object : DesktopPeerAuthority {
                     override fun current(): String? = null
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user),
-                standing = host.relay,
+                }),
+                conversations = DesktopHostConversations(gateway, host.relay),
+                storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
+                    CardSources(File(config, "mounts.json"))),
+                diagnostics = DesktopHostDiagnostics(
+                    DiagnosticLog(File(data, "diagnostics"), "beta-tool-steps", freeSpace = { Long.MAX_VALUE }), {}),
+                execution = DesktopHostExecution(platform(user)),
             )
             val harness = desktopSuperAgentHarness { owner }
             val engine = host.engine(turnTimeoutMs) {

@@ -4,11 +4,9 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
-import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
-import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
@@ -24,7 +22,6 @@ import com.mindtravel.reduction.runtime.permissions.workspaceDirectories
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
@@ -38,6 +35,12 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRunti
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeServicesHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.HostFailures
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostAuthority
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostDiagnostics
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostExecution
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostSessions
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostStorage
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostTools
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
@@ -46,24 +49,15 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
-import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.loading.tool.*
-import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
-import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
@@ -136,32 +130,18 @@ internal class PeerSettingsGate(
 
 /** Actual Desktop assembly. No old Orchestrator office, task ledger or execution scheduler is constructed here. */
 internal class DesktopSuperAgent(
-    private val data: File,
-    private val config: File,
-    private val savedSettings: () -> AppSettings,
-    private val settingsLock: Any,
-    private val originals: PersonalStore,
-    private val personalCards: CardRepository,
-    private val privacy: PublicCardPrivacy,
-    private val gateway: ChatGateway,
-    private val cardSources: CardSources,
-    private val diagnostics: DiagnosticLog,
-    private val conversation: () -> Conversation,
-    private val history: () -> HistoryRepository,
-    private val peer: DesktopPeerAuthority,
-    private val warning: (String) -> Unit,
-    private val platform: CompanyPlatform,
-    private val researchSettings: WorkspaceResearchSettings? = null,
-    private val registerNativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> },
-    private val tasksChanged: () -> Unit = {},
-    /** The one standing conversation relay the beta harness answers through. */
-    private val standing: BetaConversationRelay,
-    /** The desk's one to-do tool, shared with the desktop so its program card follows every write. */
-    private val memoTool: ChatTool? = null,
+    private val authority: DesktopHostAuthority,
+    private val conversations: DesktopHostConversations,
+    private val storage: DesktopHostStorage,
+    private val diagnostics: DesktopHostDiagnostics,
+    private val execution: DesktopHostExecution,
+    private val tools: DesktopHostTools = DesktopHostTools(),
 ) : SuperAgentWorkspaceHost, FolderTaskFacts {
+    private val data = storage.data
+    private val config = storage.config
     private val beta = DesktopBetaWorkspace(data)
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
-    private val peerSettings = PeerSettingsGate(peer, settingsLock)
+    private val peerSettings = PeerSettingsGate(authority.peer, authority.settingsLock)
     private val timer = Executors.newSingleThreadScheduledExecutor { task -> java.lang.Thread(task, "superagent-delivery").apply { isDaemon = true } }
     private val contexts = ConcurrentHashMap<WorkspaceRuntime, Context>()
     private val active = ConcurrentHashMap<String, DesktopWorkspaceBinding>()
@@ -179,21 +159,21 @@ internal class DesktopSuperAgent(
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
 
-    private fun settings() = beta.effectiveSettings(savedSettings())
-    internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
+    private fun settings() = beta.effectiveSettings(authority.savedSettings())
+    internal fun assistantAccess(snapshot: AppSettings = authority.savedSettings()) =
         AssistantWorkspaceAccess.resolve(beta.effectiveSettings(snapshot), ::scope)
-    internal fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
+    internal fun cardGrant(project: String, snapshot: AppSettings = authority.savedSettings()) =
         WorkflowPolicy.cardGrant(project, beta.defaultGrant(project, snapshot))
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
     init { timer.scheduleWithFixedDelay({ runCatching {
         DesktopStartupTiming.measure("periodicRefresh") { refresh() }
         DesktopStartupTiming.measure("periodicWake") { wake() }
-    }.onFailure { warning("工作区刷新失败：" + it.javaClass.simpleName) } }, 30, 30, TimeUnit.SECONDS) }
+    }.onFailure { diagnostics.warning("工作区刷新失败：" + it.javaClass.simpleName) } }, 30, 30, TimeUnit.SECONDS) }
     // Delivery and tool authorization can enter from a personal-library transaction.
     // Always acquire that transaction before the registration lock.
-    private fun <T> withBindingSnapshot(action: (AppSettings, String) -> T): T = originals.transaction {
-        synchronized(bindingLock) { action(savedSettings(), libraryId.value) }
+    private fun <T> withBindingSnapshot(action: (AppSettings, String) -> T): T = storage.originals.transaction {
+        synchronized(bindingLock) { action(authority.savedSettings(), libraryId.value) }
     }
 
     private fun binding(project: String): DesktopWorkspaceBinding =
@@ -203,14 +183,14 @@ internal class DesktopSuperAgent(
         beta.prepare(project, current)
         val effective = beta.effectiveSettings(current)
         val directory = requireNotNull(effective.agentDirectories.singleOrNull { it.projectId == project }) { "工作区未绑定" }
-        val root = platform.localPath(directory.path).canonicalFile
+        val root = execution.platform.localPath(directory.path).canonicalFile
         require(root.isDirectory) { "工作区目录不可用" }
         val grant = cardGrant(project, current)
         val fileKey = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java).fileKey()?.toString().orEmpty()
         val legacyFingerprint = key("superagent-workspace-v1", library, project, root.path, fileKey, directory.writable.toString(),
             grant.personal.toString(), grant.personal.toString(), grant.card.sorted().joinToString(","),
             grant.cardNames?.let { JSONArray(it.sorted()).toString() } ?: "all", grant.denyTools.sorted().joinToString(","))
-        val access=requireNotNull(WorkspaceAccess.read(project,effective,platform::localPath))
+        val access=requireNotNull(WorkspaceAccess.read(project,effective,execution.platform::localPath))
         val fingerprint=key(legacyFingerprint,JSONArray(access.excluded).toString())
         val registered=bindingJournal.resolve(library,project,root,fingerprint,legacyFingerprint)
         return DesktopWorkspaceBinding(project,registered.workspace,root,library,registered.authorizationId,registered.stateDirectoryName)
@@ -221,7 +201,7 @@ internal class DesktopSuperAgent(
      */
     private fun folderOnly(project: String): Boolean {
         if (project == beta.id) return false
-        val settings = savedSettings()
+        val settings = authority.savedSettings()
         return project in beta.listedProjects(settings) && project !in beta.managedProjects(settings)
     }
 
@@ -234,28 +214,28 @@ internal class DesktopSuperAgent(
         val binding = binding(reference.id)
         require(binding.workspace == reference) { "工作区绑定已变化" }
         // Every workspace reads and writes through the one personal library; grants limit what it may do.
-        val cards = personalCards
+        val cards = storage.personalCards
         val protectedRoots = beta.protectedRoots(data, config)
         val roots: (() -> List<Pair<Path, Boolean>>) = {
-            WorkspaceAccess.readAll(settings(), platform::localPath).map { Path.of(it.root) to it.writable }
+            WorkspaceAccess.readAll(settings(), execution.platform::localPath).map { Path.of(it.root) to it.writable }
         }
-        val repository = DesktopWorkspaceRepository(platform, binding.project, binding.root, ::settings,
-            { cardGrant(binding.project) }, cards, cardSources, protectedRoots, roots = roots)
-        val factory = workspaceToolFactory(platform, ::settings, cards,
-            CardFiles(platform, cards, File(data, "exports"), privacy),
-            cardSources, researchSettings, roots = roots,
-            memoTool = memoTool,
-            registerBusiness = registerNativeTools)
+        val repository = DesktopWorkspaceRepository(execution.platform, binding.project, binding.root, ::settings,
+            { cardGrant(binding.project) }, cards, storage.cardSources, protectedRoots, roots = roots)
+        val factory = workspaceToolFactory(execution.platform, ::settings, cards,
+            CardFiles(execution.platform, cards, File(data, "exports"), storage.privacy),
+            storage.cardSources, execution.researchSettings, roots = roots,
+            memoTool = tools.memoTool,
+            registerBusiness = tools.registerNativeTools)
         val contextsForLogs = ConcurrentHashMap<String, DiagnosticSpan>()
         fun diagnostic(info: SessionInfo?) = contextsForLogs.computeIfAbsent(info?.id ?: "workspace") {
-            diagnostics.span("superagent-" + key(binding.libraryId, reference.id, reference.bindingId, it),
+            diagnostics.log.span("superagent-" + key(binding.libraryId, reference.id, reference.bindingId, it),
                 "workspace", JSONObject().put("workspaceId", reference.id).put("workspaceBinding", reference.bindingId).putOpt("sessionId", info?.id))
         }
         val ingress = object : AssistantIngressHost {
             override fun <T> withAuthorizedMessage(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
                                                    accept: (PersistedAssistantMessage) -> T): T {
                 checkBinding(binding); require(workspace == binding.workspace)
-                return originals.transaction {
+                return storage.originals.transaction {
                     require(libraryId.value == reference.libraryId && reference.conversationId == DesktopSuperAgentWorkspaceHost.CONVERSATION)
                     val saved = requireNotNull(message(MessageId(reference.messageId))) { "原消息不存在" }
                     require(saved.role == "user") { "只能提交已保存的用户原消息" }
@@ -265,55 +245,85 @@ internal class DesktopSuperAgent(
             }
         }
         lateinit var host: DesktopSuperAgentWorkspaceHost
-        host = DesktopSuperAgentWorkspaceHost(binding, ::settings, { cardGrant(binding.project) }, ::checkBinding,
-            originals, ingress, gateway, platform, workspaceCommandRunner(platform), WorkspaceChatAttachments(originals), repository, factory, protectedRoots,
-            onOpen = { runtime ->
-                val context = Context(runtime, host)
-                check(contexts.putIfAbsent(runtime, context) == null)
-                standing.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
-            },
-            prompt = { runtime, info ->
-                composedSessionPrompt(info.role) { contexts.getValue(runtime).services.systemPrompt(info) }
-            },
-            orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
-            commandAccess = { runtime, _ ->
-                checkBinding(binding)
-                val saved = runtime.store.settings().executor
-                val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
-                check(root.isDirectory)
-                val authorized = WorkspaceAccess.readAll(settings(), platform::localPath)
-                val directoryAccess = authorized.singleOrNull { it.root == binding.root.canonicalPath }
-                    ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
-                val workspaceMounts = workspaceCommandMounts(authorized)
-                val protectedPaths = beta.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
-                // The Windows launcher keeps its private staging under the application's own state
-                // directory, never in the system temp directory a broad authorization may mount.
-                desktopCommandAccess(workspaceMounts, root, protectedPaths,
-                    if (platform.windows) File(data, "native-runtime/command-staging") else null) {
-                    checkBinding(binding)
-                }
-            },
-            io = io, workerEnvironment = emptyMap(), jobs = null, children = null,
-            diagnostic = { diagnostic(it) },
-            observation = { info, type, value ->
-                diagnostic(info).event("workspace." + type, value)
-                if (info != null && (type == "tool.started" || type == "tool.completed"))
-                    standing?.observe(info, type, value)
-                // Acceptance is the moment the host grants the ticket its one authorization.
-                if (type == "ticket.created") {
-                    value.optJSONObject("data")?.optString("ticketId")?.takeIf { it.isNotEmpty() }?.let { id ->
-                        ticketGrants.ensure(id) { deriveTicketGrant(binding.project) }
+        host = DesktopSuperAgentWorkspaceHost(
+            binding = binding,
+            authority = WorkspaceHostAuthority(
+                settings = ::settings,
+                grants = { cardGrant(binding.project) },
+                checkCurrent = ::checkBinding,
+                ticketGrant = { ticket -> ticketGrant(binding, ticket) },
+            ),
+            sessions = WorkspaceHostSessions(
+                gateway = conversations.gateway,
+                ingress = ingress,
+                attachments = WorkspaceChatAttachments(storage.originals),
+                onOpen = { runtime ->
+                    val context = Context(runtime, host)
+                    check(contexts.putIfAbsent(runtime, context) == null)
+                    conversations.standing.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
+                },
+                prompt = { runtime, info ->
+                    composedSessionPrompt(info.role) { contexts.getValue(runtime).services.systemPrompt(info) }
+                },
+                validateImText = TextLimits::checkedImText,
+            ),
+            storage = WorkspaceHostStorage(
+                originals = storage.originals,
+                repository = repository,
+                toolFactory = factory,
+                cardExists = { name -> cards.findCards(name).any { it.name == name } },
+            ),
+            diagnostics = WorkspaceHostDiagnostics(
+                span = { diagnostic(it) },
+                observation = { info, type, value ->
+                    diagnostic(info).event("workspace." + type, value)
+                    if (info != null && (type == "tool.started" || type == "tool.completed"))
+                        conversations.standing?.observe(info, type, value)
+                    // Acceptance is the moment the host grants the ticket its one authorization.
+                    if (type == "ticket.created") {
+                        value.optJSONObject("data")?.optString("ticketId")?.takeIf { it.isNotEmpty() }?.let { id ->
+                            ticketGrants.ensure(id) { deriveTicketGrant(binding.project) }
+                        }
                     }
-                }
-                tasksChanged()
-            },
-            validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
-            cardExists = { name -> cards.findCards(name).any { it.name == name } },
-            wrapTools = ::betaHarnessTools,
-            hostCause = { sentence -> standing.expectHostCause(sentence) },
-            hostNotice = { sentence -> standing.deliverHostCause(sentence) },
-            ticketGrantFor = { ticket -> ticketGrant(binding, ticket) },
-            workerHarnessTools = setOfNotNull(memoTool?.spec?.name))
+                    tools.tasksChanged()
+                },
+                hostCause = { sentence -> conversations.standing.expectHostCause(sentence) },
+                hostNotice = { sentence -> conversations.standing.deliverHostCause(sentence) },
+            ),
+            execution = WorkspaceHostExecution(
+                platform = execution.platform,
+                commandRunner = workspaceCommandRunner(execution.platform),
+                protectedRoots = protectedRoots,
+                commandAccess = { runtime, _ ->
+                    checkBinding(binding)
+                    val saved = runtime.store.settings().executor
+                    val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
+                    check(root.isDirectory)
+                    val authorized = WorkspaceAccess.readAll(settings(), execution.platform::localPath)
+                    val directoryAccess = authorized.singleOrNull { it.root == binding.root.canonicalPath }
+                        ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), execution.platform::localPath))
+                    val workspaceMounts = workspaceCommandMounts(authorized)
+                    val protectedPaths = beta.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
+                    // The Windows launcher keeps its private staging under the application's own state
+                    // directory, never in the system temp directory a broad authorization may mount.
+                    desktopCommandAccess(workspaceMounts, root, protectedPaths,
+                        if (execution.platform.windows) File(data, "native-runtime/command-staging") else null) {
+                        checkBinding(binding)
+                    }
+                },
+                io = io,
+                workerEnvironment = emptyMap(),
+                jobs = null,
+                children = null,
+                enableShellJobs = true,
+                enableSubagents = true,
+            ),
+            tools = WorkspaceHostTools(
+                orchestration = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
+                wrap = ::betaHarnessTools,
+                workerHarnessTools = setOfNotNull(tools.memoTool?.spec?.name),
+            ),
+        )
         return host
     }
 
@@ -362,7 +372,7 @@ internal class DesktopSuperAgent(
         private var retiring = false
         private val drained = CompletableFuture<Unit>()
         private var closeAttempt: CompletableFuture<Unit>? = null
-        private val lifecycleTrace = diagnostics.span(
+        private val lifecycleTrace = diagnostics.log.span(
             "superagent-lifecycle-" + key(binding.libraryId, binding.workspace.id, binding.workspace.bindingId),
             "workspace.lifecycle", JSONObject().put("workspaceId", binding.workspace.id)
                 .put("workspaceBinding", binding.workspace.bindingId))
@@ -411,7 +421,7 @@ internal class DesktopSuperAgent(
             },
             restartRuntime = { io.execute { restart(binding) } },
             labelOrder = { a, b -> Collator.getInstance().compare(a, b) },
-            warning = warning)
+            warning = diagnostics.warning)
         val services = RuntimeServices(runtime, servicesHost)
         val panel = ManagementApi(SuperAgentRuntimeHttpHost(runtime, services, servicesHost))
         init {
@@ -473,7 +483,7 @@ internal class DesktopSuperAgent(
                 val projects = beta.managedProjects(snapshot).toSet()
                 val bindings = projects.mapNotNull { project ->
                     runCatching { resolveBinding(project, snapshot, library) }
-                        .onFailure { warning("工作区暂不可用：" + project + " (" + it.javaClass.simpleName + ")") }
+                        .onFailure { diagnostics.warning("工作区暂不可用：" + project + " (" + it.javaClass.simpleName + ")") }
                         .getOrNull()
                 }.associateBy { it.project }
                 bindingJournal.retain(projects)
@@ -485,11 +495,11 @@ internal class DesktopSuperAgent(
                 if (current[project] != previous || context != null &&
                     context.host.configured() != context.runtime.sessions.exists(context.runtime.masterId)) {
                     active.remove(project, previous)
-                    manager.stopIfOwned(previous).whenComplete { _, failure -> if (failure != null) warning("工作区停止未确认：" + project) }
+                    manager.stopIfOwned(previous).whenComplete { _, failure -> if (failure != null) diagnostics.warning("工作区停止未确认：" + project) }
                 }
             }
             for ((project, registered) in current) if (active.putIfAbsent(project, registered) == null)
-                open(registered.workspace).whenComplete { _, failure -> if (failure != null) { active.remove(project, registered); warning("工作区启动失败：" + project + " (" + failure.javaClass.simpleName + ")") } }
+                open(registered.workspace).whenComplete { _, failure -> if (failure != null) { active.remove(project, registered); diagnostics.warning("工作区启动失败：" + project + " (" + failure.javaClass.simpleName + ")") } }
         }
     }
     private fun restart(registered: DesktopWorkspaceBinding) {
@@ -499,13 +509,13 @@ internal class DesktopSuperAgent(
                 manager.stop(registered)
             }
         }.getOrElse {
-            warning("工作区恢复失败：" + registered.project)
+            diagnostics.warning("工作区恢复失败：" + registered.project)
             return
         }
         retiring.thenCompose {
             checkBinding(registered)
             open(registered.workspace)
-        }.whenComplete { _, failure -> if (failure != null) warning("工作区恢复失败：" + registered.project) }
+        }.whenComplete { _, failure -> if (failure != null) diagnostics.warning("工作区恢复失败：" + registered.project) }
     }
 
     private fun panelRuntimeLock(project: String) =
@@ -575,7 +585,7 @@ internal class DesktopSuperAgent(
      * folder exactly as before.
      */
     override fun workspaces(): JSONObject {
-        val current = savedSettings()
+        val current = authority.savedSettings()
         val managed = beta.managedProjects(current).toSet()
         val listed = beta.listedProjects(current)
         val directories = beta.effectiveSettings(current).agentDirectories
@@ -585,7 +595,7 @@ internal class DesktopSuperAgent(
             val registered = if (folderOnly) null else runCatching { binding(project) }.getOrNull()
             val counts = registered?.let { runCatching { registeredTaskCounts(it) }.getOrNull() }
             val available = directory?.let {
-                runCatching { platform.localPath(it.path).isDirectory }.getOrDefault(false)
+                runCatching { execution.platform.localPath(it.path).isDirectory }.getOrDefault(false)
             } ?: false
             return JSONObject().put("project", project).put("name", name)
                 .put("scope", registered?.authorizationId.orEmpty())
@@ -664,7 +674,7 @@ internal class DesktopSuperAgent(
             }
             if (authority == null) perform() else authority.withCurrent(::perform)
         }.join()
-        tasksChanged()
+        tools.tasksChanged()
         return result
     }
     override fun openFolder(project: String) {
@@ -673,19 +683,19 @@ internal class DesktopSuperAgent(
             val directory = requireNotNull(settings().agentDirectories.singleOrNull { it.projectId == project }) {
                 "工作区未绑定"
             }
-            val root = platform.localPath(directory.path).canonicalFile
+            val root = execution.platform.localPath(directory.path).canonicalFile
             require(root.isDirectory) { "工作区目录不可用" }
-            platform.openFolder(root)
+            execution.platform.openFolder(root)
             return
         }
-        platform.openFolder(binding(project).root)
+        execution.platform.openFolder(binding(project).root)
     }
     override fun close() {
         if (closed.compareAndSet(false, true)) timer.shutdown()
         manager.shutdown().join()
         CompletableFuture.allOf(*contexts.values.map { it.finishClose() }.toTypedArray()).join()
         synchronized(bindingLock) { bindingJournal.close() }
-        standing?.close()
+        conversations.standing?.close()
         io.shutdown()
         check(io.awaitTermination(10, TimeUnit.SECONDS) && timer.awaitTermination(10, TimeUnit.SECONDS)) { "Desktop workspace I/O did not stop" }
     }

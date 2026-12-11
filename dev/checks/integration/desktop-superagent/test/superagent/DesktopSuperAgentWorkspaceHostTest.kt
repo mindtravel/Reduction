@@ -39,6 +39,12 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostAuthority
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostDiagnostics
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostExecution
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostSessions
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostStorage
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostTools
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -170,20 +176,58 @@ class DesktopSuperAgentWorkspaceHostTest {
                 roots = roots)
             val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources,
                 roots = roots) { _, _ -> }
-            return DesktopSuperAgentWorkspaceHost(binding,{settings},{grant},{ saved->check(authorized && saved.workspace==workspaceRef) },source,trusted,
-                modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
-                    requests+=request;modelEntered.countDown()
-                    modelRelease?.let{check(it.await(10,TimeUnit.SECONDS)) { "Fixture model was not released" }}
-                    request.cancellation.ensureActive()
-                    modelFailure?.let{throw it}
-                    onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
-                } },platform,workspaceCommandRunner(platform),WorkspaceChatAttachments(source),repository,factory,listOf(state),{},
-                {runtime,info->rolePrompt(runtime,info)},{_,_,_->emptyTools},{runtime,request->
-                    requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime,request)
-                },io,ambientEnvironment,null,null,
-                { info->log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
-                {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs,
-                enableSubagents=enableSubagents)
+            return DesktopSuperAgentWorkspaceHost(
+                binding = binding,
+                authority = WorkspaceHostAuthority(
+                    settings = { settings },
+                    grants = { grant },
+                    checkCurrent = { saved -> check(authorized && saved.workspace == workspaceRef) },
+                    ticketGrant = null,
+                ),
+                sessions = WorkspaceHostSessions(
+                    gateway = modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
+                        requests+=request;modelEntered.countDown()
+                        modelRelease?.let{check(it.await(10,TimeUnit.SECONDS)) { "Fixture model was not released" }}
+                        request.cancellation.ensureActive()
+                        modelFailure?.let{throw it}
+                        onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
+                    } },
+                    ingress = trusted,
+                    attachments = WorkspaceChatAttachments(source),
+                    onOpen = {},
+                    prompt = { runtime, info -> rolePrompt(runtime, info) },
+                    validateImText = { text -> require(text.length <= 1000); text },
+                ),
+                storage = WorkspaceHostStorage(
+                    originals = source,
+                    repository = repository,
+                    toolFactory = factory,
+                    cardExists = { false },
+                ),
+                diagnostics = WorkspaceHostDiagnostics(
+                    span = { info -> log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
+                    observation = { _, type, _ -> observed += type },
+                    hostCause = {},
+                    hostNotice = {},
+                ),
+                execution = WorkspaceHostExecution(
+                    platform = platform,
+                    commandRunner = workspaceCommandRunner(platform),
+                    protectedRoots = listOf(state),
+                    commandAccess = { runtime, request ->
+                        requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime, request)
+                    },
+                    io = io,
+                    workerEnvironment = ambientEnvironment,
+                    jobs = null,
+                    children = null,
+                    enableShellJobs = enableJobs,
+                    enableSubagents = enableSubagents,
+                ),
+                tools = WorkspaceHostTools(
+                    orchestration = { _, _, _ -> emptyTools },
+                ),
+            )
         }
         val directoryFor: (String)->File = if(beta) { { File(state,"superagent-beta") } } else { { id -> File(File(state,"superagent-workspaces"),id) } }
         val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io,directoryFor)

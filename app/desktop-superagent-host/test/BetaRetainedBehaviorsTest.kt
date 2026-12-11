@@ -50,17 +50,19 @@ class BetaRetainedBehaviorsTest {
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         var settings = AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = "demo")))
         val owner = DesktopSuperAgent(
-            data, config, { settings }, Any(), store, CardRepository(store, File(data, "card-cache")),
-            desktopPublicPrivacy(),
-            object : ChatGateway { override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test") },
-            CardSources(File(config, "mounts.json")),
-            DiagnosticLog(File(data, "diagnostics"), "beta-retained", freeSpace = { Long.MAX_VALUE }),
-            { error("no conversation in this test") }, { error("no history in this test") },
-            object : DesktopPeerAuthority {
+            authority = DesktopHostAuthority({ settings }, Any(), object : DesktopPeerAuthority {
                 override fun current(): String? = null
                 override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            }, {}, platform(root),
-            standing = BetaConversationRelay(conversation = { error("no conversation in this test") }),
+            }),
+            conversations = DesktopHostConversations(
+                object : ChatGateway { override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test") },
+                BetaConversationRelay(conversation = { error("no conversation in this test") }),
+            ),
+            storage = DesktopHostStorage(data, config, store, CardRepository(store, File(data, "card-cache")),
+                desktopPublicPrivacy(), CardSources(File(config, "mounts.json"))),
+            diagnostics = DesktopHostDiagnostics(
+                DiagnosticLog(File(data, "diagnostics"), "beta-retained", freeSpace = { Long.MAX_VALUE }), {}),
+            execution = DesktopHostExecution(platform(root)),
         )
         try {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)

@@ -54,19 +54,21 @@ class FolderTaskFactsTest {
         val cards = CardRepository(store, File(data, "card-cache"))
         val settings = AppSettings()
         val owner = DesktopSuperAgent(
-            data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(),
-            object : ChatGateway {
-                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test")
-            },
-            CardSources(File(config, "mounts.json")),
-            DiagnosticLog(File(data, "diagnostics"), "folder-task-facts", freeSpace = { Long.MAX_VALUE }),
-            { error("no conversation in this test") }, { error("no history in this test") },
-            object : DesktopPeerAuthority {
+            authority = DesktopHostAuthority({ settings }, Any(), object : DesktopPeerAuthority {
                 override fun current(): String? = null
                 override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            },
-            {}, platform(workspace),
-            standing = BetaConversationRelay(conversation = { error("no conversation in this test") }),
+            }),
+            conversations = DesktopHostConversations(
+                object : ChatGateway {
+                    override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test")
+                },
+                BetaConversationRelay(conversation = { error("no conversation in this test") }),
+            ),
+            storage = DesktopHostStorage(data, config, store, cards, desktopPublicPrivacy(),
+                CardSources(File(config, "mounts.json"))),
+            diagnostics = DesktopHostDiagnostics(
+                DiagnosticLog(File(data, "diagnostics"), "folder-task-facts", freeSpace = { Long.MAX_VALUE }), {}),
+            execution = DesktopHostExecution(platform(workspace)),
         )
 
         /** The one global runtime's task store. */
