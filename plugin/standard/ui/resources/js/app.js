@@ -175,7 +175,7 @@ window.Native = bindNativeEvents({
     const connection = pc.refreshLibraryState(state);
     if (document.documentElement.classList.contains('desktop-client') ||
         connection === lastPcWorkspaceConnection ||
-        ['connecting', 'checking', 'account-connecting', 'account-retry'].includes(connection)) return;
+        ['connecting', 'checking'].includes(connection)) return;
     lastPcWorkspaceConnection = connection;
     window.dispatchEvent(new Event('reduction-phone-workspace-access-changed'));
   },
@@ -467,8 +467,8 @@ ui.els.updatePill.addEventListener('click', () => callBridge('installUpdate'));
 ui.els.closePc.addEventListener('click', pc.closePc);
 ui.els.pcBackdrop.addEventListener('click', pc.closePc);
 ui.els.pcTest.addEventListener('click', pc.testPc);
-/** @type {HTMLElement} */ (document.getElementById('pcPair')).addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
+document.getElementById('removePairing')?.addEventListener('click', pc.removePairing);
 ui.els.tabStream.addEventListener('click', () => {
   ui.showPage('stream');
   ui.scrollToBottom(true, 'smooth');

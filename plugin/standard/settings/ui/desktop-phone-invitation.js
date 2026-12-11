@@ -26,9 +26,9 @@ export function desktopInvitation(dialog, currentPeer) {
   const routeBox = document.createElement('details');
   routeBox.className = 'desktop-pairing-route';
   const routeSummary = document.createElement('summary');
-  routeSummary.textContent = 'Tailscale 路由（可选）';
+  routeSummary.textContent = '直连路由（可选）';
   const routeHelp = document.createElement('p');
-  routeHelp.textContent = '连接码默认走云端配对，不需要账号或 SSH。要改用 Tailscale，填写电脑在 tailnet 中的 SSH 路由和主机指纹。';
+  routeHelp.textContent = '连接码经服务器转接。要优先直连，填写电脑在局域网或 tailnet 中的 SSH 路由和主机指纹。';
   const routeHost = document.createElement('input');
   routeHost.setAttribute('aria-label', '配对用 SSH 主机');
   routeHost.placeholder = '电脑的 SSH 主机或 IP';
@@ -44,7 +44,7 @@ export function desktopInvitation(dialog, currentPeer) {
   const routeHostKey = document.createElement('input');
   routeHostKey.setAttribute('aria-label', '配对用 SSH 主机指纹');
   routeHostKey.placeholder = 'SHA256:…';
-  const loadRoute = button('读取 Tailscale 路由', async () => {
+  const loadRoute = button('读取直连路由', async () => {
     try {
       const response = await fetch('/chief/pairing-route', {
         method: 'POST', cache: 'no-store',
@@ -52,14 +52,14 @@ export function desktopInvitation(dialog, currentPeer) {
         body: '{}'
       });
       const data = await response.json();
-      if (!response.ok || !data || data.transport !== 'tailscale') throw new Error('未配置 Tailscale 路由');
+      if (!response.ok || !data || !data.host) throw new Error('未配置直连路由');
       routeHost.value = data.host;
       routePort.value = String(data.port);
       routeUser.value = data.user;
       routeHostKey.value = data.hostKey || '';
-      info.textContent = '已读取 Tailscale 路由。';
+      info.textContent = '已读取直连路由。';
     } catch (error) {
-      info.textContent = error.message || '未能读取 Tailscale 路由';
+      info.textContent = error.message || '未能读取直连路由';
     }
   });
   routeBox.append(routeSummary, routeHelp, routeHost, routePort, routeUser, routeHostKey, loadRoute);
@@ -94,8 +94,8 @@ export function desktopInvitation(dialog, currentPeer) {
     const user = routeUser.value.trim();
     const hostKey = routeHostKey.value.trim();
     if (!host && !user && !hostKey) return null;
-    if (!host || !user || !hostKey) throw new Error('Tailscale 路由需要同时填写主机、用户和主机指纹');
-    return {transport: 'tailscale', host, user, port: Number(routePort.value), hostKey};
+    if (!host || !user || !hostKey) throw new Error('直连路由需要同时填写主机、用户和主机指纹');
+    return {host, user, port: Number(routePort.value), hostKey};
   }
   function busy(value) {
     pending = value;
@@ -129,12 +129,14 @@ export function desktopInvitation(dialog, currentPeer) {
         info.textContent = '连接码已过期，请重新生成。';
         return;
       }
-      const route = routeFromFields();
-      pairingQrPayload(data.code, route);
+      const direct = routeFromFields();
+      const offer = {library: data.library, relay: data.relay, direct};
+      if (!offer.library || !offer.relay) throw new Error('请更新电脑端后重新出码');
+      pairingQrPayload(data.code, offer);
       field.value = data.code;
       field.hidden = copy.hidden = cancel.hidden = false;
       // Keep the original typed-code path available on a host without Canvas.
-      try { qr.hidden = !paintPairingQr(qr, data.code, route); } catch { qr.width = qr.height = 0; }
+      try { qr.hidden = !paintPairingQr(qr, data.code, offer); } catch { qr.width = qr.height = 0; }
       field.focus();
       field.select();
       const instruction = qr.hidden ? '将连接码粘贴到手机的「电脑连接」。' :

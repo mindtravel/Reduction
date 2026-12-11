@@ -193,7 +193,7 @@ class UpdateController(
         try {
             source.downloadFile(patch.apk, patch.sha256, patchFile, { progress ->
                 setStatus("downloading", manifest.versionName, progress)
-            }, minBytes = 1_000)
+            }, minBytes = 1_000, expectedSize = patch.size)
         } catch (error: UpdateUnavailable) {
             throw error
         } catch (error: IOException) {

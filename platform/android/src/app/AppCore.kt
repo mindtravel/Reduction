@@ -94,6 +94,9 @@ import java.time.LocalDate
  */
 class AppCore private constructor(context: Context) {
     init {
+        com.mindtravel.reduction.platform.android.sync.LegacyPairingCleanup.purge(
+            context.noBackupFilesDir,
+            context.getSharedPreferences(com.mindtravel.reduction.platform.android.sync.LegacyPairingCleanup.TRANSPORT_PREFERENCES, Context.MODE_PRIVATE))
         val config = File(context.filesDir,"config")
         com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(config)
         com.mindtravel.reduction.plugin.skill.PromptSources.configure(config)
@@ -146,9 +149,11 @@ class AppCore private constructor(context: Context) {
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
     private val sshGateway: PcGateway = SshPcClient(context)
-    private val cloudComputer = com.mindtravel.reduction.platform.android.sync.CloudComputerGateway(
-        context, sshGateway, com.mindtravel.reduction.plugin.standard.settings.account.CloudPairingClient())
-    private val pcGateway: PcGateway = cloudComputer
+    private val pairingKeys = com.mindtravel.reduction.platform.android.sync.PairingKeys(personalStore)
+    private val relaySelection = com.mindtravel.reduction.platform.android.sync.RelaySelection(
+        File(context.noBackupFilesDir, "relay-pairing.v1"))
+    private val pcGateway = com.mindtravel.reduction.platform.android.sync.PcConnectionGateway(
+        sshGateway, pairingKeys, relaySelection)
     private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
     /** The author's private log: exchanges, the audio of each, and what the app did. */
     val diagnosticLog = startupPhase("diagnostics") {
@@ -167,7 +172,7 @@ class AppCore private constructor(context: Context) {
     val personalLog = com.mindtravel.reduction.logging.audit.PersonalLog(File(context.filesDir, "personal-log"))
 
     // ── models ──────────────────────────────────────────────────────────────
-    private fun AppSettings.pcProfile() = cloudComputer.profile(PcProfile(pcHost, pcPort, pcUser))
+    private fun AppSettings.pcProfile() = pcGateway.profile(PcProfile(pcHost, pcPort, pcUser))
 
     private val modelHttp = com.mindtravel.reduction.runtime.http.ModelHttp(
         baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
@@ -291,7 +296,7 @@ class AppCore private constructor(context: Context) {
 
     fun taskRead(id:String, operation:String, raw:String) {
         val change = when (operation) {
-            "join-cloud-pairing", "join-tailscale" -> pc.beginConnectionChange()
+            "join-pairing", "remove-pairing" -> pc.beginConnectionChange()
             else -> null
         }
         scope.launch(Dispatchers.IO) {
@@ -300,32 +305,33 @@ class AppCore private constructor(context: Context) {
                     pc.changeConnection(change) { signal, current ->
                         val args = org.json.JSONObject(raw)
                         when (operation) {
-                            "join-cloud-pairing" -> {
-                                phoneSync.joinCloud(args.getString("code"), stillCurrent = current, cancellation = signal)
+                            "join-pairing" -> {
+                                val direct = args.optJSONObject("direct")
+                                phoneSync.joinRelay(args.getString("code"), args.getString("library"),
+                                    args.getString("relay"), stillCurrent = current, cancellation = signal)
+                                if (direct != null) {
+                                    val host = direct.getString("host").trim()
+                                    val user = direct.getString("user").trim()
+                                    val port = direct.optInt("port", 22)
+                                    val hostKey = direct.getString("hostKey").trim()
+                                    require(host.isNotEmpty() && user.isNotEmpty() && port in 1..65535 &&
+                                        hostKey.matches(Regex("SHA256:[A-Za-z0-9+/]{43}=?"))) { "直连路由无效" }
+                                    val profile = PcProfile(host, port, user)
+                                    val previousKey = pcGateway.pairedHostKey(profile)
+                                    try {
+                                        pcGateway.confirmHostKey(profile, hostKey)
+                                        settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
+                                    } catch (failure: Exception) {
+                                        runCatching { pcGateway.restoreHostKey(profile, previousKey) }
+                                        android.util.Log.w("Reduction", "直连路由暂时不可用，保留转接连接", failure)
+                                    }
+                                }
                                 pc.profileChanged()
                             }
-                            "join-tailscale" -> {
-                                val host = args.getString("host").trim()
-                                val user = args.getString("user").trim()
-                                val hostKey = args.getString("hostKey").trim()
-                                val port = args.getInt("port")
-                                require(host.isNotEmpty() && user.isNotEmpty() && port in 1..65535 &&
-                                    hostKey.matches(Regex("SHA256:[A-Za-z0-9+/]{43}=?"))) { "Tailscale 路由无效" }
-                                val profile = PcProfile(host, port, user)
-                                val previousKey = pcGateway.pairedHostKey(profile)
-                                try {
-                                    pcGateway.confirmHostKey(profile, hostKey)
-                                    pcGateway.connect(profile, signal)
-                                    phoneSync.joinWithCode(args.getString("code"), sshRoute = profile,
-                                        stillCurrent = current, cancellation = signal)
-                                    settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
-                                    cloudComputer.selectSsh()
-                                    pc.profileChanged()
-                                } catch (failure: Exception) {
-                                    runCatching { pcGateway.close() }
-                                    runCatching { pcGateway.restoreHostKey(profile, previousKey) }
-                                    throw failure
-                                }
+                            "remove-pairing" -> {
+                                pcGateway.removePairing()
+                                settingsRepository.update { it.copy(pcHost = "", pcPort = 22, pcUser = "") }
+                                pc.profileChanged()
                             }
                             else -> error("未知的配对方式")
                         }
@@ -471,10 +477,10 @@ class AppCore private constructor(context: Context) {
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
         configuredProfile = { settingsRepository.load().pcProfile() },
-        cloudSelected = { cloudComputer.isCloudSelected }
+        relaySelected = { pcGateway.relaySelected() }
     )
 
-    val updateSource = PairedUpdateSource(pcGateway) { settingsRepository.load().pcProfile() }
+    val updateSource = PairedUpdateSource(pcGateway, { settingsRepository.load().pcProfile() }) { pcGateway.signatureKey() }
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
     val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)
@@ -515,16 +521,9 @@ class AppCore private constructor(context: Context) {
         onLibraryStateChanged = {
             ui.onPcLibraryState()
         },
-        cloudComputer = cloudComputer,
+        relayPairing = pcGateway,
         onLibraryProgressChanged = ui::onPcLibraryState
     )
-
-    fun refreshAccountComputer() {
-        if (cloudComputer.isCloudSelected) {
-            pc.connectSaved()
-            phoneSync.changed()
-        }
-    }
 
     fun connectSavedComputer() {
         pc.connectSaved()

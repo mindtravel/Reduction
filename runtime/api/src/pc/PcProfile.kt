@@ -10,6 +10,9 @@ data class PcProfile(
             val defaults = requireNotNull(PcProfile::class.java.getResourceAsStream("/release/ssh-port.txt"))
             defaults.bufferedReader(Charsets.UTF_8).use { it.readText().trim().toInt() }
         }
+
+        /** The paired computer reached through the relay when no direct address is saved. */
+        val RELAY = PcProfile("relay.invalid", 443, "reduction-sync")
     }
 
     val syncOnly: Boolean get() = user == "reduction-sync"

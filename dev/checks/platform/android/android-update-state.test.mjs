@@ -154,8 +154,11 @@ test('paired computer observations follow the documented source edges', async ()
     {section:'更新来源状态机', labels:utLabels});
   const report = await nativeReceipt('paired-source.json', 'PairedUpdateSourceTest');
   assert.equal(report.status, 'passed');
-  model.machine.verifyCoverage(report.traces.map(row => row.records));
+  model.machine.verifyCoverage(report.traces.filter(row => row.id.startsWith('UT')).map(row => row.records));
   const byId = new Map(report.traces.map(row => [row.id, row.records]));
+  assert(byId.has('UR02') && byId.has('UR03'), 'signed manifest and segmented resume evidence');
+  assert.equal(byId.get('UR02')[0].evidence.fileRequests, 0);
+  assert(byId.get('UR03')[0].evidence.rangeOffsets.length >= 2);
   const evidence = id => byId.get(id)[0].evidence;
   for (const id of ['UT02', 'UT03', 'UT05', 'UT06', 'UT07']) assert(byId.has(id), id);
   assert.equal(evidence('UT02').manifestRequests, 1);
