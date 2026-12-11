@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from urllib.parse import urlsplit
@@ -31,6 +32,9 @@ class LocalHost:
         self.prefix = urlsplit(manifest_url).path.removesuffix(MANIFEST)
         self.probe_status = probe_status
         self.puts = []
+        self.transfers = []
+        self.bytes_sent = 0
+        self.drops = {}
         self.heads = []
         self.commands = []
         self.corrupt = set()
@@ -57,16 +61,35 @@ class LocalHost:
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return CommandResult(result.returncode, result.stdout, result.stderr)
 
-    def put(self, local, remote):
+    def put(self, local, remote, offset=0):
         local, remote = Path(local), Path(remote)
         self.puts.append((local.name, str(remote)))
+        self.transfers.append((local.name, offset))
         expected = self.manifest_directory if remote.name.startswith(".manifest.json.") else self.directory
         if remote.parent != expected:
             raise AssertionError(f"upload escaped its directory: {remote}")
         data = local.read_bytes()
         if local.name in self.corrupt:
             data = b"corrupted " + data
-        remote.write_bytes(data)
+        if offset < 0 or offset > len(data):
+            raise AssertionError(f"invalid resume offset {offset} for {local.name}")
+        if offset:
+            if not remote.is_file() or remote.read_bytes() != data[:offset]:
+                raise AssertionError(f"fake transport resumed {local.name} without a matching prefix")
+            mode = "ab"
+        else:
+            mode = "wb"
+        pending = self.drops.get(local.name)
+        if pending and offset < len(data):
+            fraction = pending.pop(0)
+            end = min(len(data), max(offset + 1, int(len(data) * fraction)))
+            with remote.open(mode) as out:
+                out.write(data[offset:end])
+            self.bytes_sent += end - offset
+            raise ConnectionError("injected connection drop")
+        with remote.open(mode) as out:
+            out.write(data[offset:])
+        self.bytes_sent += len(data) - offset
 
     def get(self, url):
         name = self._name(url)
@@ -95,17 +118,22 @@ class LocalHost:
         return HeadResult(200, length)
 
 
-def make_release(root, host, *, channel="beta", version="1.0.164", code=164, previous=None):
+def make_release(root, host, *, channel="beta", version="1.0.164", code=164, previous=None,
+                 archive_size=0):
     folder = root / "state" / channel / version
     folder.mkdir(parents=True)
     apk = f"Reduction-v{version}.apk"
     patch = f"patch-{code - 1}-{code}.bin"
     archive = f"Reduction-Windows-x64-v{version}.zip"
     metadata = f"release-{version}.json"
+    archive_data = f"windows {version}".encode()
+    if archive_size > len(archive_data):
+        archive_data += b"\n" + b"payload" * ((archive_size - len(archive_data)) // 7 + 1)
+        archive_data = archive_data[:archive_size]
     files = {
         apk: f"android {version}".encode(),
         patch: f"patch {version}".encode(),
-        archive: f"windows {version}".encode(),
+        archive: archive_data,
         metadata: json.dumps({"versionName": version, "versionCode": code}, sort_keys=True).encode(),
         CONTRACT: b'{"protocol": "reduction-public-downloads-v1"}',
     }
@@ -239,6 +267,75 @@ class PublishFilesTest(unittest.TestCase):
         self.assertEqual([name for name, _ in self.host.puts].count(apk), 1)
         self.assertEqual((self.directory / MANIFEST).read_bytes(), raw)
 
+    def total_bytes(self, folder):
+        entries = json.loads((folder / "seal.json").read_bytes())["publication"]["artifacts"]
+        # The fixture seeds the download contract in the channel, so it has no transfer.
+        return sum(entry["size"] for entry in entries if entry["name"] != CONTRACT)
+
+    def archive_offsets(self, name):
+        return [offset for transfer, offset in self.host.transfers if transfer == name]
+
+    def test_PB03_a_dropped_upload_resumes_from_the_staged_prefix(self):
+        archive = "Reduction-Windows-x64-v1.0.164.zip"
+        size = 200_000
+        folder, raw = self.release(archive_size=size)
+        self.host.drops = {archive: [0.4, 0.9]}
+        with self.assertRaisesRegex(PublishRefused, r"PB02: .*Cannot upload"):
+            publish_files.publish(self.target, folder, self.host)
+        partial = self.directory / ("." + archive + ".upload")
+        self.assertTrue(partial.is_file())
+        self.assertLess(partial.stat().st_size, size)
+        with self.assertRaisesRegex(PublishRefused, r"PB02: .*Cannot upload"):
+            publish_files.publish(self.target, folder, self.host)
+        self.assertTrue(partial.is_file())
+        verified = publish_files.publish(self.target, folder, self.host)
+        self.assertEqual(verified["manifest"], digest(raw))
+        self.assertEqual((self.directory / archive).read_bytes(), (folder / archive).read_bytes())
+        self.assertEqual(self.archive_offsets(archive),
+                         [0, int(size * 0.4), int(size * 0.9)])
+        self.assertLess(self.host.bytes_sent, 2 * self.total_bytes(folder))
+        self.assertEqual(self.host.bytes_sent, self.total_bytes(folder))
+
+    def test_PB03_a_corrupted_prefix_is_discarded_and_restarted(self):
+        archive = "Reduction-Windows-x64-v1.0.164.zip"
+        folder, raw = self.release(archive_size=100_000)
+        partial = self.directory / ("." + archive + ".upload")
+        partial.write_bytes(b"not the local prefix" * 100)
+        publish_files.publish(self.target, folder, self.host)
+        self.assertEqual((self.directory / archive).read_bytes(), (folder / archive).read_bytes())
+        self.assertEqual(self.archive_offsets(archive), [0])
+        self.assertEqual(self.host.bytes_sent, self.total_bytes(folder))
+
+    def test_PB03_a_partial_from_another_source_is_never_resumed(self):
+        archive = "Reduction-Windows-x64-v1.0.164.zip"
+        folder, raw = self.release(archive_size=120_000)
+        other, _ = make_release(self.root, self.host, version="1.0.165", code=165,
+                                archive_size=120_000)
+        partial = self.directory / ("." + archive + ".upload")
+        partial.write_bytes((other / archive.replace("1.0.164", "1.0.165")).read_bytes()[:30_000])
+        publish_files.publish(self.target, folder, self.host)
+        self.assertEqual((self.directory / archive).read_bytes(), (folder / archive).read_bytes())
+        self.assertEqual(self.archive_offsets(archive), [0])
+        self.assertEqual(self.host.bytes_sent, self.total_bytes(folder))
+
+    def test_PB03_a_partial_larger_than_the_source_is_discarded(self):
+        archive = "Reduction-Windows-x64-v1.0.164.zip"
+        folder, raw = self.release(archive_size=50_000)
+        partial = self.directory / ("." + archive + ".upload")
+        partial.write_bytes((folder / archive).read_bytes() + b"trailing bytes")
+        publish_files.publish(self.target, folder, self.host)
+        self.assertEqual((self.directory / archive).read_bytes(), (folder / archive).read_bytes())
+        self.assertEqual(self.archive_offsets(archive), [0])
+        self.assertEqual(self.host.bytes_sent, self.total_bytes(folder))
+
+    def test_PB03_a_first_attempt_sends_exactly_one_copy_and_makes_no_extra_request(self):
+        folder, raw = self.release(archive_size=100_000)
+        publish_files.publish(self.target, folder, self.host)
+        entries = json.loads((folder / "seal.json").read_bytes())["publication"]["artifacts"]
+        self.assertEqual(len(self.host.transfers), len(entries) - 1)
+        self.assertTrue(all(offset == 0 for _, offset in self.host.transfers))
+        self.assertEqual(self.host.bytes_sent, self.total_bytes(folder))
+
     def test_PB04_switches_the_manifest_after_files_are_ready(self):
         previous = b'{"previous": true}'
         seed_previous(self.host, previous)
@@ -370,6 +467,49 @@ class SeparateManifestDirectoryTest(unittest.TestCase):
         publish_files.rollback(self.target, self.host)
         self.assertEqual((self.pointer / MANIFEST).read_bytes(), old)
         self.assertFalse((self.files / MANIFEST).exists())
+
+
+class SshTransportResumeTest(unittest.TestCase):
+    """The production adapter uses ``reput`` only when there are bytes to keep."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        net = SimpleNamespace(sftp="/usr/bin/sftp", options=[], host="host",
+                              upload_timeout=30, upload_attempts=3, windows=False)
+        self.transport = publish_files.SshTransport(net)
+
+    def run_puts(self, results, **options):
+        batches = []
+
+        def fake_run(command, **kwargs):
+            batches.append(kwargs["input"].decode())
+            result = results.pop(0)
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        with patch.object(publish_files.subprocess, "run", side_effect=fake_run), \
+             patch.object(publish_files.time, "sleep"):
+            self.transport.put("/local/file.bin", "/remote/.file.bin.upload", **options)
+        return batches
+
+    def test_a_fresh_upload_uses_put(self):
+        batches = self.run_puts([None])
+        self.assertEqual(batches, ['put "/local/file.bin" "/remote/.file.bin.upload"\n'])
+
+    def test_a_resumed_upload_uses_reput(self):
+        batches = self.run_puts([None], offset=123)
+        self.assertEqual(batches, ['reput "/local/file.bin" "/remote/.file.bin.upload"\n'])
+
+    def test_a_timeout_retry_resumes_with_reput(self):
+        batches = self.run_puts([subprocess.TimeoutExpired("sftp", 30), None])
+        self.assertEqual([batch.split()[0] for batch in batches], ["put", "reput"])
+
+    def test_a_connection_failure_retry_resumes_with_reput(self):
+        error = subprocess.CalledProcessError(1, ["/usr/bin/sftp"])
+        batches = self.run_puts([error, None])
+        self.assertEqual([batch.split()[0] for batch in batches], ["put", "reput"])
+
 
 if __name__ == "__main__":
     unittest.main()
