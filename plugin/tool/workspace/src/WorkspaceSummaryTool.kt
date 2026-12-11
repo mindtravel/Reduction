@@ -21,6 +21,7 @@ class WorkspaceSummaryTool(
 
     override fun execute(argumentsJson: String): String {
         val arguments = JSONObject(argumentsJson)
+        require(arguments.keySet() == setOf("text")) { "只接受 text 参数" }
         val text = arguments.opt("text") as? String ?: throw IllegalArgumentException("text 必须是字符串")
         val codePoints = text.codePointCount(0, text.length)
         require(text.isNotBlank()) { "摘要不能为空" }

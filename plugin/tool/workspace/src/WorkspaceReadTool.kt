@@ -68,6 +68,7 @@ class WorkspaceReadTool(
     override fun executeWithOutcome(argumentsJson:String): ToolExecution {
         picture = null
         val args = JSONObject(argumentsJson)
+        require(args.keySet().all { it in setOf("ref", "id", "card", "attachment", "page", "view", "offset", "summary") })
         val offset = args.opt("offset") ?: 0
         require(offset is Int && offset >= 0) { "offset 须为非负整数" }
         val sources = listOf("ref", "id", "card").count(args::has)

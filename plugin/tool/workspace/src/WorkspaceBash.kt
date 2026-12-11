@@ -72,6 +72,8 @@ internal class WorkspaceBash(
 
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
         val args = JSONObject(argumentsJson)
+        val known = setOf("command","summary","timeoutSeconds","workspaceWritable","run_in_background")
+        require(args.keySet().all { it in known }) { "shell 不接受参数 " + (args.keySet() - known).joinToString("、") }
         if (args.has("run_in_background")) {
             require(args.get("run_in_background") is Boolean) { "run_in_background 必须为布尔值" }
             if (args.getBoolean("run_in_background")) throw ToolProblem("permission", "此执行入口没有授权后台作业")
