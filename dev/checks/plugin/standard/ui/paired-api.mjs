@@ -66,13 +66,13 @@ try {
   assert.deepEqual(await page.evaluate(() => window.sent),['ordinary phone question']);
   await page.click('#settingsBtn');
   await page.waitForSelector('#settingsSheet',{visible:true});
-  for (const role of ['assistant','orchestrator']) {
-    const status = await page.$eval('[data-model-role="'+role+'"] .plugin-status',el => el.textContent);
-    assert.equal(status,role + '-fixture · 配对电脑');
+  {
+    const status = await page.$eval('[data-model-role="assistant"] .plugin-status',el => el.textContent);
+    assert.equal(status,'assistant-fixture · 配对电脑');
   }
   assert.doesNotMatch(await page.$eval('[data-model-role="worker"] .plugin-status',el => el.textContent),/配对电脑/);
   assert.deepEqual(errors,[]);
-  console.log('PASS Android Web sends a normal message, keeps settings closed on launch, shows paired assistant and orchestrator, and performs zero model probes while typing');
+  console.log('PASS Android Web sends a normal message, keeps settings closed on launch, shows the paired assistant, and performs zero model probes while typing');
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));

@@ -140,7 +140,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await accessibleName('#saveSettings'),labels.save);
       assert.equal(await accessibleName('#closeSettings'),labels.close);
       assert((await accessibleName('#languageSelect')).includes(labels.language));
-      for(const selector of ['#assistantProfile','#orchestratorProfile','#workerPlugin']) {
+      for(const selector of ['#assistantProfile','#workerPlugin']) {
         const values=await page.$$eval(selector+' option',os=>os.map(o=>[o.value,o.textContent]));
         assert.deepEqual(values,providerChoices);
       }
@@ -237,7 +237,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await page.click('#settings-page-tab-0');
       assert.equal(await page.$eval(advanced,d=>d.open),false);
       assert.deepEqual(await page.$$eval('[data-model-role]',ds=>ds.map(d=>[d.dataset.modelRole,d.open])),
-        [['assistant',true],['orchestrator',false],['worker',false]]);
+        [['assistant',true],['worker',false]]);
       await page.select('#languageSelect','en');
       await checkLanguage('en');
       await checkPalette('white_minimal');

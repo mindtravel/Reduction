@@ -105,7 +105,7 @@ stateDiagram-v2
 
 关闭回归使用真实 JdbcSqliteDatabase 与磁盘文件，只在边界注入一次异常。测试在失败后读取 schema，并观察原始 JDBC Connection 的 isClosed；成功后旧连接拒绝 SQL，新连接仍能读到原 schema。并发测试用门闩挡住实际关闭，核对其他 close 不会提前返回；失败的并发调用共享该次失败，后续调用可以重试。注销前失败和已注销后抛错分别验证，取消 Future、数据库关闭和各阶段重试都从实际观察取证。
 
-[回复中继回归](../../../../app/desktop-superagent-host/test/BetaConversationRelayTest.kt)把观察写入 conversationDeliveryEvidence 指定目录。[证据校验器](../../../../dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs)以该目录作为唯一参数，读取三张状态图，核对 21 条边；把提前返回篡改成关闭成功或删除注销失败路径，都必须定位到对应边并拒绝。
+[回复中继回归](../../../../app/desktop-superagent-host/test/BetaConversationRelayTest.kt)把观察写入 conversationDeliveryEvidence 指定目录。
 
 ## 传输状态证据
 
