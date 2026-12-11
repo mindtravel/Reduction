@@ -8,8 +8,6 @@ internal object WslGitRuntime : GitRuntime {
         listOf("/bin/sh", "-ec", prepareGit, "workspace-git", root, if (writable) "write" else "read") + config
 
     private val prepareGit = """
-        root="$1"
-        mode="$2"
         shift 2
         unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
         marker() {
@@ -29,9 +27,6 @@ internal object WslGitRuntime : GitRuntime {
             fi
             return 1
         }
-        if [ -n "${'$'}root" ] && ! marker "${'$'}root/.git" && [ "${'$'}mode" = write ]; then
-            git -C "${'$'}root" init --quiet --template= . || exit 2
-        fi
         if ! marker .git; then
             git init --quiet --template= . || exit 2
         fi
