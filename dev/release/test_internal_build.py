@@ -970,7 +970,6 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         self.assertFalse(previous["workerRunning"])
         self.assertEqual(previous["workerPid"], worker.pid)
         self.assertEqual(previous["phase"], "materialize")
-        self.write("shared/application/src/main/A.kt", "edited after interruption")
         internal = self.state / "internal"
         archive, = internal.glob(".frozen-*/source.tar")
         original = archive.read_bytes()
@@ -984,6 +983,16 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         with self.assertRaisesRegex(ValueError, "checkpoint inventory changed"):
             builder.build_internal(self.repo, self.state)
         manifest.write_bytes(manifest_bytes)
+        stage_path = archive.parent / "stage.json"
+        stage_bytes = stage_path.read_bytes()
+        stage = json.loads(stage_bytes)
+        stage_path.write_text(json.dumps({**stage, "checkout": str(self.root / "elsewhere")}))
+        with self.assertRaisesRegex(ValueError, "different checkout"):
+            builder.build_internal(self.repo, self.state)
+        stage_path.write_text(json.dumps({**stage, "branch": "other"}))
+        with self.assertRaisesRegex(ValueError, "different checkout"):
+            builder.build_internal(self.repo, self.state)
+        stage_path.write_bytes(stage_bytes)
 
         def check_recovered(snapshot, *args, **kwargs):
             self.assertEqual((snapshot / "shared/application/src/main/A.kt").read_text(), "before\n")
@@ -1004,6 +1013,86 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
         self.assertEqual(failed["exitCode"], 29)
         self.assertTrue(Path(failed["log"]).samefile(internal / "last-build.log"))
         self.assertFalse(Path(previous["log"]).samefile(internal / "last-build.log"))
+
+    def checkpoint_fixture(self, name, inputs):
+        folder = self.root / name
+        folder.mkdir()
+        (folder / "source.tar").write_bytes(b"frozen source")
+        stage = {"candidate": builder.source_id(inputs), "sourceTarSha256": builder.sha(folder / "source.tar"),
+                 "checkout": str(self.repo), "branch": "main"}
+        (folder / "stage.json").write_text(json.dumps(stage))
+        (folder / "inputs.json").write_text(json.dumps(inputs))
+        return folder, stage
+
+    def test_recoverable_checkpoint_requires_the_live_inventory_candidate(self):
+        inputs_a = {"shared/application/src/main/A.kt": ["a" * 64, 0o644]}
+        inputs_b = {"shared/application/src/main/A.kt": ["b" * 64, 0o644]}
+        folder, stage = self.checkpoint_fixture("checkpoint", inputs_a)
+        self.assertTrue(builder.recoverable_checkpoint(folder, inputs_a, stage))
+        self.assertFalse(builder.recoverable_checkpoint(folder, inputs_b, stage))
+
+    def test_recoverable_checkpoint_fails_closed_on_damage(self):
+        inputs = {"shared/application/src/main/A.kt": ["a" * 64, 0o644]}
+        for case, message in (("missing-file", "Invalid internal checkpoint files"),
+                              ("changed-archive", "frozen source archive changed"),
+                              ("changed-inventory", "checkpoint inventory changed")):
+            with self.subTest(case=case):
+                folder, stage = self.checkpoint_fixture("checkpoint-" + case, inputs)
+                if case == "missing-file":
+                    (folder / "source.tar").unlink()
+                elif case == "changed-archive":
+                    (folder / "source.tar").write_bytes(b"other")
+                else:
+                    (folder / "inputs.json").write_text("{}")
+                with self.assertRaisesRegex(ValueError, message):
+                    builder.recoverable_checkpoint(folder, inputs, stage)
+
+    def test_recoverable_checkpoint_follows_the_inventory_candidate_not_the_head(self):
+        inputs = {"shared/application/src/main/A.kt": ["a" * 64, 0o644]}
+        other = {"shared/application/src/main/A.kt": ["b" * 64, 0o644]}
+        folder, stage = self.checkpoint_fixture("checkpoint-head", inputs)
+        stage["head"] = "new-head"
+        self.assertFalse(builder.recoverable_checkpoint(folder, other, stage))
+        stage["head"] = "old-head"
+        self.assertTrue(builder.recoverable_checkpoint(folder, inputs, stage))
+
+    def test_checkpoint_from_older_source_is_abandoned_and_the_live_source_is_frozen(self):
+        import multiprocessing
+        context = multiprocessing.get_context("fork")
+        def interrupted():
+            with patch.object(builder, "materialize_inputs", return_value={}), \
+                    patch.object(builder, "gradle", side_effect=lambda *args, **kwargs: os._exit(23)):
+                builder.build_internal(self.repo, self.state)
+        worker = context.Process(target=interrupted)
+        worker.start()
+        try:
+            worker.join(15)
+            self.assertEqual(worker.exitcode, 23)
+        finally:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        previous, = builder.pending_internal(self.state)
+        internal = self.state / "internal"
+        checkpoint, = internal.glob(".frozen-*")
+        self.write("shared/application/src/main/A.kt", "newer source\n")
+        live_inputs = inventory(self.repo)
+        live_candidate = builder.source_id(live_inputs)
+        self.assertNotEqual(previous["candidate"], live_candidate)
+        self.assertFalse(builder.recoverable_checkpoint(checkpoint, live_inputs, previous))
+        self.assertTrue(builder.recoverable_checkpoint(
+            checkpoint, builder.receipt(checkpoint / "inputs.json"), previous))
+        calls = {"materialize": 0, "gradle": 0, "platformVerification": 0, "frontend": 0, "windows": 0}
+        result = self.build_resumable(self.state, [False], calls)
+        self.assertEqual(live_candidate, result["candidate"])
+        self.assertNotEqual(previous["sourceTarSha256"], result["sourceTarSha256"])
+        self.assertFalse(checkpoint.exists())
+        self.assertEqual(builder.pending_internal(self.state), [])
+        sealed = internal / live_candidate / "source.tar"
+        unpacked = self.root / "unpacked"
+        unpacked.mkdir()
+        unpack_source(sealed, unpacked, builder.sha(sealed))
+        self.assertEqual("newer source\n", (unpacked / "shared/application/src/main/A.kt").read_text())
 
     def test_materialize_uses_recipe_checksums_and_isolates_unpack(self):
         import io
