@@ -510,12 +510,7 @@ def web_asset_sources(hashes):
         if (not isinstance(name, str) or name.startswith("/") or ".." in name.split("/")
                 or "\\" in name or ":" in name or name in result):
             raise ValueError("Invalid or duplicate compiled Web URL")
-        generated_panel = (
-            "dev/build/superagent-client/build.mjs" in hashes
-            and name.startswith("superagent-panel/")
-            and source == "build/generated/" + name
-        )
-        if source not in hashes and not generated_panel:
+        if source not in hashes:
             raise ValueError(f"Compiled Web source is not recorded: {source}")
         result[name] = row
     return result

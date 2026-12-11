@@ -92,8 +92,6 @@ def junit_class(raw):
     return name, parent, not bool(flags & 0x0600), tests
 
 
-PICTURE = "com.mindtravel.reduction.checks.desktopwindows.integration.model.PictureReturnLiveTest"
-
 
 def discover(base, classpath, child):
     classes = {}
@@ -118,5 +116,5 @@ def discover(base, classpath, child):
         cases = sorted(methods(name))
         if concrete and cases:
             suite.append({"name": name, "owner": owner, "methods": cases, "tests": len(cases),
-                          "lane": "picture" if name == PICTURE else "offline"})
+                          "lane": "offline"})
     return suite

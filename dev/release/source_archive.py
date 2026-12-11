@@ -105,9 +105,8 @@ def safe_name(name):
 
 def selected(name):
     require(safe_name(name), "Invalid Git input path")
-    if name in (".gitattributes", "dev/build/superagent-client/.gitattributes",
-                "plugin/harness/superagent/panel/ui/.gitattributes"):
-        return True  # Preserve the panel's pinned source bytes and checkout rules.
+    if name in (".gitattributes",):
+        return True  # Preserve checkout rules.
     if name in (".githooks/pre-commit", ".githooks/pre-push"):
         # The release checks exercise these hooks from the frozen tree too, where there is
         # no .git to supply them, so the hooks travel with the source.

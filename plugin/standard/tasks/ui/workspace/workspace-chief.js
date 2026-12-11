@@ -383,7 +383,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if(next==='tasks' && space?.protocol==='superagent-workspace-v1'){
       actions.append(button('@'+display(space),()=>mentions.address(space.id),'text-btn'));
       actions.append(button('刷新',refresh,'text-btn'));
-      const settings=button(desktop?'设置':'管理',()=>{go('management');},'text-btn');settings.dataset.openManagement='true';actions.append(settings);
     }else if(next==='tasks'){
       title.hidden=true;
       const options=make('div',undefined,'chief-filter-options');
@@ -436,28 +435,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if(desktop && folderTaskView && (next==='tasks'||next==='detail'))
       actions.prepend(button('关闭',closeFolderTasks,'text-btn'));
     const binding=space;
-    if(next==='management'){
-      const generation=managementGeneration;
-      notice.textContent=desktop?'正在读取设置…':'正在读取工作区管理…';
-      import('./superagent-panel/host.js').then(module=>{
-        if(generation!==managementGeneration||screen!=='management'||space!==binding)return;
-        notice.textContent='';
-        managementView=module.mountSuperAgentPanel({binding,request:body=>api('panel',body),
-          onClose:()=>{
-            if(!managementView)return;
-            managementView=undefined;
-            go('tasks');
-            actions.querySelector('[data-open-management]')?.focus({preventScroll:true});
-          }});
-        // The harness settings dialog is named for the folder and 设置, not the harness product.
-        if(desktop){
-          const heading=managementView.element.querySelector('.superagent-panel-title h2');
-          if(heading)heading.textContent=display(binding)+' · 设置';
-          if(managementView.frame)managementView.frame.title=display(binding)+' · 设置';
-        }
-      }).catch(error=>{if(generation===managementGeneration)showError(error);});
-      return;
-    }
     refresh().then(()=>{
       if(returnTarget && screen==='tasks' && space===binding)
         [...content.querySelectorAll('[data-task-target]')].find(row=>row.dataset.taskTarget===returnTarget)?.focus();

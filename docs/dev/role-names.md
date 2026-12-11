@@ -205,4 +205,3 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `runtime/permissions/resources/workflow/tools.json` | B | Bundled version-1 tools.json still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys. |
 | `runtime/permissions/src/WorkflowPolicy.kt` | B | wire or stored name exercised by fixtures. |
 | `runtime/permissions/test/workflow/WorkflowPolicyTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
-| `tests/plugin/harness/superagent/panel/superagent-panel-contract.mjs` | B | wire or stored name exercised by fixtures. |
