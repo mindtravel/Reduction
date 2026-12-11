@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,7 +69,7 @@ class BetaHarnessToolsTest {
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
         val result = master.execute(ToolCall("call", "shell", "{}"), "call", "turn")
         assertFalse(result.succeeded)
-        assertEquals("unknown_tool", result.errorCode)
+        assertEquals("denied", result.errorCode)
         assertEquals(emptyList<String>(), wrapped.executed)
         master.execute(ToolCall("read", "orchestrator_read", "{}"), "read", "turn")
         assertEquals(listOf("orchestrator_read"), wrapped.executed)
@@ -79,6 +80,35 @@ class BetaHarnessToolsTest {
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
         master.prepare(listOf(ToolCall("one", "orchestrator_read", "{}"), ToolCall("two", "shell", "{}")))
         assertEquals(listOf("orchestrator_read"), wrapped.prepared)
+    }
+
+    @Test fun theFunctionReferenceTheHostUsesStillAddsTheReplyTool() {
+        val wrap: (SessionInfo, HarnessTools) -> HarnessTools = ::betaHarnessTools
+        val master = wrap(session(SessionRole.orchestrator), RecordingTools(upstream))
+        assertTrue(master.declarations().any { it.name == SubmitReplyTool.NAME })
+    }
+
+    @Test fun aWriteToolIsNotInTheMainSessionGrantAndIsDeniedNotMerelyFiltered() {
+        val wrapped = RecordingTools(upstream)
+        val main = TicketGrant.readOnly()
+        assertFalse(main.permitsCapability("shell"))
+        assertFalse(main.permitsCapability("write_file"))
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped, main)
+        val result = master.execute(ToolCall("call", "shell", "{}"), "call", "turn")
+        assertFalse(result.succeeded)
+        assertEquals("denied", result.errorCode)
+        assertEquals(emptyList<String>(), wrapped.executed)
+    }
+
+    @Test fun theShelfIsDerivedFromTheGrantItIsGiven() {
+        val wrapped = RecordingTools(upstream)
+        val narrow = TicketGrant(capabilities = setOf("read_card"))
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped, narrow)
+        assertEquals(setOf("read_card", "submit_reply"), master.declarations().map { it.name }.toSet())
+        assertEquals("wrapped", master.execute(ToolCall("read", "read_card", "{}"), "read", "turn").text)
+        val route = master.execute(ToolCall("route", "orchestrator_route", "{}"), "route", "turn")
+        assertFalse(route.succeeded)
+        assertEquals("denied", route.errorCode)
     }
 
     @Test fun aValidSubmitReplyCompletesTheTurn() {

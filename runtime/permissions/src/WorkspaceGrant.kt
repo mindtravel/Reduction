@@ -26,6 +26,9 @@ data class WorkspaceGrant(
         .put("cardNames", cardNames?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
         .put("library", "personal")
 
+    /** The declared row without the retired keys; the inverse of [fromJson]. */
+    fun toJson(): JSONObject = renderRow(this)
+
     companion object {
         private val effects = setOf("read", "deliver", "export", "edit")
         // usePersonalCards retired with the per-workspace libraries; the key is still accepted and ignored.
@@ -48,6 +51,9 @@ data class WorkspaceGrant(
         )
 
         fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> = declaration.parseEntries(assignments)
+
+        /** One row as embedded in a [TicketGrant]; unknown keys are refused, not ignored. */
+        fun fromJson(row: JSONObject): WorkspaceGrant = parseRow("ticket", row)
 
         private fun renderRow(grant: WorkspaceGrant): JSONObject = JSONObject().apply {
             if (grant.personal) put("profile", "personal")

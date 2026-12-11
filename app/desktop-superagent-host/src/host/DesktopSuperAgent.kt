@@ -16,9 +16,13 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.TicketFolderGrant
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
+import com.mindtravel.reduction.runtime.permissions.TicketGrantStore
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
+import com.mindtravel.reduction.runtime.permissions.workspaceDirectories
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
@@ -189,6 +193,10 @@ internal class DesktopSuperAgent(
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
     private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
     private val requestAttachments = RequestAttachments(File(data, "request-attachments"))
+    /** One host-owned authorization sidecar per ticket; no second copy lives in the engine Ticket. */
+    private val ticketGrants = TicketGrantStore(File(data, "native-runtime/ticket-grants.json"))
+    /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
+    private val grantsInstalledAt = java.time.Instant.now()
 
     private fun settings() = builtinWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -324,6 +332,12 @@ internal class DesktopSuperAgent(
             diagnostic = { diagnostic(it) },
             observation = { info, type, value ->
                 diagnostic(info).event("workspace." + type, value)
+                // Acceptance is the moment the host grants the ticket its one authorization.
+                if (type == "ticket.created") {
+                    value.optJSONObject("data")?.optString("ticketId")?.takeIf { it.isNotEmpty() }?.let { id ->
+                        ticketGrants.ensure(id) { deriveTicketGrant(binding.project) }
+                    }
+                }
                 tasksChanged()
             },
             validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
@@ -334,8 +348,62 @@ internal class DesktopSuperAgent(
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) },
             wrapTools = wrapTools,
             hostCause = { sentence -> standing?.expectHostCause(sentence) },
-            hostNotice = { sentence -> standing?.deliverHostCause(sentence) })
+            hostNotice = { sentence -> standing?.deliverHostCause(sentence) },
+            // Only the beta workspace makes the main session read-only; the legacy office keeps its shell.
+            ticketGrantFor = if (!builtinWorkspace.multiRoot) null else { ticket -> ticketGrant(binding, ticket) })
         return host
+    }
+
+    /**
+     * The one authorization a session runs under. The main session gets the read-only view; a
+     * worker gets the grant persisted when its ticket was accepted, or the migration derivation
+     * for a ticket created before this build.
+     */
+    private fun ticketGrant(binding: DesktopWorkspaceBinding, ticket: Ticket?): TicketGrant {
+        if (ticket == null) {
+            val snapshot = settings()
+            return TicketGrant.readOnly(cardGrant(binding.project, snapshot), ticketFolders(binding.project, snapshot))
+        }
+        return ticketGrants.ensure(ticket.id) {
+            // A ticket created before this build has no grant; derive it once with the old gate.
+            if (createdBeforeInstalled(ticket.createdAt)) legacyTicketGrant(binding.project)
+            else deriveTicketGrant(binding.project)
+        }
+    }
+
+    private fun createdBeforeInstalled(at: String): Boolean =
+        runCatching { java.time.Instant.parse(at).isBefore(grantsInstalledAt) }.getOrDefault(false)
+
+    private fun ticketFolders(project: String, snapshot: AppSettings): List<TicketFolderGrant> {
+        // The beta workspace sees every authorized folder; the legacy office sees its bound tree.
+        val directories = if (builtinWorkspace.multiRoot) snapshot.agentDirectories else runCatching {
+            workspaceDirectories(
+                requireNotNull(snapshot.agentDirectories.singleOrNull { it.projectId == project }) { "工作区未绑定" }.path,
+                snapshot.agentDirectories
+            )
+        }.getOrElse { snapshot.agentDirectories.filter { it.projectId == project } }
+        return directories.distinctBy { it.path.replace('\\', '/').trimEnd('/').lowercase() }
+            .map { TicketFolderGrant(it.path, it.writable && it.hasWriteFlag) }
+    }
+
+    /** Newly accepted tickets get an explicit capability allow-list. */
+    private fun deriveTicketGrant(project: String): TicketGrant {
+        val snapshot = settings()
+        val workspace = cardGrant(project, snapshot)
+        return TicketGrant(
+            folders = ticketFolders(project, snapshot),
+            workspace = workspace,
+            capabilities = TicketGrant.freshCapabilities(project, workspace.personal),
+            network = snapshot.webSearchEnabled,
+            irreversible = com.mindtravel.reduction.runtime.permissions.TicketConfirmation.FORBIDDEN
+        )
+    }
+
+    /** Old tickets had no capability list, so this keeps the old workspace/tool gate exactly. */
+    private fun legacyTicketGrant(project: String): TicketGrant {
+        val snapshot = settings()
+        val workspace = cardGrant(project, snapshot)
+        return TicketGrant.legacy(workspace, ticketFolders(project, snapshot), network = snapshot.webSearchEnabled)
     }
 
     private inner class Context(val runtime: WorkspaceRuntime, val host: DesktopSuperAgentWorkspaceHost) {
