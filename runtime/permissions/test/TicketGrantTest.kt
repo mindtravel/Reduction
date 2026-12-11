@@ -121,12 +121,6 @@ class TicketGrantTest {
         assertEquals(TicketGrant.MAIN_SESSION_CAPABILITIES, readOnly.capabilities)
     }
 
-    @Test fun theCapabilityAllowListUsesTheToolLayerWireNames() {
-        val current = grant(capabilities = setOf(com.mindtravel.reduction.runtime.api.capability.CapabilityId.WEB_SEARCH.wire))
-        assertTrue(current.permitsCapability(com.mindtravel.reduction.runtime.api.capability.CapabilityId.WEB_SEARCH))
-        assertFalse(current.permitsCapability(com.mindtravel.reduction.runtime.api.capability.CapabilityId.WEB_SEARCH.wire + "_other"))
-    }
-
     @Test fun aMigratedOldTicketKeepsTheOldGateExactly() {
         val workspace = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"),
             cardNames = setOf("实验室/结果"), denyTools = setOf("subagent"))

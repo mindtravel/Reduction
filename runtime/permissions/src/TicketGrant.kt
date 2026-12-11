@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.runtime.api.capability.CapabilityId
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -74,9 +73,6 @@ data class TicketGrant(
 
     fun permitsCapability(name: String): Boolean =
         workspace.permitsTool(name) && (LEGACY_ALL in capabilities || name in capabilities)
-
-    /** The same allow-list addressed by the tool layer's stable capability wire name. */
-    fun permitsCapability(capability: CapabilityId): Boolean = permitsCapability(capability.wire)
 
     fun permitsCard(effect: String, name: String): Boolean = workspace.permits(effect, name)
 

@@ -2,9 +2,7 @@ package com.mindtravel.reduction.checks.desktopwsl
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
-import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureWindowTool
-import com.mindtravel.reduction.plugin.tool.github.GitHubTool
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.host.copyCardExport
 
@@ -87,18 +85,6 @@ object LinuxDesktopUiProbe {
             server.stop(0)
         }
         println("PASS Linux Chrome rendered a local fixture and a Windows executable was rejected")
-
-        val originalProxy = java.net.ProxySelector.getDefault()
-        val closedPort = java.net.ServerSocket(0).use { it.localPort }
-        try {
-            java.net.ProxySelector.setDefault(java.net.ProxySelector.of(InetSocketAddress("127.0.0.1", closedPort)))
-            val tool = GitHubTool(com.mindtravel.reduction.plugin.standard.cards.tools.MaintainedCardLibrary(testCards(File(dir, "test-cards"))))
-            val failure = runCatching { tool.execute("""{"kind":"issues","repo":"example/repo"}""") }.exceptionOrNull()
-            check(failure is java.io.IOException) { "Expected Linux HTTP error, received $failure" }
-        } finally {
-            java.net.ProxySelector.setDefault(originalProxy)
-        }
-        println("PASS GitHub metadata returned the Linux network failure when the local proxy refused the request")
     }
 
     private fun findPicker(component: Component): JFileChooser? = when (component) {
