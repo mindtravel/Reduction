@@ -67,6 +67,7 @@ import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
@@ -834,10 +835,15 @@ internal class DesktopSuperAgent(
             readReference = ::readReference).binding.let { bound ->
             val projects = choices.map { it.project }.filter(::maySubmit)
             bound.copy(tools = bound.tools.mapNotNull { tool ->
-                if (tool.spec.name != WorkspaceAssistantTools.SEND_REQUEST) tool
+                // The fixed assistant protocol tools come from the harness without their own metadata.
+                val declared = if (tool.metadata == CapabilityMetadata()) object : ChatTool by tool {
+                    override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
+                        resources = setOf(CapabilityResource.PATHS))
+                } else tool
+                if (declared.spec.name != WorkspaceAssistantTools.SEND_REQUEST) declared
                 else if (projects.isEmpty()) null
-                else object : ChatTool by tool {
-                    override val spec = tool.spec.copy(parameters = tool.spec.parameters.map {
+                else object : ChatTool by declared {
+                    override val spec = declared.spec.copy(parameters = declared.spec.parameters.map {
                         if (it.name == "project") it.copy(choices = projects) else it
                     })
                 }

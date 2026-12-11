@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.inspectModelCalls
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.ToolFailures
 import com.mindtravel.reduction.runtime.tool.ToolInvocationAborted
@@ -24,14 +25,20 @@ import java.util.concurrent.TimeoutException
  * supply capabilities and never reimplement those steps.
  */
 class CapabilityDispatcher(
-    private val registry: CapabilityRegistry,
+    capabilities: List<Capability>,
     private val long: LongResults? = null,
     private val authorizer: CapabilityAuthorizer = CapabilityAuthorizer.ALLOW,
     private val confirmation: ConfirmationGate = ConfirmationGate.ALLOW
 ) {
-    fun specs(): List<ToolSpec> = registry.specs()
+    private val byName: Map<String, Capability> = buildMap {
+        for (capability in capabilities) require(put(capability.name, capability) == null) { "重复的工具名：${capability.name}" }
+    }
 
-    fun find(name: String): Capability? = registry.find(name)
+    fun specs(): List<ToolSpec> = byName.values.map { it.declaration }
+
+    fun find(name: String): Capability? = byName[name]
+
+    operator fun contains(name: String): Boolean = name in byName
 
     /**
      * Per-call argument problems in the same shape the model loop already handles. A single bad
@@ -40,18 +47,13 @@ class CapabilityDispatcher(
     fun inspect(calls: List<ToolCall>): List<InvalidToolCall> =
         inspectModelCalls(calls, specs(), ToolRequirement.AUTO)
 
-    /** Reject a batch that still contains invalid calls. Called only after response validation. */
-    fun prepare(calls: List<ToolCall>) {
-        inspect(calls).firstOrNull()?.let { throw it.failure }
-    }
-
     fun dispatch(
         name: String,
         argumentsJson: String,
         diagnostic: DiagnosticSpan? = null,
         onRawResult: ((ToolExecution) -> Unit)? = null
     ): ToolExecution {
-        val capability = registry.find(name)
+        val capability = find(name)
             ?: return ToolExecution(ModelText.text("runtime/tool/unknown_tool", "name" to name),
                 status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
         val arguments = try {

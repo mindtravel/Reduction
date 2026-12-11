@@ -86,7 +86,7 @@ MA01–MA04 从已选模型、有效模式和实际传出字节核对；不支�
 
 用户让执行者做一件事时，模型只看到一份工具清单。无论工具来自插件、harness、卡片、工作区还是以后的外部 MCP，名字和声明都原样保留，执行都经过同一个调度器：先认参数，再问授权和不可撤销确认，最后执行并分类失败。来源只是能力上的一个标签，不再是另一条处理路径。长结果仍交给 `LongResults`，取消仍结束整轮。
 
-`Capability` 描述一个能力；`CapabilityRegistry` 按注册顺序保存唯一名字；`CapabilityDispatcher` 负责调用到结果的最后一步；`CapabilityAuthorizer` 与 `ConfirmationGate` 默认放行，留给工单授权和“先问用户”接入；`CapabilitySource` 为外部提供方预留入口。现有 `ToolRegistry` 只是这层适配，调用点签名不变。
+`Capability` 描述一个能力；工具通过可选元数据声明自己的风险、资源、来源和超时，默认是可逆、无资源、无超时；`CapabilityDispatcher` 按注册顺序保存唯一名字，并负责调用到结果的最后一步；`CapabilityAuthorizer` 与 `ConfirmationGate` 默认放行，留给工单授权和“先问用户”接入。现有 `ToolRegistry` 只是这层适配，调用点签名不变。
 
 ```mermaid
 stateDiagram-v2

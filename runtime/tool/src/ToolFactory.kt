@@ -6,6 +6,11 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.validateModelCalls
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
@@ -24,14 +29,28 @@ fun interface ToolFactory {
     fun create(binding: ToolBinding): ToolCatalog
 }
 
-interface ToolCatalog {
+interface ToolCatalog : HarnessTools {
     fun specs(): List<ToolSpec>
-    fun execute(call: ToolCall, executionId: String, requestId: String, diagnostic: DiagnosticSpan? = null): ToolResult
+    fun executeTool(call: ToolCall, executionId: String, requestId: String, diagnostic: DiagnosticSpan? = null): ToolResult
     fun summary(name: String, arguments: String): String
     fun requireEnabled(name: String)
     fun authorize(name: String, arguments: JSONObject)
     fun effect(name: String, arguments: JSONObject): WorkspaceToolEffect
     fun origins(): JSONObject
+
+    override fun declarations() = specs()
+    override fun prepare(calls: List<ToolCall>) {
+        validateModelCalls(calls, specs(), ToolRequirement.AUTO)
+    }
+    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments))
+    override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+        val result = executeTool(call, executionId, requestId, null)
+        val outcome = result.execution
+        val succeeded = outcome.status == ToolExecution.Status.SUCCEEDED
+        return HarnessToolResult(outcome.text, succeeded, outcome.errorCode, result.pictures,
+            if (succeeded && outcome.awaitingNotification) requireNotNull(outcome.notificationProject) else null,
+            completion = outcome.completion)
+    }
 }
 
 data class ToolInvocation(val executionId: String, val requestId: String, val callId: String, val tool: String)
@@ -122,7 +141,7 @@ class ToolContext(val binding: ToolBinding, val platform: PlatformProcesses) {
     fun nested(name: String, arguments: JSONObject, diagnostic: DiagnosticSpan?): ToolResult {
         val parent = checkNotNull(active.get()) { "Nested tool has no owning invocation" }
         val id = binding.nestedExecutionId(parent.invocation, ++parent.nested)
-        return checkNotNull(catalog).execute(ToolCall(parent.invocation.callId, name, arguments.toString()),
+        return checkNotNull(catalog).executeTool(ToolCall(parent.invocation.callId, name, arguments.toString()),
             id, parent.invocation.requestId, diagnostic)
     }
 }

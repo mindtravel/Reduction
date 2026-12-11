@@ -13,6 +13,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import java.io.File
@@ -61,21 +62,44 @@ class ToolFactoryContractTest {
             override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
             override fun origins() = JSONObject()
         }
-        val catalog = ProviderToolCatalog(ToolContext(binding { _, result -> observed += result }, platform), listOf(ToolProvider {
+        val catalog = ToolRegistry(ToolContext(binding { _, result -> observed += result }, platform), listOf(ToolProvider {
             listOf(object : ChatTool {
                 override val spec = ToolSpec("card", "Write a card", emptyList())
                 override fun execute(argumentsJson: String): String { executions++; return "saved" }
             })
         }), rejecting)
-        val refused = catalog.execute(ToolCall("call-1", "card", """{"card":"调研/Orca","create":"# Orca"}"""), "execution-1", "request-1")
+        val refused = catalog.executeTool(ToolCall("call-1", "card", """{"card":"调研/Orca","create":"# Orca"}"""), "execution-1", "request-1")
         assertEquals(ToolExecution.Status.FAILED, refused.execution.status)
         assertEquals("invalid_arguments", refused.execution.errorCode)
         assertTrue(refused.execution.text.contains(correction))
         assertEquals(0, executions)
-        val corrected = catalog.execute(ToolCall("call-2", "card", """{"card":"调研/Orca","do":{"create":"# Orca"}}"""), "execution-2", "request-2")
+        val corrected = catalog.executeTool(ToolCall("call-2", "card", """{"card":"调研/Orca","do":{"create":"# Orca"}}"""), "execution-2", "request-2")
         assertEquals(ToolExecution.Status.SUCCEEDED, corrected.execution.status)
         assertEquals(1, executions)
         assertEquals(listOf(ToolExecution.Status.FAILED, ToolExecution.Status.SUCCEEDED), observed.map { it.execution.status })
+    }
+
+    @Test fun aToolTheWorkspaceMayNotCallIsNotShownToTheModel() {
+        val hidden = object : ChatTool {
+            override val spec = ToolSpec("hidden", "Hidden", emptyList())
+            override fun execute(argumentsJson: String) = "hidden"
+        }
+        val visible = object : ChatTool {
+            override val spec = ToolSpec("visible", "Visible", emptyList())
+            override fun execute(argumentsJson: String) = "visible"
+        }
+        val denying = object : WorkspaceToolAuthority {
+            override fun requireEnabled(name: String) {
+                if (name == "hidden") throw ToolProblem("permission", "工作区未授权")
+            }
+            override fun authorize(name: String, arguments: JSONObject) {}
+            override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
+            override fun origins() = JSONObject()
+        }
+        val catalog = ToolRegistry(ToolContext(binding { _, _ -> }, platform),
+            listOf(ToolProvider { listOf(hidden, visible) }), denying)
+        assertEquals(listOf("visible"), catalog.specs().map { it.name })
+        assertEquals(listOf("visible"), catalog.declarations().map { it.name })
     }
 
     @Test fun replacingTheProviderKeepsTheCallerAndItsDeclarationAndUsesLiveAuthorization() {
@@ -84,7 +108,7 @@ class ToolFactoryContractTest {
         var allowed = true
         var executions = 0
         fun factory(label: String) = ToolFactory { bound ->
-            ProviderToolCatalog(ToolContext(bound, platform), listOf(ToolProvider {
+            ToolRegistry(ToolContext(bound, platform), listOf(ToolProvider {
                 listOf(object : ChatTool {
                     override val spec = sampleSpec
                     override fun execute(argumentsJson: String): String { executions++; return label }
@@ -94,7 +118,7 @@ class ToolFactoryContractTest {
         val bound = binding { invocation, result -> observed += invocation to result }.copy(
             authorize = { _, _ -> if (!allowed) throw ToolProblem("permission", "revoked") }
         )
-        fun invoke(catalog: ToolCatalog, id: String) = catalog.execute(ToolCall("call", sampleSpec.name, "{}"), id, "request")
+        fun invoke(catalog: ToolCatalog, id: String) = catalog.executeTool(ToolCall("call", sampleSpec.name, "{}"), id, "request")
         val first = factory("first").create(bound)
         val replacement = factory("second").create(bound)
         assertEquals(first.specs(), replacement.specs())
@@ -137,9 +161,9 @@ class ToolFactoryContractTest {
                 override fun pictures() = listOf(image)
             })
         }
-        val catalog = ProviderToolCatalog(ToolContext(bound, platform), listOf(provider), authority)
+        val catalog = ToolRegistry(ToolContext(bound, platform), listOf(provider), authority)
         val call = ToolCall("caller", "delegate_read", "{}")
-        catalog.execute(call, "parent", "inference")
+        catalog.executeTool(call, "parent", "inference")
         val (owner, result) = recorded.first()
         assertEquals(ToolInvocation("parent-1", "inference", "caller", "sample"), owner)
         assertEquals(listOf(image), result.pictures)
@@ -147,7 +171,7 @@ class ToolFactoryContractTest {
         assertEquals("frozen-revision", result.snapshots.single().packageRevision)
         assertEquals(listOf("parent-1", "parent"), recorded.map { it.first.executionId })
         allowed = false
-        assertEquals("permission", catalog.execute(call, "revoked", "retry").execution.errorCode)
+        assertEquals("permission", catalog.executeTool(call, "revoked", "retry").execution.errorCode)
         assertEquals(emptyList<ChatImage>(), recorded[2].second.pictures)
         assertTrue(recorded[2].second.snapshots.isEmpty())
         assertEquals(listOf("parent", "parent-1", "revoked", "revoked-1"), audited)
@@ -175,7 +199,7 @@ class ToolFactoryContractTest {
                 override fun origins() = JSONObject()
             }
             var executions = 0
-            val catalog = ProviderToolCatalog(ToolContext(binding { _, result -> observed += result }, platform), listOf(ToolProvider {
+            val catalog = ToolRegistry(ToolContext(binding { _, result -> observed += result }, platform), listOf(ToolProvider {
                 listOf(object : ChatTool {
                     override val spec = ToolSpec("probe", "Probe one failure", emptyList())
                     override fun execute(argumentsJson: String): String {
@@ -185,7 +209,7 @@ class ToolFactoryContractTest {
                     }
                 })
             }), authority)
-            val result = catalog.execute(ToolCall("call-1", "probe", "{}"), "execution-${case.label}", "request")
+            val result = catalog.executeTool(ToolCall("call-1", "probe", "{}"), "execution-${case.label}", "request")
             assertEquals(case.label, ToolExecution.Status.FAILED, result.execution.status)
             assertEquals(case.label, case.code, result.execution.errorCode)
             assertTrue(case.label, result.execution.text.contains(case.error.message.orEmpty()))
@@ -204,7 +228,7 @@ class ToolFactoryContractTest {
                 override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
                 override fun origins() = JSONObject()
             }
-            val catalog = ProviderToolCatalog(ToolContext(binding { _, _ -> }, platform), listOf(ToolProvider {
+            val catalog = ToolRegistry(ToolContext(binding { _, _ -> }, platform), listOf(ToolProvider {
                 listOf(object : ChatTool {
                     override val spec = ToolSpec("probe", "Probe cancellation", emptyList())
                     override fun execute(argumentsJson: String): String {
@@ -214,14 +238,14 @@ class ToolFactoryContractTest {
                 })
             }), authority)
             val failure = assertThrows(CancellationException::class.java) {
-                catalog.execute(ToolCall("call-1", "probe", "{}"), "execution", "request")
+                catalog.executeTool(ToolCall("call-1", "probe", "{}"), "execution", "request")
             }
             assertEquals("已取消", failure.message)
         }
     }
 
     @Test fun aChangedHostBindingStillEndsTheTurnInsteadOfBecomingAToolResult() {
-        val catalog = ProviderToolCatalog(ToolContext(
+        val catalog = ToolRegistry(ToolContext(
             binding { _, _ -> }.copy(checkActive = { throw IllegalStateException("Workspace binding changed") }), platform
         ), listOf(ToolProvider {
             listOf(object : ChatTool {
@@ -230,7 +254,7 @@ class ToolFactoryContractTest {
             })
         }), authority)
         val failure = assertThrows(RuntimeException::class.java) {
-            catalog.execute(ToolCall("call-1", "probe", "{}"), "execution", "request")
+            catalog.executeTool(ToolCall("call-1", "probe", "{}"), "execution", "request")
         }
         assertEquals("Workspace binding changed", failure.message)
     }
@@ -245,13 +269,13 @@ class ToolFactoryContractTest {
             override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
             override fun origins() = JSONObject()
         }
-        val catalog = ProviderToolCatalog(ToolContext(binding { _, _ -> }, platform), listOf(ToolProvider {
+        val catalog = ToolRegistry(ToolContext(binding { _, _ -> }, platform), listOf(ToolProvider {
             listOf(object : ChatTool {
                 override val spec = ToolSpec("probe", "Probe a credential-bearing failure", emptyList())
                 override fun execute(argumentsJson: String) = "must not run"
             })
         }), authority)
-        val result = catalog.execute(ToolCall("call-1", "probe", "{}"), "execution", "request")
+        val result = catalog.executeTool(ToolCall("call-1", "probe", "{}"), "execution", "request")
         assertEquals("network", result.execution.errorCode)
         assertFalse(result.execution.text.contains(secret))
         assertTrue(result.execution.text.contains("<redacted>"))

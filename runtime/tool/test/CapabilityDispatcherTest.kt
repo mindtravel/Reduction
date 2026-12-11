@@ -9,11 +9,9 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.tool.registry.Capability
 import com.mindtravel.reduction.runtime.tool.registry.CapabilityAuthorizer
 import com.mindtravel.reduction.runtime.tool.registry.CapabilityDispatcher
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityProvider
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityRegistry
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityResource
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityRisk
-import com.mindtravel.reduction.runtime.tool.registry.CapabilitySource
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityResource
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.tool.registry.ConfirmationGate
 import com.mindtravel.reduction.runtime.tool.registry.LongResults
 import java.util.concurrent.CancellationException
@@ -35,22 +33,18 @@ class CapabilityDispatcherTest {
         timeoutMillis: Long? = null,
         keepsWholeResult: Boolean = false,
         execute: (String) -> ToolExecution
-    ) = Capability(
-        ToolSpec(name, "test $name", required.map { ToolParam(it, it) }),
-        risk = risk,
-        resources = resources,
-        provider = provider,
-        timeoutMillis = timeoutMillis,
-        keepsWholeResult = keepsWholeResult,
-        execute = execute
-    )
+    ): Capability {
+        val spec = ToolSpec(name, "test $name", required.map { ToolParam(it, it) })
+        return Capability(spec.name, { spec }, risk, resources, provider, timeoutMillis,
+            keepsWholeResult, execute = { arguments, _ -> execute(arguments) })
+    }
 
     private fun dispatcher(
         vararg capabilities: Capability,
         long: LongResults? = null,
         authorizer: CapabilityAuthorizer = CapabilityAuthorizer.ALLOW,
         confirmation: ConfirmationGate = ConfirmationGate.ALLOW
-    ) = CapabilityDispatcher(CapabilityRegistry(capabilities.toList()), long, authorizer, confirmation)
+    ) = CapabilityDispatcher(capabilities.toList(), long, authorizer, confirmation)
 
     @Test fun anUnknownToolComesBackAsAModelReadableFailure() {
         val result = dispatcher(capability("known") { ToolExecution("ok") }).dispatch("missing", "{}")
@@ -143,7 +137,7 @@ class CapabilityDispatcherTest {
 
     @Test fun duplicateCapabilityNamesAreRejected() {
         val duplicate = assertThrows(IllegalArgumentException::class.java) {
-            CapabilityRegistry(listOf(capability("same") { ToolExecution("a") }, capability("same") { ToolExecution("b") }))
+            CapabilityDispatcher(listOf(capability("same") { ToolExecution("a") }, capability("same") { ToolExecution("b") }))
         }
         assertTrue(duplicate.message.orEmpty().contains("same"))
     }
@@ -191,20 +185,17 @@ class CapabilityDispatcherTest {
         }
         val irreversible = capability("send", risk = CapabilityRisk.IRREVERSIBLE,
             resources = setOf(CapabilityResource.NETWORK), provider = CapabilityProvider.MCP) { ToolExecution("sent") }
-        val registry = CapabilityRegistry(listOf(read, irreversible))
-        assertEquals(listOf("read", "send"), registry.specs().map { it.name })
-        assertEquals(CapabilityProvider.WORKSPACE, registry.find("read")!!.provider)
-        assertEquals(setOf(CapabilityResource.PATHS), registry.find("read")!!.resources)
-        assertEquals(CapabilityRisk.IRREVERSIBLE, registry.find("send")!!.risk)
-        assertEquals(setOf(CapabilityResource.NETWORK), registry.find("send")!!.resources)
+        val dispatcher = CapabilityDispatcher(listOf(read, irreversible))
+        assertEquals(listOf("read", "send"), dispatcher.specs().map { it.name })
+        assertEquals(CapabilityProvider.WORKSPACE, dispatcher.find("read")!!.provider)
+        assertEquals(setOf(CapabilityResource.PATHS), dispatcher.find("read")!!.resources)
+        assertEquals(CapabilityRisk.IRREVERSIBLE, dispatcher.find("send")!!.risk)
+        assertEquals(setOf(CapabilityResource.NETWORK), dispatcher.find("send")!!.resources)
     }
 
-    @Test fun aCapabilitySourceCanSupplyCapabilitiesWithoutANewDispatchPath() {
-        val source = CapabilitySource {
-            listOf(capability("mcp__browser__open", provider = CapabilityProvider.MCP,
-                resources = setOf(CapabilityResource.NETWORK)) { ToolExecution("opened") })
-        }
-        val tools = CapabilityDispatcher(CapabilityRegistry(source.capabilities()))
+    @Test fun anExternalProviderCanSupplyCapabilitiesWithoutANewDispatchPath() {
+        val tools = CapabilityDispatcher(listOf(capability("mcp__browser__open", provider = CapabilityProvider.MCP,
+            resources = setOf(CapabilityResource.NETWORK)) { ToolExecution("opened") }))
         assertEquals(listOf("mcp__browser__open"), tools.specs().map { it.name })
         assertEquals("opened", tools.dispatch("mcp__browser__open", "{}").text)
     }

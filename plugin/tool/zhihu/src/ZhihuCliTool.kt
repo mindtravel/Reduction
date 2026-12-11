@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.plugin.tool.zhihu
 
-import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.File
@@ -15,6 +15,7 @@ class ZhihuCliTool : ChatTool {
     private var hotRequests = 0
     private var stopped = false
 
+    override val metadata = CapabilityMetadata(resources = setOf(CapabilityResource.PROCESS))
     override val spec: ToolSpec = declaration
 
     private fun arguments(action: String, input: JSONObject): List<String> {
