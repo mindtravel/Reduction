@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.checks.application.feature.chat.model
 
+import com.mindtravel.reduction.checks.application.core.card.editorDelete
+import com.mindtravel.reduction.checks.application.core.card.editorMove
+import com.mindtravel.reduction.checks.application.core.card.editorRestore
+
 import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
 
 import com.mindtravel.reduction.runtime.config.AppSettings
@@ -33,7 +37,7 @@ class SystemPromptTest {
             assertTrue(prompt().startsWith("由用户填写的助手职责 桌面"))
             assertTrue(cards.save(name, "最新编辑 {{place}}"))
             assertTrue(prompt().startsWith("最新编辑 桌面"))
-            assertTrue(cards.delete(name))
+            assertTrue(cards.editorDelete(name))
             assertEquals(default, prompt())
             WorkflowPromptCards.bind(com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root), PromptSources)
             assertEquals(default, prompt())
@@ -60,7 +64,7 @@ class SystemPromptTest {
             assertTrue(cards.save(currentName,"当前正式卡 {{place}}"))
             assertTrue(prompt().startsWith("当前正式卡 手机"))
             assertEquals(oldDocument,cards.read(oldName))
-            assertTrue(cards.delete(currentName))
+            assertTrue(cards.editorDelete(currentName))
             val reopened = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root)
             WorkflowPromptCards.bind(reopened, PromptSources)
             assertEquals(default,prompt())
@@ -84,7 +88,7 @@ class SystemPromptTest {
             assertFalse(prompt().contains("旧版用户编辑"))
             assertEquals("旧版用户编辑 {{place}}", cards.read(oldName))
             assertEquals("新版用户编辑 {{place}}", cards.read(currentName))
-            assertTrue(cards.delete(currentName))
+            assertTrue(cards.editorDelete(currentName))
             WorkflowPromptCards.bind(com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root), PromptSources)
             assertEquals(default, prompt())
         } finally { PromptSources.clear() }

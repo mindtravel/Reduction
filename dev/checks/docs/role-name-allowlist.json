@@ -780,18 +780,6 @@
     "class": "B"
   },
   {
-    "glob": "platform/windows/src/WindowsAgentLauncher.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Historical session/endpoint retained for already-registered clients; no current launcher is renamed.",
-    "class": "A"
-  },
-  {
-    "glob": "platform/windows/src/WindowsAttemptTermination.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "plugin/skill/alphaxiv-research/SKILL.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",

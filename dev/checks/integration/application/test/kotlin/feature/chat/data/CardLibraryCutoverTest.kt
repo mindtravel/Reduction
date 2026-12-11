@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.checks.application.feature.chat.data
 
+import com.mindtravel.reduction.checks.application.core.card.editorDelete
+import com.mindtravel.reduction.checks.application.core.card.editorMove
+import com.mindtravel.reduction.checks.application.core.card.editorRestore
+
 import com.mindtravel.reduction.runtime.api.materials.Card
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
@@ -31,7 +35,7 @@ class CardLibraryCutoverTest {
         exchange()
         val data = ByteArray(240003) { (it * 37).toByte() }
         val mounted = computer.attach(id.value,"unembedded.pdf","application/pdf",data.inputStream())
-        assertTrue(phone.rename(id.value,"folder/new"))
+        assertTrue(phone.editorMove(id.value,"folder/new"))
         repeat(2) { exchange() }
         for (replica in listOf(phone,computer)) {
             assertEquals(id,replica.idOf("folder/new"))
@@ -49,7 +53,7 @@ class CardLibraryCutoverTest {
         val suggestion = java.util.UUID.randomUUID().toString()
         cards.addSuggestion(target.value,JSONObject().put("id",suggestion).put("quote","old")
             .put("before","").put("after","").put("note","review"))
-        assertTrue(cards.rename(target.value,"moved"))
+        assertTrue(cards.editorMove(target.value,"moved"))
         val other = cards.create("target","other")
         val second = cards.create("another/target","second")
         val choices=assertThrows(IllegalArgumentException::class.java) { cards.idOf("target") }.message.orEmpty()

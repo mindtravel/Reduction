@@ -161,7 +161,6 @@ open class CardFileOperations(
             val args = JSONObject(argumentsJson)
             val name = cards.idOf(args.getString("card")).value
             val action = args.getString("action")
-            if(action=="import")cards.agentEditable(name)
             if (action == "export") {
                 val route = CardExportRoutes.requireFor(args.getString("format"), host)
                 val snapshot = cards.publicExportSnapshot(name, privacy::project, cards::pathOf, ::draftText, ::draftedOriginals)

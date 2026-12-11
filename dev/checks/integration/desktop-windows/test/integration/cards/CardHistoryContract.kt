@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
+import com.mindtravel.reduction.checks.desktopwindows.support.deleteThroughEditor
+import com.mindtravel.reduction.checks.desktopwindows.support.moveThroughEditor
+
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
 
 import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
@@ -21,8 +24,8 @@ internal fun verifyPersonalCardHistory(temp: File) {
     store.transaction { put(PersonalMessage(MessageId.new(),"user","private conversation",1)) }
     val first = history.checkpoint("initial")
     check(!File(directory,"cards").exists())
-    check(cards.rename(id.value,"new title"))
-    check(cards.delete(id.value))
+    check(cards.moveThroughEditor(id.value,"new title"))
+    check(cards.deleteThroughEditor(id.value))
     val final = history.checkpoint("after deletion")
     check(first != final && history.checkpoint("repeat") == final)
     val old = history.readCheckpoint(first)

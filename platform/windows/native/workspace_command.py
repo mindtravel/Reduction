@@ -18,11 +18,10 @@ import uuid
 # -I omits the script directory. Load only our sealed sibling modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workspace_paths import bundled_git_executable, reachable_through_mounts
-from workspace_stage import GitMetadataMount, Mount, publish_all
 
-SYSTEM = Path(os.environ["SystemRoot"], "System32")
+SYSTEM = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
 HERE = Path(__file__).resolve().parent
-NO_WINDOW = subprocess.CREATE_NO_WINDOW
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 class InvalidGitMetadata(ValueError):
@@ -225,7 +224,207 @@ def verify_git(argv, cwd, roots, mounts, mapped, execute):
     return execute(work, "config", "-z", "--show-scope", "--get-regexp", r"^(credential\..*|http\..*extraheader)$")
 
 
+SHELL_TOKEN = re.compile(r"[A-Za-z0-9-]{1,128}")
+
+
+def frame(data):
+    """The one parser for both host frames: argv commands and the ticket Shell."""
+    if not isinstance(data, dict):
+        raise ValueError("Invalid workspace frame")
+    if "exitToken" in data or "outputMarker" in data:
+        token = data.get("exitToken")
+        if not isinstance(token, str) or not SHELL_TOKEN.fullmatch(token):
+            raise ValueError("Invalid Shell control token")
+        if not isinstance(data.get("command"), str) or not data["command"].strip():
+            raise ValueError("Empty Shell command")
+        if not isinstance(data.get("outputMarker"), str) or not data["outputMarker"]:
+            raise ValueError("Invalid Shell output marker")
+        timeout = data.get("timeoutSeconds", 35)
+        if type(timeout) is not int or not 1 <= timeout <= 300:
+            raise ValueError("Invalid Shell command deadline")
+        return "shell"
+    if not isinstance(data.get("argv"), list):
+        raise ValueError("Unsupported Windows workspace executable")
+    return "command"
+
+
+def shell_environment(data, drive):
+    environment = data.get("environment", {})
+    if type(environment) is not dict:
+        raise ValueError("Invalid execution environment")
+    public = {}
+    for name, value in environment.items():
+        if type(name) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) or type(value) is not str:
+            raise ValueError("Invalid execution environment")
+        if re.search("KEY|PASSWORD|SECRET|TOKEN", name, re.I):
+            continue
+        public[name] = value
+    public.update(PATH=str(drive / "bin"), HOME=str(drive / "tmp"), TMP=str(drive / "tmp"),
+                  TEMP=str(drive / "tmp"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="NUL")
+    if "DSH_SUPERAGENT_DIR" in public:
+        public["DSH_SUPERAGENT_DIR"] = str(drive / "work")
+    return public
+
+
+def _run_shell(data):
+    from workspace_stage import Mount, publish_all
+    token, marker = data["exitToken"], data["outputMarker"]
+    timeout = data.get("timeoutSeconds", 35)
+    managed = data.get("managedJob", False)
+    if type(managed) is not bool:
+        raise ValueError("Invalid managed Shell flag")
+    environment = data.get("environment", {})
+    if type(environment) is not dict:
+        raise ValueError("Invalid execution environment")
+    if environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").strip():
+        raise ValueError("Windows Shell with blocked applets requires a policy-aware shell")
+    roots = [
+        ("workspace", local(data["workspace"]), data.get("workspaceWritable", False), data.get("excluded", [])),
+        ("work", local(data["work"]), True, []),
+        ("input", local(data["input"]), False, []),
+    ]
+    if type(roots[0][2]) is not bool:
+        raise ValueError("Invalid workspace access")
+    extra_mounts = data.get("mounts", [])
+    if type(extra_mounts) is not list:
+        raise ValueError("Invalid workspace mounts")
+    for index, mount in enumerate(extra_mounts):
+        if type(mount) is not dict or type(mount.get("writable")) is not bool:
+            raise ValueError("Invalid workspace mount")
+        if mount.get("path") != "/workspace-roots/" + str(index):
+            raise ValueError("Invalid workspace mount path")
+        roots.append(("workspace-roots/" + str(index), local(mount["source"]),
+                      mount["writable"], mount.get("excluded", [])))
+    host_roots = [root for _, root, _, _ in roots]
+    holes = []
+    for _, root, _, excluded in roots:
+        for entry in excluded:
+            if type(entry) is not dict or type(entry.get("path")) is not str or type(entry.get("directory")) is not bool:
+                raise ValueError("Invalid workspace exclusion")
+            relative = Path(entry["path"])
+            if relative.is_absolute() or any(part in ("..", ".") for part in relative.parts) or not relative.parts:
+                raise ValueError("Invalid workspace exclusion")
+            holes.append(root / relative)
+    private_roots = data.get("private", [])
+    if type(private_roots) is not list or any(type(raw) is not str for raw in private_roots):
+        raise ValueError("Invalid private roots")
+    holes.extend(local(raw) for raw in private_roots)
+    private = local(data["privateTools"]) if data.get("privateTools") else None
+    if private is not None and reachable_through_mounts(private, host_roots, holes):
+        raise ValueError("Private tool state is reachable through the workspace mount")
+    with tempfile.TemporaryDirectory(prefix="reduction-command-") as folder:
+        base = Path(folder).resolve()
+        if reachable_through_mounts(base, host_roots, holes):
+            raise ValueError("Workspace mount overlaps private staging")
+        tree = base / "worker"
+        tree.mkdir()
+        uid = str(uuid.uuid4())
+        helper = HERE / "ReductionWorkspace.exe"
+        sid = subprocess.check_output([helper, "--sid", uid], text=True, creationflags=NO_WINDOW).strip()
+        if not re.fullmatch(r"S-1-15-2-(?:\d+-){6}\d+", sid):
+            raise RuntimeError("Invalid AppContainer identity")
+        acl(tree, "/grant", "*" + sid + ":RX")
+        tools = tree / "bin"
+        tools.mkdir()
+        for name in ("busybox.exe", "sh.exe", "bash.exe"):
+            shutil.copyfile(HERE / "busybox.exe", tools / name)
+        git = git_runtime()
+        for src in [git, *git.parent.glob("*.dll")]:
+            shutil.copyfile(src, tools / src.name)
+        acl(tools, "/grant", "*" + sid + ":(OI)(CI)RX")
+        mounts = {}
+        for name, host, writable, _ in roots:
+            stage = tree / name
+            stage.parent.mkdir(parents=True, exist_ok=True)
+            excluded = {path for path in host_roots + holes if path != host and path.is_relative_to(host)}
+            mounts[name] = Mount(host, stage, writable, excluded, lambda: None)
+            acl(stage, "/grant", "*" + sid + ":(OI)(CI)" + ("M" if writable else "RX"))
+            if writable:
+                acl(stage, "/setintegritylevel", "(OI)(CI)L", "/T")
+        scratch = tree / "tmp"
+        scratch.mkdir()
+        acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M")
+        acl(scratch, "/setintegritylevel", "(OI)(CI)L")
+        script = tree / "task"
+        script.write_text("exec 1>&2\n" + data["command"] + "\n", encoding="utf-8")
+        closed = threading.Event()
+        def watch():
+            os.read(0, 1)
+            closed.set()
+        threading.Thread(target=watch, daemon=True).start()
+        sys.stderr.buffer.write((marker + "\n").encode("utf-8"))
+        sys.stderr.buffer.flush()
+        print("READY", flush=True)
+        record = None
+        try:
+            with staging_drive(tree) as drive:
+                public = shell_environment(data, drive)
+                request = base / "request.json"
+                def invoke(command, at):
+                    request.write_text(json.dumps(dict(cwd=str(at), argv=command,
+                                                       environment=public, timeoutMs=timeout * 1000)), encoding="utf-8")
+                    if closed.is_set():
+                        raise InterruptedError("Workspace command authorization ended")
+                    proc = subprocess.Popen([helper, "run-spec", uid, request], stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+                    result = []
+                    def drain():
+                        result.append((proc.stdout.read(), proc.stderr.read()))
+                    reader = threading.Thread(target=drain)
+                    reader.start()
+                    try:
+                        while proc.poll() is None:
+                            if closed.wait(0.05):
+                                proc.stdin.close()
+                                proc.wait(10)
+                                break
+                    finally:
+                        proc.stdin.close()
+                        if proc.poll() is None:
+                            proc.kill()
+                            proc.wait()
+                        reader.join()
+                    stdout, stderr = result[0]
+                    if proc.returncode:
+                        raise RuntimeError(stderr.decode("utf-8", "replace").strip() or "Native workspace launch failed")
+                    receipt = json.loads(stdout)
+                    if receipt.get("treeExited") is not True:
+                        raise RuntimeError("Native process tree exit was not confirmed")
+                    return receipt
+                record = invoke([str(drive / "bin/busybox.exe"), "sh", str(drive / "task")], drive / "work")
+                if not record["cancelled"] and not closed.is_set():
+                    plans = [(mount, *mount.changes()) for mount in mounts.values()]
+                    publish_all(plans, base / "rollback")
+                for stream in ("stderr", "stdout"):
+                    sys.stderr.buffer.write(base64.b64decode(record[stream]))
+                sys.stderr.buffer.flush()
+        finally:
+            observed = sorted(set(record["pids"])) if record else []
+            if not observed:
+                observed = [os.getpid()]
+            receipt = {"supervisorLinuxPid": os.getpid(), "observedLinuxPids": observed,
+                       "timedOut": bool(record and record["cancelled"])}
+            print("EXIT " + token + " " + json.dumps(receipt), flush=True)
+        return record
+
+
+def run_shell(data):
+    token = data.get("exitToken") if isinstance(data, dict) else None
+    try:
+        return _run_shell(data)
+    except Exception as error:
+        print("NOT_STARTED " + str(token) + " " + json.dumps({
+            "supervisorLinuxPid": os.getpid(), "stage": "before_worker_spawn", "error": str(error)[:2048]}), flush=True)
+        sys.stderr.buffer.write(("Reduction Shell: " + str(error) + "\n").encode("utf-8"))
+        sys.exit(125)
+
+
 def run(data):
+    mode = frame(data)
+    if mode == "shell":
+        run_shell(data)
+        return None
+    from workspace_stage import GitMetadataMount, Mount, publish_all
     closed = threading.Event()
     def watch():
         os.read(0, 1)
@@ -282,8 +481,8 @@ def run(data):
         acl(tree, "/grant", "*" + sid + ":RX")
         tools = tree / "bin"
         tools.mkdir()
-        if argv[0] == "/bin/sh":
-            shutil.copyfile(HERE / "busybox.exe", tools / "busybox.exe")
+        for name in ("busybox.exe", "sh.exe", "bash.exe"):
+            shutil.copyfile(HERE / "busybox.exe", tools / name)
         git = git_runtime()
         for src in [git, *git.parent.glob("*.dll")]:
             check()
@@ -382,7 +581,9 @@ def run(data):
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(run(json.loads(sys.stdin.buffer.readline().decode("utf-8")))))
+        result = run(json.loads(sys.stdin.buffer.readline().decode("utf-8")))
+        if result is not None:
+            print(json.dumps(result))
     except Exception as error:
         sys.stderr.buffer.write(("Windows workspace command: " + str(error) + "\n").encode("utf-8"))
         sys.exit(125)

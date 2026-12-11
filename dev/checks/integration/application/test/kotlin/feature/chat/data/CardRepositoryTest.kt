@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.checks.application.feature.chat.data
 
+import com.mindtravel.reduction.checks.application.core.card.editorDelete
+import com.mindtravel.reduction.checks.application.core.card.editorMove
+import com.mindtravel.reduction.checks.application.core.card.editorRestore
+
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.path
 
@@ -22,7 +26,7 @@ class CardRepositoryTest {
         assertEquals("<p>系统生成的任务</p>", repository.read(id))
         assertTrue(repository.isProgramCard(id))
         assertFalse(repository.save(id, "不能覆盖"))
-        assertFalse(repository.delete(id))
+        assertFalse(repository.editorDelete(id))
         names.forEach {
             assertEquals("内容 $it", repository.read(it))
             assertFalse(repository.isProgramCard(it))
@@ -53,19 +57,19 @@ class CardRepositoryTest {
         assertTrue(repository.save(path,"旧版","用途"))
         val id = repository.idOf(path).value
         val first = repository.lifecycleRevision(id)
-        assertTrue(repository.rename(id,"新目录/掌握",first))
+        assertTrue(repository.editorMove(id,"新目录/掌握",first))
         assertEquals(id,repository.idOf("新目录/掌握").value)
-        org.junit.Assert.assertThrows(com.mindtravel.reduction.data.storage.library.CardLifecycleException::class.java) { repository.delete(id,first) }
+        org.junit.Assert.assertThrows(com.mindtravel.reduction.data.storage.library.CardLifecycleException::class.java) { repository.editorDelete(id,first) }
         val current = repository.lifecycleRevision(id)
         assertTrue(repository.save("目的地/占用","占位"))
-        assertFalse(repository.rename(id,"目的地/占用",current))
-        assertTrue(repository.delete(id,current))
+        assertFalse(repository.editorMove(id,"目的地/占用",current))
+        assertTrue(repository.editorDelete(id,current))
         val entry = org.json.JSONArray(repository.trashListJson()).getJSONObject(0)
         assertEquals(setOf("trashId","id","path","deletedAt"),entry.keySet())
         assertEquals(id,entry.getString("id"))
         assertEquals("新目录/掌握",entry.getString("path"))
-        assertTrue(repository.restoreFromTrash(entry.getString("trashId")))
-        assertFalse(repository.restoreFromTrash(entry.getString("trashId")))
+        assertTrue(repository.editorRestore(entry.getString("trashId")))
+        assertFalse(repository.editorRestore(entry.getString("trashId")))
         assertEquals(id,repository.idOf("新目录/掌握").value)
         assertEquals("旧版",repository.read(id))
     }
@@ -172,8 +176,8 @@ class CardRepositoryTest {
         val cards = cards()
         cards.save("a", "1", purpose = "甲")
         cards.save("b", "2", purpose = "乙")
-        assertTrue(cards.delete("a"))
-        assertFalse(cards.delete("a"))
+        assertTrue(cards.editorDelete("a"))
+        assertFalse(cards.editorDelete("a"))
         assertNull(cards.read("a"))
         assertEquals("", cards.purpose("a"))
         assertEquals(listOf("b"), cards.list().map { it.name })
@@ -194,7 +198,7 @@ class CardRepositoryTest {
         val cards = cards()
         assertTrue(cards.writeProgramCard("任务记录", "原文一", "程序写入"))
         assertFalse(cards.save("任务记录", "改过的"))
-        assertFalse(cards.delete("任务记录"))
+        assertFalse(cards.editorDelete("任务记录"))
         assertEquals("原文一", cards.read("任务记录"))
 
         // The program itself can go on writing it, and it is marked in the directory.
@@ -210,7 +214,7 @@ class CardRepositoryTest {
         cards.onChange = { changed += it }
         cards.save("备忘", "- 买电池", "零碎待办")
         val id = cards.idOf("备忘").value
-        cards.delete("备忘")
+        cards.editorDelete("备忘")
         assertEquals(listOf(id,id), changed)
     }
 
@@ -243,7 +247,7 @@ class CardRepositoryTest {
         cards.save("相册", "![白板](media:$picture)")
         assertTrue(cards.mediaFile(picture) != null)
         assertTrue(cards.listAttachments("相册").any { it.filename == sound })
-        cards.delete("相册")
+        cards.editorDelete("相册")
         assertTrue(cards.store.snapshot().blobs.isEmpty())
     }
 

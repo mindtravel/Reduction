@@ -12,7 +12,7 @@ data class CardWriteTarget(
 
     fun request(document: String, operation: String = operationId): String = JSONObject()
         .put("scope", scope).put("operationId", operation).put("content", document).apply {
-            if (cardId == null) put("action", "create").put("path", path).put("rejectExistingPath", true)
+            if (cardId == null) put("action", "create").put("path", path)
             else put("action", "save").put("cardId", cardId).put("revision", requireNotNull(revision))
         }.toString()
 

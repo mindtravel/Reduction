@@ -163,8 +163,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `platform/android/test/sync/PhoneTaskAuthorityTest.kt` | B | paired-phone operation name. |
 | `platform/windows/native/pet.cs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `platform/windows/public-sync/README.md` | B | wire or stored name exercised by fixtures. |
-| `platform/windows/src/WindowsAgentLauncher.kt` | A | Historical session/endpoint retained for already-registered clients; no current launcher is renamed. |
-| `platform/windows/src/WindowsAttemptTermination.kt` | B | wire actor/route value mirrored by fixtures. |
 | `plugin/skill/alphaxiv-research/SKILL.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/skill/prompt-pack.json` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `plugin/skill/prompts/roles/staff.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |

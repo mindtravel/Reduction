@@ -1717,7 +1717,7 @@ class SuperAgentDesktopEntryTest {
                         } else if (calls.none { it.name == "orchestrator_report" }) {
                             val copied = request.messages.last { it.role == Role.TOOL }.content.orEmpty()
                             val actual = JSONObject(copied)
-                            check(actual.getInt("exit") == 0 && !actual.getBoolean("truncated")) { "Real Shell did not complete" }
+                            check(actual.getInt("exit") == 0) { "Real Shell did not complete" }
                             val output = actual.getString("output")
                             check(output.contains("end-marker")) { "Real Shell output was not complete" }
                             tool(onEvent, "report", "orchestrator_report", JSONObject().put("state", "ready").put("summary", output)

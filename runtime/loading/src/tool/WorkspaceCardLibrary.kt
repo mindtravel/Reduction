@@ -11,7 +11,6 @@ interface WorkspaceCardLibrary : CardPublication {
     fun pathOf(reference: String): String
     fun document(name: String): String?
     fun isProgramCard(reference: String): Boolean
-    fun agentEditable(reference: String, creatingDraft: Boolean = false)
     fun normalizeDocument(value: String): String
     fun documentFromMarkdown(value: String): String
     fun submitCardWrite(requestJson: String): String

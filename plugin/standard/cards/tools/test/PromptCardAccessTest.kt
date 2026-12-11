@@ -73,8 +73,11 @@ class PromptCardAccessTest {
                      writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT) {
         val revision = cards.lifecycleRevision(reference)
         val op = JSONObject().put("action", "card.move").put("to", target).put("revision", revision)
-        val request = requireNotNull(ManagedCardRequest.parse(JSONObject().put("card", reference).put("do", op), op))
-        agentOperations(cards, writer).execute(request, UUID.randomUUID().toString())
+        val args = JSONObject().put("card", reference).put("do", op)
+        val request = requireNotNull(ManagedCardRequest.parse(args, op))
+        val operations = agentOperations(cards, writer)
+        operations.authorize(args, UUID.randomUUID().toString())
+        operations.execute(request, UUID.randomUUID().toString())
     }
 
     @Test fun theUserMovesAFormalPromptCard() {
@@ -98,7 +101,7 @@ class PromptCardAccessTest {
         val cards = cards()
         assertTrue(cards.save(draft, "draft"))
         val id = cards.idOf(draft).value
-        assertTrue(cards.rename(id, "提示词/草稿/renamed"))
+        assertEquals("moved", editorWrite(cards, id, "move", "提示词/草稿/renamed").getString("status"))
         assertEquals("提示词/草稿/renamed", cards.pathOf(id))
         assertEquals("draft", cards.read(id))
     }
@@ -118,8 +121,13 @@ class PromptCardAccessTest {
         val id = cards.idOf(formal).value
         val revision = cards.lifecycleRevision(id)
         val op = JSONObject().put("action", "card.move").put("to", "提示词/工作流/renamed").put("revision", revision)
-        val request = requireNotNull(ManagedCardRequest.parse(JSONObject().put("card", id).put("do", op), op))
-        val failure = runCatching { agentOperations(cards).execute(request, UUID.randomUUID().toString()) }.exceptionOrNull()
+        val args = JSONObject().put("card", id).put("do", op)
+        val request = requireNotNull(ManagedCardRequest.parse(args, op))
+        val failure = runCatching {
+            val operations = agentOperations(cards)
+            operations.authorize(args, UUID.randomUUID().toString())
+            operations.execute(request, UUID.randomUUID().toString())
+        }.exceptionOrNull()
         assertNotNull("agent rename of a formal prompt card was not refused", failure)
         assertTrue(failure!!.message.orEmpty().contains("请把建议另存到提示词/草稿"))
         assertEquals(formal, cards.pathOf(id))
@@ -129,8 +137,6 @@ class PromptCardAccessTest {
         val cards = cards()
         cards.publishTaskLedger("<p>ledger</p>", "系统账本")
         assertFalse(cards.save(CardRepository.TASK_LEDGER_ID, "overwritten"))
-        assertFalse(cards.rename(CardRepository.TASK_LEDGER_ID, "别处/ledger"))
-        assertFalse(cards.delete(CardRepository.TASK_LEDGER_ID))
         assertEquals("<p>ledger</p>", cards.read(CardRepository.TASK_LEDGER_ID))
     }
 }

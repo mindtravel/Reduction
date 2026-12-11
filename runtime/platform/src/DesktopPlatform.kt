@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.runtime.platform
 
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import org.json.JSONObject
 import java.io.File
 
@@ -53,7 +52,6 @@ interface DesktopAudio {
 interface DesktopExecution {
     val nativeWorkspacePaths: Boolean
     fun python(script: String, useConfiguredReader: Boolean = false): Process
-    fun nativeWorkerExecutor(data: File): WorkerExecutor?
 }
 
 /** Linux/WSL-only process entry points; the Windows launcher must not implement this. */
