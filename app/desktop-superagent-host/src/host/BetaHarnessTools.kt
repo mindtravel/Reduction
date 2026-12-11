@@ -11,34 +11,46 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import org.json.JSONObject
 
-/** The beta main session's whole tool shelf: read, route and answer; everything else is hidden. */
-internal fun betaHarnessTools(info: SessionInfo, tools: HarnessTools): HarnessTools =
-    if (info.role == SessionRole.orchestrator) MasterToolShelf(tools) else tools
+/** The beta main session's whole tool shelf: read, route and answer; everything else is not granted. */
+internal fun betaHarnessTools(
+    info: SessionInfo,
+    tools: HarnessTools,
+    grant: TicketGrant = TicketGrant.readOnly()
+): HarnessTools =
+    if (info.role == SessionRole.orchestrator) MasterToolShelf(tools, grant) else tools
 
-internal class MasterToolShelf(private val wrapped: HarnessTools) : HarnessTools {
+internal class MasterToolShelf(
+    private val wrapped: HarnessTools,
+    private val grant: TicketGrant
+) : HarnessTools {
     private val reply = SubmitReplyTool()
 
+    /** The shelf is a view of the grant: a tool appears only when the grant names its capability. */
+    private fun kept(name: String) = grant.permitsCapability(name)
+
     override fun declarations(): List<ToolSpec> =
-        wrapped.declarations().filter { it.name in KEPT } + reply.spec
+        wrapped.declarations().filter { kept(it.name) } + reply.spec
 
     override fun prepare(calls: List<ToolCall>) {
-        val delegated = calls.filter { it.name in KEPT }
+        // submit_reply belongs to this shelf; the wrapped catalog does not declare it.
+        val delegated = calls.filter { it.name != SubmitReplyTool.NAME && kept(it.name) }
         if (delegated.isNotEmpty()) wrapped.prepare(delegated)
     }
 
     override fun presentation(call: ToolCall): ToolPresentation = when {
         call.name == SubmitReplyTool.NAME -> ToolPresentation(reply.describe(call.arguments))
-        call.name in KEPT -> wrapped.presentation(call)
+        kept(call.name) -> wrapped.presentation(call)
         else -> ToolPresentation(call.name)
     }
 
     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult = when {
         call.name == SubmitReplyTool.NAME -> submit(call)
-        call.name in KEPT -> wrapped.execute(call, executionId, requestId)
+        kept(call.name) -> wrapped.execute(call, executionId, requestId)
         else -> HarnessToolResult(
-            JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "unknown_tool")
+            JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "denied")
     }
 
     private fun submit(call: ToolCall): HarnessToolResult = try {
@@ -49,11 +61,5 @@ internal class MasterToolShelf(private val wrapped: HarnessTools) : HarnessTools
         HarnessToolResult(failure.message ?: failure.code, false, failure.code)
     } catch (failure: Throwable) {
         HarnessToolResult(failure.message ?: failure.javaClass.simpleName, false, "tool_failed")
-    }
-
-    companion object {
-        /** Declarations the beta main session may use; everything upstream hides behind this set. */
-        val KEPT = linkedSetOf(
-            "orchestrator_route", "orchestrator_read", "orchestrator_ticket_note", "search_cards", "read_card")
     }
 }

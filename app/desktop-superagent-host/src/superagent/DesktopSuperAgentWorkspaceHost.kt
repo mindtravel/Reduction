@@ -23,6 +23,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ModelSelections
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
@@ -56,7 +57,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleMod
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
@@ -79,7 +80,8 @@ class DesktopSuperAgentWorkspaceHost(
     repository: WorkspaceRepository,
     toolFactory: ToolFactory,
     private val protectedRoots:List<File>,
-    private val conversation:(WorkspaceRuntime)->SourceChannel,
+    /** Called as soon as the runtime exists, before its master session starts. */
+    private val onOpen:(WorkspaceRuntime)->Unit = {},
     private val prompt:(WorkspaceRuntime,SessionInfo)->String,
     orchestrationTools:(WorkspaceRuntime,SessionInfo,CancelSignal)->HarnessTools,
     commandAccess:(WorkspaceRuntime,WorkspaceCommandRequest)->WorkspaceCommandAccess,
@@ -92,17 +94,15 @@ class DesktopSuperAgentWorkspaceHost(
     private val validateImText:(String)->String,
     private val enableShellJobs: Boolean = false,
     private val enableSubagents: Boolean = false,
-    threadOfAnswer: (AssistantMessageRef) -> String? = { null },
-    requestAttachments: RequestAttachments? = null,
-    requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     cardExists: (String) -> Boolean = { false },
-    questions: WorkspaceQuestions? = null,
     /** A harness may narrow the tools a session is offered without touching the engine. */
     private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
     /** The beta harness states a host-level cause in the conversation instead of the model wording it. */
     private val hostCause: (String) -> Unit = {},
     /** A host fact with no master turn behind it, written straight into the conversation. */
     private val hostNotice: (String) -> Unit = {},
+    /** The persisted authorization for a ticket; null keeps the legacy workspace-only gate. */
+    private val ticketGrantFor: ((Ticket?) -> TicketGrant)? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -112,11 +112,11 @@ class DesktopSuperAgentWorkspaceHost(
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
     private val receipts = WorkspaceToolReceipts(binding, root, ::executionFile)
-    private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace,threadOfAnswer)
+    private val source = WorkspaceConversationSource(binding,originalStore,ingress,attachments,::checkWorkspace)
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        requestAttachments, questions, requestTool, cardExists
+        cardExists, ticketGrantFor
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null
@@ -180,7 +180,10 @@ class DesktopSuperAgentWorkspaceHost(
         }
     }
 
-    override fun sourceKinds(runtime: WorkspaceRuntime) = source.sourceKinds(runtime)
+    override fun sourceKinds(runtime: WorkspaceRuntime): List<SourceKind> {
+        onOpen(runtime)
+        return source.sourceKinds(runtime)
+    }
 
     private val executionDirectories = SuperAgentExecutionDirectories(
         platform, commandRunner, binding.project, root, protectedRoots, settings, grants, { checkWorkspace(binding.workspace) },
@@ -231,9 +234,8 @@ class DesktopSuperAgentWorkspaceHost(
         (workerEnvironment+publicEnvironment(runtime,ticket).associate{it.key to it.value}).filterKeys(::publicVariableName)
             .also { values->require(values.values.none{it.contains('\u0000')}) }
     override fun environment(ticket:Ticket)=environmentVariables(requireNotNull(owner) { "Workspace host has not been bound" },ticket)
-    /** A trigger with no Source channel has no link; the beta master's own messages are one such source. */
     override fun sourceLink(trigger: Trigger): CompletionStage<Map<String, String>> =
-        if (trigger.channel == null) CompletableFuture.completedFuture(emptyMap()) else source.sourceLink(trigger)
+        CompletableFuture.completedFuture(emptyMap())
     override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
         access.readRepository(path, directory, signal)
     override fun checkedImText(text:String)=validateImText(text)

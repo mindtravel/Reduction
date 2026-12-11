@@ -19,7 +19,7 @@ class FormatsTest(unittest.TestCase):
         found = formats.from_tree(ROOT)
         self.assertEqual(set(found), {
             "tools.json", "workspaces.json", "integrations.json", "card-sources.json",
-            "capability-packages-v1.json", "appearance.json", "tool-plugins.json",
+            "capability-packages-v1.json", "ticket-grants.json", "tool-plugins.json",
             "workspace-summaries.json", formats.LIBRARY})
         self.assertEqual(found[formats.LIBRARY], {"writes": 3, "reads": 3})
 

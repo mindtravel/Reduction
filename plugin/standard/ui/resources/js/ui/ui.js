@@ -626,24 +626,6 @@ function createMessageNode(message) {
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
-  if (message.retryTaskAnswer) {
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'text-btn';
-    retry.textContent = '重试处理';
-    retry.addEventListener('click', () => {
-      if (state.busy) {
-        toast('请等当前回复结束');
-        return;
-      }
-      retry.disabled = true;
-      if (!callBridge('retryTaskAnswer', message.id)) {
-        retry.disabled = false;
-        toast('暂时无法重试，请稍后再试');
-      }
-    });
-    row.appendChild(retry);
-  }
   return { row, bubble, trace };
 }
 
@@ -823,8 +805,6 @@ export function renderAll() {
         image.src = image.currentSrc || image.src;
       }
     }
-    // A fresh host snapshot permits retry again after a rejected/finished attempt.
-    if (message.retryTaskAnswer) row.lastElementChild.disabled = false;
     return { message, row };
   });
   const retained = new Set(entries.map(entry => entry.row));

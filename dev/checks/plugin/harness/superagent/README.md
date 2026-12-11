@@ -131,7 +131,7 @@ node dev/checks/plugin/harness/superagent/verify-runtime-shutdown.mjs plugin/har
 node dev/checks/plugin/harness/superagent/verify-frozen-materials.mjs dev/checks/integration/desktop-superagent/build/reports/superagent-desktop-host <material-output.json>
 ```
 
-轨迹分别来自 `SuperAgentNativeSessionsTest`、`SelectingModelSessionTest`、`SuperAgentWorkspaceRuntimeTest` 和 `DesktopSuperAgentWorkspaceHostTest`。NS01–NS11 核对真实收件箱、实际模型请求和资源线程；MR01–MR07 核对替换前后模型，包括未投入使用但关闭失败的新实例；RT01–RT07 核对实际数据库可读性、清理重试和操作系统锁；FM01–FM05 覆盖真实聊天清空、当前消息重建、身份字段篡改与对象内容损坏。图定义在[原生会话](../../../../../docs/plugin/harness/agent-company/superagent-sessions.md)、[Desktop 宿主](../../../../../docs/plugin/harness/agent-company/superagent-desktop-host.md)和[工作区运行层](../../../../../docs/plugin/harness/agent-company/superagent-runtime.md)。
+轨迹分别来自 `SuperAgentNativeSessionsTest`、`SelectingModelSessionTest`、`SuperAgentWorkspaceRuntimeTest` 和 `app/desktop-superagent-host` 的 `BetaWorkspaceTest`。NS01–NS11 核对真实收件箱、实际模型请求和资源线程；MR01–MR07 核对替换前后模型，包括未投入使用但关闭失败的新实例；RT01–RT07 核对实际数据库可读性、清理重试和操作系统锁；FM01–FM05 覆盖真实聊天清空、当前消息重建、身份字段篡改与对象内容损坏。图定义在[原生会话](../../../../../docs/plugin/harness/agent-company/superagent-sessions.md)、[Desktop 宿主](../../../../../docs/plugin/harness/agent-company/superagent-desktop-host.md)和[工作区运行层](../../../../../docs/plugin/harness/agent-company/superagent-runtime.md)。
 
 ## 工作区管理入口
 
@@ -170,4 +170,4 @@ $env:REDUCTION_GIT = (Get-Command git.exe).Source
 
 JUnit XML 位于 `dev/checks/integration/desktop-superagent/build/test-results/test/`。同一项目的 `build/reports/` 保存 Shell 退出、冻结材料、命令和会话交付的证据。WSL 报告里按操作系统跳过的 Windows 原生 Git 用例以 Windows 那次 JUnit 回执为准。
 
-若改动触及用户从 Assistant 或工作区页面派单的入口，还需运行 `./gradlew :dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry :dev:checks:integration:desktop-windows:verifySuperAgentWorkspaceUi`。两个任务分别回读桌面入口的实际会话与工具记录、浏览器交互结果，证据在 `dev/checks/integration/desktop-windows/build/reports/superagent-desktop-entry/` 和 `superagent-workspace-ui/`。
+若改动触及桌面对话或工单入口，运行 `./gradlew :app:desktop-superagent-host:test`；beta 的对话、派工和中继回归都在这个模块里，不再有独立的旧两层入口任务。

@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
 
 import com.mindtravel.reduction.runtime.api.ToolOperationRetry
 
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 
@@ -47,12 +48,15 @@ class WorkspaceResearchTools(
     }
 
     fun register(catalog: WorkspaceToolCatalog, paperEnabled: () -> Boolean, alphaEnabled: () -> Boolean) {
-        catalog.register(paperSpec, "arxiv", paperEnabled, effect = { WorkspaceToolEffect.REPEATABLE }) { args ->
-            require(args.keySet().all { it in setOf("id","summary","deliverable") })
+        catalog.register(paperSpec, "arxiv", paperEnabled, effect = { WorkspaceToolEffect.REPEATABLE },
+            metadata = CapabilityMetadata(risk = CapabilityRisk.READ,
+                resources = setOf(CapabilityResource.NETWORK))) { args ->
             fetch(args.getString("id"), paperEnabled).toString()
         }
         catalog.register(discoverySpec,
-            "alphaxiv", alphaEnabled, effect = { WorkspaceToolEffect.REPEATABLE }) { args ->
+            "alphaxiv", alphaEnabled, effect = { WorkspaceToolEffect.REPEATABLE },
+            metadata = CapabilityMetadata(risk = CapabilityRisk.READ,
+                resources = setOf(CapabilityResource.NETWORK))) { args ->
             val goal = ticket().getString("goal")
             val topics = goal.split(Regex("[。！？；，,;!?\\n]+")).map(String::trim)
                 .filter(String::isNotEmpty).flatMap { it.chunked(3000) }.distinct()

@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.tasks.tools
 
 import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -25,8 +26,7 @@ class MemoTool(
 
     override val spec = ToolSpec(
         name = "todo",
-description = "待办与提醒的唯一入口。用户说的待办登记在这里；待办精确到天，可以再带一个时段（早上、上午、下午、晚上），没有几点几分。有日期的待办在当天早上提醒一次，过期未完成每天提醒一次，直到完成或改期。完成只移出提醒，记录保留。" +
-            "日期用 yyyy-MM-dd，“明天”“后天”这类相对说法先按今天的日期算成具体日期再填。",
+        description = ModelText.text("tool/todo/description"),
         parameters = listOf(
             ToolParam("action", "add：登记一条；update：改内容或日期；done：标记完成或重新打开；delete：删掉一条；list：看现在的待办", choices = listOf("add", "update", "done", "delete", "list")),
             ToolParam("id", "update、done、delete 时的编号，例如 3；list 时可不填", required = false),

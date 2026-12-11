@@ -41,6 +41,26 @@ class WorkspaceCatalogAuthorizationTest {
         assertEquals(1, effects)
     }
 
+    @Test fun aCapabilityOutsideTheTicketAllowListIsDenied() {
+        val catalog = WorkspaceTools({ WorkspaceGrant() }, {}, { it != "write_file" })
+        val read = object : ChatTool {
+            override val spec = ToolSpec("read", "read", "query", "Read a file")
+            override fun execute(argumentsJson: String) = "read"
+        }
+        val write = object : ChatTool {
+            override val spec = ToolSpec("write_file", "write", "query", "Write a file")
+            override fun execute(argumentsJson: String) = "wrote"
+        }
+        catalog.registerHostedTool(read, "workspace", repeatable = true) { true }
+        catalog.registerHostedTool(write, "workspace", repeatable = true) { true }
+
+        assertEquals(listOf("read"), catalog.enabled(listOf("read", "write_file")).toList())
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { catalog.requireEnabled("write_file") }.code)
+        val guarded = catalog.tools.first { it.spec.name == "write_file" }
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { guarded.execute("{}") }.code)
+        assertEquals("read", catalog.tools.first { it.spec.name == "read" }.execute("{}"))
+    }
+
     /**
      * Listing the usable tools reads the workspace's state once, however many tools there are.
      * Beta 1.0.163 checked each tool separately on every listing: every check reread the binding

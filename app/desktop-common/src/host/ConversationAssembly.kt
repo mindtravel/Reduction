@@ -13,8 +13,6 @@ import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
-import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
-import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
@@ -34,7 +32,7 @@ import java.io.File
  * so a change to the default harness or the answer path reaches all of them at once.
  */
 class ConversationAssembly(
-    private val harnessId: String,
+    harnessId: String,
     data: File,
     private val settings: SettingsGateway,
     private val history: HistoryRepository,
@@ -49,36 +47,28 @@ class ConversationAssembly(
     private val services: (conversation: () -> Conversation, history: () -> HistoryRepository) -> DesktopHarnessServices,
     private val cardsThroughWorkspace: Boolean = false,
     private val extensions: () -> List<ChatTool> = { emptyList() },
-    private val recordQuestion: ((turn: String, prompt: String, question: String) -> Unit)? = null,
-    private val target: (DispatchOrigin?, DesktopTaskHarness) -> String = { _, _ -> ConversationDeliveryProtocol.DESKTOP },
     consultation: ((AppSettings, String, String) -> JSONObject)? = null,
-    onWorkspaceQuestion: (AppSettings, String, String, String, String, String) -> Unit =
-        { _, _, _, _, _, _ -> },
     place: String = "电脑",
     journal: PersonalLog? = null,
     summarizeDelivery: ((String, String, DiagnosticSpan?) -> String)? = null,
-    taskAnswerAuthorization: (String) -> (() -> Boolean) = { { true } },
     diagnosticUiSubscribed: () -> Boolean = { true },
     diagnosticNotificationSource: () -> String? = { null },
 ) {
-    private val personalWorkspace = DesktopPersonalWorkspace(data)
+    /** A stored setting may still name the removed old harness; it now means the one beta harness. */
+    private val harnessId = if (harnessId == "superagent") "superagent-beta" else harnessId
+    private val workspace = DesktopBetaWorkspace(data)
 
-    @Volatile private var selected: DesktopHarnessPlugin? = null
     @Volatile private var current: DesktopTaskHarness? = null
 
     /** The harness most recently opened; [open] must have run. */
     val harness: DesktopTaskHarness
         get() = requireNotNull(current) { "任务 Harness 尚未装配" }
 
-    /** The plugin that made [harness]; read only to know whether it owns the conversation. */
-    val plugin: DesktopHarnessPlugin?
-        get() = selected
-
     /** The assistant's grant snapshot, resolved from the live harness scopes. */
     fun assistantAccess(): AssistantWorkspaceAccess = accessFor(settings.load())
 
     private fun accessFor(snapshot: AppSettings): AssistantWorkspaceAccess =
-        AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot)) { harness.scope(it) }
+        AssistantWorkspaceAccess.resolve(workspace.effectiveSettings(snapshot)) { harness.scope(it) }
 
     /** Builds the selected plugin and the task harness from the harness services. */
     fun open(): DesktopTaskHarness {
@@ -86,30 +76,14 @@ class ConversationAssembly(
         val context = PluginContext(CancelSignal(), mapOf(DesktopHarnessServices::class.java to values))
         val plugin = pluginHost.create(PluginKind.HARNESS, harnessId, context) as DesktopHarnessPlugin
         val opened = plugin.create(context)
-        selected = plugin
         current = opened
         return opened
     }
 
-    private fun capabilities(): (AppSettings, String, String, DispatchOrigin, CancelSignal) -> AssistantTurnCapabilities =
-        { snapshot, turn, _, origin, signal ->
+    private fun capabilities(): (AppSettings, String, String, com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, CancelSignal) -> AssistantTurnCapabilities =
+        { snapshot, _, _, _, signal ->
             signal.ensureActive()
-            val harness = harness
-            val binding = harness.bindAssistant(origin, turn, accessFor(snapshot), target(origin, harness))
-            val extra = extensions()
-            if (selected?.ownsConversation == true) {
-                AssistantTurnCapabilities(extensions = extra, cardsThroughWorkspace = cardsThroughWorkspace)
-            } else {
-                AssistantTurnCapabilities(
-                    extensions = extra,
-                    recordQuestion = recordQuestion?.let { record ->
-                        { prompt, request -> record(turn, prompt, request) }
-                    },
-                    workspaceTools = binding.tools,
-                    completeWorkspaceReply = binding.completeReply,
-                    cardsThroughWorkspace = cardsThroughWorkspace,
-                )
-            }
+            AssistantTurnCapabilities(extensions = extensions(), cardsThroughWorkspace = cardsThroughWorkspace)
         }
 
     val chat: ChatController = ChatController(
@@ -117,7 +91,6 @@ class ConversationAssembly(
         chatEngine = HarnessChatEngine({ current }, ChatSession(gateway)),
         capabilities = capabilities(),
         consultation = consultation,
-        onWorkspaceQuestion = onWorkspaceQuestion,
         nativeWorkspaces = true,
         speech = speech,
         say = say,
@@ -136,7 +109,6 @@ class ConversationAssembly(
         place = place,
         journal = journal,
         summarizeDelivery = summarizeDelivery,
-        taskAnswerAuthorization = taskAnswerAuthorization,
         diagnosticUiSubscribed = diagnosticUiSubscribed,
         diagnosticNotificationSource = diagnosticNotificationSource,
     )

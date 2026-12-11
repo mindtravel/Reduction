@@ -29,31 +29,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class BetaConversationHost(
     private val conversation: () -> Conversation,
-    private val masterPrompt: () -> String = ::betaMasterPrompt,
     /** The host recorder; a picture turn that falls back to text leaves a record here. */
     private val diagnostics: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = null,
 ) {
-    private val origins = ConcurrentHashMap<String, DispatchOrigin>()
     val relay = BetaConversationRelay(conversation)
 
-    fun prompt(): String = masterPrompt()
-
-    fun engine(open: () -> BetaConversationRuntime) =
-        BetaConversationEngine(originOf = origins::get, relay = relay, diagnostics = diagnostics, open = open)
-
-    /**
-     * Records the host's existing capabilities hand-off without adding a field to ChatRequest.
-     * The beta master writes its own tools, so the old assistant workspace tools (send_request,
-     * read_result, pending questions) are never handed to it: the binding is deliberately empty.
-     */
-    fun harness(base: DesktopTaskHarness): DesktopTaskHarness =
-        object : DesktopTaskHarness, TaskHarness by base, FolderTaskFacts by base {
-            override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
-                                       target: String, notify: Boolean, authority: WorkspaceAuthorization?): AssistantToolsBinding {
-                if (origin != null) origins[turn] = origin
-                return AssistantToolsBinding(emptyList()) { it }
-            }
-        }
+    fun engine(turnTimeoutMs: Long = BetaConversationEngine.DEFAULT_TURN_TIMEOUT_MS,
+               open: () -> BetaConversationRuntime) =
+        BetaConversationEngine(relay = relay, turnTimeoutMs = turnTimeoutMs, diagnostics = diagnostics, open = open)
 }
 
 /** The beta master's own draft prompt; it names only the six tools the shelf leaves visible. */

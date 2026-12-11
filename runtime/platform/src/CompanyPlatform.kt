@@ -9,9 +9,7 @@ fun interface PlatformPaths {
     fun localPath(path: String): File
 }
 
-interface PlatformProcesses : PlatformPaths {
-    fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
-}
+interface PlatformProcesses : PlatformPaths
 
 interface GitRuntime {
     fun gitVerification(root: String, writable: Boolean, config: List<String>): List<String>
@@ -44,8 +42,16 @@ interface CompanyPlatform : PlatformProcesses, CardRuntime, GitRuntime {
     val windows: Boolean
     val configDir: File
     fun openFolder(folder: File)
-    fun startLinuxWorkspaceScope(bootstrap: String): Process
     fun workspaceSupervisor(): WorkspaceCommandSupervisor
+}
+
+/**
+ * The Linux/WSL execution entry points. A Windows host must never implement this interface,
+ * so no Windows code path can borrow a Linux command runner or workspace scope.
+ */
+interface LinuxCompanyPlatform : CompanyPlatform {
+    fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
+    fun startLinuxWorkspaceScope(bootstrap: String): Process
 }
 
 /** Resolve native execution paths before a Ticket directory has been created. */

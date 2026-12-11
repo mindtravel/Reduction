@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import {withCardPage} from './browser-test.mjs';
 import {readDocumentedMachine} from '../../../../../../dev/checks/support/model/documented-machine.mjs';
 
+test('move dialog offers a workspace folder that holds no card yet', async()=>{
+  const offered=await withCardPage(page=>page.evaluate(async()=>{
+    const {chooseCardDestination}=await import('/js/features/cards/card-lifecycle.js');
+    const {registerFolderRowExtension}=await import('/js/ui/folder-row-decorations.js');
+    registerFolderRowExtension({folderNames:()=>['empty-workspace']});
+    const scope='1'.repeat(64);
+    window.Android={cardWriteScope:()=>scope,cardEditorSnapshot:()=>JSON.stringify({cardId:'fixture-card',path:'A/note',revision:'1'.repeat(64),scope,content:'v'})};
+    chooseCardDestination('fixture-card','A/note',[{name:'A/note'},{name:'B/other'}],()=>{},()=>{});
+    const dialog=document.querySelector('dialog[open]');
+    const values=[...dialog.querySelector('select').options].map(option=>option.value);
+    dialog.close();
+    return values;
+  }),{editor:true});
+  assert.deepEqual(offered,['','A','B','empty-workspace']);
+});
+
 test('move dialog reviews fresh versions, while uncertain requests retain the original bytes', async()=>{
   const result=await withCardPage(page=>page.evaluate(async()=>{
     const {chooseCardDestination}=await import('/js/features/cards/card-lifecycle.js');

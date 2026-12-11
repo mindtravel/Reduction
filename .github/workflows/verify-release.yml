@@ -69,9 +69,6 @@ jobs:
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
-      - name: Bundle the SuperAgent panel
-        shell: pwsh
-        run: ./gradlew.bat :plugin:harness:superagent:panel:bundle
       - name: Assemble shared Web assets
         run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
       - run: npm run test:ui:interaction --prefix dev/checks
@@ -93,8 +90,6 @@ jobs:
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
-      - name: Bundle the SuperAgent panel
-        run: bash gradlew :plugin:harness:superagent:panel:bundle
       - name: Assemble shared Web assets
         run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
       - name: Check shared UI behavior and design in Chrome

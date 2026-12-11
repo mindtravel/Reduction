@@ -71,6 +71,8 @@ data class ChatRequest(
     val pluginOptions: ModelPluginOptions = ModelPluginOptions(),
     val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
     val diagnosticSources: org.json.JSONArray = org.json.JSONArray(),
-    val diagnosticRequestId: String? = null
+    val diagnosticRequestId: String? = null,
+    /** The saved user message this turn answers; a harness that owns the conversation dispatches from it. */
+    val origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin? = null
 )
 

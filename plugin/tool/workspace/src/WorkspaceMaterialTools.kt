@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 
@@ -25,7 +26,9 @@ class WorkspaceMaterialTools(
     }
 
     fun register(catalog: WorkspaceToolCatalog, canOrganize: () -> Boolean) {
-        catalog.register(organizeSpec, "builtin", canOrganize, effect = { WorkspaceToolEffect.REPEATABLE }) { args ->
+        catalog.register(organizeSpec, "builtin", canOrganize, effect = { WorkspaceToolEffect.REPEATABLE },
+            metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+                resources = setOf(CapabilityResource.PATHS))) { args ->
             val t = ticket()
             val project = t.getString("project")
             val root = t.getString("root")

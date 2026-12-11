@@ -23,7 +23,7 @@ if (output) {
   output = await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-ui-'));
 }
 const report = {
-  schema:6, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
+  schema:7, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
   platform:process.platform, node:process.version, stages:[]
 };
 const reportPath = path.join(output, 'report.json');
@@ -93,7 +93,6 @@ for (const [id, script] of [
   ['chat-composer', '../plugin/standard/ui/chat-composer-contract.mjs'],
   ['card-directory', '../plugin/standard/ui/card-directory-folding.mjs'],
   ['card-directory-workspaces', '../plugin/standard/ui/card-directory-workspaces.mjs'],
-  ['question-inbox', '../plugin/standard/tasks/question-inbox-contract.mjs'],
   ['shared-model-settings', '../plugin/standard/settings/shared-model-settings-ui.mjs'],
   ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],
   ['accessibility', '../plugin/standard/ui/accessibility-contract.mjs']

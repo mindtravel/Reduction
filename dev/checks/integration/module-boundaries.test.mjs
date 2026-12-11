@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {classReferences,hardcodedSettings,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
+import {classReferences,hardcodedSettings,pluginSharedStateAllowlist,pluginStateProblems,
+  providerProtocolProblems,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
 
 function bytecode(name,references=[]) {
   const pool=[], entries=[];
@@ -435,6 +436,7 @@ for (const [owner, dependency] of [
   [':platform:desktop-common', ':app:desktop-host'],
   [':platform:desktop-common', ':data'],
   [':platform:windows', ':platform:wsl'],
+  [':platform:wsl', ':platform:windows'],
   [':platform:wsl', ':plugin:standard:chat'],
 ]) {
   test(owner+' rejects '+dependency+' in its resolved runtime dependencies', t => {
@@ -633,4 +635,79 @@ test('ordinary modules cannot use reflection or silently replace an absent platf
   assert.throws(() => verifyReport(report), /BM04.*silent service fallback/);
   write('ServiceLoader.load(Host::class.java).singleOrNull() ?: error("A host is required")');
   assert.equal(verifyReport(report).status,'passed');
+});
+
+function registeredPlugin(report, body, className = 'SamplePlugin') {
+  const directory = 'plugin/tool/sample';
+  const module = additionalProductionModule(report, ':plugin:tool:sample', directory);
+  const owner = report.sourceOwners.find(row => row.id === module.id);
+  const source = owner.sourceFiles[0];
+  fs.mkdirSync(path.dirname(source), {recursive:true});
+  fs.writeFileSync(source, 'package com.mindtravel.reduction.plugin.tool.sample\n' + body);
+  const registry = path.join(report.repository, directory,
+    'resources/META-INF/services/com.mindtravel.reduction.runtime.loading.plugin.Plugin');
+  fs.mkdirSync(path.dirname(registry), {recursive:true});
+  fs.writeFileSync(registry, 'com.mindtravel.reduction.plugin.tool.sample.' + className + '\n');
+  return {report, source, className};
+}
+
+test('provider wire fields stay in model plugins or the diagnostic redactor', t => {
+  const neutral = fixture(t);
+  fs.writeFileSync(path.join(neutral.modules[0].sourceRoots[0], 'Entry.kt'),
+    'package core\nval raw = "reasoning_content"\n');
+  assert.throws(() => verifyReport(neutral), /BM04.*:runtime:api.*reasoning_content/) ;
+  const model = fixture(t);
+  fs.writeFileSync(path.join(model.modules[1].sourceRoots[0], 'Entry.kt'),
+    'package model\nval raw = "reasoning_content"\n');
+  assert.equal(verifyReport(model).status, 'passed');
+  const diagnostic = fixture(t);
+  sourceOwner(diagnostic, ':runtime:http', 'runtime/http');
+  fs.writeFileSync(diagnostic.sourceOwners.at(-1).sourceFiles[0],
+    'package com.mindtravel.reduction.runtime.http\nval excluded = setOf("reasoning_content")\n');
+  assert.equal(verifyReport(diagnostic).status, 'passed');
+  const phrase = fixture(t);
+  fs.writeFileSync(path.join(phrase.modules[0].sourceRoots[0], 'Entry.kt'),
+    'package core\nval mode = "thinking is disabled"\n');
+  assert.throws(() => verifyReport(phrase), /BM04.*thinking mode disabled/);
+});
+
+test('provider protocol problems are reported from the single field list', t => {
+  const report = fixture(t);
+  fs.writeFileSync(path.join(report.modules[0].sourceRoots[0], 'Entry.kt'),
+    'package core\nval raw = "dots_tool_lease"\n');
+  assert.deepEqual(providerProtocolProblems(report).map(row => [row.owner, row.field]),
+    [[':runtime:api', 'dots_tool_lease']]);
+});
+
+test('registered plugins are independent classes without shared mutable object state', t => {
+  const conforming = registeredPlugin(fixture(t),
+    'class SamplePlugin : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL }\n');
+  assert.equal(verifyReport(conforming.report).status, 'passed');
+  assert.deepEqual(pluginStateProblems(conforming.report), []);
+});
+
+test('an object plugin, constructor arguments, companion var or mutable companion collection fail', t => {
+  const cases = [
+    ['object plugin', 'object SamplePlugin : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL }\n'],
+    ['constructor arguments', 'class SamplePlugin(val host: String) : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL }\n'],
+    ['companion var', 'class SamplePlugin : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL\n  companion object { var count = 0 }\n}\n'],
+    ['mutable companion collection', 'class SamplePlugin : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL\n  companion object { val cache = mutableMapOf<String, String>() }\n}\n'],
+    ['top-level var', 'var shared = ""\nclass SamplePlugin : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL }\n'],
+  ];
+  for (const [name, body] of cases) {
+    const {report, className} = registeredPlugin(fixture(t), body);
+    assert.throws(() => verifyReport(report), /BM13/, name);
+    assert(pluginStateProblems(report).some(row => row.plugin === 'com.mindtravel.reduction.plugin.tool.sample.' + className), name);
+  }
+});
+
+test('an explicit process-wide cache allowlist records the reason for shared state', t => {
+  const {report, className} = registeredPlugin(fixture(t),
+    'class SamplePlugin : Plugin { override val id = "sample"; override val kind = PluginKind.TOOL\n  companion object { val cache = mutableMapOf<String, String>() }\n}\n');
+  assert.throws(() => verifyReport(report), /BM13/);
+  const key = 'com.mindtravel.reduction.plugin.tool.sample.' + className + '#cache';
+  pluginSharedStateAllowlist.set(key, 'synthetic allowlist control');
+  t.after(() => pluginSharedStateAllowlist.delete(key));
+  assert.equal(verifyReport(report).status, 'passed');
+  assert.deepEqual(pluginStateProblems(report), []);
 });

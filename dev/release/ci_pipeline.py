@@ -21,8 +21,6 @@ SCHEMA = 1
 PRODUCER_KIND = "reduction-ci-producer"
 WINDOWS_KIND = "reduction-ci-windows-build"
 VERIFIED_KIND = "reduction-ci-verified"
-SEALED_INPUTS = ("source.tar", "desktop.tar", "inputs.json")
-APK_INPUTS = ("debug.apk", "androidTest.apk")
 HASH = re.compile(r"[0-9a-f]{64}")
 
 

@@ -4,37 +4,35 @@ import com.mindtravel.reduction.runtime.platform.AccountRuntime
 import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopAudio
-import com.mindtravel.reduction.runtime.platform.DesktopExecution
 import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
 import com.mindtravel.reduction.runtime.platform.GitRuntime
+import com.mindtravel.reduction.runtime.platform.LinuxDesktopExecution
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
-import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
 
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
 
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
 
-class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, DesktopExecution, AccountRuntime, BrowserRuntime, DesktopPresentation {
+class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, LinuxDesktopExecution, AccountRuntime, BrowserRuntime, DesktopPresentation {
     override val paths: DesktopPaths get() = this
     override val files: DesktopFiles get() = this
     override val audio: DesktopAudio get() = this
-    override val execution: DesktopExecution get() = this
+    override val execution: LinuxDesktopExecution get() = this
     override val account: AccountRuntime get() = this
     override val accountSupported = false
     override val browser: BrowserRuntime get() = this
     override val git: GitRuntime get() = WslGitRuntime
-    override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
+    override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = WslCompanyPlatform(this, supervisors)
     override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = false
@@ -139,8 +137,6 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
         if (!File("/proc/self").isDirectory) throw ToolProblem("executor_unavailable", "需要 Linux 或 WSL 的 Bash 和 Bubblewrap")
         return arguments
     }
-
-    override fun nativeWorkerExecutor(data: File): WorkerExecutor? = null
 
     override fun packageIdentity(): JSONObject? = null
 

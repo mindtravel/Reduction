@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.tool.search
 
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
 import com.mindtravel.reduction.runtime.api.stringOrNull
@@ -10,6 +11,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.runtime.api.search.SearchResult>) : ChatTool {
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.NETWORK))
     constructor(searchApi: SearchGateway, apiKey: String) : this({query->searchApi.search(apiKey,query)})
     override val spec = ToolSpec(
         name = "web_search",

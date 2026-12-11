@@ -72,7 +72,6 @@ class BetaDispatchIntegrationTest {
         override val windows = false
         override val configDir = File(root, "config").apply { mkdirs() }
         override fun localPath(path: String) = File(path)
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
         override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
         override val cardProgramDirectory: File get() = File(root, "program")
         override val cardPageSlicer = object : CardPageSlicer {
@@ -82,7 +81,6 @@ class BetaDispatchIntegrationTest {
         override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
         override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
         override fun openFolder(folder: File) = Unit
-        override fun startLinuxWorkspaceScope(bootstrap: String): Process = error("no shell in this test")
         override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor {
             ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
                 "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
@@ -223,16 +221,10 @@ class BetaDispatchIntegrationTest {
                 object : DesktopPeerAuthority {
                     override fun current(): String? = null
                     override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform(user), builtinWorkspace = beta,
-                stateDirectories = { beta.stateDirectory }, wrapTools = ::betaHarnessTools,
-                masterPrompt = host::prompt,
-                workerPromptSuffix = ModelText.text("harness/superagent-beta/worker/delivery"),
+                }, {}, platform(user),
                 standing = host.relay,
             )
-            harness = DesktopTaskHarnessHolder(host.harness(desktopSuperAgentHarness(
-                File(beta.stateDirectory, "assistant-questions.sqlite3"),
-                activePhone = { null }, receiveAnswer = { _, _, _, _ -> false },
-            ) { owner }))
+            harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
             val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
@@ -240,12 +232,7 @@ class BetaDispatchIntegrationTest {
             }
             val chat = ChatController(
                 settingsGateway, engine,
-                capabilities = { _, turn, _, origin, _ ->
-                    val binding = harness.value.bindAssistant(origin, turn, owner.assistantAccess(settings),
-                        ConversationDeliveryProtocol.DESKTOP)
-                    AssistantTurnCapabilities(workspaceTools = binding.tools,
-                        completeWorkspaceReply = binding.completeReply, cardsThroughWorkspace = true)
-                },
+                capabilities = { _, _, _, _, _ -> AssistantTurnCapabilities(cardsThroughWorkspace = true) },
                 consultation = { _, _, _ -> error("No consultation") },
                 onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
                 speech = speech, say = {}, emitter = emitter, scope = scope)

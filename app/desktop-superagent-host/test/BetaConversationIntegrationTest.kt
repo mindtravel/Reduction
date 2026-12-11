@@ -45,7 +45,6 @@ class BetaConversationIntegrationTest {
         override val windows = false
         override val configDir = File(root, "config").apply { mkdirs() }
         override fun localPath(path: String) = File(path)
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
         override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
         override val cardProgramDirectory: File get() = File(root, "program")
         override val cardPageSlicer = object : CardPageSlicer {
@@ -55,8 +54,7 @@ class BetaConversationIntegrationTest {
         override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
         override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
         override fun openFolder(folder: File) = Unit
-        override fun startLinuxWorkspaceScope(bootstrap: String): Process = error("no shell in this test")
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = error("no shell in this test")
+        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
     }
 
     private class Gateway : ChatGateway {
@@ -84,7 +82,6 @@ class BetaConversationIntegrationTest {
 
     private fun owner(data: File, config: File, user: File, settings: AppSettings,
                       store: PersonalStore, gateway: ChatGateway): DesktopSuperAgent {
-        val beta = DesktopBetaWorkspace(data)
         return DesktopSuperAgent(
             data, config, { settings }, Any(), store, CardRepository(store, File(data, "card-cache")),
             desktopPublicPrivacy(), gateway, CardSources(File(config, "mounts.json")),
@@ -93,8 +90,8 @@ class BetaConversationIntegrationTest {
             object : DesktopPeerAuthority {
                 override fun current(): String? = null
                 override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            }, {}, platform(user), builtinWorkspace = beta,
-            stateDirectories = { beta.stateDirectory }, wrapTools = ::betaHarnessTools,
+            }, {}, platform(user),
+            standing = BetaConversationRelay(conversation = { error("no conversation in this test") }),
         )
     }
 

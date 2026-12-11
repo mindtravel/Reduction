@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.shellPath
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -20,7 +21,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,6 +46,8 @@ internal class WorkspaceBash(
     private val shellDefaultTimeoutSeconds: Int = 35,
     private val shellMaximumTimeoutSeconds: Int = 300,
 ) : WorkspaceShellTool {
+    override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
+        resources = setOf(CapabilityResource.PATHS, CapabilityResource.PROCESS))
     private val nativeWorkPath:String? by lazy { workingDirectory?.let { platform.shellPath(it.path) } }
     override fun beginNode() = cards.beginNode()
     override var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
@@ -152,7 +154,6 @@ internal class WorkspaceBash(
             }
         }
         val output = StringBuilder()
-        var truncated = false
         var outputFailed = false
         val capture = thread(name = "card-bash-output", isDaemon = true) {
             try {
@@ -162,9 +163,7 @@ internal class WorkspaceBash(
                         val size = stream.read(chunk)
                         if (size < 0) break
                         fullOutput?.append(String(chunk,0,size))
-                        val keep = minOf(size, 65536 - output.length)
-                        output.append(chunk, 0, keep)
-                        if (keep < size) truncated = true
+                        output.append(chunk, 0, size)
                     }
                 }
             } catch (error: IOException) {
@@ -309,7 +308,7 @@ internal class WorkspaceBash(
             if (neverStarted) trace?.event("shell.launch.rejected", observed
                 .put("stage","before_worker_spawn").put("supervisorLinuxPid",rejected!!.getLong("supervisorLinuxPid"))
                 .putOpt("directoryField",rejected!!.opt("directoryField")).put("reason",rejected!!.getString("error")))
-            else if (confirmed) trace?.event("shell.exited", observed.put("modelOutputTruncated",truncated))
+            else if (confirmed) trace?.event("shell.exited", observed)
             else trace?.event("shell.stop.unconfirmed", observed.put("reason", when {
                 !launcherExited -> "launcher_running"
                 receipt == null -> "supervisor_receipt_missing"
@@ -337,7 +336,7 @@ internal class WorkspaceBash(
         if (start < 0) throw ToolProblem("executor_error", "受限 Bash 的输出通道未就绪")
         val exit = process.exitValue()
         val report = environment().put("workspace",access.description()).put("timeoutSeconds",if (managed) JSONObject.NULL else timeout)
-            .put("exit", exit).put("output", output.substring(start + marker.length + 1)).put("truncated", truncated)
+            .put("exit", exit).put("output", output.substring(start + marker.length + 1))
         if (collectedCancellation)
             return ToolExecution(report.put("error","cancelled").toString(), status = ToolExecution.Status.FAILED, errorCode = "cancelled")
         if (requireNotNull(terminal).getBoolean("timedOut"))
@@ -358,7 +357,7 @@ internal class WorkspaceBash(
     }
 
     companion object {
-        fun supervisor(platform: CompanyPlatform) = WorkspaceCommandSupervisor { platform.startLinuxWorkspaceScope(bootstrap) }
+        fun supervisor(platform: CompanyPlatform) = platform.workspaceSupervisor()
 
         val specification = ToolSpec("shell", ModelText.text("tool/shell/description"), listOf(
             ToolParam("command", ModelText.text("tool/shell/param/command"), false),
@@ -383,9 +382,5 @@ internal class WorkspaceBash(
         private fun resource(name: String) = requireNotNull(WorkspaceBash::class.java.getResourceAsStream("/card-cli/$name"))
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
         private val cli by lazy { resource("reduction") }
-        private val bootstrap by lazy {
-            val encoded = Base64.getEncoder().encodeToString(resource("sandbox.py").toByteArray(Charsets.UTF_8))
-            "import base64;exec(base64.b64decode('$encoded'))"
-        }
     }
 }

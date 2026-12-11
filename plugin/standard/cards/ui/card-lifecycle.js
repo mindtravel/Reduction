@@ -1,4 +1,5 @@
 import { callBridge } from '../../core/bridge.js';
+import { firstLevelFolderNames } from '../../ui/folder-row-decorations.js';
 import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, pendingLifecycleWrites, readEditorSnapshot, runCardWrite } from './card-write.js';
 
 import { cardWriteSucceeded } from './card-write-contract.js';
@@ -59,7 +60,8 @@ export function chooseCardDestination(card, path, cards, moved, notify) {
   const pending = pendingCardWrite(key);
   let snapshot = pending ?? readEditorSnapshot(card);
   if (!snapshot?.revision) return notify('未能读取卡片版本');
-  const directories = new Set(['']);
+  // A workspace is a first-level folder even before any card lives in it.
+  const directories = new Set(['', ...firstLevelFolderNames()]);
   for (const entry of cards) {
     if (entry.locked) continue;
     const parts = entry.name.split('/');

@@ -38,6 +38,35 @@ class StagingReachabilityTest(unittest.TestCase):
         self.assertTrue(reachable_through_mounts(staging, [base, other], [base / "AppData"]))
 
 
+class LargeAuthorizationFixtureTest(unittest.TestCase):
+    """The shared profile fixture: authorizing a whole profile must not expose staging."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks/support/workspace"))
+        from large_authorization import create
+        self.profile = create(Path(folder.name))
+
+    def test_application_data_and_staging_are_inside_the_authorized_profile(self):
+        self.assertTrue(self.profile.appdata.is_relative_to(self.profile.profile))
+        self.assertTrue(self.profile.staging.is_relative_to(self.profile.appdata))
+        self.assertTrue(self.profile.temp.is_relative_to(self.profile.profile))
+
+    def test_broad_authorization_only_hides_staging_when_the_host_excludes_appdata(self):
+        self.assertTrue(reachable_through_mounts(self.profile.staging, [self.profile.profile], []),
+                        "the whole-profile mount reaches application data until it is excluded")
+        self.assertFalse(reachable_through_mounts(self.profile.staging, [self.profile.profile],
+                                                  [self.profile.appdata]),
+                         "the host-excluded application data keeps staging out of the command")
+
+    def test_narrower_mounts_stay_reachable_inside_the_broad_authorization(self):
+        mounts = [self.profile.profile, self.profile.read_only, self.profile.writable]
+        for path in (self.profile.read_only_file, self.profile.writable, self.profile.temp):
+            with self.subTest(path=path):
+                self.assertTrue(reachable_through_mounts(path, mounts, [self.profile.appdata]))
+
+
 class BundledGitManifestTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

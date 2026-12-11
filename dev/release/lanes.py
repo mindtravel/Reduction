@@ -26,7 +26,6 @@ LANE_RULES = (
     ("app/", frozenset({"desktop", "android"})),
     ("shared/web/", frozenset({"frontend", "desktop"})),
     ("plugin/skin/", frozenset({"frontend", "desktop"})),
-    ("plugin/harness/superagent/panel/", frozenset({"frontend", "desktop"})),
     ("dev/build/assemble-web-assets.mjs", frozenset({"frontend", "desktop"})),
     ("dev/build/web-layout.json", frozenset({"frontend", "desktop"})),
     ("dev/build/build-skins.mjs", frozenset({"frontend", "desktop"})),

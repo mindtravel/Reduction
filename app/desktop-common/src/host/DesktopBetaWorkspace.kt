@@ -8,29 +8,26 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /**
- * The beta harness's one internal workspace. It is not written to the person's settings and is
- * hidden from the folder list; the runtime uses it as the primary root while the file tools still
- * see every directory the person authorized.
+ * The one internal workspace the desktop task harness adds. It is not written to the person's
+ * settings and is hidden from the folder list; the runtime uses it as the primary root while the
+ * file tools still see every directory the person authorized.
  */
-class DesktopBetaWorkspace(data: File) : DesktopBuiltinWorkspace {
+class DesktopBetaWorkspace(data: File) {
     private val dataRoot = data.canonicalFile
     val stateDirectory: File = File(dataRoot, "native-runtime/superagent-beta")
     val root: File = File(stateDirectory, "workspace")
     private val directory = AgentDirectory(root.path, writable = true, projectId = ID)
 
-    override val id get() = ID
-    override val listed get() = false
-    override val multiRoot get() = true
-    override val allowBoundOverProtected get() = true
+    val id get() = ID
 
-    override fun effectiveSettings(settings: AppSettings): AppSettings =
+    fun effectiveSettings(settings: AppSettings): AppSettings =
         settings.copy(agentDirectories = listOf(directory) +
             settings.agentDirectories.filter { it.projectId != ID })
 
-    override fun defaultGrant(project: String, settings: AppSettings): WorkspaceGrant =
+    fun defaultGrant(project: String, settings: AppSettings): WorkspaceGrant =
         if (project == ID) cardAccess else WorkspaceGrant()
 
-    override fun prepare(project: String, settings: AppSettings) {
+    fun prepare(project: String, settings: AppSettings) {
         if (project != ID) return
         val path = root.toPath()
         Files.createDirectories(path)
@@ -39,10 +36,11 @@ class DesktopBetaWorkspace(data: File) : DesktopBuiltinWorkspace {
         }
     }
 
-    override fun managedProjects(settings: AppSettings): List<String> = listOf(ID)
+    /** The projects whose runtimes this harness keeps open. */
+    fun managedProjects(settings: AppSettings): List<String> = listOf(ID)
 
     /** The person's saved folders stay visible; the internal workspace never becomes a row. */
-    override fun listedProjects(settings: AppSettings): List<String> =
+    fun listedProjects(settings: AppSettings): List<String> =
         settings.agentDirectories.map { it.projectId }.filter(String::isNotBlank).filter { it != ID }.distinct()
 
     /**
@@ -50,7 +48,7 @@ class DesktopBetaWorkspace(data: File) : DesktopBuiltinWorkspace {
      * lives under the runtime state directory, so the whole data directory cannot be one blanket
      * protected root; its siblings still are.
      */
-    override fun protectedRoots(data: File, config: File): List<File> {
+    fun protectedRoots(data: File, config: File): List<File> {
         val allowed = root.canonicalFile.toPath()
         val protected = linkedSetOf<File>()
         fun visit(current: File) {

@@ -111,17 +111,6 @@ def gradle(args,m,extra_env=None,manifest_url=None):
                    cwd=ROOT,env=env,check=True)
 
 
-def tests_passed():
-    reports=list((ROOT/source_layout(ROOT).android/"build/test-results/testReleaseUnitTest").glob("TEST-*.xml"))
-    suites=[ET.parse(p).getroot() for p in reports]
-    counts={k:sum(int(s.get(k,0)) for s in suites) for k in ("dev", "checks", "tests", "skipped", "errors","failures")}
-    require(counts["tests"]>counts["skipped"] and counts["errors"]==counts["failures"]==0,
-            f"Release unit tests: {counts}")
-    lint=ET.parse(ROOT/source_layout(ROOT).android/"build/reports/lint-results-release.xml").getroot()
-    require(not [i for i in lint.findall("issue") if i.get("severity") in ("Fatal","Error")],"Release lint errors")
-    print("Release tests:",counts,"lint errors: 0",flush=True)
-
-
 def compiled_patch_check(old,folder,m,manifest_url=None):
     if not m.get("patch"):
         return

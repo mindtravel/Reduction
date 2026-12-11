@@ -5,14 +5,11 @@ import os
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
+from release_protocol import require
+
 PUBLIC_DOWNLOAD_PROTOCOL = "reduction-public-downloads-v1"
 PUBLIC_DOWNLOAD_DESCRIPTOR = {"protocol": PUBLIC_DOWNLOAD_PROTOCOL, "methods": ["GET", "HEAD"], "range": True}
 DESCRIPTOR_NAME = "downloads-contract.json"
-
-
-def require(value, message):
-    if not value:
-        raise ValueError(message)
 
 
 def projection_root(legacy_root, public_root):

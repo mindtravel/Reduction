@@ -4,7 +4,6 @@ import com.mindtravel.reduction.checks.desktopwindows.capture.verifyCaptureSessi
 import com.mindtravel.reduction.checks.desktopwindows.capture.verifyPageSpeechDiagnostics
 import com.mindtravel.reduction.checks.desktopwindows.capture.verifyRecordingOwner
 import com.mindtravel.reduction.checks.desktopwindows.capture.verifyWindowsMicrophoneSelection
-import com.mindtravel.reduction.checks.desktopwindows.host.WindowsPermissionSaveContract
 import com.mindtravel.reduction.checks.desktopwindows.host.verifyDesktopSettingsMigration
 import com.mindtravel.reduction.checks.desktopwindows.host.verifyToolPlugins
 import com.mindtravel.reduction.checks.desktopwindows.host.verifyWindowsLibraryRecovery
@@ -47,7 +46,6 @@ object RunLedgerStorageContract {
         val temp = Files.createTempDirectory("reduction-ledger").toFile()
         try {
             verifyGitHubFeedbackCards(temp)
-            WindowsPermissionSaveContract.verify(temp)
             check(LocalOrigin.allows(8780,"localhost:8780","http://localhost:8780"))
             check(LocalOrigin.allows(8780,"127.0.0.1:8780",null))
             check(!LocalOrigin.allows(8780,"localhost:8781",null))

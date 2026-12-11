@@ -25,6 +25,7 @@
 - 工单的答复收据、待发送内容、工作区绑定和发起设备授权代次在同一事务写入。会话持久接收后清除待发送内容。
 - 工作区只按当前授权执行工具。撤权立即拒绝新调用和宿主提交；外部进程取得退出证据后才能确认停止。
 - 交付结果回到原对话，并保留原消息身份、原工单和原 harness 归属。查询旧执行不得按工作区当前选择重新解释。[交付与交接](../plugin/harness/superagent-delivery.md)
+- 应用自己的会话交付回执和 Assistant 待答问题只存在 `native-runtime/session-log.sqlite3` 的追加日志及其投影里。固定引擎的 `orchestrator.sqlite`、`sessions.sqlite` 是可重建缓存，不是事实来源。[应用会话存储](../data/storage.md#应用会话存储唯一事实)
 
 ## 卡片写入与导出
 
@@ -78,7 +79,7 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 ## 任务写入的提交点
 
-执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../archive/plugin/harness/legacy/core/test/AgentEventJournalTest.kt)
+执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。`AgentEventJournalTest`
 
 同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/workspace-dag.cjs)
 
@@ -96,7 +97,7 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 生成计划时，模型可为交付项建议卡名。指定的卡片 ID 和已选原件按身份核验，用户明确指定的目的路径按原要求核验。原始请求要求查重或复用，并包含交付主题时，同一节点唯一一张标题确实含该主题的已有卡，可以作为该项成果。旧计划的空槽位回执只有在能唯一对应交付项时才可采用。
 
-验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 [回执归属测试](../../archive/dev/checks/integration/desktop-windows/test/integration/cards/ReusedCardProofContract.kt)。
+验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 回执归属测试。
 
 个人库链接须按本轮真实交付收据逐个核查。三卡回归覆盖固定版本读取、模型漏写链接、消息重启读回，以及逐个点击后的个人卡 ID 与正文。[操作手册与隔离证据](../archive/dev/verification/card-delivery-links.md)
 
@@ -133,10 +134,6 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。按住空格开始录音时，命令只登记意图并立即返回回执；停扬声器和打开麦克风是随后按固定顺序执行的副作用，不再压在 Begin 请求里。设备由一个带期限的预留项占用：还在停扬声器或打开麦克风的开始阶段最多占用 5 秒，到期后 `expire()` 把设备还给空闲；停扬声器在专用执行器上最多等 3 秒，超时以 `SpeakerBusy` 失败并释放，且绝不打开麦克风。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。客户端在命令两次超时后先查 `GetReceipt` 对账：查到回执就认为命令已生效并继续，确认没有提交才在清理本地状态前尽力发送 `Discard`，不再丢弃 owner 身份。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs) · [所有权状态图](../app/desktop.md#录音的所有权与期限)
 
 Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）收起到托盘，保留同一个实例和托盘图标。从托盘打开主面板或重复启动 `--panel 1` 时，同时恢复桌宠；主动退出后注销图标并结束进程。运行 `dev/checks/platform/windows/pet-tray.ps1 -ShellDirectory <已构建桌宠目录>`，在独立副本和合成服务中检查这些行为，并验证任务栏重建后图标恢复。[托盘回归](../../dev/checks/platform/windows/PetTrayCheck.cs)
-
-## Windows 工作区授权的保存
-
-保存新目录或收窄原授权时，原执行器须确认受影响的任务已经停止。旧记录缺退出回执时，可以用对应任务的有效进程身份、已核对的 Windows 重启时间和当前进程查询证明它早于本次启动结束。活进程、子进程或无法核实的状态继续等待原停机回执。历史记录保留原样。回归同时核对设置文件和执行状态。[原生设置保存契约](../../dev/checks/integration/desktop-windows/test/host/WindowsPermissionSaveContract.kt)
 
 ## 聊天输入框
 

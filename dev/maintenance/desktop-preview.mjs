@@ -337,7 +337,7 @@ async function resident(){
   }
   function queue(rel){
     const web=webInputs.has(rel)||rel.startsWith('app/desktop-host/resources/');
-    const code=!web && (/(\.kt|\.java|\.kts|\.properties)$/.test(rel) || rel.includes('/resources/') || rel.startsWith('plugin/skin/') || rel.startsWith('plugin/harness/superagent/panel/ui/'));
+    const code=!web && (/(\.kt|\.java|\.kts|\.properties)$/.test(rel) || rel.includes('/resources/') || rel.startsWith('plugin/skin/'));
     if(web) {
       clearTimeout(webTimer);
       webTimer=setTimeout(()=>publishWeb().catch(e=>console.error('Web update failed:',e.message)),180);

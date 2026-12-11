@@ -307,25 +307,6 @@ class WorkflowStructureTest(unittest.TestCase):
                                 if str(step.get("uses", "")).startswith("actions/cache")]
         self.assertEqual(cache_steps, producer_cache_steps)
 
-    def test_ui_jobs_build_the_superagent_panel_before_web_assets(self):
-        for name in ("ui-interactions", "ui"):
-            with self.subTest(name=name):
-                steps = self.jobs[name]["steps"]
-                names = [step.get("name") for step in steps]
-                bundle = next(step for step in steps if step.get("name") == "Bundle the SuperAgent panel")
-                self.assertIn(":plugin:harness:superagent:panel:bundle", bundle["run"])
-                self.assertLess(names.index("Bundle the SuperAgent panel"),
-                                names.index("Assemble shared Web assets"))
-                self.assertTrue(any(step.get("uses") == "actions/setup-java@v4" for step in steps))
-                self.assertTrue(any(step.get("uses") == "gradle/actions/setup-gradle@v4" for step in steps))
-        windows = next(step for step in self.jobs["ui-interactions"]["steps"]
-                       if step.get("name") == "Bundle the SuperAgent panel")
-        self.assertEqual(windows.get("shell"), "pwsh")
-        self.assertIn("./gradlew.bat", windows["run"])
-        linux = next(step for step in self.jobs["ui"]["steps"]
-                     if step.get("name") == "Bundle the SuperAgent panel")
-        self.assertIn("bash gradlew", linux["run"])
-
     def test_every_required_consumer_needs_the_same_producer(self):
         for name in ("linux", "android-webview", "android-update", "windows-build"):
             with self.subTest(name=name):

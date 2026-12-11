@@ -5,7 +5,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
@@ -66,7 +66,6 @@ import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
@@ -125,7 +124,7 @@ class Desktop(
         } else AccountHandler { 404 to "{}" }
     }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
-    private val personalWorkspace = DesktopPersonalWorkspace(data)
+    private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
     internal fun serverReady() = workspaceStartup.serverReady()
@@ -258,11 +257,6 @@ class Desktop(
         privacy = publicCardPrivacy
     )
     private val cardSources = CardSources(File(configDir, "card-sources.json"))
-    /** Optional harnesses on the classpath. The host knows them only through the SideHarness contract. */
-    private val sideHarnesses = pluginHost.all(com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin::class.java)
-        .filterIsInstance<com.mindtravel.reduction.runtime.platform.SideHarnessFactory>()
-        .map { it.create(com.mindtravel.reduction.runtime.platform.SideHarnessContext(data, listOf(data, configDir), company, settings::load, toolPlugins::permits)) }
-        .also { installed -> require(installed.map { it.id }.distinct().size == installed.size) { "重复的 Harness 插件" } }
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
@@ -274,7 +268,9 @@ class Desktop(
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
-        require(args.isEmpty() || args.keySet() == setOf("kind") && args.getString("kind") == WORKSPACE_HARNESS) {
+        val requested = args.optString("kind")
+        require(args.isEmpty() || args.keySet() == setOf("kind") &&
+            (requested == WORKSPACE_HARNESS || requested == "superagent")) {
             "The desktop has one workspace harness"
         }
         return JSONObject().put("kind", WORKSPACE_HARNESS)
@@ -390,32 +386,7 @@ class Desktop(
                 memoTool = MemoTool(memos, page))
         },
         cardsThroughWorkspace = true,
-        extensions = { sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) } },
-        recordQuestion = { turn, prompt, request ->
-            if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
-        },
-        target = { origin, harness ->
-            origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
-        },
-        consultation = { _, project, question -> workspaces.read(project, question) },
-        onWorkspaceQuestion = { _, project, expectedScope, turn, prompt, request ->
-            val harness = workspaces
-            require(harness.scope(project) == expectedScope) { "工作区绑定或任务 Harness 已变化" }
-            pendingQuestion = SpokenQuestion(prompt, emptyList(), harness.ask(project, turn, prompt, emptyList(), request))
-        },
         journal = personalLog,
-        summarizeDelivery = { request, reply, diagnostic ->
-            com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(
-                routingGateway, settings.load(), request, reply, diagnostic)
-        },
-        taskAnswerAuthorization = { version ->
-            val owner: TaskHarnessOwner<Unit, DesktopTaskHarness> = workspacesOwner
-            val harness: DesktopTaskHarness = workspaces
-            val checkAnswer = harness.answerAuthorization(version)
-            val authorized: () -> Boolean = { owner.isCurrent(harness) && checkAnswer() }
-            authorized
-        },
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { "desktop" },
     )
@@ -491,20 +462,11 @@ class Desktop(
     @Volatile private var petLine = ""
     @Volatile private var petLineId = 0L
 
-    private data class SpokenQuestion(val prompt:String,val choices:List<String>,val reference:JSONObject)
-    @Volatile private var pendingQuestion: SpokenQuestion? = null
-    @Volatile private var petQuestion: JSONObject? = null
-    private fun recordSpokenQuestion(project:String,turn:String,prompt:String,choices:List<String>,subjectContext:String=""){
-        pendingQuestion=SpokenQuestion(prompt,choices,workspaces.ask(project,turn,prompt,choices,subjectContext))
-    }
-    private var petChoices = emptyList<String>()
     @Volatile private var petKind = "say"
     @Volatile private var petReview: Pair<String, String>? = null
 
     /** [kind] is "say" for something to read, "dictation" for text the pet is to put on the clipboard. */
-    @Synchronized private fun petSays(line: String, kind: String = "say", choices: List<String> = emptyList()) {
-        if(kind!="question")petQuestion=null
-        petChoices = choices
+    @Synchronized private fun petSays(line: String, kind: String = "say") {
         petLine = line.trim()
         petKind = kind
         petLineId++
@@ -513,7 +475,7 @@ class Desktop(
     /** What the pet should look like now, and the last thing worth a speech bubble. */
     @Synchronized private fun petState(): String {
         val skin = currentPetSkin
-        return JSONObject().put("choices", JSONArray(petChoices))
+        return JSONObject().put("choices", JSONArray())
         .put("state", when {
             petListening -> "listening"
             petSpeaking -> "speaking"
@@ -527,7 +489,6 @@ class Desktop(
                 put("replyTheme", JSONObject().put("surface", color(palette.surface))
                     .put("ink", color(palette.ink)).put("border", color(palette.border)))
             }
-            petQuestion?.let { put("questionRef",it) }
             petReview?.let { (id, name) -> put("reviewId", id).put("reviewCard", name) }
         }
         .put("ready", voiceSettings.audioHandle("asr").isNotBlank())
@@ -638,15 +599,11 @@ class Desktop(
                 }
                 is NativeEvent.TtsStart -> petSpeaking = true
                 is NativeEvent.TtsDone, is NativeEvent.TtsStopped, is NativeEvent.TtsError -> petSpeaking = false
-                is NativeEvent.ChatAborted -> { pendingQuestion = null; petSpeaking = false }
+                is NativeEvent.ChatAborted -> { petSpeaking = false }
                 is NativeEvent.ChatDone -> {
-                    val question = pendingQuestion
-                    pendingQuestion = null
-                    if (question == null) petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
-                    else synchronized(this) { petQuestion=question.reference;petSays(question.prompt,"question",question.choices) }
+                    petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
                 }
                 is NativeEvent.ChatError -> {
-                    pendingQuestion = null
                     petSpeaking = false
                     petSays(event.message)
                 }
@@ -664,7 +621,7 @@ class Desktop(
         }
         conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {
-                if (petQuestion == null) petSays(text)
+                petSays(text)
                 speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
             }
         }
@@ -710,7 +667,7 @@ class Desktop(
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
             captures = captures, settings = settings, speech = speech,
-            routingGateway = routingGateway, cardSources = cardSources, sideHarnesses = sideHarnesses,
+            routingGateway = routingGateway, cardSources = cardSources,
             integrationConfig = integrationConfig, phoneAssistant = phoneAssistant, chat = chat,
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
@@ -729,8 +686,7 @@ class Desktop(
             committed = settings.save(proposed, current, context, beforeCommit)
         }
         val harness = workspacesOwner.currentOrNull()
-        val saveThroughHarness: () -> Unit = { if (harness == null) save() else harness.updatePermissions(current, proposed, ::save) }
-        sideHarnesses.fold(saveThroughHarness) { next, side -> { side.updatePermissions(current, proposed, next) } }()
+        if (harness == null) save() else harness.updatePermissions(current, proposed, ::save)
         harness?.refresh()
         chat.cancelUnauthorized()
         scope.launch { if (harness != null && workspacesOwner.isCurrent(harness)) harness.deliverQueuedAnswers() }

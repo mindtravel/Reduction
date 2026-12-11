@@ -1,9 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopBuiltinWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -38,7 +36,6 @@ class BetaWorkspaceTest {
         override val windows = false
         override val configDir = File(root, "config").apply { mkdirs() }
         override fun localPath(path: String) = File(path)
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
         override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
         override val cardProgramDirectory: File get() = File(root, "program")
         override val cardPageSlicer = object : CardPageSlicer {
@@ -48,8 +45,7 @@ class BetaWorkspaceTest {
         override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
         override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
         override fun openFolder(folder: File) = Unit
-        override fun startLinuxWorkspaceScope(bootstrap: String): Process = error("no shell in this test")
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = error("no shell in this test")
+        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
     }
 
     @Test fun betaWorkspaceIsHiddenInjectedAndProtectsEverythingButItsOwnRoot() {
@@ -62,7 +58,6 @@ class BetaWorkspaceTest {
         beta.prepare("beta", AppSettings())
         assertTrue(beta.root.isDirectory)
         assertEquals(File(data, "native-runtime/superagent-beta/workspace").canonicalFile, beta.root.canonicalFile)
-        assertFalse(beta.listed)
         val settings = AppSettings(agentDirectories = listOf(AgentDirectory(user.path, true, projectId = "demo")))
         val effective = beta.effectiveSettings(settings)
         assertEquals(listOf("beta", "demo"), effective.agentDirectories.map { it.projectId })
@@ -93,10 +88,7 @@ class BetaWorkspaceTest {
     }
 
     private fun owner(data: File, config: File, platformRoot: File, settings: AppSettings,
-                      store: PersonalStore, builtin: DesktopBuiltinWorkspace? = null,
-                      state: (String) -> File = { identity ->
-                          File(File(data, "native-runtime/superagent-workspaces"), identity)
-                      }): DesktopSuperAgent = DesktopSuperAgent(
+                      store: PersonalStore): DesktopSuperAgent = DesktopSuperAgent(
         data, config, { settings }, Any(), store, CardRepository(store, File(data, "card-cache")),
         desktopPublicPrivacy(),
         object : ChatGateway { override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test") },
@@ -107,8 +99,7 @@ class BetaWorkspaceTest {
             override fun current(): String? = null
             override fun <T> withCurrent(action: (String?) -> T): T = action(null)
         }, {}, platform(platformRoot),
-        builtinWorkspace = builtin ?: DesktopPersonalWorkspace(data),
-        stateDirectories = state,
+        standing = BetaConversationRelay(conversation = { error("no conversation in this test") }),
     )
 
     private fun JSONObject.rows(): List<JSONObject> {
@@ -133,7 +124,7 @@ class BetaWorkspaceTest {
             """{"attention":{"question":"Which file?"},"assignments":[{"state":"pending"}]}""",
             """{"assignments":[{"report":{"state":"failed"}}]}""",
         ))
-        val owner = owner(data, config, config, settings, store, beta) { beta.stateDirectory }
+        val owner = owner(data, config, config, settings, store)
         try {
             val rows = owner.workspaces().rows()
             val folders = rows.filter { !it.optBoolean("allTasks") }
@@ -180,14 +171,14 @@ class BetaWorkspaceTest {
             AgentDirectory(readOnly.path, false, projectId = "study"),
         ))
         val beta = DesktopBetaWorkspace(data)
-        val owner = owner(data, config, config, settings, store, beta) { beta.stateDirectory }
+        val owner = owner(data, config, config, settings, store)
         try {
             val grant = owner.cardGrant(DesktopBetaWorkspace.ID)
             assertNull("the executor reads every card, not only one workspace's cards", grant.cardNames)
             assertTrue(grant.card.containsAll(setOf("read", "deliver", "edit")))
 
             val authorized = WorkspaceAccess.readAll(beta.effectiveSettings(settings), { File(it) })
-            val mounts = workspaceCommandMounts(beta.multiRoot, authorized, beta.root, true)
+            val mounts = workspaceCommandMounts(authorized)
             val byPath = mounts.associate { it.directory.canonicalFile to it.writable }
             assertEquals("every authorized folder is mounted",
                 setOf(writable.canonicalFile, readOnly.canonicalFile, beta.root.canonicalFile), byPath.keys)
@@ -197,28 +188,4 @@ class BetaWorkspaceTest {
         } finally { owner.close() }
     }
 
-    @Test fun theOldHarnessKeepsOneRowPerFolderWithItsOwnCounts() {
-        val data = folder.newFolder("data")
-        val config = folder.newFolder("config")
-        val reduction = folder.newFolder("reduction")
-        val study = folder.newFolder("study")
-        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
-        val settings = AppSettings(agentDirectories = listOf(
-            AgentDirectory(reduction.path, true, projectId = "reduction"),
-            AgentDirectory(study.path, false, projectId = "study"),
-        ))
-        val owner = owner(data, config, config, settings, store)
-        try {
-            val rows = owner.workspaces().rows()
-            val projects = rows.map { it.getString("project") }
-            assertTrue(projects.containsAll(listOf("personal", "reduction", "study")))
-            assertTrue(rows.none { it.optBoolean("allTasks") })
-            assertTrue(rows.none { it.optBoolean("folderOnly") })
-            for (row in rows) {
-                assertFalse("the old harness keeps counts on each folder row", row.isNull("taskCounts"))
-                assertEquals(owner.taskCounts(row.getString("project")).toString(),
-                    row.getJSONObject("taskCounts").toString())
-            }
-        } finally { owner.close() }
-    }
 }

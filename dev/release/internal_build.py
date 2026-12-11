@@ -40,8 +40,10 @@ QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connect
 QUICK_UI_STAGES_V4 = (*QUICK_UI_STAGES, "card-directory")
 QUICK_UI_STAGES_V5 = (*QUICK_UI_STAGES_V4, "card-directory-workspaces")
 QUICK_UI_STAGES_V6 = (*QUICK_UI_STAGES_V5, "dividers")
+# The question inbox left with the two-layer chain; schema 7 is schema 6 without that stage.
+QUICK_UI_STAGES_V7 = tuple(stage for stage in QUICK_UI_STAGES_V6 if stage != "question-inbox")
 QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4,
-                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6}
+                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6, 7: QUICK_UI_STAGES_V7}
 RANK = {"unpack": 0, "materialize": 1, "gradle": 2, "platformVerification": 3,
         "frontend": 4, "windows": 5, "seal": 6}
 RESUME_FIELDS = {
@@ -306,7 +308,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     raw = path.read_bytes()
     report = json.loads(raw)
     # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
-    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6)
+    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6, 7)
     require(isinstance(report, dict) and type(report.get("schema")) is int
             and report["schema"] in schemas
             and report.get("mode") == "quick" and report.get("status") == "passed",
@@ -557,6 +559,25 @@ def pending_internal(state):
     return result
 
 
+def recoverable_checkpoint(checkpoint, live_inputs, stage):
+    """Whether an interrupted checkpoint still froze the source now in the worktree.
+
+    Recovery only continues the exact candidate the checkpoint recorded. An intact
+    checkpoint whose candidate no longer matches live_inputs belongs to an older
+    worktree, so this returns False and the caller forgets it and freezes the current
+    source instead. Damage still fails closed here rather than being forgotten.
+    """
+    require(checkpoint.is_dir() and not checkpoint.is_symlink(), "Invalid internal checkpoint")
+    require(all((checkpoint / name).is_file() and not (checkpoint / name).is_symlink()
+                for name in ("stage.json", "inputs.json", "source.tar")), "Invalid internal checkpoint files")
+    inputs = receipt(checkpoint / "inputs.json")
+    require(isinstance(inputs, dict) and source_id(inputs) == stage["candidate"],
+            "Internal checkpoint inventory changed")
+    require(sha(checkpoint / "source.tar") == stage["sourceTarSha256"],
+            "Interrupted internal candidate's frozen source archive changed")
+    return source_id(live_inputs) == stage["candidate"]
+
+
 def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
     reuse_gate = reuse_gate and not os.environ.get("REDUCTION_NO_GATE_REUSE")
     repo, state = Path(repo).resolve(), Path(state).resolve()
@@ -598,16 +619,19 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
         recovering = checkpoint.exists() or checkpoint.is_symlink()
         if recovering:
             require(checkpoint.is_dir() and not checkpoint.is_symlink(), "Invalid internal checkpoint")
-            require(all((checkpoint / name).is_file() and not (checkpoint / name).is_symlink()
-                        for name in ("stage.json", "inputs.json", "source.tar")), "Invalid internal checkpoint files")
             stage = receipt(checkpoint / "stage.json")
             require(stage and stage.get("checkout") == str(repo) and stage.get("branch") == branch,
                     "Internal checkpoint belongs to a different checkout")
-            inputs = receipt(checkpoint / "inputs.json")
-            require(isinstance(inputs, dict) and source_id(inputs) == stage["candidate"],
-                    "Internal checkpoint inventory changed")
-            require(sha(checkpoint / "source.tar") == stage["sourceTarSha256"],
-                    "Interrupted internal candidate's frozen source archive changed")
+            live_inputs = source_archive.inventory(repo)
+            if recoverable_checkpoint(checkpoint, live_inputs, stage):
+                inputs = receipt(checkpoint / "inputs.json")
+            else:
+                # The checkpoint froze an older worktree. Continuing it would build,
+                # verify and seal bytes that no longer match the current source.
+                print("checkpoint 属于旧源码，已放弃；按当前工作树重新冻结", flush=True)
+                forget_checkpoint()
+                recovering = False
+                inputs = live_inputs
         else:
             inputs = source_archive.inventory(repo)
         candidate = source_id(inputs)
@@ -641,8 +665,11 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
             require(resume_dir.is_dir() and not resume_dir.is_symlink(), "Invalid resumable internal build directory")
             item = receipt(resume_dir / "stage.json")
             resume_archive = resume_dir / "publish" / "source.tar"
-            if (isinstance(item, dict) and item.get("checkout") == str(repo)
-                    and item.get("branch") == branch and item.get("candidate") == candidate
+            if not (isinstance(item, dict) and item.get("candidate") == candidate):
+                # A resume folder may only continue the candidate the live inventory names.
+                retire_resume(resume_dir)
+            elif (item.get("checkout") == str(repo)
+                    and item.get("branch") == branch
                     and item.get("phase") in RANK
                     and all(name in item for name in RESUME_FIELDS[item["phase"]])
                     and isinstance(item.get("sourceTarSha256"), str)

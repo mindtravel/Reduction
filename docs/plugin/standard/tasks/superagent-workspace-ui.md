@@ -2,7 +2,7 @@
 
 电脑端从卡片目录第一层文件夹行的「管理」进入这个文件夹的任务页；卡片目录本身就是目录，桌面上没有单独的「任务」标签页，任务页也不画旧的目录列表。手机端仍从「任务」进入。进入后，页面读取 Core 工单和 Session 的实际状态。打开目录、刷新和查看结果只发读取请求。停止或重试携带当前目录返回的 project、scope 和工单 ID；点击本身不会把任务显示成已停止或已重启，页面等待宿主读回。
 
-关闭电脑端的任务页回到原来的卡片目录，焦点回到那一行的「管理」按钮。任务页里的「设置」打开这个文件夹的 harness 设置，关掉设置回到任务。标题和面包屑只用文件夹名字、「任务」和「设置」，不出现「工作区」。
+关闭电脑端的任务页回到原来的卡片目录，焦点回到那一行的「管理」按钮。标题和面包屑只用文件夹名字和「任务」，不出现「工作区」。
 
 完成工单与执行器退出是两件事：已有 ended、但 worker.running 仍为 true 时显示「工单已结束，执行器正在退出」。执行器退出后按 Core state 显示完成或停止。已完成工单保留的旧执行器错误不改变完成事实；尚未结束的 working 工单遇到失败回执时显示执行错误。主会话、待评估需求与等待设备确认的消息分别显示，不转换成旧 orchestrator 的待验收数。
 
@@ -20,7 +20,7 @@
 | `@` 提到文件夹 | 不在面板里：`workspace-mentions.js:3-9` 把 `.chief-mention` 插在 `#textInput` 前；任务页另有 `workspace-chief.js:319-321` 的 `@名字` | 对话输入框上方的 `@`，以及任务页的 `@名字`，两处都保留。 |
 | 刷新 | `workspace-chief.js:313-322` | 任务页的“刷新”。 |
 | 新增工作区 | `workspace-chief.js:227-231` 的 `新增工作区` / `registerFolderAdder` | 卡片目录下方的“绑定磁盘文件夹”，走同一个 `new-workspace` 流程；旧面板的按钮只在手机保留。 |
-| 面板里的“管理”（harness 设置） | `workspace-chief.js:319-322` 打开 `go('management')`，再挂载 `superagent-panel/host.js` | 任务页的“设置”，对话框标题是“文件夹名 · 设置”，不再是“· SuperAgent”。 |
+| 面板里的“管理”（harness 设置） | `workspace-chief.js:319-322` 打开 `go('management')`，再挂载 `superagent-panel/host.js` | 随上游面板一起移除；任务页不再提供这个设置入口。 |
 | “用原件发起任务” | `workspace-chief.js:361-370` | legacy 已绑定文件夹的任务页里保留。 |
 | 账本卡片里的 staff directory / 子任务 | `plugin/standard/cards/ui/cards.js:87-89`、`860-863` 用 `#openTasks` 判断是否挂载；`activity.js:31`、`186` 在桌面直接返回 | 桌面不再有 `#openTasks`，账本卡片按普通卡片打开；子任务面板在桌面本来就是空的。手机保留原行为。 |
 | 桌面顶栏“任务”标签 `#openTasks` | `workspace-chief.js:32-37` | 桌面移除；手机保留，措辞和行为不变。 |

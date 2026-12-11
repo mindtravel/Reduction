@@ -22,7 +22,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from zipfile import ZipFile
 
+from release_protocol import sha256_bytes
 from verify_windows_receipts import REQUIRED, load_check_definitions
+import stages
 
 FAILED_LINES = 40
 DETAIL_LINES = 3
@@ -54,14 +56,22 @@ class Check:
     scripts: tuple[str, ...]
 
 
+def windows_checks_file():
+    """The Windows acceptance list named by the one release stage manifest."""
+    data = stages.load()
+    rows = [row for row in stages.stage_rows(data) if "windows" in row["entries"]]
+    if len(rows) != 1:
+        raise ValueError("The stage manifest must name exactly one windows executor")
+    checks_file = rows[0].get("checksFile")
+    if not isinstance(checks_file, str):
+        raise ValueError("The windows stage does not name its checksFile")
+    return stages.ROOT / checks_file
+
+
 CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]))
-               for definition in load_check_definitions())
-CHECKS_BY_ID = {check.id: check for check in CHECKS}
+               for definition in load_check_definitions(windows_checks_file()))
+
 ALL_IDS = {check.id for check in CHECKS}
-
-
-def sha256_bytes(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path):

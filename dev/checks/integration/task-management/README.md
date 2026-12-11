@@ -23,14 +23,7 @@ node dev/checks/plugin/harness/agent-company/management.mjs --evidence <evidence
 
 ## JUnit 观察生产者
 
-新增测试位于 `archive/dev/checks/integration/desktop-windows/test/legacy/management/`（旧执行器已归档，不再编译），使用真实临时 SQLite；
-`ManagementEvidenceExportTest` 把 CN 观察写到
-`-Dreduction.managementEvidence=<目录>/evidence.json`（未指定时写到系统临时目录并保留库文件）。
-它们尚未接入 Gradle 运行（主线程负责 Gradle）：
-
-```sh
-# 归档测试不再随构建运行；如需重新核对，先把对应文件移回测试源码目录。
-```
+归档的 JUnit 观察生产者随 `archive/` 一起移除，当前没有随构建运行的 MG/CN 证据导出入口。
 
 `ManagementServiceContractTest` 在管理服务集成前会红：它要求 `TaskManager`、`ManagementJournal`、
 `TaskManagementTools`、orchestrator registry 中的 `task_*` 声明以及 CN08 的新证据入口。按设计不能靠 skip

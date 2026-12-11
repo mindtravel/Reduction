@@ -762,5 +762,21 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|rollback|prune|background}" ;;
+    stage)
+        # Run any stage from the one manifest the same way the release does.
+        [ "$#" -ge 2 ] || die "usage: release.sh stage {--list|NAME [--frozen] [ARGS...]}"
+        stage_request="$2"
+        shift 2
+        case "$stage_request" in
+            --list) exec "${PYTHON:-python3}" -B "$ROOT/dev/release/stages.py" list ;;
+        esac
+        stage_frozen=0
+        if [ "${1:-}" = --frozen ]; then stage_frozen=1; shift; fi
+        if [ "${1:-}" = -- ]; then shift; fi
+        if [ "$stage_frozen" -eq 1 ]; then
+            exec "${PYTHON:-python3}" -B "$ROOT/dev/release/check_frozen_source.py" --stage "$stage_request" -- "$@"
+        else
+            exec "${PYTHON:-python3}" -B "$ROOT/dev/release/stages.py" run "$stage_request" -- "$@"
+        fi ;;
+    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|rollback|prune|stage|background}" ;;
 esac

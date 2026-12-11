@@ -44,7 +44,6 @@ class ChatControllerSpeechContractTest {
 
     private inner class Harness(
         autoSpeak: Boolean = true,
-        orchestrator: Boolean = false,
         private val model: (ChatCallbacks, Harness) -> Unit
     ) : AutoCloseable {
         val synthesized = CopyOnWriteArrayList<String>()
@@ -98,14 +97,13 @@ class ChatControllerSpeechContractTest {
             }
         }
         val controller = ChatController(settings, engine,
-            consultation = if (orchestrator) { _, _, _ -> JSONObject().put("scope", "fixture-orchestrator-scope").put("context", "test") } else null,
             speech = speech, say = {}, emitter = emitter, scope = scope).also {
             it.observer = object : ReplyObserver {
                 override fun onReplyStarted(id: String) = Unit
                 override fun onReplyEnded(id: String, ok: Boolean) { ended.add(ok); settled.countDown() }
             }
         }
-        private val input = if (orchestrator) "@demo 请核对资料" else "请回答"
+        private val input = "请回答"
 
         fun run(): Harness {
             assertTrue(controller.send("speech-turn", settingsValue, input, DispatchOrigin("speech-origin", 1L),
@@ -175,38 +173,7 @@ class ChatControllerSpeechContractTest {
         }
     }
 
-    @Test fun orchestratorConsultationKeepsItsPlainTextReplyRoute() {
-        val orchestratorReply = "主管原样回答：这是完整正文。"
-        Harness(orchestrator = true) { callbacks, _ -> stream(callbacks, orchestratorReply) }.use { h ->
-            h.run()
-            assertEquals(listOf(orchestratorReply), h.completed.toList())
-            assertEquals(orchestratorReply, h.visibleTokens())
-            assertEquals(orchestratorReply, h.tts())
-        }
-    }
-
-    /** (a) A turn that calls tools says it is looking once, aloud only, even across three tools. */
-    @Test fun aReadingToolSaysItIsLookingOnceAndOnlyAloud() {
-        Harness { callbacks, _ ->
-            callbacks.onToolStarted("fixture_tool", "第一次核对", "{}")
-            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
-            callbacks.onToolStarted("fixture_tool", "第二次核对", "{}")
-            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
-            callbacks.onToolStarted("fixture_tool", "第三次核对", "{}")
-            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
-            callbacks.onCompleted(structuredReply(spoken, body))
-        }.use { h ->
-            h.run()
-            assertEquals(ChatController.WAITING + spoken, h.tts())
-            assertEquals(1, Regex(Regex.escape(ChatController.WAITING)).findAll(h.tts()).count())
-            assertEquals(listOf(body), h.completed.toList())
-            assertFalse(h.completed.joinToString().contains(ChatController.WAITING))
-            assertFalse(h.visibleTokens().contains(ChatController.WAITING.trimEnd('。')))
-            assertEquals(listOf(spoken), h.speechValues.toList())
-        }
-    }
-
-    /** (a) With replies not read aloud, a reading tool says nothing. */
+    /** With replies not read aloud, a reading tool says nothing. */
     @Test fun aReadingToolSaysNothingWhenRepliesAreNotReadAloud() {
         Harness(autoSpeak = false) { callbacks, _ ->
             callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
@@ -220,42 +187,7 @@ class ChatControllerSpeechContractTest {
         }
     }
 
-    /** (b) A hand-over says the workspace name and never also says it is looking. */
-    @Test fun aHandOverSaysTheWorkspaceNameAndNotThatItIsLooking() {
-        Harness { callbacks, _ ->
-            callbacks.onToolStarted("send_request", "交给工作区", "{}")
-            callbacks.onToolFinished("send_request", 1L, true, "receipt", "实验室")
-            callbacks.onCompleted(structuredReply(spoken, body))
-        }.use { h ->
-            h.run()
-            assertEquals(ChatController.handedOver("实验室") + spoken, h.tts())
-            assertFalse(h.tts().contains(ChatController.WAITING.trimEnd('。')))
-            assertEquals(listOf(body), h.completed.toList())
-            assertFalse(h.completed.joinToString().contains(ChatController.handedOver("实验室")))
-            assertFalse(h.visibleTokens().contains("已交给"))
-        }
-    }
-
-    /** (c) Neither host sentence is saved into the conversation history, and they keep their order. */
-    @Test fun hostSpokenSentencesAreNotSavedIntoTheConversationHistory() {
-        Harness { callbacks, _ ->
-            callbacks.onToolStarted("read_card", "读卡", "{}")
-            callbacks.onToolFinished("read_card", 1L, true, "card", null)
-            callbacks.onToolStarted("send_request", "交给工作区", "{}")
-            callbacks.onToolFinished("send_request", 1L, true, "receipt", "personal")
-            callbacks.onCompleted(structuredReply(spoken, body))
-        }.use { h ->
-            h.run()
-            assertEquals(ChatController.WAITING + ChatController.handedOver("personal") + spoken, h.tts())
-            assertEquals(listOf(body), h.completed.toList())
-            assertFalse(h.completed.joinToString().contains(ChatController.WAITING))
-            assertFalse(h.completed.joinToString().contains(ChatController.handedOver("personal")))
-            assertFalse(h.visibleTokens().contains(ChatController.WAITING.trimEnd('。')))
-            assertFalse(h.visibleTokens().contains("已交给"))
-        }
-    }
-
-    /** (d) Prose before and between tools is neither shown nor spoken; the speech is exactly the summary. */
+    /** Prose before and between tools is neither shown nor spoken; the speech is exactly the summary. */
     @Test fun proseBeforeAndBetweenToolsIsNeitherShownNorSpoken() {
         Harness { callbacks, _ ->
             callbacks.onToken("工具前的草稿绝不能显示。")
@@ -267,14 +199,14 @@ class ChatControllerSpeechContractTest {
         }.use { h ->
             h.run()
             assertEquals("", h.visibleTokens())
-            assertEquals(ChatController.WAITING + spoken, h.tts())
+            assertEquals(spoken, h.tts())
             assertFalse(h.tts().contains("草稿"))
             assertEquals(listOf(body), h.completed.toList())
             assertEquals(listOf(spoken), h.speechValues.toList())
         }
     }
 
-    /** (e) submit_reply itself is the answer, never a look-up trigger. */
+    /** submit_reply itself is the answer: the speech is exactly the summary. */
     @Test fun submitReplyNeverSaysItIsLooking() {
         Harness { callbacks, _ ->
             callbacks.onToolStarted(SubmitReplyTool.NAME, "提交答复", "{}")
@@ -283,7 +215,6 @@ class ChatControllerSpeechContractTest {
         }.use { h ->
             h.run()
             assertEquals(spoken, h.tts())
-            assertFalse(h.tts().contains(ChatController.WAITING.trimEnd('。')))
             assertEquals(listOf(body), h.completed.toList())
         }
     }

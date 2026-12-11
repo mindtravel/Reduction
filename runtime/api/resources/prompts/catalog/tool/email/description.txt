@@ -1,1 +1,0 @@
-邮件接口。status 看配置；check 只做连通/握手，不发信；draft 生成预览；send 默认模拟，只有 confirm=true 且本机 EMAIL_ALLOW_SEND=1 才真正发送。邮件正文不写入卡片。

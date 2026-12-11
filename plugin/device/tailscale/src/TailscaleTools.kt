@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.device.tailscale
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import org.json.JSONObject
@@ -19,7 +20,8 @@ internal class TailscaleTools(
     private val hostKey = ToolParam("hostKey", "电脑 SSH 主机指纹，SHA256:…")
 
     val tools: List<ChatTool> = listOf(
-        tool(ToolSpec("tailscale_status", "读取本机 Tailscale 登录、节点和 SSH 路由状态；不启动、不登录、不改配置。", emptyList())) {
+        tool(ToolSpec("tailscale_status", "读取本机 Tailscale 登录、节点和 SSH 路由状态；不启动、不登录、不改配置。", emptyList()),
+            metadata = CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.NETWORK))) {
             val config = runCatching { configStore.read() }.getOrNull()
             val process = runCatching {
                 ProcessBuilder(command(), "status", "--json").redirectErrorStream(true).start()
@@ -33,13 +35,15 @@ internal class TailscaleTools(
             ToolExecution(JSONObject().put("configured", config != null).put("route", config?.json() ?: JSONObject.NULL)
                 .put("tailscale", JSONObject(output)).toString())
         },
-        tool(ToolSpec("tailscale_config_read", "读取本机保存的 Tailscale SSH 路由配置；不返回任何密钥。", emptyList())) {
+        tool(ToolSpec("tailscale_config_read", "读取本机保存的 Tailscale SSH 路由配置；不返回任何密钥。", emptyList()),
+            metadata = CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.NETWORK))) {
             val config = configStore.read() ?: return@tool ToolExecution(JSONObject().put("configured", false).toString())
             ToolExecution(JSONObject().put("configured", true).put("route", config.json()).toString())
         },
         tool(ToolSpec("tailscale_config_write",
             "保存连接电脑所用的 Tailscale SSH 路由。只写本机配置，不启动或重载 Tailscale。",
-            listOf(host, port, user, hostKey))) { arguments ->
+            listOf(host, port, user, hostKey)),
+            metadata = CapabilityMetadata(resources = setOf(CapabilityResource.NETWORK))) { arguments ->
             val args = JSONObject(arguments)
             require(args.keySet().all { it in setOf("host", "port", "user", "hostKey", "summary") }) { "未知的 Tailscale 参数" }
             args.remove("summary")
@@ -49,7 +53,8 @@ internal class TailscaleTools(
         }
     )
 
-    private fun tool(spec: ToolSpec, action: (String) -> ToolExecution): ChatTool = object : ChatTool {
+    private fun tool(spec: ToolSpec, metadata: CapabilityMetadata = CapabilityMetadata(), action: (String) -> ToolExecution): ChatTool = object : ChatTool {
+        override val metadata = metadata
         override val spec = spec
         override fun execute(argumentsJson: String): String = executeWithOutcome(argumentsJson).text
         override fun executeWithOutcome(argumentsJson: String): ToolExecution =

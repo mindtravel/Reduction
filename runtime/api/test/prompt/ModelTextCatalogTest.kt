@@ -75,6 +75,7 @@ class ModelTextCatalogTest {
     }
 
     private fun sourceFiles(root: File): List<File> =
-        listOf("runtime/tool/src", "plugin/tool", "plugin/standard/chat/src", "app/desktop-superagent-host/src")
+        listOf("runtime/tool/src", "plugin/tool", "plugin/standard/chat/src",
+            "plugin/standard/tasks/src", "plugin/device/desktop-capture/src", "app/desktop-superagent-host/src")
             .flatMap { relative -> File(root, relative).walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
 }

@@ -449,19 +449,6 @@ class WindowsRecoverySourceContract(unittest.TestCase):
 
 
 class WindowsResourceOwnershipContract(unittest.TestCase):
-    def test_generated_panel_is_allowed_without_relaxing_renderer_source_ownership(self):
-        renderer = "platform/desktop-common/card/renderer.js"
-        panel = "superagent-panel/frame.html"
-        layout = {"schemaVersion": 1, "assets": [
-            {"url": "renderer.js", "source": renderer},
-            {"url": panel, "source": "build/generated/" + panel},
-        ]}
-        generator = "dev/build/superagent-client/build.mjs"
-        with patch.object(windows, "source_bytes", return_value=json.dumps(layout).encode()):
-            self.assertIn(panel, windows.web_asset_sources({renderer: "digest", generator: "digest"}))
-            with self.assertRaisesRegex(ValueError, "Compiled Web source is not recorded"):
-                windows.web_asset_sources({generator: "digest"})
-
     def classpath(self, root, layout):
         library = root / "lib"
         library.mkdir()
