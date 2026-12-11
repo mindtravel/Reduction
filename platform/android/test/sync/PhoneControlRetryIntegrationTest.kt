@@ -207,7 +207,6 @@ class PhoneControlRetryIntegrationTest {
         override fun info(profile: PcProfile): PcInfo = error("Unexpected info")
         override fun exec(profile: PcProfile, command: String): String = error("Unpinned command")
         override fun send(profile: PcProfile, command: String, input: ByteArray): String = error("Unpinned command")
-        override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable = error("Unexpected watch")
         override fun close() {
             try {
                 if (process.isAlive) runCatching { rpc(JSONObject().put("action", "stop")) }

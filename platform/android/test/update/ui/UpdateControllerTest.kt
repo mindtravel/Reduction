@@ -2,16 +2,15 @@ package com.mindtravel.reduction.platform.android.update.ui
 
 import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 import com.mindtravel.reduction.platform.android.update.ui.UpdateStateStore
+import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.host.UpdateHost
-import com.mindtravel.reduction.platform.android.update.UpdateClient
 import com.mindtravel.reduction.platform.android.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.update.UpdateManifest
+import com.mindtravel.reduction.platform.android.update.UpdateSource
+import com.mindtravel.reduction.platform.android.update.UpdateUnavailable
 import kotlinx.coroutines.*
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -52,7 +51,7 @@ class UpdateControllerTest {
         override suspend fun updateInstallBlockReason() = block()
     }
 
-    internal inner class Fixture(patch: ByteArray? = null, advertised: Int = 2) : AutoCloseable {
+    internal inner class Fixture(patch: ByteArray? = null, advertised: Int = 2, paired: Boolean = true) : AutoCloseable {
         val folder = temporary.newFolder()
         val sequence = java.util.UUID.randomUUID().toString()
         val host = Host(folder)
@@ -64,33 +63,41 @@ class UpdateControllerTest {
         var manifestStatus = 200
         var beforeManifest: () -> Unit = {}
         var onEvent: (NativeEvent) -> Unit = {}
+        var available = paired
         val manifest = JSONObject().put("versionName", "9.0.2").put("versionCode", advertised)
             .put("apk", "Reduction-v9.0.2.apk").put("sha256", digest(bytes)).apply {
                 if (patch != null) put("patch", JSONObject().put("fromVersionCode", 1)
                     .put("apk", "patch-1-2.bin").put("sha256", digest(patch)))
             }
-        val client = UpdateClient(OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            requests += request.url.encodedPath
-            val body = when {
-                request.url.encodedPath.endsWith("manifest.json") -> {
-                    beforeManifest()
-                    manifest.toString().toByteArray()
-                }
-                request.url.encodedPath.endsWith("patch-1-2.bin") -> checkNotNull(patch)
-                request.url.encodedPath.endsWith("Reduction-v9.0.2.apk") -> bytes
-                else -> error("Unexpected update request")
+        val computer = object : UpdateSource {
+            override fun available() = this@Fixture.available
+            override fun fetch(): UpdateManifest? {
+                requests += "manifest.json"
+                beforeManifest()
+                if (manifestStatus == 404) return null
+                if (manifestStatus != 200) throw ApiException("更新检查失败（HTTP $manifestStatus）")
+                return UpdateManifest.decode(manifest)
             }
-            val code = if (request.url.encodedPath.endsWith("manifest.json")) manifestStatus else 200
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
-                .body(body.toResponseBody()).build()
-        }.build())
-        fun controller(manifestUrl: String = "https://updates.fixture.invalid/Reduction/manifest.json",
-                       main: CoroutineDispatcher = Dispatchers.Unconfined,
+            override fun downloadFile(name: String, expectedSha256: String, destination: File,
+                                      onProgress: (Int) -> Unit, minBytes: Long): File {
+                requests += name
+                if (!available) throw UpdateUnavailable("请先连接电脑")
+                val body = when {
+                    name.endsWith("patch-1-2.bin") -> checkNotNull(patch)
+                    name.endsWith("Reduction-v9.0.2.apk") -> bytes
+                    else -> error("Unexpected update request")
+                }
+                destination.parentFile?.mkdirs()
+                destination.writeBytes(body)
+                onProgress(100)
+                return destination
+            }
+        }
+        fun controller(main: CoroutineDispatcher = Dispatchers.Unconfined,
                        io: CoroutineDispatcher = Dispatchers.Unconfined) =
-            UpdateController(host, client, { _, _ -> assetChecks++; false },
+            UpdateController(host, computer, { assetChecks++; false },
             object : EventSink { override fun emit(event: NativeEvent) { events += event; onEvent(event) } },
-            scope, main, io, manifestUrl = manifestUrl)
+            scope, main, io)
         override fun close() { scope.cancel() }
     }
 
@@ -226,7 +233,7 @@ class UpdateControllerTest {
             assertEquals("up-to-date", controller.state())
             assertTrue(f.events.none { it is NativeEvent.UpdateError })
             assertEquals(1, f.assetChecks)
-            assertEquals(listOf("/Reduction/manifest.json"), f.requests.toList())
+            assertEquals(listOf("manifest.json"), f.requests.toList())
             assertEquals(0, f.host.installAttempts)
         }
     }
@@ -331,7 +338,7 @@ class UpdateControllerTest {
         }
     }
 
-    @Test fun disabledChannelNeverChecksRestoresOrInstallsEvenWithAVerifiedCachedApk() {
+    @Test fun withoutAPairedComputerChecksRestoreOrInstallNothingEvenWithAVerifiedCachedApk() {
         Fixture().use { f ->
             val enabled = f.controller()
             enabled.check()
@@ -340,8 +347,9 @@ class UpdateControllerTest {
             val before = receipt.readBytes()
             f.requests.clear()
             f.events.clear()
-            f.host.afterVerify = { error("A disabled channel must not verify or restore cached updates") }
-            val disabled = f.controller(manifestUrl = "")
+            f.host.afterVerify = { error("An unpaired computer must not verify or restore cached updates") }
+            f.available = false
+            val disabled = f.controller()
             disabled.onForeground()
             disabled.check()
             disabled.install()
@@ -355,7 +363,7 @@ class UpdateControllerTest {
             assertArrayEquals(before, receipt.readBytes())
 
             feedback(f, disabled, "no-channel", manual = true)
-            assertEquals("当前版本未配置更新地址，无法检查更新",
+            assertEquals("请先连接电脑",
                 f.events.filterIsInstance<NativeEvent.UpdateError>().single().message)
             disabled.install()
             assertEquals("idle", disabled.state())

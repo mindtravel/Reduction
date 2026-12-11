@@ -87,11 +87,6 @@ class CloudComputerGateway(
         return ssh.exec(profile, command)
     }
 
-    override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable {
-        if (profile == PROFILE) return AutoCloseable {}
-        return ssh.watchUpdates(profile, manifestUrl, onLine)
-    }
-
     override fun publicKey(): String = ssh.publicKey()
 
     override fun close() = ssh.close()

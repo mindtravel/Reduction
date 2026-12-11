@@ -48,7 +48,6 @@ class AccountComputerGatewayLifecycleTest {
             override fun info(profile: PcProfile) = PcInfo(hostname = "isolated")
             override fun exec(profile: PcProfile, command: String) = error("Unexpected SSH command")
             override fun send(profile: PcProfile, command: String, input: ByteArray) = error("Unexpected SSH send")
-            override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit) = AutoCloseable {}
             override fun publicKey() = "isolated"
             override fun close() { sshClosed.incrementAndGet() }
         }

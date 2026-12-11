@@ -19,7 +19,7 @@ const labels = {
 const feedbackLabels = {
   MF01:'手动检查', MF02:'手动检查成功且无可用更新', MF03:'再次检查',
   MF04:'自动检查无可用更新', MF05:'检查失败', MF06:'重试检查',
-  MF07:'手动检查未配置渠道', MF08:'读回已验证安装包',
+  MF07:'手动检查没有已配对电脑', MF08:'读回已验证安装包',
   MF09:'再次检查可用安装包', MF10:'手动加入在途检查', MF11:'自动检查开始',
 };
 const feedbackIds = ['manual-equal', 'manual-lower', 'manual-before-auto', 'auto-after-manual',
@@ -52,7 +52,7 @@ function feedbackTraces(report) {
       assert.equal(row.state, 'idle');
       assert.deepEqual(row.requests, []);
       assert.equal(errors.length, 1);
-      assert.match(errors[0].arguments[0], /未配置更新地址/);
+      assert.match(errors[0].arguments[0], /请先连接电脑/);
     } else {
       assert.equal(row.requests.filter(url => url.endsWith('manifest.json')).length, 1);
       if (row.id.includes('error')) {
@@ -141,6 +141,32 @@ test('production controller observations follow the documented install deferral 
   for (const id of ['U14','U15','U16']) assert(report.transitions.some(row=>row.event===id), model.location(id));
   model.machine.verifyTrace(report.transitions);
   assert.equal(report.explicitInstallCalls,2);
+});
+
+test('paired computer observations follow the documented source edges', async () => {
+  const utLabels = {
+    UT01:'安装阶段放入文件，最后换清单', UT02:'手机经配对连接读到更大的版本号',
+    UT03:'手机已是这一版，不下载', UT04:'经配对连接下载并续传',
+    UT05:'电脑连不上，保留已下载部分', UT06:'摘要不符，丢弃并保持当前版本',
+    UT07:'交给更新状态机 U06 或 U09',
+  };
+  const model = await readDocumentedMachine(new URL('../../../../docs/platform/android/update.md', import.meta.url),
+    {section:'更新来源状态机', labels:utLabels});
+  const report = await nativeReceipt('paired-source.json', 'PairedUpdateSourceTest');
+  assert.equal(report.status, 'passed');
+  model.machine.verifyCoverage(report.traces.map(row => row.records));
+  const byId = new Map(report.traces.map(row => [row.id, row.records]));
+  const evidence = id => byId.get(id)[0].evidence;
+  for (const id of ['UT02', 'UT03', 'UT05', 'UT06', 'UT07']) assert(byId.has(id), id);
+  assert.equal(evidence('UT02').manifestRequests, 1);
+  assert.match(evidence('UT02').pairedHostKey, /fixture-host-key/);
+  assert.deepEqual(evidence('UT03').fileRequests, []);
+  assert(evidence('UT05').rangeOffsets.includes(1000), 'Resume must start at the retained byte offset');
+  assert.equal(evidence('UT05').partialRetained, true);
+  assert.equal(evidence('UT05').stateAfterInterrupt, 'idle');
+  assert.equal(evidence('UT05').errorEventsAfterInterrupt, 0);
+  assert.equal(evidence('UT06').installAttempts, 0);
+  assert.equal(evidence('UT07').installAttempts, 0);
 });
 
 test('install preparation preserves ordinary text through a new composer instance', () => {
