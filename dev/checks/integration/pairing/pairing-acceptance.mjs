@@ -148,7 +148,7 @@ const steps = [
     type: 'gradle',
     module: 'android',
     classes: [
-      'com.mindtravel.reduction.platform.android.sync.PcConnectionGatewayTest',
+      'com.mindtravel.reduction.platform.android.sync.PhoneAccountPairingTest',
       'com.mindtravel.reduction.platform.android.sync.PhoneTaskAuthorityTest'
     ]
   },
@@ -191,6 +191,7 @@ const steps = [
     type: 'gradle',
     module: 'android',
     classes: [
+      'com.mindtravel.reduction.platform.android.sync.AccountComputerGatewayLifecycleTest',
       'com.mindtravel.reduction.platform.android.sync.PhoneSyncQueueCancellationTest'
     ]
   }

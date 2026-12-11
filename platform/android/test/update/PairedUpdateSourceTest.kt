@@ -30,7 +30,6 @@ import java.security.MessageDigest
 
 class PairedUpdateSourceTest {
     @get:Rule val temporary = TemporaryFolder()
-    private val key = ByteArray(32) { (it + 7).toByte() }
 
     private class Host(private val folder: File) : UpdateHost {
         var installed = 1L
@@ -47,10 +46,9 @@ class PairedUpdateSourceTest {
     }
 
     private class Computer(
-        var manifestText: String?,
+        val manifestText: String?,
         val files: Map<String, ByteArray>,
-        var available: Boolean = true,
-        var chunkSize: Int? = null
+        var available: Boolean = true
     ) : TestPcGateway() {
         val profile = PcProfile("fixture.invalid", 22, "fixture")
         val manifestRequests = java.util.concurrent.atomic.AtomicInteger()
@@ -87,9 +85,7 @@ class PairedUpdateSourceTest {
             fileRequests += name
             ranges += offset
             val body = files[name] ?: return PcCommandResult(22, "", "fixture 404")
-            val from = offset.coerceAtMost(body.size.toLong()).toInt()
-            val end = chunkSize?.let { minOf(body.size, from + it) } ?: body.size
-            val slice = body.copyOfRange(from, end)
+            val slice = body.copyOfRange(offset.coerceAtMost(body.size.toLong()).toInt(), body.size)
             val limit = interruptAfter
             if (limit != null && !interrupted) {
                 interrupted = true
@@ -107,14 +103,11 @@ class PairedUpdateSourceTest {
 
     private fun manifest(code: Int, bytes: ByteArray) = JSONObject()
         .put("versionName", "9.0.2").put("versionCode", code)
-        .put("apk", "Reduction-v9.0.2.apk").put("sha256", digest(bytes)).put("size", bytes.size.toLong())
-
-    private fun signed(manifest: JSONObject, signingKey: ByteArray = key) = JSONObject()
-        .put("manifest", manifest).put("signature", UpdateManifestSignature.sign(signingKey, manifest)).toString()
+        .put("apk", "Reduction-v9.0.2.apk").put("sha256", digest(bytes)).toString()
 
     private fun controller(host: Host, computer: Computer, events: MutableList<NativeEvent>): UpdateController {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        return UpdateController(host, PairedUpdateSource(computer, { computer.profile }) { key },
+        return UpdateController(host, PairedUpdateSource(computer) { computer.profile },
             { false }, TestEventSink(events), scope, Dispatchers.Unconfined, Dispatchers.Unconfined)
     }
 
@@ -127,7 +120,7 @@ class PairedUpdateSourceTest {
     @Test fun readsTheVerifiedPairedManifestAndDownloadsItsBytes() {
         val host = Host(temporary.newFolder())
         val bytes = ByteArray(300_000) { (it * 31 + 11).toByte() }
-        val computer = Computer(signed(manifest(2, bytes)), mapOf("Reduction-v9.0.2.apk" to bytes))
+        val computer = Computer(manifest(2, bytes), mapOf("Reduction-v9.0.2.apk" to bytes))
         val events = mutableListOf<NativeEvent>()
         val controller = controller(host, computer, events)
         controller.check()
@@ -147,7 +140,7 @@ class PairedUpdateSourceTest {
     @Test fun anUpToDateComputerMakesNoFileRequest() {
         val host = Host(temporary.newFolder())
         val bytes = "unused".toByteArray()
-        val computer = Computer(signed(manifest(1, bytes)), mapOf("Reduction-v9.0.2.apk" to bytes))
+        val computer = Computer(manifest(1, bytes), mapOf("Reduction-v9.0.2.apk" to bytes))
         val events = mutableListOf<NativeEvent>()
         controller(host, computer, events).check()
         assertEquals(1, computer.manifestRequests.get())
@@ -161,7 +154,7 @@ class PairedUpdateSourceTest {
     @Test fun anInterruptedDownloadKeepsBytesAndResumesFromTheOffset() {
         val host = Host(temporary.newFolder())
         val bytes = ByteArray(200_000) { (it * 17 + 3).toByte() }
-        val computer = Computer(signed(manifest(2, bytes)), mapOf("Reduction-v9.0.2.apk" to bytes))
+        val computer = Computer(manifest(2, bytes), mapOf("Reduction-v9.0.2.apk" to bytes))
         computer.interruptAfter = 1_000
         val events = mutableListOf<NativeEvent>()
         val controller = controller(host, computer, events)
@@ -186,7 +179,7 @@ class PairedUpdateSourceTest {
         val host = Host(temporary.newFolder())
         val advertised = ByteArray(180_000) { (it * 13 + 5).toByte() }
         val changed = ByteArray(180_000) { (it * 13 + 6).toByte() }
-        val computer = Computer(signed(manifest(2, advertised)), mapOf("Reduction-v9.0.2.apk" to changed))
+        val computer = Computer(manifest(2, advertised), mapOf("Reduction-v9.0.2.apk" to changed))
         val events = mutableListOf<NativeEvent>()
         val controller = controller(host, computer, events)
         controller.check(userInitiated = true)
@@ -202,7 +195,7 @@ class PairedUpdateSourceTest {
     @Test fun aVerifiedFileIsHandedToTheUpdateStateMachine() {
         val host = Host(temporary.newFolder())
         val bytes = ByteArray(160_000) { (it * 7 + 1).toByte() }
-        val computer = Computer(signed(manifest(2, bytes)), mapOf("Reduction-v9.0.2.apk" to bytes))
+        val computer = Computer(manifest(2, bytes), mapOf("Reduction-v9.0.2.apk" to bytes))
         val events = mutableListOf<NativeEvent>()
         val controller = controller(host, computer, events)
         controller.check()
@@ -214,41 +207,20 @@ class PairedUpdateSourceTest {
             JSONObject().put("state", controller.state()).put("installAttempts", host.installAttempts))
     }
 
-    @Test fun aManifestChangedAfterSigningNeverRequestsFiles() {
+    @Test fun cloudOrAccountRelayHasNoUpdateSource() {
         val host = Host(temporary.newFolder())
-        val bytes = ByteArray(200_000) { (it * 3 + 2).toByte() }
-        val manifest = manifest(2, bytes)
-        val envelope = JSONObject(signed(manifest)).put("manifest",
-            JSONObject(manifest.toString()).put("versionName", "9.0.3"))
-        val computer = Computer(envelope.toString(), mapOf("Reduction-v9.0.2.apk" to bytes))
+        val computer = Computer(manifest(2, ByteArray(1_000)), emptyMap())
         val events = mutableListOf<NativeEvent>()
-        val controller = controller(host, computer, events)
+        val source = PairedUpdateSource(computer) { PcProfile("cloud.invalid", 443, "reduction-sync") }
+        assertTrue(!source.available())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val controller = UpdateController(host, source, { false },
+            TestEventSink(events),
+            scope, Dispatchers.Unconfined, Dispatchers.Unconfined)
         controller.check(userInitiated = true)
-        assertEquals("error", controller.state())
-        assertEquals(0, computer.fileRequests.size)
-        assertEquals(0, host.installAttempts)
-        trace("UR02", listOf("UT01" to "Offered", "UR02" to "Offered"),
-            JSONObject().put("manifestRequests", computer.manifestRequests.get())
-                .put("fileRequests", 0).put("installAttempts", host.installAttempts))
-    }
-
-    @Test fun segmentedDownloadResumesFromTheOffsetAndReportsManifestProgress() {
-        val host = Host(temporary.newFolder())
-        val bytes = ByteArray(300_000) { (it * 19 + 1).toByte() }
-        val computer = Computer(signed(manifest(2, bytes)), mapOf("Reduction-v9.0.2.apk" to bytes), chunkSize = 100_000)
-        val events = mutableListOf<NativeEvent>()
-        val controller = controller(host, computer, events)
-        controller.check()
-        assertEquals("ready", controller.state())
-        assertEquals(listOf(0L, 100_000L, 200_000L), computer.ranges.toList())
-        val progress = events.filterIsInstance<NativeEvent.UpdateState>()
-            .filter { it.state == "downloading" }.map { it.progress }
-        assertTrue("progress should advance before completion: $progress", progress.any { it in 1..99 })
-        val saved = UpdateControllerTestState.read(host)
-        assertArrayEquals(bytes, saved.readBytes())
-        trace("UR03", listOf("UT01" to "Offered", "UT02" to "Known", "UR03" to "Fetched"),
-            JSONObject().put("rangeOffsets", JSONArray(computer.ranges))
-                .put("progressValues", JSONArray(progress)))
+        assertEquals(0, computer.manifestRequests.get())
+        assertEquals("请先连接电脑", events.filterIsInstance<NativeEvent.UpdateError>().single().message)
+        scope.cancel()
     }
 
     private object UpdateControllerTestState {

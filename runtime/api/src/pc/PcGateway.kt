@@ -4,10 +4,6 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import java.io.File
 
 interface PcGateway {
-    /** The profile the upper layers should use for [legacy], for example a relay profile without a direct address. */
-    fun profile(legacy: PcProfile): PcProfile = legacy
-    /** Which transport currently serves this profile: "ssh" or "relay". */
-    fun transport(profile: PcProfile): String = "ssh"
     fun connect(profile: PcProfile)
     fun connect(profile: PcProfile, cancellation: CancelSignal) {
         cancellation.ensureActive()

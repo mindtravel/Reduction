@@ -196,6 +196,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
         bridge = graph.bridge
         startupPhase("bridge") {
             webView.addJavascriptInterface(bridge, "Android")
+            com.mindtravel.reduction.platform.android.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
             PairingScanWebMessages.install(this, webView)
         }
         startupPhase("onStartup") { graph.onStartup() }

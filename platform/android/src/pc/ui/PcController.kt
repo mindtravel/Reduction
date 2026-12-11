@@ -27,7 +27,7 @@ class PcController(
     private val configuredProfile: () -> PcProfile = {
         settingsRepository.load().let { PcProfile(it.pcHost, it.pcPort, it.pcUser) }
     },
-    private val relaySelected: () -> Boolean = { false },
+    private val cloudSelected: () -> Boolean = { false },
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val checkTimeoutMs: Long = 10_000,
     private val freshnessMs: Long = 15_000,
@@ -69,10 +69,9 @@ class PcController(
     }
 
     @Synchronized fun statusJson(): String = JSONObject().put("state", state())
-        .put("transport", pcGateway.transport(profile()))
-        .put("sshConnected", pcGateway.transport(profile()) == "ssh" && pcGateway.isConnectedTo(profile()))
+        .put("transport", if (cloudSelected()) "cloud" else "ssh")
+        .put("sshConnected", !cloudSelected() && pcGateway.isConnectedTo(profile()))
         .put("generation", connectionGeneration)
-        .put("paired", pcGateway.pairedHostKey(profile()) != null)
         .put("checkedAt", checkedAt ?: JSONObject.NULL)
         .put("validForMs", if (state() == "connected") (validUntil - clock()).coerceAtLeast(0) else 0)
         .put("message", failureMessage).toString()
@@ -267,9 +266,9 @@ class PcController(
                     requestId?.let {
                         if (access == ComputerAccess.READY) emitter.onPcInfo(it,
                             com.mindtravel.reduction.runtime.api.pc.PcInfo(
-                                hostname = if (relaySelected()) "转接电脑" else target.host,
-                                user = if (relaySelected()) "" else target.user,
-                                hostKey = if (relaySelected()) "" else selectedKey.orEmpty(),
+                                hostname = if (cloudSelected()) "云端配对电脑" else target.host,
+                                user = if (cloudSelected()) "" else target.user,
+                                hostKey = if (cloudSelected()) "" else selectedKey.orEmpty(),
                                 relay = com.mindtravel.reduction.runtime.api.pc.RelayCheck(checkedAt!!)).toJson().toString())
                         else emitter.onPcError(it,
                             if (access == ComputerAccess.PAIRING_REQUIRED) "请先配对个人库" else "请在电脑授权这台手机")

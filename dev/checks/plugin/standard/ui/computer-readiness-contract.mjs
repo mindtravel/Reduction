@@ -69,6 +69,7 @@ try{
     delete window.Android.pcConnectionStatus;
   });
   await check('missing-status-api-cannot-confirm-ssh',null,'connected','connected','checking');
+  await check('missing-status-api-cannot-confirm-account',null,'account-connected','account-connected','checking');
   const missingApiBadge=await page.evaluate(()=>{
     window.uiReadiness.setPcConnection('connected');
     return {label:document.getElementById('pcPillText').textContent,
@@ -84,10 +85,12 @@ try{
   await check('expired-native-receipt',{...fresh,validForMs:0},'connected','connected','checking');
   await check('missing-native-verification-time',{...fresh,checkedAt:null},'connected','connected','checking');
   await check('verified-native-receipt-overrides-stale-disconnected-event',fresh,'unavailable','disconnected','connected',true);
+  await check('account-login-does-not-prove-desktop',null,'account-connected','account-connected','checking');
+  await check('account-grant-is-required',{...fresh,state:'authorization-required',transport:'account'},'account-connected','connected','authorization-required');
   await check('library-pairing-is-required',{...fresh,state:'pairing-required'},'connected','connected','pairing-required');
   await check('unknown-state-is-not-ready',{...fresh,state:'unrecognized-state'},'connected','connected','unrecognized-state');
-  await check('verified-relay-catalog-is-ready',{...fresh,transport:'relay',sshConnected:false},'connected','disconnected','connected',true);
-  await page.screenshot({path:path.join(output,'verified-relay.png')});
+  await check('verified-account-catalog-is-ready',{...fresh,transport:'account',sshConnected:false},'account-connected','disconnected','connected',true);
+  await page.screenshot({path:path.join(output,'verified-account.png')});
   await page.evaluate(()=>{window.readiness.detail={...window.readiness.detail,validForMs:0}});
   await page.waitForFunction(()=>!document.getElementById('pcPill').classList.contains('online'),{timeout:2500});
   report.cases.push({id:'periodic-native-expiry-readback',online:false});
@@ -189,7 +192,7 @@ try{
   report.cases.push({id:'legacy-host-info-is-neutral-in-english',...englishInfo});
   report.hostInformationRequests=englishInfo.requests;
   assert.deepEqual(report.errors,[]);assert.deepEqual(report.externalRequests,[]);
-  report.status='passed';console.log('PASS '+report.cases.length+' native receipt, stale event, relay, expiry, stop and visibility checks');
+  report.status='passed';console.log('PASS '+report.cases.length+' native receipt, stale event, account, expiry, stop and visibility checks');
 }catch(error){report.status='failed';report.error=error.message;throw error}
 finally{
   if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));

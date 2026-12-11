@@ -7,7 +7,7 @@ class UpdateUnavailable(message: String, cause: Throwable? = null) : Exception(m
 
 /**
  * The one place an update manifest and its files come from. The only production
- * implementation reads the paired computer directly or through the relay; tests supply a controlled computer.
+ * implementation reads the paired computer; tests supply a controlled computer.
  */
 interface UpdateSource {
     /** True only while a verified, paired computer connection can serve updates. */
@@ -17,14 +17,13 @@ interface UpdateSource {
     fun fetch(): UpdateManifest?
 
     fun download(manifest: UpdateManifest, destination: File, onProgress: (Int) -> Unit = {}): File =
-        downloadFile(manifest.apk, manifest.sha256, destination, onProgress, minBytes = 100_000, expectedSize = manifest.size)
+        downloadFile(manifest.apk, manifest.sha256, destination, onProgress, minBytes = 100_000)
 
     fun downloadFile(
         name: String,
         expectedSha256: String,
         destination: File,
         onProgress: (Int) -> Unit = {},
-        minBytes: Long = 1,
-        expectedSize: Long? = null
+        minBytes: Long = 1
     ): File
 }

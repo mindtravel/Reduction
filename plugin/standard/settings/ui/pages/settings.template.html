@@ -19,6 +19,19 @@
           <label class="field"><span>助手名称</span><input id="assistantName" maxlength="40" placeholder="Reduction" /></label>
         </div>
       </fieldset>
+      <fieldset class="settings-group" id="accountSettings" hidden>
+        <legend>Reduction 账户</legend>
+        <p id="accountStatus" role="status"></p>
+        <p id="accountUsername" translate="no" hidden></p>
+        <div class="settings-fields">
+          <button type="button" class="secondary-btn" id="accountSignIn" hidden>在浏览器登录</button>
+          <button type="button" class="secondary-btn" id="accountCancel" hidden>取消登录等待</button>
+          <button type="button" class="secondary-btn" id="accountSignOut" hidden>退出登录</button>
+          <button type="button" class="secondary-btn" id="accountRetry" hidden>重新检查</button>
+          <button type="button" class="secondary-btn" id="accountComputerCodes" hidden>手机连接码</button>
+        </div>
+        <p class="app-info">个人库和电脑仍需单独配对。</p>
+      </fieldset>
       <fieldset class="settings-group">
         <legend>模型</legend>
         <p class="settings-help">两个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。</p>

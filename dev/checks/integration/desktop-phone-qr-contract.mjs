@@ -12,8 +12,6 @@ const output = path.resolve(process.argv[2] || path.join(repo, 'dev/checks/plugi
 const assets = path.resolve(process.argv[3] || path.join(repo, 'build/generated/webAssets'));
 await fs.mkdir(output, {recursive: true});
 const syntheses = ['01', 'ab', '23', '79', 'ce', '21', '90'].map(pair => pair.repeat(16));
-const library = '2bc35c29-e3c1-4356-816f-f350c9cf6729';
-const relay = 'https://ai.example.test/Reduction/account/api';
 const peer = '0'.repeat(64);
 const invitationRequests = [];
 let invitationExpires = 0;
@@ -61,7 +59,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     invitationExpires = Date.now() + 300_000;
-    reply(res, {code: syntheses[nextCode++], library, relay});
+    reply(res, {code: syntheses[nextCode++]});
     return;
   }
   if (url.pathname === '/desktop-pairing-fixture') {
@@ -175,9 +173,9 @@ async function renderedQr(page, code, name) {
         rgba: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data)};
     }, Buffer.from(shot).toString('base64'));
     const decoded = jsQR(new Uint8ClampedArray(pixels.rgba), pixels.w, pixels.h, {inversionAttempts: 'dontInvert'});
-    assert.match(decoded?.data || '', /^reduction:pair:v3:[A-Za-z0-9_-]+$/);
-    const offer = JSON.parse(Buffer.from(decoded.data.slice('reduction:pair:v3:'.length), 'base64url'));
-    assert.deepEqual(offer, {version: 3, code, library, relay});
+    assert.match(decoded?.data || '', /^reduction:pair:v2:[A-Za-z0-9_-]+$/);
+    const offer = JSON.parse(Buffer.from(decoded.data.slice('reduction:pair:v2:'.length), 'base64url'));
+    assert.deepEqual(offer, {version: 2, code, transport: 'cloud'});
     return geometry;
   } finally { await qr.dispose(); }
 }

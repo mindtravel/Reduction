@@ -79,7 +79,7 @@ class UpdateControllerTest {
                 return UpdateManifest.decode(manifest)
             }
             override fun downloadFile(name: String, expectedSha256: String, destination: File,
-                                      onProgress: (Int) -> Unit, minBytes: Long, expectedSize: Long?): File {
+                                      onProgress: (Int) -> Unit, minBytes: Long): File {
                 requests += name
                 if (!available) throw UpdateUnavailable("请先连接电脑")
                 val body = when {

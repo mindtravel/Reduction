@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
 import {skinAssets} from '../../../../build/build-skins.mjs';
 import {documentCatalog} from '../../../../build/build-document-catalog.mjs';
@@ -31,9 +32,6 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH || (process.platform==='win32'?'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe':'/usr/bin/google-chrome'),headless:true});
 const report={keyboardModel:'layout viewport resized; no real Android IME or relay used',apkAssets,candidateAssets,layouts:[],behaviors:[],blockedExternalRequests:[],nonAssetRequests:[]};
-const code='abcd'.repeat(8);
-const library='2bc35c29-e3c1-4356-816f-f350c9cf6729';
-const relay='https://ai.example.test/Reduction/account/api';
 async function open(mode,skin,width,height,connected=true){
   const page=await browser.newPage();
   await page.setRequestInterception(true);
@@ -59,8 +57,6 @@ async function open(mode,skin,width,height,connected=true){
       pcLibraryStatus:()=>JSON.stringify({state:window.phoneFixture.libraryState,...window.phoneFixture.libraryProgress}),
       taskRead:(id,action,raw)=>{window.phoneFixture.requests.push({id,action,args:JSON.parse(raw)});},
     };
-    window.ReductionPairScanner={postMessage(id){window.phoneFixture.scanRequest=id;},
-      reply(result,extra={}){window.ReductionPairScanner.onmessage({data:JSON.stringify({id:window.phoneFixture.scanRequest,result,...extra})});}};
     document.getElementById('settingsSheet').classList.remove('hidden');
   },{skin,connected});
   await page.evaluate(async mode=>{
@@ -71,14 +67,15 @@ async function open(mode,skin,width,height,connected=true){
   return page;
 }
 async function geometry(page){return page.evaluate(()=>{
-  const button=document.getElementById('joinDesktopLibrary'),sheet=document.getElementById('pcSheet');
+  const input=document.getElementById('libraryInvitationCode'),button=document.getElementById('joinDesktopLibrary'),sheet=document.getElementById('pcSheet');
   const rect=node=>{const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,top:r.top,bottom:r.bottom,right:r.right};};
-  const box=rect(button),panel=rect(sheet),css=getComputedStyle(button);
+  const box=rect(button),field=rect(input),panel=rect(sheet),css=getComputedStyle(button);
   const visibleTop=Math.max(0,panel.top),visibleBottom=Math.min(innerHeight,panel.bottom);
   const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
-  return {viewport:{width:innerWidth,height:innerHeight},button:box,panel,
+  return {viewport:{width:innerWidth,height:innerHeight},field,button:box,panel,
     buttonText:button.textContent,buttonStyle:{display:css.display,background:css.backgroundColor,border:css.borderStyle,color:css.color,align:css.textAlign},
     buttonVisible:box.top>=visibleTop && box.bottom<=visibleBottom,buttonHit:hit===button||button.contains(hit),
+    inputVisible:field.top>=visibleTop && field.bottom<=visibleBottom,overlap:field.bottom>box.top,
     scroll:{top:sheet.scrollTop,height:sheet.scrollHeight,client:sheet.clientHeight}};
 });}
 async function reply(page,error){await page.evaluate(error=>{
@@ -88,11 +85,13 @@ async function reply(page,error){await page.evaluate(error=>{
 try {
   for(const mode of apkAssets?['apk','current']:['current'])for(const skin of ['handwritten_letter','white_minimal','black_minimal'])for(const [width,height] of [[390,844],[360,360]]){
     const page=await open(mode,skin,width,height,false);
+    await page.focus('#libraryInvitationCode');await page.type('#libraryInvitationCode','a'.repeat(32));
     const measured=await geometry(page);
     report.layouts.push({mode,skin,width,height,...measured});
     if(mode==='current'){
-      assert(measured.buttonVisible && measured.buttonHit,skin+' '+height+' scan button is not reachable');
-      assert.equal(measured.buttonText,'扫描电脑二维码');
+      assert(measured.buttonVisible && measured.buttonHit,skin+' '+height+' join button is not reachable');
+      assert(measured.inputVisible && !measured.overlap,skin+' '+height+' input/button overlap');
+      assert.equal(measured.buttonText,'连接电脑');
       const controls=JSON.parse(fs.readFileSync(path.join(root,'plugin/skin',skin,'skin.json'),'utf8')).controls;
       const rgb=hex=>'rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';
       assert.equal(measured.buttonStyle.background,rgb(controls.highlight),skin+' button fill was overridden');
@@ -103,6 +102,13 @@ try {
     }
     await page.screenshot({path:path.join(output,mode+'-'+skin+'-'+width+'x'+height+'.png')});
     await page.close();
+  }
+  // Test additional small viewports against the frozen APK without asserting a hypothetical IME configuration.
+  if(apkAssets)for(const height of [280,220]){
+    const page=await open('apk','handwritten_letter',360,height);
+    await page.focus('#libraryInvitationCode');await page.type('#libraryInvitationCode','b'.repeat(32));
+    report.layouts.push({mode:'apk',skin:'handwritten_letter',width:360,height,...await geometry(page)});
+    await page.screenshot({path:path.join(output,'apk-handwritten_letter-360x'+height+'.png')});await page.close();
   }
   const page=await open('current','handwritten_letter',360,360);
   const syncText=(id='pcLibraryStatus')=>page.$eval('#'+id,node=>node.textContent);
@@ -117,38 +123,79 @@ try {
     count:document.getElementById(node.id+'Count').lastElementChild.textContent
   }));
   assert.match(await syncText(),/先配对个人库/);
-  await page.click('#joinDesktopLibrary');
-  await page.evaluate(({code,library,relay})=>window.ReductionPairScanner.reply('ok',{code,library,relay}),{code,library,relay});
+  const valid='abcd-abcd-abcd-abcd-abcd-abcd-abcd-abcd';
+  await page.type('#libraryInvitationCode',valid);await page.keyboard.press('Enter');
   await page.waitForFunction(()=>window.phoneFixture.requests.length===1);
-  assert.equal(await page.evaluate(()=>window.phoneFixture.requests[0].action),'join-pairing');
-  assert.deepEqual(await page.evaluate(()=>window.phoneFixture.requests[0].args),{code,library,relay,direct:null});
+  await page.evaluate(()=>{const form=document.getElementById('phoneInvitationForm');form.requestSubmit();form.requestSubmit();});
+  assert.equal(await page.evaluate(()=>window.phoneFixture.requests.length),1);
   assert.equal(await page.$eval('#joinDesktopLibrary',n=>n.disabled),true);
+  assert.equal(await page.$eval('#libraryInvitationCode',n=>n.readOnly),true);
   assert.equal(await page.$eval('#phoneInvitationForm',n=>n.getAttribute('aria-busy')),'true');
   assert.match(await page.$eval('#joinDesktopLibrary',n=>n.textContent),/正在连接/);
+  assert.deepEqual(await page.evaluate(()=>window.phoneFixture.requests[0].args),{code:'abcd'.repeat(8)});
   await reply(page,'连接码已过期');
   await page.waitForFunction(()=>!document.getElementById('joinDesktopLibrary').disabled);
+  assert.equal(await page.$eval('#libraryInvitationCode',n=>n.value),valid);
   assert.equal(await page.$eval('#joinDesktopStatus',n=>n.textContent),'连接码已过期');
   await page.click('#joinDesktopLibrary');
-  await page.evaluate(({code,library,relay})=>window.ReductionPairScanner.reply('ok',{code,library,relay}),{code,library,relay});
   await page.waitForFunction(()=>window.phoneFixture.requests.length===2);
   await reply(page,null);
   await page.waitForFunction(()=>!document.getElementById('joinDesktopLibrary').disabled);
+  assert.equal(await page.$eval('#libraryInvitationCode',n=>n.value),'');
   assert.match(await page.$eval('#joinDesktopStatus',n=>n.textContent),/配对完成/);
-  await page.click('#joinDesktopLibrary');
-  await page.evaluate(()=>window.ReductionPairScanner.reply('outdated'));
-  assert.equal(await page.$eval('#joinDesktopStatus',n=>n.textContent),'请更新电脑端后重新出码');
   await libraryState('syncing');
   assert.match(await syncText(),/正在同步/);
+  assert.match(await syncText('cardLibrarySyncStatus'),/正在同步/);
+  assert.deepEqual(await bar(),{hidden:false,position:-1,count:''});
   await libraryState('syncing',{verifiedOriginals:1,totalOriginals:4});
   assert.deepEqual(await bar(),{hidden:false,position:0.25,count:'1 / 4'});
+  assert.deepEqual(await bar('cardLibraryProgress'),await bar());
+  await libraryState('syncing',{verifiedOriginals:4,totalOriginals:4});
+  assert.deepEqual(await bar(),{hidden:false,position:-1,count:'4 / 4'});
+  assert.match(await syncText(),/正在提交/);
+  await libraryState('retry');
+  assert.deepEqual(await bar(),{hidden:true,position:-1,count:''});
+  assert.match(await syncText(),/重试/);
+  assert.match(await syncText('cardLibrarySyncStatus'),/重试/);
+  await libraryState('syncing',{verifiedOriginals:0,totalOriginals:0});
+  assert.deepEqual(await bar(),{hidden:false,position:-1,count:''});
   await libraryState('synced');
   assert.deepEqual(await bar(),{hidden:false,position:1,count:''});
-  report.behaviors.push('scan-only pairing sends one join-pairing request with the code, library and relay; busy and failure states are distinct');
-  report.behaviors.push('an outdated QR asks for a new desktop code');
-  report.behaviors.push('library progress renders verified counts while scanning makes no workspace request');
+  assert.match(await syncText(),/个人库已同步/);
+  assert.match(await syncText('cardLibrarySyncStatus'),/没有个人卡片/);
+  await page.evaluate(async()=>{
+    window.Android.listCards=()=>JSON.stringify([
+      {id:'fixture-card',name:'同步来的卡片',purpose:'',chars:9,updatedAt:1,locked:false,prompt:false}
+    ]);
+    const ui=await import('/current/js/ui/ui.js');
+    const cards=await import('/current/js/features/cards/cards.js');
+    ui.showPage('cards');
+    cards.onChanged('');
+  });
+  await page.waitForFunction(()=>document.querySelector('#cardList .directory-label')?.textContent==='同步来的卡片');
+  assert.equal(await syncText('cardLibrarySyncStatus'),'');
+  assert.equal((await bar('cardLibraryProgress')).hidden,true);
+  await libraryState('syncing',{verifiedOriginals:1,totalOriginals:2});
+  assert.deepEqual(await bar('cardLibraryProgress'),{hidden:false,position:0.5,count:'1 / 2'});
+  await libraryState('waiting');
+  assert.equal((await bar('cardLibraryProgress')).hidden,true);
+  assert.equal(await page.evaluate(()=>window.phoneFixture.requests.length),2);
+  report.behaviors.push('SQLite progress shape renders verified counts, a non-determinate commit, and a completed bar without sending workspace requests');
+  report.behaviors.push('pairing, pending and retry remain distinct from a committed empty library; a saved card refreshes the visible directory');
+  report.behaviors.push('Enter submits exactly once; busy suppresses duplicate submits; failure keeps code; explicit retry succeeds');
+  await page.evaluate(()=>{window.phoneFixture.connected=false;document.getElementById('libraryInvitationCode').value='c'.repeat(32);document.getElementById('phoneInvitationForm').requestSubmit();});
+  await page.waitForFunction(()=>window.phoneFixture.requests.length===3);
+  assert.equal(await page.evaluate(()=>window.phoneFixture.requests[2].action),'join-cloud-pairing');
+  assert.deepEqual(await page.evaluate(()=>window.phoneFixture.requests[2].args),{code:'c'.repeat(32)});
+  assert.equal(await page.$eval('#pcConnectionSettings',n=>n.open),false);
+  await reply(page,null);
+  await page.waitForFunction(()=>!document.getElementById('joinDesktopLibrary').disabled);
+  assert.match(await page.$eval('#joinDesktopStatus',n=>n.textContent),/配对完成/);
+  report.behaviors.push('cloud pairing does not require an account or an already connected SSH transport');
+  await page.close();
   assert.deepEqual(report.blockedExternalRequests,[]);
   assert.deepEqual(report.nonAssetRequests,[]);
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2));
-  console.log('PASS '+report.layouts.length+' original/current layouts, current scan button skin tokens and scan-only relay pairing; no external or relay requests');
+  console.log('PASS '+report.layouts.length+' original/current layouts, current button skin tokens, Enter/busy/retry and account-free cloud pairing; no external or relay requests');
   console.log(output);
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

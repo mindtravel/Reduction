@@ -10,6 +10,12 @@ let pcRequestId = null;
 let fromSettings = false;
 let pairing = null;
 let pcStatusTimer = null;
+const accountConnectionStatus = new Map([
+  ['account-connected', '已通过账户连接电脑'],
+  ['account-connecting', '正在通过账户连接电脑…'],
+  ['account-retry', '账户连接暂未完成，应用会重试。'],
+  ['account-disconnected', '请重新登录已配对的账户。']
+]);
 
 if (!document.documentElement.classList.contains('desktop-client')) {
   androidInvitation(createWorkspaceClient(false).api);
@@ -29,25 +35,25 @@ export function refreshLibraryState(connection) {
   }
   const library = status?.state ?? callBridge('pcLibraryState');
   const current = callBridge('pcState');
-  let transport = detail?.state ?? current ?? connection;
-  if (!document.documentElement.classList.contains('desktop-client') && transport === 'connected' &&
+  const accountState = accountConnectionStatus.has(connection) || accountConnectionStatus.has(current);
+  let transport = detail?.state ?? (accountState ? current ?? connection : current ?? connection);
+  if (!document.documentElement.classList.contains('desktop-client') && ['connected','account-connected'].includes(transport) &&
       (!Number.isFinite(detail?.checkedAt) || !(detail.validForMs > 0))) transport = 'checking';
   const labels = {
     connected: '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
     'pairing-required': '请配对个人库', 'authorization-required': '请在电脑授权这台手机',
     unavailable: '电脑服务不可用', stopped: '电脑连接已停止', disconnected: '电脑未连接'
   };
-  const label = labels[transport];
-  const route = detail?.transport === 'ssh' ? (detail.sshConnected ? '直连 · ' : '直连未连接 · ') :
-    detail?.transport === 'relay' ? '转接 · ' : '';
+  const label = labels[transport] ?? accountConnectionStatus.get(transport);
+  const route = detail?.transport === 'ssh' ? (detail.sshConnected ? 'SSH 会话已建立 · ' : 'SSH 未连接 · ') :
+    detail?.transport === 'cloud' ? '云端配对 · ' :
+    detail?.transport === 'account' ? '账户连接 · ' : '';
   const verified = transport === 'connected' && Number.isFinite(detail?.checkedAt) ?
     ' · ' + new Date(detail.checkedAt).toLocaleTimeString() : '';
   if (label) ui.setPcStatus(route + label + verified, transport === 'connected' ? 'ok' : undefined);
   ui.setPcConnection(transport, detail);
-  const showProgress = !transport || !['disconnected','stopped'].includes(transport);
+  const showProgress = !transport || !['disconnected','stopped','account-disconnected'].includes(transport);
   ui.setPcLibraryState(library && !showProgress ? 'waiting' : library, showProgress ? status : null);
-  const remove = document.getElementById('removePairing');
-  if (remove) remove.hidden = detail?.paired !== true;
   return transport;
 }
 
@@ -67,6 +73,7 @@ export function openPc() {
   ui.els.pcHostInput.value = state.settings.pcHost || '';
   ui.els.pcPortInput.value = state.settings.pcPort || 22;
   ui.els.pcUserInput.value = state.settings.pcUser || '';
+  document.getElementById('pcHostFingerprint').value = '';
   ui.openSheet(ui.els.pcSheet, ui.els.pcBackdrop);
   ui.els.pcSheet.scrollTop = 0;
   ui.els.pcSheet.dispatchEvent(new Event('reduction-pc-open'));
@@ -105,9 +112,30 @@ function savePcFields(fields = pcFields()) {
   return true;
 }
 
+export function pairHost() {
+  const fields = pcFields();
+  const expected = document.getElementById('pcHostFingerprint').value.trim();
+  if (!fields.pcHost || !fields.pcUser || !/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(expected)) {
+    ui.toast('请填写 SSH 主机、用户及完整 SHA256 指纹');
+    return;
+  }
+  pcRequestId = uid();
+  pairing = {id:pcRequestId, fields};
+  ui.setPcStatus('正在核对主机指纹…');
+  ui.setPcOutput('');
+  callBridge('pcConfirmHostKey', pcRequestId, fields.pcHost, fields.pcPort, fields.pcUser, expected);
+}
+
 export function hostVerified(id) {
-  if (id !== pcRequestId) return;
+  if (id !== pcRequestId || pairing?.id !== id) return;
+  const fields = pairing.fields;
+  pairing = null;
+  const current = pcFields();
+  if (current.pcHost !== fields.pcHost || current.pcPort !== fields.pcPort || current.pcUser !== fields.pcUser) return;
+  if (!savePcFields(fields)) return;
+  document.getElementById('pcHostFingerprint').value = '';
   ui.setPcStatus('主机指纹已验证并保存', 'ok');
+  callBridge('pcInfo', pcRequestId);
 }
 
 export function testPc() {
@@ -131,21 +159,6 @@ export function copyPublicKey() {
   callBridge('copyText', key);
   ui.setPcOutput(key);
   ui.toast('公钥已复制');
-}
-
-export async function removePairing() {
-  const button = /** @type {HTMLButtonElement} */ (document.getElementById('removePairing'));
-  if (button) button.disabled = true;
-  try {
-    await createWorkspaceClient(false).api('remove-pairing', {});
-    ui.setPcStatus('已移除配对，请重新扫码');
-    ui.setPcOutput('');
-    refreshPcConnection();
-  } catch (error) {
-    ui.toast(error.message || '移除配对失败');
-  } finally {
-    if (button) button.disabled = false;
-  }
 }
 
 export function handlePcInfo(id, json) {

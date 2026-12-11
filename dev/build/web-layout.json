@@ -368,6 +368,10 @@
       "source": "plugin/standard/settings/ui/connections/pc.js"
     },
     {
+      "url": "js/features/settings/account.js",
+      "source": "plugin/standard/settings/ui/account.js"
+    },
+    {
       "url": "js/features/settings/desktop-phone-assistant.js",
       "source": "plugin/standard/settings/ui/desktop-phone-assistant.js"
     },

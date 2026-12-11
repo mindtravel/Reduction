@@ -289,10 +289,10 @@ export function setStatus(text) {
 
 export function setPcConnection(state, detail) {
   const desktop = document.documentElement.classList.contains('desktop-client');
-  const connected = state === 'connected' &&
+  const connected = (state === 'connected' || state === 'account-connected') &&
     (desktop || (Number.isFinite(detail?.checkedAt) && detail?.validForMs > 0));
-  const connecting = ['connecting', 'checking'].includes(state) ||
-    (!connected && state === 'connected');
+  const connecting = ['connecting', 'checking', 'account-connecting'].includes(state) ||
+    (!connected && ['connected', 'account-connected'].includes(state));
   const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
   els.pcPill.classList.remove('offline', 'connecting', 'online');
   els.pcPill.classList.add(next);

@@ -2,8 +2,8 @@ package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.BuildConfig
 
-/** Direct SSH pairing is local to the paired desktop, or one relay action on the paired server. */
-internal enum class PhoneBackendRoute(val path: String, val relayAction: String? = null) {
+/** Direct SSH pairing is local to the paired desktop and has no account relay action. */
+internal enum class PhoneBackendRoute(val path: String, val accountAction: String? = null) {
     HEALTH("personal/health", "health"),
     PAIR("personal/pair"),
     JOIN("personal/join", "join"),
@@ -35,27 +35,13 @@ internal class PhoneBackendEndpoint(val port: Int, windows: Boolean = false) {
         return "$curl -sS -f -m 600 --noproxy '*' -H 'X-Reduction: 1'$range $base/update/file?name=$name"
     }
 
-    fun relayAction(url: String): String? = PhoneBackendRoute.entries.find { url == base + it.path }?.relayAction
+    fun accountAction(url: String): String? = PhoneBackendRoute.entries.find { url == base + it.path }?.accountAction
 
     companion object {
         private val UPDATE_FILE = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-        private val UPDATE_NAME_ARG = Regex("[?&]name=([^&\\s]+)")
-        private val UPDATE_OFFSET_ARG = Regex(" -r (\\d+)-")
         val configured = PhoneBackendEndpoint(BuildConfig.PHONE_BACKEND_PORT)
         private val relayAlternate = PhoneBackendEndpoint(BuildConfig.RELAY_ALTERNATE_PORT)
 
-        fun relayAction(url: String): String? = configured.relayAction(url) ?: relayAlternate.relayAction(url)
-
-        /** A relay does not run curl, so these read the paired-desktop command directly. */
-        fun isUpdateManifest(command: String): Boolean = command.trimEnd().endsWith("/update/manifest")
-
-        fun updateFileName(command: String): String? {
-            if (!command.contains("/update/file?")) return null
-            return UPDATE_NAME_ARG.find(command)?.groupValues?.get(1)
-                ?.takeIf(UPDATE_FILE::matches)
-        }
-
-        fun updateFileOffset(command: String): Long =
-            UPDATE_OFFSET_ARG.find(command)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        fun relayAction(url: String): String? = configured.accountAction(url) ?: relayAlternate.accountAction(url)
     }
 }

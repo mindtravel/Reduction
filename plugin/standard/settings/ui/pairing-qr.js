@@ -1,19 +1,19 @@
 import qrcode from '../../../vendor/qrcode-generator/qrcode.mjs';
 
-function directValue(direct) {
-  if (direct === null || direct === undefined) return null;
-  if (typeof direct !== 'object') throw new TypeError('无效的手机直连路由');
-  const host = typeof direct.host === 'string' ? direct.host.trim() : '';
-  const user = typeof direct.user === 'string' ? direct.user.trim() : '';
-  const hostKey = typeof direct.hostKey === 'string' ? direct.hostKey.trim() : '';
-  const port = Number(direct.port);
+function routeValue(route) {
+  if (route === null || route === undefined) return {transport: 'cloud'};
+  if (typeof route !== 'object' || route.transport !== 'tailscale') throw new TypeError('无效的手机配对路由');
+  const host = typeof route.host === 'string' ? route.host.trim() : '';
+  const user = typeof route.user === 'string' ? route.user.trim() : '';
+  const hostKey = typeof route.hostKey === 'string' ? route.hostKey.trim() : '';
+  const port = Number(route.port);
   if (!host || host.length > 253 || /[\x00-\x1f\x7f-\x9f]/.test(host) ||
       !user || user.length > 128 || /[\x00-\x1f\x7f-\x9f]/.test(user) ||
       !Number.isInteger(port) || port < 1 || port > 65535 ||
       !/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(hostKey)) {
-    throw new TypeError('无效的手机直连路由');
+    throw new TypeError('无效的手机配对路由');
   }
-  return {host, port, user, hostKey};
+  return {transport: 'tailscale', host, port, user, hostKey};
 }
 
 function base64Url(value) {
@@ -23,26 +23,16 @@ function base64Url(value) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function pairingQrPayload(code, {library, relay, direct = null} = {}) {
+export function pairingQrPayload(code, route = null) {
   if (typeof code !== 'string' || code.length !== 32 || !/^[0-9a-f]{32}$/.test(code)) {
     throw new TypeError('无效的手机配对连接码');
   }
-  if (typeof library !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(library)) {
-    throw new TypeError('无效的电脑个人库标识');
-  }
-  const base = typeof relay === 'string' ? relay.trim().replace(/\/+$/, '') : '';
-  if (!base.startsWith('https://') || base.length > 512 || /\s/.test(base)) {
-    throw new TypeError('无效的转接地址');
-  }
-  const route = directValue(direct);
-  const value = {version: 3, code, library, relay: base};
-  if (route) value.direct = route;
-  return 'reduction:pair:v3:' + base64Url(JSON.stringify(value));
+  return 'reduction:pair:v2:' + base64Url(JSON.stringify({version: 2, code, ...routeValue(route)}));
 }
 
-export function paintPairingQr(canvas, code, offer = {}) {
+export function paintPairingQr(canvas, code, route = null) {
   const qr = qrcode(0, 'M');
-  qr.addData(pairingQrPayload(code, offer), 'Byte');
+  qr.addData(pairingQrPayload(code, route), 'Byte');
   qr.make();
   const modulePixels = 6;
   const borderModules = 4;
