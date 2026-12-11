@@ -106,14 +106,10 @@ class WindowsCandidateTest(unittest.TestCase):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b"committed verification input")
-        excluded = self.root / "dev/checks/support/browser/evidence/report.json"
-        excluded.parent.mkdir(parents=True)
-        excluded.write_bytes(b"historical output omitted from source archive")
         git("init", "-q")
         git("add", "device", "dev")
         git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
         commit = git("rev-parse", "HEAD")
-        excluded.unlink()
         with patch.object(windows, "run_native", side_effect=self.run_checker):
             self.build(commit=commit, source_version=self.fingerprint)
             for name in verification_inputs:

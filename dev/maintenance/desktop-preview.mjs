@@ -136,9 +136,8 @@ async function syncBuildSource() {
   const select = [
     "import sys; from pathlib import Path",
     "sys.path.insert(0, 'dev/release')",
-    "from source_archive import git, selected",
-    "paths=git(Path.cwd(), 'ls-files','-co','-z','--exclude-standard').decode('utf-8').split(chr(0))",
-    "sys.stdout.buffer.write(chr(0).join(p for p in paths if p and selected(p)).encode('utf-8'))",
+    "from source_archive import inventory",
+    "sys.stdout.buffer.write(chr(0).join(inventory(Path.cwd())).encode('utf-8'))",
   ].join('\n');
   const list=spawnSync(cfg.python ?? 'python',['-B','-c',select],{cwd:repo,encoding:'utf8',windowsHide:true,maxBuffer:16*1024*1024});
   if(list.error)throw list.error;

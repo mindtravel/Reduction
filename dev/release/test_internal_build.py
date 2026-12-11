@@ -490,7 +490,8 @@ class InternalBuildTest(unittest.TestCase):
             "settings.gradle.kts": "fixture\n",
             "version.properties": "versionName=1.2.3\nversionCode=73\n",
             "shared/application/src/main/A.kt": "before\n",
-            ".gitignore": "ignored.kt\n",
+            ".gitignore": "ignored.kt\nbuild/\n!/dev/checks/dev/build/\nnode_modules/\nlocal.env\nkeystore.properties\n/.local/\n"
+                          "screenshots/\nevidence/\n/dev/verification/\n",
         }.items():
             self.write(name, data)
         self.git("add", ".")
@@ -508,10 +509,10 @@ class InternalBuildTest(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(content.encode())
 
-    def test_freeze_captures_worktree_bytes_without_keys_ignored_assets_or_links(self):
+    def test_freeze_captures_worktree_bytes_without_ignored_files_or_links(self):
         self.write("shared/application/src/main/A.kt", "dirty\r\n")
         self.write("device/android/src/main/New.kt", "new\n")
-        for path in ["device/android/src/main/assets/token.key", "device/android/src/main/ignored.kt", "device/android/build/report.kt",
+        for path in ["device/android/src/main/ignored.kt", "device/android/build/report.kt",
                      "local.env", "keystore.properties", ".local/share/reduction/profile.json",
                      "dev/checks/node_modules/module/index.js", "dev/checks/shared/web/screenshots/old.png",
                      "dev/checks/device/windows/evidence/report.json",
@@ -528,7 +529,7 @@ class InternalBuildTest(unittest.TestCase):
                           "dev/checks/dev/build/skin-catalog.test.mjs", "shared/web/contracts/bridge-contract.ts"]
         for name in frontend_files:
             self.write(name, "frozen frontend input")
-        self.git("add", "-f", "device/android/src/main/assets/token.key")
+        self.git("add", "-f", "local.env")  # Forcing an ignored file into the index does not make it source.
         src = self.root/"snapshot"
         records = inventory(self.repo)
         archive = self.root/"source.tar"

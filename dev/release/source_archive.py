@@ -28,74 +28,10 @@ def model_input_paths(android):
 
 # The model recipe produces these ignored compiler inputs under either supported checkout layout.
 MODEL_INPUTS = set(model_input_paths("platform/android") + model_input_paths("device/android") + model_input_paths("app"))
-LEGACY_ROOT_FILES = {"build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"}
-ROOT_FILES = {
-    "LICENSE",
-    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "dev/release/version.properties",
-    "gradlew", "gradlew.bat",
-    "docs/plugin/standard/tasks/question-inbox.md", "docs/platform/windows/pet-reply.md",
-    # Read by behaviour checks that build against the frozen source.
-    "docs/plugin/standard/cards/card-directory.md", "docs/overview/mermaid.min.js",
-    "docs/plugin/standard/settings/shared-model-settings.md",
-    "docs/data/sync/model-settings.md",
-    "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
-    "docs/plugin/harness/superagent-beta.md",
-    "docs/plugin/harness/model-harness-protocol.md",
-    "docs/plugin/model/model-harness-boundary.md",
-    "docs/plugin/standard/settings/model-resolution.md",
-    "docs/overview/task-result-delivery.md",
-    "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
-    "docs/plugin/standard/chat/attachments.md",
-    "docs/plugin/standard/chat/chat-input-performance.md",
-    "docs/plugin/standard/voice/gpt-realtime.md",
-    "docs/plugin/standard/settings/plugin-pages.md",
-    "docs/data/storage/card-management.md",
-    "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
-    "docs/logging/diagnostics/README.md",
-    "docs/plugin/harness/agent-company/superagent-sessions.md",
-    "docs/plugin/harness/agent-company/superagent-runtime.md",
-    "docs/plugin/harness/agent-company/superagent-management-api.md",
-    "docs/plugin/harness/agent-company/superagent-management.md",
-    "docs/plugin/standard/tasks/superagent-management.md",
-    "docs/plugin/standard/tasks/superagent-workspace-ui.md",
-    "docs/plugin/harness/agent-company/superagent-desktop-host.md",
-    "docs/plugin/harness/agent-company/superagent-conversation-delivery.md",
-    "docs/plugin/harness/agent-company/superagent-assistant-tools.md",
-    "docs/plugin/harness/agent-company/superagent-tools.md",
-    "docs/platform/windows/superagent-workspaces.md",
-    "docs/platform/android/assistant-workspaces.md",
-    "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
-    "services/account/deploy/publish-proxy.py", "services/account/deploy/test_publish_proxy.py",
-    "services/account/deploy/Caddyfile.fragment", "dev/deploy/proxy_config.py",
-    "docs/dev/release-downloads.md", "docs/dev/release-boundary.md", "docs/dev/release-migration.md",
-    "docs/platform/android/ssh-transport.md",
-    "docs/platform/android/computer-connection.md",
-    "docs/platform/android/phone-control-retry.md",
-    "dev/checks/package.json", "dev/checks/package-lock.json",
-    # The committed profile example is the shape the desktop and benchmark start from;
-    # it is the only tracked path under dev/local (everything else there is secret or local state).
-    "dev/local/profile-template.example/integrations.json", "dev/local/profile-template.example/settings.json", "dev/local/profile-template.example/workflow/tools.json", "dev/local/profile-template.example/workflow/workspaces.json",
-}
 APP_MODULE_DIRS = ("app/desktop-host/", "app/desktop-superagent-host/", "app/desktop-common/")
-SOURCE_DIRS = APP_MODULE_DIRS + (
-    "device/android/src/", "config/", "plugin/core/src/",
-    "shared/web/", "device/windows/src/",
-    "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
-    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/", "tests/",
-    "dev/maintenance/", "dev/device/", "dev/workflow/",
-    "platform/",
-    "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
-    "docs/overview/", "docs/dev/", "services/account/",
-)
-SKIP_DIRS = {
-    "build", "dist", "out", "node_modules", "target", "__pycache__", "backup", "backups", "keystore",
-    "runtime", "runtime-data", "venv", "secrets", "credentials", "userdata", "user-data", "captures", "staging", "logs", "personal-log", "native-agent-runs",
-}
-SECRET_NAMES = {"local.env", "local.properties", "keystore.properties", "auth.json", "credentials.json",
-                "service-account.json", "secrets.json", "secrets.yml", "secrets.yaml", "credentials.yml", "credentials.yaml",
-                "id_rsa", "id_ed25519", "id_ecdsa", "known_hosts", "authorized_keys"}
-SECRET_SUFFIXES = {".env", ".jks", ".keystore", ".p12", ".pfx", ".pem", ".key", ".sqlite", ".sqlite3",
-                   ".db", ".log", ".bak", ".apk", ".exe", ".pyc", ".class", ".header", ".ppk", ".p8", ".token"}
+# What a build leaves behind inside a snapshot. Two tracked folders are themselves named `build`.
+GENERATED_DIRS = {"build", "node_modules", "__pycache__", ".gradle", ".git", ".kotlin"}
+TRACKED_BUILD_DIRS = ("dev/build/", "dev/checks/dev/build/")
 
 
 def safe_name(name):
@@ -105,62 +41,12 @@ def safe_name(name):
 
 
 def selected(name):
+    """Source is what git tracks. This only tells a snapshot's build output apart from it."""
     require(safe_name(name), "Invalid Git input path")
-    if name in (".gitattributes",):
-        return True  # Preserve checkout rules.
-    if name in (".githooks/pre-commit", ".githooks/pre-push"):
-        # The release checks exercise these hooks from the frozen tree too, where there is
-        # no .git to supply them, so the hooks travel with the source.
-        return True
-    if name.startswith("runtime/api/resources/prompts/catalog/") and (
-            name.endswith(".txt") or name.endswith(".json")):
-        # Catalog ids may use a `runtime/` namespace. The catalog is source, not runtime data;
-        # dropping its bodies makes ModelText fail at class initialization in the frozen tree.
-        return True
-    p = PurePosixPath(name)
-    if name == "dev/release/requirements.env":
-        return True  # The committed contract template is source, not a local .env secret.
-    # A mirrored build-tool test directory is source, while its nested build outputs are not.
-    workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}
-    if p.parts[:4] == ("dev", "checks", "dev", "build"):
-        source_parts = p.parts[4:]
-    elif p.parts[:3] == ("dev", "checks", "runtime"):
-        source_parts = p.parts[3:]
-    elif p.parts[:4] == ("plugin", "harness", "superagent", "runtime"):
-        source_parts = p.parts[4:]
-    elif p.parts[:5] == ("tests", "plugin", "harness", "superagent", "runtime"):
-        source_parts = p.parts[5:]
-    elif re.fullmatch(r"runtime/[^/]+/(?:[^/]*\.gradle\.kts|(?:src|resources|test)/.+)", name):
-        # The top-level runtime namespace is production source, not a user runtime-data directory.
-        source_parts = p.parts[1:]
-    else:
-        source_parts = p.parts[2:] if workflow or p.parts[:2] == ("dev", "build") else p.parts
-    if (any(part.startswith(".") or part.lower() in SKIP_DIRS for part in source_parts)
-            or p.name.lower() in SECRET_NAMES or p.suffix.lower() in SECRET_SUFFIXES
-            or ".local." in p.name.lower() or p.name.lower().startswith(("local.env", ".env"))
-            or p.name.lower().endswith(("-wal", "-shm", "-journal"))):
-        return False
-    if name in ROOT_FILES or name in LEGACY_ROOT_FILES or name in MODEL_INPUTS or workflow:
-        return True
-    if p.parent == PurePosixPath("plugin/core") and p.name.endswith(".gradle.kts"):
-        return True
-    if p.parent in (PurePosixPath("dev/checks/shared/web/design-baselines"),
-                     PurePosixPath("dev/checks/plugin/standard/ui/design-baselines")):
-        return p.suffix == ".png"
-    if p.parts[:2] == ("dev", "checks") and {
-        "screenshots", "evidence"
-    }.intersection(p.parts[2:-1]):
-        return False
-    if re.fullmatch(r"shared/[^/]+/(build\.gradle\.kts|src/.+)", name):
-        return True
-    if p.parent == PurePosixPath("buildSrc") and p.name.endswith(".gradle.kts"):
-        return True
-    if p.parts[:2] == ("device", "windows") and len(p.parts) == 3:
-        return p.suffix in {".ps1", ".sh", ".cmd", ".cs", ".py", ".ico", ".lock", ".json"}
-    # settings.gradle.kts discovers app modules by their build files.
-    if re.fullmatch(r"app/[^/]+/(?:(?:build\.gradle(?:\.kts)?)|(?:src|resources|test)/.+)", name):
-        return True
-    return name.startswith(SOURCE_DIRS)
+    for prefix in TRACKED_BUILD_DIRS:
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    return not GENERATED_DIRS.intersection(PurePosixPath(name).parts[:-1])
 
 
 def git(repo, *args):
