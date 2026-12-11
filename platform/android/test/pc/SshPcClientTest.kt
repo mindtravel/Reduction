@@ -26,6 +26,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.util.ArrayDeque
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -310,20 +311,24 @@ class SshPcClientTest {
         } finally { gate.countDown(); pool.shutdownNow(); pool.awaitTermination(2, TimeUnit.SECONDS); client.close() }
     }
 
-    @Test fun watchHandshakeCannotPublishAfterClose() {
-        val entered = CountDownLatch(1)
-        val finish = CountDownLatch(1)
-        val candidate = ControlledSession { ControlledChannel() }
-        val client = client { _, _, _ -> entered.countDown(); check(finish.await(5, TimeUnit.SECONDS)); candidate }
-        val pool = Executors.newSingleThreadExecutor()
+    @Test fun receivePinnedStreamsRawBytesAndAppendsAtAResumeOffset() {
+        val payload = ByteArray(150_000) { (it * 37 + 9).toByte() }
+        val extra = ByteArray(50_000) { (it * 11 + 2).toByte() }
+        val queue = ArrayDeque<ChannelExec>().apply {
+            add(ControlledChannel(payload = payload))
+            add(ControlledChannel(payload = extra))
+        }
+        val session = ControlledSession { queue.removeFirst() }
+        val client = client { _, _, _ -> session }
         try {
-            val request = pool.submit<AutoCloseable> { client.watchUpdates(profile, "https://fixture.invalid/manifest.json") {} }
-            assertTrue(entered.await(1, TimeUnit.SECONDS))
-            client.close()
-            finish.countDown()
-            assertTrue(failure(request) is CancellationException)
-            assertTrue(candidate.disconnected.get() > 0)
-        } finally { finish.countDown(); pool.shutdownNow(); pool.awaitTermination(2, TimeUnit.SECONDS); client.close() }
+            val first = temporary.newFile("download.bin")
+            assertEquals(0, client.receivePinned(profile, fingerprint, "fixture-command", first).exitCode)
+            assertArrayEquals(payload, first.readBytes())
+            val resumed = File(temporary.root, "resumed.bin").apply { writeBytes(payload) }
+            assertEquals(0, client.receivePinned(profile, fingerprint, "fixture-command",
+                resumed, append = true).exitCode)
+            assertArrayEquals(payload + extra, resumed.readBytes())
+        } finally { client.close() }
     }
 
     private class ControlledChannel(
@@ -332,7 +337,8 @@ class SshPcClientTest {
         private val status: Int = 0,
         private val gate: CountDownLatch? = null,
         private val ignoreDisconnect: Boolean = false,
-        private val failRead: Boolean = false
+        private val failRead: Boolean = false,
+        private val payload: ByteArray? = null
     ) : ChannelExec() {
         val reading = CountDownLatch(1)
         val disconnected = AtomicInteger()
@@ -349,7 +355,7 @@ class SshPcClientTest {
             if (!ignoreDisconnect) gate?.countDown()
         }
         override fun getInputStream(): InputStream {
-            val source = ByteArrayInputStream(output.toByteArray())
+            val source = ByteArrayInputStream(payload ?: output.toByteArray())
             return object : InputStream() {
                 override fun read(): Int {
                     reading.countDown()

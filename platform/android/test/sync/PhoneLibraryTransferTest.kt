@@ -56,7 +56,6 @@ class PhoneLibraryTransferTest {
             override fun info(profile: PcProfile) = error("unused")
             override fun exec(profile: PcProfile,command: String) = error("unpinned command")
             override fun send(profile: PcProfile,command: String,input: ByteArray) = error("unpinned send")
-            override fun watchUpdates(profile: PcProfile,manifestUrl: String,onLine: (String)->Unit) = error("unused")
             override fun sendToPinnedHost(profile: PcProfile,hostKey: String,command: String,input: ByteArray,cancellation: CancelSignal?): String {
                 assertEquals("test-host",hostKey)
                 val route = command.substringAfterLast('/')
@@ -139,7 +138,6 @@ class PhoneLibraryTransferTest {
             override fun info(profile: PcProfile) = error("unused")
             override fun exec(profile: PcProfile,command: String) = error("unpinned command")
             override fun send(profile: PcProfile,command: String,input: ByteArray) = error("unpinned send")
-            override fun watchUpdates(profile: PcProfile,manifestUrl: String,onLine: (String)->Unit) = error("unused")
             override fun sendToPinnedHost(profile: PcProfile,hostKey: String,command: String,input: ByteArray,cancellation: CancelSignal?): String {
                 assertEquals("pinned",hostKey)
                 val route = command.substringAfterLast('/')

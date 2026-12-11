@@ -4,7 +4,6 @@ import android.webkit.WebView
 import com.mindtravel.reduction.platform.android.app.AppCore
 import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 import com.mindtravel.reduction.platform.android.update.AssetUpdater
-import com.mindtravel.reduction.platform.android.update.UpdateClient
 import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
 import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
 import com.mindtravel.reduction.platform.android.ui.bridge.CardBridge
@@ -32,11 +31,10 @@ class AppGraph(
     val core = AppCore.get(activity)
     private val emitter = JsEmitter(webView)
 
-    private val updateClient = UpdateClient()
     private val updateController = UpdateController(
         host = activity,
-        client = updateClient,
-        updateAssets = AssetUpdater(activity, updateClient, emitter)::updateIfNeeded,
+        source = core.updateSource,
+        updateAssets = AssetUpdater(activity, core.updateSource, emitter)::updateIfNeeded,
         emitter = emitter,
         scope = scope
     )
@@ -73,7 +71,7 @@ class AppGraph(
 
     init {
         core.ui.attach(events = emitter, permissions = activity, approvals = activity)
-        core.pc.onUpdateSignal = { updateController.check() }
+        core.pc.onVerified = { updateController.onComputerVerified() }
     }
 
     fun onStartup() {
@@ -91,7 +89,7 @@ class AppGraph(
 
     /** The screen is going away; the conversation carries on without it. */
     fun dispose() {
-        core.pc.onUpdateSignal = {}
+        core.pc.onVerified = {}
         core.ui.detach(emitter)
     }
 }

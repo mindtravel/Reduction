@@ -1,7 +1,6 @@
 import com.mindtravel.reduction.buildlogic.GenerateWebAssets
 import com.mindtravel.reduction.buildlogic.StageWebAssets
 import com.mindtravel.reduction.buildlogic.GenerateLauncherIcons
-import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -50,17 +49,6 @@ tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.
     dependsOn(writeTraceVersion)
 }
 
-// Explicitly passing an empty value builds without an update channel.
-val updateManifestUrl = providers.gradleProperty("updateManifestUrl").orNull
-    ?: "https://ai.7-sunday.com/Reduction/manifest.json"
-if (updateManifestUrl.isNotEmpty()) {
-    val uri = runCatching { URI(updateManifestUrl) }.getOrNull()
-    require(uri?.host != null && uri.scheme.equals("https", true) &&
-        uri.rawUserInfo == null && uri.rawFragment == null) {
-        "updateManifestUrl must be an HTTPS URL"
-    }
-}
-
 android {
     sourceSets.getByName("main").java.setSrcDirs(listOf("src"))
     sourceSets.getByName("main").manifest.srcFile("AndroidManifest.xml")
@@ -86,7 +74,6 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
         buildConfigField("String", "PHONE_BACKEND_HOST", "\"$phoneBackendHost\"")
         buildConfigField("int", "PHONE_BACKEND_PORT", phoneBackendPort.toString())
         buildConfigField("int", "RELAY_ALTERNATE_PORT", relayAlternatePort.toString())
@@ -120,10 +107,6 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".beta"
             matchingFallbacks += "release"
-            val betaUrl = updateManifestUrl.takeIf { it.isNotEmpty() }?.let {
-                URI(it).resolve("beta/manifest.json").toASCIIString()
-            }.orEmpty()
-            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$betaUrl\"")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -133,7 +116,6 @@ android {
             applicationIdSuffix = ".internal"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "debug"
-            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"\"")
         }
     }
 
@@ -254,7 +236,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     val updateEvidence = layout.buildDirectory.dir("reports/update-controller/$name")
-    val updateReceipts = listOf("controller.json", "assets.json", "manual-feedback.json").map { filename ->
+    val updateReceipts = listOf("controller.json", "assets.json", "manual-feedback.json", "paired-source.json").map { filename ->
         updateEvidence.map { it.file(filename) }
     }
     environment("REDUCTION_UPDATE_EVIDENCE_DIR", updateEvidence.get().asFile.absolutePath)

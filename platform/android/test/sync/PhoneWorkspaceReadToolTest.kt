@@ -243,7 +243,6 @@ class PhoneWorkspaceReadToolTest {
         override fun info(profile: PcProfile): PcInfo = error("Unexpected info")
         override fun exec(profile: PcProfile, command: String): String = error("Unpinned execution")
         override fun send(profile: PcProfile, command: String, input: ByteArray): String = error("Unpinned send")
-        override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable = error("Unexpected update")
         override fun close() = Unit
 
         companion object { const val TURN = "workspace-read-turn" }

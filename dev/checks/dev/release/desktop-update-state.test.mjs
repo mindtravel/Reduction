@@ -51,7 +51,7 @@ test('desktop placement and routing follow the documented paired-computer edges'
 
   const documented = await readDocumentedMachine(
     new URL('../../../../docs/platform/android/update.md', import.meta.url),
-    {section: '电脑更新状态机（UT01–UT07）', labels});
+    {section: '更新来源状态机', labels});
 
   const traces = [];
   for (const row of routes.cases) {

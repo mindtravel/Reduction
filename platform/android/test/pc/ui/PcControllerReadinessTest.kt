@@ -49,7 +49,6 @@ class PcControllerReadinessTest {
             override fun info(profile: PcProfile) = PcInfo(hostname = "fixture")
             override fun exec(profile: PcProfile, command: String) = "command output"
             override fun send(profile: PcProfile, command: String, input: ByteArray) = error("unexpected send")
-            override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit) = AutoCloseable {}
             override fun publicKey() = "fixture-phone"
             override fun pairedHostKey(profile: PcProfile) = "fixture-pin-" + profile.host + pinSuffix
             override fun close() { transportAlive = false }
@@ -66,7 +65,7 @@ class PcControllerReadinessTest {
                 signals += signal
                 checked.countDown()
                 verify(profile, signal)
-            }, "", configuredProfile = ::profile, cloudSelected = { account }, clock = time::get,
+            }, configuredProfile = ::profile, cloudSelected = { account }, clock = time::get,
             checkTimeoutMs = timeout, ioDispatcher = dispatcher)
         private val initialObservation = JSONObject(controller.statusJson())
         fun observe(event: String, details: JSONObject = JSONObject()) {

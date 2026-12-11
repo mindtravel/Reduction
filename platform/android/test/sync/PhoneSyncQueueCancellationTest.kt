@@ -49,7 +49,6 @@ class PhoneSyncQueueCancellationTest {
             override fun info(profile: PcProfile) = error("unused")
             override fun exec(profile: PcProfile,command:String) = error("unused")
             override fun send(profile: PcProfile,command:String,input:ByteArray) = error("unpinned")
-            override fun watchUpdates(profile: PcProfile,manifestUrl:String,onLine:(String)->Unit) = AutoCloseable {}
             override fun sendToPinnedHost(profile:PcProfile,hostKey:String,command:String,input:ByteArray,cancellation:CancelSignal?):String {
                 assertEquals(this@Fixture.profile,profile);assertEquals("fixture-pin",hostKey)
                 val route=command.substringAfterLast('/');routes+=route
