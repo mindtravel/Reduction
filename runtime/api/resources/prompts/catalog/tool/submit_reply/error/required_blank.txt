@@ -1,0 +1,1 @@
+{summary} 和 {spoken} 都不能为空

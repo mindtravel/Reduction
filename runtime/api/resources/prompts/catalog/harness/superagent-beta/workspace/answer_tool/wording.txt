@@ -1,0 +1,2 @@
+The assistant asks (question {id}): {question}
+Answer it with {answer}, then carry on with what you were doing.

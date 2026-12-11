@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.tool.registry
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -40,9 +42,10 @@ class LongResults {
     fun latest(): Kept? = kept.lastOrNull()
 
     /** The line under a piece: where it stands, and how the others are fetched. */
-    fun note(entry: Kept, piece: Int): String =
-        "［长结果 ${entry.number}（${entry.tool}）：共 ${entry.text.length} 字，分 ${entry.pieces.size} 片，这是第 $piece 片。" +
-            "没有任何内容被丢掉：要其余部分，用 read_more，result=${entry.number}，piece 填片号（可以写 2-3），或 find 填关键词取出包含它的片］"
+    fun note(entry: Kept, piece: Int): String = ModelText.text("tool/read_more/note",
+        "number" to entry.number.toString(), "tool" to entry.tool,
+        "length" to entry.text.length.toString(), "pieces" to entry.pieces.size.toString(),
+        "piece" to piece.toString())
 
     companion object {
         /** How long a piece is at most. */
@@ -73,36 +76,44 @@ class ReadMoreTool(private val results: LongResults) : ChatTool {
 
     override val spec = ToolSpec(
         name = "read_more",
-        description = "取出一个长结果的其余部分。别的工具的结果太长时只先给第一片，并注明“长结果 N、共几片”；用这个工具按片号取，或者按关键词取出包含它的那几片。结果一个字都不会被丢掉。",
+        description = ModelText.text("tool/read_more/description"),
         parameters = listOf(
-            ToolParam("result", "长结果的编号，就是提示里的 N。不填是最近的一个", required = false),
-            ToolParam("piece", "要第几片，例如 2，或一段 2-4。和 find 二选一", required = false),
-            ToolParam("find", "关键词，多个用空格分开：取出同时包含它们的片。和 piece 二选一", required = false)
+            ToolParam("result", ModelText.text("tool/read_more/param/result"), required = false),
+            ToolParam("piece", ModelText.text("tool/read_more/param/piece"), required = false),
+            ToolParam("find", ModelText.text("tool/read_more/param/find"), required = false)
         )
     )
 
     override fun describe(argumentsJson: String): String {
         val args = JSONObject(argumentsJson)
         val find = args.stringOrNull("find")?.trim().orEmpty()
-        return if (find.isNotEmpty()) "在长结果里找：${find.take(14)}" else "读长结果第 ${args.stringOrNull("piece")?.trim().orEmpty().ifEmpty { "2" }} 片"
+        return if (find.isNotEmpty()) ModelText.text("tool/read_more/describe/find", "find" to find.take(14))
+        else ModelText.text("tool/read_more/describe/piece",
+            "piece" to args.stringOrNull("piece")?.trim().orEmpty().ifEmpty { "2" })
     }
 
     override fun execute(argumentsJson: String): String {
         val args = JSONObject(argumentsJson)
         val asked = args.stringOrNull("result")?.trim().orEmpty()
         val entry = (if (asked.isEmpty()) results.latest() else asked.toIntOrNull()?.let(results::find))
-            ?: return if (asked.isEmpty()) "现在没有存着的长结果。" else "没有长结果 $asked：它太早了，已经不在；把那次工具调用重做一遍。"
+            ?: return if (asked.isEmpty()) ModelText.text("tool/read_more/error/no_results")
+            else ModelText.text("tool/read_more/error/no_such_result", "result" to asked)
         val count = entry.pieces.size
 
         val words = args.stringOrNull("find").orEmpty().split(Regex("[\\s,，、]+")).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val wanted: List<Int> = if (words.isNotEmpty()) {
             (1..count).filter { piece -> entry.pieces[piece - 1].lowercase().let { text -> words.all { it in text } } }
-                .ifEmpty { return "长结果 ${entry.number} 的 $count 片里都没有同时出现：${words.joinToString(" ")}" }
+                .ifEmpty { return ModelText.text("tool/read_more/error/no_match",
+                    "number" to entry.number.toString(), "count" to count.toString(),
+                    "words" to words.joinToString(" ")) }
         } else {
-            val range = RANGE.find(args.stringOrNull("piece").orEmpty()) ?: return "要填 piece（片号，例如 2 或 2-4）或 find（关键词）。长结果 ${entry.number} 共 $count 片。"
+            val range = RANGE.find(args.stringOrNull("piece").orEmpty()) ?: return ModelText.text(
+                "tool/read_more/error/missing_selector",
+                "number" to entry.number.toString(), "count" to count.toString())
             val from = range.groupValues[1].toInt()
             val to = range.groupValues[2].toIntOrNull() ?: from
-            if (from !in 1..count) return "长结果 ${entry.number} 只有 $count 片，没有第 $from 片。"
+            if (from !in 1..count) return ModelText.text("tool/read_more/error/piece_out_of_range",
+                "number" to entry.number.toString(), "count" to count.toString(), "from" to from.toString())
             (from..minOf(to, count)).toList()
         }
         // As many as fit one answer; the rest are named, to be asked for next.
@@ -116,12 +127,15 @@ class ReadMoreTool(private val results: LongResults) : ChatTool {
         }
         return buildString {
             for (piece in given) {
-                appendLine("———— 长结果 ${entry.number} 第 $piece/$count 片 ————")
+                appendLine(ModelText.text("tool/read_more/piece_header",
+                    "number" to entry.number.toString(), "piece" to piece.toString(), "count" to count.toString()))
                 appendLine(entry.pieces[piece - 1].trimEnd('\n'))
             }
             val left = wanted - given.toSet()
-            if (left.isNotEmpty()) appendLine("［还要的片没有给完，接着取：${left.joinToString("、")}］")
-            if (words.isNotEmpty()) appendLine("［包含 ${words.joinToString(" ")} 的片：${wanted.joinToString("、")}，共 $count 片］")
+            if (left.isNotEmpty()) appendLine(ModelText.text("tool/read_more/remaining",
+                "pieces" to left.joinToString("、")))
+            if (words.isNotEmpty()) appendLine(ModelText.text("tool/read_more/found",
+                "words" to words.joinToString(" "), "pieces" to wanted.joinToString("、"), "count" to count.toString()))
         }.trimEnd()
     }
 

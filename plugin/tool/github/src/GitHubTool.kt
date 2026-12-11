@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.github
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 
@@ -21,15 +23,15 @@ import java.time.Duration
 
 /** Public repository metadata for the assistant. */
 class GitHubTool(private val cards: MaintainedCards, private val writes: GitHubWrites? = null) : ChatTool {
-    override val spec = ToolSpec("github", "查询公开 GitHub 仓库的 Issue、PR 或发布记录。kind=sync 刷新本地仓库动态卡。",listOf(
-        ToolParam("kind","查询类型",choices=listOf("issues","pulls","releases","sync","create_issue","update_issue","comment","publish_card")),
-        ToolParam("repo","owner/repo，默认 mindtravel/Reduction",false),
-        ToolParam("number","目标 Issue 编号",false,jsonType = JsonType.Integer),
-        ToolParam("title","Issue 标题",false), ToolParam("body","Issue 或评论正文",false),
-        ToolParam("state","Issue 状态",false,choices=listOf("open","closed")),
-        ToolParam("card","要发布的卡片全名",false), ToolParam("path","默认分支中的 .html 文件路径",false),
-        ToolParam("preview","true 只生成本机预览",false,jsonType = JsonType.Boolean),
-        ToolParam("page","页码，从 1 开始",false,jsonType = JsonType.Integer)
+    override val spec = ToolSpec("github", ModelText.text("tool/github/description"),listOf(
+        ToolParam("kind",ModelText.text("tool/github/param/kind"),choices=listOf("issues","pulls","releases","sync","create_issue","update_issue","comment","publish_card")),
+        ToolParam("repo",ModelText.text("tool/github/param/repo"),false),
+        ToolParam("number",ModelText.text("tool/github/param/number"),false,jsonType = JsonType.Integer),
+        ToolParam("title",ModelText.text("tool/github/param/title"),false), ToolParam("body",ModelText.text("tool/github/param/body"),false),
+        ToolParam("state",ModelText.text("tool/github/param/state"),false,choices=listOf("open","closed")),
+        ToolParam("card",ModelText.text("tool/github/param/card"),false), ToolParam("path",ModelText.text("tool/github/param/path"),false),
+        ToolParam("preview",ModelText.text("tool/github/param/preview"),false,jsonType = JsonType.Boolean),
+        ToolParam("page",ModelText.text("tool/github/param/page"),false,jsonType = JsonType.Integer)
     ))
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build()
     override fun execute(argumentsJson: String): String {

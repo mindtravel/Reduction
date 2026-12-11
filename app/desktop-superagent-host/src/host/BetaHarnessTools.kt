@@ -5,6 +5,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
@@ -37,7 +38,7 @@ internal class MasterToolShelf(private val wrapped: HarnessTools) : HarnessTools
         call.name == SubmitReplyTool.NAME -> submit(call)
         call.name in KEPT -> wrapped.execute(call, executionId, requestId)
         else -> HarnessToolResult(
-            JSONObject().put("error", "这个工具不在主会话的工具清单中").toString(), false, "unknown_tool")
+            JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "unknown_tool")
     }
 
     private fun submit(call: ToolCall): HarnessToolResult = try {

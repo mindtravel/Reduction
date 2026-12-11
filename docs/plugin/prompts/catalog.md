@@ -1,0 +1,87 @@
+# 模型可见文字目录
+
+模型看到的工具说明、字段说明和失败提示，现在都放在一个带 id 的目录里：
+
+```text
+runtime/api/resources/prompts/catalog/
+  catalog.json                    # 条目清单：id、版本、文件、摘要、状态
+  tool/calculator/description.txt # 一个条目一个文件
+  tool/submit_reply/param/spoken.txt
+  tool/read_more/note.txt
+  harness/superagent-beta/master.txt
+```
+
+改一句话时，打开对应 `.txt` 改正文，按下面的步骤更新版本和摘要即可。Kotlin 只引用 id，不再内联正文；测试从目录读取文字，也不写死某句话。
+
+## 为什么不另开模块
+
+目录放在 `runtime:api` 的 resources 里，和 `ToolSpec`、`PromptResource` 这些模型协议放在同一个模块。所有工具插件本来就直接依赖 `runtime:api`，因此不需要给 `plugin/tool/**`、`runtime/tool`、`plugin/standard/chat` 增加新的 Gradle 依赖边，也不需要多一个只在启动时用一次的模块。资源随 `runtime:api` 一起打包，运行时从 classpath 按 id 读取。
+
+`plugin/harness/superagent/**` 是固定版本的上游移植，正文不进入这个目录。
+
+工作流提示词、技能和用户可在「卡片 → 提示词」里改的正文已经由 `plugin/skill` 的 `PromptPack` 按 id 管理，这里不重复搬一份。这个目录负责此前写死在 Kotlin 里的工具说明、字段说明、失败提示，以及 beta 主提示词。
+
+## 条目规则
+
+- **id 稳定**：一旦发布就不再改名。层级用 `/`，段内用字母、数字、`_`、`.`、`-`。工具条目用 `tool/<工具名>/description` 和 `tool/<工具名>/param/<参数名>`；运行机制用 `runtime/<模块>/...`；beta harness 用 `harness/superagent-beta/...`。
+- **version 递增**：只改正文时把 `version` 加一，方便对照发布记录。
+- **sha256**：记录搬迁时正文的字节摘要。它不是运行时校验，用户配置和卡片里的覆盖照常生效；它用来证明这次搬家没有改字，也提示后来的改动是不是有意为之。
+- **status**：`referenced` 表示代码正在引用；`draft` 表示用户草稿、暂时没有代码读取。测试要求每个 `referenced` 条目都被引用，未引用的条目必须明确标成 `draft`。
+- **占位符**：长结果这类带运行时数字的提示用 `{name}`、`{number}` 这样的占位符。代码传入值以后，剩下的占位符会让加载失败，避免模型看到没填的模板。
+
+## 改文字的步骤
+
+1. 找到 `catalog.json` 里对应的 id，打开同目录的 `.txt`。
+2. 只改正文，`version` 加一。
+3. 运行 `node dev/build/prompts/update-model-text-catalog.mjs` 刷新 `sha256`。
+4. 跑测试，确认没有空 id、重复 id 或漏填的占位符。
+
+```bash
+export JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2
+export ANDROID_HOME=/home/mindtravel/android-sdk
+./gradlew :runtime:api:test :runtime:tool:test :plugin:tool:workspace:test \
+  :plugin:tool:search:test :plugin:tool:calculator:test :plugin:standard:chat:test \
+  :app:desktop-superagent-host:test
+```
+
+加载测试会核对：
+
+- 每个条目的正文摘要和 `catalog.json` 记录一致；
+- 代码里出现的每个 `ModelText.text("id")` 都有条目；
+- 每个非 `draft` 条目都被代码引用；
+- 重复 id、缺失正文、未知 id 都直接失败，不会回退成空字符串。
+
+## 加载过程
+
+```mermaid
+flowchart TB
+  Start["第一次读取 ModelText"] ==> Manifest["读取 /prompts/catalog/catalog.json"]
+  Manifest ==> Validate{"schema、id、路径、摘要格式都有效？"}
+  Validate -- 否 --> Fail["启动失败<br/>缺文件、重复 id、空正文都不放过"]
+  Validate -- 是 --> Read["按 file 读取每个正文<br/>UTF-8，逐字节保留"]
+  Read ==> Ready["按 id 提供正文<br/>占位符必须填完"]
+  Ready ==> Spec["ToolSpec / 字段说明 / 失败提示<br/>拿到文字"]
+```
+
+`ModelText.text(id)` 在找不到 id 时抛 `IllegalArgumentException`。工具声明在启动时构造，所以缺条目会在启动路径上直接失败。重复 id 在解析清单时就失败。
+
+## 覆盖范围
+
+- `plugin/tool/**` 的工具说明和字段说明；
+- `runtime/tool` 的 `read_more`、长结果提示、通用失败前缀、未知工具提示；
+- `plugin/standard/chat` 的 `submit_reply` 说明、字段说明和失败提示；
+- beta harness 的主提示词、主会话工具清单失败提示、工作区问答工具和后台作业工具的说明；
+- 以后新增的、我们自己写的模型可见文字。
+
+不覆盖：`plugin/harness/superagent/**` 的固定上游提示词；卡片、待办、设备等标准插件的正文（它们目前仍由各自模块和 `PromptPack` 管理）。
+
+## 测试怎么写
+
+新测试不要断言某一句具体措辞，需要核对文字时从 `ModelText.text(id)` 或 `ModelText.entry(id).body` 取：
+
+```kotlin
+assertEquals(ModelText.text("tool/submit_reply/success"), result.text)
+assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.description)
+```
+
+结构测试直接核对字段名、必填性和类型，例如 `submit_reply` 有三个字段、前两个必填、都是文本；这样改措辞不会让行为测试变红。

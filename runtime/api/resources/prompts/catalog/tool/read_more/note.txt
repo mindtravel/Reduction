@@ -1,0 +1,1 @@
+［长结果 {number}（{tool}）：共 {length} 字，分 {pieces} 片，这是第 {piece} 片。没有任何内容被丢掉：要其余部分，用 read_more，result={number}，piece 填片号（可以写 2-3），或 find 填关键词取出包含它的片］

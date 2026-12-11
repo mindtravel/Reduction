@@ -41,6 +41,7 @@ sourceSets.main { resources.srcDir(bundleModelCatalog) }
 
 
 tasks.test {
+    systemProperty("reduction.promptCatalogSourceRoot", rootProject.projectDir.absolutePath)
     val resolutionCheck = rootProject.file("dev/checks/plugin/model/model-resolution.mjs")
     val resolutionFixtures = rootProject.file("dev/checks/plugin/standard/settings/fixtures/model-resolution.json")
     systemProperty("reduction.modelResolutionCheck", resolutionCheck.absolutePath)
