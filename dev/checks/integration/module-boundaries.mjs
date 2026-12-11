@@ -11,8 +11,44 @@ const modules = {
 };
 const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
+const escaped = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
 const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+
+// The complete list of vendor request/response field names. Keep additions here rather than in
+// several regular expressions: this is the one source of truth the boundary check compares
+// against. A field may be named by the vendor adapters under plugin/model/**; runtime/http is the
+// one neutral exception because it must redact hidden reasoning before diagnostics are recorded.
+export const providerWireProtocolFields = Object.freeze([
+  'reasoning_content',
+  'dots_tool_lease',
+  'dots_release_tool_lease',
+]);
+// A few vendors describe a mode in prose instead of a stable field name. These stay patterns
+// because the surrounding sentence is provider-specific, but they live here with the field list.
+export const providerWireProtocolPatterns = Object.freeze([
+  ['thinking mode disabled', /thinking[^\n]{0,60}disabled/],
+]);
+export const providerWireProtocolOwners = Object.freeze([':plugin:model:']);
+export const providerWireProtocolNeutralOwners = Object.freeze([
+  [':runtime:http', 'redacts hidden provider reasoning before diagnostics are written'],
+]);
+
+// Source-level rules that have no structural equivalent. They are kept as named constants so a
+// rule change is one edit instead of another copy of a regular expression.
+export const reflectiveAccessPattern =
+  /Class\s*\.\s*forName\s*\(|\.\s*loadClass\s*\(|getDeclared(?:Method|Constructor|Field)\s*\(|java\.lang\.reflect|kotlin\.reflect/;
+export const silentServiceFallbackPattern =
+  /\bServiceLoader\.load\([^;{}]{0,500}?\.(?:firstOrNull|singleOrNull)\(\)[^;{}]{0,180}?\?:\s*(?!(?:error|throw|return|TODO)\b)[\w.]+\s*\(/;
+
+// Plugins are discovered through ServiceLoader; the contract lives in runtime:loading.
+const pluginRegistryService = 'META-INF/services/com.mindtravel.reduction.runtime.loading.plugin.Plugin';
+// A plugin may keep a truly process-wide cache only when it is listed here with a reason. The key
+// is the plugin class followed by the singleton field name. Leave empty unless the cache cannot
+// live on a host service or an instance.
+export const pluginSharedStateAllowlist = new Map([
+  // 'com.example.Plugin#cache': 'why a single process-wide cache is required',
+]);
 // The application roots sit above the plugins. They assemble concrete implementations but
 // must compile only their own sources; a plugin may never depend back on one of them.
 const compositionDirectories = new Map([
@@ -327,6 +363,132 @@ export function classReferences(bytes) {
   return {name,references:[...references],strings};
 }
 
+function walkFiles(directory, predicate, skipped = new Set(['build', '.gradle', '.git', '.kotlin', 'node_modules', 'dist', '__pycache__'])) {
+  if (!fs.existsSync(directory)) return [];
+  return fs.readdirSync(directory, {withFileTypes:true}).flatMap(entry => {
+    if (skipped.has(entry.name)) return [];
+    const current = path.join(directory, entry.name);
+    if (entry.isSymbolicLink()) return [];
+    if (entry.isDirectory()) return walkFiles(current, predicate, skipped);
+    return entry.isFile() && predicate(current) ? [current] : [];
+  });
+}
+
+// Provider wire fields may only be named by the model adapter plugins. This is still a textual
+// rule: a field name is data the vendor chooses, so there is no type or bytecode structure that
+// can prove "no other module constructs this key".
+export function providerProtocolProblems(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const issues = [];
+  for (const owner of report.sourceOwners ?? []) {
+    if (providerWireProtocolOwners.some(prefix => owner.id.startsWith(prefix))) continue;
+    if (providerWireProtocolNeutralOwners.some(([id]) => owner.id === id)) continue;
+    for (const source of owner.sourceFiles ?? []) {
+      const code = kotlinCode(fs.readFileSync(source, 'utf8'), true);
+      const file = portable(path.relative(root, source));
+      for (const field of providerWireProtocolFields)
+        if (code.includes(field)) issues.push({owner:owner.id, file, field});
+      for (const [name, pattern] of providerWireProtocolPatterns)
+        if (pattern.test(code)) issues.push({owner:owner.id, file, field:name});
+    }
+  }
+  return issues;
+}
+
+function registryEntries(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const entries = new Map();
+  // Registry files in test resources describe fixtures, not the production plugin set.
+  const skipped = new Set(['build', '.gradle', '.git', '.kotlin', 'node_modules', 'dist', '__pycache__',
+    'test', 'tests', 'androidTest', 'instrumentation', 'testFixtures']);
+  for (const owner of report.sourceOwners ?? [])
+    for (const registry of walkFiles(owner.directory, file => portable(file).endsWith('/' + pluginRegistryService), skipped))
+      for (const line of fs.readFileSync(registry, 'utf8').split(/\r?\n/)) {
+        const name = line.replace(/#.*$/, '').trim();
+        if (name) entries.set(name, {owner:owner.id, registry:portable(path.relative(root, registry))});
+      }
+  return entries;
+}
+
+function declaringSource(owner, className) {
+  const simple = className.split('.').at(-1);
+  const pkg = className.slice(0, -simple.length - 1);
+  const packagePattern = new RegExp('^\\s*package\\s+' + escaped(pkg) + '\\s*$', 'm');
+  const declaration = new RegExp('\\b(?:class|object)\\s+' + escaped(simple) + '\\b');
+  for (const source of owner.sourceFiles ?? []) {
+    const code = kotlinCode(fs.readFileSync(source, 'utf8'));
+    if (packagePattern.test(code) && declaration.test(code)) return source;
+  }
+  return null;
+}
+
+function singletonObjectBodies(code) {
+  const bodies = [];
+  const pattern = /\bcompanion\s+object\s*\{|\bobject\s+[A-Za-z_]\w*\s*(?::[^{}]*)?\{/g;
+  let match;
+  while ((match = pattern.exec(code))) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0, end = -1;
+    for (let index = open; index < code.length; index++) {
+      if (code[index] === '{') depth++;
+      else if (code[index] === '}' && --depth === 0) { end = index; break; }
+    }
+    if (end > open) bodies.push(code.slice(open + 1, end));
+  }
+  return bodies;
+}
+
+function mutableSingletonFields(body) {
+  const fields = [];
+  for (const match of body.matchAll(/\bvar\s+([A-Za-z_]\w*)/g)) fields.push({name:match[1], kind:'var'});
+  for (const match of body.matchAll(/\bval\s+([A-Za-z_]\w*)\s*(?::\s*[^=\n]+)?=\s*([^\n]+)/g))
+    if (/\b(?:mutableListOf|mutableMapOf|mutableSetOf|arrayListOf|hashMapOf|hashSetOf|\w*ArrayList|\w*HashMap|\w*HashSet|\w*ArrayDeque)\b/.test(match[2]))
+      fields.push({name:match[1], kind:'mutable collection'});
+  for (const match of body.matchAll(/\bval\s+([A-Za-z_]\w*)\s*:\s*(?:MutableList|MutableMap|MutableSet|\w*ArrayList|\w*HashMap|\w*HashSet|\w*ArrayDeque)\b/g))
+    fields.push({name:match[1], kind:'mutable collection'});
+  return fields;
+}
+
+// A plugin factory is instantiated per host. That is safe only when the registered class is a
+// constructible class (not an object singleton) and no object/companion object keeps mutable
+// state. Instance fields are owned by the instance and are allowed.
+export function pluginStateProblems(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const issues = [];
+  for (const [className, registration] of registryEntries(report)) {
+    const owner = (report.sourceOwners ?? []).find(row => row.id === registration.owner);
+    if (!owner) continue;
+    const source = declaringSource(owner, className);
+    if (!source) {
+      issues.push({plugin:className, file:registration.registry, reason:'registered plugin has no production source'});
+      continue;
+    }
+    const file = portable(path.relative(root, source));
+    const code = kotlinCode(fs.readFileSync(source, 'utf8'));
+    const simple = className.split('.').at(-1);
+    if (!new RegExp('\\bclass\\s+' + escaped(simple) + '\\b').test(code)) {
+      issues.push({plugin:className, file, reason:'a registered plugin must be a class so each host can create its own instance'});
+      continue;
+    }
+    const constructor = new RegExp('\\bclass\\s+' + escaped(simple) + '\\s*\\(([^)]*)\\)').exec(code);
+    if (constructor && constructor[1].trim()) {
+      issues.push({plugin:className, file, reason:'a registered plugin needs a no-argument constructor for ServiceLoader discovery'});
+    }
+    for (const body of singletonObjectBodies(code))
+      for (const field of mutableSingletonFields(body)) {
+        const key = className + '#' + field.name;
+        if (!pluginSharedStateAllowlist.has(key))
+          issues.push({plugin:className, file, reason:'object/companion object keeps mutable ' + field.kind + ' ' + field.name});
+      }
+    for (const match of code.matchAll(/^(?:private\s+|internal\s+|public\s+)?var\s+([A-Za-z_]\w*)/gm)) {
+      const key = className + '#' + match[1];
+      if (!pluginSharedStateAllowlist.has(key))
+        issues.push({plugin:className, file, reason:'top-level var ' + match[1] + ' is shared mutable state'});
+    }
+  }
+  return issues;
+}
+
 export function verifyReport(report) {
   if(report.schema!==1 || !Array.isArray(report.modules) || !Array.isArray(report.sourceOwners) ||
      !report.sourceOwners.length) fail('BM00','invalid Gradle boundary report or missing compiler source ownership');
@@ -411,10 +573,8 @@ export function verifyReport(report) {
     }
     for(const source of row.sourceRoots.flatMap(directory=>[...files(directory,'.kt'),...files(directory,'.java')])) {
       const code=fs.readFileSync(source,'utf8');
-      if(/Class\s*\.\s*forName\s*\(|\.\s*loadClass\s*\(|getDeclared(?:Method|Constructor|Field)\s*\(|java\.lang\.reflect|kotlin\.reflect/.test(code))
+      if(reflectiveAccessPattern.test(code))
         fail('BM04',id+' uses reflective dependency access: '+portable(path.relative(root,source)));
-      if(!id.startsWith(':plugin:model:') && /reasoning_content|dots_tool_lease|dots_release_tool_lease|thinking[^\n]{0,60}disabled/.test(code))
-        fail('BM04',id+' contains provider wire protocol: '+portable(path.relative(root,source)));
     }
   }
   // The compiled classes above are authoritative. Other production types come from
@@ -439,9 +599,9 @@ export function verifyReport(report) {
       if(prior && prior!==row.id) fail('BM05','compiler source belongs to two modules: '+resolved);
       sourceOwners.set(resolved,row.id);
       const code=fs.readFileSync(source,'utf8');
-      if (/Class\s*\.\s*forName\s*\(|\.\s*loadClass\s*\(/.test(code))
+      if (reflectiveAccessPattern.test(code))
         fail('BM04', row.id+' uses reflective dependency access: '+portable(path.relative(root,source)));
-      if (/\bServiceLoader\.load\([^;{}]{0,500}?\.(?:firstOrNull|singleOrNull)\(\)[^;{}]{0,180}?\?:\s*(?!(?:error|throw|return|TODO)\b)[\w.]+\s*\(/.test(code))
+      if (silentServiceFallbackPattern.test(code))
         fail('BM04', row.id+' uses a silent service fallback in '+portable(path.relative(root,source)));
       const pkg=/^package\s+([\w.]+)/m.exec(code)?.[1];
       if(!pkg) continue;
@@ -504,9 +664,13 @@ export function verifyReport(report) {
   if (platformReferences.length) fail('BM11', platformReferences[0].file + ' references ' + platformReferences[0].reference);
   const harnessImports = desktopHostHarnessImports(report);
   if (harnessImports.length) fail('BM12', harnessImports[0].file + ' references ' + harnessImports[0].reference);
+  const protocol = providerProtocolProblems(report);
+  if (protocol.length) fail('BM04', protocol[0].owner + ' names provider wire field ' + protocol[0].field + ' in ' + protocol[0].file);
+  const pluginState = pluginStateProblems(report);
+  if (pluginState.length) fail('BM13', pluginState[0].plugin + ' ' + pluginState[0].reason + ' (' + pluginState[0].file + ')');
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
     pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12','BM13']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {
@@ -515,6 +679,8 @@ export function writeBoundaryDiagnostics(report, directory) {
   const ownership = sourceOwnershipProblems(report);
   const packages = packageOwnershipProblems(report);
   const harnessImports = desktopHostHarnessImports(report);
+  const protocol = providerProtocolProblems(report);
+  const pluginState = pluginStateProblems(report);
   const graphModules = new Map(report.sourceOwners.map(row => [row.id, row]));
   for (const module of report.modules) graphModules.set(module.id, module);
   const graph = [...graphModules.values()].map(({id, declaredProjects = [], configurations = []}) => ({
@@ -523,7 +689,8 @@ export function writeBoundaryDiagnostics(report, directory) {
   }));
   for (const [name, value] of Object.entries({'forbidden-dependencies':forbidden, 'hardcoded-settings':settings,
     'source-ownership-problems':ownership, 'package-ownership-problems':packages,
-    'desktop-host-harness-imports':harnessImports, 'module-dependency-graph':graph}))
+    'desktop-host-harness-imports':harnessImports, 'provider-protocol-problems':protocol,
+    'plugin-state-problems':pluginState, 'module-dependency-graph':graph}))
     fs.writeFileSync(path.join(directory, name+'.json'), JSON.stringify(value,null,2)+'\n');
   const markdown = ['# Gradle module dependencies', '', '| Project | Direct project declarations |', '| --- | --- |'];
   for (const row of graph) {
