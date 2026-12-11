@@ -205,44 +205,20 @@ const cardsShown = await page.evaluate(async activity => {
     if (draft.value !== '跨页草稿' || !draft.getBoundingClientRect().height || !document.querySelector('.composer').getBoundingClientRect().height)
       throw new Error('聊天草稿或输入框丢失');
   };
-  window.Native.onTtsStart('preview-speech');
-  checkDraft();
-  window.Native.onTtsDone('preview-speech');
-  const streamFirst = !hidden('streamPage') && hidden('cardsPage');
-  document.getElementById('tabCards').click();
-  checkDraft();
-  // The current task tab owns runProgress and reads directory → tasks → record.
-  // Keep task 7 and its visible name/state, and verify a completed readback without dispatching work.
-  const taskFixture = window.previewTaskFixture;
-  taskFixture.activity = JSON.parse(activity);
-  const sample = taskFixture.activity.runs[0];
-  const progress = document.getElementById('runProgress');
-  const waitFor = async (condition, description = '当前任务入口') => {
+  const waitFor = async (condition, description = '界面') => {
     for (let i=0; i<100; i++) {
       if (condition()) return;
       await new Promise(resolve => setTimeout(resolve,50));
     }
     throw new Error(description + '未返回预期回执');
   };
-  document.getElementById('openTasks').click();
-  await waitFor(() => progress.querySelector('[data-task-target="task/7"]'));
+  window.Native.onTtsStart('preview-speech');
   checkDraft();
-  const row = progress.querySelector('[data-task-target="task/7"]');
-  if (!progress.getBoundingClientRect().height || !row.textContent.includes(sample.title) ||
-      row.dataset.status !== sample.status || row.querySelector('[role="img"]')?.getAttribute('aria-label') !== sample.status)
-    throw new Error('任务页没有显示原任务名称和运行状态');
-  taskFixture.completed = true;
-  [...document.querySelectorAll('#runRows button')].find(button => button.textContent === '刷新').click();
-  await waitFor(() => progress.querySelector('[data-task-target="task/7"]')?.dataset.status === '完成');
-  progress.querySelector('[data-task-target="task/7"]').click();
-  await waitFor(() => progress.querySelector('.chief-content')?.textContent.includes('核对完成'));
-  const detail = taskFixture.reads.find(request => request.action === 'record');
-  if (JSON.stringify(detail?.args) !== JSON.stringify({kind:'task',number:7,project:'preview',scope:'scope-preview'}) ||
-      taskFixture.reads.some(request => !['questions','directory','tasks','record'].includes(request.action)))
-    throw new Error('任务详情没有按原任务和授权工作区只读核对');
+  window.Native.onTtsDone('preview-speech');
+  const streamFirst = !hidden('streamPage') && hidden('cardsPage');
+  document.getElementById('tabCards').click();
   checkDraft();
   document.getElementById('tabCards').click();
-  if (progress.getBoundingClientRect().height) throw new Error('返回卡片后任务页仍显示');
   checkDraft();
   const onCards = hidden('streamPage') && !hidden('cardsPage');
   const before = names().slice().sort();

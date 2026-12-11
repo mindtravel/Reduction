@@ -9,14 +9,8 @@ const mikaDefaultUrl = `http://127.0.0.1:${
     ? DESKTOP_DEFAULTS.mikaPhonePort : 8765}`;
 const penAutoStartLabel = 'M6 落笔自动启动';
 const desktopClient = document.documentElement.classList.contains('desktop-client');
-const workspaceHarnessDetails = {
-  superagent: { name:'SuperAgent', mark:'SA', description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。' },
-  legacy: { name:'旧版 Chief', mark:'LC', description:'处理旧版 Chief 工单、待答和交付。' },
-  hermes: { name:'Hermes', mark:'HE', description:'规划中的任务 Harness。' },
-};
 
 async function readWorkspaceHarnesses() {
-  let state;
   try {
     const response = await fetch('/task-harness', {
       method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
@@ -28,23 +22,14 @@ async function readWorkspaceHarnesses() {
     const ids = new Set(value.providers.map(item => item.id));
     if (ids.size !== value.providers.length || !ids.has(value.kind) ||
         value.active !== null && !ids.has(value.active)) throw Error();
-    state = value;
+    return value.providers.map(({id, label}) => ({
+      id, kind:'harness', name:label, mark:'SA', readOnly:true,
+      description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',
+      availability:value.active === id ? '已运行' : value.kind === id ? '已选用，尚未启动' : '可选用',
+      enabled:value.active === id,
+    }));
   } catch { /* Display the rest of the catalog if the workspace-status route is unavailable. */ }
-  const providers = new Map(state?.providers.map(provider => [provider.id, provider.label]) ||
-    [['superagent',workspaceHarnessDetails.superagent.name],['legacy',workspaceHarnessDetails.legacy.name]]);
-  const rows = [];
-  if (!providers.has('hermes')) providers.set('hermes',workspaceHarnessDetails.hermes.name);
-  for (const [id, label] of providers) {
-    const details = workspaceHarnessDetails[id];
-    const known = state?.providers.some(provider => provider.id === id);
-    const availability = id === 'hermes' && !known ? '未接入' : !state ? '状态待确认' :
-      state.active === id ? '已运行' : state.kind === id ? '已选用，尚未启动' : '可选用';
-    rows.push({id,kind:'harness', name:details?.name || label, mark:details?.mark || 'H',
-      description:id === 'hermes' && known ? '通过任务 Harness 设置选用。' :
-        details?.description || '通过任务 Harness 设置选用。', availability, readOnly:true,
-      enabled:state?.active === id});
-  }
-  return rows;
+  return [];
 }
 
 function catalogGroup(item) {

@@ -55,10 +55,6 @@
       "source": "plugin/standard/ui/resources/css/text-field.css"
     },
     {
-      "url": "css/workspace-questions.css",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-questions.css"
-    },
-    {
       "url": "index.html",
       "source": "plugin/standard/ui/resources/index.template.html",
       "template": true
@@ -1664,48 +1660,8 @@
       "source": "build/generated/superagent-panel/LICENSES.txt"
     },
     {
-      "url": "superagent-management.js",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management.js"
-    },
-    {
-      "url": "superagent-management-draft.js",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management-draft.js"
-    },
-    {
-      "url": "superagent-management-fields.js",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management-fields.js"
-    },
-    {
-      "url": "css/superagent-management.css",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management.css"
-    },
-    {
-      "url": "workspace-material-picker.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-material-picker.js"
-    },
-    {
       "url": "workspace-mentions.js",
       "source": "plugin/standard/tasks/ui/workspace/workspace-mentions.js"
-    },
-    {
-      "url": "workspace-organization-review.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-organization-review.js"
-    },
-    {
-      "url": "workspace-originals.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-originals.js"
-    },
-    {
-      "url": "workspace-questions.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-questions.js"
-    },
-    {
-      "url": "workspace-reports.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-reports.js"
-    },
-    {
-      "url": "workspace-research-settings.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-research-settings.js"
     }
   ],
   "fragments": [
