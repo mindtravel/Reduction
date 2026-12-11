@@ -40,7 +40,8 @@ import com.mindtravel.reduction.data.storage.library.TrashedCardInfo
 import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
-class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
+class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
+                            private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -94,7 +95,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 throw ToolProblem("permission","导入源文件的绑定已变化")
             if (action.effect == CardEffect.EDIT) {
                 if (cards.isProgramCard(actual) || cards.isProgramCard(path)) throw ToolProblem("permission","程序卡只读")
-                WorkflowPromptCards.requireAgentEditable(path, creatingDraft = action == CardAction.CREATE)
+                WorkflowPromptCards.requireEditable(path, writer, creatingDraft = action == CardAction.CREATE)
             }
         }
     }
@@ -210,8 +211,8 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         val destination = request.to ?: target.path
         policy.requireEdit(destination)
         if (cards.isProgramCard(target.id.value) || cards.isProgramCard(destination)) throw ToolProblem("permission","程序卡只读")
-        WorkflowPromptCards.requireAgentEditable(target.path)
-        WorkflowPromptCards.requireAgentEditable(destination)
+        WorkflowPromptCards.requireEditable(target.path, writer)
+        WorkflowPromptCards.requireEditable(destination, writer)
     }
 
     fun currentPath(id: String): String? = cardById(id)?.path
