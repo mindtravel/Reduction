@@ -22,6 +22,7 @@ flowchart TD
 | 位置 | 职责与依赖 |
 | --- | --- |
 | `runtime/api` | 消息、工具声明、语义要求、模型会话、能力决策、错误和观察端口。不得依赖应用、设备、HTTP 客户端或具体模型实现。 |
+| `runtime/tool` | 把各来源的工具包装成统一能力，校验参数、授权、确认、超时、失败分类和长结果只在这里实现一次；现有 `ToolRegistry` 是对外适配层。 |
 | `plugin/model/support` | 各提供方的参数组合检查、请求编解码、流解析、私有续接状态和远端资源释放。依赖通用契约及明确的底层基础库；不依赖应用或 Harness 实现。 |
 | `runtime/lifecycle` | 工具循环、完整响应检查、结果校验和有限语义纠正。通过模型会话与工具端口工作，不读取角色配置或厂商字段。 |
 | 桌面宿主与平台组装层 | 将角色设置绑定到具体模型，通过模块接口连接真实工具、存储和诊断观察器，并确定一次任务或节点尝试的生命周期；具体由 `app/desktop-host`、`app/desktop-superagent-host` 与 `platform/android`、`platform/windows` 承担。 |
@@ -80,6 +81,42 @@ MA01–MA04 从已选模型、有效模式和实际传出字节核对；不支�
 主管查询、材料分页和表单纠正都由公共 `ModelLoop` 推进；角色只提供声明、权限检查、真实读取和业务校验回调。MA11 为每个合法调用追加原 ID 对应的实际结果；业务拒绝返回真实错误回执，混合批次中暂不处理的表单或读取返回明确的延期回执。非法协议没有执行回执。新材料和纠正指令只追加到历史末尾，不能改写已有用户消息。
 
 主管整个阶段共用一次表单纠正预算，跨页不重置；查询和材料读取没有累计额度；超过原 24 轮后工具声明仍保留，由 orchestrator 按真实回执决定继续或提交。公共模型 HTTP 入口仍然只执行一次推理，缺少必需调用时明确拒绝，由调用方决定是否纠正。Assistant 和 worker 不再以累计轮数结束或触发额外的无工具收尾；明确的无工具请求仍按原权限契约处理。语义错误、能力不支持与网络中断使用不同的错误类别，不能把协议错误当成网络故障无限重试。
+
+## 工具能力的统一调度
+
+用户让执行者做一件事时，模型只看到一份工具清单。无论工具来自插件、harness、卡片、工作区还是以后的外部 MCP，名字和声明都原样保留，执行都经过同一个调度器：先认参数，再问授权和不可撤销确认，最后执行并分类失败。来源只是能力上的一个标签，不再是另一条处理路径。长结果仍交给 `LongResults`，取消仍结束整轮。
+
+`Capability` 描述一个能力；`CapabilityRegistry` 按注册顺序保存唯一名字；`CapabilityDispatcher` 负责调用到结果的最后一步；`CapabilityAuthorizer` 与 `ConfirmationGate` 默认放行，留给工单授权和“先问用户”接入；`CapabilitySource` 为外部提供方预留入口。现有 `ToolRegistry` 只是这层适配，调用点签名不变。
+
+```mermaid
+stateDiagram-v2
+    state "已声明的能力" as Declared
+    state "已授权" as Authorized
+    state "等待用户确认" as Confirming
+    state "执行中" as Running
+    state "已交回结果" as Returned
+    state "工具失败回执" as Failed
+    state "已拒绝" as Rejected
+    state "本轮已取消" as Cancelled
+    [*] --> Declared
+    Declared --> Rejected: TC01 未知工具
+    Declared --> Failed: TC02 参数不可用（本轮最多三次回执）
+    Declared --> Authorized: TC03 参数有效
+    Authorized --> Rejected: TC04 授权拒绝
+    Authorized --> Confirming: TC05 不可撤销动作
+    Confirming --> Running: TC06 用户同意
+    Confirming --> Rejected: TC07 用户拒绝
+    Authorized --> Running: TC08 只读或可撤销动作
+    Running --> Returned: TC09 返回结果（必要时切成长结果）
+    Running --> Failed: TC10 超时或异常分类
+    Running --> Cancelled: TC11 取消结束本轮
+    Returned --> [*]
+    Failed --> [*]
+    Rejected --> [*]
+    Cancelled --> [*]
+```
+
+TC01、TC02、TC04、TC07、TC10、TC11 都在 `CapabilityDispatcherTest` 中读取实际返回的状态和错误码；TC09 另由 `LongResultsTest` 核对分片与原文完整性。参数问题按调用返回 `invalid_arguments`，整轮最多回传三次由现有模型循环计数（`ModelLoopTest` 覆盖），调度器不重置预算。授权、确认和超时都不执行工具本身；取消保持原来的 `CancellationException` 语义。
 
 ## 会话与续接
 
