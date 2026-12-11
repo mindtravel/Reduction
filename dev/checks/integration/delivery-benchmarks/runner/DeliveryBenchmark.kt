@@ -640,7 +640,8 @@ private fun verdict(
             "worker ${digest.workerCalls} / subagent ${digest.subagentCalls}（worker 调用数即 worker 回合数）")
         appendLine("- 向用户提问：${delivery.questions.size} 次" + if (delivery.questions.isEmpty()) "" else
             "（" + delivery.questions.joinToString("；") { plainText(it).take(80) } + "）")
-        appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}")
+        appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}" +
+            (if (digest.lastInvalidReason.isBlank()) "" else "；最后一条原因：${digest.lastInvalidReason}"))
         appendLine("- 首个偏离：$stop")
         chain.errorsSeen().takeIf { it.isNotEmpty() }?.let { appendLine("- 宿主报错：" + it.take(5).joinToString("；")) }
         appendLine("- 正文来源：交付正文 ${reportBodies.size} 份（卡片 ${cards.size} 份、workspace ${workspaceReports.size} 份）")

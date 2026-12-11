@@ -14,6 +14,7 @@ internal data class TicketSighting(
 internal data class DiagnosticDigest(
     val assistantCalls: Int, val orchestratorCalls: Int, val workerCalls: Int, val subagentCalls: Int,
     val invalidModelOutputs: Int, val emptyCompletions: Int,
+    val lastInvalidReason: String,
     val toolCalls: Map<String, Int>, val interesting: List<JSONObject>,
 )
 
@@ -234,32 +235,65 @@ internal object DiagnosticDigestReader {
         val interesting = events.filter { it.optString("eventType") in INTERESTING }.map { event ->
             JSONObject().put("eventType", event.optString("eventType")).put("at", event.optLong("at"))
                 .put("session", session(event)).put("elapsedMs", elapsedOf(event)).apply {
-                    if (event.optString("eventType").startsWith("workspace.tool.")) {
-                        val data = runCatching {
-                            JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
-                        }.getOrNull()
+                    val type = event.optString("eventType")
+                    if (type.startsWith("workspace.tool.")) {
+                        val data = eventData(log, event)
                         val call = data?.optJSONObject("call")
                         call?.optJSONObject("function")?.optString("name")?.takeIf(String::isNotBlank)?.let { put("tool", it) }
                         call?.optJSONObject("function")?.optString("arguments")?.takeIf(String::isNotBlank)?.let { put("arguments", it.take(300)) }
                         data?.opt("succeeded")?.let { put("succeeded", it) }
                         data?.optString("result")?.takeIf(String::isNotBlank)?.let { put("result", it.take(300)) }
+                    } else if (type == INVALID_OUTPUT || type == EMPTY_COMPLETION) {
+                        val data = eventData(log, event)
+                        data?.optString("kind")?.takeIf(String::isNotBlank)?.let { put("kind", it) }
+                        data?.optString("message")?.takeIf(String::isNotBlank)?.let { put("message", it.take(300)) }
                     }
                 }
+        }
+        var invalidReason = ""
+        var invalidReasonOffset = Long.MIN_VALUE
+        for (event in events) {
+            val type = event.optString("eventType")
+            if (type != INVALID_OUTPUT && type != EMPTY_COMPLETION) continue
+            val data = eventData(log, event)
+            val kind = data?.optString("kind").orEmpty()
+            val message = data?.optString("message").orEmpty()
+            val reason = when {
+                kind.isNotBlank() && message.isNotBlank() -> "$kind: ${message.take(300)}"
+                kind.isNotBlank() -> kind
+                message.isNotBlank() -> message.take(300)
+                type == EMPTY_COMPLETION -> "completed_without_output"
+                else -> continue
+            }
+            val offset = event.optLong("monotonicOffsetNs")
+            if (offset >= invalidReasonOffset) {
+                invalidReason = reason
+                invalidReasonOffset = offset
+            }
         }
         return DiagnosticDigest(
             assistantCalls = count("", exact = true),
             orchestratorCalls = count("orchestrator"),
             workerCalls = count("worker"),
             subagentCalls = count("subagent"),
-            invalidModelOutputs = events.count { it.optString("eventType") == "workspace.invalid_model_output" },
-            emptyCompletions = events.count { it.optString("eventType") == "workspace.model.completed_without_output" },
+            invalidModelOutputs = events.count { it.optString("eventType") == INVALID_OUTPUT },
+            emptyCompletions = events.count { it.optString("eventType") == EMPTY_COMPLETION },
+            lastInvalidReason = invalidReason,
             toolCalls = tools,
             interesting = interesting,
         )
     }
 
+    internal fun eventData(log: DiagnosticLog, event: JSONObject): JSONObject? {
+        val reference = event.optJSONObject("dataRef") ?: return null
+        return runCatching { JSONObject(log.readEvidence(reference).toString(Charsets.UTF_8)) }.getOrNull()
+    }
+
     private fun elapsedOf(event: JSONObject): Long =
         event.optLong("monotonicOffsetNs").takeIf { it > 0 }?.let { TimeUnit.NANOSECONDS.toMillis(it) } ?: 0L
+
+    private const val INVALID_OUTPUT = "workspace.invalid_model_output"
+    private const val EMPTY_COMPLETION = "workspace.model.completed_without_output"
 }
 
 internal object QualityReview {
