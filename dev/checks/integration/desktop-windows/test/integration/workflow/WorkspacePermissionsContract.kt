@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
@@ -50,10 +50,10 @@ internal fun verifyWorkspacePermissions(temp: File) {
         writeText(JSONObject().put("实验室", project.canonicalPath).toString())
     })
     val dirs = listOf(AgentDirectory(project.path, false, projectId = "personal"), AgentDirectory(other.path, true, projectId = "other"))
-    var settings = AppSettings(opencodeEnabled = true, opencodeWriteEnabled = false, agentDirectories = dirs)
+    var settings = AppSettings(agentDirectories = dirs)
     var live = named
     var active = true
-    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir)) { live }
+    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir), permissions = { live })
     val workspace = WorkspaceTools({ live }) { if (!active) throw ToolProblem("permission", "binding changed") }
     var called = 0
     val fields = listOf("list", "source", "deliver", "attach", "rename").map { ToolParam(it, it, false) }
@@ -117,6 +117,21 @@ internal fun verifyWorkspacePermissions(temp: File) {
     live = named.copy(cardNames = setOf("实验室/另一张卡"))
     check(policy.cardPermissions().getJSONArray("cardNames").length() == 0)
     denied { workspace.invoke("card",args("source",true)) }
+    // Multi-root opt-in: every authorized directory is reachable through its own root. Reads
+    // never inherit write access, so a file under a read-only root still refuses writes.
+    val readable = File(other, "readable.md").apply { writeText("readable") }
+    val readOnlyBound = File(project, input.name)
+    val multi = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),
+        roots = { listOf(project.canonicalFile.toPath().toRealPath() to false,
+            other.canonicalFile.toPath().toRealPath() to true) }, permissions = { live })
+    check(multi.requireFile(readable) == readable.canonicalFile) { "A second authorized root was not readable" }
+    check(multi.requireFile(readOnlyBound) == readOnlyBound.canonicalFile) { "The bound root stopped reading" }
+    check(runCatching { multi.requireWritable(readOnlyBound) }.exceptionOrNull() is ToolProblem) {
+        "A write under a read-only root was not refused"
+    }
+    check(runCatching { multi.requireWritable(readable) }.exceptionOrNull() == null) {
+        "A write under a writable root was refused"
+    }
     settings = settings.copy(agentDirectories = listOf(AgentDirectory(other.path, true, projectId="personal")))
     denied { policy.requireFile(input) }
     active = false
@@ -130,7 +145,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     val id = cards.create(title, "original role boundary bytes").value
     val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "research")))
     val grant = WorkspaceGrant(personal = true, card = setOf("read", "deliver", "export"))
-    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "research", root, { settings }, CardSources(File(root, "mounts")), emptyList()) { grant }
+    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "research", root, { settings }, CardSources(File(root, "mounts")), emptyList(), permissions = { grant })
     val catalog = WorkspaceTools({ grant }) {}
     val card = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(root, "exports")), settings, prompts = com.mindtravel.reduction.plugin.skill.PromptPack, libraryRoot = root)
     val managed = card.managed(policy)
@@ -145,7 +160,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     check("edit" !in policy.cardPermissions().getJSONArray("card").toList())
     val fields = catalog.tools.single().spec.parameters.single { it.name == "do" }.fields.map { it.name }
     check(catalog.tools.single().spec.parameters.single { it.name=="do" }.fields.single { it.name=="action" }.choices ==
-        listOf("table.reconcile","table.range.describe"))
+        listOf("table.range.describe","table.reconcile"))
     check(fields.none { field -> CardAction.entries.any { it.field == field && it.effect == CardEffect.EDIT } })
     for (action in CardAction.entries.filter { it.effect == CardEffect.EDIT }) {
         val op = if ("action" in action.arguments) JSONObject().put("action", action.field) else JSONObject().put(action.field, "fixture")

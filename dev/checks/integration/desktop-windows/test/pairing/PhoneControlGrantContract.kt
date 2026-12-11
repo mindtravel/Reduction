@@ -28,7 +28,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     packages.install(manifest,false)
     packages.enable("ext-phone-parity",true)
     fun open() = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
-        diagnosticLog={diagnostics},packages=packages, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
+        diagnosticLog={diagnostics}, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
             views++
             when (action) {
                 "chief-question-scope" -> workspace
@@ -121,7 +121,8 @@ private fun verifyPhoneAttachmentOrigins(temp: File) {
     val attachment=com.mindtravel.reduction.runtime.api.workflow.OriginAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
     fun packet()=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation","call")
         .put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL).put("credential",identity).put("turn","attachment-turn")
-        .put("scope","scope").put("tool","send_request").put("arguments",JSONObject().put("project","fixture"))
+        .put("scope","scope").put("tool","send_request").put("arguments",JSONObject().put("project","fixture")
+            .put("brief","请把这份原始文件完整交到工作区，并写明核对结论。"))
         .put("origin",JSONObject().put("libraryId","fixture-library").put("conversationId","assistant-main")
             .put("messageId","message-id").put("at",123).put("attachments",JSONArray()))
     fun send(value:JSONObject, sender:String=identity)=endpoint.handle(sender,value,value.toString().toByteArray().size)

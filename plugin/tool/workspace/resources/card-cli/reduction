@@ -8,6 +8,7 @@ import sys
 USAGE = """reduction card read NAME_OR_ID
 reduction card create NAME < document
 reduction card edit NAME_OR_ID < document
+reduction card attachment delete NAME_OR_ID ATTACHMENT_ID
 reduction card move NAME_OR_ID --to FULL_NAME
 reduction card delete NAME_OR_ID
 reduction card restore TRASH_ID_OR_RECEIPT [--to FULL_NAME]"""

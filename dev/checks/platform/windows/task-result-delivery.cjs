@@ -21,7 +21,7 @@ async function main() {
   const respond = (names) => {
     if (names.includes('send_request') && pendingGoal) {
       const request = pendingGoal; pendingGoal = null;
-      return tool('send_request',{chief:'alpha',message:request},'dispatch-'+reportCount);
+      return tool('send_request',{chief:'alpha',message:request,brief:request},'dispatch-'+reportCount);
     }
     if (names.includes('submit_plan')) return tool('submit_plan',{nodes:[{title:'Inventory',task:'Read original inventory',
       deliverables:[{kind:'text',subject:'Complete inventory'},

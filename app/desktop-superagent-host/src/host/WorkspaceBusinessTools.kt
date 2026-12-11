@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.installedPlugins
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceBusinessResources
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem

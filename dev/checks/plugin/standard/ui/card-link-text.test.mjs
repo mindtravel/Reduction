@@ -7,7 +7,7 @@ function render(text, formatText) {
   const parent = {
     ownerDocument: { createElement(tag) {
       assert.equal(tag, 'a');
-      return { setAttribute(name, value) { assert.equal(name, 'href'); this.href = value; } };
+      return { dataset: {}, setAttribute(name, value) { assert.equal(name, 'href'); this.href = value; } };
     } },
     append(node) { nodes.push(typeof node === 'string' ? node : [node.textContent, node.href]); }
   };
@@ -32,4 +32,19 @@ test('ordinary markup, external URLs, code samples and malformed targets stay li
   assert.deepEqual(render(plain), [plain]);
   assert.deepEqual(render(plain + '[实际](#card=4)'), [plain, ['实际', '#card=4']]);
   assert.deepEqual(render('单个 ` [实际](#card=4)'), ['单个 ` ', ['实际', '#card=4']]);
+});
+
+test('a target someone typed inside square brackets stays literal', () => {
+  assert.deepEqual(render('普通文字 [#card=卡片]'), ['普通文字 [#card=卡片]']);
+});
+
+test('a bare card target is not displayed', () => {
+  assert.deepEqual(render('普通文字 #card=卡片 结束'), ['普通文字 结束']);
+  assert.deepEqual(render('链接[卡片](#card=abc) 和 #card=abc'), ['链接', ['卡片', '#card=abc'], ' 和']);
+  assert.deepEqual(render('（#card=abc）已更新'), ['已更新']);
+});
+
+test('a bare card target inside code stays literal', () => {
+  assert.deepEqual(render('`#card=abc` 和 #card=abc'), ['`#card=abc` 和']);
+  assert.deepEqual(render('```\n#card=abc\n```\n#card=abc'), ['```\n#card=abc\n```\n']);
 });

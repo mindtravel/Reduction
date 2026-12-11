@@ -23,7 +23,7 @@ public final class PhoneControlRetryDesktop {
                 config, () -> settings, ignored -> "", identity::get,
                 () -> { throw new AssertionError("No workspace catalog in model transport fixture"); },
                 source -> new JSONArray(), (source, id, receipt) -> false,
-                upstream, null, () -> null,
+                upstream, () -> null,
                 () -> new AssistantToolBinding(Collections.emptyList(), Collections.emptyList()),
                 (action, args) -> { throw new AssertionError("Unexpected task operation"); },
                 null, () -> "", () -> false,

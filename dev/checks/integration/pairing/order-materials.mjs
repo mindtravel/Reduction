@@ -35,7 +35,7 @@ export async function checkOrderMaterials(phone, until, lab, workspace) {
     }
     const content='#runRows .chief-content';
     const has=text=>phone('document.querySelector('+JSON.stringify(content)+')?.innerText.includes('+JSON.stringify(text)+')');
-    await click('#openChief');
+    await click('#openTasks');
     await click('#userQuestionButton');
     await until('paired phone selected stored question',()=>phone('(()=>{const select=document.querySelector("#userQuestionPopover .question-select");const option=select&&[...select.options].find(option=>option.textContent.includes("测试工单资料"));if(!option)return false;select.value=option.value;select.dispatchEvent(new Event("change",{bubbles:true}));return true;})()'));
     await until('paired phone rendered stored question',()=>phone('document.querySelector("#userQuestionPopover[open] textarea")?.getAttribute("aria-label")==="你的回答"'));

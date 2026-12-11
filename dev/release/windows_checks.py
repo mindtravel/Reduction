@@ -22,9 +22,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from zipfile import ZipFile
 
-from verify_windows_receipts import REQUIRED
+from verify_windows_receipts import REQUIRED, load_check_definitions
 
 FAILED_LINES = 40
+DETAIL_LINES = 3
 DEFAULT_TIMEOUT = 3600
 TIMEOUT_ENV = "REDUCTION_WINDOWS_CHECK_TIMEOUT"
 STATE_ENV = "REDUCTION_WINDOWS_CHECKS_STATE"
@@ -33,9 +34,15 @@ STATE_ENV = "REDUCTION_WINDOWS_CHECKS_STATE"
 # named mutex still serializes the Windows-profile work; do not raise the bound without
 # rechecking which pairs can collide.
 WINDOWS_CHECK_WORKERS = 3
+FAILURE_EVIDENCE_SUFFIX = ".failed-evidence"
+FAILURE_REPORT_SUFFIXES = (".json", ".log", ".txt", ".xml", ".html", ".csv", ".out")
+FAILURE_REPORT_MAX_FILE_BYTES = 256 * 1024
+FAILURE_REPORT_MAX_TOTAL_BYTES = 1024 * 1024
+FAILURE_REPORT_MAX_FILES = 64
+_FAILURE_SKIP_DIRS = {"tmp"}
+_FAILURE_SKIP_PREFIXES = ("candidate-", "rd-pkg-")
 
 _CHECKDIR = "dev/checks/platform/windows"
-_COMMON = (_CHECKDIR + "/windows-contracts.ps1", _CHECKDIR + "/package-input.ps1")
 
 
 @dataclass(frozen=True)
@@ -47,41 +54,8 @@ class Check:
     scripts: tuple[str, ...]
 
 
-CHECKS = (
-    Check("CARD01", "Package", _COMMON + (
-        _CHECKDIR + "/card-export-matrix.ps1",
-        _CHECKDIR + "/card-original-paths.py",
-        _CHECKDIR + "/CardPackageCheck.java")),
-    Check("GESTURE01", "Package", _COMMON + (
-        _CHECKDIR + "/PetGesturesCheck.cs",
-        "platform/windows/native/pet-gestures.cs")),
-    Check("CAPTURE01", "Package", _COMMON + (
-        _CHECKDIR + "/pet-capture.ps1",
-        _CHECKDIR + "/PetCaptureCheck.cs")),
-    Check("INSTALL01", "Package", _COMMON + (
-        _CHECKDIR + "/windows-installation-contract.ps1",
-        "platform/windows/windows-release.ps1",
-        "platform/windows/windows-installation.ps1")),
-    Check("BUILD01", "Package", _COMMON + (
-        _CHECKDIR + "/windows-package-contract.ps1",)),
-    Check("LIBRARY01", "Package", _COMMON + (
-        _CHECKDIR + "/windows-library-rollback.ps1",)),
-    Check("RELAY01", "Interactive", _COMMON + (
-        _CHECKDIR + "/windows-relay-upgrade-contract.ps1",
-        _CHECKDIR + "/windows-relay-source-address.ps1",
-        _CHECKDIR + "/windows-relay-lifecycle.ps1",
-        _CHECKDIR + "/relay-lifecycle.mjs",
-        _CHECKDIR + "/windows-relay-contract.ps1",
-        _CHECKDIR + "/windows-relay-backend.py",
-        _CHECKDIR + "/windows-relay-ssh-peer.py",
-        "platform/windows/public-sync/*.ps1",
-        "platform/relay-supervisor/src/*.kt")),
-    Check("SHELL01", "Interactive", _COMMON + (
-        _CHECKDIR + "/pet-tray.ps1",
-        _CHECKDIR + "/PetTrayCheck.cs")),
-    Check("REPLY01", "Interactive", _COMMON + (
-        _CHECKDIR + "/PetReplyCheck.cs",)),
-)
+CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]))
+               for definition in load_check_definitions())
 CHECKS_BY_ID = {check.id: check for check in CHECKS}
 ALL_IDS = {check.id for check in CHECKS}
 
@@ -224,11 +198,62 @@ def _output_lines(output):
     return _decode(output).splitlines()[-FAILED_LINES:]
 
 
-def _failure_receipt(identity, check, scripts_digest, output):
-    return {"schema": 1, "check": check.id, "packageSha256": identity["packageSha256"],
-            "manifestSha256": identity["manifestSha256"], "releaseId": identity["releaseId"],
-            "sourceVersion": identity["sourceVersion"], "scriptsSha256": scripts_digest,
-            "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
+def _kept_failure_evidence(check_dir, target):
+    """Copy only the check's report files beside its failure receipt.
+
+    The unpacked package, installation fixtures and scratch directories are not
+    evidence; the per-file and total limits keep an unexpectedly chatty check from
+    filling the state directory.
+    """
+    check_dir, target = Path(check_dir), Path(target)
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    kept, total = [], 0
+    for path in sorted(check_dir.rglob("*")):
+        if len(kept) >= FAILURE_REPORT_MAX_FILES:
+            break
+        if path.is_symlink() or not path.is_file():
+            continue
+        relative = path.relative_to(check_dir)
+        if relative.parts[0] in _FAILURE_SKIP_DIRS or relative.parts[0].startswith(_FAILURE_SKIP_PREFIXES):
+            continue
+        if path.suffix.lower() not in FAILURE_REPORT_SUFFIXES:
+            continue
+        size = path.stat().st_size
+        if size > FAILURE_REPORT_MAX_FILE_BYTES or total + size > FAILURE_REPORT_MAX_TOTAL_BYTES:
+            continue
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, destination)
+        kept.append(relative.as_posix())
+        total += size
+    if not kept:
+        shutil.rmtree(target, ignore_errors=True)
+        return None, kept, total
+    return target, kept, total
+
+
+def _failure_receipt(identity, check, scripts_digest, output, evidence=None):
+    receipt = {"schema": 1, "check": check.id, "packageSha256": identity["packageSha256"],
+               "manifestSha256": identity["manifestSha256"], "releaseId": identity["releaseId"],
+               "sourceVersion": identity["sourceVersion"], "scriptsSha256": scripts_digest,
+               "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
+    if evidence is not None:
+        receipt["evidence"] = evidence
+    return receipt
+
+
+def failure_summary(package, failures, *, state=None):
+    """Name each failed check with the last meaningful lines it printed."""
+    identity = package_identity(package)
+    store = store_dir(_state_root(state), identity["packageSha256"])
+    summary = []
+    for check_id in failures:
+        receipt = _read_json(store / (check_id + ".failed.json")) or {}
+        lines = [line.strip() for line in receipt.get("output", []) if line.strip()]
+        detail = " / ".join(lines[-DETAIL_LINES:]) if lines else "no output recorded"
+        summary.append(f"{check_id}: {detail}")
+    return summary
 
 
 def _run_one(check, *, source, staged_package, contract, powershell, java_home, timeout,
@@ -265,16 +290,12 @@ def _run_one(check, *, source, staged_package, contract, powershell, java_home, 
         if not _receipt_valid(receipt, identity, scripts_digest, check.id):
             code = 1
             output += "\nThe check did not write a matching receipt"
-    failure = None
-    if code != 0:
-        failure = json.dumps(_failure_receipt(identity, check, scripts_digest, output),
-                             indent=2) + "\n"
-    return check, check_dir, code, failure
+    return check, check_dir, code, output, scripts_digest
 
 
 def run(package, source, *, state=None, evidence=None, only=None, failed=False,
         powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False,
-        workers=None):
+        workers=None, report=None):
     """Run every selected check; return the ids that failed, never stopping early."""
     package = Path(package)
     source = Path(source)
@@ -301,6 +322,10 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     evidence_root.mkdir(parents=True, exist_ok=True)
     needed = plan(package, source, state=state)
     selected = _select(only) if only else needed
+    if report is not None:
+        selected_ids = {check.id for check in selected}
+        report([check.id for check in CHECKS if check.id not in selected_ids],
+               [check.id for check in selected])
     # .NET's ZIP reader rejects UNC paths into WSL, so a package kept in the Linux state
     # directory is handed to the checks as a verified copy on the Windows drive.
     staged_package = package
@@ -312,7 +337,7 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     powershell = powershell or os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or "powershell.exe"
     timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     execute = execute or _execute
-    contract = source / "dev/checks/platform/windows/windows-contracts.ps1"
+    contract = source / _CHECKDIR / "windows-contracts.ps1"
     selected = list(selected)
     bound = max(1, min(int(workers or WINDOWS_CHECK_WORKERS), len(selected))) if selected else 1
     results = []
@@ -327,13 +352,24 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
             for future in futures:
                 results.append(future.result())
     failures = []
-    for check, check_dir, code, failure in results:
+    for check, check_dir, code, output, scripts_digest in results:
         if code == 0:
             _atomic_write(store / (check.id + ".json"),
                           (check_dir / "checks" / (check.id + ".json")).read_bytes())
             (store / (check.id + ".failed.json")).unlink(missing_ok=True)
+            shutil.rmtree(store / (check.id + FAILURE_EVIDENCE_SUFFIX), ignore_errors=True)
         else:
-            _atomic_write(store / (check.id + ".failed.json"), failure.encode())
+            evidence_path, kept, kept_bytes = _kept_failure_evidence(
+                check_dir, store / (check.id + FAILURE_EVIDENCE_SUFFIX))
+            failure_evidence = None
+            if evidence_path is not None:
+                failure_evidence = {"path": str(evidence_path), "files": kept, "bytes": kept_bytes}
+                output = output.rstrip("\n") + "\nFailure evidence: " + str(evidence_path) + "\n"
+                print("Evidence for " + check.id + ": " + str(evidence_path))
+            _atomic_write(store / (check.id + ".failed.json"),
+                          (json.dumps(_failure_receipt(identity, check, scripts_digest, output,
+                                                       evidence=failure_evidence),
+                                      indent=2) + "\n").encode())
             failures.append(check.id)
         if not keep_evidence:
             shutil.rmtree(check_dir, ignore_errors=True)

@@ -73,12 +73,12 @@ function rendering(name, source, plain) {
     return visible(reader) && reader.querySelector('.pdf-text')?.textContent.replace(/\s+/g, '').includes('SingleattachmentPDF');
   }
   if (ext === 'unknown') {
-    const link = doc.querySelector('a[data-attachment]');
+    const link = doc.querySelector('a[data-asset]');
     return visible(link) && link.textContent.includes(name) && link.download === name &&
       new URL(link.href).pathname.startsWith('/card-media/file/');
   }
   if (ext === 'png') {
-    const image = doc.querySelector('img[data-attachment]');
+    const image = doc.querySelector('img[data-asset]');
     return visible(image) && image.complete && image.naturalWidth === 8 && image.naturalHeight === 8;
   }
   const player = doc.querySelector(ext === 'wav' ? 'audio' : 'video');
@@ -165,12 +165,12 @@ export async function verifyAttachmentCards({page, host}) {
     await page.evaluate(insertFiles, [file]);
     let phase = 'save the attachment-only document';
     try {
-      await page.waitForFunction(name => /media:/.test(window.Android.readCard(name) || ''), {}, cardName);
+      await page.waitForFunction(name => /data-asset="a_/.test(window.Android.readCard(name) || ''), {}, cardName);
       const stored = await host.call('readCard', [cardName]);
       const {blocks, refs} = await page.evaluate(source => {
         const body = new DOMParser().parseFromString(source, 'text/html').body;
-        return {blocks:body.children.length, refs:[...body.querySelectorAll('[data-attachment]')]
-          .map(node => node.getAttribute('data-attachment').replace(/^media:/, ''))};
+        return {blocks:body.children.length, refs:[...body.querySelectorAll('[data-asset]')]
+          .map(node => node.getAttribute('data-asset').replace(/^a_/, ''))};
       }, stored);
       assert.equal(blocks, 1, 'The only authored block must be the attached file');
       assert.equal(new Set(refs).size, 1, 'One input must own one original');

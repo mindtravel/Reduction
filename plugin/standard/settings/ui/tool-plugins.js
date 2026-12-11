@@ -1,12 +1,16 @@
 import { callBridge } from '../../core/bridge.js';
-import { refreshModelProfiles } from '../../core/settings-defaults.js';
-import { MODEL_PLUGIN_CATALOG } from '../../core/settings-template.js';
+import { renderText } from '../../rendering/text.js';
+import { DESKTOP_DEFAULTS } from '../../core/settings-template.js';
 
 const mikaId = 'mika-phone';
-const mikaDefaultUrl = 'http://127.0.0.1:8765';
+const mikaDefaultUrl = `http://127.0.0.1:${
+  Number.isSafeInteger(DESKTOP_DEFAULTS?.mikaPhonePort) &&
+  DESKTOP_DEFAULTS.mikaPhonePort >= 1024 && DESKTOP_DEFAULTS.mikaPhonePort <= 65535
+    ? DESKTOP_DEFAULTS.mikaPhonePort : 8765}`;
 const penAutoStartLabel = 'M6 落笔自动启动';
+const desktopClient = document.documentElement.classList.contains('desktop-client');
 const workspaceHarnessDetails = {
-  superagent: { name:'SuperAgent', mark:'SA', description:'按工作区编排任务、派工，并把结果送回原对话。' },
+  superagent: { name:'SuperAgent', mark:'SA', description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。' },
   legacy: { name:'旧版 Chief', mark:'LC', description:'处理旧版 Chief 工单、待答和交付。' },
   hermes: { name:'Hermes', mark:'HE', description:'规划中的任务 Harness。' },
 };
@@ -43,16 +47,8 @@ async function readWorkspaceHarnesses() {
   return rows;
 }
 
-function builtinModels() {
-  return MODEL_PLUGIN_CATALOG.providers.map(({id, profiles}) => ({
-    id, kind:'model', name:profiles.length === 1 ? profiles[0].label : (profiles[0]?.group || id),
-    mark:'AI', description:profiles.map(profile => profile.label).join('、'),
-    availability:'内置', readOnly:true, builtIn:true, enabled:true,
-  }));
-}
-
 function catalogGroup(item) {
-  if (item.kind === 'harness' || item.kind === 'agent' || item.kind === 'model' || item.id === mikaId) return 'agent';
+  if (item.kind === 'harness' || item.kind === 'agent' || item.id === mikaId) return 'agent';
   if (item.kind === 'device' || item.id === 'pen-annotation') return 'interaction';
   return 'tools';
 }
@@ -67,7 +63,7 @@ function mikaSettings(change = {action:'status'}) {
   return state;
 }
 
-// The library carries provider choices. Each host grants its installed packages access locally.
+// The library carries tool/device choices. Each host grants its installed packages access locally.
 export function bindToolPlugins(section, research, desktop) {
   const groups = new Map(Array.from(section.querySelectorAll('[data-catalog-group]'),
     group => [group.dataset.catalogGroup, group]));
@@ -107,7 +103,7 @@ export function bindToolPlugins(section, research, desktop) {
           ...item, kind, enabled:mika.enabled, mika,
           description:'从 Reduction 对话交办这部手机上的 Mika 任务，查询进度、回答追问或取消任务。',
         } : {...item,kind,enabled:item.builtIn === true || kind === 'privacy' && item.id === selection});
-      }))).flat().concat(additions, builtinModels());
+      }))).flat().concat(additions);
     }
     const url = '/chief/tool-plugins';
     const options = {method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'},
@@ -122,7 +118,7 @@ export function bindToolPlugins(section, research, desktop) {
       throw Error('插件清单格式无效');
     }
     const catalog = new Map(entries.map(item => [item.id,item]));
-    for (const item of [...await readWorkspaceHarnesses(), ...builtinModels()]) {
+    for (const item of await readWorkspaceHarnesses()) {
       const packagedHermes = item.id === 'hermes' && item.availability === '未接入' && catalog.has('ext-hermes');
       if (!catalog.has(item.id) && !packagedHermes) catalog.set(item.id,item);
     }
@@ -238,13 +234,6 @@ export function bindToolPlugins(section, research, desktop) {
     if (item.availability) {
       row.availability = element('span','catalog-availability',item.availability);
       actions.append(row.availability);
-    }
-    if (desktop && item.id === 'opencode') {
-      const settings = document.getElementById('opencodeSessionSettings');
-      if (settings) {
-        settings.hidden = false;
-        info.append(settings);
-      }
     }
     if (!item.package && item.setupUrl) {
       const guide = element('a','catalog-action','安装与连接指南');
@@ -385,7 +374,10 @@ export function bindToolPlugins(section, research, desktop) {
       row.revision = revision;
       row.heading.textContent = item.name;
       if (row.availability) row.availability.textContent = item.availability;
-      row.description.textContent = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
+      let description = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
+      if (item.kind === 'privacy') description += ' 所选规则随个人库同步。';
+      if (item.versionConflict) description += ' 库中同版本内容不同，更新需要更高版本号。';
+      renderText(row.description, description);
       row.packaged = item.package;
       row.locallyEnabled = item.locallyEnabled;
       row.requiredSelection = item.requiredSelection;
@@ -398,8 +390,6 @@ export function bindToolPlugins(section, research, desktop) {
       row.autoStart = item.autoStart;
       if (item.mika) renderMika(row, item.mika);
       row.kind = item.kind;
-      if (item.kind === 'privacy') row.description.textContent += ' 所选规则随个人库同步。';
-      if (item.versionConflict) row.description.textContent += ' 库中同版本内容不同，更新需要更高版本号。';
       current.add(item.id);
       rows.set(item.id,row);
     }
@@ -407,8 +397,6 @@ export function bindToolPlugins(section, research, desktop) {
       if (!current.has(id)) { row.card.remove(); rows.delete(id); }
     }
     known = true;
-    refreshModelProfiles(entries.filter(item => item.enabled && item.modelProvider).map(item => item.modelProvider));
-    window.dispatchEvent(new Event('reduction-model-catalog'));
     if (desktop) {
       if (gazeStatus && !rows.get(gazeStatus.id)?.enabled) gazeStatus = undefined;
       renderGazeStatus();

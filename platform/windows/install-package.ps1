@@ -84,7 +84,7 @@ function Invoke-LibraryRecovery([string]$Operation, [string]$Folder, $Runtime) {
 function Clear-ActivationSnapshot([string]$Folder) {
     # Publish completion by rename. An interruption during garbage collection cannot expose a partial journal.
     $retired = Join-Path $InstallDir ('.activation-finished-' + [guid]::NewGuid().ToString('N'))
-    [IO.Directory]::Move($Folder,$retired)
+    Move-TransactionalPath $Folder { [IO.Directory]::Move($Folder,$retired) }
     try {
         if ([IO.File]::Exists((Join-Path $retired 'personal-library.json'))) {
             $record = Get-Content -LiteralPath (Join-Path $retired 'transaction.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -111,8 +111,11 @@ function Write-ActivationRecord([string]$Folder, $Record) {
     $path = Join-Path $Folder 'transaction.json'
     $next = Join-Path $Folder 'transaction.next'
     [IO.File]::WriteAllText($next,($Record | ConvertTo-Json -Depth 6),[Text.Encoding]::UTF8)
-    if ([IO.File]::Exists($path)) { [IO.File]::Replace($next,$path,"$path.previous"); [IO.File]::Delete("$path.previous") }
-    else { [IO.File]::Move($next,$path) }
+    if ([IO.File]::Exists($path)) {
+        Move-TransactionalPath $path { [IO.File]::Replace($next,$path,"$path.previous") }
+        [IO.File]::Delete("$path.previous")
+    }
+    else { Move-TransactionalPath $path { [IO.File]::Move($next,$path) } }
 }
 
 function Save-ActivationSnapshot($Candidate, $Plan, [int[]]$PreviousPids, [bool]$PetRunning, [string]$LegacyReceiptHash) {
@@ -148,7 +151,7 @@ function Save-ActivationSnapshot($Candidate, $Plan, [int[]]$PreviousPids, [bool]
             $journal.legacyReceiptHash = $LegacyReceiptHash
         }
         Write-ActivationRecord $stage $journal
-        [IO.Directory]::Move($stage,$recovery)
+        Move-TransactionalPath $stage { [IO.Directory]::Move($stage,$recovery) }
     } finally {
         if ([IO.Directory]::Exists($stage)) { Clear-ActivationSnapshot $stage }
     }
@@ -222,8 +225,8 @@ function Restore-Activation {
         $stage = "$target-$([guid]::NewGuid().ToString('N')).tmp"
         try {
             [IO.File]::Copy((Join-Path $recovery $name),$stage)
-            if ([IO.File]::Exists($target)) { [IO.File]::Replace($stage,$target,"$stage.previous") }
-            else { [IO.File]::Move($stage,$target) }
+            if ([IO.File]::Exists($target)) { Move-TransactionalPath $target { [IO.File]::Replace($stage,$target,"$stage.previous") } }
+            else { Move-TransactionalPath $target { [IO.File]::Move($stage,$target) } }
         } finally { [IO.File]::Delete($stage); [IO.File]::Delete("$stage.previous") }
     }
     Set-ShortcutPlan $journal.shortcuts $recovery $true
@@ -253,7 +256,7 @@ function Install-ReductionPackage {
         try {
             Copy-Item -LiteralPath $payload -Destination $stage -Recurse
             Assert-ReleaseIdentity $from (Read-ReleaseManifest $stage -VerifyFiles)
-            [IO.Directory]::Move($stage, $installed)
+            Move-TransactionalPath $stage { [IO.Directory]::Move($stage, $installed) }
         } finally {
             if (Test-Path -LiteralPath $stage) {
                 $resolved = (Resolve-Path -LiteralPath $stage).Path

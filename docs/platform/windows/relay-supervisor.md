@@ -131,7 +131,7 @@ stateDiagram-v2
 | RU05 | 指向已删除目录的 Java 任务、旧版 PowerShell 任务都被认领；别的安装目录的任务、运行别的程序的任务被拒绝 |
 | RU06 | 被调用的程序以 20 万字符的错误输出失败时，脚本几秒内返回，退出码和两路输出完整；程序一直不回应时，脚本在时限到达后停掉它并报错 |
 
-这六条由 `dev/checks/platform/windows/windows-relay-upgrade-contract.ps1` 检查。它只摆几个小文件、直接调用脚本里的函数，不运行安装器，不启动后端或看门程序，几秒钟跑完。RELAY01 覆盖的只是生命周期、源地址和升级到一半时的版本决策（RU01–RU06），并不执行跨版本升级。
+这六条由 `dev/checks/platform/windows/windows-relay-upgrade-contract.ps1` 检查。它只摆几个小文件、直接调用脚本里的函数，不运行安装器，不启动后端或看门程序，几秒钟跑完。RELAY01 只覆盖源地址和升级到一半时的版本决策（RU01–RU06），不启动看门程序，也不执行跨版本升级。
 
 ## 验收
 
@@ -144,6 +144,6 @@ stateDiagram-v2
 | 状态与错误日志测试 | `platform/relay-supervisor/test`，假时钟、假启动器和真实子进程 | 启动 → ready → 退出码与最后一行 stderr → 重启时 `starts` 增加且 pid 改变；无守护进程时旧 `status.json` 仍报 null/absent；日志限长保留尾部；真实子进程的非零退出留下最后一行；`Bearer xyz` 被脱敏 |
 | Windows 接入冒烟 | `dev/checks/platform/windows/windows-relay-task.ps1` | 任务注册为隐藏、登录触发、读回与注销；只用一次性身份 |
 
-前五项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。`windows-relay-lifecycle.ps1` 在带 `-RelayJava` 时用 `--operation Status` 读取监督进程、监听器和隧道的身份与启动次数，同时保留 `Get-NetTCPConnection`、健康请求和 `Get-Process -Id` 的独立观测；不带 `-RelayJava` 的旧 PowerShell 路径继续用进程表推断。
+前五项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。
 
-原 `windows-relay-lifecycle.ps1` 的九条边全部有对应的新测试之后才删除，删除前两套并行运行一轮并比对结论。
+原来用真实计划任务和 65 秒观察窗口复查同一组边的 `windows-relay-lifecycle.ps1` 和 `windows-relay-contract.ps1` 已退役：它们的结论随机器负载变化，同一份源码两次运行给出过不同结果。

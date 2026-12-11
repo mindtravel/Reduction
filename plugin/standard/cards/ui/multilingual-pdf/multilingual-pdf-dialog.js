@@ -73,7 +73,7 @@ export function openMultilingualPdfDialog(initial, initialRef, initialPage, save
   document.body.append(dialog);
   dialog.showModal();
   if (picker.length) {
-    const found = versions(group).some(link => link.dataset.attachment === initialRef);
+    const found = versions(group).some(link => link.dataset.asset?.slice(2) === initialRef);
     void reader.select(found ? initialRef : picker.value, initialPage);
   }
 }

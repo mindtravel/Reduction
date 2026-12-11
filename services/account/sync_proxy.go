@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -43,6 +44,8 @@ type desktopSyncConfig struct {
 var libraryIDPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 var relayTokenPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
+type desktopJoin func(context.Context, []byte) ([]byte, int)
+
 func (s *accountService) configureSync(path string) error {
 	if path == "" {
 		return nil
@@ -80,6 +83,31 @@ func (s *accountService) configureSync(path string) error {
 	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	mux := http.NewServeMux()
 	slots := make(chan struct{}, 4)
+	forwardJoin := func(ctx context.Context, packet []byte) ([]byte, int) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			return nil, http.StatusServiceUnavailable
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", base+"/personal/join", bytes.NewReader(packet))
+		if err != nil {
+			return nil, http.StatusServiceUnavailable
+		}
+		req.Header.Set("X-Reduction", "1")
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, http.StatusServiceUnavailable
+		}
+		defer resp.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+		if err != nil || len(data) > 4096 {
+			return nil, http.StatusBadGateway
+		}
+		return data, resp.StatusCode
+	}
 	for _, entry := range syncRoutes {
 		route := entry
 		mux.HandleFunc(route.method+" "+prefix+"/api/sync/"+route.name, func(w http.ResponseWriter, r *http.Request) {
@@ -91,41 +119,45 @@ func (s *accountService) configureSync(path string) error {
 				problem(w, 401, "not_authenticated")
 				return
 			}
+			paired := false
 			record, err := s.db.session(token, "device", s.now().Unix())
-			if errors.Is(err, errUnauthenticated) {
+			if errors.Is(err, errUnauthenticated) && s.pairing != nil && s.pairing.valid(token, s.now()) {
+				paired = true
+			} else if errors.Is(err, errUnauthenticated) {
 				problem(w, 401, "not_authenticated")
 				return
-			}
-			if err != nil {
+			} else if err != nil {
 				problem(w, 503, "service_busy")
 				return
 			}
-			if record.Account.Username != cfg.Owner {
+			if !paired && record.Account.Username != cfg.Owner {
 				problem(w, 403, "desktop_not_linked")
 				return
 			}
-			// A recreated username must not silently acquire an earlier owner's desktop.
-			err = s.db.write(func(tx *bolt.Tx) error {
-				b, err := tx.CreateBucketIfNotExists([]byte("desktop-library-owners"))
+			if !paired {
+				// A recreated username must not silently acquire an earlier owner's desktop.
+				err = s.db.write(func(tx *bolt.Tx) error {
+					b, err := tx.CreateBucketIfNotExists([]byte("desktop-library-owners"))
+					if err != nil {
+						return err
+					}
+					old := b.Get([]byte(cfg.Library))
+					if old == nil {
+						return b.Put([]byte(cfg.Library), []byte(record.Account.ID))
+					}
+					if string(old) != record.Account.ID {
+						return errUnauthenticated
+					}
+					return nil
+				})
+				if errors.Is(err, errUnauthenticated) {
+					problem(w, 403, "desktop_not_linked")
+					return
+				}
 				if err != nil {
-					return err
+					problem(w, 503, "service_busy")
+					return
 				}
-				old := b.Get([]byte(cfg.Library))
-				if old == nil {
-					return b.Put([]byte(cfg.Library), []byte(record.Account.ID))
-				}
-				if string(old) != record.Account.ID {
-					return errUnauthenticated
-				}
-				return nil
-			})
-			if errors.Is(err, errUnauthenticated) {
-				problem(w, 403, "desktop_not_linked")
-				return
-			}
-			if err != nil {
-				problem(w, 503, "service_busy")
-				return
 			}
 			select {
 			case slots <- struct{}{}:
@@ -197,6 +229,8 @@ func (s *accountService) configureSync(path string) error {
 			w.Write(data)
 		})
 	}
+	s.pairing = newPairingRegistry(s.db, cfg.Library)
+	s.joinDesktop = forwardJoin
 	s.sync = mux
 	return nil
 }

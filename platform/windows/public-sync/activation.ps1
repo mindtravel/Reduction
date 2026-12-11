@@ -9,6 +9,7 @@ param(
     [switch]$BackendReady
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'windows-release.ps1')
 $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 $Folder = [IO.Path]::GetFullPath($Folder).TrimEnd('\')
 if ([IO.Path]::GetDirectoryName($Folder) -ine $InstallDir -or
@@ -174,7 +175,7 @@ function Start-PreviousMode {
         } elseif (!(Test-PlainPath (Join-Path $InstallDir 'windows-runtime.json') $false)) {
             throw 'The installed relay supervisor needs its legacy runtime receipt.'
         }
-        Start-Process -FilePath $ps -ArgumentList $arguments -WindowStyle Hidden
+        Start-ReductionProcess -FilePath $ps -Arguments $arguments
     } elseif (!$state.supervised -and !(Get-RelayListeners)) {
         $runtime=Get-Content -LiteralPath $RuntimePath -Raw -Encoding UTF8 | ConvertFrom-Json
         $python=$runtime.Python
@@ -183,7 +184,7 @@ function Start-PreviousMode {
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $image -PathType Leaf)) { throw 'Configured relay interpreter is unavailable.' }
         $curl=Join-Path $env:SystemRoot 'System32\curl.exe'
         $arguments='-B -u "'+$adapter+'" --curl "'+$curl+'" --listen-port '+$cfg.LocalPort+' --windows-port '+$cfg.BackendPort+' --token-file "'+$cfg.TokenFile+'"'
-        Start-Process -FilePath $image -ArgumentList $arguments -WindowStyle Hidden
+        Start-ReductionProcess -FilePath $image -Arguments $arguments
     }
     if (!$state.serving -and $Operation -eq 'restore') { return }
     $until=[DateTime]::UtcNow.AddSeconds(35)

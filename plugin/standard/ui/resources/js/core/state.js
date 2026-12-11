@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
 
 export const LONG_PRESS_MS = 360;
-export { LEDGER_CARD } from '../features/cards/card-presentation.js';
+export const LEDGER_CARD = '/task-ledger';
 
 /**
  * @typedef {Object} ChatMessage
@@ -17,7 +17,7 @@ export { LEDGER_CARD } from '../features/cards/card-presentation.js';
  * @property {ChatMessage[]} messages
  * @property {boolean} loadingAttachments
  * @property {string} page
- * @property {Array<{locked?: boolean}>} cards
+ * @property {Array<{id?: string, name?: string, label?: string, locked?: boolean}>} cards
  * @property {string} cardName
  * @property {boolean} busy
  * @property {boolean} recording

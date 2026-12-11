@@ -13,11 +13,12 @@ export const cardStyles = `
   card-private:has(> :is(p,h1,h2,h3,h4,h5,h6,table,figure,section,aside,blockquote,pre,ul,ol,details,card-private)) { display:block; padding:.4rem; margin-block:.5rem; outline:1px dashed currentColor; }
   .card-privacy-control { position:fixed; z-index:6; padding:5px 8px; border:1px solid #888; border-radius:4px; background:#222; color:#fff; font:12px/1.5 var(--font-ui); cursor:pointer; }
   .card-privacy-control[hidden] { display:none; }
+  [data-reduction-field] { white-space: pre-wrap; }
   [data-reduction-field][contenteditable]:focus { outline: none; }
   /* Keep table intrinsic column widths when Chromium activates plaintext editing. */
   /* Keep the editable table on the same paint layer when Chromium focuses a cell. */
   :where(table:has([data-reduction-field])) { transform: translateZ(0); }
-  table [data-reduction-field][contenteditable] { overflow-wrap: inherit; line-break: inherit; white-space: inherit; }
+  table [data-reduction-field] { overflow-wrap: inherit; line-break: inherit; white-space: inherit; }
   a { color: inherit; }
   @media(min-width:820px){ html[data-reader-width="wide"]:not([data-card-template]) body {max-width:80rem} }
   body { margin: 0 auto; max-width: 48rem; padding: 1rem; }
@@ -65,7 +66,9 @@ export const cardStyles = `
   ol[data-timeline] > li::before { content: ""; position: absolute; inset-inline-start: -.24em; top: .6em; width: .42em; height: .42em; border-radius: 50%; background: currentColor; }
   img, svg, audio, video { max-width: 100% }
   audio, video { display: block; width: 100% }
-  .card-copy-host { position: relative; }
+  /* Reserve the right edge for the block copy control so it never sits on the text. */
+  .card-copy-host { position: relative; padding-right: 3.6em; }
+  .card-copy-wrap { padding-right: 0; }
   .card-copy { position: absolute; top: .15rem; right: .15rem; z-index: 2; padding: 1px 6px; border: 1px solid #8886; border-radius: 4px; background: #1b1b1bcc; color: #fff; font: 11px/1.6 var(--font-ui); cursor: pointer; opacity: 0; transition: opacity .15s; }
   .card-copy-host:hover > .card-copy, .card-copy-host:focus-within > .card-copy, .card-copy:focus-visible { opacity: 1; }
   .card-source-head { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 1px solid #444; border-bottom: 0; border-radius: 4px 4px 0 0; background: #171717; color: #bbb; font: 12px/1.5 var(--font-mono); overflow-wrap: anywhere; }

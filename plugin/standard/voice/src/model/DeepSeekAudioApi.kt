@@ -4,11 +4,11 @@ import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.config.DeepSeekVoices
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 
 import org.json.JSONObject
 
-class DeepSeekAudioApi(private val http: DeepSeekHttp, private val beforeSend: () -> Unit = {}) : AudioGateway {
+class DeepSeekAudioApi(private val http: ModelHttp, private val beforeSend: () -> Unit = {}) : AudioGateway {
 
     override fun transcribe(apiKey: String, wav: ByteArray): String {
         val transcript = StringBuilder()

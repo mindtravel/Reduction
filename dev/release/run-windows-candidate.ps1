@@ -61,10 +61,6 @@ try {
     $JavaHome = (Resolve-Path -LiteralPath $JavaHome).ProviderPath
     if (!$CardPython) { $CardPython = if ($tools.Python) { $tools.Python } else { 'python.exe' } }
     if (!$CardNode) { $CardNode = if ($tools.Node) { $tools.Node } else { 'node.exe' } }
-    if (!$WebView2Package -and $tools.Library) {
-        $cached = Join-Path (Split-Path -Parent $tools.Library) 'webview2.nupkg'
-        if (Test-Path -LiteralPath $cached -PathType Leaf) { $WebView2Package = $cached }
-    }
     $arguments = @{Version=$Version; Channel=$Channel; Distribution=$Distribution; JavaRuntime=$JavaRuntime;
         CardPython=$CardPython; CardNode=$CardNode; OutputDir=$work}
     if ($WebView2Package) { $arguments.WebView2Package = $WebView2Package }

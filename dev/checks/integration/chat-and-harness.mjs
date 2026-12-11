@@ -7,7 +7,7 @@ const root = repositoryRoot(import.meta.url);
 const suites = [
   ['对话输入框', ['dev/checks/plugin/standard/ui/chat-composer-contract.mjs']],
   ['Assistant 工具轮次', ['--test', 'dev/checks/integration/application/agent-contract-regression.test.mjs']],
-  ['工单生命周期', ['dev/checks/platform/windows/chief-dag.cjs', '--resume-queue-phase']],
+  ['工单生命周期', ['dev/checks/platform/windows/workspace-dag.cjs', '--resume-queue-phase']],
   ['工单原件', ['dev/checks/platform/windows/workspace-delivery-contract.cjs', '--task-originals']],
 ];
 const failed = [];

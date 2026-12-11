@@ -37,6 +37,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def caddy_binary():
+    """The real Caddy these live checks adapt; without it they are a recorded not-run."""
+    configured = os.environ.get("REDUCTION_TEST_CADDY") or shutil.which("caddy")
+    if not configured or not Path(configured).is_file():
+        raise unittest.SkipTest(
+            "not-run: caddy not configured (set REDUCTION_TEST_CADDY to the Caddy binary)")
+    return configured
+
+
 class DownloadServer:
     def __init__(self, root, caddy, downloads=True):
         self.root = root
@@ -321,10 +330,11 @@ class Publication:
 
 
 class ReleaseDownloadsTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": ""}))
+
     def test_production_routes_and_documented_publication_edges(self):
-        caddy = os.environ.get("REDUCTION_TEST_CADDY") or shutil.which("caddy")
-        self.assertTrue(caddy and Path(caddy).is_file(),
-                        "Set REDUCTION_TEST_CADDY to the actual Caddy binary")
+        caddy = caddy_binary()
         traces = []
         scenarios = [self.install_routes, self.random_versions, self.upload_resume, self.corrupt_windows,
                      self.readback_resume, self.competing_publishers, self.changed_seal, self.missing_route, self.legacy_collision,
@@ -345,7 +355,7 @@ class ReleaseDownloadsTest(unittest.TestCase):
             subprocess.run(["node", str(ROOT / "dev/checks/dev/release/publication.mjs"), str(report)], check=True)
 
     def test_approved_plan_bootstraps_projection_without_an_extra_authorization(self):
-        caddy=os.environ["REDUCTION_TEST_CADDY"]
+        caddy=caddy_binary()
         with tempfile.TemporaryDirectory(prefix="approved-projection-",dir="/tmp") as temp, patch.dict(os.environ):
             root=Path(temp);server=DownloadServer(root,caddy,downloads=False)
             server.public=root/"chosen projection root"
@@ -404,7 +414,7 @@ class ReleaseDownloadsTest(unittest.TestCase):
                 server.stop()
 
     def test_legacy_staging_rejects_unknown_files_then_resumes_only_sealed_names(self):
-        caddy=os.environ["REDUCTION_TEST_CADDY"]
+        caddy=caddy_binary()
         with tempfile.TemporaryDirectory(prefix="legacy-staging-",dir="/tmp") as temp:
             root=Path(temp);server=DownloadServer(root,caddy)
             try:
@@ -433,7 +443,7 @@ class ReleaseDownloadsTest(unittest.TestCase):
                 server.stop()
 
     def test_old_projected_seal_keeps_its_original_bytes_and_artifact_set(self):
-        caddy=os.environ["REDUCTION_TEST_CADDY"]
+        caddy=caddy_binary()
         with tempfile.TemporaryDirectory(prefix="old-projected-seal-",dir="/tmp") as temp:
             root=Path(temp);server=DownloadServer(root,caddy)
             try:

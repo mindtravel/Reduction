@@ -59,6 +59,15 @@ class WorkspaceTools(
         entries[name] = Entry(guarded, origin, enabled, effect, checkArguments)
     }
 
+    override fun enabled(names: Collection<String>): Set<String> {
+        checkActive()
+        val current = grants()
+        return names.filterTo(linkedSetOf()) { name ->
+            val entry = entries[name]
+            entry != null && atStart.permitsTool(name) && current.permitsTool(name) && entry.enabled()
+        }
+    }
+
     override fun requireEnabled(name: String) {
         checkActive()
         val entry = entries[name] ?: throw ToolProblem("permission", "工作区未安装工具 $name")

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
+const {openFolderTasks} = require('../../support/browser/folder-task-entry.cjs');
 
 module.exports = async function verifyOrderPaperUI(host,identifier,checksum) {
   const {chromium} = require('playwright');
@@ -7,9 +8,8 @@ module.exports = async function verifyOrderPaperUI(host,identifier,checksum) {
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}});
     await page.goto(host);
-    await page.locator('#openChief').click();
+    await openFolderTasks(page,'beta');
     const tasks=page.locator('#runRows');
-    await tasks.locator('[data-workspace="beta"]').click();
     await tasks.getByText('Scoped delivery',{exact:true}).click();
     const paper=tasks.getByRole('region',{name:'arXiv '+identifier});
     assert.equal(await paper.getByRole('link').getAttribute('href'),'https://arxiv.org/pdf/'+identifier);

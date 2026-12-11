@@ -23,7 +23,7 @@ if (output) {
   output = await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-ui-'));
 }
 const report = {
-  schema:4, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
+  schema:6, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
   platform:process.platform, node:process.version, stages:[]
 };
 const reportPath = path.join(output, 'report.json');
@@ -85,12 +85,14 @@ await stage('preview', async (evidence, log) => {
 await stage('web-contracts', (_, log) => runNode(['--test', 'dev/checks/dev/build/skin-catalog.test.mjs',
   'dev/checks/plugin/standard/ui/appearance-cache.test.mjs', 'dev/checks/plugin/standard/ui/contracts/bridge.test.mjs',
   'dev/checks/plugin/standard/ui/contracts/host-payload.test.mjs', 'dev/checks/plugin/standard/settings/model-resolution-fixture.test.mjs', 'dev/checks/plugin/standard/ui/markdown-rendering.test.mjs',
+  'dev/checks/plugin/standard/ui/pairing-qr-payload.test.mjs',
   'dev/checks/support/browser/card-write-fixture.test.mjs',
   'plugin/standard/cards/format/test/js/standalone-renderer.test.mjs'], log));
 for (const [id, script] of [
-  ['themed-controls', '../plugin/standard/ui/control-contract.mjs'], ['phone-connection', '../plugin/standard/ui/phone-connection-contract.mjs'],
+  ['themed-controls', '../plugin/standard/ui/control-contract.mjs'], ['dividers', '../plugin/standard/ui/divider-contract.mjs'], ['phone-connection', '../plugin/standard/ui/phone-connection-contract.mjs'],
   ['chat-composer', '../plugin/standard/ui/chat-composer-contract.mjs'],
   ['card-directory', '../plugin/standard/ui/card-directory-folding.mjs'],
+  ['card-directory-workspaces', '../plugin/standard/ui/card-directory-workspaces.mjs'],
   ['question-inbox', '../plugin/standard/tasks/question-inbox-contract.mjs'],
   ['shared-model-settings', '../plugin/standard/settings/shared-model-settings-ui.mjs'],
   ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],

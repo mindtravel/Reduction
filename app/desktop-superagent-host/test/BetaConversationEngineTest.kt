@@ -1,0 +1,118 @@
+package com.mindtravel.reduction.app.desktopsuperagent.host
+
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
+import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+
+class BetaConversationEngineTest {
+    private val master = "orchestrator-test"
+
+    private class FakeSessions(private val masterId: String) : WorkerSessions {
+        var listener: NativeSessionListener? = null
+        var promptedId: String? = null
+        var promptedText: String? = null
+        var promptedMode: DeliveryMode? = null
+        var respond: (NativeSessionListener) -> Unit = {}
+
+        override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
+                            authorize: () -> Unit, accepted: () -> Unit): CompletionStage<Unit> {
+            promptedId = requestId
+            promptedText = text
+            promptedMode = mode
+            respond(requireNotNull(listener))
+            return CompletableFuture.completedFuture(Unit)
+        }
+
+        override fun subscribe(listener: NativeSessionListener): AutoCloseable {
+            this.listener = listener
+            return AutoCloseable { if (this.listener === listener) this.listener = null }
+        }
+
+        override fun ensure(info: SessionInfo): CompletionStage<Unit> = error("ensure is not used")
+        override fun holds(sessionId: String, requestId: String): CompletionStage<Boolean> = error("holds is not used")
+        override fun promptedId(requestId: String): String = error("promptedId is not used")
+        override fun removePending(sessionId: String, messageId: String): CompletionStage<Unit> = error("removePending is not used")
+        override fun exists(sessionId: String): Boolean = error("exists is not used")
+        override fun running(sessionId: String): Boolean = error("running is not used")
+        override fun cancel(sessionId: String, keepInbox: Boolean) = Unit
+        override fun whenIdle(sessionId: String): CompletionStage<Unit> = error("whenIdle is not used")
+        override fun lastAssistantText(sessionId: String): String = error("lastAssistantText is not used")
+        override fun resume(sessionId: String): CompletionStage<Unit> = error("resume is not used")
+    }
+
+    private class RecordingCallbacks : ChatCallbacks {
+        val completed = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        override fun onToken(text: String) = Unit
+        override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
+        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
+        override fun onCompleted(text: String) { completed += text }
+        override fun onFailed(message: String) { failed += message }
+    }
+
+    private fun request(turnId: String = "turn-9", text: String = "请读一下这张卡") =
+        ChatRequest("", "test", listOf(ChatMessage(Role.USER, "旧的用户消息"), ChatMessage(Role.USER, text)),
+            emptyList(), turnId = turnId)
+
+    @Test fun oneOutputBecomesTheCompletedAnswerExactlyAsSubmitted() {
+        val sessions = FakeSessions(master)
+        val submitted = StructuredReply("摘要。", "摘要。", "正文。")
+        sessions.respond = { it.output(master, submitted.toJson().toString()) }
+        val callbacks = RecordingCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        assertEquals(listOf(submitted.toJson().toString()), callbacks.completed)
+        assertEquals(emptyList<String>(), callbacks.failed)
+        assertEquals("turn-9", sessions.promptedId)
+        assertEquals("请读一下这张卡", sessions.promptedText)
+        assertEquals(DeliveryMode.Steer, sessions.promptedMode)
+    }
+
+    @Test fun idleWithoutOutputFailsOnce() {
+        val sessions = FakeSessions(master)
+        sessions.respond = { it.idle(master, false) }
+        val callbacks = RecordingCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        assertEquals(emptyList<String>(), callbacks.completed)
+        assertEquals(1, callbacks.failed.size)
+    }
+
+    @Test fun anErrorFailsWithTheSessionMessage() {
+        val sessions = FakeSessions(master)
+        sessions.respond = { it.error(master, IllegalStateException("模型掉线")) }
+        val callbacks = RecordingCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        assertEquals(emptyList<String>(), callbacks.completed)
+        assertTrue(callbacks.failed.single().contains("模型掉线"))
+    }
+
+    @Test fun outputAndIdleAndErrorStillProduceOneTerminalCallback() {
+        val sessions = FakeSessions(master)
+        val submitted = JSONObject().put(StructuredReply.SUMMARY, "摘要。").put(StructuredReply.SPOKEN, "摘要。").put(StructuredReply.FULL, "正文。").toString()
+        sessions.respond = {
+            it.output(master, submitted)
+            it.idle(master, false)
+            it.error(master, IllegalStateException("迟到"))
+        }
+        val callbacks = RecordingCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        assertEquals(listOf(submitted), callbacks.completed)
+        assertEquals(emptyList<String>(), callbacks.failed)
+    }
+}

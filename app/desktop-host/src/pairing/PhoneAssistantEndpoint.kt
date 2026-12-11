@@ -22,6 +22,7 @@ import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.api.workflow.PhoneTaskOperations
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -54,7 +55,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     private val pendingNotifications: (String) -> JSONArray = { JSONArray() },
     private val acknowledgeNotification: (String, String, JSONObject?) -> Boolean = { _, _, _ -> false },
     private val apiGateway: ChatGateway? = null,
-    private val packages: com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages? = null,
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
     private val assistantTools: () -> AssistantToolBinding,
     private val taskView:(String,JSONObject)->Any,
@@ -258,22 +258,33 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         // The paired phone speaks the two-tool workspace protocol; the desktop assistant's own card reading stays on the desktop.
         val registry = ToolRegistry(binding.tools.filter { it.spec.name !in CardReadTools.names }, declaration = { it })
         val declarations = JSONArray(registry.specs().map { spec ->
-            require(spec.name in setOf(WorkspaceAssistantProtocol.SEND_REQUEST, WorkspaceAssistantProtocol.READ_RESULT)) { "电脑工作区工具协议不兼容" }
+            val tool = spec.name
+            require(tool in WorkspaceAssistantProtocol.fields) { "电脑工作区工具协议不兼容" }
             val declaration = spec.toResponsesJson()
             val schema = declaration.getJSONObject("parameters")
-            val fields = schema.getJSONObject("properties").keySet()
-            require(fields == if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) setOf("project", "attachments") else setOf("project", "query", "reference")) {
+            val properties = schema.getJSONObject("properties")
+            require(properties.keySet() == WorkspaceAssistantProtocol.fields.getValue(tool)) {
                 "工作区工具不能接收原文、来源身份或旧工单字段"
             }
-            require(schema.getJSONArray("required").let { it.length() == 1 && it.getString(0) == "project" }) { "工作区工具声明缺少项目选择" }
-            if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) {
-                val attachments = schema.getJSONObject("properties").getJSONObject("attachments")
+            require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required.getValue(spec.name)) {
+                "工作区工具声明缺少项目选择"
+            }
+            if (tool == WorkspaceAssistantProtocol.SEND_REQUEST) {
+                val attachments = properties.getJSONObject("attachments")
                 require(attachments.optString("type") == "array") { "工作区附件声明必须是数组" }
                 val items = attachments.getJSONObject("items")
                 require(items.optString("type") == "object" &&
-                    items.getJSONObject("properties").keySet() == setOf("name", "text") &&
-                    items.getJSONArray("required").let { it.length() == 2 && setOf(it.getString(0), it.getString(1)) == setOf("name", "text") }) {
+                    items.getJSONObject("properties").keySet() == WorkspaceAssistantProtocol.attachmentFields &&
+                    WorkspaceAssistantProtocol.requiredFields(items.getJSONArray("required")) == WorkspaceAssistantProtocol.attachmentRequired) {
                     "工作区附件声明格式无效"
+                }
+            }
+            if (tool == WorkspaceAssistantProtocol.READ_RESULT) {
+                val reference = properties.getJSONObject("reference")
+                require(reference.optString("type") == "object" &&
+                    reference.getJSONObject("properties").keySet() == WorkspaceAssistantProtocol.referenceFields &&
+                    WorkspaceAssistantProtocol.requiredFields(reference.getJSONArray("required")) == WorkspaceAssistantProtocol.referenceFields) {
+                    "工作区结果引用参数格式无效"
                 }
             }
             declaration
@@ -355,13 +366,12 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                     val result = control(action, args, authority)
                     return authority.withCurrent { response.put("value", result) }
                 }
-                if (action in setOf("directory", "workspaces", "topics", "tasks", "list", "order", "receipt", "report", "read-result",
-                        "order-review-material", "frozen-card-page", "task-original", "report-page", "detail", "record", "questions", "chief-briefing")) {
+                if (action in PhoneTaskOperations.desktopRead) {
                     val authority = taskAuthorization(phone)
                     val value = task(phone, action, payload.getJSONObject("args"))
                     return authority.withCurrent { response.put("value", value) }
                 }
-                if (action in setOf("cancel", "retry", "resume")) {
+                if (action in PhoneTaskOperations.desktopControl) {
                     val control = taskControl ?: error("电脑未接入工作区控制")
                     val args = payload.getJSONObject("args")
                     val authority = taskAuthorization(phone, args)
@@ -494,18 +504,15 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         // The next model round must retain this grant generation and this exact desktop role configuration.
         val scope = javax.crypto.Mac.getInstance("HmacSHA256").run {
             init(modelScopeKey)
-            val inputs = JSONArray(listOf(phone.source,role.wire,plugin,api.toJson(),
-                packages?.installed()?.singleOrNull { it.id == plugin }?.epoch))
+            val inputs = JSONArray(listOf(phone.source,role.wire,plugin,api.toJson()))
             doFinal(inputs.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         }
         if (request.has("scope")) require(matches(request.getString("scope"),scope)) { "手机授权或电脑模型已变化，请重新发起对话" }
-        val binding = ModelPlugins.checkBinding(plugin)
         val tools = inference.optJSONArray("tools")?.objects().orEmpty().map(ToolSpec::fromDeclaration).map { it.name }
         val previous = inference.getJSONArray("messages").objects().flatMap { message ->
             message.optJSONArray("tool_calls")?.objects().orEmpty().map { it.getJSONObject("function").getString("name") }
         }
         fun checkCurrent() = withAuthorization(phone) {
-            binding()
             val current = role.select(settings().roleModels)
             check(current.plugin == plugin && current.api() == api && !current.missingApi()) { "电脑角色模型配置已变化" }
             val declared = tools + previous

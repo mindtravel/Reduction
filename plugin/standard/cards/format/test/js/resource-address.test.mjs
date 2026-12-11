@@ -11,11 +11,7 @@ test('CARD resource URLs agree with the shared JVM fixtures', () => {
 });
 test('private resource URLs resolve before privacy and component ownership remains explicit', () => {
   const id = '1'.repeat(32);
-  for (const address of [' /card-media/file/' + id, 'HTTP://LOCALHOST/card-media/file/' + id, '/card-media/file/' + '%31'.repeat(32)]) {
-    assert.deepEqual(inspectHtml('<card-private><img src="' + address + '"></card-private>').privateReferencedIds, [id]);
-    assert.equal(authoredId(address), undefined);
-  }
-  assert.equal(authoredId('media:' + id), id);
+  assert.deepEqual(inspectHtml('<card-private><img data-asset="a_' + id + '"></card-private>').privateReferencedIds, [id]);
   assert.deepEqual(inspectHtml('<pre><code>media:' + id + '</code></pre>').referencedIds, []);
 });
 

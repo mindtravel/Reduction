@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolAuthority
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONObject
@@ -19,11 +20,12 @@ class ProviderToolCatalog(
     init { context.bind(this) }
 
     /** A tool this workspace may not call now is not shown, so the model never has to find that out by failing. */
-    override fun specs() = registry.specs().filter { spec ->
-        try { authority.requireEnabled(spec.name); true } catch (_: ToolProblem) { false }
+    override fun specs(): List<ToolSpec> {
+        val all = registry.specs()
+        val usable = authority.enabled(all.map { it.name })
+        return all.filter { it.name in usable }
     }
     override fun summary(name: String, arguments: String) = registry.summary(name, arguments)
-    override fun announces(name: String, arguments: String) = registry.announces(name, arguments)
     override fun origins() = authority.origins()
     override fun effect(name: String, arguments: JSONObject) = authority.effect(name, arguments)
     override fun requireEnabled(name: String) {

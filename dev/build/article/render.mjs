@@ -63,7 +63,7 @@ const attachments = new Map(refs.map(row => [row.id, row]));
 if (refs.length !== attachments.size) throw Error('CARD 附件清单有重复 ID');
 const isDocument = /^\s*<(?:!doctype\s+html\b|(?:html|body|head)(?=[\s>]))/i.test(text);
 function attachmentIds() {
-  if (!text.includes('media:') && !text.includes('&')) return [];
+  if (!text.includes('data-asset') && !text.includes('media:') && !text.includes('&')) return [];
   const html = isDocument ? text : createRequire(import.meta.url)(path.join(assets, 'vendor/marked.umd.js')).parse(text);
   // A portable runtime can install Python beside its Node directory.
   const windows = process.platform === 'win32';
@@ -106,7 +106,7 @@ let page = asset('article/builder.html');
 for (const [place, value] of [
   ['[[libraries]]', script([
     'vendor/marked.umd.js', 'vendor/purify.min.js', 'vendor/katex/katex.min.js',
-    'js/components/html/markdown-renderer.js'
+    'js/rendering/markdown-renderer.js'
   ].map(asset).join('\n;\n'))],
   ['[[chart]]', carried(asset('plugins/card/chart-table.js'))],
   ['[[tables]]', carried(asset('plugins/card/text-tables.js'))],

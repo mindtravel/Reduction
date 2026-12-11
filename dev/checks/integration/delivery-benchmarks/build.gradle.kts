@@ -157,6 +157,8 @@ val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
     environment("REDUCTION_DATA_DIR", benchmarkProfile.get().dir("data").asFile.absolutePath)
     environment("REDUCTION_TOOLS_DIR", benchmarkProfile.get().dir("tools").asFile.absolutePath)
     systemProperty("deliveryBenchmarkCases", providers.gradleProperty("cases").getOrElse("01-orca-research"))
+    // Blank follows the shipped desktop default; -Pharness=superagent or superagent-beta selects one.
+    systemProperty("deliveryBenchmarkHarness", providers.gradleProperty("harness").getOrElse(""))
     systemProperty("deliveryBenchmarkTimeoutMinutes", providers.gradleProperty("timeoutMinutes").getOrElse("40"))
     systemProperty("deliveryBenchmarkRunsRoot", rootProject.file("dev/local/delivery-benchmarks/runs").absolutePath)
     systemProperty("deliveryBenchmarkCasesFile", rootProject.file("dev/checks/integration/delivery-benchmarks/cases/cases.json").absolutePath)

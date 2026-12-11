@@ -82,9 +82,9 @@ stateDiagram-v2
     Stopped --> Stopped: RL09 停用状态经过调度仍不启动
 ```
 
-RL02 必须杀死真实监督进程并观察任务计划程序恢复后的新 PID；RL03 核对真实监听器退出与替换。RL04 检查任务身份、互斥量和实际监听 PID。RL05、RL06、RL08、RL09 检查持久期望、任务禁用及进程退出，等待超过一次调度间隔仍不得复活。RL07 核对事务 token、后端健康及恢复后的安装身份。所有检查同时保留另一个独立实例作为反证。
+RL01–RL09 的转换、拒绝和进程看护由 `platform/relay-supervisor/test` 的单元与集成测试检查：用假时钟、假启动器和真实子进程，核对子进程随守护进程结束、退出确认、重复启动保持单实例，以及暂停和停用之后不再启动。
 
-运行 `windows-relay-lifecycle.ps1 -Python <解释器> -EvidenceDir <空证据目录>`，再用 `node dev/checks/platform/windows/relay-lifecycle.mjs <回执>` 校验 RL01–RL09 的真实观测。带 `-RelayJava` 时，监督进程、监听器和隧道的身份与启动次数来自 `--operation Status` 读取的 `status.json`；监听端口、健康请求和实际进程退出仍由脚本独立核对。既有 `windows-relay-contract.ps1` 使用正式 owner/supervisor 继续覆盖升级、回滚、排空在途请求和外部监听器拒绝。
+升级到一半时用哪个版本的脚本（RU01–RU06）由 `dev/checks/platform/windows/windows-relay-upgrade-contract.ps1` 检查，源地址由 `windows-relay-source-address.ps1` 检查；两者都不注册计划任务、不启动看门程序。真实的任务注册与升级交接由发版最后一步在本机的实际安装验证。
 
 ## 验证
 

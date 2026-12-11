@@ -37,7 +37,8 @@ class Blob(bytes: ByteArray) {
 }
 
 data class PersonalMemo(val id: MemoId, val text: String, val due: String? = null, val part: String? = null,
-                        val done: Boolean = false, val createdAt: Long = 0, val doneAt: Long = 0, val updatedAt: Long = 0)
+                        val done: Boolean = false, val createdAt: Long = 0, val doneAt: Long = 0, val updatedAt: Long = 0,
+                        val repeat: String? = null)
 
 data class PersonalMessage(val id: MessageId, val role: String, val content: String, val at: Long,
                            val attachments: List<AttachmentRef> = emptyList()) {

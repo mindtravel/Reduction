@@ -246,7 +246,7 @@ async function main() {
         hasReadTools(names, 'CT01');
         compare('CT07', !names.includes('card'), 'Delegating Assistant exposes card mutation');
         dispatched = true;
-        output = requestCall('send_request', {chief:current.project,message:current.question});
+        output = requestCall('send_request', {chief:current.project,message:current.question,brief:current.question});
       }
       else output = message(current?.answer || 'Fixture complete.');
       res.writeHead(200, {'Content-Type':'text/event-stream'}).end('data: ' + JSON.stringify({

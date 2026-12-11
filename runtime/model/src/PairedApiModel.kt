@@ -13,7 +13,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.readModelContinuation
-import com.mindtravel.reduction.runtime.api.model.validateModelCalls
+import com.mindtravel.reduction.runtime.api.model.validateModelCallEnvelope
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
@@ -103,7 +103,7 @@ data class PairedApiModel(val role: PairedModelRole, val plugin: String, val mod
                         }.orEmpty()
                         val finish = result.getString("finish_reason")
                         if (finish !in setOf("stop", "tool_calls")) throw ModelFailure(ModelFailureKind.INCOMPLETE, "配对模型响应未完整结束")
-                        validateModelCalls(calls, selectedTools, input.requirement, input.messages)
+                        validateModelCallEnvelope(calls, selectedTools, input.requirement, input.messages)
                         if (calls.isEmpty() && streamed.isBlank()) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "配对模型未返回内容或工具调用")
                         for ((i, call) in calls.withIndex()) emit(ChatStreamEvent.ToolCallDelta(i, call.id, call.name, call.arguments))
                         emit(ChatStreamEvent.Finished(finish))

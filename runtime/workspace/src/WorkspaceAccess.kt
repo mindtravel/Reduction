@@ -15,5 +15,23 @@ data class WorkspaceAccess(val root: String, val writable: Boolean, val excluded
                 .map { it.toString() }.distinct().sorted()
             return WorkspaceAccess(root.toString(), grant.writable, excluded)
         }
+
+        /**
+         * Every authorized directory in one snapshot, each with its own writable flag. The
+         * other authorized directories nested under a root stay excluded from that root, the
+         * same boundary the Shell applies to its mounts.
+         */
+        fun readAll(settings: WorkspaceDirectoryGrants, localPath: (String) -> File): List<WorkspaceAccess> {
+            val roots = settings.agentDirectories.filter { it.path.isNotBlank() }
+                .map { localPath(it.path).canonicalFile.toPath() to it.writable }
+                .distinctBy { it.first.toString() }
+            val nested = settings.agentDirectories.filter { it.projectId.isNotBlank() }
+                .map { localPath(it.path).canonicalFile.toPath() }
+            return roots.map { (root, writable) ->
+                val excluded = nested.filter { it != root && it.startsWith(root) }
+                    .map { it.toString() }.distinct().sorted()
+                WorkspaceAccess(root.toString(), writable, excluded)
+            }.sortedBy { it.root }
+        }
     }
 }

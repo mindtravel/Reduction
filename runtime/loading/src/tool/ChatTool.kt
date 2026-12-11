@@ -17,12 +17,15 @@ data class ToolExecution(
     val notificationProject: String? = null,
     val status: Status = Status.SUCCEEDED,
     val receipts: List<ToolReceipt> = emptyList(),
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    /** A host-owned terminal answer. The model loop stops after the current tool batch. */
+    val completion: String? = null
 ) {
     enum class Status { SUCCEEDED, FAILED }
 
     init {
         require(!awaitingNotification || (status == Status.SUCCEEDED && !notificationProject.isNullOrBlank()))
+        require(completion == null || status == Status.SUCCEEDED) { "Only a successful tool can complete a turn" }
     }
 }
 
@@ -40,7 +43,4 @@ interface ChatTool {
 
     /** What this call does, in a few words, when the assistant did not say so itself. */
     fun describe(argumentsJson: String): String = spec.name
-
-    /** Whether this call is costly enough that its summary is said aloud, not only shown. */
-    fun announces(argumentsJson: String): Boolean = false
 }

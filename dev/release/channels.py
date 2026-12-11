@@ -19,6 +19,8 @@ import uuid
 from xml.etree import ElementTree
 from release_state import atomic_json, sync_directory
 
+import build_once
+import publish_files
 from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
@@ -39,6 +41,17 @@ def reject_removed_channel(channel, version=None):
     if channel == "trial":
         detail = f" ({version})" if version else ""
         raise ValueError("The trial release channel has been removed; trial seals are not supported" + detail)
+
+
+def files_publisher_selected():
+    """The cutover setting for publishing by placing files in the channel directory."""
+    return os.environ.get("REDUCTION_UPDATE_PUBLISH") == "files"
+
+
+def publishes_with_files(seal):
+    """New file-placement seals only; historical route seals keep their original reader."""
+    return (files_publisher_selected() and "publication" in seal
+            and "routeUpdate" not in seal and seal.get("metadataRoute") is None)
 
 
 def check_minimum_version_code(value):
@@ -358,6 +371,27 @@ def next_version_code(net, minimum):
     return code
 
 
+def stored_internal_candidate(state, candidate_id):
+    """Find a sealed candidate first, then a quick one, so callers can refuse it explicitly."""
+    sealed = Path(state) / "internal" / candidate_id
+    record = read(sealed / "candidate.json") if sealed.is_dir() else None
+    if record is not None:
+        return sealed, record
+    quick = Path(state) / "internal" / "quick" / candidate_id
+    record = read(quick / "candidate.json") if quick.is_dir() else None
+    return (quick, record) if record is not None else (sealed, None)
+
+
+def require_not_quick_candidate(candidate_id):
+    """A quick candidate skipped the release gate; only ship can produce a promotable one."""
+    if not isinstance(candidate_id, str):
+        return
+    record = read(Path(STATE) / "internal" / "quick" / candidate_id / "candidate.json")
+    require(not (isinstance(record, dict) and record.get("quick")),
+            "Refusing to promote a quick candidate built without the release gate; "
+            "run release.sh ship CHANNEL VERSION to build a sealed candidate")
+
+
 def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None, minimum_version_code=None, progress=lambda phase, staging=None: None, timing=None):
     if minimum_version_code is not None:
         check_minimum_version_code(minimum_version_code)
@@ -407,9 +441,11 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         require(latest, "No successful internal build is available")
         candidate_id = latest["candidate"]
     require(DIGEST.fullmatch(candidate_id), "Expected the internal candidate digest")
-    internal = STATE / "internal" / candidate_id
-    candidate = read(internal / "candidate.json")
+    internal, candidate = stored_internal_candidate(STATE, candidate_id)
     require(candidate and candidate.get("candidate") == candidate_id, "Unknown internal candidate")
+    require(not candidate.get("quick"),
+            "This is a quick candidate built without the release gate; "
+            "run release.sh ship CHANNEL VERSION to seal it before preparing")
     if net.channel == "beta":
         # CH04: Stable is the fallback, so it must already read everything this release writes.
         import formats
@@ -446,11 +482,19 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         from internal_build import materialize_inputs
         with phase("prepare.materialize"):
             materialize_inputs(src, ROOT)
-        route = sealed_route_update(net, src)
+        reuse_distribution = None if android_only else build_once.reusable(internal, candidate, candidate_id)
+        if reuse_distribution is not None:
+            mark("distribution")
+            with phase("prepare.distribution"):
+                build_once.restore(internal, reuse_distribution,
+                                   source_layout(src).distribution(src))
+        route = None if files_publisher_selected() else sealed_route_update(net, src)
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
                    "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output),
                    "--gate-receipt", str(internal / "candidate.json")]
+        if reuse_distribution is not None:
+            command.append("--reuse-desktop-distribution")
         if old:
             base = temp / "baseline"
             base.mkdir()
@@ -502,7 +546,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             distribution = source_layout(src).distribution(src)
             with phase("prepare.windows"):
                 package = build_windows(src, distribution, output, version, net.channel,
-                                        source_version=candidate["sourceVersion"])
+                                        source_version=candidate["sourceVersion"],
+                                        keep=folder.parent / ".windows-packages")
             require(package == output / f"Reduction-Windows-x64-v{version}.zip", "Unexpected Windows ZIP path")
             windows = dict(zip=package.name, size=package.stat().st_size, sha256=sha(package))
             metadata = output / windows_release_name(m)
@@ -546,6 +591,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
 
 def publish_sealed(net, folder, confirm=record_operator):
     seal = read(folder / "seal.json")
+    require_not_quick_candidate(seal.get("candidate"))
     reject_removed_channel(seal.get("channel"), seal.get("version"))
     concurrency_digest = seal.get("superAgentDeepSeekConcurrencySha256")
     if concurrency_digest is not None:
@@ -606,6 +652,14 @@ def publish_sealed(net, folder, confirm=record_operator):
         raise ValueError("Previously verified release is no longer live. Preserve the channel's current selection.")
     require(prior == raw or (fingerprint(prior) if prior is not None else None) == seal["baseline"],
             "The channel baseline moved. Inspect the published version.")
+    if publishes_with_files(seal):
+        verified = publish_files.publish(publish_files.target_for(net), folder,
+                                         publish_files.SshTransport(net))
+        if seal.get("platforms") == ["android"]:
+            verified["platforms"] = ["android"]
+        save(folder / "verified.json", verified)
+        save(folder.parent / "latest.json", verified)
+        return verified
     if prior != raw and "downloadProtocol" in seal:
         net.verify_download_route(seal)
     approval = read(folder / "approved.json")
@@ -665,7 +719,12 @@ def main():
     internal_parser.add_argument(
         "--no-gate-reuse", action="store_true",
         help="run :verifyRelease even when a matching passed gate receipt exists")
+    quick = sub.add_parser("quick", help="build a local candidate from only the lanes the change touches")
+    quick.add_argument("--desktop-only", action="store_true",
+                       help="never build or require the Android lane")
     sub.add_parser("status")
+    rollback = sub.add_parser("rollback", help="restore the previous channel manifest backed up by the file publisher")
+    rollback.add_argument("channel", choices=("beta", "stable"))
     for action in ("prepare", "promote"):
         command = sub.add_parser(action)
         command.add_argument("channel", choices=("beta", "stable"))
@@ -719,6 +778,28 @@ def main():
         records["lastFailure"] = primary[1] if primary else None
         records["next"] = primary[2] if primary else None
         print(json.dumps(records, indent=2, ensure_ascii=False))
+        return
+    if args.command == "rollback":
+        with locked(STATE / (args.channel + ".lock")):
+            net = Transport(args.channel)
+            result = publish_files.rollback(publish_files.target_for(net), publish_files.SshTransport(net))
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if args.command == "quick":
+        from quick_build import build_quick
+        timing = stage_timing()
+        status = "failed"
+        try:
+            with locked(STATE / "internal.lock"):
+                if timing is None:
+                    result = build_quick(ROOT, STATE, desktop_only=args.desktop_only)
+                else:
+                    with timing.phase("quick", parent=None):
+                        result = build_quick(ROOT, STATE, desktop_only=args.desktop_only, timing=timing)
+            status = "passed"
+            print(json.dumps(result, ensure_ascii=False))
+        finally:
+            seal_stage_timing(timing, "quick", status)
         return
     if args.command == "internal":
         from internal_build import build_internal

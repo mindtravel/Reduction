@@ -36,8 +36,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
@@ -64,6 +64,8 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val requestAttachments: RequestAttachments? = null,
+    /** Questions the assistant is waiting on; the orchestrator answers them. */
+    private val questions: WorkspaceQuestions? = null,
     private val requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     private val cardExists: (String) -> Boolean = { false },
 ) {
@@ -74,6 +76,7 @@ internal class WorkspaceToolBindings(
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
+        val shellLimit = WorkspaceToolPolicy.shellLimit(child != null)
         fun roleGrants() = WorkspaceToolPolicy.grants(grants(), main)
         fun assignmentActive() {
             runtime.lifetime.ensureActive()
@@ -81,9 +84,19 @@ internal class WorkspaceToolBindings(
             check(current==null || liveTicket(current) && latestAssignment(current)?.id==assignment) { "Assignment ended or was replaced" }
         }
         fun active() { cancel.ensureActive(); assignmentActive() }
+        // The verified items belong to the report the engine just committed; keep them beside it.
+        fun saveVerified(items:List<ReportDeliverables.Verified>) {
+            val current=ticket(runtime,info) ?: return
+            runtime.store.atomic {
+                val stored=runtime.store.tickets.get(current.id) ?: return@atomic
+                val report=com.mindtravel.reduction.plugin.harness.superagent.core.latestReport(stored) ?: return@atomic
+                if (report.state!="ready") return@atomic
+                runtime.store.set(ReportDeliverables.storeKey(stored.id,report.at),ReportDeliverables.encode(items))
+            }
+        }
         // Finishing work names what it hands over; the host accepts the report only when each item is really there.
         val core=if(child==null)VerifiedReportTools(orchestrationTools(runtime,info,cancel),
-            ReportDeliverables(workspace, if (main) null else executionFile(info.directory), cardExists)) else object:HarnessTools {
+            ReportDeliverables(workspace, if (main) null else executionFile(info.directory), cardExists), ::saveVerified) else object:HarnessTools {
             override fun declarations()=emptyList<ToolSpec>()
             override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult = error("Subagents have no orchestration tools")
         }
@@ -95,7 +108,7 @@ internal class WorkspaceToolBindings(
         val requestPart = requestReference?.let { reference -> requestTool?.invoke(reference, senderFiles::read) }?.let { tool ->
             object : HarnessTools {
                 override fun declarations() = listOf(tool.spec)
-                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments), false)
+                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments))
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
                     active()
                     val intent = SessionToolIntent(executionId, requestId, call)
@@ -118,6 +131,7 @@ internal class WorkspaceToolBindings(
         val currentCall=ThreadLocal<SessionToolIntent>()
         fun nativeTools(snapshot: ToolMaterials, signal: CancelSignal, check: () -> Unit, folder: File,
                         started: (() -> Unit)? = null, trace: DiagnosticSpan? = null,
+                        declaredLimit: WorkspaceToolPolicy.ShellLimit? = null,
                         outcome: (ToolInvocation, ToolExecution, List<ToolCardSnapshot>, List<ChatImage>) -> Unit): SuperAgentWorkspaceTools {
             val execution = if (main) File(runtime.config.stateDirectory, "orchestrator-work") else executionFile(info.directory)
             Files.createDirectories(execution.toPath())
@@ -138,7 +152,10 @@ internal class WorkspaceToolBindings(
                 freezeCard = { id, card -> receipts.freeze(folder, id, card) },
                 recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
-                environment = { environmentVariables(runtime, ticket(runtime, info)) }, processStarted = started, diagnostic = trace, workRecord = artifacts
+                environment = { environmentVariables(runtime, ticket(runtime, info)) },
+                shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
+                shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
+                processStarted = started, diagnostic = trace, workRecord = artifacts
             )))
         }
         fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,
@@ -202,11 +219,11 @@ internal class WorkspaceToolBindings(
             val allowed = setOf("command","summary","timeoutSeconds","run_in_background")
             args.keySet().firstOrNull { it !in allowed }?.let { return refuse("shell 不接受参数 $it；可用参数：" + allowed.joinToString("、")) }
             val explicit = args.opt("run_in_background") ?: false
-            val foregroundLimit = if(child==null) 5 else 60
-            val longest = if(child==null) 30 else 60
+            val foregroundLimit = shellLimit.foregroundSeconds
+            val longest = shellLimit.maximumSeconds
             val duration = args.opt("timeoutSeconds") ?: foregroundLimit
             if (explicit !is Boolean) return refuse("run_in_background 必须是布尔值")
-            if (duration !is Int || duration !in 1..longest)
+            if (duration !is Int || !WorkspaceToolPolicy.acceptsShellTimeout(child != null, duration))
                 return refuse("timeoutSeconds 必须是 1 到 $longest 的整数；更久的命令用 run_in_background=true 后台运行")
             val command = args.opt("command") as? String
             if (command.isNullOrBlank()) return refuse("command 不能为空")
@@ -229,30 +246,50 @@ internal class WorkspaceToolBindings(
                 { view -> runtime.sessions.prompt(info.id,"shell-job:$id","Shell job $id ended.\n$view",DeliveryMode.Steer,authorize=::authorized) },
                 trace = { type, facts -> jobTrace.event(type, facts.put("command", command.take(4096))) }
             ) { signal, started ->
-                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace) { invocation,result,snapshots,pictures ->
+                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace, declaredLimit = shellLimit) { invocation,result,snapshots,pictures ->
                     if (invocation.executionId != intent.executionId) recordNative(intent,invocation,result,snapshots,pictures,folder)
                 }
                 adapter.execute(nativeCall,intent.executionId,intent.requestId)
             }
         }
         return object:HarnessTools {
-            private fun parts()=buildList { add(core); add(native()); requestPart?.let(::add) }.also { all->
-                val names=all.flatMap{it.declarations()}.map{it.name}
-                require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
+            /**
+             * Which part declares which tools, read once. Listing a part's tools rechecks every
+             * tool against the workspace's state, so a step that lists per call, per part and
+             * per lookup repeats that check many times over; each step lists once and looks up here.
+             */
+            private inner class Listing {
+                val owners: List<Pair<HarnessTools, List<ToolSpec>>> =
+                    buildList {
+                        add(core); add(native()); requestPart?.let(::add)
+                        // Only the orchestrator answers what the assistant asks the workspace.
+                        if (main) questions?.let { add(it.tools) }
+                    }.map { it to it.declarations() }
+                val extra: List<ToolSpec> = extraSpecs()
+                init {
+                    val names=owners.flatMap{it.second}.map{it.name}
+                    require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
+                }
+                val all: List<ToolSpec> get() = owners.flatMap { it.second } + extra
+                fun owner(name: String): HarnessTools = owners.single { (_, specs) -> specs.any { it.name == name } }.first
             }
             override fun declarations():List<ToolSpec> {
                 active()
-                return parts().flatMap { it.declarations() } + extraSpecs()
+                return Listing().all
             }
             override fun prepare(calls:List<ToolCall>) {
-                validateModelCalls(calls,declarations(),ToolRequirement.AUTO)
-                for(owner in parts()) {
-                    val names=owner.declarations().map{it.name}.toSet()
+                val listing=Listing()
+                validateModelCalls(calls,listing.all,ToolRequirement.AUTO)
+                for((owner,specs) in listing.owners) {
+                    val names=specs.map{it.name}.toSet()
                     owner.prepare(calls.filter{it.name in names && !(managedJobs!=null && it.name=="shell")})
                 }
             }
-            override fun presentation(call:ToolCall)=if(extraSpecs().any{it.name==call.name}) ToolPresentation(call.name,false)
-                else parts().single { owner->owner.declarations().any{it.name==call.name} }.presentation(call)
+            override fun presentation(call:ToolCall):ToolPresentation {
+                val listing=Listing()
+                return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name)
+                    else listing.owner(call.name).presentation(call)
+            }
             /**
              * What the model wrote in a call is checked like any argument: a value a tool refuses comes
              * back as a failed call that says why, so the model corrects it and the work goes on.
@@ -283,7 +320,7 @@ internal class WorkspaceToolBindings(
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, ::roleGrants, ::assignmentActive)
                     }).also { record(intent,it) }
                 }
-                val target=parts().single { owner->owner.declarations().any{it.name==call.name} }
+                val target=Listing().owner(call.name)
                 if(main && target!==core && target!==requestPart)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
                     val denied=HarnessToolResult(reason,false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())

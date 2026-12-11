@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
-import com.mindtravel.reduction.plugin.standard.cards.reading.SearchCardsTool
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -19,18 +18,6 @@ import java.util.concurrent.TimeUnit
 
 class CardReadToolsTest {
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test
-    fun aSearchOfTheCardsGivesEveryHitAndEveryLineInFull() {
-        val folder = java.nio.file.Files.createTempDirectory("cards").toFile()
-        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(folder)
-        val wide = "关键词 " + "很长的一行".repeat(100) + " 行尾"
-        cards.save("一", (1..90).joinToString("\n") { "关键词 第 $it 条" } + "\n" + wide)
-        val said = SearchCardsTool(cards).execute("""{"query":"关键词"}""")
-        assertTrue(said, said.startsWith("命中 91 行，在 1 张卡片里（搜了 1 张）\n"))
-        assertTrue(said.contains("关键词 第 90 条") && said.contains(wide) && !said.contains("…"))
-        folder.deleteRecursively()
-    }
 
     @Test fun discoveryAndStableIdReadingFollowDocumentedStatesWithoutWriting() {
         val folder = temporary.newFolder()

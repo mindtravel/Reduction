@@ -6,7 +6,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.library.PersonalStore
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage

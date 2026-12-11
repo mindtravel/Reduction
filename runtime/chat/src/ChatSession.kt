@@ -10,11 +10,14 @@ import com.mindtravel.reduction.runtime.api.TextSanitizer
 import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessPolicy
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.Role
@@ -33,6 +36,9 @@ class ChatSession(
     companion object {
         const val ATTEMPTS = 3
         const val MAX_PICTURES_SHOWN = 8
+        /** How many times a turn that left its required tool out is told so and asked again. */
+        const val MISSING_TOOL_RETRIES = 3
+        const val MISSING_TOOL_CALL = "错误：这一轮没有调用工具。请调用工具提交答复，不要直接写成文字。"
     }
 
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) = runWithTools(request, tools, callbacks)
@@ -80,11 +86,11 @@ class ChatSession(
             override fun beforeToolExecution() = callbacks.beforeToolExecution()
             override fun onToken(text: String) = callbacks.onToken(text)
             override fun onToolStarted(call: ToolCall, presentation: ToolPresentation) =
-                callbacks.onToolStarted(call.name, presentation.summary, call.arguments, presentation.announce)
+                callbacks.onToolStarted(call.name, presentation.summary, call.arguments)
             override fun onToolFinished(call: ToolCall, durationMs: Long, result: HarnessToolResult) =
-                callbacks.onToolFinished(call.name, durationMs, result.succeeded, result.text)
+                callbacks.onToolFinished(call.name, durationMs, result.succeeded, result.text,
+                    result.notificationProject.takeIf { result.succeeded })
             override fun afterToolBatch() = callbacks.afterToolBatch()
-            override fun onAwaitingNotification(projects: List<String>) = callbacks.onAwaitingNotification(projects)
             override fun onRetrying(attempt: Int, attempts: Int) = callbacks.onRetrying(attempt, attempts)
             override fun onCompleted(text: String) = callbacks.onCompleted(text)
             override fun onFailed(message: String) = callbacks.onFailed(message)
@@ -97,7 +103,14 @@ class ChatSession(
                 DiagnosticMaterials.source(index, message, kind, id).apply { callId?.let { put("modelCallId", it) } }
             override fun firstContent(text: String) = TextSanitizer.stripLeadingNullChunks(text)
         }
-        ModelLoop(lifetime.session(gateway, request), port, hooks, networkAttempts = networkAttempts, pause = pause).run(
+        // The reply is one more tool of the agent loop. A model that writes its answer as text
+        // instead of calling it is told so and goes round again, as after any other tool error.
+        val policy = object : HarnessPolicy {
+            override val correctionLimit get() = MISSING_TOOL_RETRIES
+            override fun correction(failure: Exception) =
+                MISSING_TOOL_CALL.takeIf { (failure as? ModelFailure)?.kind == ModelFailureKind.MISSING_REQUIRED_TOOL }
+        }
+        ModelLoop(lifetime.session(gateway, request), port, hooks, networkAttempts = networkAttempts, pause = pause, policy = policy).run(
             request.copy(tools = tools.declarations()).toModelInput().copy(messages = messages, diagnosticSources = sources))
     }
 }

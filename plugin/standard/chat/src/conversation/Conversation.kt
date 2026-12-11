@@ -10,7 +10,9 @@ import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess
 import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
@@ -64,6 +66,7 @@ class Conversation(
     private val taskAnswerRetries = HashMap<String, String>()
     private val uncommittedStops = mutableSetOf<String>()
     private val speechFor = HashMap<String, String>()
+    private val summaryFor = HashMap<String, String>()
     private val diagnostics = ConversationDiagnostics(history, diagnosticNotificationSource)
     private val diagnosticPages = mutableMapOf<String, Boolean>()
 
@@ -109,7 +112,8 @@ class Conversation(
                 history.attachmentManifest(DispatchOrigin(item.id,item.at,it))
             }
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
-                attachmentManifest = files, authoredText = item.authoredText, speech = item.speech)
+                attachmentManifest = files, authoredText = item.authoredText, speech = item.speech,
+                spoken = item.spoken)
             if (role == Role.USER && item.id.startsWith("answer-") && !item.shown.isNullOrEmpty())
                 item.retrySession?.let { restoredRetries[item.id] = it }
         }
@@ -240,6 +244,9 @@ class Conversation(
     @Synchronized
     fun isBusy(): Boolean = activeOrigins.isNotEmpty() || chat.isBusy()
 
+    /** The spoken sentence for a reply while the pet needs to show what was heard. */
+    @Synchronized fun speechForReply(replyId: String): String? = speechFor[replyId]
+
     /** Runs the saved handoff again, with the original identity, before any tool was called. */
     @Synchronized
     fun retryTaskAnswer(lineId: String): Boolean {
@@ -301,10 +308,10 @@ class Conversation(
                     previous to (lines.take(index) + input)
                 }
                 val api = settings.assistantApi
-                val deepSeekBaseUrl = ModelPlugins.provider("deepseek")?.defaultBaseUrl?.takeIf(String::isNotBlank)
-                val deepSeek = settings.assistantProfile == "deepseek" &&
-                    deepSeekBaseUrl != null && api?.baseUrl == deepSeekBaseUrl && usesDeepSeekCache(settings.assistantModel)
-                val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == "send_request" })
+                val profile = ModelPlugins.profile(settings.assistantProfile)
+                val cachePriced = profile?.provider?.promptCache == true &&
+                    api?.baseUrl?.trimEnd('/') in profile.provider.officialBaseUrls
+                val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == WorkspaceAssistantProtocol.SEND_REQUEST })
                 val base = assembly.text
                 val system = if (skill == null) base else base + "\n\n" + skill.instructions
                 fun sources(messages: List<ChatMessage>, window: String): JSONArray {
@@ -325,7 +332,7 @@ class Conversation(
                     }
                     return refs
                 }
-                if (deepSeek) {
+                if (cachePriced) {
                     val choice = budget.choose(
                         reference, system, context, settings.assistantModel, api?.key.orEmpty(), tools, checkActive
                     )
@@ -343,6 +350,7 @@ class Conversation(
                 val refresh = synchronized(this) {
                     activeOrigins.remove(input.id)
                     speechFor.remove(id)
+                    summaryFor.remove(id)
                     retry || input.id in taskAnswerRetries
                 }
                 if (refresh) runCatching { emitter.onHistoryChanged() }
@@ -369,15 +377,17 @@ class Conversation(
             },
             record = { stage, detail -> journal?.action(stage, detail, id) },
             onCompleted = { reply ->
-                val speech = synchronized(this) { speechFor.remove(id) }
-                val stored = remember(turn, input.id, id, reply, skill != null, speech)
+                val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
+                val stored = remember(turn, input.id, id, reply, summary ?: reply, spoken ?: summary ?: reply,
+                    skill != null)
                 skillReplyReported = true
                 skill?.onReplyStored?.invoke(if (stored) reply else null)
                 stored
             },
-            onSpeech = { replyId, speech ->
+            onSpeech = { replyId, summary, spoken ->
                 synchronized(this) {
-                    if (speech !== null) speechFor[replyId] = speech else speechFor.remove(replyId)
+                    summaryFor[replyId] = summary
+                    speechFor[replyId] = spoken
                 }
             }
         )
@@ -613,7 +623,7 @@ class Conversation(
         val mirrored = event.optBoolean("mirrored")
         val targetSource = event.optString("targetSource").takeIf(String::isNotBlank)
         val recipientSource = event.optString("recipientSource").takeIf(String::isNotBlank)
-        val deliveryLibrary = if (event.optString("protocol") == "superagent-conversation-v1")
+        val deliveryLibrary = if (event.optString("protocol") == ConversationDeliveryProtocol.PROTOCOL)
             event.getString("libraryId").also { require(it.isNotBlank()) } else null
         val diagnostic = diagnostics.context(originId)?.child("notification",
             JSONObject().put("originAt", at).put("deliveryId", id)
@@ -701,14 +711,17 @@ class Conversation(
             return true
         }
         val origin = lines.indexOfFirst { it.id == originMessageId && it.at == originAt && it.role == Role.USER }
-        val content = if (reportCaption != null) summary else listOf(summary.trim(), question.trim()).filter(String::isNotEmpty).distinct().joinToString("\n\n")
-        if (content.isEmpty()) return false
+        // Stored exactly as delivered; card links are a display concern and are rendered in the UI.
+        val spoken = reportCaption?.takeIf(String::isNotBlank)
+        val content = if (reportCaption != null) summary else listOf(summary, question)
+            .filter(String::isNotBlank).distinct().joinToString("\n\n")
+        if (content.isBlank()) return false
         // Normal history retention does not cancel ongoing work. Append if the question aged out.
         var next = if (origin >= maxOf(0, lines.size + 1 - KEPT_LINES)) origin + 1 else lines.size
         while (next < lines.size && lines[next].role == Role.ASSISTANT) next++
         val previousAt = lines.getOrNull(next - 1)?.at ?: originAt
         val at = lines.getOrNull(next)?.let { maxOf(previousAt, it.at - 1) } ?: maxOf(previousAt, System.currentTimeMillis())
-        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = reportCaption)) }
+        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = spoken, spoken = spoken)) }
         val deliveryEvents = diagnostics.prepared(originMessageId, "conversation.delivery.persisted",
             JSONObject().put("messageId", lineId).put("content", content).put("at", at),
             identity)
@@ -725,6 +738,39 @@ class Conversation(
         return true
     }
 
+    /**
+     * Persists one assistant message the master produced without a chat turn waiting for it,
+     * such as a relayed worker result. The delivery id is stable, so a restart or a retry never
+     * adds the same line twice. Returns false only when the caller should retry later.
+     */
+    @Synchronized
+    fun acceptStandingReply(deliveryId: String, summary: String, spoken: String?, at: Long,
+                            fullReply: String? = null): Boolean {
+        if (!ensureHistory()) return false
+        require(deliveryId.isNotBlank()) { "A standing reply needs a stable delivery id" }
+        val lineId = existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
+        if (lineId in workspaceDeliveryReceipts) return true
+        if (at <= clearedAt) return true
+        if (activeOrigins.isNotEmpty()) return false
+        val body = fullReply ?: summary
+        if (summary.isBlank() || body.isBlank()) return true
+        if (lines.any { it.id == lineId }) return true
+        val previousAt = lines.lastOrNull()?.at ?: 0L
+        val time = maxOf(previousAt, at)
+        val heard = spoken ?: summary
+        val updated = lines.toMutableList().apply {
+            add(ContextLine(lineId, Role.ASSISTANT, body, time, speech = summary, spoken = heard))
+        }
+        if (historyWriter?.save(historySnapshot(updated, receipts = workspaceDeliveryReceipts + lineId), false) != SaveResult.SAVED)
+            return false
+        workspaceDeliveryReceipts += lineId
+        lines.add(updated.last())
+        runCatching { emitter.onHistoryChanged() }
+        runCatching { onWorkspaceDelivery(lineId, heard) }
+        runCatching { onChange() }
+        return true
+    }
+
     private fun historySnapshot(entries: List<ContextLine>, receipts: Set<String> = workspaceDeliveryReceipts,
                                 clearTime: Long = clearedAt, uploads: List<ChatUpload> = emptyList()) =
         HistoryRepository.Snapshot(entries.mapIndexed { index, line ->
@@ -735,7 +781,7 @@ class Conversation(
             }
             HistoryRepository.Entry(line.id, if (line.role == Role.USER) "user" else "assistant", line.content,
                 line.at, shown = line.shown, retrySession = taskAnswerRetries[line.id], originals = originals,
-                speech = line.speech)
+                speech = line.speech, spoken = line.spoken)
         }, clearTime, receipts.toSet())
 
     /** JSON is only the host-to-Web transcript format; storage uses typed snapshots. */
@@ -745,6 +791,7 @@ class Conversation(
             .put("content", line.shown ?: line.content).apply {
                 if (line.id in taskAnswerRetries && line.id !in activeOrigins) put("retryTaskAnswer", true)
                 line.speech?.let { put("speech", it) }
+                line.spoken?.let { put("spoken", it) }
             }
     })
 
@@ -780,15 +827,15 @@ class Conversation(
     }
 
     @Synchronized
-    private fun remember(turn: Long, inputId: String, session: String, reply: String, skillTurn: Boolean = false,
-                         speech: String? = null): Boolean {
-        if (turn != generation || reply.isBlank()) return false
+    private fun remember(turn: Long, inputId: String, session: String, reply: String, summary: String,
+                         spoken: String, skillTurn: Boolean = false): Boolean {
+        if (turn != generation || reply.isBlank() || summary.isBlank()) return false
         val lineId = if (skillTurn) "skill-reply-" + session else UUID.randomUUID().toString()
         val index = lines.indexOfFirst { it.id == inputId }
         if (index < 0) return false
         val next = index + 1
         val at = minOf(maxOf(System.currentTimeMillis(), (lines.getOrNull(index)?.at ?: 0L) + 1), lines.getOrNull(next)?.at ?: Long.MAX_VALUE)
-        lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = speech))
+        lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = summary, spoken = spoken))
         val pending = taskAnswerRetries.remove(inputId)
         val replyEvents = diagnostics.prepared(inputId, "conversation.reply.persisted",
             JSONObject().put("messageId", lineId).put("content", reply).put("at", at))
@@ -823,7 +870,8 @@ class Conversation(
         val input = lines.indexOfFirst { it.id == inputId }
         if (responseId != null && input < 0) return false
         val id = if (responseId == null) inputId else "realtime-response-$turnId-$responseId"
-        val text = if (responseId == null) "实时语音（未转写）" else transcript?.takeIf(String::isNotBlank) ?: return true
+        val text = if (responseId == null) "实时语音（未转写）"
+            else transcript?.takeIf(String::isNotBlank) ?: return true
         lines.firstOrNull { it.id == id }?.let { return it.content == text }
         val entries = lines.toMutableList()
         val at = if (responseId == null) entries.size else {

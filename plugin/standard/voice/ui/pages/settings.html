@@ -9,6 +9,10 @@
                 <option value="tide">DS TTS · 男声 Tide</option>
               </select>
             </label>
+            <label class="field" data-platform="desktop">
+              <span>语音对话模型</span>
+              <select id="voiceModelPicker" hidden aria-label="语音对话模型" title="语音对话模型"></select>
+            </label>
             <label class="switch-row"><span>自动朗读</span><input id="autoSpeakInput" type="checkbox" /></label>
             <label data-platform="android" class="switch-row"><span>免按住（实验）</span><input id="wakeWordInput" type="checkbox" /></label>
             <label data-platform="android" class="field"><span>英文唤醒词</span><input id="wakePhrase" maxlength="60" placeholder="Hi Reduction" /></label>

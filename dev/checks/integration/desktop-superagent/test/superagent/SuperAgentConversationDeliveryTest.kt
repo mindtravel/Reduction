@@ -43,8 +43,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Outbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
@@ -70,6 +70,15 @@ import kotlin.concurrent.withLock
 class SuperAgentConversationDeliveryTest {
     @get:Rule val folder=TemporaryFolder()
     private fun fixture(name:String="delivery")=DeliveryFixture(File(folder.root,name))
+
+    /** Stored delivery ids digest the protocol name, so these exact bytes must never move. */
+    @Test fun deliveryIdentifierBytesStayStable():Unit=fixture().use { h->
+        val fixed=SuperAgentConversationDelivery(ConversationDeliveryScope("workspace-1","binding-1","library-1"),
+            JdbcSqliteDatabase(File(h.root,"stable-delivery.sqlite")),h,{0})
+        try {
+            assertEquals("048cc3da029dfa4e950e9a35b08608ca36321ff6c07eac563275a910f5c26dfb",fixed.deliveryId("core-1"))
+        } finally { fixed.close() }
+    }
 
     @Test fun originalThreadReadsThePersistedAnswerRouteTopic():Unit=fixture().use { h->
         h.phone.store.transaction{put(PersonalMessage(MessageId("answer-message"),"user","Saved answer",1000))}
@@ -143,19 +152,21 @@ class SuperAgentConversationDeliveryTest {
             .put("desktopAnnouncements",h.desktop.announcements.size).put("phoneAnnouncements",h.phone.announcements.size)
             .put("facts",h.bridge.facts(DeliveryFixture.PHONE,id)))
     }
-    @Test fun phonePrimaryMayMirrorSilentlyBeforeItsOwnAcknowledgement():Unit=fixture().use { h->
+    /** The desktop saving a reply settles it, so an absent phone cannot hold the workspace's reply open; the phone still collects and announces its own copy. */
+    @Test fun aReplyToAPhoneRequestSettlesWhenTheDesktopSavesItAndThePhoneCollectsItLater():Unit=fixture().use { h->
         val message=h.original(DeliveryFixture.PHONE);val work=h.stage(message)
         h.proof("phone-pending",JSONObject().put("futureDone",work.toCompletableFuture().isDone).put("facts",h.bridge.facts(DeliveryFixture.PHONE,h.bridge.deliveryId(message.id))))
         h.bridge.pending(SuperAgentConversationDelivery.DESKTOP)
         h.proof("phone-offered",JSONObject().put("futureDone",work.toCompletableFuture().isDone).put("facts",h.bridge.facts(SuperAgentConversationDelivery.DESKTOP,h.bridge.deliveryId(message.id))))
         assertEquals(1,h.bridge.deliverDesktop());assertTrue(h.desktop.announcements.isEmpty())
-        assertFalse(work.toCompletableFuture().isDone);assertEquals("pending",h.core.receipts.get(message.id)!!.status)
+        assertEquals(SendResult.sent,work.toCompletableFuture().get(5,TimeUnit.SECONDS));assertEquals("sent",h.core.receipts.get(message.id)!!.status)
+        assertTrue(h.phone.results().isEmpty())
         h.proof("phone-mirrored",JSONObject().put("futureDone",work.toCompletableFuture().isDone).put("facts",h.bridge.facts(SuperAgentConversationDelivery.DESKTOP,h.bridge.deliveryId(message.id)))
             .put("announcements",h.desktop.announcements.size).put("history",h.desktop.rows()))
         val event=h.bridge.pending(DeliveryFixture.PHONE).getJSONObject(0)
         assertFalse(event.optBoolean("mirrored"));assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
-        assertEquals(SendResult.sent,work.toCompletableFuture().get(5,TimeUnit.SECONDS))
+        assertEquals(1,h.phone.results().size);assertEquals(0,h.bridge.pending(DeliveryFixture.PHONE).length())
         assertEquals(1,h.phone.announcements.size);assertTrue(h.desktop.announcements.isEmpty())
         assertEquals("sent",h.core.receipts.get(message.id)!!.status)
         h.proof("phone-confirmed",JSONObject().put("futureDone",work.toCompletableFuture().isDone).put("facts",h.bridge.facts(DeliveryFixture.PHONE,event.getString("id")))
@@ -213,7 +224,7 @@ class SuperAgentConversationDeliveryTest {
         assertEquals("pending",h.core.receipts.get(message.id)!!.status)
         assertEquals(1,h.bridge.deliverDesktop())
         assertTrue(h.desktop.announcements.isEmpty())
-        assertFalse(resumed.toCompletableFuture().isDone)
+        assertEquals(SendResult.sent,resumed.toCompletableFuture().get(5,TimeUnit.SECONDS))
         val event=h.bridge.pending(DeliveryFixture.PHONE).getJSONObject(0)
         assertEquals(original,event.getString("summary"))
         assertEquals(summary,event.getString("assistantSummary"))
@@ -225,7 +236,6 @@ class SuperAgentConversationDeliveryTest {
         assertFalse(persisted.contains("#card=forged"))
         assertEquals(persisted,h.desktop.results().single().getString("content"))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,id,h.phone.receipt(event)))
-        assertEquals(SendResult.sent,resumed.toCompletableFuture().get(5,TimeUnit.SECONDS))
         assertEquals(original,h.core.receipts.get(message.id)!!.message.text)
         assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertEquals(1,h.phone.results().size)
@@ -559,7 +569,7 @@ object ConversationDeliveryCrashProbe {
     }
 }
 
-private class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoCloseable {
+internal class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoCloseable {
     val desktop=DeliveryDevice(File(root,"desktop"))
     val library=desktop.store.libraryId
     val phone=DeliveryDevice(File(root,"phone"),library)
@@ -681,7 +691,7 @@ private class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoClosea
     }
 }
 
-private class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.new()):AutoCloseable {
+internal class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.new()):AutoCloseable {
     val store=PersonalStore(JdbcLedger(File(directory.apply{mkdirs()},"personal.sqlite")),libraryId)
     val history=HistoryRepository(store,File(directory,"context")){null}
     val announcements=CopyOnWriteArrayList<Pair<String,String>>()

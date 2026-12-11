@@ -30,13 +30,8 @@ export function trackedDraftAttachments(scope) {
 }
 
 function draftReferences(source) {
-  if (!source?.includes('media:') && !source?.includes('&')) return [];
-  // Old drafts can still contain Markdown. Ask the same converter that opens them in the editor.
-  if (/^\s*<(?:!doctype\s+html\b|html\b)/i.test(source)) return attachmentReferences(source);
-  try {
-    const html = callBridge('importCard', source);
-    return typeof html === 'string' ? attachmentReferences(html) : undefined;
-  } catch { return undefined; }
+  if (!source?.includes('data-asset')) return [];
+  return attachmentReferences(source);
 }
 
 export function restoreDraftAttachments(source, scope, previouslyStaged = []) {

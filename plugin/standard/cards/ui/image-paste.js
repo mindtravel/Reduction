@@ -39,7 +39,7 @@ export function bindImagePaste(frame, source, fields, pictures, commit) {
         stagedIds.push(component.id);
         const template = source.createElement('template');
         template.innerHTML = component.html;
-        lastImage = template.content.querySelector('img[data-attachment]');
+        lastImage = template.content.querySelector('img[data-asset]');
         if (!lastImage) throw Error('附件无法作为图片插入');
         fragment.append(lastImage);
       });
@@ -61,7 +61,7 @@ export function bindImagePaste(frame, source, fields, pictures, commit) {
       commit([...source.querySelectorAll('img,svg')].indexOf(lastImage));
     } catch (error) {
       for (const id of stagedIds) {
-        if (!source.querySelector('[data-attachment="media:' + id + '"]')) releaseAttachment(id);
+        if (!source.querySelector('[data-asset="a_' + id + '"]')) releaseAttachment(id);
       }
       window.alert('粘贴失败：' + error.message);
     }

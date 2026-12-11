@@ -30,7 +30,7 @@ export function start() {
   dialog.setAttribute('aria-labelledby', heading.id);
   const status = element('p', '');
   status.setAttribute('role', 'status');
-  const instructions = element('p', '允许配对的手机使用本机 Assistant 已获准访问的工作区和模型。');
+  const instructions = element('p', '允许配对的手机使用本机 Assistant 已获准访问的文件夹和模型。');
   const device = element('code', '');
   device.setAttribute('aria-label', '配对身份');
   const actions = element('div', '');

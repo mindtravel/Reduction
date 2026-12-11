@@ -23,7 +23,6 @@ class AndroidBridge(
     private val alarms: com.mindtravel.reduction.plugin.standard.tasks.MemoReminders,
     private val manageCapabilities: (String) -> String,
     private val manageMika: (String) -> String,
-    private val modelProviders: () -> String,
     private val journal: PersonalLog,
     private val petLongPressSettings: () -> String,
     private val savePetLongPress: (String) -> Boolean
@@ -38,9 +37,6 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun resolveModelProfile(role: String, draft: String): String = settings.resolveModelProfile(role, draft)
-
-    @JavascriptInterface
-    fun installedModelProviders(): String = modelProviders()
 
     @JavascriptInterface
     fun capabilitySettings(raw: String): String = manageCapabilities(raw)
@@ -278,9 +274,6 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun pcInfo(id: String): Unit = pc.info(id)
-
-    @JavascriptInterface
-    fun pcExec(id: String, command: String): Unit = pc.exec(id, command)
 
     @JavascriptInterface
     fun pcPublicKey(): String = pc.publicKey()

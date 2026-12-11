@@ -1,9 +1,10 @@
 package com.mindtravel.reduction.plugin.standard.cards.format.privacy
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetReferences
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentCapabilities
-import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -27,9 +28,9 @@ object CardPrivacyAttachments {
         val entirelyPrivate = linkedSetOf<String>()
         for (element in author.select(RESOURCES)) {
             if (element.closest(CardComponentCapabilities.privacyContainers) == null) continue
-            for (key in listOf("data-attachment", "src", "href")) {
-                CardResourceAddress.attachmentId(element.attr(key))?.let { blocked += it; entirelyPrivate += it }
-            }
+            val id = CardAssetReferences.storeId(element) ?:
+                listOf("data-attachment", "src", "href").firstNotNullOfOrNull { CardResourceAddress.attachmentId(element.attr(it)) }
+            id?.let { blocked += it; entirelyPrivate += it }
         }
         for ((id, copies) in originalGroups) {
             if (!CardArchive.isStandardAttachmentId(id)) continue
@@ -58,9 +59,10 @@ object CardPrivacyAttachments {
         }
         for (element in result.select(RESOURCES)) {
             if (element.root() !== result) continue
-            val exposed = listOf("data-attachment", if (element.normalName() == "a") "href" else "src")
-                .filter { CardResourceAddress.attachmentId(element.attr(it)) in blocked }
-            if (exposed.isEmpty()) continue
+            val id = CardAssetReferences.storeId(element) ?:
+                listOf("data-attachment", if (element.normalName() == "a") "href" else "src")
+                    .firstNotNullOfOrNull { CardResourceAddress.attachmentId(element.attr(it)) }
+            if (id !in blocked) continue
             changed = true
             when (element.normalName()) {
                 "a" -> element.remove()

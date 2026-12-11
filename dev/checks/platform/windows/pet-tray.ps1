@@ -48,6 +48,8 @@ try {
     Write-Output ('PASS process exited cleanly; shell SHA-256 ' + (Get-FileHash -LiteralPath (Join-Path $checkDir 'ReductionPet.exe')).Hash)
     Write-Output ('Isolated evidence: ' + $checkDir)
 } finally {
-    if ($process -and !$process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
-    if ($process) { $process.Dispose() }
+    try {
+        if ($process -and !$process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
+        if ($process) { $process.Dispose() }
+    } catch { Write-Warning "Pet tray process cleanup failed: $($_.Exception.Message)" }
 }

@@ -12,6 +12,10 @@ try {
     foreach ($name in $WindowsShellFiles) { [IO.File]::WriteAllText((Join-Path $bundle ('shell/' + $name)), 'MZfixture') }
     foreach ($name in 'start-windows.ps1','windows-release.ps1','windows-installation.ps1') { [IO.File]::Copy((Join-Path $repo ('platform/windows/' + $name)), (Join-Path $bundle $name)) }
     foreach ($name in 'lib/desktop.jar','java/bin/java.exe','card-runtime/python/python.exe','card-runtime/node/node.exe') { [IO.File]::WriteAllText((Join-Path $bundle $name), 'fixture') }
+    foreach ($name in 'shell/git/cmd/git.exe','shell/git/ucrt64/bin/git.exe','shell/git/LICENSE.txt') {
+        [IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $bundle $name))) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $bundle $name), 'MZfixture')
+    }
     $releaseId = '1.0.0-' + [guid]::NewGuid().ToString('N')
     [IO.File]::WriteAllText((Join-Path $bundle 'release-id.txt'), $releaseId)
     $hashes = @{}
@@ -20,6 +24,11 @@ try {
     $options = @{DataHome=$fixture;DesktopDirectory=([IO.Directory]::CreateDirectory((Join-Path $fixture 'Desktop')).FullName);
         StartupDirectory=([IO.Directory]::CreateDirectory((Join-Path $fixture 'Startup')).FullName);GlobalKeys='Disabled'}
     $plan = New-InstallationPlan $install $bundle $null $options
+    # The installed launcher looks for Git beside its supervisor, inside the retained bundle.
+    $installedShell = Join-Path (Split-Path -Parent $plan.Runtime.Library) 'shell'
+    if (!(Test-Path -LiteralPath (Join-Path $installedShell 'git/cmd/git.exe') -PathType Leaf)) {
+        throw 'The installation plan lost the shipped Git runtime.'
+    }
     $overlap = $options.Clone(); $overlap.DataDir = Join-Path $fixture 'overlap'; $overlap.ConfigDir = Join-Path $overlap.DataDir 'config'
     try { New-InstallationPlan $install $bundle $null $overlap | Out-Null; throw 'Overlapping profile accepted.' }
     catch { if ($_.Exception.Message -notlike '*need separate directories*') { throw } }
@@ -122,9 +131,11 @@ try {
             if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
         }
     } finally {
-        [IO.File]::WriteAllBytes($python,$pythonBytes)
-        if (![IO.File]::Exists($node)) { [IO.File]::WriteAllBytes($node,$nodeBytes) }
-        if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
+        try {
+            [IO.File]::WriteAllBytes($python,$pythonBytes)
+            if (![IO.File]::Exists($node)) { [IO.File]::WriteAllBytes($node,$nodeBytes) }
+            if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
+        } catch { Write-Warning "CARD runtime source restore failed: $($_.Exception.Message)" }
     }
     $focus = [IO.Directory]::CreateDirectory((Join-Path $fixture 'focus')).FullName
     $focusBundle = Join-Path $focus 'bundle'
@@ -167,10 +178,12 @@ try {
             try { Restore-CardRuntime $focusInstall $focusBundle $focusIdentity } catch { $restoreRejected = $true }
             if (!$restoreRejected) { throw "Restore accepted a $kind repair archive." }
         } finally {
-            if ([IO.Directory]::Exists($heldRuntime)) {
-                if ([IO.Directory]::Exists($focusRuntime)) { Remove-Item -LiteralPath $focusRuntime -Recurse -Force }
-                [IO.Directory]::Move($heldRuntime,$focusRuntime)
-            }
+            try {
+                if ([IO.Directory]::Exists($heldRuntime)) {
+                    if ([IO.Directory]::Exists($focusRuntime)) { Remove-Item -LiteralPath $focusRuntime -Recurse -Force }
+                    [IO.Directory]::Move($heldRuntime,$focusRuntime)
+                }
+            } catch { Write-Warning "CARD runtime fixture restore failed: $($_.Exception.Message)" }
         }
     }
     Write-Output 'PASS verified same-identity cache reuse, source mismatch preservation and exact safe repair member sets'
@@ -201,5 +214,6 @@ try {
 } finally {
     $resolved = (Resolve-Path -LiteralPath $fixture).Path
     if ([IO.Path]::GetDirectoryName($resolved) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or [IO.Path]::GetFileName($resolved) -notmatch '^reduction-install-check-[a-f0-9-]{36}$') { throw 'Unexpected fixture path.' }
-    Remove-Item -LiteralPath $resolved -Recurse -Force
+    try { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    catch { Write-Warning "Installation fixture cleanup failed: $($_.Exception.Message)" }
 }

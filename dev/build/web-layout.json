@@ -76,8 +76,20 @@
       "source": "plugin/standard/cards/ui/render/components/index.js"
     },
     {
-      "url": "js/components/html/markdown-renderer.js",
-      "source": "plugin/standard/cards/ui/render/components/markdown-renderer.js"
+      "url": "js/rendering/markdown-renderer.js",
+      "source": "plugin/standard/ui/resources/js/rendering/markdown-renderer.js"
+    },
+    {
+      "url": "js/rendering/references.js",
+      "source": "plugin/standard/ui/resources/js/rendering/references.js"
+    },
+    {
+      "url": "js/rendering/text.js",
+      "source": "plugin/standard/ui/resources/js/rendering/text.js"
+    },
+    {
+      "url": "js/rendering/text-tables.js",
+      "source": "plugin/standard/ui/resources/js/rendering/text-tables.js"
     },
     {
       "url": "js/components/html/source.js",
@@ -121,7 +133,7 @@
     },
     {
       "url": "js/core/pictures.js",
-      "source": "plugin/standard/cards/ui/core/pictures.js"
+      "source": "plugin/standard/ui/resources/js/core/pictures.js"
     },
     {
       "url": "js/core/settings-defaults.js",
@@ -170,6 +182,10 @@
     {
       "url": "js/features/cards/card-link-text.js",
       "source": "plugin/standard/cards/ui/card-link-text.js"
+    },
+    {
+      "url": "js/features/cards/card-reference-renderer.js",
+      "source": "plugin/standard/cards/ui/card-reference-renderer.js"
     },
     {
       "url": "js/features/cards/card-list.js",
@@ -416,12 +432,16 @@
       "source": "plugin/standard/cards/ui/import/paperhelper-import.js"
     },
     {
-      "url": "js/ui/chat-links.js",
-      "source": "plugin/standard/chat/ui/components/chat-links.js"
+      "url": "js/rendering/external-links.js",
+      "source": "plugin/standard/ui/resources/js/rendering/external-links.js"
     },
     {
       "url": "js/ui/dock-workspace.js",
       "source": "plugin/standard/ui/resources/js/ui/dock-workspace.js"
+    },
+    {
+      "url": "js/ui/folder-row-decorations.js",
+      "source": "plugin/standard/ui/resources/js/ui/folder-row-decorations.js"
     },
     {
       "url": "js/ui/message-menu.js",

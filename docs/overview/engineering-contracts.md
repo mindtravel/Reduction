@@ -54,6 +54,7 @@
 
 - Windows 后端通过子进程标准输入管道维持录音助手生命周期。管道关闭后助手自行退出，即使设备读取被阻塞。
 - 录音开始、取消、松开发送是不同的操作；验证取消时只检查状态和进程退出，保留用户对发送的控制。
+- 录音没有时长上限，只在用户发送或取消时结束；保持连接的续约不算时限。唯一的上限是内存保护（单段 64 MB，16 kHz 单声道约 35 分钟），不按时间截断。
 - 面板与桌宠共用本机输入选择。显式选择已断开的设备时，下一次采集明确报错；重新选择默认或重连后可再次开始。
 - 桌宠普通关窗收起到托盘并保留同一实例；主动退出后注销图标并结束进程。
 
@@ -79,7 +80,7 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../archive/plugin/harness/legacy/core/test/AgentEventJournalTest.kt)
 
-同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/chief-dag.cjs)
+同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/workspace-dag.cjs)
 
 SQLite 是任务账本的唯一权威，提交成功即分配任务编号。运行时不读取旧 JSON 账本、不自动写镜像或重试镜像；诊断快照仅显式导出。回放查询同一 SQLite 仓库。发现旧 JSON 且当前数据库缺失时拒绝新建空账本，保留原件供独立转换。检查提交结果、重启读回、过期实例拒写及中断事务回滚。[RunLedgerStorageContract](../../dev/checks/integration/desktop-windows/test/integration/RunLedgerStorageContract.kt)
 
@@ -119,7 +120,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 同步用上次成功交换的内容摘要判断双方的编辑。重发同一交换只保留一份冲突记录；删改冲突保留编辑内容及删除请求。提交前重新校验库和设备，保留传输期间的新写入。公开中继传送已配对两端的密文，连通性检查使用只读健康请求。
 
-手机在「电脑连接」扫描电脑显示的二维码，或粘贴同一个五分钟连接码。两种输入方式都提交给原配对表单，由已登录账户的电脑连接或已核对主机指纹的 SSH 通道兑换。界面在通道尚未就绪时提示登录或连接，失败后保留输入，收到成功回执才清空。替换已有手机由电脑单独确认。小屏布局、键盘提交、重复提交和失败重试用 `npm run test:phone-connection --prefix dev/checks` 验证。[连接页回归](../../dev/checks/plugin/standard/ui/phone-connection-contract.mjs) · [二维码配对](../archive/overview/device-pairing.md)
+手机在「电脑连接」扫描电脑显示的二维码，或粘贴同一个五分钟连接码。云端路径把连接码兑换成绑定电脑个人库的临时中继令牌，不要求登录账户；Tailscale 路径直接使用二维码携带的 tailnet SSH 路由。两条路径共用二维码、个人库配对和电脑端授权。失败后保留输入，收到成功回执才清空。小屏布局、键盘提交、重复提交和失败重试用 `npm run test:phone-connection --prefix dev/checks` 验证。[连接页回归](../../dev/checks/plugin/standard/ui/phone-connection-contract.mjs) · [二维码配对](../archive/overview/device-pairing.md)
 
 手机连接页分别显示 SSH 连接、个人库配对和同步进度。尚未取得远端目录时显示不定进度。进度按本轮待写入的去重原件统计，重试沿用已验真的暂存原件。目录和原件全部验真并提交后才显示个人库已同步。空库和缓存命中也以提交为准。原件拉取失败时提示应用会重试。连接设置改动会弃用旧连接的结果，卡片目录只读取已提交的本机资料。[手机同步回归](../../platform/android/test/sync/PhoneLibraryTransferTest.kt)
 
@@ -129,7 +130,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 跨窗口操作的可达性、状态回读、实际副作用和恢复路径见 [可自动验证的 UI 交互契约](../archive/dev/checks/ui-interaction-contracts.md)。在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
 
-桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs)
+桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。按住空格开始录音时，命令只登记意图并立即返回回执；停扬声器和打开麦克风是随后按固定顺序执行的副作用，不再压在 Begin 请求里。设备由一个带期限的预留项占用：还在停扬声器或打开麦克风的开始阶段最多占用 5 秒，到期后 `expire()` 把设备还给空闲；停扬声器在专用执行器上最多等 3 秒，超时以 `SpeakerBusy` 失败并释放，且绝不打开麦克风。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。客户端在命令两次超时后先查 `GetReceipt` 对账：查到回执就认为命令已生效并继续，确认没有提交才在清理本地状态前尽力发送 `Discard`，不再丢弃 owner 身份。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs) · [所有权状态图](../app/desktop.md#录音的所有权与期限)
 
 Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）收起到托盘，保留同一个实例和托盘图标。从托盘打开主面板或重复启动 `--panel 1` 时，同时恢复桌宠；主动退出后注销图标并结束进程。运行 `dev/checks/platform/windows/pet-tray.ps1 -ShellDirectory <已构建桌宠目录>`，在独立副本和合成服务中检查这些行为，并验证任务栏重建后图标恢复。[托盘回归](../../dev/checks/platform/windows/PetTrayCheck.cs)
 
@@ -153,8 +154,8 @@ Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）
 
 ## 安装切换的证据
 
-在 Windows 上运行 `node dev/checks/platform/windows/chief-dag.cjs --windows-upgrade` 可验证在途工单跨版本恢复。将 `REDUCTION_TEST_PREVIOUS_PACKAGE` 和 `REDUCTION_TEST_NEXT_PACKAGE` 分别指向含 `install-package.ps1` 的两个解包目录。初始测试宿主使用 `REDUCTION_TEST_JAVA`、`REDUCTION_TEST_LIBRARY` 或已构建的桌面分发目录；可用 `REDUCTION_TEST_POWERSHELL` 指定运行安装器的 PowerShell。测试在第二个节点运行时切换安装包，再续跑同一工单，核对第一个节点的文件摘要和两个节点的执行次数。临时 Git 工作树中的未合并提交及未提交文件也须能原样读回。[跨版本工单回归](../../dev/checks/platform/windows/windows-chief-upgrade.cjs)
+在 Windows 上运行 `node dev/checks/platform/windows/workspace-dag.cjs --windows-upgrade` 可验证在途工单跨版本恢复。将 `REDUCTION_TEST_PREVIOUS_PACKAGE` 和 `REDUCTION_TEST_NEXT_PACKAGE` 分别指向含 `install-package.ps1` 的两个解包目录。初始测试宿主使用 `REDUCTION_TEST_JAVA`、`REDUCTION_TEST_LIBRARY` 或已构建的桌面分发目录；可用 `REDUCTION_TEST_POWERSHELL` 指定运行安装器的 PowerShell。测试在第二个节点运行时切换安装包，再续跑同一工单，核对第一个节点的文件摘要和两个节点的执行次数。临时 Git 工作树中的未合并提交及未提交文件也须能原样读回。[跨版本工单回归](../../dev/checks/platform/windows/windows-workspace-upgrade.cjs)
 
 Windows 构建端编译原生壳，并将 EXE、DLL、资源与后端一起封存。安装只校验和复制包内字节，不在用户机器编译、不把现有文件摘要重新登记为可信值。唯一安装入口为 install-package.ps1，程序、快捷方式和 installation.json 共用恢复事务；安装和启动共用互斥锁。原生壳使用稳定 installationId 与显式资料目录。首次安装提供桌面入口和自启选择，升级保留关闭或删除自启入口的决定。
 
-安装器停机前保存 `.activation-recovery`，候选确认运行后最后提交 installation.json。候选退出未确认时不得覆盖回旧文件；收据已提交而清理中断时只继续核验和清理，不误回滚已完成安装。公网中继随同一事务暂停并排空。个人库只接受当前 schema 3，以 SQLite 在线备份建立恢复点；失败时先封存候选期编辑，再恢复原库并逐项核对记录及原件。旧 schema 明确拒绝，原库不改写。库恢复验收以同一个封存包充当上一版和候选，只验证同版本重装和回滚后的库、卡片与原件身份。[库恢复验收](../../dev/checks/platform/windows/windows-library-rollback.ps1) · [安装计划验收](../../dev/checks/platform/windows/windows-installation-contract.ps1) · [进程与恢复验收](../../dev/checks/platform/windows/windows-transaction-contract.ps1)
+安装器停机前保存 `.activation-recovery`，候选确认运行后最后提交 installation.json。候选退出未确认时不得覆盖回旧文件；收据已提交而清理中断时只继续核验和清理，不误回滚已完成安装。公网中继随同一事务暂停并排空。个人库只接受当前 schema 3，以 SQLite 在线备份建立恢复点；失败时先封存候选期编辑，再恢复原库并逐项核对记录及原件。旧 schema 明确拒绝，原库不改写。恢复前的每个决定（日志格式、安装目录归属、快照或检查点被改、端口被别的程序占用）用小文件夹具检查，不启动安装器和后端；真实的停机、切换与恢复由发版最后一步在本机的实际安装验证。[恢复决定验收](../../dev/checks/platform/windows/windows-activation-decisions.ps1) · [安装计划验收](../../dev/checks/platform/windows/windows-installation-contract.ps1) · [改名重试验收](../../dev/checks/platform/windows/windows-rename-retry.ps1) · [断言清单](../dev/checks/windows-acceptance.md)

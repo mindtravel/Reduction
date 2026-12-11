@@ -24,7 +24,62 @@ def relay_payload(bundle, source_prefix="device/windows"):
     return hashes
 
 
+class WindowsRuntimeContract(unittest.TestCase):
+    def test_windows_runtime_is_trimmed_and_validated(self):
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            library = bundle / "lib"
+            library.mkdir(parents=True)
+            jar = library / "sqlite-jdbc-9.jar"
+            with ZipFile(jar, "w") as archive:
+                archive.writestr("org/sqlite/SQLiteConnection.class", b"class")
+                archive.writestr("org/sqlite/native/Windows/x86_64/sqlitejdbc.dll", b"win")
+                archive.writestr("org/sqlite/native/Windows/aarch64/sqlitejdbc.dll", b"arm")
+                archive.writestr("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", b"linux")
+            development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel/include/mupdf.h"
+            development.parent.mkdir(parents=True)
+            development.write_bytes(b"header")
+            result = windows.normalize_windows_runtime(bundle)
+            self.assertEqual(result["sqliteNativeEntriesRemoved"], 2)
+            self.assertTrue(result["pymupdfDevelopmentRemoved"])
+            self.assertFalse(development.exists())
+            with ZipFile(jar) as archive:
+                names = set(archive.namelist())
+            self.assertIn("org/sqlite/native/Windows/x86_64/sqlitejdbc.dll", names)
+            self.assertNotIn("org/sqlite/native/Windows/aarch64/sqlitejdbc.dll", names)
+            self.assertNotIn("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", names)
+            windows.validate_windows_runtime(bundle)
+            windows.normalize_windows_runtime(bundle)
+            bad = library / "sqlite-jdbc-bad.jar"
+            with ZipFile(bad, "w") as archive:
+                archive.writestr("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", b"linux")
+            with self.assertRaisesRegex(ValueError, "foreign SQLite natives"):
+                windows.validate_windows_runtime(bundle)
+
+
 class WindowsBuildContract(unittest.TestCase):
+    def test_pinned_git_archive_is_official_and_checksummed(self):
+        pin = windows.git_pin()
+        self.assertEqual(pin["file"], pin["name"])
+        self.assertRegex(pin["url"],
+                         r"^https://github\.com/git-for-windows/git/releases/download/v[0-9.]+\.windows\.[0-9]+/"
+                         r"MinGit-[0-9.]+-64-bit\.zip$")
+        self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(pin["entry"], "cmd/git.exe")
+        self.assertEqual(pin["license"], "GPL-2.0-only")
+        self.assertIn(f"{windows.GIT_BUNDLE}/{pin['longestPath']}", windows.bundle_paths())
+        self.assertIn(f"{windows.GIT_BUNDLE}/{pin['entry']}", windows.bundle_paths())
+        self.assertIn(f"{windows.GIT_BUNDLE}/manifest.json", windows.bundle_paths())
+
+    def test_shell_builder_fetches_and_verifies_the_pinned_git(self):
+        builder = (Path(__file__).resolve().parents[0] / "build-windows-shell.ps1").read_text(encoding="utf-8")
+        self.assertIn("git-shell.lock", builder)
+        self.assertIn("$git.url", builder)
+        self.assertIn("$git.sha256", builder)
+        self.assertIn("ExtractToDirectory", builder)
+        self.assertIn("$gitManifestPath", builder)
+        self.assertIn("$gitEntryHash", builder)
+
     def test_generated_programs_are_staged_from_the_distribution(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -64,20 +119,59 @@ class WindowsBuildContract(unittest.TestCase):
             with ZipFile(bundle / "lib/desktop.jar", "w"):
                 pass
             files = {"platform/windows/native/workspace-command.cs": "recorded"}
-            for name in ("workspace_command.py", "workspace_stage.py"):
+            for name in windows.WORKSPACE_HELPERS:
                 payload = name.encode()
                 files["platform/windows/native/" + name] = windows.digest(payload)
                 (bundle / "shell" / name).write_bytes(payload)
             lock = [{"name": name, "sha256": windows.digest(name.encode())}
                     for name in ("busybox.exe", "busybox-source.tgz")]
+            entry = "cmd/git.exe"
+            git_files = (entry, "ucrt64/bin/git.exe", "LICENSE.txt")
+            for name in git_files:
+                path = bundle / "shell/git" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"MZfixture")
+            git_manifest = {"schema": 1, "version": "2.56.1.2", "release": "v2.56.1.windows.2",
+                            "entry": entry, "sha256": windows.digest(b"MZfixture"),
+                            "archiveSha256": "0" * 64}
+            manifest_path = bundle / "shell/git/manifest.json"
+            manifest_path.write_text(json.dumps(git_manifest), encoding="utf-8")
+            git_lock = [{"entry": entry, "version": "2.56.1.2", "release": "v2.56.1.windows.2",
+                         "longestPath": "ucrt64/bin/git.exe",
+                         "fileCount": len(git_files), "sha256": "0" * 64}]
+
+            def source(hashes, name):
+                return json.dumps(git_lock if name.endswith("git-shell.lock") else lock).encode()
+
             with patch.object(windows, "verified_build", return_value=("version", files)), \
-                    patch.object(windows, "source_bytes", return_value=json.dumps(lock).encode()):
+                    patch.object(windows, "source_bytes", side_effect=source):
                 with self.assertRaisesRegex(ValueError, "compiled Windows workspace supervisor"):
                     windows.seal_bundle(bundle)
                 (bundle / "shell/ReductionWorkspace.exe").write_bytes(b"MZfixture")
                 (bundle / "shell/busybox.exe").write_bytes(b"busybox.exe")
                 (bundle / "shell/busybox-source.tgz").write_bytes(b"wrong source archive")
                 with self.assertRaisesRegex(ValueError, "pinned digest: busybox-source.tgz"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/busybox-source.tgz").write_bytes(b"busybox-source.tgz")
+                (bundle / "shell/git/LICENSE.txt").unlink()
+                with self.assertRaisesRegex(ValueError, "Git runtime lacks its licence"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/git/LICENSE.txt").write_bytes(b"MZfixture")
+                manifest_path.unlink()
+                with self.assertRaisesRegex(ValueError, "Git runtime manifest"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps({**git_manifest, "entry": "../escape"}))
+                with self.assertRaisesRegex(ValueError, "manifest escapes its root"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps({**git_manifest, "sha256": "f" * 64}))
+                with self.assertRaisesRegex(ValueError, "differs from its manifest"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps(git_manifest))
+                (bundle / "shell/git/extra.txt").write_text("extra")
+                with self.assertRaisesRegex(ValueError, "runtime is incomplete"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/git/extra.txt").unlink()
+                with self.assertRaisesRegex(ValueError, "recovery helper"):
                     windows.seal_bundle(bundle)
 
     def test_relay_recovery_marker_requires_matching_deployment_files(self):
@@ -134,6 +228,20 @@ class WindowsBuildContract(unittest.TestCase):
                 (root/source).write_text("other generation")
                 with self.assertRaisesRegex(ValueError,"recovery helper"):
                     windows.seal_bundle(bundle)
+
+    def test_staged_packaging_scripts_bring_the_scripts_they_load_beside_themselves(self):
+        # Beta 1.0.164's first build failed here: the shell script ran from the staged copy and
+        # could not find webview2-sdk.ps1, which only existed in the checkout.
+        import re
+        root = Path(__file__).resolve().parents[2]
+        staged = set(windows.PACKAGING_INPUTS)
+        for name in windows.PACKAGING_INPUTS:
+            if not name.endswith(".ps1") or name == "dev/release/build-windows-package.ps1":
+                continue  # the package script itself runs from the checkout, not from the copy
+            text = (root / name).read_text(encoding="utf-8")
+            for loaded in re.findall(r"Join-Path \$PSScriptRoot '([\w.-]+\.(?:ps1|py))'", text):
+                self.assertIn(f"dev/release/{loaded}", staged,
+                              f"{name} loads {loaded} beside itself, so it must be staged with it")
 
     def test_versions_cannot_mix_at_the_packaging_boundary(self):
         with TemporaryDirectory() as directory:

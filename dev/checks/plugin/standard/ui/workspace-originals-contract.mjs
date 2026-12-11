@@ -87,7 +87,7 @@ try {
     goal.value = '整理票据';
     files.value = '../外部资料';
   });
-  await clickText('.chief-original-dialog button','交给工作区');
+  await clickText('.chief-original-dialog button','交给文件夹');
   await page.waitForFunction(() => document.querySelector('.chief-original-dialog [role=alert]').textContent.includes('相对文件路径'));
   assert.equal(await page.evaluate(() => window.requests.some(row => row.action === 'task-submit')), false);
   await page.$$eval('.chief-original-dialog textarea', ([,files]) => { files.value = ''; });
@@ -99,9 +99,9 @@ try {
   await page.$eval('.chief-file-options input[type=checkbox]', e => e.click());
   await clickText('.chief-file-picker button','上一级');
   await page.waitForFunction(() => document.querySelector('.chief-file-picker summary').textContent === '已选 1 份');
-  await clickText('.chief-original-dialog button','交给工作区');
+  await clickText('.chief-original-dialog button','交给文件夹');
   await page.waitForFunction(() => document.querySelector('.chief-original-dialog [role=alert]').textContent.includes('连接中断'));
-  await clickText('.chief-original-dialog button','交给工作区');
+  await clickText('.chief-original-dialog button','交给文件夹');
   await page.waitForSelector('.chief-original-list[aria-label="任务收到的原件"]');
   const submissions = await page.evaluate(() => window.requests.filter(row => row.action === 'task-submit').map(row => row.args));
   assert.equal(submissions.length, 2);

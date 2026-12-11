@@ -21,12 +21,6 @@ class PcBridge(
         pc.info(id)
     }
 
-    fun exec(id: String, command: String) {
-        // What was run is not logged; only that a command was run, and how long it was.
-        journal?.action("pc.exec", "chars=${command.length}", id)
-        pc.exec(id, command)
-    }
-
     fun confirmHostKey(id: String, host: String, port: Int, user: String, expected: String) =
         pc.confirmHostKey(id, com.mindtravel.reduction.runtime.api.pc.PcProfile(host, port, user), expected)
 

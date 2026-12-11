@@ -13,6 +13,7 @@ const {DatabaseSync} = require('node:sqlite');
 const {setTimeout: delay} = require('node:timers/promises');
 const {open} = require('../../support/desktop/isolated-host.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 
 const repo = path.resolve(__dirname, '../../../..');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -366,11 +367,11 @@ async function main() {
     const userIndex=body.messages.findLastIndex(row=>row.role==='user'),user=body.messages[userIndex]?.content||'';
     const outputs=body.messages.slice(userIndex+1).filter(row=>row.role==='tool');
     if(names.has('send_request')) {
-      if(user===first) return call('send_request',{chief:'personal',message:first},'dispatch');
+      if(user===first) return call('send_request',{chief:'personal',message:first,brief:first},'dispatch');
       if(user===second) {
         if(!outputs.length)return call('read_card',{card_ref:title},'read-followup');
         assert(outputs.at(-1).content.includes(marker),'Actual follow-up read lost marker');
-        return{content:marker};
+        return submitReply.delta('diagnostic-followup-' + randomUUID(), '已按要求补充。', marker);
       }
       assert.fail('Unexpected Assistant request');
     }

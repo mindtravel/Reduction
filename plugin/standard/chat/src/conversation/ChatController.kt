@@ -13,9 +13,8 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
-import com.mindtravel.reduction.plugin.standard.chat.reply.ReplyContent
-import com.mindtravel.reduction.plugin.standard.chat.reply.ReplySpeechPolicy
-import com.mindtravel.reduction.plugin.standard.chat.reply.SpeechResponseSplitter
+import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
+import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
@@ -41,9 +40,6 @@ import kotlinx.coroutines.launch
 /** One turn's initial input: the messages to send, and the checkpoint worth keeping if they are accepted. */
 internal class PreparedChat(val messages: List<ChatMessage>, val snapshot: ContextBudget.Snapshot? = null,
                             val diagnosticSources: org.json.JSONArray = org.json.JSONArray())
-
-/** Only an actual DeepSeek model prices its cache; other models use the bounded recent-message window. */
-internal fun usesDeepSeekCache(model: String): Boolean = model.startsWith("deepseek")
 
 /** One grant snapshot supplies the delegated workspaces, extension tools and confirmation destination. */
 data class AssistantTurnCapabilities(val extensions: List<ChatTool> = emptyList(),
@@ -177,7 +173,7 @@ class ChatController(
         onNetworkFailureBeforeReply: () -> Boolean = { false },
         record: (String, String) -> Unit = { _, _ -> },
         onCompleted: (String) -> Boolean,
-        onSpeech: (String, String?) -> Unit = { _, _ -> }
+        onSpeech: (String, String, String) -> Unit = { _, _, _ -> }
     ): Boolean {
         val mention=if (assistantOnly) null else mentionIn(userText)
         val recipient=mention?.project
@@ -228,8 +224,9 @@ class ChatController(
                 val workspaceTools = available.workspaceTools.orEmpty()
                 val directCardReads = if (available.cardsThroughWorkspace) emptyList()
                     else cardReadTools.filterNot { tool -> workspaceTools.any { it.spec.name == tool.spec.name } }
-                val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions,
-                    diagnostic = diagnostic)
+                val structured = recipient == null
+                val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions +
+                    if (structured) listOf(SubmitReplyTool()) else emptyList(), diagnostic = diagnostic)
                 val tools = registry.specs()
                 reply.cancellation.ensureActive()
                 Logs.add("chat request model=$model tools=${tools.size}")
@@ -253,6 +250,7 @@ class ChatController(
                 }
                 ensureActive()
                 val request = ChatRequest(api?.key.orEmpty(), model, prepared.messages, tools, turnId = requestId,
+                    requireTool = structured,
                     modelPlugin = profile, apiBase = api?.baseUrl.orEmpty(), pluginOptions = api?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions(),
                     cancellation = reply.cancellation, diagnostic = diagnostic, diagnosticSources = prepared.diagnosticSources)
                 requireNotNull(engine) { "所选角色的模型尚未配置，或配对电脑已变化" }.run(request, registry,
@@ -268,7 +266,7 @@ class ChatController(
                             } else if (recipient==null) available.recordQuestion?.invoke(prompt,visibleUserText)
                         }
                         delivered
-                    }, recipient == null, onSpeech) { answer ->
+                    }, structured, onSpeech) { answer ->
                         historyKey?.let { key -> synchronized(workspaceHistory) {
                             workspaceHistory[key]=(workspaceHistory[key].orEmpty()+ChatMessage(Role.USER,question.take(2000))+
                                 ChatMessage(Role.ASSISTANT,answer.take(2000))).takeLast(8)
@@ -338,9 +336,12 @@ class ChatController(
     }
 
     private fun callbacksFor(reply: Reply, beforeTool: () -> Boolean, onAccepted: () -> Unit, beforeDisplay:(String)->String,
-                             splitFields: Boolean, onSpeech: (String, String?) -> Unit, onCompleted: (String) -> Boolean) = object : ChatCallbacks {
-        private var splitter: SpeechResponseSplitter? = if (splitFields) SpeechResponseSplitter() else null
-        private var sawTokens = false
+                             structured: Boolean, onSpeech: (String, String, String) -> Unit,
+                             onCompleted: (String) -> Boolean) = object : ChatCallbacks {
+        /** A turn that is not answered at once says so, once, however many tools it then calls. */
+        private var saidWaiting = false
+        /** The host has said something of its own this turn; see [onToolStarted]. */
+        private var hostSpoke = false
         override fun beforeModelRequest() = reply.checkAuthorization()
         override fun beforeToolExecution(): Boolean = isCurrent(reply) && reply.authorized() && beforeTool()
         override fun yieldAfterTools(): Boolean {
@@ -355,19 +356,6 @@ class ChatController(
             emitter.onChatAborted(reply.id)
             return true
         }
-        override fun onAwaitingNotification(projects: List<String>) {
-            if (!isCurrent(reply)) return
-            reply.checkAuthorization()
-            reply.record("chat.awaiting_chief", "")
-            val receipt = "已交给 ${projects.joinToString("、")}。"
-            onCompleted(receipt)
-            emitter.onChatDone(reply.id, receipt)
-            speech.restart(reply.id)
-            speech.push(reply.id, receipt)
-            synchronized(lock) { reply.generated = true }
-            speech.close(reply.id)
-            settle(reply, ok = true)
-        }
         override fun onInitialInputAccepted() { if (isCurrent(reply)) onAccepted() }
 
         override fun onToken(text: String) {
@@ -375,34 +363,34 @@ class ChatController(
             if (text.isNotBlank()) reply.receivedToken = true
             reply.checkAuthorization()
             if (text.isNotEmpty()) VoiceTrace.mark(reply.id, "token")
-            val active = splitter
-            if (active == null) {
-                emitter.onChatToken(reply.id, text)
-                speech.push(reply.id, text)
-            } else {
-                sawTokens = true
-                val chunk = active.push(text)
-                if (chunk.response.isNotEmpty()) emitter.onChatToken(reply.id, chunk.response)
-            }
+            // A structured reply is delivered only by its terminal tool, never by prose preamble.
+            if (structured) return
+            emitter.onChatToken(reply.id, text)
+            speech.push(reply.id, text)
         }
 
-        override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) {
+        override fun onToolStarted(name: String, summary: String, arguments: String) {
             if (!isCurrent(reply)) return
-            Logs.add("chat tool started=$name announce=$announce")
+            if (structured && name == SubmitReplyTool.NAME) return
+            Logs.add("chat tool started=$name")
             reply.record("chat.tool.started", name)
-            // Text before a tool call is a preamble the UI discards; stop saying it.
-            speech.restart(reply.id)
-            if (splitFields) {
-                splitter = SpeechResponseSplitter()
-                sawTokens = false
-            }
-            if (announce) speech.push(reply.id, "$summary。\n")
+            // Text before a tool call is a preamble the UI discards; stop saying it. Where replies
+            // are split by their speech marker, a preamble never reaches speech in the first place
+            // (a fresh splitter waits for the marker), so once the host has said its own words
+            // this turn there is nothing of the model's to drop, and dropping would cut the host off.
+            if (!hostSpoke) speech.restart(reply.id)
+            // Spoken only: it is not part of the reply, so it is neither shown as text nor saved.
+            // Handing work over is not looking something up; it is spoken of once it is done.
+            if (!saidWaiting && name != HAND_OVER && speaks()) { saidWaiting = true; hostSpoke = true; speech.push(reply.id, WAITING + "\n") }
             emitter.onToolStarted(reply.id, name, summary, arguments)
         }
 
-        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) {
+        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {
             if (!isCurrent(reply)) return
+            if (structured && name == SubmitReplyTool.NAME) return
             Logs.add("chat tool finished=$name ${durationMs}ms success=$success")
+            // Like every other cue here, said only to a user who has replies read aloud.
+            if (handedTo != null && speaks()) { hostSpoke = true; speech.push(reply.id, handedOver(handedTo) + "\n") }
             emitter.onToolFinished(reply.id, name, durationMs, success, result.take(TOOL_RESULT_SHOWN))
             reply.record(if (success) "chat.tool.succeeded" else "chat.tool.failed", name)
         }
@@ -418,24 +406,38 @@ class ChatController(
             if (!isCurrent(reply)) return
             reply.checkAuthorization()
             Logs.add("chat completed chars=${text.length}")
-            var content: ReplyContent? = null
-            val active = splitter
-            if (active != null) {
-                if (!sawTokens && text.isNotBlank()) active.push(text)
-                active.finish()
-                content = ReplySpeechPolicy.decide(active.isContract, active.speech,
-                    active.response.ifBlank { active.speech.ifBlank { text } })
-                if (!active.isContract && text.isNotBlank())
-                    reply.record(ReplySpeechPolicy.CONTRACT_FAILED, ReplySpeechPolicy.MISSING_SPEECH_MARKER)
-                if (content.speaks) speech.push(reply.id, content.speech.orEmpty())
+            if (structured) {
+                val replyContent = StructuredReply.parse(text)
+                if (replyContent == null) {
+                    fail(reply, "答复结构无效，缺少摘要或口播。", reason = "reply_contract_invalid")
+                    return
+                }
+                val response = replyContent.fullReply ?: replyContent.summary
+                val delivered = try { beforeDisplay(response) } catch (e: Exception) {
+                    reply.recordFailure(e, "reply_assembly")
+                    Logs.add("Unable to save structured reply: " + e.javaClass.simpleName)
+                    response + "\n\n确认问题未能保存，可以在对话中继续回答。"
+                }
+                speech.push(reply.id, replyContent.spoken)
+                emitter.onChatSpeech(reply.id, replyContent.summary, replyContent.spoken)
+                onSpeech(reply.id, replyContent.summary, replyContent.spoken)
+                if (!onCompleted(delivered)) {
+                    fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
+                    return
+                }
+                emitter.onChatDone(reply.id, delivered)
+                reply.record("chat.completed", "")
+                synchronized(lock) { reply.generated = true }
+                speech.close(reply.id)
+                settle(reply, ok = true)
+                return
             }
-            val response = content?.response ?: text
+            val response = text
             val delivered=try { beforeDisplay(response) } catch(e:Exception){
                 reply.recordFailure(e, "reply_assembly")
                 Logs.add("Unable to save confirmation: "+e.javaClass.simpleName)
                 response+"\n\n确认问题未能保存，可以在对话中继续回答。"
             }
-            if (content != null) onSpeech(reply.id, content.speech)
             if (!onCompleted(delivered)) {
                 fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                 return
@@ -482,5 +484,10 @@ class ChatController(
     companion object {
         /** How much of a tool result the tool card can show. */
         private const val TOOL_RESULT_SHOWN = 12_000
+        /** Said aloud when a turn cannot be answered at once. */
+        const val WAITING = "我查一下。"
+        /** Said aloud when a workspace has taken what was handed to it. */
+        fun handedOver(workspace: String) = "已交给$workspace。"
+        private const val HAND_OVER = com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol.SEND_REQUEST
     }
 }

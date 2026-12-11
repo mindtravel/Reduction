@@ -67,7 +67,7 @@ export function bindPdfPageReader(dialog, report, showNotes) {
     } catch (error) { if (turn === drawing) report('页面读取失败：' + error.message); }
   }
   async function select(reference, exactPage) {
-    const path = cardMediaPath(reference, 'pdf');
+    const path = cardMediaPath('a_' + reference, 'pdf');
     if (!path) return;
     const relative = pdf ? (page - 0.5) / pdf.numPages : 0;
     const turn = ++loading;

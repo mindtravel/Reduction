@@ -2,6 +2,7 @@ import {repositoryRoot} from '../../support/repository.cjs';
 import { fixtureCards } from '../../support/card-write-fixture.cjs';
 import settingsFixture from '../../support/desktop/settings-fixture.cjs';
 import agentLedgerFixture from '../../support/desktop/agent-ledger-fixture.cjs';
+import submitReply from '../../support/model/submit-reply-packet.cjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -43,7 +44,7 @@ const model = http.createServer(async (request, response) => {
   requests.push(body);
   const names = (body.tools ?? []).map(t => t.function.name);
   const call = (name, args) => ({tool_calls:[{index:0,id:'smoke-call',type:'function',function:{name,arguments:JSON.stringify(args)}}]});
-  let delta = {content:'voice-chat-ok'};
+  let delta = submitReply.delta('smoke-reply-' + requests.length, '语音对话已连通。', 'voice-chat-ok');
   const userInput = body.messages.findLast(m => m.role === 'user')?.content;
   const payload = typeof userInput === 'string' && userInput.startsWith('{') ? JSON.parse(userInput) : {};
   const directChief = body.model === 'orchestrator-smoke' && names.includes('read');
@@ -64,7 +65,7 @@ const model = http.createServer(async (request, response) => {
     }
   } else if (directChief && payload.goal === twoCards && names.includes('card')) {
     const outputs = body.messages.filter(m=>m.role==='tool');
-    assert(!body.tools.some(t=>'summary' in t.function.parameters.properties));
+    assert(!body.tools.some(t=>t.function.name!=='submit_reply' && 'summary' in t.function.parameters.properties));
     const slot = body.tools.find(t=>t.function.name==='card').function.parameters.properties.deliverable;
     if (payload.deliverables.length > 1) assert.deepEqual(slot?.enum, payload.deliverables.map(item=>item.id));
     else assert.equal(slot, undefined);
@@ -89,7 +90,7 @@ const model = http.createServer(async (request, response) => {
   } else if (body.model === 'worker-smoke' && payload.goal === '预览迁移样例' && payload.cards) {
     delta = {content:JSON.stringify({cards:[{card:0,changes:[{block:0,style:'h2',reason:'标题'}]}]})};
   } else if (names.includes('send_request') && body.messages.at(-1).content === '请 demo 核对示例') {
-    delta = call('send_request', {chief:'demo',message:'核对示例'});
+    delta = call('send_request', {chief:'demo',message:'核对示例',brief:'请核对 demo 工作区的示例内容，并把核对结果完整写出来。'});
   } else if (process.argv.includes('--workspace') && directChief && payload.goal === '核对示例') {
     const result = body.messages.at(-1);
     if (result.role !== 'tool') delta=call('read',{ref:payload.workspaceOverview.ref});
@@ -191,7 +192,7 @@ try {
   } while (history.at(-1)?.role !== 'assistant' && Date.now() < until);
   assert.equal(history.at(-1)?.content, 'voice-chat-ok', logs);
   assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].tools ?? [], []);
+  assert.deepEqual((requests[0].tools ?? []).map(tool => tool.function.name), ['submit_reply']);
   assert(requests[0].messages[0].content.endsWith(await promptFile('chat')), 'ordinary chat prompt');
   assert(!JSON.stringify(requests[0].messages).includes('宿主验收回执'));
   const ledger = agentLedgerFixture.readAgentLedger(path.join(data,'harness.sqlite3'));
@@ -212,7 +213,8 @@ try {
   while (requests.length < 2 && Date.now() < deadline) await delay(100);
   const next = requests[1];
   assert.deepEqual(Object.fromEntries(next.tools.map(({function: f}) => [f.name, Object.keys(f.parameters.properties).sort()])), {
-    send_request: ['chief', 'message'], read_result: ['reply_ref'], read_card: ['card_ref']
+    send_request: ['chief', 'message'], read_result: ['reply_ref'], read_card: ['card_ref'],
+    submit_reply: ['full_reply', 'spoken', 'summary']
   });
   assert(next.messages[0].content.endsWith(await promptFile('assistant-dialogue')), 'delegating Assistant prompt');
   assert(!next.messages[0].content.includes('delegate_task'));

@@ -7,7 +7,7 @@ import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
@@ -482,7 +482,7 @@ class SuperAgentNativeSessionsTest {
         server.start()
         try {
             f.factory={CompletionsModelSession(ModelBinding("deepseek","fixture","local-only"),
-                DeepSeekHttp(baseUrl="http://127.0.0.1:${server.address.port}",optionalKey=true),"")}
+                ModelHttp(baseUrl="http://127.0.0.1:${server.address.port}",optionalKey=true),"")}
             f.send();f.idle()
             assertTrue(f.errors.toString(),f.errors.isEmpty());assertEquals(2,requests.size)
             assertEquals("write\n",File(f.root,"work.txt").readText());assertEquals("File verified",f.sessions.lastAssistantText(info.id))

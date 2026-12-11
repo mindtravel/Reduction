@@ -12,6 +12,25 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 
+/** Only displayable media keeps its MIME type; everything else is an opaque download. */
+internal fun cardMediaContentType(extension: String): String = when (extension.lowercase()) {
+    "png" -> "image/png"
+    "svg" -> "image/svg+xml"
+    "jpg", "jpeg" -> "image/jpeg"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "m4a", "aac" -> "audio/mp4"
+    "mp3" -> "audio/mpeg"
+    "wav" -> "audio/wav"
+    "ogg" -> "audio/ogg"
+    "flac" -> "audio/flac"
+    "webm" -> "audio/webm"
+    "mp4" -> "video/mp4"
+    "mov" -> "video/quicktime"
+    "pdf" -> "application/pdf"
+    else -> "application/octet-stream"
+}
+
 /** Classpath assets and card originals, including their response headers and validators. */
 internal class DesktopHttpResources(
     private val conversation: Conversation,
@@ -47,12 +66,10 @@ internal class DesktopHttpResources(
         if (path.startsWith("/card-media/")) {
             // Pictures and sound kept with the cards, by their id.
             val file = cards.heldFile(path.removePrefix("/card-media/")) ?: return replyJson(exchange, 404, "")
+            exchange.responseHeaders.add("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
             exchange.responseHeaders.add("X-Content-Type-Options", "nosniff")
-            // Card pages embed these as pictures, where the header has no effect. Opened as a page
-            // of its own, an SVG is a document and would run its scripts with this origin.
-            if (file.extension.equals("svg", ignoreCase = true))
-                exchange.responseHeaders.add("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
-            exchange.responseHeaders.add("Content-Type", TYPES[file.extension] ?: "application/octet-stream")
+            exchange.responseHeaders.add("Content-Disposition", "attachment")
+            exchange.responseHeaders.add("Content-Type", cardMediaContentType(file.extension))
             exchange.sendResponseHeaders(200, file.length())
             exchange.responseBody.use { out -> file.inputStream().use { it.copyTo(out) } }
             return

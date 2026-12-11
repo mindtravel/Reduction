@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.pluginHost
+import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
@@ -22,6 +22,7 @@ import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.plugin.DevicePlugin
+import com.mindtravel.reduction.runtime.loading.plugin.DeviceTransportPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.tool.ToolEndpointSource
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -62,6 +63,19 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         return if(local.optBoolean("verified"))local else packages.preferences?.configurationEvidence(request) ?: local
     }
     @Synchronized fun publicCardPrivacy(): String = checkNotNull(packages.selected("public-card",defaults["public-card"]))
+
+    /** A host-owned view of an enabled device transport. The route is data only; no secret is exposed. */
+    fun pairingTransport(id: String): JSONObject? {
+        if (!enabled(id, overrides())) return null
+        val plugin = pluginHost.all(DeviceTransportPlugin::class.java).firstOrNull { it.id == id } ?: return null
+        val transport = runCatching {
+            plugin.transport(PluginContext(CancelSignal(), emptyMap()))
+        }.getOrNull() ?: return null
+        val endpoint = runCatching { transport.endpoint() }.getOrNull() ?: return null
+        return JSONObject().put("transport", "tailscale").put("host", endpoint.host)
+            .put("port", endpoint.port).put("user", endpoint.user)
+            .apply { endpoint.hostKey?.let { put("hostKey", it) } }
+    }
 
     fun broadcastGazeBinding(): Pair<String,String> = runCatching { gazeBinding() }.getOrElse {
         com.mindtravel.reduction.logging.diagnostics.Logs.add("无法核对眼动提供方，已停止采集")
@@ -202,8 +216,8 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
             val group = plugin.optString("exclusiveGroup")
             val enabled = input.getBoolean("enabled")
             if (group == "harness") {
-                // The builtin harness keeps running the workspace; a side harness such as
-                // OpenCode is an extra tool, so it is tracked as an override, not a replacement.
+                // The builtin harness keeps running the workspace; an optional side harness
+                // is an extra tool, so it is tracked as an override, not a replacement.
                 val defaultOn = !plugin.optBoolean("optIn")
                 if (enabled == defaultOn) overrides.remove(id) else overrides.add(id)
                 saveOverrides(overrides)
@@ -234,7 +248,8 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         } else emptyList()))
     }
 
-    private fun supports(manifest: JSONObject) = manifest.getJSONObject("provider").optString("type") !in setOf("microphone","reminder")
+    private fun supports(manifest: JSONObject) = manifest.getString("kind") != "model" &&
+        manifest.getJSONObject("provider").optString("type") !in setOf("microphone","reminder")
 
     companion object {
         private val nativeReceiptLock=Any()

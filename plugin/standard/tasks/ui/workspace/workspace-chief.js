@@ -2,7 +2,7 @@ import { workspaceMentions } from './workspace-mentions.js';
 import { reviewOrganization } from './workspace-organization-review.js';
 import { userQuestions } from './workspace-questions.js';
 import { registerUpdateBlocker } from './js/features/chat/update-install.js';
-import { appendCardLinkText } from './js/features/cards/card-link-text.js';
+import { renderText } from './js/rendering/text.js';
 import { bindResearchSettings } from './workspace-research-settings.js';
 import { cardPaneActive, showPage, showTextMode, toast } from './js/ui/ui.js';
 import { createWorkspaceClient } from './js/core/workspace-client.js';
@@ -11,6 +11,7 @@ import { dependencyGraph } from './js/features/agents/dependency-graph.js';
 import { composeOriginalTask, showTaskOriginals, taskOriginalReference } from './workspace-originals.js';
 import { openWorkspaceReport, reportReference } from './workspace-reports.js';
 import { renderSuperAgentWorkspace } from './superagent-workspace.js';
+import { registerFolderRowExtension, notifyFolderRowsChanged, registerFolderAdder } from './js/ui/folder-row-decorations.js';
 
 // Workspace → task list → task detail. Opening the directory never submits a request.
 document.addEventListener('DOMContentLoaded', () => {
@@ -27,10 +28,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const panel=document.getElementById('runProgress');
   const card=document.getElementById('cardPage'), list=document.getElementById('cardsPage');
   const tabs=document.querySelector('.topbar .tabs');
-  const open=button('任务',focusTasks,'tab');
-  open.id='openChief';open.title='查看工作区任务';open.setAttribute('aria-controls','runProgress');
-  document.getElementById('tabCards').before(open);
+  // Desktop has no top-level task tab: a folder row's 管理 opens its own task view. The phone keeps
+  // the 任务 tab exactly as before.
+  const open=desktop?null:button('任务',focusTasks,'tab');
+  if(open){
+    open.id='openTasks';open.title='查看工作区任务';open.setAttribute('aria-controls','runProgress');
+    document.getElementById('tabCards').before(open);
+  }
   function markTasks(active) {
+    if(!open)return;
     tabs.classList.toggle('task-focus',active);
     open.classList.toggle('active',active);
     if(active)open.setAttribute('aria-current','location');else open.removeAttribute('aria-current');
@@ -54,9 +60,12 @@ document.addEventListener('DOMContentLoaded', () => {
   for(const id of ['tabStream','tabCards'])document.getElementById(id).addEventListener('click',()=>{
     markTasks(false);
     if(!desktop){phoneTasksOpen=false;panel.classList.add('hidden');clearInterval(timer);}
+    // The cards tab shows the card directory alone; the task panel waits to be asked for.
+    else if(id==='tabCards'){if(folderTaskView)closeFolderTasks();else panel.classList.add('hidden');}
   });
-  panel.setAttribute('aria-label','工作区与任务');
-  panel.classList.toggle('hidden',!desktop);
+  panel.setAttribute('aria-label',desktop?'任务':'工作区与任务');
+  // The old workspace directory is not part of the cards tab any more. It opens only on request.
+  panel.classList.add('hidden');
   const page=document.getElementById('runRows');
   page.className='chief-pane';
   function place() {
@@ -76,12 +85,137 @@ document.addEventListener('DOMContentLoaded', () => {
   body.append(title,actions,notice,content);page.replaceChildren(header,body);
   const categories={all:'全部',running:'执行中',queued:'待执行',attention:'待处理',done:'已结束'};
   const chiefStatus={queued:'待执行',running:'执行中',paused:'待处理',done:'已交付',cancelled:'已停止'};
+  const taskStates=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
   const legacyTask=t=>t?.kind==='task' || t?.kind==='node';
   let screen='directory',space,task,filter='all',offset=0,revision=0,timer,last='';
   let nativeQuery=null;
   let managementView,managementGeneration=0;
+  // Opening 管理 from a folder row shows that folder's tasks; closing it restores the plain card
+  // directory and puts focus back on the row's 管理 button.
+  let folderTaskView=false,folderTasksReturnFocus=null;
   const { api, workspaceArgs, record } = createWorkspaceClient(desktop);
   if(desktop)bindResearchSettings(data=>api('research-settings',data));
+  // The card directory asks us, from outside CARD, to put the workspace facts on its folder rows.
+  // The built-in personal workspace is not a folder bound to a user directory: it stays plain.
+  let folderRows=new Map(), folderRowsRevision=0;
+  // The single-store harness reports one 全部任务 row above the folders. It is not a card folder,
+  // so it stays outside the card tree; old harnesses never report it and the row stays hidden.
+  let allTasks=null;
+  const allTasksRow=desktop?make('div',undefined,'directory-row directory-workspace all-tasks-row'):null;
+  if(allTasksRow){
+    allTasksRow.id='allTasksRow';allTasksRow.hidden=true;allTasksRow.tabIndex=0;
+    allTasksRow.setAttribute('role','button');allTasksRow.setAttribute('aria-label','全部任务');
+    allTasksRow.addEventListener('keydown',event=>{
+      if(event.target!==allTasksRow)return;
+      if(event.key==='Enter'||event.key===' '){event.preventDefault();allTasksRow.click();}
+    });
+    allTasksRow.addEventListener('click',event=>{
+      if(!allTasks || event.target.closest('button'))return;
+      openFolderManagement(allTasks,allTasksRow.querySelector('.directory-manage'));
+    });
+    document.getElementById('cardList').before(allTasksRow);
+  }
+  const folderCount=value=>Number.isSafeInteger(value) && value>=0;
+  const hasFourCounts=counts=>Boolean(counts) && ['succeeded','inProgress','interrupted'].every(key=>folderCount(counts[key]));
+  function renderAllTasks(row) {
+    allTasks=row || null;
+    if(!allTasksRow)return;
+    allTasksRow.hidden=!row;
+    allTasksRow.replaceChildren();
+    if(!row)return;
+    const name=row.name || '全部任务';
+    allTasksRow.setAttribute('aria-label',name);
+    allTasksRow.append(make('span',name,'directory-label'));
+    const meta=make('span',undefined,'directory-workspace-meta');
+    const metrics=make('span',undefined,'directory-task-counts');
+    for(const [key,label,color] of taskStates){
+      const value=folderCount(row.taskCounts?.[key])?row.taskCounts[key]:0;
+      metrics.append(taskCount(key,label,color,value,'directory-task-count'));
+    }
+    meta.append(metrics);
+    const manage=make('button','管理','directory-manage');manage.type='button';
+    manage.onclick=event=>{event.stopPropagation();openFolderManagement(row,manage);};
+    meta.append(manage);
+    allTasksRow.append(meta);
+  }
+  // A folder under the single-store harness has permissions only; its 管理 opens those settings,
+  // while task management stays behind 全部任务.
+  function openFolderPermissions(workspace) {
+    window.dispatchEvent(new CustomEvent('open-folder-settings',{detail:{project:workspace.id,name:workspace.name}}));
+  }
+  function decorateFolderRow(name,row) {
+    const workspace=folderRows.get(name);
+    if(!workspace)return false;
+    const available=workspace.folderOnly ? workspace.available!==false : workspace.bound;
+    row.classList.add('directory-workspace');
+    row.dataset.folderWorkspace=workspace.id;
+    const meta=make('span',undefined,'directory-workspace-meta');
+    meta.append(make('small',!available?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
+    if(!workspace.folderOnly && hasFourCounts(workspace.taskCounts)){
+      const metrics=make('span',undefined,'directory-task-counts');
+      for(const [key,label,color] of taskStates){
+        const value=folderCount(workspace.taskCounts[key])?workspace.taskCounts[key]:0;
+        metrics.append(taskCount(key,label,color,value,'directory-task-count'));
+      }
+      meta.append(metrics);
+    }else if(!workspace.folderOnly && workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));
+    if(available){
+      const folder=make('button',undefined,'directory-folder-button');
+      folder.type='button';folder.title='打开文件夹';
+      folder.setAttribute('aria-label','打开 '+workspace.name+' 文件夹');
+      folder.onclick=async event=>{
+        event.stopPropagation();
+        try{await api('open-folder',{project:workspace.id});}
+        catch(error){toast(error.message || '无法打开文件夹');}
+      };
+      meta.append(folder);
+    }
+    const manage=make('button','管理','directory-manage');manage.type='button';
+    manage.onclick=event=>{
+      event.stopPropagation();
+      if(workspace.folderOnly)openFolderPermissions(workspace);
+      else openFolderManagement(workspace,manage);
+    };
+    meta.append(manage);
+    row.append(meta);
+    return true;
+  }
+  registerFolderRowExtension({
+    folderNames:()=>[...folderRows.values()].filter(workspace=>workspace.bound || workspace.folderOnly)
+      .map(workspace=>workspace.name),
+    decorate:(name,row)=>decorateFolderRow(name,row)
+  });
+  async function refreshFolderRows(){
+    if(!desktop)return;
+    const seq=++folderRowsRevision;
+    try{
+      const rows=await api('directory');
+      if(seq!==folderRowsRevision)return;
+      const next=new Map();
+      let nextAllTasks=null;
+      for(const row of Array.isArray(rows)?rows:[]){
+        const project=row.project || row.id;
+        if(!project || project==='personal')continue;
+        if(row.allTasks){
+          nextAllTasks={...row,id:project,project,name:row.name||'全部任务',
+            bound:Boolean(row.scope),
+            taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null};
+          continue;
+        }
+        if(row.protocol!=='superagent-workspace-v1' && !row.bound)continue;
+        const name=row.name || row.id || project;
+        if(!name || name.includes('/'))continue;
+        next.set(name,{...row,id:project,project,name,
+          bound:row.protocol==='superagent-workspace-v1'?Boolean(row.scope):Boolean(row.bound),
+          folderOnly:row.folderOnly===true,
+          available:row.available!==false,
+          taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null});
+      }
+      folderRows=next;
+      renderAllTasks(nextAllTasks);
+      notifyFolderRowsChanged();
+    }catch(_){/* keep the rows drawn before when the host cannot answer */}
+  }
   const defaultOverview=binding=>desktop && Boolean(binding?.bound);
   let topics={}, topic='all', overview=desktop, topicCounts={};
   function updateTaskTopics(select) {
@@ -118,7 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
   panel.addEventListener('focusout',()=>queueMicrotask(syncTip));
   panel.addEventListener('scroll',syncTip);
   window.addEventListener('resize',hideTip);
-  const display=s=>s.id || '历史未归属';
+  const display=s=>s.allTasks?(s.name || '全部任务'):(s.id || '历史未归属');
   const boundPaths=new Map();
   let orderTokens;
   function rememberLabels(data,view){
@@ -147,12 +281,42 @@ document.addEventListener('DOMContentLoaded', () => {
     place();markTasks(true);go(s?'tasks':'directory');
     panel.scrollTop=0;
   }
-  const addWorkspaceButton=()=>button('新增工作区',event=>{
+  // Adding a workspace means adding a card folder bound to a disk directory. The same flow serves
+  // the old panel and the card directory's own control, so there is one way to bind a folder.
+  const startNewWorkspace=()=>window.dispatchEvent(new Event('new-workspace'));
+  const addWorkspaceButton=()=>button(desktop?'新增文件夹':'新增工作区',event=>{
     event.currentTarget.closest('dialog[open]')?.close();
-    window.dispatchEvent(new Event('new-workspace'));
+    startNewWorkspace();
   },'add-action add-action-folder');
+  if(desktop)registerFolderAdder(startNewWorkspace);
+  function openFolderManagement(workspace,manageButton) {
+    folderTaskView=true;
+    folderTasksReturnFocus=manageButton || null;
+    space=workspace;task=undefined;filter='all';topic='all';offset=0;
+    overview=defaultOverview(workspace);
+    panel.classList.remove('hidden');
+    if(!cardPaneActive())showPage('cards');
+    place();markTasks(false);
+    // The open task view is the only content of the cards area; the directory comes back on 关闭.
+    list.classList.add('folder-tasks-open');
+    go('tasks');
+    panel.scrollTop=0;
+    panel.focus({preventScroll:true});
+  }
+  // Leaving the folder's task view restores the card directory exactly as it was.
+  function closeFolderTasks() {
+    const returnFocus=folderTasksReturnFocus;
+    folderTasksReturnFocus=null;
+    folderTaskView=false;
+    list.classList.remove('folder-tasks-open');
+    panel.classList.add('hidden');
+    markTasks(false);
+    go('directory');
+    returnFocus?.focus({preventScroll:true});
+  }
   window.addEventListener('workspace-bindings-saved',()=>{
-    if(screen==='management')enter();
+    refreshFolderRows();
+    if(screen==='management'){if(folderTaskView)go('tasks');else enter();}
     else if(screen==='directory')go('directory');
   });
   window.addEventListener('open-staff-directory',()=>enter());
@@ -168,7 +332,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{const spaces=await api('directory');target.replaceChildren(...(desktop?[addWorkspaceButton()]:[]),...spaces.map(s=>spaceRow(s,()=>{
       target.closest('dialog[open]')?.close();enter(s);
     })));}
-    catch{target.replaceChildren(button('打开工作区列表',()=>enter()));}
+    catch{target.replaceChildren(button(desktop?'打开文件夹列表':'打开工作区列表',()=>enter()));}
   });
   new IntersectionObserver(entries=>{
     clearInterval(timer);
@@ -187,7 +351,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if(next==='tasks'||next==='management')header.append(actions);
     else body.insertBefore(actions,notice);
     header.hidden=next==='directory';panel.scrollTop=0;
-    crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
+    // The desktop task page is the directory now, so a folder's task view shows 任务 as the way back
+    // instead of an older 工作区 directory crumb.
+    if(desktop && folderTaskView)crumbs.append(button('任务',()=>closeFolderTasks(),'text-btn chief-crumb-home'));
+    else crumbs.append(button(desktop?'文件夹':'工作区',()=>enter(),'text-btn chief-crumb-home'));
     if(next!=='directory'){
       const separator=()=>{
         const symbol=make('span','›','chief-crumb-separator');
@@ -200,20 +367,23 @@ document.addEventListener('DOMContentLoaded', () => {
       crumbs.append(separator(),workspace);
       if(next==='tasks')workspace.setAttribute('aria-current','page');
       else {
-        const current=make('span',next==='management'?'管理':'任务详情','chief-crumb-current');
+        const current=make('span',next==='management'?(desktop?'设置':'管理'):'任务详情','chief-crumb-current');
         current.setAttribute('aria-current','page');
         crumbs.append(separator(),current);
       }
     }
     title.hidden=false;
     page.dataset.screen=next;
-    title.textContent=next==='directory'?'工作区':next==='tasks'?'工作区任务':next==='management'?'工作区管理':displayText(task.title);
+    title.textContent=next==='directory'?(desktop?'文件夹':'工作区'):
+      next==='tasks'?(desktop?display(space)+' · 任务':'工作区任务'):
+      next==='management'?(desktop?display(space)+' · 设置':'工作区管理'):
+      displayText(task.title);
     if(next==='directory' && desktop)actions.append(addWorkspaceButton());
     if(!desktop && next!=='management' && !(next==='tasks' && space?.protocol==='superagent-workspace-v1'))actions.append(button('刷新',refresh,'text-btn'));
     if(next==='tasks' && space?.protocol==='superagent-workspace-v1'){
       actions.append(button('@'+display(space),()=>mentions.address(space.id),'text-btn'));
       actions.append(button('刷新',refresh,'text-btn'));
-      const manage=button('管理',()=>go('management'),'text-btn');manage.dataset.openManagement='true';actions.append(manage);
+      const settings=button(desktop?'设置':'管理',()=>{go('management');},'text-btn');settings.dataset.openManagement='true';actions.append(settings);
     }else if(next==='tasks'){
       title.hidden=true;
       const options=make('div',undefined,'chief-filter-options');
@@ -259,18 +429,32 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         },'text-btn'));
         const mention=button('@'+display(space),()=>mentions.address(space.id),'text-btn');
-        mention.title='和这个工作区的主管对话';actions.append(mention);
+        mention.title=desktop?'和这个文件夹的主管对话':'和这个工作区的主管对话';actions.append(mention);
       }
     }
+    // Closing a folder's task view restores the card directory, not an older task directory.
+    if(desktop && folderTaskView && (next==='tasks'||next==='detail'))
+      actions.prepend(button('关闭',closeFolderTasks,'text-btn'));
     const binding=space;
     if(next==='management'){
       const generation=managementGeneration;
-      notice.textContent='正在读取工作区管理…';
+      notice.textContent=desktop?'正在读取设置…':'正在读取工作区管理…';
       import('./superagent-panel/host.js').then(module=>{
         if(generation!==managementGeneration||screen!=='management'||space!==binding)return;
         notice.textContent='';
         managementView=module.mountSuperAgentPanel({binding,request:body=>api('panel',body),
-          onClose:()=>{if(!managementView)return;managementView=undefined;go('tasks');actions.querySelector('[data-open-management]')?.focus({preventScroll:true});}});
+          onClose:()=>{
+            if(!managementView)return;
+            managementView=undefined;
+            go('tasks');
+            actions.querySelector('[data-open-management]')?.focus({preventScroll:true});
+          }});
+        // The harness settings dialog is named for the folder and 设置, not the harness product.
+        if(desktop){
+          const heading=managementView.element.querySelector('.superagent-panel-title h2');
+          if(heading)heading.textContent=display(binding)+' · 设置';
+          if(managementView.frame)managementView.frame.title=display(binding)+' · 设置';
+        }
       }).catch(error=>{if(generation===managementGeneration)showError(error);});
       return;
     }
@@ -287,8 +471,8 @@ document.addEventListener('DOMContentLoaded', () => {
       else go('tasks',task.target);
     }
   });
-  function taskCount(key,label,color,value){
-    const count=make('span',undefined,'chief-count');
+  function taskCount(key,label,color,value,cls='chief-count'){
+    const count=make('span',undefined,cls);
     count.dataset.taskCount=key;
     count.append(dot(label,color),String(value));
     return count;
@@ -303,9 +487,8 @@ document.addEventListener('DOMContentLoaded', () => {
       row.classList.add('chief-native-space');
       names.append(make('small',!s.bound?'目录不可用':s.writable?'读写':'只读'));
       const metrics=make('span',undefined,'chief-counts');
-      const states=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
       if(['succeeded','inProgress','interrupted'].every(key=>Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0)){
-        for(const [key,label,color] of states){
+        for(const [key,label,color] of taskStates){
           const value=Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0 ? s.taskCounts[key] : 0;
           metrics.append(taskCount(key,label,color,value));
         }
@@ -328,7 +511,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const folder=button('',async()=>{
       try{await api('open-folder',{project:s.id});}catch(error){showError(error);}
     },'chief-folder');
-    folder.title='打开工作区文件夹';
+    folder.title=desktop?'打开文件夹':'打开工作区文件夹';
     folder.setAttribute('aria-label','打开 '+display(s)+' 文件夹');
     group.append(row,folder);
     return group;
@@ -406,7 +589,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if(!group.isConnected || space!==binding || task!==selected)return;
           details.replaceChildren();
           if(graph.nodes?.length)nodeList(details,displayText(selected.title),graph.nodes);
-          else details.textContent='此工作区没有可显示的节点。';
+          else details.textContent=desktop?'此文件夹没有可显示的节点。':'此工作区没有可显示的节点。';
           loaded=true;
         }catch(error){if(group.isConnected)details.textContent=error.message;}
         finally{loading=false;}
@@ -532,7 +715,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const page=await api('order-review-material',args);
             if(!group.isConnected)return;
             if(kind==='report'){
-              report+=page.markdown;pane.textContent=displayText(report);pane.style.whiteSpace='pre-wrap';
+              report+=page.markdown;renderText(pane,report,{formatText:displayText});pane.style.whiteSpace='pre-wrap';
               cursor=page.nextPage;
             }else{
               for(const item of page.items){
@@ -558,7 +741,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function answerParagraph(note) {
     const paragraph=make('p');
-    appendCardLinkText(paragraph,note || '',displayText);
+    renderText(paragraph,note || '',{formatText:displayText});
     return paragraph;
   }
   function paperActions(t) {
@@ -693,6 +876,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(data?.protocol==='superagent-workspace-v1'){
         const key=JSON.stringify(data);if(key===last)return;last=key;notice.textContent='';
         renderSuperAgentWorkspace(content,data,{
+          desktop,
           read:query=>{nativeQuery=query;last='';return refresh();},
           change:async(action,id)=>{await api(action,workspaceArgs(binding,{id}));last='';return refresh();},
           page:next=>{offset=next;nativeQuery=null;last='';return refresh();},
@@ -717,7 +901,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(bound.length){
           if(!desktop)content.append(make('p','选择工作区查看电脑任务。'));
           content.append(...bound.map(spaceRow));
-        }else content.append(make('p',desktop?'尚未绑定工作区。':'没有可查看的工作区。请在电脑绑定工作区后刷新。'));
+        }else content.append(make('p',desktop?'还没有文件夹。':'没有可查看的工作区。请在电脑绑定工作区后刷新。'));
         if(archived.length){
           const group=make('details',undefined,'chief-archive');group.dataset.key='archive';group.open=expanded.has('archive');
           group.append(make('summary','历史归档（'+archived.length+'）'),...archived.map(spaceRow));content.append(group);
@@ -760,11 +944,13 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('reduction-tasks-changed', () => {
     if (document.hidden) return;
     inbox.refresh().catch(() => {});
+    refreshFolderRows();
     last='';
     refresh();
   });
   if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
     space=task=undefined;topics={};orderTokens=undefined;
+    refreshFolderRows();
     go('directory');
   });
   if(!desktop){
@@ -774,6 +960,12 @@ document.addEventListener('DOMContentLoaded', () => {
       go('directory');
     });
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  }
+  if(desktop){
+    // The card directory shows the bound folder rows even before the task pane is opened.
+    refreshFolderRows();
+    document.getElementById('tabCards')?.addEventListener('click',refreshFolderRows);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshFolderRows();});
   }
   go('directory');
   let linkRequest=0;
@@ -786,7 +978,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const spaces=await api('directory');
       if (request!==linkRequest) return;
       const binding=spaces.find(s=>s.bound && s.id===ref.project && (desktop || s.scope));
-      if (!binding) throw Error('当前设备没有这份原件所属工作区的读取权限。');
+      if (!binding) throw Error(desktop?'当前设备没有这份原件所属文件夹的读取权限。':'当前设备没有这份原件所属工作区的读取权限。');
       if (report) {
         await openWorkspaceReport(report,args=>api('report-page',workspaceArgs(binding,args)));
         return;

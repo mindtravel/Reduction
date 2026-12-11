@@ -3,6 +3,7 @@ import { decodeClosedFolders, decodeDraft, decodeConflictReview } from "../../co
 import { decodeMemoView, decodeShortcuts, decodeCardExportFormats } from '../../core/host-payload.js';
 import { setLedgerView } from '../agents/activity.js';
 import { renderCardList } from './card-list.js';
+import { onFolderRowsChanged, addBoundFolder } from '../../ui/folder-row-decorations.js';
 import { referenceFromLink } from './document-reference.js';
 import { workspacePaperDocument, sourceDocument } from './source-documents.js';
 import { readSourceDirectory, readSourceFile } from './source-storage.js';
@@ -74,6 +75,13 @@ let cardWorkspace;
 const workspaceDialog = document.getElementById('cardWorkspace');
 const addWindow = document.getElementById('dockAdd');
 
+if (document.documentElement.classList.contains('desktop-client')) {
+  document.getElementById('openCardWorkspace').textContent = '卡片窗口';
+  workspaceDialog.setAttribute('aria-label', '卡片窗口');
+  workspaceDialog.querySelector('.dock-toolbar strong').textContent = '卡片窗口';
+  document.getElementById('dockDone').setAttribute('aria-label', '关闭窗口');
+}
+
 function openTaskOriginalLink(event, href) {
   const type = href?.startsWith('#workspace-report=') || href?.startsWith('#chief-report=') ? 'open-workspace-report' :
     href?.startsWith('#task-original=') ? 'open-task-original' : undefined;
@@ -83,7 +91,7 @@ function openTaskOriginalLink(event, href) {
 }
 
 function refreshWindow(name, target) {
-  if (name === LEDGER_CARD && document.getElementById('openChief')) {
+  if (name === LEDGER_CARD && document.getElementById('openTasks')) {
     window.dispatchEvent(new CustomEvent('mount-staff-directory',{detail:target}));
     return;
   }
@@ -256,8 +264,27 @@ function refreshListIfNeeded() {
   renderList();
 }
 
+// A plugin that decorates first-level folders changed its data: redraw when the list is shown.
+onFolderRowsChanged(() => {
+  listDirty = true;
+  if (pageMode.state === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
+});
+
+const bindFolderButton = document.getElementById('cardBindFolder');
+// The folder binding flow belongs to the task plugin; CARD only shows the control it offers.
+function renderBindFolder() {
+  if (!bindFolderButton) return;
+  const adder = addBoundFolder();
+  bindFolderButton.hidden = !adder;
+  bindFolderButton.onclick = adder ? () => {
+    const current = addBoundFolder();
+    if (current) current();
+  } : null;
+}
+
 function renderList() {
   listDirty = false;
+  renderBindFolder();
   const opened=openFolders();
   let openedSources;
   try { openedSources=new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(SOURCE_OPEN_KEY) || '[]'),'sourceFolders')); }
@@ -432,8 +459,8 @@ function mountReadingBlocks(doc, target) {
       htmlEditor.updateReadOnlyBlock(source => {
         const container = group
           ? [...source.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === group)
-          : [...source.querySelectorAll('img[data-attachment]')].filter(el => el.dataset.attachment === reference)[index]?.parentElement;
-        if (!container || (group && ![...container.querySelectorAll('a[data-attachment]')].some(a => a.dataset.attachment === ref)))
+          : [...source.querySelectorAll('img[data-asset]')].filter(el => el.dataset.asset?.slice(2) === reference)[index]?.parentElement;
+        if (!container || (group && ![...container.querySelectorAll('a[data-asset]')].some(a => a.dataset.asset?.slice(2) === ref)))
           throw Error('原 PDF 已从卡片移除');
         if ([...container.children].some(el => el.dataset.pdfTranslation === ref)) throw Error('此版本已有译文，请重新打开');
         const translated = source.documentElement.outerHTML.length + details.outerHTML.length > 55000
@@ -490,10 +517,10 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
     mountReadingBlocks(doc,pane);
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
-      const pdfLink = event.target.closest('section[data-pdf-group] a[data-attachment]');
+      const pdfLink = event.target.closest('section[data-pdf-group] a[data-asset]');
       if (pdfLink) {
         event.preventDefault();
-        if (event.isTrusted) launchPdf(pdfLink.closest('section').dataset.pdfGroup, pdfLink.dataset.attachment, Number(pdfLink.dataset.page) || 1);
+        if (event.isTrusted) launchPdf(pdfLink.closest('section').dataset.pdfGroup, pdfLink.dataset.asset?.slice(2), Number(pdfLink.dataset.page) || 1);
         return;
       }
       const link = event.target.closest('a');
@@ -509,7 +536,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
           if (event.isTrusted && !callBridge('revealCardPath', link.dataset.path)) window.alert('此设备无法定位该路径');
           return;
         }
-        if (link.hasAttribute('data-attachment')) {
+        if (link.hasAttribute('data-asset')) {
           if (event.isTrusted) {
             ui.toast('选择「ZIP」可取回这张卡的原件');
             const menu = document.getElementById('cardExport');
@@ -683,7 +710,8 @@ function planRow(item) {
   text.textContent = item.text;
   const when = document.createElement('span');
   when.className = 'plan-when';
-  when.textContent = item.overdue ? (item.due ? item.due + ' · 已过期' : '已过期') : (item.due || 'empty');
+  const repeat = item.repeat ? ' · ' + item.repeat : '';
+  when.textContent = item.overdue ? (item.due ? item.due + repeat + ' · 已过期' : '已过期') : ((item.due || 'empty') + repeat);
   row.append(box, text, when);
   row.addEventListener('click', () => {
     if (callBridge('setMemoDone', item.id, !item.done) !== true) {
@@ -760,7 +788,7 @@ export function openReference(ref) {
 }
 
 export function openLinkedCard(reference, options = {}) {
-  if (reference === LEDGER_CARD && document.getElementById('openChief'))
+  if (reference === LEDGER_CARD && document.getElementById('openTasks'))
     return openDocument({kind:'card',name:LEDGER_CARD},options);
   try {
     const id = callBridge('resolveCardLink',reference);
@@ -837,7 +865,7 @@ export function openDocument(reference, options = {}) {
     return true;
   }
   let name = reference.name;
-  if (name === LEDGER_CARD && document.getElementById('openChief')) {
+  if (name === LEDGER_CARD && document.getElementById('openTasks')) {
     window.dispatchEvent(new Event('open-staff-directory'));
     return true;
   }
@@ -875,7 +903,8 @@ function browseAdjacentCard(event) {
     }
     return;
   }
-  if (pageMode.state !== 'read' && pageMode.state !== 'edit') return;
+  // While editing, arrows belong to the text; only reading switches cards.
+  if (pageMode.state !== 'read') return;
   refreshListIfNeeded();
   const rows = Array.from(ui.els.cardList.querySelectorAll('.card-row[data-name]'));
   const index = rows.findIndex(row => row.dataset.name === state.cardName);
@@ -1297,7 +1326,12 @@ export function onPage() {
 }
 
 /** The computer opened or folded the cards pane beside the conversation. */
-export function onPanesChanged() {
+export function onPanesChanged(layout) {
+  // Folding the split must not discard the card the reader was working on.
+  if (layout === 'single' && isOpen()) {
+    ui.showPage('cards');
+    return;
+  }
   render();
 }
 

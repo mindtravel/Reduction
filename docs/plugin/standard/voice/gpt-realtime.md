@@ -40,7 +40,7 @@ flowchart TB
 
 共享 typed ports 至少表达：当前会话与连接 epoch、输入 turn 与明确 commit/cancel、带采样率和序号的 PCM 帧、response/item/content 身份、实际播放帧、完整工具请求和带 call ID 的结果、持久化提交回执、实际关闭结果。网络重试、关闭和迟到回调都必须能从这些类型区分。公开身份不得含 key；凭据只在宿主绑定 provider 时读取。端口契约与测试入口在本页末尾对齐，不能为了编译测试而加入返回固定成功值的生产桩。
 
-依赖方向必须保持为宿主/assembly 向语音模块注入能力：纯 port 可位于 `runtime/api` 或语音模块自身，`plugin/standard/voice` 不反向依赖 `app/assembly` 或 `ChatController`。一种可行的窄适配是 `RealtimeModelSession` 加 audio side port，继续让 `ModelLoop` 成为唯一工具循环；实现方也可按现有依赖采用同源抽取，但必须保留完整 response 校验、逐次授权和真实历史回执，不能只调用裸 `ToolRegistry.execute`。
+依赖方向必须保持为宿主/组装层向语音模块注入能力：纯 port 可位于 `runtime/api` 或语音模块自身，`plugin/standard/voice` 不反向依赖桌面宿主或 `ChatController`。一种可行的窄适配是 `RealtimeModelSession` 加 audio side port，继续让 `ModelLoop` 成为唯一工具循环；实现方也可按现有依赖采用同源抽取，但必须保留完整 response 校验、逐次授权和真实历史回执，不能只调用裸 `ToolRegistry.execute`。
 
 ## 设置和用户操作
 

@@ -17,6 +17,13 @@ interface WorkspaceToolCatalog : CompanyToolCatalog, WorkspaceCardCatalog, Works
 
 interface WorkspaceToolAuthority {
     fun requireEnabled(name: String)
+    /**
+     * Which of [names] may be called now, decided from one reading of the workspace's state.
+     * Listing the tools asks this; calling one still goes through [requireEnabled]. Asking per
+     * tool reread the binding, the settings and the grant for every tool on every listing.
+     */
+    fun enabled(names: Collection<String>): Set<String> =
+        names.filterTo(linkedSetOf()) { name -> try { requireEnabled(name); true } catch (_: ToolProblem) { false } }
     fun authorize(name: String, arguments: JSONObject)
     fun effect(name: String, arguments: JSONObject): WorkspaceToolEffect
     fun origins(): JSONObject

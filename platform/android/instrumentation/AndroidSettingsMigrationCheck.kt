@@ -10,15 +10,13 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
+import com.mindtravel.reduction.platform.android.settings.data.LegacyAndroidSettings
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 
-private const val ENCRYPTED_SETTINGS = "deepseek_settings"
-private const val PLAIN_SETTINGS = "deepseek_settings_plain"
-private const val SETTINGS_KEY = "settings_v2"
 private const val DEVICE_SETTINGS = "settings.device.v1"
 
 /** Run the real upgrade on Android KeyStore, AndroidX encrypted preferences and Android SQLite. */
@@ -31,7 +29,7 @@ internal fun verifyAndroidSettingsMigration(context: Context): JSONObject {
     val results = JSONArray()
     try {
         for (scenario in listOf("encrypted", "plain", "keysets-only", "malformed")) {
-            val name = if (scenario == "plain") PLAIN_SETTINGS else ENCRYPTED_SETTINGS
+            val name = if (scenario == "plain") LegacyAndroidSettings.PLAIN else LegacyAndroidSettings.ENCRYPTED
             val fixture = MigrationContext(context, File(root, scenario), name)
             try {
                 val database = File(fixture.filesDir, "personal.sqlite3")
@@ -67,13 +65,13 @@ internal fun verifyAndroidSettingsMigration(context: Context): JSONObject {
                             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
                         )
                     }
-                    if (hasSavedSettings) check(source.edit().putString(SETTINGS_KEY, legacy.toJson().toString()).commit())
-                    check(source.contains(SETTINGS_KEY) == hasSavedSettings)
+                    if (hasSavedSettings) check(source.edit().putString(LegacyAndroidSettings.SETTINGS, legacy.toJson().toString()).commit())
+                    check(source.contains(LegacyAndroidSettings.SETTINGS) == hasSavedSettings)
                 }
                 val original = fixture.stageOriginal()
                 if (scenario == "encrypted") {
                     val text = original.toString(Charsets.UTF_8)
-                    check(legacy.apiKey !in text && SETTINGS_KEY !in text) { "Fixture should contain encrypted settings" }
+                    check(legacy.apiKey !in text && LegacyAndroidSettings.SETTINGS !in text) { "Fixture should contain encrypted settings" }
                 }
                 val migrated = SettingsRepository(fixture, LibrarySettings(store))
                 val loaded = migrated.load()
@@ -159,7 +157,7 @@ private class MigrationContext(private val host: Context, private val root: File
     }
 
     fun close() {
-        host.deleteSharedPreferences(prefix + ENCRYPTED_SETTINGS)
-        host.deleteSharedPreferences(prefix + PLAIN_SETTINGS)
+        host.deleteSharedPreferences(prefix + LegacyAndroidSettings.ENCRYPTED)
+        host.deleteSharedPreferences(prefix + LegacyAndroidSettings.PLAIN)
     }
 }

@@ -11,10 +11,7 @@ const requiredMoves = [
   ['conversation/Conversation.kt', 'Conversation.kt', 'Conversation'],
   ['conversation/ChatController.kt', 'ChatController.kt', 'ChatController'],
   ['conversation/WorkspaceNotification.kt', 'WorkspaceNotification.kt', 'acceptWorkspaceNotification'],
-  ['conversation/ChiefConfirmation.kt', 'ChiefConfirmation.kt', 'confirmationInReply'],
-  ['reply/SpeechResponseSplitter.kt', 'model/SpeechResponseSplitter.kt', 'SpeechResponseSplitter'],
-  ['reply/ReplyContent.kt', 'model/ReplyContent.kt', 'ReplyContent'],
-  ['reply/ReplySpeechPolicy.kt', 'model/ReplySpeechPolicy.kt', 'ReplySpeechPolicy'],
+  ['conversation/WorkspaceConfirmation.kt', 'WorkspaceConfirmation.kt', 'confirmationInReply'],
   ['context/ContextBudget.kt', 'model/ContextBudget.kt', 'ContextBudget'],
   ['context/ContextCheckpoint.kt', 'history/ContextCheckpoint.kt', 'ContextCheckpoint'],
   ['prompt/SystemPrompt.kt', 'model/SystemPrompt.kt', 'SystemPrompt'],
@@ -109,20 +106,46 @@ export function inspectModuleLayout(root) {
       }
       const native = byPath.get('plugin/harness/superagent/runtime/src/host/SuperAgentHarness.kt');
       const provider = byPath.get('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt');
+      const harnessPlugin = byPath.get('app/desktop-superagent-host/src/host/SuperAgentHarnessPlugin.kt');
       const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
       const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
         storeFactory.names.includes('SuperAgentHarness') &&
-        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
+        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.runtime\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
         /\bSuperAgentHarness\s*\(\s*questionFile\s*,/.test(provider.code) &&
         native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
         /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);
-      const viaHarness = /\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code)
-        && desktop.code.includes('desktopSuperAgentHarness(')
+      // The shared assembly is the one place that creates the harness through the neutral plugin
+      // contract. The host receives that harness, so it never creates one itself and neither file
+      // names the concrete SuperAgent delivery types.
+      const assemblyPath = 'app/desktop-common/src/host/ConversationAssembly.kt';
+      const assembly = byPath.get(assemblyPath);
+      const createsHarness = code => /\bpluginHost\s*\.\s*create\s*\(/.test(code)
+        && /\bPluginKind\s*\.\s*HARNESS\b/.test(code);
+      const superAgentDeliveryType = /\b(?:SuperAgentHarness|SuperAgentHarnessPlugin|SuperAgentBetaHarnessPlugin|SuperAgentBetaHarness|DesktopSuperAgent|desktopSuperAgentHarness|TaskAnswerDelivery|QuestionStore)\b|\bcom\s*\.\s*mindtravel\s*\.\s*reduction\s*\.\s*(?:app\s*\.\s*desktopsuperagent|plugin\s*\.\s*harness\s*\.\s*superagent)\b/;
+      const harnessCreators = rows.filter(row => row.relative.startsWith('app/') && createsHarness(row.code))
+        .map(row => row.relative);
+      if (harnessCreators.length !== 1 || harnessCreators[0] !== assemblyPath)
+        fail('ML02', 'the desktop harness must be created through PluginHost in exactly one place, ' +
+          assemblyPath + ', but found ' + (harnessCreators.join(', ') || 'none'));
+      if (!assembly || !createsHarness(assembly.code) || !/\bDesktopHarnessPlugin\b/.test(assembly.code)
+          || !/\bplugin\s*\.\s*create\s*\(\s*context\s*\)/.test(assembly.code))
+        fail('ML02', assemblyPath + ' must create the harness through DesktopHarnessPlugin + PluginHost and open it with plugin.create(context)');
+      if (assembly && superAgentDeliveryType.test(assembly.code))
+        fail('ML02', assemblyPath + ' must select the harness through the neutral contract and must not name SuperAgent delivery types');
+      if (createsHarness(desktop.code) || /\bDesktopHarnessPlugin\b/.test(desktop.code))
+        fail('ML02', 'Desktop must not create the harness itself; it receives it from ' + assemblyPath);
+      if (superAgentDeliveryType.test(desktop.code))
+        fail('ML02', 'Desktop must not name SuperAgent delivery types; queued answers go through the harness it gets from ' + assemblyPath);
+      const viaHarness = /\bConversationAssembly\b/.test(desktop.code)
+        && /\bassembly\s*\.\s*open\s*\(\s*\)/.test(desktop.code)
+        && /\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code)
+        && harnessPlugin?.code.includes('desktopSuperAgentHarness(')
+        && /\bDesktopHarnessPlugin\b/.test(harnessPlugin?.code)
         && provider?.code.includes('SuperAgentHarness(') && /TaskHarness\s+by\s+harness\b/.test(provider.code)
         && native && invokesDelivery(native)
         && /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*=\s*\w+\.deliverAll\(\)/.test(native.code)
         && bindsQuestionStore && !/\bWorkOrders\b/.test(native.code);
-      if (!invokesDelivery(desktop) && !viaHarness) fail('ML02','Desktop must delegate queued answers to the delivery service through each selected harness');
+      if (!viaHarness) fail('ML02','Desktop must delegate queued answers to the delivery service through each selected harness');
       for (const operation of ['pendingDeliveries', 'finishDelivery'])
         if (!new RegExp('\\.\\s*' + operation + '\\s*\\(').test(service.code)) fail('ML02', 'TaskAnswerDelivery must own ' + operation + ' rather than leave it in Desktop');
     }
@@ -131,7 +154,7 @@ export function inspectModuleLayout(root) {
   for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation'], ['CardConflictReview.kt', 'reviewCardConflict']]) {
     const owner = 'plugin/standard/cards/src/model/' + file, row = byPath.get(owner);
     if (!hasImplementation(row, symbol)) { fail('ML03', owner + ' must retain its card implementation'); continue; }
-    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/assembly/src/')))
+    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/') || value.relative.startsWith('platform/')))
       for (const name of forbidden.names.filter(name => ['ChatGateway', 'ChatRequest'].includes(name)))
         if (uses(row, forbidden.package + '.' + name)) fail('ML03', owner + ' references assembly-owned ' + forbidden.package + '.' + name);
   }
@@ -163,12 +186,11 @@ export function inspectModuleLayout(root) {
   for (const [symbol, owner] of Object.entries(runtimeOwners)) {
     if (!rows.some(row => row.relative.startsWith(owner) && row.names.includes(symbol)))
       fail('ML06', symbol + ' must be owned by ' + owner.slice(0, -1));
-    for (const other of rows.filter(row => row.relative.startsWith(chatRoot) || row.relative.startsWith('app/assembly/src/')))
+    for (const other of rows.filter(row => row.relative.startsWith(chatRoot) || row.relative.startsWith('app/') || row.relative.startsWith('platform/')))
       if (other.names.includes(symbol)) fail('ML06', symbol + ' has a second owner: ' + other.relative);
   }
   const forbidden = [
     ['runtime/chat/build.gradle.kts', /project\s*\(\s*":(?:plugin|app):/],
-    ['app/assembly/build.gradle.kts', /project\s*\(\s*":plugin:standard:chat"/],
     ['plugin/harness/superagent/runtime/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
   ];
   for (const [file, pattern] of forbidden) {
@@ -179,10 +201,6 @@ export function inspectModuleLayout(root) {
       fail('ML06', file + ' depends on a higher-layer module');
     }
   }
-  const chatSymbols = rows.filter(row => row.relative.startsWith(chatRoot));
-  for (const row of rows.filter(value => value.relative.startsWith('app/assembly/src/')))
-    for (const owner of chatSymbols) for (const name of owner.names)
-      if (owner.package && uses(row, owner.package + '.' + name)) fail('ML06', row.relative + ' references chat-owned declaration ' + name);
   return {root: path.resolve(root), sourceFiles: rows.length, errors};
 }
 
@@ -223,6 +241,13 @@ test('MODULE-LAYOUT controls: empty destination, marker declaration, package-onl
 test('MODULE-LAYOUT controls: unused delivery marker and retained Desktop queue logic fail', t => {
   fails(t, 'ML02', (_root, put) => put('app/desktop-host/src/host/Desktop.kt', 'package fixture.host\nimport fixture.company.TaskAnswerDelivery\nclass Desktop { val answers = TaskAnswerDelivery() }'));
   fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, 'app/desktop-host/src/host/Desktop.kt'), '\nfun hidden(orders: Orders) = orders . finishDelivery(1)'));
+});
+test('MODULE-LAYOUT controls: Desktop creating its own harness or naming the delivery service fails', t => {
+  const desktop = 'app/desktop-host/src/host/Desktop.kt';
+  fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, desktop),
+    '\nfun hiddenHarness(context: PluginContext) { val plugin = pluginHost.create(PluginKind.HARNESS, "other", context) as DesktopHarnessPlugin; plugin.create(context) }'));
+  fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, desktop),
+    '\nprivate val hiddenDelivery = TaskAnswerDelivery()'));
 });
 test('MODULE-LAYOUT controls: card imports, wildcard imports, old same-package symbols and qualified calls are rejected', t => {
   for (const source of [
@@ -270,7 +295,7 @@ test('MODULE-LAYOUT controls: runtime chat files may move or be renamed within t
   });
   assert.deepEqual(report.errors, []);
 });
-test('MODULE-LAYOUT controls: assembly copy, missing implementation and reverse dependencies fail', t => {
+test('MODULE-LAYOUT controls: hidden copies, missing implementation and reverse dependencies fail', t => {
   fails(t, 'ML06', (_root, put) => put(chatRoot + 'hidden/Engine.kt', 'package fixture.hidden\nclass ChatSession { fun run() = Unit }'));
   fails(t, 'ML06', (root) => fs.unlinkSync(path.join(root, 'runtime/chat/src/ChatSession.kt')));
   fails(t, 'ML06', (root, put) => {
@@ -278,6 +303,4 @@ test('MODULE-LAYOUT controls: assembly copy, missing implementation and reverse 
     put(chatRoot + 'hidden/Engine.kt', fs.readFileSync(source, 'utf8'));
     fs.unlinkSync(source);
   });
-  fails(t, 'ML06', (root) => fs.appendFileSync(path.join(root, 'app/assembly/build.gradle.kts'), '\ndependencies { api(project(":plugin:standard:chat")) }'));
-  fails(t, 'ML06', (_root, put) => put('app/assembly/src/chat/Hidden.kt', 'package fixture.assembly\nimport fixture.chat.Conversation as Chat\nfun hidden() = Chat()'));
 });

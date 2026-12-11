@@ -7,17 +7,10 @@ interface WorkspaceDirectoryGrants {
     val agentDirectories: List<AgentDirectory>
 }
 
-/** Installed Worker access switches governing a native execution lease. */
-interface OpenCodeSettings : WorkspaceDirectoryGrants {
-    val opencodeSessionId: String
-}
-
 interface WorkspaceRunGrants : WorkspaceDirectoryGrants {
     val pcHost: String
     val pcPort: Int
     val pcUser: String
-    val opencodeEnabled: Boolean
-    val opencodeWriteEnabled: Boolean
 }
 
 /** Settings read by a workspace ticket when building its model and tool requests. */

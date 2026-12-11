@@ -27,9 +27,9 @@ test('one original becomes a visible, recoverable CARD in the standalone rendere
             resolveAttachment(id) { ids.push(id); return id === file.id ? address : undefined; }, ready
           }));
           const selectors = {text:'figure p', source:'pre[data-card-source] code', markdown:'figure',
-            image:'img', audio:'audio[controls]', video:'video[controls]', pdf:'section[data-pdf-group]', file:'a[data-attachment]'};
+            image:'img', audio:'audio[controls]', video:'video[controls]', pdf:'section[data-pdf-group]', file:'a[data-asset]'};
           const view = doc.querySelector(selectors[file.kind]);
-          const link = doc.querySelector('a[data-attachment]');
+          const link = doc.querySelector('a[data-asset]');
           if (!view || !link || link.href !== address) throw Error(file.name + ': missing component or original link');
           if (file.previewable && file.kind === 'image') await view.decode();
           if (file.previewable && ['audio','video'].includes(file.kind) && view.readyState < 1) {

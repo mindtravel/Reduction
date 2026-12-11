@@ -20,17 +20,23 @@ class WorkspaceChatAttachments(private val store: PersonalStore) : WorkspaceAtta
             "消息原件尚未同步或已经删除，请同步后重试"
         }.also { message ->
             require(message.role == "user" && message.at == origin.at) { "附件来源不是本次用户消息" }
-            val actual = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
-            require(actual == origin.attachments) { "消息附件清单已变化，请重新交办" }
+            // The sender names a subset of this message's files; each named one must still match.
+            require(origin.attachments.distinctBy { it.id }.size == origin.attachments.size) { "消息附件清单已变化" }
+            require(origin.attachments.all { named ->
+                message.attachments.any {
+                    it.id.value == named.id && it.filename == named.name && it.mediaType == named.mediaType &&
+                        it.content.value == named.sha256
+                }
+            }) { "消息附件清单已变化，请重新交办" }
         }
         checkAccess()
         val message = current()
         Files.createDirectories(objects.toPath())
         var total = 0L
         val frozen = JSONArray()
-        for ((index, ref) in message.attachments.withIndex()) {
+        for (descriptor in origin.attachments) {
             checkAccess()
-            val descriptor = origin.attachments[index]
+            val ref = message.attachments.first { it.id.value == descriptor.id }
             val temp = Files.createTempFile(objects.toPath(),".chat-attachment-",".tmp")
             try {
                 Files.newOutputStream(temp).use { file ->

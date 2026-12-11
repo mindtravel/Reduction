@@ -152,6 +152,30 @@ class DiagnosticRecoveryTest {
         }
     }
 
+    @Test fun staleEventIdentityWarningIsClearedWhenTheTraceHasNoConflictingFacts() {
+        val root = temporary.newFolder()
+        log(root).use { recorder -> completed(recorder.context("clean-trace", "test")) }
+        File(root, "v2/health.json").writeText(JSONObject().put("schemaVersion", 2)
+            .put("warnings", JSONArray().put(JSONObject().put("code", "event_id_conflict")
+                .put("message", "诊断日志未能完整保存，请检查存储。IllegalStateException: Event identity refers to different facts")
+                .put("traceId", "clean-trace"))).put("incompleteTraces", JSONArray()).toString())
+        log(root).use { recorder ->
+            assertEquals(0, recorder.status().getJSONArray("warnings").length())
+        }
+    }
+
+    @Test fun successfulRecoveryClearsAnEarlierRecoveryFailureWarning() {
+        val root = temporary.newFolder()
+        log(root).close()
+        File(root, "v2/health.json").writeText(JSONObject().put("schemaVersion", 2)
+            .put("warnings", JSONArray().put(JSONObject().put("code", "history_recovery_failed")
+                .put("message", "old lock failure"))).put("incompleteTraces", JSONArray()).toString())
+        log(root).use { recorder ->
+            assertEquals("complete", recorder.status().getString("historyRecovery"))
+            assertEquals(0, recorder.status().getJSONArray("warnings").length())
+        }
+    }
+
     @Test fun lowSpaceRecoveryClearsCurrentWarningAndPreservesWarningHistory() {
         var free=12L
         val warnings=mutableListOf<JSONObject>()

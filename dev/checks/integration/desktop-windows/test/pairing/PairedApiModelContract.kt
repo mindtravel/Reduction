@@ -172,8 +172,8 @@ internal fun verifyPairedApiModels(temp: File) {
         var reply=""
         ChatSession(client(PairedModelRole.ASSISTANT),networkAttempts=1).run(request,tools,object:ChatCallbacks {
             override fun onToken(text:String) { if (text.contains("前段")) gotText.countDown() }
-            override fun onToolStarted(name:String,summary:String,arguments:String,announce:Boolean) {}
-            override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String) {}
+            override fun onToolStarted(name:String,summary:String,arguments:String) {}
+            override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String, handedTo: String?) {}
             override fun onCompleted(text:String) { reply=text }
             override fun onFailed(message:String) = error(message)
         })
@@ -192,8 +192,8 @@ internal fun verifyPairedApiModels(temp: File) {
         reply = ""
         ChatSession(client(PairedModelRole.ORCHESTRATOR), networkAttempts = 1).run(request, orchestratorReads, object : ChatCallbacks {
             override fun onToken(text: String) {}
-            override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) {}
-            override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) {}
+            override fun onToolStarted(name: String, summary: String, arguments: String) {}
+            override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {}
             override fun onCompleted(text: String) { reply = text }
             override fun onFailed(message: String) = error(message)
         })

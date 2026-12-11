@@ -101,7 +101,7 @@ async function createProfile(importData) {
 }
 const liveDir = path.join(state,'live-web');
 const marker = 'reduction-preview-version.json';
-const client = '<script>(()=>{const version=VERSION;let busy=false;setInterval(async()=>{if(busy)return;busy=true;try{const r=await fetch("/'+marker+'",{cache:"no-store"});if(r.ok&&(await r.json()).version!==version){if(document.querySelector("#openChief.active"))sessionStorage.setItem("rdPreviewTasks","1");location.reload();}}catch{}finally{busy=false;}},750);if(sessionStorage.getItem("rdPreviewTasks"))addEventListener("load",()=>{sessionStorage.removeItem("rdPreviewTasks");document.querySelector("#openChief")?.click();},{once:true});})();</script>';
+const client = '<script>(()=>{const version=VERSION;let busy=false;setInterval(async()=>{if(busy)return;busy=true;try{const r=await fetch("/'+marker+'",{cache:"no-store"});if(r.ok&&(await r.json()).version!==version){if(document.querySelector("#openTasks.active"))sessionStorage.setItem("rdPreviewTasks","1");location.reload();}}catch{}finally{busy=false;}},750);if(sessionStorage.getItem("rdPreviewTasks"))addEventListener("load",()=>{sessionStorage.removeItem("rdPreviewTasks");document.querySelector("#openTasks")?.click();},{once:true});})();</script>';
 let webInputs = new Set();
 const hashes = new Map();
 async function refreshWeb() {
@@ -201,7 +201,7 @@ async function startChild(lib) {
     ? path.dirname(env.REDUCTION_WORKSPACE_SUPERVISOR) : bundle && path.join(bundle,'shell'));
   const python = env.REDUCTION_WORKSPACE_PYTHON ?? (bundle && path.join(bundle,'card-runtime','python','python.exe'));
   if (!python || !shell || !path.isAbsolute(shell)) throw Error('Preview requires installed Windows Python and an absolute workspace shell directory');
-  for (const file of [python,...['workspace_command.py','workspace_stage.py','ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))]) {
+  for (const file of [python,...['workspace_command.py','workspace_stage.py','workspace_paths.py','ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))]) {
     if (!(await optional(file, p=>f.stat(p)))?.isFile()) throw Error('Missing preview workspace component: '+file);
   }
   env.REDUCTION_WORKSPACE_PYTHON=python;

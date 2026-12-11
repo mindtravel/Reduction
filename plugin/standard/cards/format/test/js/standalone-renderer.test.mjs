@@ -15,7 +15,7 @@ export async function verifyStandaloneRenderer(browser) {
       const uri = image.toDataURL();
       const markup = '<!doctype html><html><body><pre data-card-source="counter.cpp"><code>int count = 7;</code></pre>' +
         '<table data-chart="bar"><tbody><tr><th>A</th><td>7</td></tr><tr><th>B</th><td>3</td></tr></tbody></table>' +
-        '<img alt="独立渲染" src="media:' + id + '"></body></html>';
+        '<img alt="独立渲染" data-asset="a_' + id + '"></body></html>';
       window.testIds = [];
       const sanitizer = window.DOMPurify;
       delete window.DOMPurify;
@@ -64,12 +64,12 @@ export async function verifyStandaloneRenderer(browser) {
     const singleFiles = [
       {id:'0123456789abcdef0123456789abcdef', name:'legacy.cpp', label:'原件', download:'legacy.cpp',
         markup:'<figure><pre data-card-source="legacy.cpp"><code>int value;</code></pre><figcaption>' +
-          '<a data-attachment="media:0123456789abcdef0123456789abcdef">原件</a></figcaption></figure>'},
+          '<a data-asset="a_0123456789abcdef0123456789abcdef">原件</a></figcaption></figure>'},
       {id:'m123456789abc.pdf', name:'观测记录.pdf', label:'原文', download:null,
         markup:'<section data-pdf-group="report"><h3>观测记录.pdf</h3><p data-pdf-version>' +
-          '<a href="#" data-attachment="media:m123456789abc.pdf">原文</a></p></section>'},
+          '<a href="#" data-asset="a_m123456789abc.pdf">原文</a></p></section>'},
       {id:'abcdef0123456789abcdef0123456789', name:'观测仪.raw', label:'观测仪.raw', download:'观测仪.raw',
-        markup:'<p><a data-attachment="media:abcdef0123456789abcdef0123456789">观测仪.raw</a></p>'}
+        markup:'<p><a data-asset="a_abcdef0123456789abcdef0123456789">观测仪.raw</a></p>'}
     ];
     for (const file of singleFiles) {
       const address = new URL(page.url()).origin + '/original/' + file.id;
@@ -82,7 +82,7 @@ export async function verifyStandaloneRenderer(browser) {
             resolveAttachment(id) { ids.push(id); return id === file.id ? address : undefined; },
             ready:resolve
           }));
-        const original = doc.querySelector('a[data-attachment]');
+        const original = doc.querySelector('a[data-asset]');
         return {ids, title:(doc.querySelector('h3,.card-source-path') || original).innerText, label:original.innerText,
           href:original.href, download:original.getAttribute('download'), blocks:doc.body.children.length};
       }, {file, address});

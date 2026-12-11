@@ -6,6 +6,19 @@ from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import urljoin, urlsplit
 
+# The fixed download names one host rule serves. The versioned artefacts and the download
+# contract are the public files; manifest.json is switched beside the channel and is not part
+# of the wide download route. The publisher and the route retirement share these patterns.
+VERSION_PATTERN = r"[0-9]+[.][0-9]+[.][0-9]+"
+SERVED_ARTIFACT_PATTERNS = (
+    r"downloads-contract[.]json",
+    rf"Reduction-v{VERSION_PATTERN}[.]apk",
+    rf"patch-[0-9]+-[0-9]+[.]bin",
+    rf"Reduction-Windows-x64-v{VERSION_PATTERN}[.]zip",
+    rf"release-{VERSION_PATTERN}[.]json",
+)
+MANIFEST_PATTERN = r"manifest[.]json"
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)

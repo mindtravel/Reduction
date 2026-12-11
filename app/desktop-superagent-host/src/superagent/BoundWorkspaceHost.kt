@@ -4,8 +4,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVari
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
@@ -29,4 +29,8 @@ interface BoundWorkspaceHost : WorkspaceRuntimeHost {
     fun publicEnvironment(runtime: WorkspaceRuntime, ticket: Ticket? = null): List<PromptVariable>
     fun modelsView(provider: String? = null): JSONObject
     fun validateRoleModel(runtime: WorkspaceRuntime, role: SessionRole, candidate: RoleModel)
+    /** The folder a delivered `file` lives in, under the current binding. */
+    fun workspaceRoot(): File
+    /** The draft folder a delivered `attachment` lives in, under the current binding. */
+    fun executionDirectory(path: String): File
 }

@@ -1,7 +1,4 @@
 import java.nio.file.Files
-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
-import org.gradle.api.attributes.LibraryElements
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -24,12 +21,12 @@ sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 
 dependencies {
     api(project(":runtime:platform"))
-    implementation(project(":app:desktop-superagent-host"))
+    api(project(":app:desktop-common"))
+    testRuntimeOnly(project(":app:desktop-superagent-host"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
     implementation(project(":runtime:api"))
     implementation(project(":runtime:tool"))
-    implementation(project(":app:assembly"))
     implementation(project(":runtime:lifecycle"))
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))
@@ -44,9 +41,9 @@ dependencies {
     implementation(project(":plugin:model:support"))
     implementation(project(":plugin:device:desktop-capture"))
     runtimeOnly(project(":plugin:model:deepseek"))
+    runtimeOnly(project(":plugin:model:completions"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
-    implementation(project(":plugin:harness:superagent:runtime"))
     implementation(project(":plugin:tool:search"))
     runtimeOnly(project(":plugin:tool:article"))
     runtimeOnly(project(":plugin:tool:calculator"))
@@ -55,8 +52,8 @@ dependencies {
     implementation(project(":plugin:tool:wechat"))
     implementation(project(":plugin:tool:email"))
     implementation(project(":plugin:tool:support"))
-    runtimeOnly(project(":plugin:harness:opencode"))
     runtimeOnly(project(":plugin:device:mika"))
+    runtimeOnly(project(":plugin:device:tailscale"))
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
     implementation("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -70,17 +67,6 @@ dependencies {
     implementation(project(":runtime:chat"))
     implementation(project(":plugin:standard:cards:tools"))
     implementation(project(":plugin:harness:shared"))
-}
-
-// The composition entry drives the SuperAgent host through its internal assembly.
-val superAgentFriendJars = configurations.compileClasspath.get().incoming.artifactView {
-    componentFilter { it is ProjectComponentIdentifier && it.projectPath == ":app:desktop-superagent-host" }
-}.files
-tasks.named<KotlinCompile>("compileKotlin") {
-    dependsOn(superAgentFriendJars)
-    compilerOptions.freeCompilerArgs.add(provider {
-        "-Xfriend-paths=" + superAgentFriendJars.files.sortedBy { it.path }.joinToString(",") { it.absolutePath }
-    })
 }
 
 kotlin {

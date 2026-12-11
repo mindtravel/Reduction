@@ -20,7 +20,7 @@ data class WorkspaceGrant(
     fun permits(effect: String, name: String): Boolean =
         permitsTool("card") && effect in card && (cardNames == null || name in cardNames)
 
-    /** The same effective card scope is shown to the Assistant, Orchestrator and Staff. */
+    /** The same effective card scope is shown to the assistant, orchestrator and worker. */
     fun cardPermissions(): JSONObject = JSONObject()
         .put("card", JSONArray(if (permitsTool("card")) card.sorted() else emptyList<String>()))
         .put("cardNames", cardNames?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
@@ -88,11 +88,7 @@ internal class WorkspaceGrantSource(private val file: File?, private val bundled
     }
 
     private fun readAssignments(): Map<String, WorkspaceGrant> {
-        if (file == null) return bundled
-        val document = WorkspaceGrant.declaration.readDocument(file) ?: return bundled
-        val assignments = WorkspaceGrant.declaration.parseEntries(document).toMutableMap()
-        // A broken personal row must not remove the bundled personal grant.
-        if (document.has("personal") && "personal" !in assignments) bundled["personal"]?.let { assignments["personal"] = it }
-        return assignments
+        if (file == null || !file.isFile) return bundled
+        return WorkspaceGrant.declaration.readEntriesStrict(file)
     }
 }

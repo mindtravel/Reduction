@@ -26,6 +26,8 @@ try {
     if ($process.ExitCode -ne 0) { throw "Native capture check failed: $work" }
     Write-Output ('Shell SHA-256: ' + (Get-FileHash -LiteralPath (Join-Path $work 'ReductionPet.exe')).Hash)
 } finally {
-    if (!$process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
-    $process.Dispose()
+    try {
+        if (!$process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
+        $process.Dispose()
+    } catch { Write-Warning "Pet capture process cleanup failed: $($_.Exception.Message)" }
 }

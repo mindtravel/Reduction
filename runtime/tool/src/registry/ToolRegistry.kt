@@ -40,19 +40,22 @@ class ToolRegistry(
 
     fun specs(): List<ToolSpec> = byName.values.map { tool ->
         val spec = tool.spec
-        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } || spec.name in com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names) spec
+        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } ||
+            spec.name in com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names ||
+            tool is com.mindtravel.reduction.runtime.loading.tool.StructuredReplyTool) spec
             else spec.copy(parameters = listOf(SUMMARY) + spec.parameters)
     }
 
     override fun declarations() = specs()
 
-    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments), announces(call.name, call.arguments))
+    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments))
 
     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
         val result = executeWithOutcome(call.name, call.arguments, call.id, executionId, modelRequestId = requestId)
         val succeeded = result.status == ToolExecution.Status.SUCCEEDED
         return HarnessToolResult(result.text, succeeded, result.errorCode, pictures(call.name),
-            if (succeeded && result.awaitingNotification) requireNotNull(result.notificationProject) else null)
+            if (succeeded && result.awaitingNotification) requireNotNull(result.notificationProject) else null,
+            completion = result.completion)
     }
 
     fun execute(name: String, argumentsJson: String): String = executeWithOutcome(name, argumentsJson).text
@@ -136,8 +139,6 @@ class ToolRegistry(
         return if (line.length <= SUMMARY_CHARS) line else line.take(SUMMARY_CHARS) + "…"
     }
 
-    fun announces(name: String, argumentsJson: String): Boolean =
-        runCatching { byName[name]?.announces(argumentsJson) }.getOrNull() == true
 
     private companion object {
         const val SUMMARY_CHARS = 40

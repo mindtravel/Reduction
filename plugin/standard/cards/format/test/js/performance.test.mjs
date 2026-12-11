@@ -64,7 +64,7 @@ test('CARD renders a large document and updates one block within its performance
       canvas.getContext('2d').fillRect(0, 0, 24, 24);
       const png = canvas.toDataURL();
       const source = '<!doctype html><html><body><p id="editable">近期观测</p>' +
-        '<img id="original" alt="采样图" data-attachment="media:' + id + '">' +
+        '<img id="original" alt="采样图" data-asset="a_' + id + '">' +
         chart('ordinary-chart', 8) + chart('large-chart', fixture.chartRows) +
         '<table id="measurements"><tbody>' + rows + '</tbody></table>' +
         '<section id="records">' + paragraphs + '</section><p id="end">最后一条记录</p></body></html>';
@@ -173,8 +173,8 @@ test('CARD renders a large document and updates one block within its performance
       editor.bind(doc);
       const editorFrame = target.firstElementChild;
       const editorImage = doc.images[0];
-      const editorText = doc.querySelector('#editable [data-reduction-field]');
-      const editorCell = doc.querySelector('#large-chart td [data-reduction-field]');
+      const editorText = doc.querySelector('#editable');
+      const editorCell = doc.querySelector('#large-chart td');
 
       async function measureInput(handle, nextText) {
         const inputToCommit = [];
@@ -182,7 +182,7 @@ test('CARD renders a large document and updates one block within its performance
         const inputToNextFrame = [];
         let previousInput;
         if (!handle.isContentEditable) throw Error('CARD editor did not bind the input field');
-        handle.focus({preventScroll:true});
+        doc.body.focus({preventScroll:true});
         for (let sample = -4; sample < samples.edits; sample++) {
           await new Promise(requestAnimationFrame);
           // Reuse the next iteration's frame callback as the next frame boundary, before paint.

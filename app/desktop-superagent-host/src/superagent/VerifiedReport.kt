@@ -8,15 +8,13 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
-import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.security.MessageDigest
 
 /**
  * What a finished piece of work hands over, checked against what is really there. A file is in
- * the user's workspace folder, a card is in the card library, and an attachment is a text file in
+ * the user's workspace folder, a card is in the card library, and an attachment is any file in
  * the draft folder of a workspace that may not write its own folder.
  */
 internal class ReportDeliverables(
@@ -25,7 +23,7 @@ internal class ReportDeliverables(
     private val cardExists: (String) -> Boolean
 ) {
     class Refused(message: String) : Exception(message)
-    data class Verified(val kind: String, val name: String, val size: Long, val text: String? = null)
+    data class Verified(val kind: String, val name: String, val size: Long, val sha256: String? = null)
 
     fun verify(items: JSONArray): List<Verified> {
         val access = workspace()
@@ -38,12 +36,12 @@ internal class ReportDeliverables(
             if (!seen.add("$kind\n$name")) refuse("重复声明")
             when (kind) {
                 FILE -> {
-                    if (!access.writable) refuse("这个工作区只读，文件不会出现在工作区文件夹里；把成果写成草稿目录里的文本文件，改用 attachment 声明")
+                    if (!access.writable) refuse("这个工作区只读，文件不会出现在工作区文件夹里；把成果写成草稿目录里的文件，改用 attachment 声明")
                     val file = inside(File(access.root), name.removePrefix("/workspace/"))
                         ?: refuse("路径必须是工作区文件夹内的相对路径")
                     if (!file.isFile) refuse("工作区文件夹里没有这个文件。成果要写在工作区文件夹（/workspace）里，写在别处的先移过来再报告")
                     if (file.length() == 0L) refuse("文件是空的")
-                    Verified(FILE, File(access.root).toPath().relativize(file.toPath()).joinToString("/"), file.length())
+                    Verified(FILE, File(access.root).toPath().relativize(file.toPath()).joinToString("/"), file.length(), digest(file))
                 }
                 CARD -> {
                     if (!cardExists(name)) refuse("卡库里没有这张卡。写成之后用完整卡名再报告")
@@ -53,12 +51,7 @@ internal class ReportDeliverables(
                     val file = draft?.let { inside(it, name) } ?: refuse("路径必须是草稿目录内的相对路径")
                     if (!file.isFile) refuse("草稿目录里没有这个文件")
                     if (file.length() == 0L) refuse("文件是空的")
-                    if (file.length() > MAX_ATTACHMENT_BYTES) refuse("超过 $MAX_ATTACHMENT_BYTES 字节，附件只带得走文本")
-                    val text = try {
-                        Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(file.readBytes())).toString()
-                    } catch (_: CharacterCodingException) { refuse("不是 UTF-8 文本，附件只带得走文本") }
-                    Verified(ATTACHMENT, file.name, file.length(), text)
+                    Verified(ATTACHMENT, file.name, file.length(), digest(file))
                 }
                 else -> refuse("kind 只能是 file、card 或 attachment")
             }
@@ -75,11 +68,24 @@ internal class ReportDeliverables(
         return target.toFile()
     }
 
+    /** A real file's SHA-256, read in chunks so any size can be verified without holding it all. */
+    private fun digest(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     companion object {
         const val FILE = "file"
         const val CARD = "card"
         const val ATTACHMENT = "attachment"
-        const val MAX_ATTACHMENT_BYTES = 400_000L
 
         /** What the user is shown: only what was verified, written by the host. */
         fun listing(verified: List<Verified>): String {
@@ -87,12 +93,19 @@ internal class ReportDeliverables(
             val lines = verified.joinToString("\n") { when (it.kind) {
                 FILE -> "- 文件：${it.name}（工作区文件夹，${it.size} 字节）"
                 CARD -> "- 卡片：「${it.name}」"
-                else -> "- 附件：${it.name}（全文见下，${it.size} 字节）"
+                else -> "- 附件：${it.name}（草稿目录，${it.size} 字节）"
             } }
-            val texts = verified.filter { it.text != null }.joinToString("") { "\n\n---\n\n附件 ${it.name}：\n\n${it.text}" }
-            return "\n\n$HEADING\n$lines$texts"
+            return "\n\n$HEADING\n$lines"
         }
         const val HEADING = "交付物（已核实）："
+
+        /** The store key the report's own verified items are kept under, beside that report. */
+        fun storeKey(ticketId: String, reportAt: String) = "report-deliverables:$ticketId:$reportAt"
+
+        fun encode(verified: List<Verified>) = JSONArray(verified.map { item ->
+            JSONObject().put("kind", item.kind).put("name", item.name).put("size", item.size)
+                .also { json -> item.sha256?.let { json.put("sha256", it) } }
+        })
     }
 }
 
@@ -102,7 +115,9 @@ internal class ReportDeliverables(
  */
 internal class VerifiedReportTools(
     private val core: HarnessTools,
-    private val deliverables: ReportDeliverables
+    private val deliverables: ReportDeliverables,
+    /** Saves the report's verified items beside the report the engine just committed. */
+    private val save: (List<ReportDeliverables.Verified>) -> Unit = {}
 ) : HarnessTools by core {
     override fun declarations(): List<ToolSpec> = core.declarations().map { if (it.name == REPORT) declared(it) else it }
 
@@ -118,6 +133,9 @@ internal class VerifiedReportTools(
                 return HarnessToolResult(refused.message.orEmpty() + "。报告没有提交，工作仍在进行。", false, "deliverable_missing")
             }
             arguments.put("summary", arguments.optString("summary") + ReportDeliverables.listing(verified))
+            val answer = core.execute(call.copy(arguments = arguments.toString()), executionId, requestId)
+            if (answer.succeeded) save(verified)
+            return answer
         }
         return core.execute(call.copy(arguments = arguments.toString()), executionId, requestId)
     }
@@ -136,7 +154,8 @@ internal class VerifiedReportTools(
         function.getJSONObject("parameters").getJSONObject("properties").put("deliverables", JSONObject().put("type", "array").put("maxItems", 16)
             .put("description", "Required with state=ready; [] when the answer is the summary text alone. " +
                 "file: a path inside the workspace folder (/workspace). card: the complete card name. " +
-                "attachment: a UTF-8 text file in the ticket's draft directory, for a workspace whose folder is read-only; its text is delivered with the report.")
+                "attachment: any file in the ticket's draft directory, for a workspace whose folder is read-only; " +
+                "its type and size do not matter, and the report lists it by name and size instead of inlining it.")
             .put("items", JSONObject().put("type", "object").put("additionalProperties", false)
                 .put("required", JSONArray(listOf("kind", "name")))
                 .put("properties", JSONObject()

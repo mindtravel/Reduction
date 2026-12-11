@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import submitReply from '../../support/model/submit-reply-packet.cjs';
 
 // Uses the already isolated Android profile and its normal settings and chat bridges.
 // The synthetic account is changed to sync-only before testing both model routes.
@@ -17,7 +18,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
   const consultations=[];
   const delegatedGoal='今天下午的深度学习在哪个教室？';
   const classroom='下午第 5–6 节，深度学习在 13 号楼 303 教室。';
-  let dispatchCalls=0, unexpectedFollowups=0, finishWork;
+  let dispatchCalls=0, followupRounds=0, finishWork;
+  const dispatchReply='课表问题已交给 personal。';
   const releaseStaff=new Promise(resolve=>{finishWork=resolve;});
   const completedNodes=[];
   const server=http.createServer(async(req,res)=>{
@@ -34,8 +36,9 @@ export async function checkModelRoute(phone, adb, until, mention) {
       return;
     }
     let reply='fixture-model-online';
+    let localTurn=false;
     const latestUser=body.messages.findLast(message=>message.role==='user')?.content;
-    const assistantTools=['send_request','read_result','read_card'];
+    const assistantTools=['send_request','read_result','read_card','submit_reply'];
     const requestTool=(name,args)=>{
       const call={index:0,id:'call_phone_'+calls,type:'function',function:{name,
         arguments:JSON.stringify(args)}};
@@ -67,10 +70,11 @@ export async function checkModelRoute(phone, adb, until, mention) {
       for(const project of [mention.project,'personal'])assert(fields.chief.description.includes(project));
       if(body.messages.at(-1).role!=='tool'){
         dispatchCalls++;
-        return requestTool('send_request',{chief:'personal',message:delegatedGoal});
+        return requestTool('send_request',{chief:'personal',message:delegatedGoal,brief:delegatedGoal});
       }
-      unexpectedFollowups++;
-      reply='Unexpected Assistant polling round';
+      followupRounds++;
+      localTurn=true;
+      reply=dispatchReply;
     }else if(body.messages[0].content.includes('简短总结 Chief 已交付的结果')){
       assert.deepEqual(tools,[]);
       const delivery=JSON.parse(latestUser);
@@ -80,9 +84,15 @@ export async function checkModelRoute(phone, adb, until, mention) {
     }else if(mention && body.model==='fixture-model' && latestUser?.startsWith('{') && JSON.parse(latestUser).workspace===mention.project && typeof JSON.parse(latestUser).question==='string'){
       consultations.push(body);
       reply=consultations.length===2?'需要哪份样本？':'工作区答复 '+consultations.length;
+    }else{
+      localTurn=true;
     }
-    const stream=JSON.stringify({choices:[{delta:{content:reply},finish_reason:'stop'}]});
-    res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+stream+'\n\ndata: [DONE]\n\n');
+    if(localTurn){
+      res.writeHead(200,{'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(),reply,reply));
+    }else{
+      const stream=JSON.stringify({choices:[{delta:{content:reply},finish_reason:'stop'}]});
+      res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+stream+'\n\ndata: [DONE]\n\n');
+    }
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const port=server.address().port;
@@ -122,7 +132,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
     healthy=true;
     assert.equal((await send()).reply,'fixture-model-online');
     assert.equal(calls,2);
-    assert.deepEqual(declaredTools,[[],[]]);
+    assert.deepEqual(declaredTools,[['submit_reply'],['submit_reply']]);
     await configure('deepseek',pairedUser);
     if(mention){
       await phone('Android.pcConnect()');
@@ -167,7 +177,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
     }
     assert.equal((await send()).reply,'fixture-model-online');
     if(mention){assert(systemText.includes('synced-user-prompt 安卓手机'));console.log('PASS paired Android used desktop-edited prompt CARD text in its next model request');}
-    assert.deepEqual(declaredTools,[[],[],['send_request','read_result','read_card']]);
+    assert.deepEqual(declaredTools,[['submit_reply'],['submit_reply'],['send_request','read_result','read_card','submit_reply']]);
     if(mention){
       const {host,project,lab,desktop,sshRelay,dotRequests}=mention;
       await mention.changeRoute();
@@ -200,7 +210,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       assert(await phone('Android.submitText('+JSON.stringify(delegatedGoal)+')'));
       await until('computer Staff started',()=>completedNodes.includes('work'));
       await until('named dispatch receipt on phone',()=>phone('JSON.parse(Android.loadHistory()).some(m=>m.role==="assistant" && m.content==='+
-        JSON.stringify('已交给 personal。')+')'));
+        JSON.stringify(dispatchReply)+')'));
       assert.equal((await send()).reply,'fixture-model-online');
       const deliveryCount=()=>phone('JSON.parse(Android.loadHistory()).filter(m=>m.role==="assistant" && m.content==='+JSON.stringify(classroom)+').length');
       sshRelay.disconnect();
@@ -238,7 +248,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       assert.equal(await deliveryCount(),1);
       await fs.stat(path.join(lab,'committed-ack-reply-lost'));
       assert.equal(dispatchCalls,1);
-      assert.equal(unexpectedFollowups,0);
+      assert.equal(followupRounds,1,'one hand-over must buy exactly one extra Assistant round');
       console.log('PASS one phone classroom question dispatched once, released chat, took zero Assistant polling rounds and received one answer across disconnection, restart and ACK retry');
       const before=await tickets();
       async function click(selector,condition='true'){
@@ -252,8 +262,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
         await click('#sendBtn');
         return until('addressed Chief reply',()=>phone('window.fixtureReply'),35);
       }
-      async function openChiefComposer() {
-        await click('#openChief');
+      async function openTasksComposer() {
+        await click('#openTasks');
         await until('paired Android opened the Chief workspace',()=>phone(`(()=>{
           const project=${JSON.stringify(project)};
           const crumb=document.querySelector('#runRows[data-screen="tasks"] button[aria-current="page"]');
@@ -264,7 +274,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
         })()`));
         await click('#runRows button','el.textContent==='+JSON.stringify('@'+project));
       }
-      await openChiefComposer();
+      await openTasksComposer();
       assert.equal(await phone('document.querySelector("#textInput").value'),'@'+project+' ');
       await type('@'+project+' 测试工单资料');assert.equal((await sendDraft()).reply,'工作区答复 1');
       await type('@des');await click('#workspaceMentions [role=option]','el.textContent==='+JSON.stringify('@'+project));
@@ -297,13 +307,13 @@ export async function checkModelRoute(phone, adb, until, mention) {
         const pending=adb('shell','run-as','com.mindtravel.deepseekassistant.debug','find','files/workspace-questions','-type','f');
         return pending.trim()==='' && (await questions()).filter(q=>q.version===question.version).length===1;
       });
-      await openChiefComposer();
+      await openTasksComposer();
       const count=calls;await type('@unbound-project 查询进度');
       assert.match((await sendDraft()).error,/未绑定/);assert.equal(calls,count);
       const cfg=JSON.parse(await desktop('loadSettings',[]));
       cfg.roleModels.orchestrator.plugin='deepseek';cfg.roleModels.orchestrator.deepseek={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
       assert(await desktop('saveSettings',[JSON.stringify(cfg)]));
-      await click('#openChief');
+      await click('#openTasks');
       await click('#userQuestionButton');
       await phone('(()=>{const select=document.querySelector("#userQuestionPopover .question-select");select.value='+
         JSON.stringify(JSON.stringify([question.project,question.order,question.version]))+

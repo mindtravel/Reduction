@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
+import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
@@ -72,7 +73,9 @@ class CardRepository(
     fun <T> cardTransaction(action: PersonalTransaction.() -> T): T = store.transaction(action)
     override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.api.materials.CardPublishTransaction.() -> T): T = store.withCardTransaction(action)
 
-    override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.transaction {
+    override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.writeTransaction {
+        // Hold the write lock through revalidation and the file publication so a library write
+        // cannot land between the final check and publish(), and the publication runs once.
         snapshot.requireCurrent()
         publish()
     }
@@ -201,7 +204,7 @@ class CardRepository(
         if (pendingChanges.get() != null) return work()
         val changed = linkedSetOf<String>()
         pendingChanges.set(changed)
-        val result = try { store.transaction { work() } } finally { pendingChanges.remove() }
+        val result = try { store.writeTransaction { work() } } finally { pendingChanges.remove() }
         notifyChanges(changed)
         return result
     }
@@ -441,6 +444,66 @@ class CardRepository(
         val id = idOf(reference)
         return store.attach(id,filename,mediaType,input).also { notifyChanges(listOf(id.value)) }
     }
+
+    /**
+     * Removes one attachment reference and every authored reference to it. The original
+     * bytes remain content-addressed; no shared bytes are rewritten here.
+     */
+    fun deleteAttachment(reference: String, attachment: String, revision: String, operationId: String): JSONObject {
+        require(!isProgramCard(reference))
+        val cardId = idOf(reference)
+        val result = store.writeTransaction {
+            retryableCardWrite("attachment-delete:${cardId.value}:$operationId",
+                JSONArray().put(cardId.value).put(attachment).put(revision)) {
+                val row = findCard(reference) ?: throw CardLifecycleException("not_found", "卡片不存在")
+                if (row.lifecycleRevision() != revision)
+                    throw CardLifecycleException("version_conflict", "卡片已变化，请重新读取")
+                val ref = row.attachments.singleOrNull { it.id.value == attachment }
+                    ?: throw CardLifecycleException("not_found", "附件 ID 不在此卡片")
+                val next = row.copy(
+                    document = removeAttachmentReferences(row.document, ref.id.value),
+                    attachments = row.attachments.filterNot { it.id == ref.id },
+                    updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1)
+                )
+                put(next)
+                JSONObject().put("status", "deleted").put("id", ref.id.value).put("name", ref.filename)
+                    .put("cardId", cardId.value).put("revision", next.lifecycleRevision())
+            }.first
+        }
+        notifyChanges(listOf(cardId.value))
+        return result
+    }
+
+    private fun removeAttachmentReferences(document: String, id: String): String {
+        if (!document.contains("a_$id")) return document
+        val doc = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
+        fun owns(element: org.jsoup.nodes.Element): Boolean =
+            CardAssetIds.storeId(element.attr("data-asset")) == id
+        fun refersToAnother(element: org.jsoup.nodes.Element): Boolean =
+            CardAssetIds.storeId(element.attr("data-asset"))?.let { it != id } == true
+        fun hasAuthoredText(block: org.jsoup.nodes.Element): Boolean =
+            block.select("blockquote[data-pdf-note], [data-pdf-note], p:not([data-pdf-version]), li, td")
+                .any { it.text().isNotBlank() }
+        val targets = doc.select("[data-asset]").filter(::owns)
+        if (targets.isEmpty()) return document
+        for (target in targets) {
+            val parent = target.parent()
+            val block = target.closest("figure, section[data-card-attachment-block], section[data-pdf-group]")
+            val keepsOthers = block?.select("[data-asset]")
+                ?.any { it !== target && refersToAnother(it) } == true
+            if (block != null && !keepsOthers && !hasAuthoredText(block)) {
+                block.remove()
+            } else {
+                target.remove()
+                if (parent != null && parent.tagName() in setOf("p", "figcaption", "li") &&
+                    parent.text().isBlank() && parent.select("img,audio,video,svg,table,pre").isEmpty()) parent.remove()
+            }
+        }
+        doc.select("figure:empty, section[data-card-attachment-block]:empty, section[data-pdf-group]:empty, p:empty, figcaption:empty").remove()
+        if (doc.select("[data-asset]").any(::owns))
+            throw CardLifecycleException("invalid", "正文仍引用此附件，未删除")
+        return doc.outerHtml()
+    }
     // Imports can precede an editor's save. Draft bytes stay local until the card transaction takes ownership.
     private val draftMedia = File(cache,"draft-media")
 
@@ -465,17 +528,17 @@ class CardRepository(
     /** Release an abandoned insertion. Once the card has claimed it, only the card owns the original. */
     @Synchronized fun releaseStagedAttachment(key: String): Boolean {
         if (!FILE_ID.matches(key)) return false
-        return store.transaction {
-            val pending = draftAttachment(AttachmentId(key)) ?: return@transaction true
+        return store.writeTransaction {
+            val pending = draftAttachment(AttachmentId(key)) ?: return@writeTransaction true
             try {
                 if (pageDir.exists()) Files.newDirectoryStream(pageDir.toPath(), "$key.p*.jpg").use { pages ->
                     for (page in pages) if (PAGE_NAME.matches(page.fileName.toString())) Files.deleteIfExists(page)
                 }
                 Files.deleteIfExists(editorOriginal(pending).toPath())
             } catch (_: java.io.IOException) {
-                return@transaction false
+                return@writeTransaction false
             } catch (_: java.nio.file.DirectoryIteratorException) {
-                return@transaction false
+                return@writeTransaction false
             }
             setMeta("card-draft-attachment:" + key, null)
             true
@@ -497,9 +560,27 @@ class CardRepository(
     fun embeddedFileIds(body: String): List<String> = mediaReferences(body, ATTACHED_REF)
 
     private fun mediaReferences(body: String, pattern: Regex): List<String> {
-        if ("media:" !in body && '&' !in body) return emptyList()
+        if ("data-asset" !in body && "media:" !in body && '&' !in body) return emptyList()
         val urls = authoredAttachmentAddresses(body)
         return urls.mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.distinct()
+    }
+
+    /** Rewrite only authored anchors, never literal text or code examples. */
+    private fun PersonalTransaction.normalizeCardLinks(document: String): String {
+        if (!document.contains("#card=")) return document
+        val parsed = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
+        var changed = false
+        for (link in parsed.select("a[href^=#card=]")) {
+            val raw = link.attr("href").removePrefix("#card=")
+            val reference = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: continue
+            val target = findCard(reference) ?: continue
+            val next = "#card=" + java.net.URLEncoder.encode(target.id.value, "UTF-8")
+            if (link.attr("href") != next) {
+                link.attr("href", next)
+                changed = true
+            }
+        }
+        return if (changed) parsed.outerHtml() else document
     }
 
     private fun PersonalTransaction.putWithMedia(row: Card) {
@@ -525,12 +606,7 @@ class CardRepository(
             attachments += ref
             setMeta("card-draft-attachment:" + key, null)
         }
-        val links = Regex("""((?:href=["']|\]\()#card=)([^"'()<>\s]+)""")
-        val document = links.replace(row.document) { link ->
-            val reference = java.net.URLDecoder.decode(link.groupValues[2],"UTF-8")
-            val target = findCard(reference) ?: return@replace link.value
-            link.groupValues[1] + java.net.URLEncoder.encode(target.id.value,"UTF-8")
-        }
+        val document = normalizeCardLinks(row.document)
         put(row.copy(document=document, attachments=attachments))
     }
     override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)

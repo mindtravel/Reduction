@@ -16,7 +16,7 @@ sourceSets.test {
 }
 
 val productionModules = listOf(
-    ":runtime:api", ":runtime:lifecycle", ":runtime:loading", ":runtime:permissions", ":plugin:standard:cards:privacy", ":app:assembly",
+    ":runtime:api", ":runtime:lifecycle", ":runtime:loading", ":runtime:permissions", ":plugin:standard:cards:privacy",
     ":data", ":logging:diagnostics", ":logging:audit",
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",

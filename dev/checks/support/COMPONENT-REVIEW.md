@@ -44,11 +44,9 @@
 
 ### EC03 / P1：非 JSON 对象经过 toString 后变成有效工具参数
 
-位置：[ToolAccessRegistry.kt](../../../app/assembly/src/tools/ToolAccessRegistry.kt) 的 `deepCopy`：未知对象走 `else -> value.toString()`。
+位置：原 `:app:assembly` 的 `ToolAccessRegistry.deepCopy`（未知对象走 `else -> value.toString()`）。该模块及其回归测试已随未使用的工具授权路径一起删除，当前生产树没有这个入口。
 
-新增 `ToolAccessCoreRegressionTest.tc02NonJsonObjectsCannotBecomeValidArgumentsByStringification`。先执行合法字符串正例，再给同一 `query:string` 参数传入自定义对象。当前返回没有 `INVALID_ARGUMENTS` 原因，违反 [TC02 参数拒绝约定](../../../docs/plugin/harness/tool-access.md)。这是模块 API 的输入约束缺口；不能据此宣称外部模型已经能直接构造任意 JVM 对象。
-
-修复合同：在边界拒绝不属于支持 JSON 值域的对象，不通过 `toString()`、字符串化 map key 或反射猜测业务输入。拒绝结果必须为 `NOT_STARTED`、零新增副作用，并保留拒绝审计。保留已有“合法参数深拷贝后不受调用者修改影响”的正例。
+历史发现保留在此仅作记录。若以后重新引入工具参数边界，仍需在边界拒绝不属于支持 JSON 值域的对象，不通过 `toString()`、字符串化 map key 或反射猜测业务输入。拒绝结果必须为 `NOT_STARTED`、零新增副作用，并保留拒绝审计。保留已有“合法参数深拷贝后不受调用者修改影响”的正例。
 
 ## 已修复的发现与回归
 
@@ -116,9 +114,9 @@ flowchart LR
 
 ### 2. Driver：跨平台同一份合同，适配器保持薄
 
-沿用 [ServiceBindingContractDriver](../../../app/assembly/test/services/ServiceBindingContractDriver.kt) 模式，而不是让 Kotlin 测试全部迁到 Node。合同数据可共享，JUnit、Node、Python 各自保留成熟执行器；adapter 只负责 `open / act / observe / close` 的类型映射。
+沿用“测试侧 Factory 通过 ServiceLoader 注册、只映射真实入口”的合同驱动模式，而不是让 Kotlin 测试全部迁到 Node。合同数据可共享，JUnit、Node、Python 各自保留成熟执行器；adapter 只负责 `open / act / observe / close` 的类型映射。
 
-Driver 不得根据预期状态合成实际回执；不自行授权、选 provider、重试或清洗失败。现有 `FixtureServiceBindingContractDriver` 虽名为 Fixture，实际映射至生产 `ProductionServiceBindings`；不能只看名字就判定是假实现。
+Driver 不得根据预期状态合成实际回执；不自行授权、选 provider、重试或清洗失败。适配器即使名为 Fixture，也要实际映射到生产入口；不能只看名字就判定是假实现。
 
 ### 3. Scenario：数据可组合，边界可追踪
 
@@ -174,7 +172,6 @@ node --test dev/checks/integration/module-boundaries.test.mjs dev/checks/integra
 
 # WSL/JDK 环境遵循仓库配置，不能直接使用机器默认 Java 25
 source dev/build/env.sh
-bash gradlew :app:assembly:test --tests com.mindtravel.reduction.app.assembly.toolaccess.ToolAccessCoreRegressionTest
 bash gradlew :data:test --tests com.mindtravel.reduction.data.personal.PersonalMergeLawsTest
 bash gradlew :runtime:api:test --tests com.mindtravel.reduction.runtime.api.CancelSignalTest
 ```

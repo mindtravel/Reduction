@@ -33,7 +33,8 @@ enum class CardAction(
     QUOTE("quote", CardEffect.EDIT, "source", "at"),
     SOURCE("source", CardEffect.READ), RENDER("render", CardEffect.READ, "revision", "page", "view"),
     ATTACHMENTS("attachments", CardEffect.READ), READ("read", CardEffect.READ),
-    ATTACH("attach", CardEffect.EDIT), SVG("svg", CardEffect.EDIT, "at"), MEDIA("media", CardEffect.EDIT, "caption", "at"),
+    ATTACH("attach", CardEffect.EDIT), ATTACHMENT_DELETE("attachment.delete", CardEffect.EDIT, "id", "revision"),
+    SVG("svg", CardEffect.EDIT, "at"), MEDIA("media", CardEffect.EDIT, "caption", "at"),
     ROW("row", CardEffect.EDIT, "table", "column", "text"),
     TARGET("target", CardEffect.EDIT, "text", "view", "old"), REF("ref", CardEffect.EDIT, "text", "view", "old"),
     TIMELINE("timeline", CardEffect.EDIT, "at"),
@@ -59,6 +60,12 @@ enum class CardAction(
 
     companion object {
         val lifecycle = entries.filter { it.atomicReceipt }.associateBy { it.field }
+
+        /** Dotted actions are declared once here and projected into every tool/policy surface. */
+        fun declaredActions(effect: CardEffect? = null): List<String> {
+            val dotted = entries.filter { '.' in it.field && (effect == null || it.effect == effect) }.map { it.field }
+            return dotted + if (effect == null || effect == CardEffect.EDIT) listOf("block.move") else emptyList()
+        }
 
         // Prefer the operation that owns a shared field (comment + quote, quote + source, ref + text).
         fun decode(op: JSONObject): CardAction {

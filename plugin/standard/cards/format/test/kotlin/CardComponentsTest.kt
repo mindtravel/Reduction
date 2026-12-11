@@ -46,7 +46,7 @@ class CardComponentsTest {
         for ((ext, tag) in mapOf("webm" to "audio", "m4v" to "img", "mp4" to "video")) {
             val reference = "media:m0123456789ab.$ext"
             val legacy = Jsoup.parse(CardDocument.from("![original]($reference)"))
-            assertEquals(reference, legacy.selectFirst("$tag[data-attachment]")?.attr("data-attachment"))
+            assertEquals(CardAssetIds.forStore(reference.removePrefix("media:")), legacy.selectFirst("$tag[data-asset]")?.attr("data-asset"))
         }
     }
 
@@ -68,7 +68,7 @@ class CardComponentsTest {
             assertEquals(1, doc.body().childrenSize())
             assertEquals(1, directory(source).length())
             assertEquals(1, doc.select(selector).size)
-            assertEquals("media:" + file.getString("id"), doc.selectFirst("[data-attachment]")!!.attr("data-attachment"))
+            assertEquals(CardAssetIds.forStore(file.getString("id")), doc.selectFirst("[data-asset]")!!.attr("data-asset"))
             assertEquals(1, Jsoup.parseBodyFragment(prepare(file).getString("html")).body().childrenSize())
         }
         val file = attachment("main.cpp", "text/plain")
@@ -86,7 +86,7 @@ class CardComponentsTest {
         assertTrue(prepare(attachment("broken.txt", "text/plain", "one\u0000two")).getString("html").startsWith("<p>"))
         val imported = Jsoup.parseBodyFragment(prepare(attachment("read.md", "text/markdown",
             "![unknown](/card-media/file/ffffffffffffffffffffffffffffffff) [unknown](media:m123456789abc.mp3)")).getString("html"))
-        assertEquals(1, imported.select("[data-attachment]").size)
+        assertEquals(1, imported.select("[data-asset]").size)
         assertTrue(imported.select("[src], [href]").isEmpty())
         assertTrue(imported.body().text().contains("unknown"))
     }
@@ -145,7 +145,7 @@ class CardComponentsTest {
     }
 
     @Test fun revisionAndReferencesMatchExistingDocuments() {
-        val source = card("<p>相同</p><p>相同</p><p></p><figure><img data-attachment=\"media:m0a4c986e4af2.png\"><figcaption>原件</figcaption></figure>")
+        val source = card("<p>相同</p><p>相同</p><p></p><figure><img data-asset=\"a_m0a4c986e4af2.png\"><figcaption>原件</figcaption></figure>")
         val blocks = directory(source)
         assertEquals(4, blocks.length())
         assertEquals(CardComponents.revision(source) + ".1", blocks.getJSONObject(0).getString("ref"))

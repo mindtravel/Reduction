@@ -13,8 +13,10 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import org.json.JSONArray
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.api.workflow.PhoneTaskOperations
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.PcCommandFailed
@@ -261,7 +263,7 @@ internal class PhoneWorkspaceControl(
         for (index in 0 until events.length()) {
             if (configuredProfile() != profile || pcGateway.pairedHostKey(profile) != hostKey || library(profile, hostKey)?.identity != pair.identity) return
             val event = events.getJSONObject(index)
-            val native = event.opt("protocol") == "superagent-conversation-v1"
+            val native = event.opt("protocol") == ConversationDeliveryProtocol.PROTOCOL
             if (native) require(event.opt("libraryId") == pair.library.value && event.opt("libraryId") == localLibraryId() &&
                 event.opt("conversationId") == ASSISTANT_MAIN_CONVERSATION) { "通知不属于当前个人库或会话" }
             if (!deliver(event)) return
@@ -432,7 +434,7 @@ internal class PhoneWorkspaceControl(
     fun readTasks(operation:String, args:JSONObject):Any {
         val profile = configuredProfile()
         require(pcGateway.isConnectedTo(profile)) { "请先连接电脑" }
-        require(operation in setOf("directory","topics","tasks","order","order-review-material","frozen-card-page","task-original","report-page","detail","record","questions","answer","chief-briefing","cancel","retry","resume","panel"))
+        require(operation in PhoneTaskOperations.phoneSends)
         return taskView(profile,operation,args)
     }
 

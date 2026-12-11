@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.checks.application.core.settings
 
+import com.mindtravel.reduction.runtime.api.io.UserFileUnreadable
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrantSource
 
@@ -37,7 +38,7 @@ class WorkspaceGrantSourceTest {
         assertEquals(0, grant.copy(cardNames = emptySet()).cardPermissions().getJSONArray("cardNames").length())
     }
 
-    @Test fun reloadsGrantChangesAndFallsBackToBundledOnInvalidOrMissingFiles() {
+    @Test fun reloadsGrantChangesRefusesInvalidFilesAndFallsBackToBundledWhenMissing() {
         val assignments = temporary.newFile("workspace-access.json")
         val policy = JSONObject().put("fixture", JSONObject().put("card", JSONArray(listOf("read"))))
         assignments.writeText(policy.toString())
@@ -50,7 +51,8 @@ class WorkspaceGrantSourceTest {
         assertFalse(source.forProject("fixture").permits("read", title))
 
         assignments.writeText("invalid")
-        assertEquals(WorkspaceGrant(), source.forProject("fixture"))
+        val invalid = runCatching { source.forProject("fixture") }
+        assertTrue(invalid.exceptionOrNull() is UserFileUnreadable)
         assertTrue(assignments.delete())
         assertEquals(WorkspaceGrant(), source.forProject("fixture"))
     }

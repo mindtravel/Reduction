@@ -37,7 +37,11 @@ class RelayDrainTest {
             pollMillis = 25,
             restartBackoffMillis = 200,
             stopTimeoutMillis = 3_000,
-            drainTimeoutMillis = 5_000,
+            // The grandchild is a JVM that sleeps two seconds after it has started. Under a
+            // loaded release gate its start alone has taken more than three seconds, so a
+            // five second budget reported the stop as unconfirmed. The budget is not what
+            // this test is about; it only has to be longer than any real start.
+            drainTimeoutMillis = 60_000,
             signalPollMillis = 25,
         )
         val supervisor = RelaySupervisor(source, launcher, SystemRelayClock, settings)
@@ -58,7 +62,8 @@ class RelayDrainTest {
             val before = System.nanoTime()
             source.intent = RelayIntent(desired = RelayIntent.Desired.Stopped)
 
-            assertEquals(SupervisorOutcome.STOPPED, future.get(8, TimeUnit.SECONDS))
+            assertEquals(SupervisorOutcome.STOPPED, future.get(70, TimeUnit.SECONDS))
+            assertTrue("the grandchild was still running when stop returned", grandchildren.none { it.isAlive })
             val elapsedMillis = (System.nanoTime() - before) / 1_000_000
             assertTrue(
                 "stop returned after ${elapsedMillis}ms without waiting for the grandchild",

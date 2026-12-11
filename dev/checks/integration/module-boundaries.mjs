@@ -13,12 +13,21 @@ const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
 const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+// The application roots sit above the plugins. They assemble concrete implementations but
+// must compile only their own sources; a plugin may never depend back on one of them.
+const compositionDirectories = new Map([
+  [':app:desktop-host', 'app/desktop-host'],
+  [':app:desktop-superagent-host', 'app/desktop-superagent-host'],
+  [':platform:android', 'platform/android'],
+  [':platform:windows', 'platform/windows'],
+  [':platform:wsl', 'platform/wsl'],
+]);
 // Android is the current second assembly root: platform/android statically wires these plugins
 // until the composition split into app/android and platform/android is complete.
 const androidAssemblyPlugins = new Set([
   ':plugin:standard:cards:privacy', ':plugin:standard:cards:format', ':plugin:standard:chat', ':plugin:standard:cards',
   ':plugin:standard:tasks', ':plugin:standard:voice', ':plugin:standard:settings', ':plugin:skill',
-  ':plugin:model:deepseek',
+  ':plugin:model:deepseek', ':plugin:model:completions',
 ]);
 // Android unit tests exercise the SuperAgent runtime; they are not production composition.
 const androidTestPlugins = new Set([':plugin:harness:superagent:runtime']);
@@ -30,6 +39,7 @@ const superAgentHostDependencies = new Set([
   ':runtime:api', ':runtime:chat', ':runtime:config', ':runtime:http', ':runtime:lifecycle',
   ':runtime:loading', ':runtime:model', ':runtime:permissions', ':runtime:platform', ':runtime:tool',
   ':runtime:workspace', ':data', ':logging:diagnostics', ':logging:runtime-adapter', ':logging:audit',
+  ':app:desktop-common',
   ':platform:desktop-common',
   ':plugin:harness:shared', ':plugin:harness:superagent:core', ':plugin:harness:superagent:runtime',
   ':plugin:model:support',
@@ -40,13 +50,26 @@ const superAgentHostDependencies = new Set([
 ]);
 // Test-only dependencies the production classpath never sees. These are explicit,
 // per-owner exceptions rather than a relaxation of the production rules.
-const testOnlyDependencies = new Map();
+const testOnlyDependencies = new Map([
+  // The harness host producer tests the worker search path against the real model vendor it
+  // ships with, without putting that vendor on the production classpath.
+  [':app:desktop-superagent-host', new Map([
+    ['testRuntimeOnly', new Set([':plugin:model:deepseek'])],
+    ['testRuntimeClasspath', new Set([':plugin:model:deepseek'])],
+  ])],
+]);
 function explicitlyAllowedTestDependency(from, configuration, to) {
   return testOnlyDependencies.get(from)?.get(configuration)?.has(to) === true;
 }
 function forbiddenProject(from, to, configuration = '') {
   if (forbiddenImplementation(from, to)) return true;
+  // A plugin is a leaf below the application roots; it may never depend on an app module.
+  if (from.startsWith(':plugin:') && to.startsWith(':app:')) return true;
   if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
+  // The neutral desktop host module may use runtime, data, logging and standard plugins,
+  // but it may not reach into another app root, a platform adapter or a harness plugin.
+  if (from === ':app:desktop-common')
+    return to.startsWith(':app:') || to.startsWith(':platform:') || to.startsWith(':plugin:harness:');
   const runtime = to.startsWith(':runtime:');
   if (from === ':platform:windows' || from === ':platform:wsl')
     return to !== ':platform:desktop-common' && to !== ':app:desktop-host' && !runtime;
@@ -106,6 +129,7 @@ export function forbiddenDependencyEdges(report) {
     }
     for (const configuration of module.configurations ?? []) {
       for (const target of configuration.directProjects ?? configuration.projects ?? []) {
+        if (explicitlyAllowedTestDependency(module.id, configuration.name, target)) continue;
         if (forbiddenProject(module.id, target, configuration.name))
           edges.push({from:module.id, configuration:configuration.name, to:target});
       }
@@ -197,6 +221,23 @@ export function packageOwnershipProblems(report) {
     else owners.set(name,row.id);
   }
   return [...issues];
+}
+
+// The desktop host must select a task harness through the neutral contract. Importing the
+// SuperAgent host or engine packages directly would make a second harness impossible.
+const desktopHostForbiddenImport =
+  /\bcom\.mindtravel\.reduction\.(?:app\.desktopsuperagent|plugin\.harness\.superagent)\b/;
+export function desktopHostHarnessImports(report) {
+  const issues = [];
+  for (const owner of report.sourceOwners ?? []) {
+    if (owner.id !== ':app:desktop-host') continue;
+    for (const source of owner.sourceFiles ?? []) {
+      const code = kotlinCode(fs.readFileSync(source, 'utf8'));
+      const match = desktopHostForbiddenImport.exec(code);
+      if (match) issues.push({file: portable(path.relative(report.repository, source)), reference: match[0]});
+    }
+  }
+  return issues;
 }
 
 export function verifyTestOwners(report) {
@@ -297,9 +338,30 @@ export function verifyReport(report) {
     const {from, configuration, to} = forbidden[0];
     fail('BM01',from+' '+configuration+' resolves forbidden project '+to);
   }
+  // Application roots may assemble plugins but must not absorb plugin implementation sources.
+  const compositionRows=[...compositionDirectories.keys()].map(id=>records.get(id)).filter(Boolean);
+  if(!compositionRows.length) fail('BM00','missing application compiler source roots');
+  for(const row of compositionRows) {
+    const expected=root+'/'+compositionDirectories.get(row.id);
+    if(portable(row.directory??'')!==expected)
+      fail('BM02',row.id+' does not compile from '+compositionDirectories.get(row.id));
+    for(const source of [...(row.sourceRoots??[]),...(row.sourceFiles??[])]) {
+      const resolved=portable(source);
+      if(!under(resolved,expected+'/src') && !under(resolved,expected+'/build'))
+        fail('BM02',row.id+' mixes plugin implementation sources: '+resolved);
+    }
+    for(const source of row.sourceFiles??[]) {
+      const name=/^package\s+([\w.]+)/m.exec(fs.readFileSync(source,'utf8'))?.[1];
+      if(name && /(?:^|\.)plugin(?:\.|$)/.test(name))
+        fail('BM02',row.id+' declares plugin implementation package '+name);
+    }
+    if(!row.classDirectories?.length) fail('BM00','application has no independently compiled production classes');
+  }
+  const applicationClasses=compositionRows.flatMap(row=>(row.classDirectories??[]).flatMap(directory=>files(directory,'.class')));
+  if(!applicationClasses.length) fail('BM00','application has no independently compiled production classes');
   const genericRows=[];
   for(const row of report.modules) {
-    if(Object.hasOwn(modules,row.id) || row.id===':app:assembly') continue;
+    if(Object.hasOwn(modules,row.id)) continue;
     genericRows.push(row);
     const rowDirectory=portable(row.directory??'');
     const relative=portable(path.relative(root,rowDirectory));
@@ -355,21 +417,6 @@ export function verifyReport(report) {
         fail('BM04',id+' contains provider wire protocol: '+portable(path.relative(root,source)));
     }
   }
-  const app=records.get(':app:assembly');
-  if(!app) fail('BM00','missing application compiler source roots');
-  if(portable(app.directory)!==root+'/app/assembly') fail('BM02','application compiles from another module directory');
-  for(const source of [...app.sourceRoots,...(app.sourceFiles??[])]) {
-    const resolved=portable(source);
-    if(!under(resolved,root+'/app/assembly/src') && !under(resolved,root+'/app/assembly/build/generated') &&
-       !under(resolved,root+'/app/assembly/src')) fail('BM02','application mixes plugin implementation sources: '+resolved);
-  }
-  const applicationClasses=app.classDirectories.flatMap(directory=>files(directory,'.class'));
-  if(!applicationClasses.length) fail('BM00','application has no independently compiled production classes');
-  for(const file of applicationClasses) {
-    const entry=classReferences(fs.readFileSync(file));
-    if(owners.has(entry.name)) fail('BM05','production class compiled by application and another module: '+entry.name);
-    owners.set(entry.name,app.id);classFiles.push({id:app.id,file,...entry});
-  }
   // The compiled classes above are authoritative. Other production types come from
   // Gradle's compiler inputs, including new modules and custom/generated source roots.
   const sourceOwnerIds=new Set(), sourceOwners=new Map();
@@ -419,7 +466,9 @@ export function verifyReport(report) {
     for(const file of compiled) {
       const entry=classReferences(fs.readFileSync(file));
       const prior=owners.get(entry.name);
-      if(prior && prior!==row.id) fail('BM05','production class compiled by two modules: '+entry.name);
+      if(prior && prior!==row.id) fail('BM05',(compositionDirectories.has(row.id)
+        ? 'production class compiled by application and another module: '
+        : 'production class compiled by two modules: ')+entry.name);
       owners.set(entry.name,row.id);
       genericClasses.push({...entry, id:row.id});
     }
@@ -453,9 +502,11 @@ export function verifyReport(report) {
   if (issues.length) fail('BM10', issues[0].reason + ': ' + issues[0].file);
   const platformReferences = pluginPlatformReferenceProblems(report);
   if (platformReferences.length) fail('BM11', platformReferences[0].file + ' references ' + platformReferences[0].reference);
-  return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length,
-    pluginClasses:classFiles.length-applicationClasses.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11']};
+  const harnessImports = desktopHostHarnessImports(report);
+  if (harnessImports.length) fail('BM12', harnessImports[0].file + ' references ' + harnessImports[0].reference);
+  return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
+    pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {
@@ -463,6 +514,7 @@ export function writeBoundaryDiagnostics(report, directory) {
   const settings = hardcodedSettings(report);
   const ownership = sourceOwnershipProblems(report);
   const packages = packageOwnershipProblems(report);
+  const harnessImports = desktopHostHarnessImports(report);
   const graphModules = new Map(report.sourceOwners.map(row => [row.id, row]));
   for (const module of report.modules) graphModules.set(module.id, module);
   const graph = [...graphModules.values()].map(({id, declaredProjects = [], configurations = []}) => ({
@@ -470,7 +522,8 @@ export function writeBoundaryDiagnostics(report, directory) {
       ({configuration:name, directProjects:directProjects ?? [], projects}))
   }));
   for (const [name, value] of Object.entries({'forbidden-dependencies':forbidden, 'hardcoded-settings':settings,
-    'source-ownership-problems':ownership, 'package-ownership-problems':packages, 'module-dependency-graph':graph}))
+    'source-ownership-problems':ownership, 'package-ownership-problems':packages,
+    'desktop-host-harness-imports':harnessImports, 'module-dependency-graph':graph}))
     fs.writeFileSync(path.join(directory, name+'.json'), JSON.stringify(value,null,2)+'\n');
   const markdown = ['# Gradle module dependencies', '', '| Project | Direct project declarations |', '| --- | --- |'];
   for (const row of graph) {

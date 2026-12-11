@@ -2,6 +2,8 @@
 
 发布一个版本时，先取得通过验收的源码候选，再用同一候选准备目标渠道安装包。然后在本次发布机上装好这个封存包并确认启动的是这一版，最后才上传、完整回读公网文件并复核清单。先在本机装好并确认启动的是这一版，再切公网。测试成功、本机安装成功和公开发布成功分别汇报。
 
+日常改代码先走[迭代内环](iteration.md)：只测试改动模块和依赖方，并从源码启动桌面；需要完整门禁、渠道包或公开发布时再回到本页。
+
 日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和发布事务。执行者不再编写串联这些步骤的包装脚本。
 
 发布渠道新版本用一条不提问的命令：
@@ -11,6 +13,8 @@ bash dev/release/release.sh ship CHANNEL VERSION
 ```
 
 它依次执行 `doctor`、`internal`、`prepare`、`install`、`promote`、`verify`。`internal` 生成的候选摘要自动传给 `prepare`，不需要手写 `--candidate`。某个阶段的回执已经存在且与当前输入一致时，命令跳过该阶段并用一行说明。失败时只输出一行：阶段、原因和恢复命令；修复后重跑同一条 `ship` 就从失败阶段继续。`install` 失败时不会上传任何文件，公网清单保持不变。`ship` 不会询问任何问题。
+
+一个版本号只封存一份源码。这个版本已经封存、而当前源码算出的候选与封存里的不同（例如试装之后又改了代码）时，`ship` 在构建和上传之前拒绝，并提示换一个版本号；它不会把旧封存件当作新代码发出去。源码没变时照常从失败阶段继续。
 
 ```mermaid
 flowchart LR
@@ -59,6 +63,28 @@ flowchart LR
 
 `release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。`release.sh release beta X.Y.Z --candidate CANDIDATE_SHA256` 可串行调用准备、本机安装、发布和清单复核，使用指定的已有内部候选，不先构建当前工作树。需要逐阶段汇报或恢复中断时使用独立命令。
 
+本机安装等待安装器最多 673 秒，这个数字是安装器内部各段已有时限之和（安装锁、中继排空和操作、进程停止、后端就绪、页面与身份请求、改名重试）。安装器超过时限仍未退出时，`install` 输出 `installer did not exit` 和当时的健康探测结果后失败；安装已经健康也不会再执行恢复，避免把成功的安装回滚掉。测试可以用 `REDUCTION_INSTALL_TIMEOUT_SECONDS` 缩短这个等待。
+
+## 本机构建互斥
+
+发布门禁里的中继排空测试和浏览器旅程对时间敏感。同一台机器上另起一个 Gradle 构建会挤占 CPU 和端口，让这些检查在无关的改动上失败。因此仓库提供一把机器级构建锁：所有耗时的本机构建，包括 Agent 代跑的构建，都先取得它再开始；发布阶段自己也会持有它。
+
+日常把原构建命令交给包装器即可：
+
+```bash
+bash dev/build/build-lock.sh with_build_lock ~/reduction-tasks/.bin/gradlew-serial ./gradlew :platform:windows:installDist
+```
+
+`bash dev/build/build-lock.sh path` 打印锁文件位置，默认是 `${XDG_STATE_HOME:-$HOME/.local/state}/reduction/build.lock`。锁被别人持有时，包装器先输出一行 `build-lock: waiting for another build to release ...`，然后排队等待；对方结束后原命令继续。`check`、`internal`、`prepare` 和整条 `ship` 自动持有这把锁，`ship` 内部的阶段复用同一把锁，不会自己等自己。
+
+```mermaid
+flowchart LR
+  Build[任意耗时本机构建] --> Lock{构建锁空闲?}
+  Lock -- 是 --> Run[执行构建]
+  Lock -- 否 --> Wait[打印等待行并排队] --> Run
+  Release[check / internal / prepare / ship] ==> Lock
+```
+
 ## 发版前验证
 
 发版前要在干净的源码上验证时，运行：
@@ -70,6 +96,14 @@ bash dev/release/release.sh check
 它拒绝有未提交改动的树，并列出这些文件，因为验证结果必须对应一个明确的源码身份。树干净时，它执行与 `internal` 阶段相同的冻结、`:verifyRelease` 门禁和候选封存，把已封存的内部候选留在私有状态中，并打印候选摘要。随后对同一源码运行 `ship` 时，入口按候选摘要和 `latest` 记录复用这个候选，不再重复跑门禁。
 
 不要用手工 `./gradlew :verifyRelease` 代替这一步。手工运行不会冻结源码、不会生成候选摘要，也不会把通过结论写进 `internal` 候选回执；`ship` 无法据此证明门禁已经通过，仍会重新验证同一源码。只有 `release.sh check` 留下的回执才是封存和后续渠道准备所认可的源码门禁。
+
+`release.sh check` 在冻结树里跑同一组 Python 测试，而冻结树没有 `.git`，且只收到流水线转发的环境。改动测试或发布工具后，先在开发 checkout 里复现这个条件：
+
+```bash
+python3 dev/release/check_frozen_source.py
+```
+
+它按发布流程生成源码归档，解压到没有 `.git` 的临时目录，只转发流水线白名单里的环境变量，再运行 `dev/release` 的 Python 测试。退出 0 表示这组门禁在开发 checkout 和冻结快照里含义相同。依赖真实 Caddy 的检查在缺少 `REDUCTION_TEST_CADDY` 时记录 `not-run: caddy not configured`，而不是抛 `KeyError`；源码清单和构建脚本检查在快照里遍历解压出的同一批文件，不要求 git 仓库。
 
 存在本地安装但未公开的较高 Android 构建号时，准备阶段可附加 `--minimum-version-code N`；该值必须来自实际安装身份。它不会改写已有封存件，不能靠手改构建号修复身份不匹配。
 
@@ -85,13 +119,29 @@ bash dev/release/release.sh check
 | 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码检查 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，不重新构建安装包 |
 
-独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
+独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
+
+根门禁与 `release.sh check` 现在使用同一组检查。此前 `release.sh check` 额外运行、而 `:verifyRelease` 没有的三个检查是：
+
+| 检查 | 命令 | 额外条件 |
+| --- | --- | --- |
+| 快速界面回归 | `npm run test:ui --prefix dev/checks -- --quick --output <目录>` | Chrome |
+| 前端旅程 | `npm run test:frontend --prefix dev/checks` | 能启动 Windows 桌面宿主 |
+| 发布工具 Python 测试 | `python3 -m unittest discover -s dev/release -p 'test_*.py'` | Linux/WSL，含 `REDUCTION_TEST_CADDY` |
+
+现在 `:verifyRelease` 通过 `dev/release/run_release_gate.py` 运行这三项，快速界面和前端旅程的命令由 `dev/release/internal_build.py` 单处定义，发行流水线也调用同一份，因此手工 `:verifyRelease` 退出 0 与 `release.sh check` 通过覆盖同一组检查。`release.sh check` 仍负责冻结源码、生成候选摘要并把 `:verifyRelease` 的结论写入内部候选回执，`prepare` 仍从该冻结源码重建渠道产物。`release.sh check` 还会构建内部 APK 和 Windows 包，并运行 `verify_android_desktop`（APK/JAR 源码身份、包名版本和签名）与 `verify_zip`（Windows 包回执）；这些是产物检查，需要先有产物，仍只在 `internal` 阶段执行。
+
+Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPowerShell/v1.0/powershell.exe`）的机器上启动。门禁复用 `internal_build.frontend_platform_reason` 判定：无法运行时打印一行 `not-run: <原因>` 并让门禁失败，只有显式传入 `-PallowFrontendNotRun=true` 才把它记为已知未运行。快速界面只依赖 Chrome，不需要 Windows，始终运行。
+
+发布工具 Python 测试显式选择它们验证的旧路由发布模式（`REDUCTION_UPDATE_PUBLISH=`），因为发行机环境可能已切到文件发布；文件发布由 `test_publish_files.py` 单独覆盖，不能用环境兜底把失败测试跳过。
+
+快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
 
 根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 
-Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01、BUILD01、LIBRARY01、RELAY01、SHELL01、REPLY01 逐项运行。每个检查在自己的进程和临时目录里执行，并自行取得验收互斥锁；成功回执按包摘要、源码版本和所执行脚本的字节存入内容寻址的回执库，同一 ZIP 与同一组脚本已经通过的检查不会重跑。中断或单项失败后运行 `python3 dev/release/windows_checks.py run --failed`，只补跑缺少有效回执的检查并保留其余结果；需要暂时回到旧的一次性入口时设置 `REDUCTION_WINDOWS_CHECKS=monolithic`。
+Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01、RELAY01、SHELL01、REPLY01 逐项运行。编号、套件、脚本和运行顺序只写在 `dev/checks/platform/windows/checks.json`，Linux 的 `windows_checks.py` 和 Windows 的 `windows-contracts.ps1` 都读这一份，因此两边算出的脚本摘要不会各写各的。每个检查在自己的进程和临时目录里执行，并自行取得验收互斥锁；成功回执按包摘要、源码版本和所执行脚本的字节存入内容寻址的回执库，同一 ZIP 与同一组脚本已经通过的检查不会重跑。中断或单项失败后运行 `python3 dev/release/windows_checks.py run --failed`，只补跑缺少有效回执的检查并保留其余结果；需要暂时回到旧的一次性入口时设置 `REDUCTION_WINDOWS_CHECKS=monolithic`。渠道准备把检查失败的 Windows 包按源码指纹、版本和渠道保留在渠道状态目录；同一源码重试时先核对保留包的身份、类路径和安装程序字节，再只补跑缺少有效回执的检查，包进入候选后删除保留包。身份不符就丢弃并重新构建。失败提示逐个列出失败检查的最后几行输出，并说明哪些检查复用了回执、哪些本次运行。
 
-LIBRARY01 以同一个封存包充当上一版和候选，只验证同版本重装与回滚后的身份；RELAY01 覆盖生命周期、源地址和升级到一半时的版本决策（RU01–RU06）。跨版本升级不由这些检查覆盖。
+INSTALL01 和 RELAY01 检查的是安装器与中继脚本的决定：用小文件夹具直接调用脚本里的函数，不启动安装器、后端或看门程序，同一份源码每次得到同一结论。真实的安装、升级和恢复只在发版最后的本机安装阶段执行一次。原先在候选验收里重复真实安装的 BUILD01、LIBRARY01 和 RELAY01 的进程部分已退役，逐条断言及其去向见 [Windows 安装验收断言清单](checks/windows-acceptance.md)。
 
 真实联网模型验收是可选证据，不在阻塞路径。需要观察时，显式指定授权的 OpenCode `auth.json` 绝对路径（`REDUCTION_TEST_DEEPSEEK_AUTH_FILE`），或给验收进程提供 `DEEPSEEK_API_KEY`，再单独运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。普通编译和离线回归清除这两项环境变量。选定文件后，实际联网进程只接受其中 `deepseek` 的 `type=api` 和非空 `key`；文件无效会中止该次验收。
 
@@ -100,6 +150,16 @@ LIBRARY01 以同一个封存包充当上一版和候选，只验证同版本重�
 因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、渠道基线与构建号冲突、本机安装健康检查和公网完整回读。缺少凭据、模型验收失败或没有回执都不再阻止发布。
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。
+
+## Windows 包运行时规范化
+
+Windows 安装包在 `bundle_windows_cards.py` 的 `stage` 阶段固定执行运行时规范化，渠道准备和 `ship` 不依赖手工预处理：
+
+- JDK 只保留运行镜像、native 库、配置和法律文件；删除 `jmods`、`include`、`src.zip`、`ct.sym` 和编译器/开发启动器。
+- `sqlite-jdbc` 只保留 `org/sqlite/native/Windows/x86_64` 的原生库，删除其它平台字节。
+- PyMuPDF 只保留运行时文件，删除 `mupdf-devel` 头文件和开发库。
+
+`seal` 阶段会再次检查 JDK 必需文件、SQLite 原生库平台和 PyMuPDF 开发文件；任何绕过 `stage` 的包都会在封存前失败。修改 Windows 打包规则时必须同时修改这里的固定步骤和 `test_windows_build.py` 回归，不要用一次性命令手工裁剪包。
 
 ## 失败后从哪里继续
 
@@ -110,7 +170,7 @@ LIBRARY01 以同一个封存包充当上一版和候选，只验证同版本重�
 | 内部构建失败 | 读取 `status` 的 `lastFailure`、失败证据和下一步命令；修复后立即用同候选重试，不等待冷却 |
 | 内部构建的检查、界面或封包失败 | 保留失败日志和已完成阶段；修正外部条件后用同候选重试，从失败阶段继续。源码改变会生成新候选并从新源码重新准备 |
 | 源码已改变 | 明确生成新候选；旧候选和旧回执继续保留，不混用 |
-| 准备失败，尚无封存 | 定位失败后用同版本、同候选重试；没有完整封存就不能发布 |
+| 准备失败，尚无封存 | 定位失败后用同版本、同候选重试；没有完整封存就不能发布。Windows 检查失败时保留构建好的包，重试会核对包身份后只补跑缺少有效回执的检查；身份不符就丢弃重建 |
 | 已有封存，候选或渠道不匹配 | 停止并核对本次发布身份。已有版本不可换字节，需要新的发布意图和版本 |
 | 发布上传或首次公网回读中断 | 重跑原版本、原候选的发布。复用原封存；已切换则继续回读，尚需写入渠道时沿用原事务继续 |
 | 本机安装失败 | 尚未发布，公网清单未改动；修复后用同一条 ship 继续，已匹配回执的阶段会跳过 |

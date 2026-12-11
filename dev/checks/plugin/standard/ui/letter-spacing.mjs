@@ -51,7 +51,7 @@ export async function verifyLetterSpacing(browser, origin, output) {
         if (!view.touch) await page.addStyleTag({url:origin + '/desktop.css'});
         await page.addScriptTag({url:origin + '/vendor/marked.umd.js'});
         await page.addScriptTag({url:origin + '/vendor/purify.min.js'});
-        await page.addScriptTag({url:origin + '/js/components/html/markdown-renderer.js'});
+        await page.addScriptTag({url:origin + '/js/rendering/markdown-renderer.js'});
       }
       const geometry = await page.evaluate(async view => {
         const ui = await import('/js/ui/ui.js');

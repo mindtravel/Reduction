@@ -4,7 +4,7 @@ import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
 import com.mindtravel.reduction.app.desktophost.host.AccountHandler
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
@@ -259,7 +259,6 @@ internal class DesktopHttpRoutes(
                             if (request.optString("action") == "Begin") {
                                 if (request.optString("purpose") == "Annotation" && !toolPlugins.annotationAvailable()) throw CaptureFailure("PluginDisabled",403)
                                 if (request.optString("purpose") != "Realtime" && !asrReady()) throw CaptureFailure("NotConfigured")
-                                speech.stop(notify=false)
                             }
                             captures.command(request)
                         }
@@ -368,6 +367,7 @@ internal class DesktopHttpRoutes(
                             }
                         }
                     }
+                    "pairing-route" -> toolPlugins.pairingTransport("tailscale") ?: JSONObject.NULL
                     "phone-invitation" -> {
                         exchange.responseHeaders.set("Cache-Control", "no-store")
                         val action = args.getString("action")

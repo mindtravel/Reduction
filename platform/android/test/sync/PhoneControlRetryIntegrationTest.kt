@@ -67,8 +67,8 @@ class PhoneControlRetryIntegrationTest {
                     ChatSession(gateway, networkAttempts = 2, pause = {}).run(fixture.request, ToolRegistry(emptyList()),
                         object : ChatCallbacks {
                             override fun onToken(text: String) = Unit
-                            override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) = Unit
-                            override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) = Unit
+                            override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
+                            override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
                             override fun onRetrying(attempt: Int, attempts: Int) { retries++ }
                             override fun onCompleted(text: String) { completed = text }
                             override fun onFailed(message: String) { error(message) }

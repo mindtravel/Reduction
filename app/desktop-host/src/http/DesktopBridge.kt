@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -106,7 +106,6 @@ internal class DesktopBridge(
         "loadSettings" -> settings.loadForUi()
         "modelSettingsConflict" -> modelSettingsConflict { args.getString(0) }
         "resolveModelProfile" -> com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(args.getString(0), args.getString(1))
-        "installedModelProviders" -> JSONArray(toolPlugins.packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
         "saveSettings" -> saveSettings { args.getString(0) }
         "loadAppearance" -> appearance.export().toString()
         "setAppearance" -> appearance.set(args.getString(0), args.getString(1))
@@ -256,7 +255,6 @@ internal class DesktopBridge(
         if (id.isNotBlank()) personalLog.begin(id)
         if (method !in LOGGED_BRIDGE_CALLS) return
         val detail = when (method) {
-            "pcExec" -> "chars=" + args.optString(1).length
             "floatCard", "readCard",
             "exportCard", "attachCardFile", "attachTextFile", "showCardSource", "listCardSource" -> args.optString(0)
             else -> ""
@@ -270,7 +268,7 @@ internal class DesktopBridge(
             "saveSettings", "modelSettingsConflict", "clearHistory", "voiceStart", "voiceRelease", "voiceAsrFailed",
             "addCardSuggestion", "resolveCardSuggestion", "speak", "stopSpeaking",
             "attachCardFile", "attachTextFile", "stageCardAttachment",
-            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "pcExec", "reviewCardConflict",
+            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "reviewCardConflict",
             "checkUpdate", "installUpdate", "importCard", "showCardSource", "setWakeWordEnabled"
         )
 

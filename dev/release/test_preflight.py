@@ -87,6 +87,15 @@ class PathBudgetPreflightTest(unittest.TestCase):
         self.assertTrue(any("installed paths allow" in failure for failure in failures), failures)
         self.assertTrue(any("lib/" in failure and name in failure for failure in failures), failures)
 
+    def test_pinned_git_longest_path_fits_the_install_budget(self):
+        pin = preflight.bundle_windows_cards.git_pin()
+        longest = f"{preflight.bundle_windows_cards.GIT_BUNDLE}/{pin['longestPath']}"
+        budget = preflight.MAX_PATH - preflight.INSTALL_ROOT_BUDGET
+        self.assertLessEqual(len(longest), budget)
+        failures = []
+        preflight.check_path_budget(Path("/nonexistent"), failures)
+        self.assertFalse(any("shell/git/" in failure for failure in failures), failures)
+
     def test_packager_bundle_destinations_are_checked_even_before_staging(self):
         budget = preflight.MAX_PATH - preflight.INSTALL_ROOT_BUDGET
         long_name = "card-runtime/" + "b" * (budget + 1)

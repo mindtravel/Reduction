@@ -24,19 +24,25 @@ internal object PairingScanWebMessages {
             !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
 
         var pending: Request? = null
-        fun send(request: Request, result: String, code: String? = null) {
+        fun send(request: Request, result: String, parsed: PairingQrPayload.Value? = null) {
             if (web.url?.substringBefore('#')?.substringBefore('?') != PAGE) return
             val reply = JSONObject().put("id", request.id).put("result", result)
-            if (code != null) reply.put("code", code)
+            parsed?.let { value ->
+                reply.put("code", value.code).put("transport", value.transport)
+                value.route?.let { route ->
+                    reply.put("route", JSONObject().put("transport", "tailscale").put("host", route.host)
+                        .put("port", route.port).put("user", route.user).put("hostKey", route.hostKey))
+                }
+            }
             runCatching { request.reply.postMessage(reply.toString()) }
         }
         val scanner = activity.registerForActivityResult(ScanContract()) { result ->
             val request = pending ?: return@registerForActivityResult
             pending = null
             val raw = result.contents
-            val code = PairingQrPayload.code(raw)
+            val parsed = PairingQrPayload.parse(raw)
             when {
-                code != null -> send(request, "ok", code)
+                parsed != null -> send(request, "ok", parsed)
                 raw == null -> send(request, "cancelled")
                 else -> send(request, "invalid")
             }

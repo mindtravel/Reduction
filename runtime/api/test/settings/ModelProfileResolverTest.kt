@@ -71,12 +71,14 @@ class ModelProfileResolverTest {
         assertFalse(resolve(unconfigured).pairedCandidate)
     }
 
-    @Test fun uninstalledExtensionsCanBeVerifiedRemotelyButUnknownNamesCannot() {
-        val ext = profile(plugin="ext-fixture")
-        assertFalse(resolve(ext).known)
-        assertEquals("desktop",resolve(ext,facts=paired(plugin="ext-fixture")).route)
-        val unknown = profile(plugin="not-installed")
-        assertEquals("none",resolve(unknown,facts=paired(plugin="not-installed")).route)
+    @Test fun anAddressOutsideTheCatalogueIsACustomCompletionsEndpoint() {
+        val custom = profile(plugin="ext-fixture")
+        assertTrue(resolve(custom).known)
+        assertEquals("local", resolve(custom).route)
+        assertTrue(resolve(custom).canServePaired)
+        val blank = RoleModelProfile("ext-fixture", mapOf("ext-fixture" to ModelApi()))
+        assertEquals("missing_base", resolve(blank).reason)
+        assertFalse(resolve(blank).localReady)
     }
 
     @Test fun changedFactsAndDraftsInvalidatePriorResolution() {

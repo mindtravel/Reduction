@@ -37,9 +37,9 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVari
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
@@ -96,10 +96,18 @@ class DesktopSuperAgentWorkspaceHost(
     requestAttachments: RequestAttachments? = null,
     requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     cardExists: (String) -> Boolean = { false },
+    questions: WorkspaceQuestions? = null,
+    /** A harness may narrow the tools a session is offered without touching the engine. */
+    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
+    /** The beta harness states a host-level cause in the conversation instead of the model wording it. */
+    private val hostCause: (String) -> Unit = {},
+    /** A host fact with no master turn behind it, written straight into the conversation. */
+    private val hostNotice: (String) -> Unit = {},
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins), gateway, diagnostic, observation)
+    private val failures = HostFailures({ type, value -> observation(null, type, value) }, hostCause, hostNotice)
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), gateway, diagnostic, observation, failures)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
@@ -108,7 +116,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        requestAttachments, requestTool, cardExists
+        requestAttachments, questions, requestTool, cardExists
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null
@@ -131,6 +139,9 @@ class DesktopSuperAgentWorkspaceHost(
     }
 
     override fun configured() = models.configured(owner)
+
+    /** What a chat turn must be told when the selected role models cannot start the master session. */
+    internal fun roleModelProblem(): String? = models.configurationProblem(owner)
 
     private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? {
         checkWorkspace(runtime.config.workspace)
@@ -158,7 +169,8 @@ class DesktopSuperAgentWorkspaceHost(
                 ticket(runtime,info)
                 return models.open(runtime, info) { ticket(runtime, info) }
             }
-            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=toolBindings.bind(runtime,info,cancellation,shellJobs,subagents)
+            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
+                wrapTools(info,toolBindings.bind(runtime,info,cancellation,shellJobs,subagents))
             override fun recoverToolResult(info:SessionInfo,intent:SessionToolIntent):HarnessToolResult? {
                 ticket(runtime,info)
                 return receipts.recover(runtime,info,intent)
@@ -172,7 +184,7 @@ class DesktopSuperAgentWorkspaceHost(
 
     private val executionDirectories = SuperAgentExecutionDirectories(
         platform, commandRunner, binding.project, root, protectedRoots, settings, grants, { checkWorkspace(binding.workspace) },
-        ::executionFile, ::environmentVariables, commandAccess, io, ::observe,
+        ::executionFile, ::environmentVariables, commandAccess, io, ::observe, failures,
     )
 
     override fun directories(runtime: WorkspaceRuntime): WorkspaceDirectories = executionDirectories.bind(runtime)
@@ -189,7 +201,8 @@ class DesktopSuperAgentWorkspaceHost(
             subagents?.stop()?.toCompletableFuture() ?: CompletableFuture.completedFuture(Unit)).thenApply { Unit }
     private fun executionFile(path:String)=executionFiles.computeIfAbsent(path){platform.executionFile(it)}.canonicalFile
     /** Platform assembly uses the same real Windows/WSL conversion as tools and preparation. */
-    fun executionDirectory(path:String):File { checkWorkspace(binding.workspace);return executionFile(path) }
+    override fun executionDirectory(path:String):File { checkWorkspace(binding.workspace);return executionFile(path) }
+    override fun workspaceRoot():File { checkWorkspace(binding.workspace);return root }
     /** Upstream declared public values only; ambient worker process variables never enter prompt text. */
     override fun publicEnvironment(runtime:WorkspaceRuntime,ticket:Ticket?):List<PromptVariable> {
         checkWorkspace(runtime.config.workspace)
@@ -218,12 +231,24 @@ class DesktopSuperAgentWorkspaceHost(
         (workerEnvironment+publicEnvironment(runtime,ticket).associate{it.key to it.value}).filterKeys(::publicVariableName)
             .also { values->require(values.values.none{it.contains('\u0000')}) }
     override fun environment(ticket:Ticket)=environmentVariables(requireNotNull(owner) { "Workspace host has not been bound" },ticket)
-    override fun sourceLink(trigger: Trigger) = source.sourceLink(trigger)
+    /** A trigger with no Source channel has no link; the beta master's own messages are one such source. */
+    override fun sourceLink(trigger: Trigger): CompletionStage<Map<String, String>> =
+        if (trigger.channel == null) CompletableFuture.completedFuture(emptyMap()) else source.sourceLink(trigger)
     override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
         access.readRepository(path, directory, signal)
     override fun checkedImText(text:String)=validateImText(text)
     override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
-    override fun observe(type:String,data:JSONObject)=observation(null,type,JSONObject(data.toString()))
+    override fun observe(type:String,data:JSONObject) {
+        if(type=="ticket.ended") {
+            val event=data.optJSONObject("data") ?: data
+            val ticketId=event.optString("ticketId")
+            val by=event.optString("by");val outcome=event.optString("outcome")
+            val runtime=owner
+            if(ticketId.isNotEmpty() && runtime!=null && (by=="human" || outcome=="stopped"))
+                failures.stopped(runtime,ticketId,event.optString("reason").ifEmpty{outcome.ifEmpty{"stopped"}})
+        }
+        observation(null,type,JSONObject(data.toString()))
+    }
     companion object {
         const val CONVERSATION="assistant-main"
         private fun publicVariableName(name:String):Boolean {

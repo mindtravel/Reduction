@@ -1,4 +1,4 @@
-import { appendCardLinkText } from './js/features/cards/card-link-text.js';
+import { renderText } from './js/rendering/text.js';
 
 const labels = {
   working:'已派工', 'working/queued':'等待执行器', idle:'等待后续', interrupted:'执行器已中断',
@@ -16,7 +16,7 @@ const button = (text, action) => {
 };
 
 /** Native Core records and real Session facts; no legacy Plan or review inference. */
-export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail}) {
+export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail, desktop=false}) {
   // These controls belong to the native resource view, not the directory's horizontal row.
   if(!target.ownerDocument.getElementById('native-workspace-style')){
     const style=node('style',`
@@ -36,7 +36,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
   const master=data.master || {}, status=master.turnStatus?.state;
   const summary=node('p', master.running ? '主会话正在处理' :
     master.lastError && status==='failed' ? '主会话执行失败' :
-    master.needsResume ? '主会话等待恢复' : master.exists ? '主会话空闲' : '等待工作区模型配置');
+    master.needsResume ? '主会话等待恢复' : master.exists ? '主会话空闲' : (desktop?'等待模型配置':'等待工作区模型配置'));
   summary.dataset.nativeSessionStatus=master.running?'running':status || 'unavailable';
   target.append(summary);
   if(master.lastError?.message)target.append(node('p','最近一次错误：'+master.lastError.message,'chief-error'));
@@ -46,7 +46,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
   if(typeof data.text==='string'){
     target.append(button('返回任务',back));
     const body=node('div',undefined,'chief-detail');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
-    appendCardLinkText(body,data.text);target.append(body);
+    renderText(body,data.text);target.append(body);
     if(data.next_query)target.append(button('下一段',()=>read(data.next_query)));
     return;
   }
@@ -74,7 +74,9 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
       actions.append(act('重试',()=>change('retry',ticket.ticket_id)));
     item.append(actions);target.append(item);
   }
-  if(!tickets.length)target.append(node('p','暂无工单。可以在对话中点名这个工作区并说明需求。'));
+  if(!tickets.length)target.append(node('p',desktop?
+    '暂无工单。可以在对话中点名这个文件夹并说明需求。':
+    '暂无工单。可以在对话中点名这个工作区并说明需求。'));
   const offset=Number(data.offset || 0);
   if(offset>0 || data.has_more){
     const navigation=node('div',undefined,'chief-pager');

@@ -1,4 +1,4 @@
-.card-pdf-dialog { width:min(1100px,96vw); max-width:96vw; max-height:92dvh; box-sizing:border-box; overflow:auto; background:var(--panel,#171717); color:var(--text,#eee); padding:16px; border:1px solid #777; border-radius:10px; }
+.card-pdf-dialog { width:min(1100px,96vw); max-width:96vw; max-height:92dvh; box-sizing:border-box; overflow:auto; background:var(--panel,#171717); color:var(--text,#eee); padding:16px; border:1px solid var(--border, #777); border-radius:10px; }
 .card-pdf-dialog [hidden] { display:none; }
 .card-pdf-dialog header,.card-pdf-dialog nav,.card-pdf-dialog form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
 .card-pdf-dialog header { justify-content:space-between; }
@@ -21,7 +21,8 @@
 .card-pdf-layout aside { max-height:64dvh; overflow:auto; }
 .card-pdf-layout h3 { font-size:1em; margin:0 0 8px; }
 .card-pdf-layout textarea { width:100%; min-height:4em; box-sizing:border-box; padding:.5em; margin:.4em 0; }
-.card-pdf-layout blockquote { margin:.5em 0; padding-inline-start:.6em; border-inline-start:2px solid #888; white-space:pre-wrap; }
+.card-pdf-layout blockquote { position:relative; margin:.5em 0; padding-inline-start:.6em; border-inline-start:2px solid transparent; white-space:pre-wrap; --divider-color:var(--accent); }
+.card-pdf-layout blockquote::before { content:""; position:absolute; inset-block:0; inset-inline-start:0; inline-size:var(--divider-weight); background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center; pointer-events:none; }
 @media(max-width:680px) {
   .card-pdf-layout { grid-template-columns:minmax(0,1fr); }
   .card-pdf-viewport { max-height:52dvh; }

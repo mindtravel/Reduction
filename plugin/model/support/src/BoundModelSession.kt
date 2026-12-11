@@ -11,10 +11,9 @@ import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
 import com.mindtravel.reduction.runtime.api.model.ToolArguments
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
-import com.mindtravel.reduction.runtime.api.model.validateModelCalls
+import com.mindtravel.reduction.runtime.api.model.validateModelCallEnvelope
 
 import java.util.concurrent.locks.ReentrantLock
-import org.json.JSONObject
 
 /** Shared lifecycle mechanics; provider state is owned exclusively by the concrete session. */
 abstract class BoundModelSession(final override val binding: ModelBinding) : ModelSession {
@@ -109,10 +108,9 @@ class ModelOutput {
             if (input.requirement == ToolRequirement.NONE || input.tools.none { it.name == name })
                 throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型返回未声明的工具")
             val arguments = part.arguments.toString()
-            try { JSONObject(arguments) } catch (error: Exception) { throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具参数不是完整 JSON 对象", error) }
             ToolCall(id, name, arguments)
         }
-        validateModelCalls(result, input.tools, input.requirement, input.messages)
+        validateModelCallEnvelope(result, input.tools, input.requirement, input.messages)
         if (result.isEmpty() && text.isBlank()) {
             val message = "模型未返回内容或工具调用"
             throw if (confirmedCompletion && finish == "stop") ModelFailure.confirmedEmptyOutput(message)

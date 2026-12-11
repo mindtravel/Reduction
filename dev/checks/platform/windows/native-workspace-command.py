@@ -71,14 +71,19 @@ class NativeWorkspaceContract(unittest.TestCase):
         (self.private / "only.txt").write_text("excluded")
         (self.readonly / "only.txt").write_text("readable")
 
-    def command(self, argv, env=None, cwd=None, cancel=False, timeout=8000, entry=dispatcher, mounts=None, trace=None):
+    def command(self, argv, env=None, cwd=None, cancel=False, timeout=8000, entry=dispatcher, mounts=None,
+                excluded=None, staging=None, trace=None, process_env=None):
         request = dict(argv=argv, cwd=str(cwd or self.work), environment=env or {},
                        mounts=mounts or [dict(path=str(self.work), writable=True),
                                dict(path=str(self.readonly), writable=False)],
-                       excluded=[str(self.private)], timeoutMs=timeout)
+                       excluded=[str(self.private)] if excluded is None else excluded,
+                       timeoutMs=timeout)
+        if staging is not None:
+            request["stagingRoot"] = str(staging)
         launcher = [__file__, "--shell", args.shell, "--git", args.git, "--trace", trace] if trace else [entry]
+        child_env = None if process_env is None else {**os.environ, **process_env}
         child = subprocess.Popen([sys.executable, "-I", "-B", *launcher], stdin=subprocess.PIPE,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env)
         try:
             child.stdin.write(json.dumps(request).encode() + b"\n")
             child.stdin.flush()
@@ -129,12 +134,36 @@ class NativeWorkspaceContract(unittest.TestCase):
     def test_git_verification_can_run_without_a_shell_binary(self):
         git_only = self.base / "git-only"
         git_only.mkdir()
-        for name in ("workspace_command.py", "workspace_stage.py", "ReductionWorkspace.exe"):
+        for name in ("workspace_command.py", "workspace_stage.py", "workspace_paths.py", "ReductionWorkspace.exe"):
             shutil.copy2(dispatcher.parent / name, git_only / name)
         verified = self.command(["reduction-verify-git", str(self.work), "write"],
                                 entry=git_only / dispatcher.name)
         self.assertEqual(verified["exitCode"], 1)
         self.assertTrue((self.work / ".git/HEAD").exists())
+
+    def test_bundled_git_is_the_runtime_without_path_or_override(self):
+        git_root = (dispatcher.parent / "git").resolve()
+        manifest = json.loads((git_root / "manifest.json").read_text(encoding="utf-8"))
+        bundled = (git_root / manifest["entry"]).resolve()
+        self.assertTrue(bundled.is_file(), "the package must ship Git under shell/git")
+        probe = subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import importlib.util,sys;"
+             "spec=importlib.util.spec_from_file_location('workspace_command', sys.argv[1]);"
+             "module=importlib.util.module_from_spec(spec);"
+             "spec.loader.exec_module(module);"
+             "print(module.git_runtime())",
+             str(dispatcher)],
+            capture_output=True, text=True, env={**os.environ, "REDUCTION_GIT": "", "PATH": ""})
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        resolved = Path(probe.stdout.strip()).resolve()
+        self.assertTrue(resolved.is_relative_to(git_root), (resolved, git_root))
+        ticket = self.work / "bundled-ticket"
+        ticket.mkdir()
+        record = self.command(["reduction-verify-git", str(self.work), "write"], cwd=ticket,
+                              process_env={"REDUCTION_GIT": "", "PATH": ""})
+        self.assertEqual(record["exitCode"], 1, record)
+        self.assertTrue((self.work / ".git/HEAD").is_file())
 
     def test_git_verification_never_reads_or_enumerates_large_project_contents(self):
         size = 17 << 30
@@ -262,6 +291,57 @@ class NativeWorkspaceContract(unittest.TestCase):
         denied = self.command(["/bin/sh", "-ec", 'printf modified > "$READ_DIR/only.txt"'], env)
         self.assertNotEqual(denied["exitCode"], 0)
         self.assertEqual((self.readonly / "only.txt").read_text(), "readable")
+
+    def test_broad_profile_keeps_staging_and_application_data_private(self):
+        # A person may authorize their whole profile. The fixture then contains the system
+        # temp directory, the application data directory and two narrower folders.
+        profile = self.base / "profile"
+        profile.mkdir()
+        appdata = profile / "AppData/Local/Reduction-beta"
+        appdata.mkdir(parents=True)
+        staging = appdata / "command-staging"
+        other = staging / "another-command"
+        other.mkdir(parents=True)
+        sentinel = other / "sentinel.txt"
+        sentinel.write_text("STAGING-SENTINEL")
+        secret = appdata / "personal.sqlite3"
+        secret.write_text("APP-DATA-SECRET")
+        temp = profile / "Temp"
+        temp.mkdir()
+        read_only = profile / "read-only"
+        read_only.mkdir()
+        read_only_file = read_only / "only.txt"
+        read_only_file.write_text("readable")
+        writable = profile / "narrow-writable"
+        writable.mkdir()
+        ticket = profile / "ticket"
+        ticket.mkdir()
+        environment = {"APP_DATA_FILE": str(secret), "OTHER_STAGING": str(sentinel),
+                       "READ_ONLY_FILE": str(read_only_file), "NARROW_WRITABLE": str(writable)}
+        mounts = [dict(path=str(profile), writable=True),
+                  dict(path=str(read_only), writable=False),
+                  dict(path=str(writable), writable=True)]
+        process_env = {"TEMP": str(temp), "TMP": str(temp)}
+        record = self.command(["/bin/sh", "-ec",
+            'test ! -e "$APP_DATA_FILE" && test ! -e "$OTHER_STAGING" && test -f "$READ_ONLY_FILE" && '
+            '! printf blocked > "$READ_ONLY_FILE.new" 2>/dev/null && '
+            'printf written > "$NARROW_WRITABLE/result.txt" && printf broad > broad.txt'],
+            env=environment, cwd=ticket, mounts=mounts, excluded=[str(appdata)],
+            staging=staging, process_env=process_env)
+        self.assertEqual(record["exitCode"], 0, record)
+        self.assertEqual(secret.read_text(), "APP-DATA-SECRET")
+        self.assertEqual(sentinel.read_text(), "STAGING-SENTINEL")
+        self.assertEqual(read_only_file.read_text(), "readable")
+        self.assertFalse((read_only / "only.txt.new").exists())
+        self.assertEqual((writable / "result.txt").read_text(), "written")
+        self.assertEqual((ticket / "broad.txt").read_text(), "broad")
+        self.assertEqual([path.name for path in staging.glob("reduction-command-*")], [])
+
+        # The same staging inside a broad mount is refused until the host excludes it.
+        with self.assertRaisesRegex(RuntimeError, "overlaps private staging"):
+            self.command(["/bin/sh", "-ec", "printf ran > ran"], cwd=ticket, mounts=mounts,
+                         excluded=[], staging=staging, process_env=process_env)
+        self.assertFalse((ticket / "ran").exists())
 
     def test_cancelled_work_is_not_published(self):
         result = self.command(["/bin/sh", "-ec", "echo pending > transient; while :; do :; done"], cancel=True)

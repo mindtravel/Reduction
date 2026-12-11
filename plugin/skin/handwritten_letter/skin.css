@@ -24,12 +24,9 @@ html[data-skin="handwritten_letter"] {
   --letter-slip: #efdfd0;
   --letter-seam: clamp(17px, 5%, 37px);
   --letter-seam-end: calc(var(--letter-seam) + 4px);
-  --letter-writing: linear-gradient(to right,
-    #4f382510 0, transparent 10px,
-    transparent calc(var(--letter-seam) - 1px),
-    var(--letter-margin) calc(var(--letter-seam) - 1px) var(--letter-seam),
-    transparent var(--letter-seam) calc(var(--letter-seam) + 3px),
-    #dcb3a2 calc(var(--letter-seam) + 3px) var(--letter-seam-end),
+  --letter-writing: linear-gradient(calc(90deg + var(--divider-slant)),
+    transparent calc(var(--letter-seam-end) - var(--divider-weight)),
+    var(--letter-margin) calc(var(--letter-seam-end) - var(--divider-weight)) var(--letter-seam-end),
     transparent var(--letter-seam-end));
   --card-paper-image: none;
 }
@@ -60,12 +57,23 @@ html[data-skin="handwritten_letter"] .messages {
   }
 }
 
-html[data-skin="handwritten_letter"] :is(.topbar, .composer, .sheet-header, .card-library-actions, #cardTools) {
+html[data-skin="handwritten_letter"] :is(.topbar, .composer, .sheet-header, .card-library-actions) {
   background: var(--panel);
   border-color: var(--border);
 }
-html[data-skin="handwritten_letter"] .topbar { border-bottom: 3px double var(--border); }
-html[data-skin="handwritten_letter"] .composer { border-top: 1px solid var(--border); }
+html[data-skin="handwritten_letter"] #cardTools {
+  background: var(--panel);
+  border-color: var(--border);
+}
+html[data-skin="handwritten_letter"] .topbar { position: relative; border-bottom: 3px solid transparent; }
+html[data-skin="handwritten_letter"] #settingsSheet .sheet-header { border-bottom-color: transparent; }
+html[data-skin="handwritten_letter"] .topbar::after {
+  content: ""; position: absolute; inset-inline: 0; inset-block-end: -3px;
+  block-size: var(--divider-weight); background: var(--divider-color);
+  transform: rotate(var(--divider-slant)); transform-origin: center; pointer-events: none;
+}
+html[data-skin="handwritten_letter"] .composer { border-top: 1px solid transparent; }
+html[data-skin="handwritten_letter"] .card-library-actions { border-top-color: transparent; }
 @media (max-width: 520px) {
   html[data-skin="handwritten_letter"] .topbar { flex-wrap: wrap; row-gap: 4px; }
   html[data-skin="handwritten_letter"] .topbar .brand { flex: 0 0 100%; order: 1; }
@@ -82,14 +90,27 @@ html[data-skin="handwritten_letter"] .empty-icon { border: 0; }
 html[data-skin="handwritten_letter"] .empty-icon .glyph { width: 45px; }
 
 html[data-skin="handwritten_letter"] .msg-row .bubble {
+  position: relative;
   max-inline-size: min(93%, 39rem);
   padding: .36em .22em .42em .74em;
   border: 0;
-  border-inline-start: 2px solid var(--letter-margin);
+  border-inline-start: 2px solid transparent;
   border-radius: 0;
   background: transparent;
+  --divider-color: var(--letter-margin);
   color: var(--text);
   line-height: var(--type-leading-prose);
+}
+html[data-skin="handwritten_letter"] .msg-row:not(.user) .bubble::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--divider-weight);
+  background: var(--divider-color);
+  transform: rotate(var(--divider-slant));
+  transform-origin: center;
+  pointer-events: none;
 }
 html[data-skin="handwritten_letter"] .msg-row.user .bubble {
   position: relative;
@@ -114,7 +135,12 @@ html[data-skin="handwritten_letter"] :is(.mini-btn, .composer-hint, .pc-pill.off
 html[data-skin="handwritten_letter"] .pc-pill.online { color: var(--accent); }
 html[data-skin="handwritten_letter"] .pc-pill.connecting { color: #78552d; }
 
-html[data-skin="handwritten_letter"] .directory-row { border-bottom: 1px solid var(--border); }
+html[data-skin="handwritten_letter"] .directory-row { position: relative; border-bottom: 1px solid transparent; }
+html[data-skin="handwritten_letter"] .directory-row::after {
+  content: ""; position: absolute; inset-inline: 0; inset-block-end: 0;
+  block-size: var(--divider-weight); background: var(--divider-color);
+  transform: rotate(var(--divider-slant)); transform-origin: center; pointer-events: none;
+}
 html[data-skin="handwritten_letter"] .directory-row:enabled:hover { background: var(--panel-2); }
 html[data-skin="handwritten_letter"] #cardTools .text-btn:not(select) { color: var(--text); }
 html[data-skin="handwritten_letter"] #cardTools #cardDelete { color: var(--danger); }

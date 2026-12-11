@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.host
 
-import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspaceHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
 import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentHarness
 
 import com.mindtravel.reduction.runtime.api.workflow.TaskHarness

@@ -125,18 +125,25 @@ class SystemPromptTest {
         assertEquals("unchanged-label",settings.promptLibrary.forAssistant()?.model)
     }
 
-    @Test fun packagedAssistantRequiresBothSpeechAndBodyInThatOrder() {
+    // Decided 2026-12-10 after session f06c8f86: the prompt says which tool answers the user,
+    // because a model that cannot be forced to call a tool otherwise writes plain text. How to
+    // fill the fields stays in the tool's own description, which the user owns and revises.
+    @Test fun packagedAssistantNamesTheReplyToolAndLeavesItsFieldsToTheTool() {
         PromptSources.clear()
         val body = PromptPack.resource("workflow/assistant").body
-        assertTrue("The final response must require both fields", body.contains("两个标记都不能省略"))
-        assertTrue("The speech field must precede the full body", body.indexOf("【口播】") in 0 until body.indexOf("【正文】"))
-        assertTrue(body.contains("顺序固定"))
-        assertTrue(body.contains("口播不是正文的截断或复述"))
-        assertTrue(body.contains("完成工具后的最终答复必须重新以【口播】开始"))
+        val tool = com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool().spec
+        assertEquals("submit_reply", tool.name)
+        assertTrue("The prompt names the tool that answers the user", body.contains(tool.name))
+        for (field in listOf("summary", "spoken", "full_reply")) assertFalse(body.contains(field))
+        assertFalse("The old marker protocol is not a prompt contract", body.contains("【口播】"))
+        assertEquals(listOf("summary", "spoken", "full_reply"), tool.parameters.map { it.name })
+        assertFalse("Only the full reply is optional",
+            tool.parameters.first { it.name == "full_reply" }.required)
+        assertTrue(tool.parameters.filterNot { it.name == "full_reply" }.all { it.required })
         for (canDelegate in listOf(false, true)) {
             val prompt = SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑", canDelegate)
-            assertTrue(prompt.contains("两个标记都不能省略"))
-            assertTrue(prompt.indexOf("【口播】") < prompt.indexOf("【正文】"))
+            assertTrue(prompt.contains(tool.name))
+            assertFalse(prompt.contains("【口播】"))
         }
     }
 
@@ -155,7 +162,7 @@ class SystemPromptTest {
             repeat(2) {
                 PromptSources.configure(root)
                 assertEquals(packaged.source, PromptPack.resource("workflow/assistant").source)
-                assertTrue(SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑").contains("两个标记都不能省略"))
+                assertTrue(SystemPrompt.build(PromptPack, AppSettings(), "2026-11-30", "电脑").contains("运行在电脑上的对话助手"))
                 org.junit.Assert.assertArrayEquals("Resolving an old default must preserve its original bytes", before, original.readBytes())
                 PromptSources.clear()
             }
@@ -184,15 +191,16 @@ class SystemPromptTest {
 
     @Test fun enabledAssistantUsesTheShortDialogueInstructions() {
         val prompt = SystemPrompt.build(PromptPack, AppSettings(),"2026-01-02","电脑",canDelegate=true)
-        assertTrue(prompt.contains("向工作区发送请求"))
+        // The dialogue instructions state goals; which tool does what is in the tool declarations.
+        assertTrue(prompt.contains("把用户的完整需求整理好交给对应的工作区"))
+        assertFalse("The list of things that must be handed over is gone", prompt.contains("必须派工"))
         assertFalse(prompt.contains("Chief"))
         assertFalse(prompt.contains("delegate_task"))
         listOf("run_agent","read_card","zhihu_cli","web_search","calculator").forEach { assertFalse(prompt.contains(it)) }
     }
 
     @Test fun unavailableDelegationLeavesChatToolFree() {
-        val settings = AppSettings(opencodeEnabled = true, opencodeWriteEnabled = true,
-            webSearchEnabled = true, calculatorEnabled = true)
+        val settings = AppSettings(webSearchEnabled = true, calculatorEnabled = true)
         val system = SystemPrompt.build(PromptPack, settings, "2026-01-02", "电脑")
         assertTrue(system.contains("纯聊天"))
         for (tool in listOf("run_agent", "web_search", "calculator", "read_card")) {

@@ -58,7 +58,7 @@ class LibrarySettings(private val store: PersonalStore,
 
     private fun decode(raw: String?): AppSettings {
         if (raw == null) return AppSettings()
-        val local = JSONObject(raw).apply { remove("pcProject") }
+        val local = JSONObject(raw).apply { setOf("pcProject", "opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled").forEach(::remove) }
         val all = AppSettings().toJson()
         val required = all.keySet() - portableFields - "roleModels"
         require(local.keySet() == required || local.keySet() == required + "roleModels") { "本机设置字段与当前格式不符；原记录已保留" }
@@ -177,7 +177,8 @@ class LibrarySettings(private val store: PersonalStore,
     fun save(cipher: SettingsCipher, proposed: AppSettings, original: AppSettings,
              context: JSONObject? = null, beforeCommit: (AppSettings) -> Unit = {}): String {
         bindCipher(cipher)
-        val snapshot = store.transaction {
+        // beforeCommit is a caller callback that may run before the first write.
+        val snapshot = store.writeTransaction {
             lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             val current = readSettings(cipher)
             if (context != null) {

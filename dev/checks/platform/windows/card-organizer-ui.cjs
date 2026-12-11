@@ -1,4 +1,5 @@
 const { postCards } = require('../../support/card-write-fixture.cjs');
+const { openFolderTasks } = require('../../support/browser/folder-task-entry.cjs');
 const assert = require('node:assert/strict');
 
 module.exports = async function verifyOrganizerUI(host, post) {
@@ -10,7 +11,7 @@ module.exports = async function verifyOrganizerUI(host, post) {
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}});
     await page.goto(host);
-    await page.locator('#openChief').click();
+    await openFolderTasks(page,'alpha');
     const tasks=page.locator('#runRows');
     await page.locator('#userQuestionButton').click();
     const questionDialog=page.locator('#userQuestionPopover[open]');
@@ -21,12 +22,11 @@ module.exports = async function verifyOrganizerUI(host, post) {
     });
     await questionDialog.getByRole('textbox',{name:'你的回答'}).waitFor();
     await questionDialog.getByRole('button',{name:'关闭',exact:true}).click();
-    await tasks.locator('[data-workspace="alpha"]').click();
     await tasks.getByRole('button',{name:'@alpha',exact:true}).click();
     const addressed=page.locator('#textInput');assert.equal(await addressed.inputValue(),'@alpha ');
     await addressed.fill('@be');await page.getByRole('option',{name:'@beta',exact:true}).click();
     assert.equal(await addressed.inputValue(),'@beta ');
-    await addressed.fill('');await page.locator('#openChief').click();
+    await addressed.fill('');
     await tasks.getByText('Scoped delivery',{exact:true}).click();
     await tasks.locator('.question-entry').click();
     await questionDialog.locator('form.user-question strong').waitFor();
@@ -94,12 +94,7 @@ module.exports = async function verifyOrganizerUI(host, post) {
     assert((await draft.inputValue()).includes(title));
     await page.locator('#sendBtn').click();
     await page.getByText('卡片整理已交办',{exact:true}).first().waitFor();
-    await page.locator('#openChief').click();
-    const backToDirectory=tasks.getByRole('button',{name:'工作区',exact:true});
-    const beta=tasks.locator('[data-workspace="beta"]');
-    await backToDirectory.or(beta).first().waitFor();
-    if(await backToDirectory.isVisible())await backToDirectory.click();
-    await tasks.locator('[data-workspace="beta"]').click();
+    await openFolderTasks(page,'beta');
     await tasks.getByText('Organize fixture',{exact:true}).last().click();
     await tasks.getByRole('button',{name:'查看整理建议'}).click({timeout:20000});
     const dialog=page.getByRole('dialog');

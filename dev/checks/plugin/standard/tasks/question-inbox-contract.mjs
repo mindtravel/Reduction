@@ -265,8 +265,16 @@ async function taskEntries(desktop) {
   const [first,second]=questionSamples();
   const a={...first,viewKind:'order'},b={...second,project:first.project,version:first.version,viewKind:'chief'};
   await setup((desktop?'desktop':'phone')+'-task-entries',{desktop,questions:[a,b]});
-  await page.click('#openChief');await page.waitForSelector('#runRows [data-workspace="alpha"]');
-  await page.click('#runRows [data-workspace="alpha"]');await page.waitForSelector('#runRows [data-task-kind="order"]');
+  if(desktop){
+    // Desktop opens a folder's tasks from the card directory's folder row, not a 任务 tab.
+    await page.click('#tabCards');
+    await page.waitForSelector('#cardList .card-folder[data-folder="alpha"] .directory-manage');
+    await page.click('#cardList .card-folder[data-folder="alpha"] .directory-manage');
+  }else{
+    await page.click('#openTasks');await page.waitForSelector('#runRows [data-workspace="alpha"]');
+    await page.click('#runRows [data-workspace="alpha"]');
+  }
+  await page.waitForSelector('#runRows [data-task-kind="order"]');
   await page.click('#runRows [data-task-kind="order"]');await page.waitForSelector('#runRows .question-entry');
   await edge('QI01',async()=>{await page.click('#runRows .question-entry');await waitState('open');assert.equal(await selected(),questionKey(a));});
   assert((await page.$eval(popup+' .question-source',el=>el.textContent)).includes('alpha'));
@@ -304,7 +312,8 @@ async function layout({desktop,width,skin}) {
   const questions=questionSamples();questions[0].text=questions[0].decision='请确认合成资料中的这一项边界。'.repeat(12);
   await setup('layout-'+width+'-'+skin,{desktop,width,height:desktop?900:844,skin,questions});
   scene.headerControls=await page.evaluate(desktop=>{
-    const ids=['tabStream','tabCards','openChief','settingsBtn','userQuestionButton',...(!desktop?['pcPill','updatePill']:[])];
+    // Desktop has no top-level 任务 tab; the question trigger is its own top-bar control.
+    const ids=['tabStream','tabCards',...(!desktop?['openTasks']:[]),'settingsBtn','userQuestionButton',...(!desktop?['pcPill','updatePill']:[])];
     return ids.map(id=>{const el=document.getElementById(id),r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
       return {id,visible:el.checkVisibility(),x:r.x,right:r.right,y:r.y,bottom:r.bottom,reachable:hit===el||el.contains(hit)};});
   },desktop);
@@ -317,13 +326,13 @@ async function layout({desktop,width,skin}) {
       const popup=document.getElementById('userQuestionPopover'),trigger=document.getElementById('userQuestionButton');
       return {desktop,keyboard,viewport:{width:innerWidth,height:innerHeight,visualHeight:visualViewport?.height},
         scrollWidth:document.documentElement.scrollWidth,popup:box(popup),trigger:box(trigger),
-        skin:document.documentElement.dataset.skin,taskTab:document.getElementById('openChief')?.checkVisibility(),
+        skin:document.documentElement.dataset.skin,taskTab:document.getElementById('openTasks')?.checkVisibility(),
         pc:document.getElementById('pcPill')?.checkVisibility(),update:document.getElementById('updatePill')?.checkVisibility()};
     },{desktop,keyboard});
     assert(metrics.scrollWidth<=metrics.viewport.width+1,'Page horizontally overflowed');
     assert(metrics.popup.x>=3&&metrics.popup.right<=metrics.viewport.width-3,'Popover escaped horizontal viewport');
     assert(metrics.popup.y>=0&&metrics.popup.bottom<=metrics.viewport.height+1,'Popover escaped visible viewport');
-    assert.equal(metrics.skin,skin);assert.equal(metrics.taskTab,true);
+    assert.equal(metrics.skin,skin);assert.equal(Boolean(metrics.taskTab),!desktop);
     if(!desktop){assert(metrics.trigger.width>=44&&metrics.trigger.height>=44);assert.equal(metrics.pc,true);assert.equal(metrics.update,true);}
     else assert(metrics.trigger.height<=40);
     metrics.controls=[];

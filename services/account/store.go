@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	bucketAccounts    = "accounts"
-	bucketEnroll      = "enrollments"
-	bucketEnrollUsers = "enrollment-users"
-	bucketSessions    = "sessions"
-	bucketDevices     = "device-grants"
-	bucketDeviceCodes = "device-user-codes"
+	bucketAccounts      = "accounts"
+	bucketEnroll        = "enrollments"
+	bucketEnrollUsers   = "enrollment-users"
+	bucketSessions      = "sessions"
+	bucketDevices       = "device-grants"
+	bucketDeviceCodes   = "device-user-codes"
+	bucketPairingTokens = "pairing-tokens"
 )
 
 var (
@@ -71,7 +72,7 @@ func openStore(file string) (*store, error) {
 	}
 	err := s.write(func(tx *bolt.Tx) error {
 		for _, name := range []string{
-			bucketAccounts, bucketEnroll, bucketEnrollUsers, bucketSessions, bucketDevices, bucketDeviceCodes,
+			bucketAccounts, bucketEnroll, bucketEnrollUsers, bucketSessions, bucketDevices, bucketDeviceCodes, bucketPairingTokens,
 		} {
 			if _, err := tx.CreateBucketIfNotExists([]byte(name)); err != nil {
 				return err
@@ -345,6 +346,11 @@ func (s *store) prune(now int64) error {
 			if row.Expires <= now {
 				return row.Expires, remove(tx, bucketEnrollUsers, row.Username)
 			}
+			return row.Expires, nil
+		}, now); err != nil {
+			return err
+		}
+		if err := pruneRows(tx, bucketPairingTokens, func(row pairingRecord) (int64, error) {
 			return row.Expires, nil
 		}, now); err != nil {
 			return err

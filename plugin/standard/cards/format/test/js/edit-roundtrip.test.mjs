@@ -9,7 +9,7 @@ const markup = '<!doctype html><html><body>' +
   '<p id="notes">初稿</p><p id="annotations"><card-date>2026 年 11 月 27 日</card-date>' +
   '<card-private>作者的便签</card-private></p>' +
   '<table data-chart="bar"><tbody><tr><th>A</th><td>7</td></tr><tr><th>B</th><td>3</td></tr></tbody></table>' +
-  '<figure><img alt="观察图" data-attachment="media:' + imageId + '"><figcaption>旧图注</figcaption></figure>' +
+  '<figure><img alt="观察图" data-asset="a_' + imageId + '"><figcaption>旧图注</figcaption></figure>' +
   '<pre data-card-source="observation.cpp"><code>  a &lt; b &amp;&amp; b &gt; 0\n</code></pre>' +
   '</body></html>';
 
@@ -46,10 +46,18 @@ test('CARD edits one rendered document and reopens only its authored source', as
       const chart = doc.querySelector('.reduction-chart-output');
       const beforeBinding = doc.querySelector('#notes [data-reduction-field]').isContentEditable;
       editor.bind(doc);
+      const touchField = doc.querySelector('#notes [data-reduction-field]');
+      const pointerDown = new doc.defaultView.Event('pointerdown', {bubbles:true});
+      Object.defineProperty(pointerDown, 'pointerType', {value:'touch'});
+      touchField.dispatchEvent(pointerDown);
+      touchField.dispatchEvent(new doc.defaultView.MouseEvent('mousedown', {bubbles:true, button:0, detail:1}));
+      const touchKeepsEditable = touchField.isContentEditable;
+      touchField.dispatchEvent(new doc.defaultView.Event('pointerup', {bubbles:true}));
       window.editFixture = {doc, frame, image, chart, commits, attachmentIds, mount};
       return {
         beforeBinding,
         afterBinding:doc.querySelector('#notes [data-reduction-field]').isContentEditable,
+        touchKeepsEditable,
         commits:commits.length,
         chart:chart.innerText,
         hasCopyControl:Boolean(doc.querySelector('button[data-card-copy]')),
@@ -60,6 +68,7 @@ test('CARD edits one rendered document and reopens only its authored source', as
     }, {markup, imageId});
     assert.equal(initial.beforeBinding, false);
     assert.equal(initial.afterBinding, true);
+    assert.equal(initial.touchKeepsEditable, true);
     assert.equal(initial.commits, 0);
     assert.match(initial.chart, /A · 7/);
     assert.equal(initial.hasCopyControl, true);
@@ -72,7 +81,7 @@ test('CARD edits one rendered document and reopens only its authored source', as
       await page.evaluate(selector => {
         const doc = window.editFixture.doc;
         const handle = doc.querySelector(selector + ' [data-reduction-field]');
-        handle.focus();
+        doc.body.focus();
         const range = doc.createRange();
         range.selectNodeContents(handle);
         const selection = doc.getSelection();
@@ -104,7 +113,7 @@ test('CARD edits one rendered document and reopens only its authored source', as
         sameImage:doc.images[0] === image,
         chartUpdated:chart !== liveChart,
         chart:labels(liveChart),
-        text:doc.querySelector('#notes [data-reduction-field]').innerText,
+        text:(() => { const copy=doc.querySelector('#notes').cloneNode(true); copy.querySelector('.card-copy')?.remove(); return copy.textContent; })(),
         requests:[...attachmentIds],
       };
       const authored = new DOMParser().parseFromString(saved, 'text/html');
@@ -112,7 +121,7 @@ test('CARD edits one rendered document and reopens only its authored source', as
       await reopened.images[0].decode();
       return {
         live, saved, commitCount:commits.length,
-        authoredImage:authored.images[0].getAttribute('data-attachment'),
+        authoredImage:authored.images[0].getAttribute('data-asset'),
         runtimeNodes:authored.querySelectorAll('button, [contenteditable], [data-reduction-field], [data-reduction-block], ' +
           '[data-card-picture], .reduction-chart-output, .card-source-head, .card-copy-host, .text-table-scroll').length,
         reopened:{
@@ -135,7 +144,7 @@ test('CARD edits one rendered document and reopens only its authored source', as
       text:revisedParagraph, requests:[imageId],
     });
     assert.match(result.saved, /修订 &lt;b&gt;&amp; "注释"&lt;\/b&gt;/);
-    assert.equal(result.authoredImage, 'media:' + imageId);
+    assert.equal(result.authoredImage, 'a_' + imageId);
     assert.doesNotMatch(result.saved, /data:image|<meta[^>]*Content-Security-Policy/i);
     assert.equal(result.runtimeNodes, 0);
     assert.deepEqual(result.reopened, {

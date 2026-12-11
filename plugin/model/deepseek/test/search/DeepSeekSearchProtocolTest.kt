@@ -6,7 +6,7 @@ import com.mindtravel.reduction.plugin.model.deepseek.search.DeepSeekSearchApi
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.HttpStatusException
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -88,7 +88,7 @@ class DeepSeekSearchProtocolTest {
         }
         server.start()
         try {
-            val api = DeepSeekSearchApi(DeepSeekHttp(client, "http://127.0.0.1:${server.address.port}"))
+            val api = DeepSeekSearchApi(ModelHttp(client, "http://127.0.0.1:${server.address.port}"))
             val outcome = runCatching { api.search(sentinel, "protocol fixture", 3) }
             assertTrue("HTTP fixture did not finish sending its response", sent.await(5, TimeUnit.SECONDS))
             assertNull("HTTP fixture failed", handlerFailure.get())

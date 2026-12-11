@@ -1,0 +1,586 @@
+package com.mindtravel.reduction.app.desktopsuperagent.host
+
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
+import com.mindtravel.reduction.runtime.api.audio.SpeechController
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Dispatch, follow-ups and worker results through the real beta runtime and a fake gateway. */
+class BetaDispatchIntegrationTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun platform(root: File): CompanyPlatform = object : CompanyPlatform {
+        override val windows = false
+        override val configDir = File(root, "config").apply { mkdirs() }
+        override fun localPath(path: String) = File(path)
+        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
+        override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
+        override val cardProgramDirectory: File get() = File(root, "program")
+        override val cardPageSlicer = object : CardPageSlicer {
+            override fun pageCount(file: File) = 1
+            override fun slice(file: File, page: Int, heightPx: Int): ByteArray? = if (page == 1) file.readBytes() else null
+        }
+        override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
+        override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
+        override fun openFolder(folder: File) = Unit
+        override fun startLinuxWorkspaceScope(bootstrap: String): Process = error("no shell in this test")
+        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor {
+            ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
+                "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
+                "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
+        }
+    }
+
+    private class Gateway : ChatGateway {
+        val masterSystemPrompts = CopyOnWriteArrayList<String>()
+        val masterMessages = CopyOnWriteArrayList<String>()
+        val masterTools = CopyOnWriteArrayList<List<String>>()
+        val workerGate = CountDownLatch(1)
+        val workerRounds = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var workerMalformedFirst = false
+        @Volatile var workerFailure: Throwable? = null
+        @Volatile var workerReport: JSONObject? = null
+        @Volatile var echoWorkerSummary = false
+        @Volatile var stopOnFollowUp = false
+
+        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+            val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
+            val lastUser = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+            if (system.startsWith("你是这台电脑上的 Super-agent")) {
+                masterSystemPrompts += system
+                masterMessages += lastUser
+                masterTools += request.tools.map { it.name }
+                val prompt = runCatching { JSONObject(lastUser) }.getOrNull()
+                when {
+                    lastUser.contains("\"kind\":\"worker_report\"") -> {
+                        if (echoWorkerSummary) {
+                            val summary = prompt?.optString("summary").orEmpty().ifBlank { "第一张卡可以合并。" }
+                            submit(onEvent, summary, summary, summary)
+                        } else submit(onEvent, "第一张卡可以合并。", "整理完成。", "整理完成：第一张卡可以合并。")
+                    }
+                    stopOnFollowUp && prompt?.has("delivered_to") == true -> {
+                        val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
+                        routeStop(onEvent, prompt.getString("trigger_id"), ticketId)
+                        submit(onEvent, "已停止。", "已停止。")
+                    }
+                    else -> {
+                        val trigger = JSONObject(lastUser).getString("trigger_id")
+                        routeAccept(onEvent, trigger)
+                        submit(onEvent, if (JSONObject(lastUser).has("delivered_to"))
+                            "收到后续要求，已经交给正在做的工单。" else "已派工：先出整理清单。",
+                            if (JSONObject(lastUser).has("delivered_to")) "收到后续要求。" else "已派工。")
+                    }
+                }
+            } else {
+                runCatching { workerGate.await(10, TimeUnit.SECONDS) }
+                workerFailure?.let { throw it }
+                val round = workerRounds.incrementAndGet()
+                if (workerMalformedFirst && round == 1) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
+                        JSONObject().put("state", "ready").toString()))
+                } else {
+                    val report = workerReport ?: JSONObject().put("state", "ready").put("summary", "卡片已经整理好。")
+                        .put("deliverables", JSONArray())
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
+                        report.toString()))
+                }
+                onEvent(ChatStreamEvent.Finished("tool_calls"))
+                onEvent(ChatStreamEvent.Done)
+                return
+            }
+            onEvent(ChatStreamEvent.Finished("tool_calls"))
+            onEvent(ChatStreamEvent.Done)
+        }
+
+        private fun routeAccept(onEvent: (ChatStreamEvent) -> Unit, triggerId: String) {
+            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
+                .put("decisions", JSONArray().put(JSONObject()
+                    .put("kind", "accept").put("trigger_id", triggerId)
+                    .put("title", "整理卡片").put("worktree_name", "organize-cards")
+                    .put("acknowledgement", "先给你一份整理清单。"))).toString()))
+        }
+
+        private fun routeStop(onEvent: (ChatStreamEvent) -> Unit, triggerId: String, ticketId: String) {
+            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
+                .put("decisions", JSONArray().put(JSONObject()
+                    .put("kind", "stop").put("trigger_id", triggerId).put("ticket_id", ticketId)
+                    .put("reason", "用户要求停止"))).toString()))
+        }
+
+        private fun submit(onEvent: (ChatStreamEvent) -> Unit, summary: String, spoken: String,
+                           full: String? = null) {
+            onEvent(ChatStreamEvent.ToolCallDelta(1, UUID.randomUUID().toString(), "submit_reply",
+                StructuredReply(summary, spoken, full).toJson().toString()))
+        }
+    }
+
+    private inner class Fixture(val name: String) : AutoCloseable {
+        val data = folder.newFolder(name)
+        val config = File(data, "config").apply { mkdirs() }
+        val user = File(data, "user").apply { mkdirs() }
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val history = HistoryRepository(store, File(data, "context")) { null }
+        val cards = CardRepository(store, File(data, "card-cache"))
+        val gateway = Gateway()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val announcements = CopyOnWriteArrayList<Pair<String, String>>()
+        val beta = DesktopBetaWorkspace(data)
+        val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
+            "https://fixture.invalid/v1", "main", "fixture-key")))
+        val settings = AppSettings(
+            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            roleModels = RoleModels(profile, profile, profile))
+        private val settingsGateway = object : SettingsGateway { override fun load() = settings }
+        private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
+        private val ended = mutableMapOf<String, () -> Unit>()
+        private val speech = object : SpeechController {
+            override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { ended[id] = onEnd }
+            override fun push(id: String, text: String) = Unit
+            override fun restart(id: String) = Unit
+            override fun close(id: String) { ended.remove(id)?.invoke() }
+            override fun stop(notify: Boolean) = Unit
+        }
+        lateinit var conversation: Conversation
+        private lateinit var host: BetaConversationHost
+        private lateinit var owner: DesktopSuperAgent
+        private lateinit var harness: DesktopTaskHarnessHolder
+
+        init {
+            host = BetaConversationHost({ conversation })
+            owner = DesktopSuperAgent(
+                data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(), gateway,
+                CardSources(File(config, "mounts.json")),
+                DiagnosticLog(File(data, "diagnostics"), "beta-dispatch", freeSpace = { Long.MAX_VALUE }),
+                { conversation }, { history },
+                object : DesktopPeerAuthority {
+                    override fun current(): String? = null
+                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+                }, {}, platform(user), builtinWorkspace = beta,
+                stateDirectories = { beta.stateDirectory }, wrapTools = ::betaHarnessTools,
+                masterPrompt = host::prompt, standing = host.relay,
+            )
+            harness = DesktopTaskHarnessHolder(host.harness(desktopSuperAgentHarness(
+                File(beta.stateDirectory, "assistant-questions.sqlite3"),
+                activePhone = { null }, receiveAnswer = { _, _, _, _ -> false },
+            ) { owner }))
+            val engine = host.engine {
+                val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+                host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
+                BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime)
+            }
+            val chat = ChatController(
+                settingsGateway, engine,
+                capabilities = { _, turn, _, origin, _ ->
+                    val binding = harness.value.bindAssistant(origin, turn, owner.assistantAccess(settings),
+                        ConversationDeliveryProtocol.DESKTOP)
+                    AssistantTurnCapabilities(workspaceTools = binding.tools,
+                        completeWorkspaceReply = binding.completeReply, cardsThroughWorkspace = true)
+                },
+                consultation = { _, _, _ -> error("No consultation") },
+                onWorkspaceQuestion = { _, _, _, _, _, _ -> error("No workspace question") },
+                speech = speech, say = {}, emitter = emitter, scope = scope)
+            conversation = Conversation(settingsGateway, history, cards,
+                com.mindtravel.reduction.plugin.skill.PromptPack, chat, emitter, { "2026-12-10" }).also {
+                it.onWorkspaceDelivery = { id, text -> announcements += id to text }
+            }
+        }
+
+        fun runtime(): WorkspaceRuntime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+
+        fun setPrepare(command: String) {
+            val runtime = runtime()
+            runtime.command {
+                val settings = runtime.store.settings()
+                runtime.store.saveSettings(settings.copy(executor = settings.executor.copy(prepare = command)))
+            }.join()
+        }
+
+        fun assistantBinding() = harness.value.bindAssistant(null, "binding",
+            AssistantWorkspaceAccess(false, false, emptyList()), ConversationDeliveryProtocol.DESKTOP)
+
+        fun submit(text: String) { assertTrue("message was not accepted", conversation.submit(text)) }
+
+        fun submitAttachment(text: String, name: String, body: String) {
+            val pictures = JSONArray().put(JSONObject().put("name", name)
+                .put("mediaType", "text/markdown").put("text", body)).toString()
+            assertTrue("message with attachment was not accepted", conversation.submitWithPictures(text, pictures))
+        }
+
+        fun await(what: String, timeoutMs: Long = 20_000, check: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            while (System.nanoTime() < deadline) {
+                if (check()) return
+                Thread.sleep(25)
+            }
+            throw AssertionError("Timed out waiting for $what")
+        }
+
+        fun rows(): List<JSONObject> = JSONArray(conversation.historyJson()).let { rows ->
+            (0 until rows.length()).map { rows.getJSONObject(it) }
+        }
+
+        fun resultRows(): List<JSONObject> = rows().filter { it.getString("id").startsWith("workspace-result-") }
+
+        fun assistantRows(): List<JSONObject> = rows().filter { it.getString("role") == "assistant" }
+
+        fun tickets() = runtime().store.tickets.list()
+
+        override fun close() {
+            runCatching { gateway.workerGate.countDown() }
+            runCatching { owner.close() }
+            runCatching { scope.cancel() }
+        }
+    }
+
+    private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
+
+    private fun fixture(name: String): Fixture = Fixture(name)
+
+    private val shellPolicy = object : WorkspaceFilePolicy {
+        override fun requireBinding() = Unit
+        override fun requireFile(file: File): File = file
+        override fun requireWritable(file: File): File = file
+        override fun requireSnapshotFile(file: File) = Unit
+        override fun shellBinding() = WorkspaceShellBinding(true, {}, { true })
+    }
+
+    /** Materialises the ticket's frozen chat attachments through the same shell-input path the worker uses. */
+    private fun materialiseWorkerInputs(h: Fixture, ticketId: String, destination: File) {
+        val runtime = h.runtime()
+        val ticket = requireNotNull(runtime.store.tickets.get(ticketId))
+        val attachments = JSONArray()
+        for (triggerId in (ticket.origin.triggerIds + ticket.inputs.mapNotNull { it.triggerId }).distinct()) {
+            val frozen = runtime.store.get("native-material:$triggerId") as? JSONObject ?: continue
+            val rows = frozen.optJSONArray("chatAttachments") ?: continue
+            for (index in 0 until rows.length()) attachments.put(rows.getJSONObject(index))
+        }
+        val objects = File(runtime.config.stateDirectory, "originals")
+        val material = JSONObject().put("chatAttachments", attachments)
+        WorkspaceShellInputs(h.user, shellPolicy, TaskOriginals(objects, objects), material)
+            .copyTo(destination.toPath(), shellPolicy::requireBinding)
+    }
+
+    private fun triggerOf(h: Fixture, messageId: String): String =
+        AssistantIngress.triggerId(AssistantMessageRef(h.store.libraryId.value, ASSISTANT_MAIN_CONVERSATION, messageId))
+
+    @Test fun attachmentOnBetaMessageReachesWorkerInputs() {
+        fixture("attachment").use { h ->
+            val body = "随消息附上的调研要求：请按本文件完成调研。"
+            h.submitAttachment("按附件完成调研产生报告", "brief.md", body)
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val triggerId = triggerOf(h, messageId)
+            val trigger = requireNotNull(h.runtime().store.triggers.get(triggerId))
+            val manifest = trigger.meta["attachments"] as List<*>
+            assertEquals(1, manifest.size)
+            assertEquals("brief.md", (manifest.single() as Map<*, *>)["name"])
+
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == triggerId }
+            assertEquals("brief.md", prompt.getJSONArray("attachments").getString(0))
+
+            h.await("frozen worker material") { h.runtime().store.get("native-material:$triggerId") != null }
+            val destination = folder.newFolder("worker-input-attachment")
+            materialiseWorkerInputs(h, ticket.id, destination)
+            assertTrue("worker input directory did not receive the attachment",
+                destination.walkTopDown().filter { it.isFile }.any { it.readBytes().contentEquals(body.toByteArray()) })
+        }
+    }
+
+    @Test fun followUpAttachmentReachesTheLiveTicket() {
+        fixture("followup-attachment").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+
+            val body = "后续补充：按这份附件继续。"
+            h.submitAttachment("再按这个附件整理", "followup.md", body)
+            val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val followUpTrigger = triggerOf(h, followUpMessage)
+            h.await("follow-up reached the live ticket") {
+                h.runtime().store.tickets.get(ticket.id)?.inputs?.any { it.triggerId == followUpTrigger } == true
+            }
+            h.await("master saw the follow-up") {
+                h.gateway.masterMessages.any { JSONObject(it).optString("trigger_id") == followUpTrigger }
+            }
+            assertEquals(1, h.tickets().size)
+
+            val trigger = requireNotNull(h.runtime().store.triggers.get(followUpTrigger))
+            val manifest = trigger.meta["attachments"] as List<*>
+            assertEquals("followup.md", (manifest.single() as Map<*, *>)["name"])
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == followUpTrigger }
+            assertTrue(prompt.has("delivered_to"))
+            assertEquals(ticket.id, prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id"))
+            assertEquals("followup.md", prompt.getJSONArray("attachments").getString(0))
+        }
+    }
+
+    @Test fun messageWithoutAttachmentsIsUnchanged() {
+        fixture("plain").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val triggerId = triggerOf(h, messageId)
+            val trigger = requireNotNull(h.runtime().store.triggers.get(triggerId))
+            assertTrue((trigger.meta["attachments"] as List<*>).isEmpty())
+
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == triggerId }
+            assertFalse(prompt.has("attachments"))
+
+            val destination = folder.newFolder("worker-input-plain")
+            materialiseWorkerInputs(h, ticket.id, destination)
+            assertTrue("worker input directory should stay empty",
+                destination.walkTopDown().none { it.isFile })
+        }
+    }
+
+    @Test fun betaHandsTheAssistantNoOldWorkspaceTools() {
+        fixture("binding").use { h ->
+            val binding = h.assistantBinding()
+            assertTrue(binding.tools.isEmpty())
+            assertEquals("正文", binding.completeReply("正文"))
+        }
+    }
+
+    @Test fun dispatchCreatesOneTicketWithoutEvaluation() {
+        fixture("dispatch").use { h ->
+            h.submit("帮我整理卡片")
+            val runtime = h.runtime()
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            assertEquals("整理卡片", ticket.title)
+            h.await("worker session") { runtime.sessions.exists(workerSessionId(ticket.id)) }
+
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val reference = AssistantMessageRef(h.store.libraryId.value, ASSISTANT_MAIN_CONVERSATION, messageId)
+            val thread = threadKey(AssistantIngress.thread(reference))
+            runtime.command { runtime.engine.evaluateDue() }.join()
+            assertNull(runtime.store.threads.get(thread)?.evaluating)
+            assertTrue(runtime.store.threads.get(thread)?.pending.orEmpty().isEmpty())
+
+
+            assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
+                "search_cards", "read_card", "submit_reply"), h.gateway.masterTools.single().toSet())
+            assertEquals(betaMasterPrompt(), h.gateway.masterSystemPrompts.first())
+        }
+    }
+
+    @Test fun workerResultBecomesOneAssistantLineWithSpeech() {
+        fixture("result").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val line = h.resultRows().single()
+            assertEquals("整理完成：第一张卡可以合并。", line.getString("content"))
+            assertEquals("第一张卡可以合并。", line.getString("speech"))
+            assertEquals("整理完成。", line.getString("spoken"))
+            h.await("only one result line stays") { h.resultRows().size == 1 }
+            // No acknowledgement or terminal notice may be posted as another assistant line.
+            assertEquals(2, h.assistantRows().size)
+            assertTrue(h.announcements.any { it.second == "整理完成。" })
+            // The stable delivery id is the master message's own id, so a retry adds nothing.
+            val deliveryId = line.getString("id").removePrefix("workspace-result-")
+            assertTrue(h.conversation.acceptStandingReply(deliveryId, "第一张卡可以合并。", "整理完成。",
+                System.currentTimeMillis()))
+            assertEquals(1, h.resultRows().size)
+        }
+    }
+
+    @Test fun workerMalformedArgumentsAreAToolFailureNotAFailedTicket() {
+        fixture("worker-invalid-arguments").use { h ->
+            h.gateway.workerMalformedFirst = true
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            assertEquals("整理完成：第一张卡可以合并。", h.resultRows().single().getString("content"))
+
+            val runtime = h.runtime()
+            val ticket = h.tickets().single()
+            assertEquals(2, h.gateway.workerRounds.get())
+            val history = runtime.inbox.messages(workerSessionId(ticket.id), SessionBox.history).map { it.message() }
+            val reportCalls = history.sumOf { row ->
+                val calls = row.optJSONArray("toolCalls") ?: return@sumOf 0
+                (0 until calls.length()).count { calls.getJSONObject(it).optString("name") == "orchestrator_report" }
+            }
+            assertEquals(2, reportCalls)
+            assertTrue(history.any { it.optString("role") == "tool" &&
+                it.optString("content") == "工具 orchestrator_report 的参数不符合声明" })
+            assertEquals("completed", JSONObject(runtime.inbox.state(workerSessionId(ticket.id), "turn-status")!!).getString("state"))
+        }
+    }
+
+    @Test fun launcherFailureReachesTheConversationWithItsOwnCause() {
+        fixture("launcher-failure").use { h ->
+            h.setPrepare("fail-preparation")
+            h.submit("帮我整理卡片")
+            h.await("launcher cause in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("执行环境没能启动") }
+            }
+            val line = h.assistantRows().first { it.getString("content").contains("执行环境没能启动") }
+            assertFalse(line.getString("content").contains("Isolated workspace command unavailable"))
+            assertTrue("the master received the host cause", h.gateway.masterMessages.map(::JSONObject).any {
+                it.optString("kind") == "worker_report" && it.optString("summary").contains("执行环境没能启动")
+            })
+        }
+    }
+
+    @Test fun modelFailureReachesTheConversationWithItsOwnCause() {
+        fixture("model-failure").use { h ->
+            h.gateway.workerFailure = IllegalStateException("provider exploded with a stack-like detail")
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("model cause in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("模型请求失败") }
+            }
+            val line = h.assistantRows().first { it.getString("content").contains("模型请求失败") }
+            assertFalse(line.getString("content").contains("provider exploded"))
+        }
+    }
+
+    @Test fun stopReachesTheConversationWithItsOwnCause() {
+        fixture("stopped").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.stopOnFollowUp = true
+            h.submit("停掉它")
+            h.await("ticket stopped") { h.runtime().store.tickets.get(ticket.id)?.ended?.by == "human" }
+            h.await("stop cause in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("被停止") }
+            }
+        }
+    }
+
+    @Test fun workerBlockedReportStillArrivesAsTheWorkersWords() {
+        fixture("worker-blocked").use { h ->
+            h.gateway.echoWorkerSummary = true
+            h.gateway.workerReport = JSONObject().put("state", "blocked")
+                .put("summary", "缺少资料，需要你提供链接。")
+            h.submit("帮我整理卡片")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker words in the conversation") {
+                h.assistantRows().any { it.getString("content").contains("缺少资料，需要你提供链接。") }
+            }
+            assertTrue(h.assistantRows().none { it.getString("content").contains("执行环境没能启动") })
+        }
+    }
+
+    @Test fun followUpReachesLiveTicketAndCannotBeAcceptedAgain() {
+        fixture("followup").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.submit("只整理学习卡")
+            h.await("follow-up delivered to the ticket") {
+                h.runtime().store.tickets.get(ticket.id)?.inputs?.any { it.kind == "trigger" } == true &&
+                    h.gateway.masterMessages.size >= 2
+            }
+            val prompt = h.gateway.masterMessages.map(::JSONObject).first { it.optString("text") == "只整理学习卡" }
+            assertTrue(prompt.has("delivered_to"))
+            assertEquals(ticket.id, prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id"))
+            assertEquals(1, h.tickets().size)
+            val inputs = h.runtime().store.tickets.get(ticket.id)!!.inputs.filter { it.kind == "trigger" }
+            assertEquals(1, inputs.size)
+            assertEquals(prompt.getString("trigger_id"), inputs.single().triggerId)
+            val runtime = h.runtime()
+            h.await("refused second accept") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.history).map { it.message() }
+                    .filter { it.optString("role") == "tool" }
+                    .any { it.optString("content").contains("This message reached ticket") }
+            }
+            h.gateway.workerGate.countDown()
+            h.await("ticket ends") { h.runtime().store.tickets.get(ticket.id)?.ended != null }
+        }
+    }
+
+    @Test fun endedTicketIsNotResumedAndANewTicketCanBeAccepted() {
+        fixture("ended").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val first = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("first ticket ended") { h.runtime().store.tickets.get(first.id)?.ended != null }
+            h.await("result line") { h.resultRows().size >= 1 }
+
+            h.submit("再整理一遍卡片")
+            h.await("second ticket") { h.tickets().size == 2 }
+            val ended = h.runtime().store.tickets.get(first.id)!!
+            assertNotNull(ended.ended)
+            assertTrue(h.tickets().any { it.id != first.id })
+            val thirdPrompt = h.gateway.masterMessages.map(::JSONObject).first { it.optString("text") == "再整理一遍卡片" }
+            assertFalse(thirdPrompt.has("delivered_to"))
+            assertFalse(h.runtime().store.tickets.get(first.id)!!.inputs.any {
+                it.kind == "trigger" && it.triggerId == thirdPrompt.getString("trigger_id")
+            })
+        }
+    }
+}

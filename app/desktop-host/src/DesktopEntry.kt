@@ -1,8 +1,10 @@
 package com.mindtravel.reduction.app.desktophost
 
+import com.mindtravel.reduction.app.desktophost.host.AlreadyRunning
+import com.mindtravel.reduction.app.desktophost.host.DataDirectoryLock
 import com.mindtravel.reduction.app.desktophost.host.Desktop
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopStartupTiming
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.sun.net.httpserver.HttpServer
@@ -47,6 +49,12 @@ fun main(args: Array<String>) {
         exitProcess(1)
     }
     check(data.isDirectory || data.mkdirs()) { "无法打开个人数据目录：$data" }
+    val dataLock = try {
+        DataDirectoryLock.acquire(data)
+    } catch (e: AlreadyRunning) {
+        System.err.println(e.message)
+        exitProcess(AlreadyRunning.EXIT_CODE)
+    }
     VoiceTrace.directory = data
     try {
         snapshotPersonalLibraryBeforeOpen(data, desktopBuildVersion())
@@ -61,7 +69,9 @@ fun main(args: Array<String>) {
         System.err.println("端口 $port 已被占用。换一个端口启动，比如：./dev/maintenance/start-wsl.sh ${port + 1}")
         return
     }
-    val desktop = DesktopStartupTiming.measure("construct") { Desktop(data, DesktopRuntime.platform.paths.configDir, port) }
+    val desktop = DesktopStartupTiming.measure("construct") {
+        Desktop(data, DesktopRuntime.platform.paths.configDir, port, dataLock)
+    }
     val requests = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
     server.executor = requests
     val phone = if ("--phone-endpoint" in args && port != DesktopDefaults.port) {

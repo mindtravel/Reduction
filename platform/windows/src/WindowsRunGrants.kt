@@ -12,14 +12,13 @@ internal object WindowsRunGrants {
         val excluded = (settings.agentDirectories - roots.toSet()).map { it.path }
         if (WindowsAgentLauncher(File(platform.paths.dataDir, "native-agent-runs"), platform)
                 .overlapsGrant(roots.map { it.path }, excluded)) return false
-        return directoryBinding(roots) == lease.getString("binding") &&
-            (if (lease.getBoolean("write")) settings.opencodeWriteEnabled else settings.opencodeEnabled)
+        val writeAllowed = !lease.getBoolean("write") || roots.any { it.writable }
+        return writeAllowed && directoryBinding(roots) == lease.getString("binding")
     }
 
     @Synchronized
     fun update(platform: WindowsDesktopPlatform, records: File, current: WorkspaceRunGrants, proposed: WorkspaceRunGrants, save: () -> Unit) {
-        if (current.agentDirectories == proposed.agentDirectories && current.opencodeEnabled == proposed.opencodeEnabled &&
-            current.opencodeWriteEnabled == proposed.opencodeWriteEnabled) { save(); return }
+        if (current.agentDirectories == proposed.agentDirectories) { save(); return }
         val launcher = WindowsAgentLauncher(records, platform)
         if (records.exists()) for (run in requireNotNull(records.listFiles()) { "无法核对运行中的 Windows 执行单" }) {
             if (!run.isDirectory || File(run, "exit").isFile || !File(run, "folder").isFile) continue

@@ -14,10 +14,13 @@ import tempfile
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from release_protocol import SERVED_ARTIFACT_PATTERNS
+
 LEGACY_FRAGMENT_SHA256 = "5dea6fb958a057696a55bf87fb3daa9c54f6a0a65026390b0ebeea511015e420"
 BEGIN = b"    # BEGIN Reduction published downloads\n"
 END = b"    # END Reduction published downloads\n"
-WIDE_PATTERN = r"^/Reduction/(beta/)?(downloads-contract[.]json|Reduction-v[0-9]+[.][0-9]+[.][0-9]+[.]apk|patch-[0-9]+-[0-9]+[.]bin|Reduction-Windows-x64-v[0-9]+[.][0-9]+[.][0-9]+[.]zip|release-[0-9]+[.][0-9]+[.][0-9]+[.]json)$"
+# The wide route matches the publisher's artefact names; manifest.json is served separately.
+WIDE_PATTERN = r"^/Reduction/(beta/)?(" + "|".join(SERVED_ARTIFACT_PATTERNS) + r")$"
 PRIVATE_PATTERN = r"^/Reduction/(beta/)?[.]release-"
 ARTIFACT_KEYS = {"kind", "name", "sha256", "size", "path"}
 MAX_PLAN = 6 * 1024 * 1024

@@ -64,13 +64,16 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
     private var launcherEntry = false
     private var petPromptShown = false
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var micCallback: ((Boolean) -> Unit)? = null
+    private val micCallbacks = mutableListOf<(Boolean) -> Unit>()
+    private var micPermissionPending = false
     private var bluetoothCallback: ((Boolean) -> Unit)? = null
 
     private val micPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            micCallback?.invoke(granted)
-            micCallback = null
+            val callbacks = micCallbacks.toList()
+            micCallbacks.clear()
+            micPermissionPending = false
+            callbacks.forEach { it(granted) }
         }
 
     private val updateInstaller =
@@ -294,8 +297,11 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
                 callback(true)
                 return@runOnUiThread
             }
-            micCallback = callback
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            micCallbacks += callback
+            if (!micPermissionPending) {
+                micPermissionPending = true
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
     }
 

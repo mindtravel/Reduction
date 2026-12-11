@@ -47,8 +47,27 @@ export function bindPrivacyControls(frame, originals, changed) {
   function position() {
     if (!selected?.target.isConnected) { control.hidden = true; return; }
     const rect = selected.target.getBoundingClientRect();
-    control.style.left = Math.max(4, Math.min(rect.right - control.offsetWidth, frame.documentElement.clientWidth - control.offsetWidth - 4)) + 'px';
-    control.style.top = Math.max(4, Math.min(rect.top, frame.documentElement.clientHeight - control.offsetHeight - 4)) + 'px';
+    const style = frame.defaultView.getComputedStyle(selected.target);
+    const rtl = style.direction === 'rtl';
+    const gap = 6;
+    const width = control.offsetWidth, height = control.offsetHeight;
+    const maxLeft = frame.documentElement.clientWidth - width - 4;
+    const maxTop = frame.documentElement.clientHeight - height - 4;
+    const outside = rtl ? rect.left - width - gap : rect.right + gap;
+    const reserved = parseFloat(rtl ? style.paddingLeft : style.paddingRight) || 0;
+    let left = outside, top = rect.top;
+    // Prefer the outside margin. If the viewport has no room, use the right edge's
+    // reserved padding; never fall back to the left edge over the text.
+    if (outside < 4 || outside > maxLeft) {
+      if (reserved >= width + 8) left = rtl ? rect.left + (reserved - width) / 2 : rect.right - reserved + (reserved - width) / 2;
+      else {
+        left = rect.left;
+        top = rect.top - height - 4;
+        if (top < 4) top = rect.bottom + 4;
+      }
+    }
+    control.style.left = Math.max(4, Math.min(left, maxLeft)) + 'px';
+    control.style.top = Math.max(4, Math.min(top, maxTop)) + 'px';
   }
   control.addEventListener('pointerdown', event => { event.preventDefault(); event.stopPropagation(); });
   control.addEventListener('mousedown', event => { event.preventDefault(); event.stopPropagation(); });
@@ -86,7 +105,7 @@ export function bindPrivacyControls(frame, originals, changed) {
   });
   frame.addEventListener('click', event => { if (event.target !== control) select(event.target); });
   frame.addEventListener('focusin', event => { if (event.target !== control) select(event.target); });
-  frame.addEventListener('scroll', position, {passive:true});
+  frame.addEventListener('scroll', position, {passive:true, capture:true});
   frame.defaultView.addEventListener('resize', position);
   frame.addEventListener('keydown', event => { if (event.key === 'Escape') { selected = null; control.hidden = true; } });
   for (const name of ['copy', 'cut']) frame.addEventListener(name, event => {

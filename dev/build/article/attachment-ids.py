@@ -27,7 +27,7 @@ class ArticleAttachments(HTMLParser):
             return
         # HTML keeps the first occurrence of a duplicate attribute.
         values = dict(reversed(attrs))
-        address = values.get("data-attachment") or values.get("href" if tag == "a" else "src") or ""
+        address = values.get("data-asset") or values.get("data-attachment") or values.get("href" if tag == "a" else "src") or ""
         if address:
             self.addresses[address] = True
 

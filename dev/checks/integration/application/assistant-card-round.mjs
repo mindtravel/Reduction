@@ -48,7 +48,7 @@ function checkScenario(sample) {
     assert.deepEqual(Object.keys(readers[0].parameters.properties), ['card_ref']);
     assert.equal(readers[0].parameters.properties.card_ref.type, 'string');
     assert.equal(row.tools.filter(tool => tool.function.name === 'search_cards').length, 1);
-    assert.ok(!row.tools.some(tool => tool.function.name === 'send_request'), 'read-only turn unexpectedly requires a Chief');
+    assert.ok(!row.tools.some(tool => tool.function.name === 'send_request'), 'read-only turn unexpectedly requires an orchestrator');
     return 'FirstRequest';
   });
   step('H02', 'onToolStarted', row => {

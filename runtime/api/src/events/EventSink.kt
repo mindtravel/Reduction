@@ -17,6 +17,7 @@ sealed class NativeEvent(val wire: String, vararg val arguments: Any) {
     class ChatToken(val id: String, val token: String) : NativeEvent("onChatToken", id, token)
     class ToolStarted(val id: String, val name: String, val summary: String, val argumentsJson: String) : NativeEvent("onToolStarted", id, name, summary, argumentsJson)
     class ToolFinished(val id: String, val name: String, val durationMs: Long, val success: Boolean, val result: String) : NativeEvent("onToolFinished", id, name, durationMs, success, result)
+    class ChatSpeech(val id: String, val summary: String, val spoken: String) : NativeEvent("onChatSpeech", id, summary, spoken)
     class ChatDone(val id: String, val full: String) : NativeEvent("onChatDone", id, full)
     class ChatError(val id: String, val message: String) : NativeEvent("onChatError", id, message)
     class ChatAborted(val id: String) : NativeEvent("onChatAborted", id)
@@ -42,7 +43,6 @@ sealed class NativeEvent(val wire: String, vararg val arguments: Any) {
     class PcHostVerified(val id: String) : NativeEvent("onPcHostVerified", id)
     class PcInfo(val id: String, val json: String) : NativeEvent("onPcInfo", id, json)
     class PcStatus(val id: String, val text: String) : NativeEvent("onPcStatus", id, text)
-    class PcExec(val id: String, val output: String) : NativeEvent("onPcExec", id, output)
     class PcError(val id: String, val message: String) : NativeEvent("onPcError", id, message)
     class Error(val id: String, val message: String) : NativeEvent("onError", id, message)
 }
@@ -68,6 +68,7 @@ interface EventSink {
     fun onChatToken(id: String, token: String) = emit(NativeEvent.ChatToken(id, token))
     fun onToolStarted(id: String, name: String, summary: String, argumentsJson: String) = emit(NativeEvent.ToolStarted(id, name, summary, argumentsJson))
     fun onToolFinished(id: String, name: String, durationMs: Long, success: Boolean, result: String) = emit(NativeEvent.ToolFinished(id, name, durationMs, success, result))
+    fun onChatSpeech(id: String, summary: String, spoken: String) = emit(NativeEvent.ChatSpeech(id, summary, spoken))
     fun onChatDone(id: String, full: String) = emit(NativeEvent.ChatDone(id, full))
     fun onChatError(id: String, message: String) = emit(NativeEvent.ChatError(id, message))
     fun onChatAborted(id: String) = emit(NativeEvent.ChatAborted(id))
@@ -93,7 +94,6 @@ interface EventSink {
     fun onPcHostVerified(id: String) = emit(NativeEvent.PcHostVerified(id))
     fun onPcInfo(id: String, json: String) = emit(NativeEvent.PcInfo(id, json))
     fun onPcStatus(id: String, text: String) = emit(NativeEvent.PcStatus(id, text))
-    fun onPcExec(id: String, output: String) = emit(NativeEvent.PcExec(id, output))
     fun onPcError(id: String, message: String) = emit(NativeEvent.PcError(id, message))
     fun onError(id: String, message: String) = emit(NativeEvent.Error(id, message))
 }

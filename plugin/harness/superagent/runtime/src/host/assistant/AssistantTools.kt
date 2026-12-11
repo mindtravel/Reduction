@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -34,12 +34,18 @@ data class AssistantSubmission(val receipt: AssistantIngressReceipt, val awaitin
  * Both operations must recheck current workspace binding and caller grants during
  * the operation. submit re-reads the persisted user event through AssistantIngress;
  * read returns an actual, read-only runtime snapshot. A catalog is not authority.
- * Never derive source identity, original text or author from model arguments.
+ * Never derive source identity or author from model arguments. What is asked for is the brief the sender wrote.
  */
 interface AssistantToolsHost {
-    fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+    fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                attachments: List<RequestAttachment> = emptyList()): AssistantSubmission
     fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject
+    /**
+     * Puts a question to the workspace itself, which answers after the step it has in hand.
+     * Null when it did not answer in time. Creates no request and changes no ticket.
+     */
+    fun ask(workspace: AssistantWorkspaceRef, question: String): String? =
+        throw ToolProblem("not_available", "This workspace cannot be asked questions")
 }
 
 /** Shared directly by local chat and the authenticated Phone tool proxy. */
@@ -52,7 +58,9 @@ class AssistantTools(
     private val host: AssistantToolsHost,
     cardTools: List<ChatTool> = emptyList(),
     defaultSubmitProject: String? = null,
-    requireSubmitProject: Boolean = defaultSubmitProject == null
+    requireSubmitProject: Boolean = defaultSubmitProject == null,
+    /** Reads a file the assistant names by an attachment id or card media id, or refuses with the reason. */
+    readReference: ((String) -> RequestReference)? = null
 ) {
     init { require(requireSubmitProject || defaultSubmitProject != null) }
     private val choices = workspaces.toList().also { entries ->
@@ -68,11 +76,17 @@ class AssistantTools(
         .sortedBy { CARD_READ_NAMES.indexOf(it.spec.name) }
 
     val tools: List<ChatTool> = if (choices.isEmpty()) emptyList() else listOf(
-        SendRequestTool(reference, choices.values.toList(), host, defaultSubmitProject, requireSubmitProject),
+        SendRequestTool(reference, choices.values.toList(), host, defaultSubmitProject, requireSubmitProject,
+            readReference = readReference, references = true),
         object : ChatTool {
             override val spec = ToolSpec(READ_RESULT,
-                "Read a workspace's committed records or follow a previously returned result.", listOf(project,
-                    ToolParam("query", "Search text or a workspace resource path. Use either query or reference.", required = false),
+                "Ask a workspace what it is doing: which requests it holds, how far each has got, what it is " +
+                    "waiting on, what failed and where each result is. Answers at once from the workspace's own " +
+                    "records and starts no work. With only project it gives the current picture. Reading a ticket's " +
+                    "result also lists its deliverables; copy a file or attachment's reference into a hand-over's ref.",
+                listOf(project,
+                    ToolParam("query", "Words from the request or its title, to narrow the picture; or a resource " +
+                        "path a previous answer returned. Use either query or reference.", required = false),
                     ToolParam("reference", "Copy a previously returned requestReference, resultReference or nextReference.", required = false,
                         jsonType = JsonType.Object, fields = listOf(
                             ToolParam("harnessId", "The harness that owns this result."),
@@ -96,6 +110,24 @@ class AssistantTools(
             }
             override fun describe(argumentsJson: String) = "Read workspace results"
         }
+        ,
+        object : ChatTool {
+            override val spec = ToolSpec(ASK_WORKSPACE,
+                "Ask a workspace a question it has to think about: what it makes of the work in hand, how it " +
+                    "means to do it, what it needs. It answers after the step it is on, which can take a while, " +
+                    "and starts no work. For what is on record (which requests, how far, where the result is) " +
+                    "use $READ_RESULT, which answers at once.", listOf(project,
+                    ToolParam("question", "The question, complete in itself: the workspace does not see this conversation.")))
+            override fun execute(argumentsJson: String): String {
+                val arguments = arguments(argumentsJson, setOf("project", "question"))
+                val choice = workspace(arguments)
+                val question = text(arguments, "question")
+                val answer = host.ask(choice.workspace, question)
+                return jsonText(envelope(choice).put("answered", answer != null)
+                    .put("answer", answer ?: "The workspace is busy and did not answer in time. Ask again later, or read its records."))
+            }
+            override fun describe(argumentsJson: String) = "Ask a workspace"
+        }
     ) + readableCardTools
 
     val binding = AssistantToolsBinding(tools, ::completeReply)
@@ -114,6 +146,7 @@ class AssistantTools(
         const val HARNESS_ID = "superagent"
         const val SEND_REQUEST = WorkspaceAssistantProtocol.SEND_REQUEST
         const val READ_RESULT = WorkspaceAssistantProtocol.READ_RESULT
+        const val ASK_WORKSPACE = WorkspaceAssistantProtocol.ASK_WORKSPACE
         val CARD_READ_NAMES = listOf("search_cards", "read_card")
 
         internal fun arguments(text: String, allowed: Set<String>): JSONObject {

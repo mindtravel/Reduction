@@ -3,11 +3,11 @@ import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-import subprocess
 import unittest
 from zipfile import ZipFile
 
 import ci_pipeline
+import source_archive
 from verify_windows_receipts import REQUIRED
 
 
@@ -394,6 +394,7 @@ class WorkflowStructureTest(unittest.TestCase):
         # Caddy is fetched from GitHub, which the gate may use; the copied lock checksum stays.
         self.assertIn("github.com/caddyserver/caddy", required_text)
         self.assertIn("workspace-shell.lock", self.runs(self.jobs["windows-shell-cache"]))
+        self.assertIn("git-shell.lock", self.runs(self.jobs["windows-shell-cache"]))
         self.assertNotIn("windows-shell-cache", self.needs(self.jobs["verified"]))
 
     def test_windows_shell_cache_is_keyed_on_the_lock_and_exported(self):
@@ -401,9 +402,10 @@ class WorkflowStructureTest(unittest.TestCase):
         cache_step = next(step for step in cache["steps"]
                           if step.get("uses") == "actions/cache@v4")
         key = cache_step["with"]["key"]
-        self.assertIn("hashFiles('platform/windows/workspace-shell.lock')", key)
+        self.assertIn("hashFiles('platform/windows/workspace-shell.lock', 'platform/windows/git-shell.lock')", key)
         download = self.runs(cache)
         self.assertIn("workspace-shell.lock", download)
+        self.assertIn("git-shell.lock", download)
         self.assertIn("sha256", download)
         self.assertIn("build-inputs", download)
         self.assertIn("release", download)
@@ -423,6 +425,7 @@ class WorkflowStructureTest(unittest.TestCase):
                              if re.search(r"REDUCTION_WINDOWS_SHELL_CACHE", str(step.get("run", ""))))
         self.assertIn("REDUCTION_WINDOWS_SHELL_CACHE", exported)
         self.assertIn("workspace-shell.lock", exported)
+        self.assertIn("git-shell.lock", exported)
 
     def test_release_host_artifacts_publish_checksums_and_a_receipt(self):
         def uploads(name):
@@ -468,10 +471,12 @@ class WorkflowStructureTest(unittest.TestCase):
     def test_every_named_gradle_task_script_and_npm_script_exists(self):
         repo = self.path.parents[2]
         gradle_tasks = set()
-        # Tracked build scripts only: walking the checkout also visits build outputs and caches.
-        tracked = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--", "*.gradle.kts", "*.gradle"],
-                                 capture_output=True, check=True).stdout.decode().split("\0")
-        for name in filter(None, tracked):
+        # Source files only: in a checkout this comes from the index, and in the frozen
+        # snapshot from the same selection applied by walking the extracted archive.
+        tracked = source_archive.source_paths(repo)
+        for name in tracked:
+            if not name.endswith((".gradle.kts", ".gradle")):
+                continue
             build = repo / name
             if Path(name).parts[0] == "archive" or not build.is_file():
                 continue

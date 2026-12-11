@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { MODEL_PLUGIN_CATALOG } from '../../../../build/generated/webAssets/js/core/settings-template.js';
+
+const providerChoices = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles)
+  .map(profile => [profile.id, profile.label]), ['custom', '自定义']];
 
 // Exercise the shipped phone HTML without the desktop host's injected CSS and scripts.
 // The isolated host supplies persisted settings, appearance and activity records.
@@ -136,9 +140,9 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await accessibleName('#saveSettings'),labels.save);
       assert.equal(await accessibleName('#closeSettings'),labels.close);
       assert((await accessibleName('#languageSelect')).includes(labels.language));
-      for(const selector of ['#assistantProfile','#chiefProfile','#staffPlugin']) {
+      for(const selector of ['#assistantProfile','#orchestratorProfile','#workerPlugin']) {
         const values=await page.$$eval(selector+' option',os=>os.map(o=>[o.value,o.textContent]));
-        assert.deepEqual(values,[['deepseek','DeepSeek · API']]);
+        assert.deepEqual(values,providerChoices);
       }
     }
     async function openSkinPlugin() {

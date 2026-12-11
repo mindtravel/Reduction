@@ -26,6 +26,11 @@ class ModelLoop(
 ) {
     init { require(networkAttempts > 0); require(policy.correctionLimit >= 0); require(retry == null || retry.maximumAttempts > 0) }
 
+    companion object {
+        /** Invalid-argument calls a model may receive back as tool failures in one turn before it ends. */
+        const val INVALID_CALL_RETRIES = 3
+    }
+
     fun run(input: ModelInput): String? = runRounds(input)
 
     private fun runRounds(input: ModelInput): String? {
@@ -40,6 +45,7 @@ class ModelLoop(
         }
         var round = 0
         var corrections = 0
+        var invalidCalls = 0
         fun correct(failure: Exception): Boolean {
             val instruction = policy.correction(failure)
             if (instruction != null && corrections < policy.correctionLimit) {
@@ -135,7 +141,7 @@ class ModelLoop(
                 }
                 return presented.toString().takeIf(String::isNotBlank)
             }
-            tools.prepare(response.calls)
+            tools.prepare(response.calls.filterNot { it.id in response.invalidCalls })
             append(ChatMessage(Role.ASSISTANT, response.content.takeIf(String::isNotEmpty), response.calls), "model_response", requestId)
             val shown = mutableListOf<ChatImage>()
             val notifications = linkedSetOf<String>()
@@ -143,6 +149,22 @@ class ModelLoop(
             var correction: Exception? = null
             for (call in response.calls) {
                 cancellation.ensureActive()
+                val invalid = response.invalidCalls[call.id]
+                if (invalid != null) {
+                    if (invalidCalls >= INVALID_CALL_RETRIES) {
+                        if (!correct(invalid)) return null
+                        continue@rounds
+                    }
+                    invalidCalls++
+                    val result = HarnessToolResult(invalid.message.orEmpty(), false, "invalid_arguments")
+                    hooks.onToolStarted(call, ToolPresentation(call.name))
+                    hooks.event("tool_result", round, JSONObject().put("callId", call.id).put("name", call.name)
+                        .put("result", result.text).put("invalid", true))
+                    hooks.onToolFinished(call, 0L, result)
+                    append(ChatMessage(Role.TOOL, result.text, toolCallId = call.id), "tool_result",
+                        UUID.randomUUID().toString(), call.id)
+                    continue
+                }
                 if (!hooks.beforeToolExecution()) { hooks.onFailed("无法保存工具执行状态，已停止这次处理"); return null }
                 val presentation = tools.presentation(call)
                 hooks.onToolStarted(call, presentation)
@@ -170,10 +192,7 @@ class ModelLoop(
             }
             if (correction != null) continue
             completion?.let { hooks.onCompleted(it); return it }
-            if (notifications.isNotEmpty()) {
-                hooks.event("awaiting_notification", round, JSONObject())
-                hooks.onAwaitingNotification(notifications.toList()); return null
-            }
+            if (notifications.isNotEmpty()) hooks.event("awaiting_notification", round, JSONObject())
             val control = hooks.afterToolBatch()
             cancellation.ensureActive()
             if (control.shouldYield) return null

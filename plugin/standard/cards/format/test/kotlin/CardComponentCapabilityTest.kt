@@ -32,7 +32,7 @@ class CardComponentCapabilityTest {
     }
 
     @Test fun historicalPlainPrivacyTextHasEquivalentExactSubstringAndRefEditing() {
-        for ((start,end) in listOf("<card-private>" to "</card-private>", "<span data-card-privacy='note'>" to "</span>")) {
+        for ((start,end) in listOf("<card-private>" to "</card-private>")) {
             val source=card("<p>public ${start}original note$end tail</p>")
             val exact=apply(source,JSONObject().put("target","original note").put("text","changed < & >")).getString("source")
             assertEquals(source.replace("original note","changed &lt; &amp; &gt;"),exact)
@@ -63,9 +63,9 @@ class CardComponentCapabilityTest {
     }
 
     @Test fun privacyContainersUseTheSharedDeclarationInsteadOfASecondSelector() {
-        val doc=Jsoup.parse(card("<card-private>a</card-private><span data-card-privacy='note'>b</span><span data-other='x'>c</span>"))
+        val doc=Jsoup.parse(card("<card-private>a</card-private><span data-other='x'>c</span>"))
         val containers=doc.select(CardComponentCapabilities.privacyContainers)
-        assertEquals(2,containers.size)
+        assertEquals(1,containers.size)
         assertTrue(containers.all(CardPrivacyComponents::isContainer))
         assertFalse(CardPrivacyComponents.isContainer(doc.selectFirst("[data-other]")!!))
     }

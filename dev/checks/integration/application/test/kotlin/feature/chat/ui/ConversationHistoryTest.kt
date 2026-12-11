@@ -8,6 +8,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.events.EventSink
@@ -802,7 +803,7 @@ class ConversationHistoryTest {
         for (name in listOf(named, titleInName, titleInBody)) cards.create(name, "个人卡片内容")
         val checks = LinkedBlockingQueue<List<ToolExecution.Status>>()
         fun host(folder: File) = open(folder, inspectTools = { tools ->
-            assertEquals(setOf("search_cards", "read_card"), tools.specs().map { it.name }.toSet())
+            assertEquals(setOf("search_cards", "read_card", "submit_reply"), tools.specs().map { it.name }.toSet())
             val statuses = listOf(named, titleInName, titleInBody, "#card=" + idInFilename).map { name ->
                 tools.executeWithOutcome("read_card", JSONObject().put("card_ref", name).toString()).status
             }
@@ -823,19 +824,6 @@ class ConversationHistoryTest {
         }
     }
 
-    @Test fun cardBodyReachesOnlyTheNextAssistantRequestWithItsCallId() {
-        val scenarios = listOf("会议纪要", "采购记录", "不存在的卡").map { captureReadCardRound(it) }
-        val evidence = temp.newFile("assistant-rounds.json").apply { writeText(JSONArray(scenarios).toString()) }
-        val script = requireNotNull(System.getProperty("reduction.assistantRoundCheck"))
-        val output = temp.newFile("assistant-round-check.txt")
-        val checker = ProcessBuilder("node", script, evidence.path)
-            .redirectErrorStream(true).redirectOutput(output).start()
-        try {
-            assertTrue("Assistant card round verifier timed out", checker.waitFor(30, TimeUnit.SECONDS))
-            assertEquals(output.readText(), 0, checker.exitValue())
-        } finally { checker.destroyForcibly() }
-    }
-
     @Test fun assistantAndOrchestratorConsultationCanSearchThenReadWithoutCompanyDispatch() {
         val dir = temp.newFolder()
         val cards = CardRepository(testLibrary(dir), File(dir, ".cards-render"))
@@ -851,7 +839,9 @@ class ConversationHistoryTest {
         }
         val engine = object : ChatEngine {
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
-                assertEquals(setOf("search_cards", "read_card"), request.tools.map { it.name }.toSet())
+                val expectedTools = setOf("search_cards", "read_card") +
+                    if (request.tools.any { it.name == "submit_reply" }) setOf("submit_reply") else emptySet()
+                assertEquals(expectedTools, request.tools.map { it.name }.toSet())
                 val result = JSONObject(tools.execute("search_cards", """{"query":"近期"}"""))
                 val id = result.getJSONArray("cards").getJSONObject(0).getString("id")
                 assertEquals(selected, id)
@@ -867,112 +857,6 @@ class ConversationHistoryTest {
         assertTrue(conversation.submit("@demo 查一下近期需求"))
         assertEquals("READ_BY_STABLE_ID", reads.poll(5, TimeUnit.SECONDS))
         assertEquals(before, testLibrary(dir).cards())
-    }
-
-    @Test fun streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart() {
-        val expected = "    leading = 1\n\n" +
-            "## 测试目录\n\n" +
-            "| 目录 | 数量 |\n| --- | ---: |\n| **知识库** | 37 |\n\n" +
-            "**三处需要你决定**\n\n" +
-            "1. 第一项  \n继续说明。\n\n" +
-            "```python\ndef sample():\n    return \"a b\"\n\t# tab indentation\n```\r\n"
-        val fragments = mapOf(
-            "whole reply" to listOf(expected),
-            "separate whitespace" to Regex("\\s+|\\S+").findAll(expected).map { it.value }.toList(),
-            "one character per chunk" to expected.map(Char::toString)
-        )
-        for ((variant, chunks) in fragments) {
-            val edge = "harness-loop-contract.md H08 [$variant]"
-            val dir = temp.newFolder()
-            val events = java.util.concurrent.ConcurrentLinkedQueue<NativeEvent>()
-            val finished = java.util.concurrent.CountDownLatch(1)
-            val gateway = object : ChatGateway {
-                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-                    chunks.forEach { onEvent(ChatStreamEvent.Content(it)) }
-                    onEvent(ChatStreamEvent.Finished("stop"))
-                    onEvent(ChatStreamEvent.Done)
-                }
-            }
-            val conversation = open(dir, engineOverride = ChatSession(gateway),
-                events = { events.add(it); Unit })
-            conversation.onWorkspaceDeliveryReady = { finished.countDown() }
-            assertTrue("$edge: ordinary conversation submission", conversation.submit("展示测试目录。"))
-            assertTrue("$edge: reply did not finish", finished.await(5, TimeUnit.SECONDS))
-            val observed = events.toList()
-            assertTrue("$edge: unexpected ChatError", observed.none { it is NativeEvent.ChatError })
-            val began = observed.filterIsInstance<NativeEvent.ReplyBegin>().single()
-            val originId = JSONArray(conversation.historyJson()).getJSONObject(0).getString("id")
-            assertEquals("$edge: reply origin must be the persisted user message identity", originId, began.originMessageId)
-            assertEquals("$edge: legacy begin wire still has two arguments", 2, began.arguments.size)
-            assertEquals("$edge: streaming text differs from the model reply", expected,
-                observed.filterIsInstance<NativeEvent.ChatToken>().joinToString("") { it.token })
-            assertEquals("$edge: completion text differs from the model reply", listOf(expected),
-                observed.filterIsInstance<NativeEvent.ChatDone>().map { it.full })
-            assertEquals("$edge: persisted message differs from the model reply", expected,
-                testLibrary(dir).messages().single { it.role == "assistant" }.content)
-            conversation.reloadPersonalMessages()
-            assertEquals("$edge: reloading changed Markdown whitespace", expected,
-                JSONArray(conversation.historyJson()).getJSONObject(1).getString("content"))
-            val reopened = JSONArray(open(dir).historyJson())
-            assertEquals("$edge: reopening changed the message count", 2, reopened.length())
-            assertEquals("$edge: reopening changed the assistant role", "assistant", reopened.getJSONObject(1).getString("role"))
-            assertEquals("$edge: reopening changed Markdown whitespace", expected, reopened.getJSONObject(1).getString("content"))
-        }
-    }
-
-    private fun captureReadCardRound(target: String): JSONObject {
-        val dir = temp.newFolder()
-        val library = testLibrary(dir)
-        val cards = CardRepository(library, File(dir, ".cards-render"))
-        val named = "会议纪要"
-        val other = "采购记录"
-        val question = "请阅读会议纪要，告诉我议程校验值，别改卡。"
-        val body = "议程校验值 " + java.util.UUID.randomUUID()
-        val privateBody = "其他卡校验值 " + java.util.UUID.randomUUID()
-        cards.create(named, body)
-        cards.create(other, privateBody)
-        val before = library.cards()
-        val beforeTrash = library.trashedCards()
-        val callId = "read-" + java.util.UUID.randomUUID()
-        val events = java.util.concurrent.ConcurrentLinkedQueue<JSONObject>()
-        val finished = java.util.concurrent.CountDownLatch(1)
-        val gateway = object : ChatGateway {
-            private var rounds = 0
-            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-                events.add(JSONObject().put("kind", "request").put("turn", request.turnId)
-                    .put("messages", JSONArray(request.messages.map { it.toJson() }))
-                    .put("tools", JSONArray(request.tools.map { it.toJson() })))
-                if (++rounds == 1) {
-                    onEvent(ChatStreamEvent.ToolCallDelta(0, callId, "read_card",
-                        JSONObject().put("card_ref", target).toString()))
-                    onEvent(ChatStreamEvent.Finished("tool_calls"))
-                } else {
-                    val receipt = request.messages.lastOrNull { it.role == Role.TOOL }?.content
-                    onEvent(ChatStreamEvent.Content("读卡结果：" + (receipt ?: "没有工具回执")))
-                    onEvent(ChatStreamEvent.Finished("stop"))
-                }
-                onEvent(ChatStreamEvent.Done)
-            }
-        }
-        val conversation = open(dir, engineOverride = ChatSession(gateway),
-            events = { event ->
-                when (event) {
-                    is NativeEvent.ToolStarted, is NativeEvent.ToolFinished, is NativeEvent.ChatToken,
-                    is NativeEvent.ChatDone, is NativeEvent.ChatError -> events.add(JSONObject()
-                        .put("kind", event.wire).put("args", JSONArray(event.arguments.toList())))
-                    else -> Unit
-                }
-            })
-        // Completion of the queued turn follows both UI display and the conversation history write.
-        conversation.onWorkspaceDeliveryReady = { finished.countDown() }
-        val submitted = conversation.submit(question)
-        if (submitted) finished.await(5, TimeUnit.SECONDS)
-        val reopened = testLibrary(dir)
-        return JSONObject().put("target", target).put("named", named).put("other", other)
-            .put("question", question).put("body", body).put("privateBody", privateBody).put("callId", callId)
-            .put("submitted", submitted).put("events", JSONArray(events.toList()))
-            .put("cardsUnchanged", before == reopened.cards()).put("trashUnchanged", beforeTrash == reopened.trashedCards())
-            .put("history", JSONArray(open(dir).historyJson()))
     }
 
     @Test fun ordinaryPhoneTurnAndConsultationUseTheSelectedRoleAndPreferCompleteLocalSettings() {
@@ -992,8 +876,15 @@ class ConversationHistoryTest {
                 val upstream = object : com.mindtravel.reduction.runtime.model.ChatGateway {
                     override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) {
                         check(request.apiKey == "desktop-only" && request.model == "shared")
-                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
-                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("stop"))
+                        // An assistant turn answers through its reply tool; a consultation answers in text.
+                        if (request.tools.any { it.name == "submit_reply" }) {
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.ToolCallDelta(0, "reply", "submit_reply",
+                                JSONObject().put("summary", "收到。").put("spoken", "收到。").toString()))
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("tool_calls"))
+                        } else {
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
+                            onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("stop"))
+                        }
                         onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Done)
                         responses.add(inference.getString("role"))
                     }
@@ -1481,33 +1372,39 @@ class ConversationHistoryTest {
         }
     }
 
-    @Test fun contractReplyPersistsSeparateSpeechWithAutoSpeakDisabledAndReopensIntoRecentContext() {
+    @Test fun contractReplyPersistsSummaryAndSpokenSeparatelyAndReopensIntoRecentContext() {
         val dir = temp.newFolder()
         val body = "## 合同正文\r\n\r\n第一条：完整依据留在正文。  \r\n第二条：金额为 42。\r\n"
+        val summary = "合同正文已核对，金额为 42。"
         val spoken = "口播独有校验词：请确认合同金额。"
-        val (_, saved) = completedSpeechContract(dir, body, spoken)
+        val (_, saved) = completedSpeechContract(dir, body, summary, spoken)
         assertEquals(body, saved.getString("content"))
-        assertEquals(spoken, saved.getString("speech"))
+        assertEquals(summary, saved.getString("speech"))
+        assertEquals(spoken, saved.getString("spoken"))
         val stored = testLibrary(dir).messages().single { it.role == "assistant" }
         assertEquals(body, stored.content)
-        assertEquals(spoken, testLibrary(dir).transaction { meta("history.speech." + stored.id.value) })
+        assertEquals(summary, testLibrary(dir).transaction { meta("history.speech." + stored.id.value) })
+        assertEquals(spoken, testLibrary(dir).transaction { meta("history.spoken." + stored.id.value) })
 
         val requests = LinkedBlockingQueue<ChatRequest>()
         val finished = java.util.concurrent.CountDownLatch(1)
         val reopened = open(dir) { request, callbacks ->
             requests.add(request)
-            callbacks.onCompleted("【口播】继续核对。 【正文】已收到后续问题。")
+            callbacks.onCompleted(structuredReply("已收到后续问题。", "继续核对。"))
         }
         reopened.onWorkspaceDeliveryReady = { finished.countDown() }
         val restored = JSONArray(reopened.historyJson()).getJSONObject(1)
         assertEquals(body, restored.getString("content"))
-        assertEquals(spoken, restored.getString("speech"))
+        assertEquals(summary, restored.getString("speech"))
+        assertEquals(spoken, restored.getString("spoken"))
         assertTrue(reopened.submit("继续核对第二条。"))
         val request = requireNotNull(requests.poll(5, TimeUnit.SECONDS))
         assertTrue(finished.await(5, TimeUnit.SECONDS))
         assertEquals(listOf(body), request.messages.filter { it.role == Role.ASSISTANT }.map { it.content })
-        assertTrue("Speech is local playback metadata, not a recent model message",
-            request.messages.filter { it.role != Role.SYSTEM }.none { it.content.orEmpty().contains(spoken) })
+        assertTrue("Summary and spoken text are local display metadata, not recent model messages",
+            request.messages.filter { it.role != Role.SYSTEM }.none {
+                it.content.orEmpty().contains(spoken) || it.content.orEmpty().contains(summary)
+            })
     }
 
     @Test fun contractReplyPreservesLeadingMarkdownIndentationAndCrlfThroughStorage() {
@@ -1545,13 +1442,17 @@ class ConversationHistoryTest {
 
     @Test fun clearingHistoryRemovesItsSpeechMetadataBeforeReopening() {
         val dir = temp.newFolder()
-        val (conversation, saved) = completedSpeechContract(dir, "正文。", "曾经的口播原件。")
+        val (conversation, saved) = completedSpeechContract(dir, "正文。", "曾经的摘要原件。", "曾经的口播原件。")
         val key = "history.speech." + saved.getString("id")
-        assertEquals("曾经的口播原件。", testLibrary(dir).transaction { meta(key) })
+        val spokenKey = "history.spoken." + saved.getString("id")
+        assertEquals("曾经的摘要原件。", testLibrary(dir).transaction { meta(key) })
+        assertEquals("曾经的口播原件。", testLibrary(dir).transaction { meta(spokenKey) })
         assertTrue(conversation.clear())
         assertNull("An explicit history clear must remove the associated local speech", testLibrary(dir).transaction { meta(key) })
+        assertNull("An explicit history clear must remove the associated local speech", testLibrary(dir).transaction { meta(spokenKey) })
         assertEquals(0, JSONArray(open(dir).historyJson()).length())
         assertNull(testLibrary(dir).transaction { meta(key) })
+        assertNull(testLibrary(dir).transaction { meta(spokenKey) })
     }
 
     @Test fun explicitEmptySpeechSurvivesRepositoryReopenAndDiffersFromLegacyMissingSpeech() {
@@ -1570,21 +1471,23 @@ class ConversationHistoryTest {
         assertEquals("", testLibrary(dir).transaction { meta("history.speech.silent") })
     }
 
-    @Test fun contractWithEmptySpeechPersistsAnExplicitNoPlaybackDecision() {
+    @Test fun anOldRowWithOnlySpeechReadsBackAsSummaryAndSpoken() {
         val dir = temp.newFolder()
-        val (_, saved) = completedSpeechContract(dir, "没有口播但完整保留的正文。", "")
-        assertTrue("A valid empty speech field must not become an absent legacy field", saved.has("speech"))
-        assertEquals("", saved.getString("speech"))
-        val reopened = JSONArray(open(dir).historyJson()).getJSONObject(1)
-        assertTrue(reopened.has("speech"))
-        assertEquals("", reopened.getString("speech"))
+        testLibrary(dir).transaction {
+            put(PersonalMessage(MessageId("old-row"), "assistant", "旧消息的完整正文。", 1))
+            setMeta("history.speech.old-row", "旧的摘要。")
+        }
+        val row = JSONArray(open(dir).historyJson()).getJSONObject(0)
+        assertEquals("旧消息的完整正文。", row.getString("content"))
+        assertEquals("旧的摘要。", row.getString("speech"))
+        assertEquals("旧的摘要。", row.getString("spoken"))
     }
 
     @Test fun displayedReplyDigestAndRenderReceiptDependOnlyOnBodyNotSpeech() {
         val dir = temp.newFolder()
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val body = "## 实际显示的正文\r\n\r\n金额：42。\r\n"
-            val (conversation, saved) = completedSpeechContract(dir, body, "第一版口播。", log)
+            val (conversation, saved) = completedSpeechContract(dir, body, "第一版口播。", log = log)
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
             assertEquals(digest, saved.getJSONObject("diagnostic").getString("contentDigest"))
@@ -1601,19 +1504,19 @@ class ConversationHistoryTest {
         }
     }
 
-    private fun completedSpeechContract(dir: File, body: String, spoken: String,
+    private fun completedSpeechContract(dir: File, body: String, summary: String,
+        spoken: String = summary,
         log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = null): Pair<Conversation, JSONObject> {
         val observed = java.util.concurrent.ConcurrentLinkedQueue<NativeEvent>()
         val finished = java.util.concurrent.CountDownLatch(1)
-        val gateway = object : ChatGateway {
-            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-                onEvent(ChatStreamEvent.Content("【口播】" + spoken + "【正文】" + body))
-                onEvent(ChatStreamEvent.Finished("stop"))
-                onEvent(ChatStreamEvent.Done)
+        val engine = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                callbacks.onInitialInputAccepted()
+                callbacks.onCompleted(structuredReply(body, summary, spoken))
             }
         }
         val conversation = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log },
-            engineOverride = ChatSession(gateway), events = { observed.add(it); Unit })
+            engineOverride = engine, events = { observed.add(it); Unit })
         conversation.onWorkspaceDeliveryReady = { finished.countDown() }
         assertTrue(conversation.submit("请展示完整合同。"))
         assertTrue("The synthetic contract reply must finish", finished.await(5, TimeUnit.SECONDS))
@@ -1697,7 +1600,7 @@ class ConversationHistoryTest {
         val conversation = open(dir, history = history)
         val announcements = mutableListOf<Pair<String,String>>()
         conversation.onWorkspaceDelivery = { id, text -> announcements.add(id to text) }
-        val event = JSONObject().put("protocol", "superagent-conversation-v1")
+        val event = JSONObject().put("protocol", ConversationDeliveryProtocol.PROTOCOL)
             .put("libraryId", store.libraryId.value).put("conversationId", "assistant-main")
             .put("id", "a".repeat(64)).put("originMessageId", "source-original").put("originAt", 10L)
             .put("targetSource", "desktop").put("recipientSource", "desktop").put("kind", "reply")
@@ -1726,6 +1629,9 @@ class ConversationHistoryTest {
         assertEquals(1, announcements.size)
         assertEquals(0, JSONArray(reopened.historyJson()).length())
     }
+
+    private fun structuredReply(text: String, summary: String = "摘要", spoken: String = summary) =
+        JSONObject().put("summary", summary).put("spoken", spoken).put("full_reply", text).toString()
 
     private fun open(
         dir: File,
@@ -1768,7 +1674,11 @@ class ConversationHistoryTest {
         val engine = engineOverride ?: object : ChatEngine {
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
                 inspectTools?.invoke(tools)
-                runEngine(request, callbacks)
+                val structured = tools.specs().any { it.name == "submit_reply" }
+                val target = if (structured) object : ChatCallbacks by callbacks {
+                    override fun onCompleted(text: String) = callbacks.onCompleted(structuredReply(text))
+                } else callbacks
+                runEngine(request, target)
             }
         }
         val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities() }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,

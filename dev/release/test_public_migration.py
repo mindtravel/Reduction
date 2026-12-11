@@ -19,7 +19,7 @@ from public_migration import LEGACY_FRAGMENT_SHA256, prepare_plan, route_paths
 from public_projection import descriptor_bytes
 from release_protocol import ROUTE_TOOL_SOURCES, verify_route_tools, store_route_tools
 from test_channel_promotion import candidate, TestHost
-from test_release_downloads import DownloadServer, Publication
+from test_release_downloads import DownloadServer, Publication, caddy_binary
 
 ROOT=Path(__file__).resolve().parents[2]
 TX="c"*32
@@ -42,7 +42,7 @@ class CountingBackend(CaddyBackend):
 class MigrationFixture:
     def __init__(self,root,cleanup=None):
         self.root=root
-        self.server=DownloadServer(root,os.environ["REDUCTION_TEST_CADDY"],downloads=False)
+        self.server=DownloadServer(root,caddy_binary(),downloads=False)
         server=self.server
         if cleanup is not None:cleanup(server.stop)
         # Known legacy URLs remain exact; the production wide fragment is the only broad download reader.
@@ -147,6 +147,7 @@ class PublicMigrationTest(unittest.TestCase):
     traces=[]
 
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": ""}))
         self.temp=tempfile.TemporaryDirectory(prefix="controlled-migration-",dir="/tmp")
         self.addCleanup(self.temp.cleanup)
         self.fixture=MigrationFixture(Path(self.temp.name),self.addCleanup)
@@ -280,7 +281,7 @@ class PublicMigrationTest(unittest.TestCase):
                 apkSha256=manifest["sha256"],manifestSha256=digest(raw),
                 superAgentDeepSeekConcurrencySha256=digest(concurrency.read_bytes()),
                 baselineManifestSha256=digest(f.publication.baseline))))
-        def windows(frozen,distribution,output,version,channel,source_version):
+        def windows(frozen,distribution,output,version,channel,source_version,keep=None):
             self.assertEqual(distribution,frozen/"platform/windows/build/install/reduction")
             target=output/f"Reduction-Windows-x64-v{version}.zip";target.write_bytes(b"signed windows candidate")
             return target

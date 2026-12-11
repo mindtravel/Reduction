@@ -15,8 +15,9 @@ import tempfile
 import threading
 import uuid
 
-# -I omits the script directory. Load only our sealed sibling module.
+# -I omits the script directory. Load only our sealed sibling modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workspace_paths import bundled_git_executable, reachable_through_mounts
 from workspace_stage import GitMetadataMount, Mount, publish_all
 
 SYSTEM = Path(os.environ["SystemRoot"], "System32")
@@ -79,19 +80,22 @@ def acl(path, *arguments):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
+def bundled_git():
+    """The Git executable declared by the packaged runtime manifest."""
+    return bundled_git_executable(HERE / "git")
+
+
 def git_runtime():
+    """Resolve Git: REDUCTION_GIT, then the packaged runtime.
+
+    The package owns Git so a machine without Git works. An explicit REDUCTION_GIT
+    still wins for development; a package without a usable manifest is incomplete.
+    """
     configured = os.environ.get("REDUCTION_GIT")
     if configured:
         exe = local(configured).resolve(strict=True)
     else:
-        directories = (Path(part.strip('"')) for part in os.get_exec_path())
-        candidates = (shutil.which(str(folder / "git")) for folder in directories
-                      if folder.is_absolute() and ".." not in folder.parts)
-        exe = next((Path(candidate) for candidate in candidates
-                    if candidate and Path(candidate).suffix.lower() == ".exe"), None)
-        if exe is None:
-            raise FileNotFoundError("Git for Windows is required; set REDUCTION_GIT to its executable")
-        exe = local(str(exe)).resolve(strict=True)
+        exe = local(str(bundled_git())).resolve(strict=True)
     root = exe.parent.parent
     for folder in (root / "mingw64" / "bin", root / "ucrt64" / "bin", exe.parent):
         binary = folder / exe.name
@@ -250,9 +254,23 @@ def run(data):
     if not argv or argv[0] not in ("/bin/sh", "git", "reduction-verify-git"):
         raise ValueError("Unsupported Windows workspace executable")
 
-    with tempfile.TemporaryDirectory(prefix="reduction-command-") as folder:
+    # The command's private staging must never be reachable through an authorized mount.
+    # The host supplies an application-owned directory and, when that directory lives under
+    # a broad mount, also lists it in `excluded` so the mount's staged view skips it.
+    private = data.get("stagingRoot")
+    if private is None:
+        parent = None
+    else:
+        parent = local(private)
+        if reachable_through_mounts(parent, roots.keys(), holes):
+            raise ValueError("Workspace mount overlaps private staging")
+        parent.mkdir(parents=True, exist_ok=True)
+        parent = parent.resolve(strict=True)
+        if not parent.is_dir():
+            raise ValueError("Invalid private staging root")
+    with tempfile.TemporaryDirectory(prefix="reduction-command-", dir=parent) as folder:
         base = Path(folder).resolve()
-        if any(base.is_relative_to(m) for m in roots):
+        if reachable_through_mounts(base, roots.keys(), holes):
             raise ValueError("Workspace mount overlaps private staging")
         tree = base / "worker"
         tree.mkdir()

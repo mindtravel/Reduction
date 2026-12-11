@@ -57,3 +57,6 @@ turn-replay/
 
 # Per-task agent reports
 RESULT.md
+
+# Task plans are working notes for whoever carries a task out, not part of the source.
+/PLAN.md

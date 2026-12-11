@@ -1,6 +1,6 @@
 # SuperAgent Kotlin 移植：评估和测试交接
 
-用户说“分析这篇论文”，Assistant 把真实用户消息送入 Source。Engine 根据上游的 Policy、Eval 和 Decision 建立 Ticket；Staff 使用现有模型、工具和卡片能力执行。用户随后补充重点，按上游 Subscription 规则送达已有工作。Assistant 把出站结果带回原对话，并生成语音摘要。
+用户说“分析这篇论文”，Assistant 把真实用户消息送入 Source。Engine 根据上游的 Policy、Eval 和 Decision 建立 Ticket；worker 使用现有模型、工具和卡片能力执行。用户随后补充重点，按上游 Subscription 规则送达已有工作。Assistant 把出站结果带回原对话，并生成语音摘要。
 
 **实施方向：Kotlin 等价移植，以公开 SuperAgent 为准，不在架构上创新。** 适配范围为 Assistant（含语音）、模型、工具和日志；生产不引入 TypeScript 或 Node sidecar。
 
@@ -14,11 +14,11 @@
 | --- | --- |
 | 单 Trigger 多 Ticket、parent/coordinator、依赖型 Ticket | 不实现；同一 Trigger 重复接受仍得到原 Ticket。独立接受的 Ticket 可以并发 |
 | 多订阅者的反馈统一转协调 Ticket | 保留上游多对多 Subscription 和 handback 规则 |
-| 所有 ready 均须 Chief 二次验收 | 保留上游完成规则；没有 follows 时 ready 直接完成，有 follows 时按上游 followsDone 规则结束或等待 |
+| 所有 ready 均须 orchestrator 二次验收 | 保留上游完成规则；没有 follows 时 ready 直接完成，有 follows 时按上游 followsDone 规则结束或等待 |
 | 删除 queued、核心加入 STALE/lease/deadline 状态机 | 保留上游 Assignment 与派生 Stage。宿主活性和动画问题在适配层验证，不能凭数据库 running 宣称真实执行 |
 | 同时从空库启动并复用 ChiefTickets 状态存储 | 新核心只读写新的存储；复用工具、权限和执行原语，不能保留旧 ChiefOffice 调度及 recover 路径作为第二套状态真值 |
 
-每工作区装配一个 Engine，Chief 接 Main Session/Assessor，Staff 接 Executor。Gate、Mandate、Policy、角色端口和事务边界都属于移植内容，不能只移植 Ticket 字段。核心不依赖 Windows/Android 桥或界面。
+每工作区装配一个 Engine，orchestrator 接 Main Session/Assessor，worker 接 Executor。Gate、Mandate、Policy、角色端口和事务边界都属于移植内容，不能只移植 Ticket 字段。核心不依赖 Windows/Android 桥或界面。
 
 保留卡片、卡片历史与权限、个人库、设置、聊天、配对和原生能力。未来切换须停用旧数据生产者、取得一致备份并核验，再停止加载旧任务数据。**当前已进入实现：核心、领域存储和类型化 SQLite 接口已落地；工作区运行组装及适配仍在继续，尚未切换真实任务数据。**
 

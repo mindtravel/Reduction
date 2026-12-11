@@ -136,7 +136,7 @@ const steps = [
   {
     id: 'pairing-qr-payload',
     title: '二维码载荷状态机',
-    coverage: '只接受 reduction:pair:v1 的完整小写十六进制载荷，并在本地解码电脑二维码。',
+    coverage: '只接受 reduction:pair:v2 的云端或 Tailscale 载荷，并在本地解码电脑二维码。',
     type: 'gradle',
     module: 'android',
     classes: ['com.mindtravel.reduction.platform.android.ui.bridge.PairingQrPayloadTest']

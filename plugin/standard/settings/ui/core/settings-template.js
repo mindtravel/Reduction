@@ -10,6 +10,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
         "baseUrl": "https://api.deepseek.com",
         "model": "deepseek-flash",
         "key": ""
+      },
+      "opencode-go": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
       }
     },
     "orchestrator": {
@@ -18,6 +23,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
         "baseUrl": "https://api.deepseek.com",
         "model": "deepseek-flash",
         "key": ""
+      },
+      "opencode-go": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
       }
     },
     "worker": {
@@ -25,6 +35,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
       "deepseek": {
         "baseUrl": "https://api.deepseek.com",
         "model": "deepseek-flash",
+        "key": ""
+      },
+      "opencode-go": {
+        "baseUrl": "",
+        "model": "",
         "key": ""
       }
     }
@@ -39,9 +54,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   "wakeWordEnabled": false,
   "bargeInEnabled": true,
   "headsetMicEnabled": false,
-  "opencodeEnabled": false,
-  "opencodeWriteEnabled": false,
-  "opencodeSessionId": "",
   "promptLibrary": {
     "versions": [],
     "assistantId": ""
@@ -62,12 +74,42 @@ export const MODEL_PLUGIN_CATALOG = Object.freeze({
         "https://api.deepseek.com",
         "https://api.deepseek.com/v1"
       ],
+      "reasoningEfforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "thinking": true,
+      "reasoningContent": true,
+      "promptCache": true,
       "profiles": [
         {
           "id": "deepseek",
           "label": "DeepSeek · API"
         }
       ]
+    },
+    {
+      "id": "opencode-go",
+      "adapter": "completions",
+      "credential": "required",
+      "defaultBaseUrl": "https://opencode.ai/zen/go/v1",
+      "defaultModel": "kimi-k3",
+      "environmentCredential": "OPENCODE_API_KEY",
+      "officialBaseUrls": [
+        "https://opencode.ai/zen/go/v1"
+      ],
+      "sessionHeader": "x-opencode-session",
+      "reasoningContent": true,
+      "profiles": [
+        {
+          "id": "opencode-go",
+          "label": "OpenCode Go"
+        }
+      ]
     }
   ]
+});
+export const DESKTOP_DEFAULTS = Object.freeze({
+  "mikaPhonePort": 8765
 });

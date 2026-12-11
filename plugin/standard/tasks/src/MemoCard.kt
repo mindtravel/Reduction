@@ -53,6 +53,7 @@ object MemoCard {
             if (day != null) {
                 append(" · ")
                 append(DueParser.describe(day, memo.part, today))
+                memo.repeat?.let { append(" · "); append(it.label) }
                 if (store.isOverdue(memo)) append(" · 已过期")
             } else if (memo.part != null) {
                 append(" · ")

@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceRepository
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import java.io.File
+import java.nio.file.Path
 
 class DesktopWorkspaceRepository(
     private val platform: CompanyPlatform,
@@ -19,10 +20,13 @@ class DesktopWorkspaceRepository(
     private val grants: () -> WorkspaceGrant,
     private val cards: CardRepository,
     sources: CardSources,
-    protectedRoots: List<File>
+    protectedRoots: List<File>,
+    roots: (() -> List<Pair<Path, Boolean>>)? = null,
+    allowBoundOverProtected: Boolean = false
 ) : WorkspaceRepository {
     private val scope = cards.cardWriteScope()
-    private val policy = WorkspaceCardPolicy(platform, project, root, settings, sources, protectedRoots, grants)
+    private val policy = WorkspaceCardPolicy(platform, project, root, settings, sources, protectedRoots, grants,
+        roots = roots, allowBoundOverProtected = allowBoundOverProtected)
 
     override fun current(): WorkspaceAccess {
         check(cards.cardWriteScope() == scope) { "Card library binding changed" }

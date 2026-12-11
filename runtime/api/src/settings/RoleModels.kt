@@ -37,7 +37,11 @@ data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>)
         }
     }
 
-    fun api(): ModelApi? = if (plugin in ModelPlugins.configurable) apis[plugin] ?: ModelApi() else null
+    fun api(): ModelApi? = when {
+        plugin in apis -> apis[plugin]
+        plugin in ModelPlugins.configurable -> ModelApi()
+        else -> null
+    }
 
     fun model(): String = api()?.model ?: ModelPlugins.profile(plugin)?.model.orEmpty()
 

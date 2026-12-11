@@ -63,6 +63,9 @@ def require_gate_receipt(path, candidate):
     require(path.is_file() and not path.is_symlink(), f"Missing internal gate receipt: {path}")
     receipt = read(path)
     require(isinstance(receipt, dict), f"Invalid internal gate receipt: {path}")
+    require(not receipt.get("quick"),
+            "This is a quick candidate built without the release gate; "
+            "run release.sh ship CHANNEL VERSION to build a sealed candidate")
     require(receipt.get("candidate") == candidate,
             f"Internal gate receipt belongs to candidate {receipt.get('candidate')}, not {candidate}")
     archive = path.parent / "source.tar"
@@ -70,6 +73,9 @@ def require_gate_receipt(path, candidate):
             and sha(archive) == receipt.get("sourceTarSha256"),
             "Internal gate source archive does not match its receipt")
     explicit = receipt.get("gate")
+    require(not (isinstance(explicit, dict) and explicit.get("outcome") == "not-run"),
+            "The internal gate receipt says the release gate was not run; "
+            "run release.sh ship CHANNEL VERSION to build a sealed candidate")
     recorded = (isinstance(explicit, dict) and explicit.get("task") == GATE_TASK
                 and explicit.get("outcome") == "passed")
     legacy = (re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("windowsReceiptSha256", ""))) is not None
@@ -199,7 +205,7 @@ def passing_live_receipt(report):
                     for row in report["modelCalls"]))
 
 
-def prepare(channel, version, code, output, baseline=None, gate_receipt=None):
+def prepare(channel, version, code, output, baseline=None, gate_receipt=None, reuse_distribution=False):
     """Build a private, immutable input for the separately approved two-platform promotion."""
     url = channel_manifest_url(channel)
     require(VERSION.fullmatch(version) and type(code) is int and code > 0, "Invalid candidate version")
@@ -242,10 +248,12 @@ def prepare(channel, version, code, output, baseline=None, gate_receipt=None):
         require(re.fullmatch(r"[0-9a-f]{64}", pin), "Configure the trusted Android signing certificate")
         variant = channel if channel == "beta" else "release"
         layout = source_layout(ROOT)
-        tasks = [layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
-        if channel == "beta":
-            tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
-                          layout.android_task + f":lint{variant.capitalize()}"])
+        tasks = [f"{layout.android_task}:assemble{variant.capitalize()}"]
+        if not reuse_distribution:
+            tasks.insert(0, layout.windows_task + ":installDist")
+            if channel == "beta":
+                tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
+                              layout.android_task + f":lint{variant.capitalize()}"])
         concurrency_report = (ROOT/"dev/checks/integration/desktop-windows/build/reports/"
                                    "superagent-deepseek-concurrency/live-result.json")
         concurrency = read(concurrency_report) if layout.standard else None
@@ -481,8 +489,10 @@ def main():
         parser.add_argument("--output", required=True, type=Path)
         parser.add_argument("--baseline", type=Path)
         parser.add_argument("--gate-receipt", required=True, type=Path)
+        parser.add_argument("--reuse-desktop-distribution", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        return prepare(args.channel, args.version, args.code, args.output, args.baseline, args.gate_receipt)
+        return prepare(args.channel, args.version, args.code, args.output, args.baseline,
+                       args.gate_receipt, args.reuse_desktop_distribution)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",nargs="?",default="patch",
                         help="status | resume | consume | install-auto | prepare --help; external release requires approved promotion")

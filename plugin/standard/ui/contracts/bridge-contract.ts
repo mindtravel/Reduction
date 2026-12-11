@@ -5,7 +5,6 @@ type Signature = readonly [result: Result, ...args: Argument[]];
 export const bridgeMethods = {
   loadAppearance: ['string'],
   setAppearance: ['boolean', 'string', 'string'],
-  installedModelProviders: ['string'],
   resolveModelProfile: ['string', 'string', 'string'],
   capabilitySettings: ['string', 'string'],
   mikaPhoneSettings: ['string', 'string'],
@@ -88,7 +87,6 @@ export const bridgeMethods = {
   pcLibraryState: ['string'],
   pcLibraryStatus: ['string'],
   pcInfo: ['void', 'string'],
-  pcExec: ['void', 'string', 'string'],
   pcPublicKey: ['string'],
   pcConfirmHostKey: ['void', 'string', 'string', 'int', 'string', 'string'],
   checkUpdate: ['void'],
@@ -128,7 +126,7 @@ export const desktopOnlyMethods = [
 export const androidOnlyMethods = [
   'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
   'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
-  'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcExec', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
+  'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ] as const satisfies readonly BridgeMethod[];
 
 function isField(value: unknown, type: Result): boolean {

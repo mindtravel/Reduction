@@ -42,8 +42,6 @@ class DesktopPreviewProfileTest {
         val desired = original.copy(
             assistantName = "Preview fixture",
             agentDirectories = listOf(AgentDirectory("/fixture", true, projectId = "fixture")),
-            opencodeSessionId = "old-session",
-            opencodeWriteEnabled = true,
             roleModels = original.roleModels.copy(assistant = assistant.copy(
                 plugin = "deepseek", apis = assistant.apis + ("deepseek" to
                     ModelApi("https://api.deepseek.com", "deepseek-chat", "fixture-secret"))
@@ -81,7 +79,7 @@ class DesktopPreviewProfileTest {
         assertEquals(desired.roleModels, loaded.roleModels)
         assertEquals(desired.assistantName, loaded.assistantName)
         assertTrue(loaded.agentDirectories.isEmpty())
-        assertFalse(loaded.opencodeWriteEnabled)
+        assertTrue(listOf("opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled").none(loaded.toJson()::has))
         imported.transaction { put(card.copy(document = "Edited in preview")) }
         assertEquals("Original", source.card(card.id)?.document)
         assertTrue(runCatching { DesktopPreviewProfile.main(arguments) }.isFailure)

@@ -5,7 +5,9 @@ import * as pictures from './features/chat/pictures.js';
 import { callBridge } from './core/bridge.js';
 import * as agentActivity from './features/agents/activity.js';
 import * as cards from './features/cards/cards.js';
+import { createCardReferenceRenderer } from './features/cards/card-reference-renderer.js';
 import * as chat from './features/chat/chat.js';
+import { registerReferenceRenderer } from './rendering/references.js';
 import * as pc from './features/pc/pc.js';
 import * as settings from './features/settings/settings.js';
 import { state } from './core/state.js';
@@ -21,6 +23,7 @@ import { playSplash } from './ui/splash.js';
 import { previewSkin, restoreAppearance } from './core/appearance.js';
 import { restoreTextSize, resizeText } from './core/text-size.js';
 
+registerReferenceRenderer(createCardReferenceRenderer());
 restoreTextSize();
 window.addEventListener('keydown', resizeText, true);
 
@@ -88,6 +91,10 @@ window.Native = bindNativeEvents({
 
   onToolFinished(id, name, durationMs, success, result) {
     chat.handleToolFinished(id, name, durationMs, success, result);
+  },
+
+  onChatSpeech(id, summary, spoken) {
+    chat.handleSpeech(id, summary, spoken);
   },
 
   onChatDone(id, full) {
@@ -187,10 +194,6 @@ window.Native = bindNativeEvents({
 
   onPcStatus(id, text) {
     pc.handlePcStatus(id, text);
-  },
-
-  onPcExec(id, output) {
-    pc.handlePcExec(id, output);
   },
 
   onPcError(id, message) {
@@ -466,7 +469,6 @@ ui.els.pcBackdrop.addEventListener('click', pc.closePc);
 ui.els.pcTest.addEventListener('click', pc.testPc);
 /** @type {HTMLElement} */ (document.getElementById('pcPair')).addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
-ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
 ui.els.tabStream.addEventListener('click', () => {
   ui.showPage('stream');
   ui.scrollToBottom(true, 'smooth');

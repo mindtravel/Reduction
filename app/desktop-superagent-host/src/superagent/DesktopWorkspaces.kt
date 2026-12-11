@@ -11,11 +11,11 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCardState
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.triggerCard
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressReceipt
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.submitAssistant
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAgentResultRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressReceipt
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.submitAssistant
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.superAgentResultRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
@@ -33,7 +33,12 @@ class DesktopWorkspaces(
     private val stateRoot:File,
     private val resolve:(AssistantWorkspaceRef)->BoundWorkspaceHost,
     private val initialSettings:(DesktopWorkspaceBinding)->SuperAgentSettings,
-    private val io:IoExecutor
+    private val io:IoExecutor,
+    /**
+     * One binding's state directory. The default keeps the historical per-workspace layout; a
+     * harness with one global runtime can pass one fixed directory instead.
+     */
+    private val directoryFor:(String)->File = { identity -> File(File(stateRoot.canonicalFile,"superagent-workspaces"),identity) }
 ) : AutoCloseable {
     private class Entry(val identity:String,val host:BoundWorkspaceHost,val opened:CompletableFuture<WorkspaceRuntime>,val token:Any)
     private val entries=mutableMapOf<String,Entry>()
@@ -42,10 +47,19 @@ class DesktopWorkspaces(
     private var closed=false
     private var shutdown:CompletableFuture<Unit>?=null
 
+    private fun stateDirectory(binding: DesktopWorkspaceBinding): File {
+        val directory = directoryFor(identity(binding))
+        require(directory.canonicalFile == directory && directory.toPath().startsWith(rootPath)) {
+            "Workspace state identity follows another directory"
+        }
+        return directory
+    }
+
+    private val rootPath get() = stateRoot.canonicalFile.toPath()
+
     private fun ticketDatabase(binding: DesktopWorkspaceBinding): File {
-        val base = File(stateRoot.canonicalFile, "superagent-workspaces")
-        val database = File(File(base, identity(binding)), "orchestrator.sqlite")
-        require(database.canonicalFile == database && database.toPath().startsWith(base.toPath()))
+        val database = File(stateDirectory(binding), "orchestrator.sqlite")
+        require(database.canonicalFile == database && database.toPath().startsWith(rootPath))
         return database
     }
 
@@ -72,10 +86,8 @@ class DesktopWorkspaces(
                         synchronized(monitor) { check(!closed && entries[workspace.id]?.token===token) { "Workspace opening was cancelled or replaced" } }
                         host.checkWorkspace(workspace)
                         Files.createDirectories(stateRoot.toPath())
-                        val base=File(stateRoot.canonicalFile,"superagent-workspaces")
-                        require(base.canonicalFile==base) { "Workspace state root follows another directory" }
-                        val directory=File(base,identity)
-                        require(directory.canonicalFile==directory) { "Workspace state identity follows another directory" }
+                        val directory=stateDirectory(host.binding)
+                        Files.createDirectories(directory.toPath())
                         WorkspaceRuntime.open(WorkspaceRuntimeConfig(workspace,directory,initialSettings(host.binding)),host)
                     },io)
                     Entry(identity,host,opened,token).also { entries[workspace.id]=it;registered.complete(Unit) }
@@ -92,16 +104,77 @@ class DesktopWorkspaces(
             }
         } }
     }
-    fun submit(workspace:AssistantWorkspaceRef,reference:AssistantMessageRef):CompletableFuture<AssistantIngressReceipt> =
+    fun submit(workspace:AssistantWorkspaceRef,reference:AssistantMessageRef,brief:String):CompletableFuture<AssistantIngressReceipt> =
         runtime(workspace).thenCompose { runtime->
             val host=synchronized(monitor) { requireNotNull(entries[workspace.id]).host }
-            runtime.submitAssistant(reference,host.assistantIngress)
+            runtime.submitAssistant(reference,brief,host.assistantIngress)
         }
 
     fun readReference(reference: WorkspaceResultRef): CompletableFuture<JSONObject> =
         runtime(reference.workspace).thenCompose { runtime ->
             runtime.command { resourceView(runtime, reference.resource) }
         }
+
+    /**
+     * The bytes of one verified deliverable a ticket reported, re-read under the current binding.
+     * The report's own item is found first; a file that has since gone or changed is refused.
+     */
+    fun readDeliverable(reference: WorkspaceResultRef): CompletableFuture<ByteArray> =
+        runtime(reference.workspace).thenCompose { runtime ->
+            val host = synchronized(monitor) { requireNotNull(entries[reference.workspace.id]) { "工作区已关闭" } }.host
+            host.checkWorkspace(reference.workspace)
+            runtime.command { deliverableTarget(runtime, host, reference) }
+                .thenApplyAsync({ target -> target.read() }, io)
+        }
+
+    private class DeliverableTarget(private val file: File, private val size: Long, private val sha256: String) {
+        fun read(): ByteArray {
+            require(file.isFile) { "交付的文件已经不在了" }
+            val bytes = file.readBytes()
+            require(bytes.size.toLong() == size) { "交付的文件大小已经变了" }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            require(digest == sha256) { "交付的文件内容已经变了" }
+            return bytes
+        }
+    }
+
+    private fun deliverableTarget(runtime: WorkspaceRuntime, host: BoundWorkspaceHost,
+                                  reference: WorkspaceResultRef): DeliverableTarget {
+        val parts = reference.resource.split('/')
+        require(parts.size == 4 && parts[0] == "ticket" && parts[1].isNotBlank() && parts[2] == "deliverable") {
+            "交付物引用无效"
+        }
+        val index = parts[3].toIntOrNull() ?: throw IllegalArgumentException("交付物引用无效")
+        require(index >= 1) { "交付物引用无效" }
+        val ticket = requireNotNull(runtime.store.tickets.get(parts[1])) { "那个工单已经不存在" }
+        val report = latestReport(ticket) ?: throw IllegalArgumentException("那个工单还没有结果")
+        require(report.state == "ready") { "那个工单最新的结果还不是完成状态" }
+        val items = runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray
+            ?: throw IllegalArgumentException("这次结果没有可携带的文件清单")
+        require(index <= items.length()) { "交付物编号不属于这次结果" }
+        val item = items.getJSONObject(index - 1)
+        val kind = item.getString("kind")
+        require(kind == ReportDeliverables.FILE || kind == ReportDeliverables.ATTACHMENT) {
+            "这是卡片交付，没有文件；请在需求正文里写卡片名称"
+        }
+        val folder = if (kind == ReportDeliverables.FILE) host.workspaceRoot() else {
+            val directory = requireNotNull(ticket.execution?.directory?.takeIf { it.isNotBlank() }) { "那个工单没有草稿目录" }
+            host.executionDirectory(directory)
+        }
+        val file = inside(folder, item.getString("name")) ?: throw IllegalArgumentException("交付的位置已经不在工作区里")
+        require(file.isFile) { "交付的文件已经不在了" }
+        return DeliverableTarget(file, item.getLong("size"), item.getString("sha256"))
+    }
+
+    private fun inside(root: File, path: String): File? {
+        if (path.isEmpty() || path.any { it.isISOControl() } || File(path).isAbsolute) return null
+        val base = root.toPath().toAbsolutePath().normalize()
+        val target = base.resolve(path).normalize()
+        if (target == base || !target.startsWith(base)) return null
+        if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            !target.toRealPath().startsWith(base.toRealPath())) return null
+        return target.toFile()
+    }
 
     /** Actual committed records only. A query never creates a request or converts a legacy Ticket. */
     fun read(workspace:AssistantWorkspaceRef,query:String?=null):CompletableFuture<JSONObject> {
@@ -145,7 +218,26 @@ class DesktopWorkspaces(
 
     private fun resourceView(runtime: WorkspaceRuntime, resource: String): JSONObject {
         val page = readPage(runtime, resource)
-        return snapshotHeader(runtime).also { result -> page.keys().forEach { result.put(it, page.get(it)) } }
+        return snapshotHeader(runtime).also { result ->
+            page.keys().forEach { result.put(it, page.get(it)) }
+            resultDeliverables(runtime, resource)?.let { result.put("deliverables", it) }
+        }
+    }
+
+    /** A ticket result lists the files it delivered, each with the reference a hand-over names. */
+    private fun resultDeliverables(runtime: WorkspaceRuntime, resource: String): JSONArray? {
+        val parts = resource.substringBefore('#').split('/')
+        if (parts.size != 3 || parts[0] != "ticket" || parts[2] != "result") return null
+        val ticket = runtime.store.tickets.get(parts[1]) ?: return JSONArray()
+        val report = latestReport(ticket)?.takeIf { it.state == "ready" } ?: return JSONArray()
+        val stored = runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray ?: return JSONArray()
+        return JSONArray((0 until stored.length()).map { index ->
+            val item = stored.getJSONObject(index)
+            if (item.optString("kind") == ReportDeliverables.CARD)
+                JSONObject().put("name", item.getString("name")).put("kind", item.getString("kind"))
+            else JSONObject(item.toString()).put("reference",
+                runtime.config.workspace.superAgentResultRef("ticket/${ticket.id}/deliverable/${index + 1}").toJson())
+        })
     }
 
     private fun compactTicket(runtime:WorkspaceRuntime,ticket:Ticket,workspace:AssistantWorkspaceRef)=ticketCard(ticket).also { card->
@@ -156,6 +248,11 @@ class DesktopWorkspaces(
             .put("inputs_total",ticket.inputs.size).put("assignments_total",ticket.assignments.size)
             .put("worker",worker)
             .put("state",viewState(ticket,worker))
+        HostFailures.read(runtime,ticket)?.let { failure->
+            card.put("failure",JSONObject().put("code",failure.optString("code"))
+                .put("user_message",failure.optString("user_message"))
+                .put("detail_read","ticket/${ticket.id}/failure-detail"))
+        }
         ticket.attention?.let { value->card.getJSONObject("attention").put("question",preview(value.question))
             .put("chars",value.question.length).put("read","ticket/${ticket.id}/attention") }
         ticket.ended?.let { value->val reason=value.reason ?: value.outcome
@@ -200,6 +297,7 @@ class DesktopWorkspaces(
                     "title"->ticket.title
                     "attention"->ticket.attention?.question.orEmpty()
                     "end-reason"->ticket.ended?.let{it.reason ?: it.outcome}.orEmpty()
+                    "failure-detail"->HostFailures.read(runtime,ticket)?.optString("detail").orEmpty()
                     else->throw IllegalArgumentException("Unknown ticket resource")
                 }
             }

@@ -18,6 +18,7 @@ from contextlib import nullcontext
 from zipfile import ZipFile
 
 from android_transport import require, sha
+import build_once
 import dependency_preparation
 from verify_frontend_report import verify as verify_frontend_report
 from source_layout import source_path, source_layout, recorded_layout, version_file
@@ -36,7 +37,10 @@ QUICK_UI_STAGES_V2 = (*QUICK_UI_STAGES_V1, "chat-composer")
 QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer",
                    "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply")
 QUICK_UI_STAGES_V4 = (*QUICK_UI_STAGES, "card-directory")
-QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4}
+QUICK_UI_STAGES_V5 = (*QUICK_UI_STAGES_V4, "card-directory-workspaces")
+QUICK_UI_STAGES_V6 = (*QUICK_UI_STAGES_V5, "dividers")
+QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4,
+                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6}
 RANK = {"unpack": 0, "materialize": 1, "gradle": 2, "platformVerification": 3,
         "frontend": 4, "windows": 5, "seal": 6}
 RESUME_FIELDS = {
@@ -133,6 +137,7 @@ def build_environment(work, internal):
     # The Linux workspace supervisor starts a resource-limited scope on the current user bus.
     keys = ("PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
             "PYTHON", "NODE", "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+            "REDUCTION_WINDOWS_JAVA", "REDUCTION_WINDOWS_JAVA_HOME", "REDUCTION_TEST_CADDY",
             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),
@@ -300,7 +305,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     raw = path.read_bytes()
     report = json.loads(raw)
     # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
-    schemas = (1, 2) if allow_legacy else (3, 4)
+    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6)
     require(isinstance(report, dict) and type(report.get("schema")) is int
             and report["schema"] in schemas
             and report.get("mode") == "quick" and report.get("status") == "passed",
@@ -315,15 +320,95 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     return hashlib.sha256(raw).hexdigest()
 
 
+FRONTEND_PLATFORM_NOT_RUN = "not-run: Windows Java required"
+FRONTEND_JOURNEY = ("npm", "run", "test:frontend", "--prefix", "dev/checks")
+
+
+def quick_ui_command(evidence):
+    """The release quick UI regression; the gate and the internal stage both call it."""
+    return ["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output", str(evidence)]
+
+
+class FrontendNotRun(RuntimeError):
+    """The Windows desktop host cannot start here, so the journey was not run."""
+
+    def __init__(self, reason, receipt):
+        super().__init__(reason)
+        self.reason = reason
+        self.receipt = receipt
+
+
+def windows_java(env):
+    """Return the Windows Java executable that runs the shipped desktop host.
+
+    The frontend journey exercises the Windows distribution, so it needs a Windows
+    JVM. On WSL the configured home is a Windows path; its ``bin/java.exe`` is
+    addressed through the mounted path. A native Windows host uses the path directly.
+    """
+    def mounted(value):
+        if platform.system() != "Windows" and re.match(r"^[A-Za-z]:[\\/]", value) and shutil.which("wslpath"):
+            try:
+                return subprocess.run(["wslpath", "-u", value], check=True, capture_output=True,
+                                      text=True).stdout.strip()
+            except (OSError, subprocess.CalledProcessError):
+                return ""
+        return value
+
+    explicit = str(env.get("REDUCTION_WINDOWS_JAVA") or "").strip()
+    if explicit:
+        return mounted(explicit)
+    home = str(env.get("REDUCTION_WINDOWS_JAVA_HOME") or "").strip()
+    if not home:
+        # On native Windows the build shell's JDK is already a Windows JVM.
+        if platform.system() == "Windows" and env.get("JAVA_HOME"):
+            return str(Path(env["JAVA_HOME"]) / "bin" / "java.exe")
+        return ""
+    return mounted(str(Path(home) / "bin" / "java.exe"))
+
+
+def windows_java_runs(java):
+    if not java:
+        return False
+    executable = java if "/" in java or "\\" in java else shutil.which(java)
+    if not executable or not Path(executable).is_file():
+        return False
+    try:
+        return subprocess.run([executable, "-version"], check=True, capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def frontend_platform_reason(env):
+    """Return the recorded reason the Windows desktop host cannot run, or None.
+
+    The shipped host is the Windows distribution. It must start under a Windows Java,
+    so this records not-run unless one is configured and actually runnable.
+    """
+    if not windows_java_runs(windows_java(env)):
+        return FRONTEND_PLATFORM_NOT_RUN
+    return None
+
+
 def verify_frontend(snapshot, distribution, evidence, env, timing=None):
     desktop_jar = distribution / "lib/desktop.jar"
     jar_sha = sha(desktop_jar)
-    java = os.environ.get("REDUCTION_TEST_JAVA") or (
-        str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else "java")
+    java = windows_java(env)
     frontend_env = {**env, "REDUCTION_WEB_ASSETS": str(snapshot / "build/generated/webAssets"),
                     "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
-                    "REDUCTION_TEST_JAVA": java, "REDUCTION_UI_EVIDENCE": str(evidence),
+                    "REDUCTION_WINDOWS_JAVA": java, "REDUCTION_TEST_JAVA": java,
+                    "REDUCTION_UI_EVIDENCE": str(evidence),
                     "CHROME_PATH": os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"}
+    reason = frontend_platform_reason(frontend_env)
+    if reason:
+        # Decide the platform condition here instead of letting the host die in its catch
+        # block. The receipt names the missing host and the candidate is not sealed.
+        receipt = evidence.parent / "frontend-platform.json"
+        receipt.write_text(json.dumps({
+            "schema": 1, "status": "not-run", "reason": reason, "host": "isolated-desktop",
+            "desktopJarSha256": jar_sha,
+            "platform": {"system": platform.system(), "release": platform.release()}}, indent=2,
+            sort_keys=True) + "\n", encoding="utf-8")
+        raise FrontendNotRun(reason, receipt)
     npm_log = evidence.parent / "npm.log"
     log_context = npm_log.open("w", encoding="utf-8") if timing is None else nullcontext(None)
     with log_context as log:
@@ -349,10 +434,9 @@ def verify_frontend(snapshot, distribution, evidence, env, timing=None):
                                                   run_install=install_dependencies)
         with dependency_preparation.read_lease(installed):
             quick_evidence = evidence.parent / "ui-regression"
-            run(["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output",
-                 str(quick_evidence)], "npm.ui", append=True)
+            run(quick_ui_command(quick_evidence), "npm.ui", append=True)
             quick_sha = verify_quick_report(quick_evidence)
-            run(["npm", "run", "test:frontend", "--prefix", "dev/checks"], "npm.frontend", append=True)
+            run([*FRONTEND_JOURNEY], "npm.frontend", append=True)
     require(sha(desktop_jar) == jar_sha, "Frontend run modified the frozen desktop JAR")
     return verify_frontend_report(evidence, jar_sha, require_chat=True), quick_sha
 
@@ -422,6 +506,7 @@ def verify_stored(folder, entry):
     require(sha(folder/"source.tar") == entry["sourceTarSha256"], "Stored source archive is damaged")
     require(sha(folder/"windows-receipt.json") == entry["windowsReceiptSha256"],
             "Stored Windows verification receipt is damaged")
+    build_once.verify_stored(folder, entry)
     schema = entry.get("verificationSchema", 1)
     require(type(schema) is int and schema in (1, 2, 3), "Unknown internal candidate verification schema")
     if schema == 1:
@@ -442,6 +527,20 @@ def verify_stored(folder, entry):
             require(entry.get("uiRegressionEvidence") == quick_relative, "Invalid stored quick UI evidence path")
             require(verify_quick_report(evidence.with_name("ui-regression"), allow_legacy=(schema == 2)) == entry.get("uiRegressionReportSha256"),
                     "Stored quick UI report digest differs")
+
+
+RESUME_PREFIX = ".resume-"
+RESUME_DIGITS = 16
+
+
+def resume_name(candidate):
+    """Folder that keeps a failed build's frozen source for the next attempt.
+
+    Windows tools read this source through a \\\\wsl.localhost path and stop at 260 characters,
+    so the folder carries a prefix of the candidate; stage.json inside holds the full value
+    and is what a resume is checked against.
+    """
+    return RESUME_PREFIX + candidate[:RESUME_DIGITS]
 
 
 def pending_internal(state):
@@ -513,7 +612,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
         candidate = source_id(inputs)
         folder = internal/candidate
         latest_path, failure_path = internal/"latest.json", internal/"last-failure.json"
-        resume_dir = internal / (".resume-" + candidate)
+        resume_dir = internal / resume_name(candidate)
         latest = receipt(latest_path)
         if folder.exists():
             existing = receipt(folder/"candidate.json")
@@ -692,6 +791,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                 phase("gradle")
             apk = source_layout(snapshot).apk(snapshot, "internal")
             distribution = source_layout(snapshot).distribution(snapshot)
+            desktop_distribution = build_once.retain_distribution(publish, distribution, candidate)
             jar = distribution/"lib/desktop.jar"
             if run("platformVerification"):
                 with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
@@ -814,6 +914,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                       "uiRegressionEvidence":frontend_evidence.with_name("ui-regression").relative_to(internal).as_posix(),
                       "uiRegressionReportSha256":quick_report_sha,
                       "sourceTarSha256":sha(publish/"source.tar"),"branch":branch,"desktopJarSha256":jar_hash,
+                      "desktopDistribution":desktop_distribution,
                       "android":{"name":android_target.name,"sha256":sha(android_target)},
                       "windows":{"name":windows_target.name,"sha256":sha(windows_target)}}
             if source_identity.get("head") is not None:
@@ -845,6 +946,10 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                               "error":f"Subprocess exited {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)[:500]}
             if frontend_evidence is not None:
                 attempt = frontend_evidence.parent
+                if isinstance(error, FrontendNotRun) and error.receipt.is_file():
+                    failure_record["frontend"] = {
+                        **json.loads(error.receipt.read_text(encoding="utf-8")),
+                        "receipt": error.receipt.relative_to(internal).as_posix()}
                 if (frontend_evidence / "report.json").is_file():
                     failure_record["frontendEvidence"] = frontend_evidence.relative_to(internal).as_posix()
                 if (attempt / "ui-regression").is_dir():
@@ -857,7 +962,7 @@ def build_internal(repo: Path, state: Path, timing=None, reuse_gate=True):
                                           "completedAt":int(time.time()), "failureReceipt":str(failure_path)})
             if stage is not None:
                 atomic_json(work / "stage.json", stage)
-            target = internal / (".resume-" + candidate)
+            target = internal / resume_name(candidate)
             if work == target:
                 sync_directory(internal)
                 preserve_work = True

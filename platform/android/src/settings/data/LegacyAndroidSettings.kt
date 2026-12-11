@@ -10,9 +10,9 @@ import java.security.KeyStore
 
 /** Read the Android settings written before the device record moved into the personal library. */
 internal object LegacyAndroidSettings {
-    private const val ENCRYPTED = "deepseek_settings"
-    private const val PLAIN = "deepseek_settings_plain"
-    private const val SETTINGS = "settings_v2"
+    internal const val ENCRYPTED = "deepseek_settings"
+    internal const val PLAIN = "deepseek_settings_plain"
+    internal const val SETTINGS = "settings_v2"
     private val keysets = setOf(
         "__androidx_security_crypto_encrypted_prefs_key_keyset__",
         "__androidx_security_crypto_encrypted_prefs_value_keyset__"

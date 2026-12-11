@@ -1,7 +1,8 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.model
 
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
+import com.mindtravel.reduction.runtime.http.ModelHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.DeepSeekLiveCredential
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
@@ -21,12 +22,12 @@ import java.io.File
  */
 class PictureReturnLiveTest {
     @Test
-    fun theAssistantSeesThePictureAStaffLeft() {
+    fun theAssistantSeesThePictureAWorkerLeft() {
         val status = System.getenv("REDUCTION_PICTURE_STATUS").orEmpty()
         assumeTrue(status.isNotEmpty())
         val key = DeepSeekLiveCredential.fromEnvironment()
 
-        val progress = StaffExecutionReceipt.parse(File(status).readText())
+        val progress = WorkerExecutionReceipt.parse(File(status).readText())
         assertEquals(listOf("flag.png"), progress.images.map { it.name })
         val message = ChatMessage(
             Role.USER,
@@ -34,8 +35,10 @@ class PictureReturnLiveTest {
             images = progress.images
         )
         val said = StringBuilder()
-        CompletionsGateway(DeepSeekHttp().withoutRedirects()).stream(
-            ChatRequest(key, "deepseek-flash", listOf(message), emptyList(), temperature = 0.0)
+        val base = ModelPlugins.defaultBase("deepseek")
+        CompletionsGateway(ModelHttp(baseUrl = base).withoutRedirects()).stream(
+            ChatRequest(key, "deepseek-flash", listOf(message), emptyList(), temperature = 0.0,
+                modelPlugin = "deepseek")
         ) { event ->
             when (event) {
                 is ChatStreamEvent.Content -> said.append(event.text)

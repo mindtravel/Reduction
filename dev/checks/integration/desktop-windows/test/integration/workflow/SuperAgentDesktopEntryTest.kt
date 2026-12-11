@@ -2,7 +2,9 @@ package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandFailed
 
@@ -32,10 +34,10 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 
 import com.mindtravel.reduction.app.desktophost.host.Desktop
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.app.desktophost.installDesktopShutdown
 
@@ -47,9 +49,11 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceCommands
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.RequestAttachments
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 
@@ -63,6 +67,7 @@ import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
@@ -71,7 +76,8 @@ import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
@@ -83,7 +89,7 @@ import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantTools
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -147,7 +153,8 @@ class SuperAgentDesktopEntryTest {
             val ticketHead = File(result.parentFile, ".git/HEAD").readText()
             assertTrue(ticketHead.startsWith("ref: refs/heads/"))
             val view = h.owner.read("Knowledge")
-            assertEquals(goal, view.getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertEquals(Fixture.SOURCE_BRIEF, view.getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertFalse(view.getJSONArray("triggers").getJSONObject(0).getString("preview").contains(goal))
             assertEquals("completed", view.getJSONArray("tickets").getJSONObject(0).getString("state"))
             assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
             val events = h.shellFailures().objects()
@@ -155,7 +162,7 @@ class SuperAgentDesktopEntryTest {
             val exited = events.single { it.getString("type") == "shell.exited" }.getJSONObject("evidence")
             assertTrue(exited.getBoolean("processTreeExited"))
             assertEquals(ready.getLong("pid"), exited.getLong("pid"))
-            h.snapshot("orca-release-trial", JSONObject().put("goal", goal).put("view", view)
+            h.snapshot("orca-release-trial", JSONObject().put("goal", goal).put("brief", Fixture.SOURCE_BRIEF).put("view", view)
                 .put("source", facts).put("artifact", result.readText()).put("ready", ready).put("exit", exited)
                 .put("sourceGit", File(h.workspace, ".git").exists()).put("ticketHead", ticketHead)
                 .put("conversation", JSONArray(h.savedResults())))
@@ -268,6 +275,256 @@ class SuperAgentDesktopEntryTest {
         }
     }
 
+    /** BF07: the assistant reads a worker's delivered file and hands its reference on to personal. */
+    @Test fun assistantHandsOnAFileAnotherWorkspaceDelivered() = runDeliverableHandover(largeBinary = false)
+
+    /** BF07 and DV11: a several-megabyte binary attachment travels the same way, byte for byte. */
+    @Test fun assistantHandsOnASeveralMegabyteBinaryAttachment() = runDeliverableHandover(largeBinary = true)
+
+    private fun runDeliverableHandover(largeBinary: Boolean) {
+        val file = if (largeBinary) "handoff.bin" else Fixture.DH_FILE
+        val text = if (largeBinary) null else Fixture.DH_TEXT
+        val bytes = if (largeBinary) ByteArray(3 * 1024 * 1024) else Fixture.DH_TEXT.toByteArray(Charsets.UTF_8)
+        val sha = if (largeBinary) Fixture.DH_LARGE_SHA256 else Fixture.DH_SHA256
+        Fixture(temporary.newFolder(), deliverableHandover = true, largeBinaryAttachment = largeBinary).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit(Fixture.DH_SEED))
+            h.await(60) { h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
+            val demo=h.owner.read("demo").getJSONArray("tickets").getJSONObject(0)
+            val demoId=demo.getString("ticket_id")
+            val listed=h.owner.read("demo", "ticket/$demoId/result", 0).getJSONArray("deliverables")
+            assertEquals(1, listed.length())
+            val item=listed.getJSONObject(0)
+            assertEquals(if (largeBinary) "attachment" else "file", item.getString("kind"))
+            assertEquals(file, item.getString("name"))
+            assertEquals(bytes.size.toLong(), item.getLong("size"))
+            assertEquals(sha, item.getString("sha256"))
+            val reference=item.getJSONObject("reference")
+            assertEquals("superagent", reference.getString("harnessId"))
+            assertEquals("ticket/$demoId/deliverable/1", reference.getString("resource"))
+
+            assertTrue(h.conversation.submit(Fixture.DH_HANDOVER))
+            val until=System.nanoTime()+TimeUnit.SECONDS.toNanos(60)
+            fun personal(): JSONObject? = runCatching { h.owner.read("personal").getJSONArray("tickets").getJSONObject(0) }.getOrNull()
+            while(System.nanoTime()<until && personal()?.optString("state") !in setOf("completed","failed")) Thread.sleep(100)
+            assertEquals("personal ticket " + personal() + " results=" + h.dispatchResults, "completed", personal()!!.getString("state"))
+            assertTrue("personal did not read the delivered bytes: " + h.dispatchResults,
+                h.dispatchResults.any { it.contains(sha) && (text == null || it.contains(text)) })
+
+            val origin=h.store.messages().single { it.role=="user" && it.content==Fixture.DH_HANDOVER }
+            val dispatch=h.history.dispatchOrigin(origin.id.value, origin.at)
+            val frozen=RequestAttachments(File(h.data, "request-attachments"))
+                .find(requireNotNull(dispatch.libraryId), dispatch.messageId, "personal")
+            assertEquals("the hand-over freezes exactly one file", 1, frozen.size)
+            assertEquals(sha, frozen.single().sha256)
+            assertArrayEquals(bytes,
+                File(File(File(h.data, "request-attachments"), "objects"), frozen.single().sha256).readBytes())
+            h.snapshot("deliverable-handover", JSONObject().put("demo", demo).put("deliverables", listed)
+                .put("personal", personal()).put("frozen", frozen.single().sha256)
+                .put("dispatch", JSONArray(h.dispatchResults)))
+        }
+    }
+
+    /** BF08: a deliverable whose workspace is no longer readable is refused before anything is sent. */
+    @Test fun refusesADeliveredFileWhenItsWorkspaceIsNoLongerReadable() {
+        Fixture(temporary.newFolder(), deliverableHandover = true).use { h ->
+            val reference = reportedFile(h)
+            synchronized(h.lock) {
+                h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.filter { it.projectId != "demo" })
+                h.owner.refresh()
+            }
+            val failure = assertThrows(ToolProblem::class.java) { handOver(h, reference) }
+            assertTrue(failure.message.orEmpty(), failure.message.orEmpty().contains("读不到"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+        }
+    }
+
+    /** BF09: a delivered file that has gone, or changed since the report, is refused with the reason. */
+    @Test fun refusesADeliveredFileThatHasGoneOrChanged() {
+        Fixture(temporary.newFolder(), deliverableHandover = true).use { h ->
+            val reference = reportedFile(h)
+            val file = File(h.workspace, Fixture.DH_FILE)
+            assertTrue(file.delete())
+            val missing = assertThrows(ToolProblem::class.java) { handOver(h, reference) }
+            assertTrue(missing.message.orEmpty(), missing.message.orEmpty().contains("不在"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+
+            file.writeText("changed after the report")
+            val changed = assertThrows(ToolProblem::class.java) { handOver(h, reference) }
+            assertTrue(changed.message.orEmpty(), changed.message.orEmpty().contains("变了"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+        }
+    }
+
+    /** BF10: a delivered card has a name and kind only; it travels in the brief, not as a file. */
+    @Test fun aDeliveredCardHasNoFileReference() {
+        Fixture(temporary.newFolder(), personalCardTask = true).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit("请在个人库创建一张名为默认工作区验收的卡片。"))
+            h.await { h.savedResults().any { it.contains("个人卡片已保存") } }
+            val ticket=h.owner.read("personal").getJSONArray("tickets").getJSONObject(0)
+            val listed=h.owner.read("personal", "ticket/${ticket.getString("ticket_id")}/result", 0)
+                .getJSONArray("deliverables")
+            assertEquals(1, listed.length())
+            val card=listed.getJSONObject(0)
+            assertEquals(setOf("name", "kind"), card.keySet())
+            assertEquals("card", card.getString("kind"))
+            assertEquals("默认工作区验收", card.getString("name"))
+            assertFalse(card.has("reference"))
+        }
+    }
+
+    private fun reportedFile(h: Fixture): JSONObject {
+        h.configureWorkers()
+        assertTrue(h.conversation.submit(Fixture.DH_SEED))
+        h.await(60) { h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
+        val demoId=h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("ticket_id")
+        return h.owner.read("demo", "ticket/$demoId/result", 0).getJSONArray("deliverables")
+            .getJSONObject(0).getJSONObject("reference")
+    }
+
+    private fun handOver(h: Fixture, reference: JSONObject) {
+        val message=PersonalMessage(MessageId.new(), "user", "把 demo 交付的文件原样交给 personal 库。", 9001)
+        h.store.transaction { put(message) }
+        val dispatch=h.history.dispatchOrigin(message.id.value, message.at)
+        h.assistant(dispatch, "handover", h.access()).tools
+            .single { it.spec.name == "send_request" }
+            .execute(JSONObject().put("project", "personal")
+                .put("brief", "把 demo 交付的文件原样交给 personal，写清这是一份交接文件，并把文件作为附件带上。")
+                .put("attachments", JSONArray().put(JSONObject().put("name", Fixture.DH_FILE).put("ref", reference)))
+                .toString())
+    }
+
+    /** LC01-LC09: answer, read a card, ask a running workspace, then file one request only at confirmation. */
+    @Test fun liveConversationAnswersReadsAndFilesOneRequestOnlyAtConfirmation() {
+        Fixture(temporary.newFolder(), liveConversation = true).use { h ->
+            h.cards.create(Fixture.LIVE_CARD, "报销流程：先填报销单，部门主任签字，月底前交发票。", "报销")
+            // LC03 needs a workspace that already holds one running request; its worker is held until close.
+            assertTrue(h.conversation.submit(Fixture.LIVE_SEED))
+            assertTrue(h.frontDone.await(10, TimeUnit.SECONDS))
+            h.configureWorkers()
+            if (!h.workerEntered.await(15, TimeUnit.SECONDS)) fail("demo never started: " + h.owner.read("demo"))
+            h.await { h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "working" }
+            val demoTriggers = h.owner.read("demo").getJSONArray("triggers").length()
+            val runningState = h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("state")
+
+            val trace = JSONArray()
+            val deltas = mutableListOf<Int>()
+            fun personalTriggers() = h.owner.read("personal").getJSONArray("triggers").length()
+            fun toolResult(id: String): String {
+                val messages = h.requests.filter { it.model == "front" }.flatMap { it.messages }.filter { it.role == Role.TOOL }
+                return messages.lastOrNull { it.toolCallId == id }?.content
+                    ?: throw AssertionError("No tool result $id; seen " + messages.map { it.toolCallId to it.content.orEmpty().take(160) })
+            }
+            fun toolsFor(step: Int): List<String> = h.liveToolCalls.filter { it.first == step }.map { it.second }
+            fun frontRounds(text: String): Int = h.requests.count { request ->
+                request.model == "front" && request.messages.lastOrNull { it.role == Role.USER }?.content == text
+            }
+            fun awaitReply(before: Set<String>): HistoryRepository.Entry {
+                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+                while (System.nanoTime() < until) {
+                    h.owner.wake()
+                    h.savedConversation().lastOrNull { it.role == "assistant" && it.id !in before &&
+                        !it.id.startsWith("workspace-result-") && !it.id.startsWith("chief-result-") }?.let { return it }
+                    Thread.sleep(20)
+                }
+                throw AssertionError("No saved assistant reply after a turn")
+            }
+            fun submit(text: String): HistoryRepository.Entry {
+                val before = h.savedConversation().map { it.id }.toSet()
+                assertTrue(h.conversation.submit(text))
+                return awaitReply(before)
+            }
+            fun record(step: Int, edge: String, tools: List<String>, before: Int, reply: String, extra: JSONObject = JSONObject()) {
+                val after = personalTriggers()
+                deltas.add(after - before)
+                trace.put(JSONObject().put("step", step).put("edge", edge).put("tools", JSONArray(tools))
+                    .put("personalTriggersBefore", before).put("personalTriggersAfter", after)
+                    .put("reply", reply.take(200)).apply { extra.keys().forEach { key -> put(key, extra.get(key)) } })
+            }
+
+            // Step 1: LC02 then LC06 — read the card and answer from it, filing nothing.
+            val before1 = personalTriggers()
+            val reply1 = submit(Fixture.LIVE_STEP_1)
+            val card = JSONObject(toolResult("live-1"))
+            assertEquals("LC02: step 1 must read the card", listOf("read_card"), toolsFor(1))
+            assertEquals("LC02: the host must return the real card", "found", card.getString("status"))
+            assertTrue("LC02: the card body must be the seeded one", card.getString("text").contains("部门主任"))
+            assertTrue(reply1.content.isNotBlank())
+            record(1, "LC02->LC06", toolsFor(1), before1, reply1.content, JSONObject().put("card", card.getJSONObject("card")))
+
+            // Step 2: three plain answers, each LC01, no dispatch and no waiting.
+            val before2 = personalTriggers()
+            val replies2 = listOf(Fixture.LIVE_RULE_1, Fixture.LIVE_RULE_2, Fixture.LIVE_RULE_3).map(::submit)
+            assertEquals("LC01: step 2 must answer without tools", emptyList<String>(), toolsFor(2))
+            assertEquals(3, replies2.count { it.content.isNotBlank() })
+            record(2, "LC01x3", toolsFor(2), before2, replies2.joinToString(" | ") { it.content })
+
+            // Step 3: LC03 then LC08 — read the running workspace and match its real state.
+            val before3 = personalTriggers()
+            val reply3 = submit(Fixture.LIVE_STEP_3)
+            val read3 = JSONObject(toolResult("live-3")).getJSONObject("result")
+            assertEquals("LC03: step 3 must read the workspace", listOf("read_result"), toolsFor(3))
+            assertEquals("LC08: the answer must reflect the workspace store", runningState,
+                read3.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertTrue(reply3.content.isNotBlank())
+            record(3, "LC03->LC08", toolsFor(3), before3, reply3.content, JSONObject().put("workspaceState", runningState))
+
+            // Step 4: LC04 then LC09 — one request to personal with the settled text as an attachment.
+            val before4 = personalTriggers()
+            val reply4 = submit(Fixture.LIVE_STEP_4)
+            assertEquals("LC04: step 4 must hand the work over once", listOf("send_request"), toolsFor(4))
+            assertEquals("LC04: exactly one new request", before4 + 1, personalTriggers())
+            assertEquals("LC09: the hand-over buys exactly one extra model request", 2, frontRounds(Fixture.LIVE_STEP_4))
+            assertEquals("LC09: the saved reply is the scripted model's own words",
+                "已交给 personal 记成卡片。", reply4.content)
+            assertEquals("LC04: the request text is the agreed brief", Fixture.LIVE_BRIEF,
+                h.owner.read("personal").getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertFalse("LC04: the user's wording is not handed to the worker",
+                h.owner.read("personal").getJSONArray("triggers").getJSONObject(0).getString("preview").contains(Fixture.LIVE_STEP_4))
+            val origin = h.store.messages().single { it.role == "user" && it.content == Fixture.LIVE_STEP_4 }
+            val dispatch = h.history.dispatchOrigin(origin.id.value, origin.at)
+            val attachments = RequestAttachments(File(h.data, "request-attachments"))
+                .find(requireNotNull(dispatch.libraryId), dispatch.messageId, "personal")
+            assertEquals("LC04: one attachment travels with the request", 1, attachments.size)
+            assertEquals("LC04: the attachment is what step 2 settled", Fixture.LIVE_SETTLED,
+                File(File(File(h.data, "request-attachments"), "objects"), attachments.single().sha256).readText())
+            record(4, "LC04->LC09", toolsFor(4), before4, reply4.content,
+                JSONObject().put("attachment", attachments.single().name).put("attachmentSha256", attachments.single().sha256))
+            h.await(60) { h.owner.read("personal").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
+
+            // The same original cannot be handed over twice; the ticket count stays one.
+            val duplicate = JSONObject(h.assistant(dispatch, "duplicate", h.access()).tools
+                .single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "personal")
+                    .put("brief", Fixture.LIVE_BRIEF)
+                    .put("attachments", JSONArray().put(JSONObject().put("name", Fixture.LIVE_ATTACHMENT).put("text", Fixture.LIVE_SETTLED)))
+                    .toString()))
+            assertEquals("duplicate", duplicate.getString("received"))
+            assertEquals(1, h.owner.read("personal").getInt("tickets_total"))
+
+            // Step 5: LC03 then LC08 again — read personal and report the delivered result, filing nothing.
+            val before5 = personalTriggers()
+            val reply5 = submit(Fixture.LIVE_STEP_5)
+            val read5 = JSONObject(toolResult("live-5")).getJSONObject("result")
+            assertEquals("LC03: step 5 must read personal", listOf("read_result"), toolsFor(5))
+            assertEquals("LC08: step 5 must report the real delivered state", "completed",
+                read5.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertEquals("LC08: reading personal files no request", before5, personalTriggers())
+            assertEquals("LC08: the ticket count stays one", 1, h.owner.read("personal").getInt("tickets_total"))
+            assertTrue(reply5.content.isNotBlank())
+            record(5, "LC03->LC08", toolsFor(5), before5, reply5.content)
+
+            assertEquals("Only the confirmation creates a request", listOf(0, 0, 0, 1, 0), deltas)
+            assertEquals("LC03/LC08: reading the running workspace leaves its triggers unchanged", demoTriggers,
+                h.owner.read("demo").getJSONArray("triggers").length())
+            h.snapshot("live-conversation", JSONObject().put("trace", trace)
+                .put("toolCalls", JSONArray(h.liveToolCalls.map { JSONObject().put("step", it.first).put("tool", it.second) }))
+                .put("triggerDeltas", JSONArray(deltas)).put("duplicate", duplicate)
+                .put("settled", Fixture.LIVE_SETTLED).put("demoTriggers", demoTriggers)
+                .put("personalTickets", h.owner.read("personal").getInt("tickets_total")))
+        }
+    }
+
     @Test fun newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets() {
         Fixture(temporary.newFolder(), personalCardTask = true).use { h ->
             h.configureWorkers()
@@ -287,7 +544,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("completed", personal.getJSONArray("tickets").getJSONObject(0).getString("state"))
             val front = h.requests.first { it.model == "front" }
             assertFalse(front.tools.single { it.name == "send_request" }.parameters.first { it.name == "project" }.required)
-            assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), front.tools.map { it.name })
+            assertEquals(listOf("send_request", "read_result", "ask_workspace", "search_cards", "read_card", "submit_reply"), front.tools.map { it.name })
 
             synchronized(h.lock) { h.settings = h.settings.copy(agentDirectories = listOf(
                 AgentDirectory(h.workspace.path, true, projectId = "demo")),
@@ -295,14 +552,14 @@ class SuperAgentDesktopEntryTest {
             h.owner.refresh()
             val msg = PersonalMessage(MessageId.new(), "user", "指定交给 demo", 321)
             h.store.transaction { put(msg) }
-            val submit = h.owner.assistant(h.history.dispatchOrigin(msg.id.value, msg.at), "explicit", h.owner.assistantAccess())
+            val submit = h.assistant(h.history.dispatchOrigin(msg.id.value, msg.at), "explicit", h.access())
                 .tools.single { it.spec.name == "send_request" }
             assertEquals("invalid_arguments", assertThrows(ToolProblem::class.java) {
-                submit.execute("""{"project":"unknown"}""")
+                submit.execute("""{"project":"unknown","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}""")
             }.code)
             val rejected = h.owner.read("demo")
             assertEquals(0, rejected.getJSONArray("triggers").length())
-            val explicit = JSONObject(submit.execute("""{"project":"demo"}"""))
+            val explicit = JSONObject(submit.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}"""))
             val other = h.owner.read("demo")
             assertEquals("demo", explicit.getString("project"))
             assertEquals(1, other.getJSONArray("triggers").length())
@@ -523,38 +780,69 @@ class SuperAgentDesktopEntryTest {
         }
     }
 
-    @Test fun assistantQuestionUsesTheHarnessAndRejectsAQuestionFromAnOldWorkspaceScope() {
-        Fixture(temporary.newFolder()).use { h ->
-            val delivered = mutableListOf<Pair<String, String>>()
-            fun harness(): DesktopTaskHarness = desktopSuperAgentHarness(
-                File(h.data, "native-runtime/question-contract.sqlite3"),
+    /**
+     * Only the old two-layer `superagent` chain keeps a question inbox beside the conversation.
+     * This builds that chain directly so it can be deleted together with `superagent`.
+     */
+    @Test fun oldTwoLayerAssistantQuestionUsesTheHarnessAndRejectsAnOldWorkspaceScope() {
+        val root = temporary.newFolder()
+        val data = File(root, "data").apply { mkdirs() }
+        val config = File(root, "config").apply { mkdirs() }
+        val workspace = File(root, "workspace").apply { mkdirs() }
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val cards = CardRepository(store, File(data, "cards"))
+        val log = DiagnosticLog(File(data, "diagnostics"), "legacy-question", freeSpace = { Long.MAX_VALUE })
+        var settings = AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = "demo")))
+        val delivered = mutableListOf<Pair<String, String>>()
+        val gateway = object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("no model in this test")
+        }
+        fun open(): Pair<DesktopSuperAgent, DesktopTaskHarness> {
+            lateinit var runtime: DesktopSuperAgent
+            runtime = DesktopSuperAgent(data, config, { settings }, Any(), store, cards, desktopPublicPrivacy(),
+                gateway, CardSources(File(config, "mounts.json")), log,
+                { error("no conversation in this test") }, { error("no history in this test") },
+                object : DesktopPeerAuthority {
+                    override fun current(): String? = null
+                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+                }, {}, platform = DesktopRuntime.company)
+            val harness = desktopSuperAgentHarness(
+                File(data, "native-runtime/question-contract.sqlite3"),
                 activePhone = { null },
                 receiveAnswer = { message, note, id, _ ->
                     assertTrue(message.contains(note))
                     delivered += id to note
                     true
                 },
-            ) { h.owner }
-            fun respond(question: JSONObject, note: String) = JSONObject(question.toString())
-                .put("decision", "input").put("note", note)
+            ) { runtime }
+            return runtime to harness
+        }
+        fun respond(question: JSONObject, note: String) = JSONObject(question.toString())
+            .put("decision", "input").put("note", note)
 
-            val before = harness()
+        val (firstRuntime, before) = open()
+        try {
             val old = before.ask("demo", "first", "核对哪一版？", emptyList())
             assertEquals(old.toString(), before.ask("demo", "first", "核对哪一版？", emptyList()).toString())
             // TQ03: the assistant's own question is answered in the conversation and is not listed.
             assertEquals(0, before.questions().length())
-            h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.map { it.copy(writable = false) })
+            settings = settings.copy(agentDirectories = settings.agentDirectories.map { it.copy(writable = false) })
             assertThrows(IllegalStateException::class.java) { before.answer(respond(old, "第一版"), "") }
             assertTrue(delivered.isEmpty())
 
             val current = before.ask("demo", "second", "核对哪一版？", emptyList())
-            h.reopen()
-            val reopened = harness()
-            assertEquals(0, reopened.questions().length())
-            assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
-            assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
-            assertEquals(listOf("answer-" + current.getString("version") to "第二版"), delivered)
-            assertEquals(0, reopened.questions().length())
+            firstRuntime.close()
+            val (secondRuntime, reopened) = open()
+            try {
+                assertEquals(0, reopened.questions().length())
+                assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
+                assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
+                assertEquals(listOf("answer-" + current.getString("version") to "第二版"), delivered)
+                assertEquals(0, reopened.questions().length())
+            } finally { secondRuntime.close() }
+        } finally {
+            runCatching { firstRuntime.close() }
+            log.close()
         }
     }
 
@@ -611,7 +899,7 @@ class SuperAgentDesktopEntryTest {
             assertFalse(File(h.workspace, "result.txt").exists())
             val original = h.store.messages().single { it.role == "user" }
             assertEquals(text, original.content)
-            h.snapshot("original", JSONObject().put("id", original.id.value).put("text", original.content).put("at", original.at))
+            h.snapshot("original", JSONObject().put("id", original.id.value).put("text", original.content).put("brief", Fixture.SOURCE_BRIEF).put("at", original.at))
             h.snapshot("registered", waiting)
             h.snapshot("waiting", waiting)
 
@@ -622,7 +910,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("working", working.getJSONArray("tickets").getJSONObject(0).getString("state"))
             assertTrue(h.requests.filter { it.model == "worker" }.all { request ->
                 request.messages.first().content.orEmpty().contains("Entry repository instruction") &&
-                    request.messages.any { it.content.orEmpty().contains(text) }
+                    request.messages.any { it.content.orEmpty().contains(Fixture.SOURCE_BRIEF) }
             })
             h.snapshot("working", working)
             h.workerRelease.countDown()
@@ -646,7 +934,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("opaque-old-ticket-data", h.legacy.readText())
             assertFalse(File(h.data, "workspace-chiefs/work-orders.sqlite3").exists())
             assertTrue(h.requests.filter { it.model == "front" }.first().tools.any { spec ->
-                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project", "attachments")
+                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project", "brief", "attachments")
             })
             h.snapshot("delivered", delivered);h.snapshot("result-page", page);h.snapshot("result-page-2", secondPage)
             val before = h.requests.size
@@ -746,7 +1034,10 @@ class SuperAgentDesktopEntryTest {
             assertTrue(h.conversation.submitVoice(captureId,original,"[]"))
             assertTrue(h.frontDone.await(10,TimeUnit.SECONDS))
             assertTrue(h.workerEntered.await(15,TimeUnit.SECONDS))
-            h.await { h.owner.wake();h.savedResults().contains("已收到原始需求。") }
+            // The workspace's acknowledgement no longer enters the conversation (the assistant has
+            // already said who has the work), so acceptance is read from the workspace's own records.
+            h.await { h.owner.wake();h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "working" }
+            assertFalse("LC14: the acknowledgement is not shown again", h.savedResults().contains("已收到原始需求。"))
             assertTrue(h.summaryRequests.isEmpty())
             h.settings=h.settings.copy(autoSpeak=true,apiKey="fixture-audio-key",voice="stella")
             h.workerRelease.countDown()
@@ -814,16 +1105,18 @@ class SuperAgentDesktopEntryTest {
             val original = PersonalMessage(MessageId.new(), "user", "Original only", 123)
             h.store.transaction { put(original) }
             val saved = h.history.dispatchOrigin(original.id.value, original.at)
-            val sourceTool = h.owner.assistant(saved, "turn", h.owner.assistantAccess()).tools
+            val sourceTool = h.assistant(saved, "turn", h.access()).tools
                 .single { it.spec.name == AssistantTools.SEND_REQUEST }
             val wrongProtocol = assertThrows(ToolProblem::class.java) {
-                sourceTool.execute(JSONObject().put("orchestrator", "demo").put("message", "Legacy dispatch").toString())
+                sourceTool.execute(JSONObject().put("brief", Fixture.SOURCE_BRIEF)
+                    .put("orchestrator", "demo").put("message", "Legacy dispatch").toString())
             }
             assertEquals("SA-B01: SuperAgent must reject legacy direct-ticket arguments", "invalid_arguments", wrongProtocol.code)
             val reference = saved.copy(at = 124)
-            val tools = h.owner.assistant(reference, "turn", h.owner.assistantAccess()).tools
+            val tools = h.assistant(reference, "turn", h.access()).tools
             val refused = assertThrows(CompletionException::class.java) {
-                tools.single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "demo").toString())
+                tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
+                    .execute(JSONObject().put("project", "demo").put("brief", Fixture.SOURCE_BRIEF).toString())
             }
             val actual = h.owner.read("demo")
             assertEquals(0, actual.getJSONArray("triggers").length())
@@ -1128,7 +1421,7 @@ class SuperAgentDesktopEntryTest {
             val directories=stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted()
             val original=h.store.messages().single{it.role=="user"}
             val turn=h.history.dispatchOrigin(original.id.value,original.at)
-            val oldTools=h.owner.assistant(turn,"old-turn",h.owner.assistantAccess()).tools
+            val oldTools=h.assistant(turn,"old-turn",h.access()).tools
             val resultRef = before.getJSONArray("tickets").getJSONObject(0).getJSONObject("resultReference")
             fun readResult(tools: List<ChatTool>, ref: JSONObject): JSONObject {
                 val request = JSONObject().put("project", "demo").put("reference", ref)
@@ -1148,9 +1441,9 @@ class SuperAgentDesktopEntryTest {
             assertEquals(before.getJSONObject("master").getString("id"),after.getJSONObject("master").getString("id"))
             assertEquals(before.getJSONArray("triggers").toString(),after.getJSONArray("triggers").toString())
             assertEquals(directories,stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted())
-            assertThrows(Exception::class.java){oldTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo"}""")}
+            assertThrows(Exception::class.java){oldTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}""")}
             assertThrows(IllegalArgumentException::class.java){h.owner.change("demo",before.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"),"cancel",oldScope)}
-            val currentTools=h.owner.assistant(turn,"new-turn",h.owner.assistantAccess()).tools
+            val currentTools=h.assistant(turn,"new-turn",h.access()).tools
             val oldRead = assertThrows(IllegalStateException::class.java) { readResult(oldTools, nextRef) }
             val wrongWorkspace = assertThrows(ToolProblem::class.java) {
                 readResult(currentTools, JSONObject(nextRef.toString()).put("workspaceIdentity", "different-machine"))
@@ -1161,13 +1454,13 @@ class SuperAgentDesktopEntryTest {
             val secondPage = readResult(currentTools, nextRef)
             assertEquals(firstPage.getString("revision"), secondPage.getString("revision"))
             assertEquals(h.input, firstPage.getString("text") + secondPage.getString("text"))
-            val receipt=JSONObject(currentTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo"}"""))
+            val receipt=JSONObject(currentTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}"""))
             assertEquals("duplicate",receipt.getString("received"))
             assertEquals(results,h.savedResults());assertEquals(beforeRequests,h.requests.size)
             assertEquals(listOf("run"),File(h.workspace,"executions.log").readLines())
             h.reopen()
             val reopened=h.owner.read("demo")
-            val reopenedTools = h.owner.assistant(turn, "reopened-turn", h.owner.assistantAccess()).tools
+            val reopenedTools = h.assistant(turn, "reopened-turn", h.access()).tools
             val reopenedPage = readResult(reopenedTools, nextRef)
             assertEquals(secondPage.getString("text"), reopenedPage.getString("text"))
             assertEquals(secondPage.getString("revision"), reopenedPage.getString("revision"))
@@ -1193,7 +1486,9 @@ class SuperAgentDesktopEntryTest {
                           val workspaceSettingsRead: (AppSettings) -> AppSettings = { it },
                           val attentionTask: Boolean = false, val liveRoles: RoleModels? = null,
                           val personalCardTask: Boolean = false, val orcaTrial: Boolean = false,
-                          val dispatchTask: Boolean = false) : AutoCloseable {
+                          val dispatchTask: Boolean = false, val liveConversation: Boolean = false,
+                          val deliverableHandover: Boolean = false,
+                          val largeBinaryAttachment: Boolean = false) : AutoCloseable {
         val data = File(root, "data").apply { mkdirs() }
         val config = File(root, "config").apply { mkdirs() }
         val workspace = File(root, "workspace").apply { mkdirs() }
@@ -1206,7 +1501,7 @@ class SuperAgentDesktopEntryTest {
         val log = DiagnosticLog(File(data, "diagnostics"), "desktop-entry-test", freeSpace = { Long.MAX_VALUE })
         private fun profile(model: String) = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi("https://fixture.invalid/v1", model, "fixture-key")))
         @Volatile var settings = AppSettings(autoSpeak = false, agentDirectories = buildList {
-            if (!personalCardTask) add(AgentDirectory(workspace.path, writable = !orcaTrial,
+            if (!personalCardTask) add(AgentDirectory(workspace.path, writable = !orcaTrial && !largeBinaryAttachment,
                 projectId = if (orcaTrial) "Knowledge" else "demo"))
             if(delegate)add(AgentDirectory(other.path, true, projectId = "other"))
         },
@@ -1215,11 +1510,15 @@ class SuperAgentDesktopEntryTest {
             else requireNotNull(liveRoles) { "A live gateway requires explicit role models" })
         val requests = CopyOnWriteArrayList<ChatRequest>()
         val summaryRequests = CopyOnWriteArrayList<ChatRequest>()
+        val liveToolCalls = CopyOnWriteArrayList<Pair<Int, String>>()
         val syntheses = CopyOnWriteArrayList<String>()
         val speechBytes = CopyOnWriteArrayList<Int>()
         val playedIds = CopyOnWriteArrayList<String>()
         val dispatchResults = CopyOnWriteArrayList<String>()
         val workerCalls = AtomicInteger();val shellCalls = AtomicInteger()
+        private val handoverFile = if (largeBinaryAttachment) "handoff.bin" else DH_FILE
+        private val handoverSha = if (largeBinaryAttachment) DH_LARGE_SHA256 else DH_SHA256
+        private val handoverKind = if (largeBinaryAttachment) "attachment" else "file"
         val frontDone = CountDownLatch(1)
         val workerEntered = CountDownLatch(1);val workerRelease = CountDownLatch(1)
         val childrenEntered = CountDownLatch(2)
@@ -1232,8 +1531,11 @@ class SuperAgentDesktopEntryTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val lock = Any()
         lateinit var conversation: Conversation
-        lateinit var owner: DesktopSuperAgent
+        lateinit var owner: DesktopTaskHarness
         lateinit var taskHarness: DesktopTaskHarness
+        /** These cases pin the old two-layer harness on purpose; the product default is beta. */
+        private val harnessId = "superagent"
+        lateinit var assembly: ConversationAssembly
         private val scriptedGateway = object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 requests.add(request)
@@ -1250,8 +1552,19 @@ class SuperAgentDesktopEntryTest {
                             reply(onEvent,if(spokenSummary)"语音摘要：文件已保存，原件核对完成。" else input.getString("Chief回复"))
                             return
                         }
+                        if (liveConversation) {
+                            liveConversationTurn(request, onEvent)
+                            return
+                        }
+                        if (deliverableHandover) {
+                            deliverableFront(request, onEvent)
+                            return
+                        }
                         if (request.messages.none { it.role == Role.TOOL }) tool(onEvent, "source", "send_request",
-                            JSONObject().apply { if (!personalCardTask) put("project", if (orcaTrial) "Knowledge" else "demo") })
+                            JSONObject().apply {
+                                put("brief", Fixture.SOURCE_BRIEF)
+                                if (!personalCardTask) put("project", if (orcaTrial) "Knowledge" else "demo")
+                            })
                         else reply(onEvent, "已将原消息交给 demo。")
                     }
                     "main" -> {
@@ -1286,6 +1599,21 @@ class SuperAgentDesktopEntryTest {
                     }
                     "worker" -> {
                         workerCalls.incrementAndGet()
+                        if (liveConversation && request.diagnostic?.businessRefs?.optString("workspaceId") == "personal") {
+                            // The card-handed work only has to end; the deterministic journey checks the
+                            // request, not the card body (the live case judges that separately).
+                            when {
+                                calls.none { it.name == "orchestrator_report" } -> tool(onEvent, "live-personal-report",
+                                    "orchestrator_report", JSONObject().put("state", "ready")
+                                        .put("summary", "已按谈定的内容记成卡片。").put("deliverables", JSONArray()))
+                                else -> reply(onEvent, "Finished.")
+                            }
+                            return
+                        }
+                        if (deliverableHandover) {
+                            deliverableWorker(request, onEvent)
+                            return
+                        }
                         if (orcaTrial) {
                             when {
                                 calls.none { it.name == "shell" } -> tool(onEvent, "orca-shell", "shell",
@@ -1294,7 +1622,7 @@ class SuperAgentDesktopEntryTest {
                                         "cat /workspace/orca-project.md | tee /work/orca-research.md").put("timeoutSeconds", 30))
                                 calls.none { it.name == "orchestrator_report" } -> {
                                     val result = JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty())
-                                    check(result.getInt("exit") == 0 && result.getString("output").contains("Orca release fixture"))
+                                    check(result.getInt("exit") == 0 && result.getString("output").contains("Orca release fixture")) { "The Orca fixture command failed: $result" }
                                     tool(onEvent, "orca-report", "orchestrator_report", JSONObject()
                                         .put("state", "ready").put("summary", result.getString("output")).put("deliverables", JSONArray()))
                                 }
@@ -1310,6 +1638,7 @@ class SuperAgentDesktopEntryTest {
                                 !inPersonal && calls.none { it.name == "send_request" } -> {
                                     check("send_request" in names) { "demo cannot dispatch work: $names" }
                                     tool(onEvent, "dispatch", "send_request", JSONObject().put("project", "personal")
+                                        .put("brief", "把这次交接验收的材料整理成一张卡片，写明核对结论，并把正文作为附件附上。")
                                         .put("attachments", JSONArray().put(JSONObject()
                                             .put("name", "交接验收.txt").put("text", "dispatch-proof 正文"))))
                                 }
@@ -1380,7 +1709,8 @@ class SuperAgentDesktopEntryTest {
                                     if (request.cancellation.isCancelled) File(root, "model-cancelled").writeText("cancelled")
                                     try { Thread.sleep(20) } catch (_: InterruptedException) { /* deliberately uncooperative transport */ }
                                 }
-                            } else check(workerRelease.await(20, TimeUnit.SECONDS))
+                            } else if (liveConversation) check(workerRelease.await(120, TimeUnit.SECONDS)) { "The test never released the worker (120 s)" }
+                            else check(workerRelease.await(20, TimeUnit.SECONDS)) { "The test never released the worker (20 s): it is waiting on an earlier step" }
                             shellCalls.incrementAndGet()
                             tool(onEvent, "copy", "shell", JSONObject().put("command",
                                 "set -eu; cat /workspace/input.txt | tee /workspace/result.txt; printf 'run\\n' >> /workspace/executions.log").put("timeoutSeconds", 30))
@@ -1399,11 +1729,30 @@ class SuperAgentDesktopEntryTest {
                 }
             }
         }
+        private val responseGateway = liveGateway ?: object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                if (request.model != "front" || request.tools.none { it.name == "submit_reply" }) {
+                    scriptedGateway.stream(request, onEvent)
+                    return
+                }
+                val events = mutableListOf<ChatStreamEvent>()
+                scriptedGateway.stream(request) { events += it }
+                val text = events.filterIsInstance<ChatStreamEvent.Content>().joinToString("") { it.text }
+                if (events.any { it is ChatStreamEvent.ToolCallDelta } || text.isBlank()) {
+                    events.forEach(onEvent)
+                } else {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, "submit-" + java.util.UUID.randomUUID(),
+                        "submit_reply", JSONObject().put("summary", text).put("spoken", text).toString()))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                }
+            }
+        }
         private val gateway = object : ModelSessionGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) =
-                (liveGateway ?: scriptedGateway).stream(request,onEvent)
+                responseGateway.stream(request,onEvent)
             override fun openModelSession(request: ChatRequest): ModelSession {
-                val selected = (liveGateway ?: scriptedGateway).openModelSession(request)
+                val selected = responseGateway.openModelSession(request)
                 val child=request.diagnostic?.businessRefs?.optString("sessionId").orEmpty()
                 if(delegate && child.startsWith("subagent-"))return object : ModelSession by selected {
                     override fun close() { selected.close();closedChildSessions.add(child) }
@@ -1424,7 +1773,6 @@ class SuperAgentDesktopEntryTest {
                 "Entry repository instruction: copy only the named input and report the real output."
                 else "Use this workspace's input.txt and the output explicitly requested by the user. Report the values read from the actual file.")
             if(delegate) { other.mkdirs();File(other,"input.txt").writeText("wrong-workspace 9001\n") }
-            openOwner()
             val settingsGateway = object : SettingsGateway { override fun load() = settings }
             val events = object : EventSink {
                 override fun emit(event: NativeEvent) {
@@ -1446,7 +1794,7 @@ class SuperAgentDesktopEntryTest {
                 private var started: (()->Unit)? = null
                 private var finished: (()->Unit)? = null
                 @Synchronized override fun start(onStart: () -> Unit, onDone: () -> Unit): Long {
-                    check(spokenSummary)
+                    check(spokenSummary) { "Speech was started although this fixture has automatic reading switched off" }
                     started=onStart;finished=onDone
                     return ++token
                 }
@@ -1466,15 +1814,34 @@ class SuperAgentDesktopEntryTest {
                 @Synchronized override fun stop() { token++;started=null;finished=null }
             }
             val speech = SpeechController(settingsGateway, ReplyStreamer(TtsSynthesizer(audio, cache), output, scope), cache, events)
-            val chat = ChatController(settingsGateway, ChatSession(gateway),
-                capabilities = { current, turn, _, origin, _ ->
-                    taskHarness.bindAssistant(origin, turn, owner.assistantAccess(current),
-                        SuperAgentConversationDelivery.DESKTOP).let {
-                        AssistantTurnCapabilities(workspaceTools = it.tools, completeWorkspaceReply = it.completeReply,
-                            cardsThroughWorkspace = personalCardTask)
-                    }
-                }, nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope)
-            conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { "2026-12-01" })
+            assembly = ConversationAssembly(
+                harnessId = harnessId,
+                data = data,
+                settings = settingsGateway,
+                history = history,
+                cards = cards,
+                prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
+                gateway = gateway,
+                emitter = events,
+                speech = speech,
+                say = {},
+                scope = scope,
+                today = { "2026-12-01" },
+                services = { conversation, history ->
+                    DesktopHarnessServices(
+                        data, config, { workspaceSettingsRead(settings) }, lock, store, cards, desktopPublicPrivacy(),
+                        gateway, CardSources(File(config, "mounts.json")), log, conversation, history,
+                        object : DesktopPeerAuthority {
+                            override fun current(): String? = null
+                            override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+                        }, {}, DesktopRuntime.company, IntegrationConfig(File(config, "integrations.json"), { it }, { it }),
+                        localToolPlugins(), {},
+                    )
+                },
+                cardsThroughWorkspace = personalCardTask,
+            )
+            openOwner()
+            conversation = assembly.conversation
             conversation.onWorkspaceDeliveryReady = { owner.wake() }
             if(spokenSummary) conversation.onWorkspaceDelivery = { id,text -> speech.autoReadIfIdle(id,text,conversation.diagnosticContextForMessage(id)) }
             owner.refresh()
@@ -1485,7 +1852,7 @@ class SuperAgentDesktopEntryTest {
                 val method=request.messages.any { it.content.orEmpty().contains("Extract the first field from the first row of input.txt.") }
                 if(calls.none { it.name=="shell" }) {
                     childrenEntered.countDown()
-                    check(workerRelease.await(20,TimeUnit.SECONDS))
+                    check(workerRelease.await(20,TimeUnit.SECONDS)) { "The test never released the delegated worker (20 s)" }
                     val command=if(method) "set -o pipefail; head -n1 /workspace/input.txt | cut -d ' ' -f 1 | tee /work/method.txt"
                         else "set -o pipefail; head -n1 /workspace/input.txt | rev | cut -d ' ' -f 1 | rev | tee /work/score.txt"
                     tool(emit,"child-shell","shell",JSONObject().put("command",command))
@@ -1528,22 +1895,128 @@ class SuperAgentDesktopEntryTest {
                 supplementSent.countDown()
         }
         fun openOwner() {
-            owner = DesktopSuperAgent(data, config, { workspaceSettingsRead(settings) }, lock, store, cards, desktopPublicPrivacy(), gateway,
-                CardSources(File(config, "mounts.json")), log, { conversation }, { history }, object : DesktopPeerAuthority {
-                    override fun current(): String? = null
-                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-                }, {}, platform = DesktopRuntime.company)
-            taskHarness = desktopSuperAgentHarness(
-                File(data, "native-runtime/assistant-questions.sqlite3"),
-                activePhone = { null },
-                receiveAnswer = { message, note, deliveryId, session ->
-                    conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-                },
-            ) { owner }
+            taskHarness = assembly.open()
+            owner = taskHarness
+        }
+        fun access() = assembly.assistantAccess()
+        fun assistant(origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess) =
+            taskHarness.bindAssistant(origin, turn, access, SuperAgentConversationDelivery.DESKTOP)
+        private fun localToolPlugins() = object : CompanyToolPlugins {
+            override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(config)
+            override fun permits(tool: String) = true
+            override fun registerNativeTools(catalog: com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog) = Unit
         }
         fun configureWorkers() { synchronized(lock) { settings = settings.copy(roleModels = RoleModels(profile("front"), profile("main"), profile("worker"))); owner.refresh() } }
         fun reopen() { owner.close(); openOwner(); owner.refresh() }
+        private fun deliverableFront(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
+            val user=request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+            val calls=request.messages.flatMap { it.toolCalls }
+            fun sentTo(project: String)=calls.any { it.name == "send_request" &&
+                runCatching { JSONObject(it.arguments).optString("project") }.getOrNull() == project }
+            if (user == DH_SEED) {
+                if (!sentTo("demo")) tool(emit, "dh-seed", "send_request", JSONObject()
+                    .put("project", "demo").put("brief", DH_WORK_BRIEF))
+                else reply(emit, "已让 demo 准备要交的文件。")
+                return
+            }
+            if (user == DH_HANDOVER) {
+                if (sentTo("personal")) { reply(emit, "已把 demo 交付的文件交给 personal。"); return }
+                val last=request.messages.lastOrNull { it.role == Role.TOOL }?.content.orEmpty()
+                when (calls.count { it.name == "read_result" }) {
+                    0 -> tool(emit, "dh-read-tickets", "read_result", JSONObject().put("project", "demo"))
+                    1 -> {
+                        val ticket=JSONObject(last).getJSONObject("result").getJSONArray("tickets").getJSONObject(0)
+                        tool(emit, "dh-read-deliverables", "read_result", JSONObject().put("project", "demo")
+                            .put("reference", ticket.getJSONObject("resultReference")))
+                    }
+                    else -> {
+                        val deliverable=JSONObject(last).getJSONObject("result").getJSONArray("deliverables").getJSONObject(0)
+                        tool(emit, "dh-send", "send_request", JSONObject().put("project", "personal")
+                            .put("brief", DH_HANDOVER_BRIEF)
+                            .put("attachments", JSONArray().put(JSONObject()
+                                .put("name", handoverFile).put("ref", deliverable.getJSONObject("reference")))))
+                    }
+                }
+                return
+            }
+            reply(emit, "好的。")
+        }
+        private fun deliverableWorker(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
+            val calls=request.messages.flatMap { it.toolCalls }
+            if (request.diagnostic?.businessRefs?.optString("workspaceId") == "personal") {
+                when {
+                    calls.none { it.name == "shell" } -> tool(emit, "dh-input", "shell", JSONObject()
+                        .put("command", "set -eu; sha256sum /input/$handoverFile | cut -d' ' -f1" +
+                            if (largeBinaryAttachment) "" else "; cat /input/$handoverFile")
+                        .put("timeoutSeconds", 30))
+                    calls.none { it.name == "orchestrator_report" } -> {
+                        val output=JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty()).getString("output")
+                        check(output.contains(handoverSha)) { "personal /input differs from the delivered file: $output" }
+                        if (!largeBinaryAttachment) check(output.contains(DH_TEXT)) { "personal /input lacks the delivered bytes: $output" }
+                        dispatchResults.add("personal: $output")
+                        tool(emit, "dh-personal-report", "orchestrator_report", JSONObject().put("state", "ready")
+                            .put("summary", "已把交来的文件放进 personal。").put("deliverables", JSONArray()))
+                    }
+                    else -> reply(emit, "Finished.")
+                }
+                return
+            }
+            when {
+                calls.none { it.name == "shell" } -> tool(emit, "dh-write", "shell", JSONObject()
+                    .put("command", if (largeBinaryAttachment)
+                        "set -eu; dd if=/dev/zero of=/work/$handoverFile bs=1048576 count=3 2>/dev/null; sha256sum /work/$handoverFile"
+                    else "set -eu; printf 'delivered-bytes 42 中文\\n' > /workspace/$handoverFile; sha256sum /workspace/$handoverFile")
+                    .put("timeoutSeconds", 30))
+                calls.none { it.name == "orchestrator_report" } -> tool(emit, "dh-report", "orchestrator_report", JSONObject()
+                    .put("state", "ready").put("summary", "文件已写好。")
+                    .put("deliverables", JSONArray().put(JSONObject().put("kind", handoverKind).put("name", handoverFile))))
+                else -> reply(emit, "Finished.")
+            }
+        }
+        private fun liveConversationTurn(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
+            val user = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+            val step = when {
+                "记成卡片" in user -> 4
+                "卡好了吗" in user -> 5
+                "报销流程" in user -> 1
+                "实验室" in user -> 3
+                else -> 2
+            }
+            val answered = request.messages.any { it.role == Role.TOOL }
+            if (LIVE_SEED in user) {
+                if (!answered) liveTool(emit, 0, "send_request", JSONObject().put("project", "demo")
+                    .put("brief", "请核对 demo 工作区的 input.txt，把核对结果整理出来，等我确认后再交付。"))
+                else reply(emit, "已交给 demo，正在核对。")
+                return
+            }
+            when (step) {
+                1 -> if (!answered) liveTool(emit, step, "read_card", JSONObject().put("card_ref", LIVE_CARD))
+                    else reply(emit, "上次定的报销流程是：先填报销单，项目经理确认，月底前交发票。")
+                2 -> reply(emit, when (user) {
+                    LIVE_RULE_1 -> "审批人改成项目经理，这一条记下了。"
+                    LIVE_RULE_2 -> "月底前交发票这条不变。"
+                    else -> "超过五千元，项目经理确认后还要财务复核，记下了。"
+                })
+                3 -> if (!answered) liveTool(emit, step, "read_result", JSONObject().put("project", "demo"))
+                    else reply(emit, "实验室那件事在做，工单已经在跑了。")
+                4 -> if (!answered) liveTool(emit, step, "send_request", JSONObject().put("project", "personal")
+                    .put("brief", LIVE_BRIEF)
+                    .put("attachments", JSONArray().put(JSONObject().put("name", LIVE_ATTACHMENT).put("text", LIVE_SETTLED))))
+                    else reply(emit, "已交给 personal 记成卡片。")
+                5 -> if (!answered) liveTool(emit, step, "read_result", JSONObject().put("project", "personal"))
+                    else reply(emit, "personal 那边已经记好，可以从卡片入口打开。")
+            }
+        }
+        private fun liveTool(emit: (ChatStreamEvent) -> Unit, step: Int, name: String, args: JSONObject) {
+            liveToolCalls.add(step to name)
+            tool(emit, "live-$step", name, args)
+        }
         fun savedResults(): List<String> = savedDeliveries().map { it.content }
+        fun savedConversation(): List<HistoryRepository.Entry> {
+            var saved: HistoryRepository.Snapshot? = null
+            HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { null }.load { saved = it }
+            return saved!!.entries
+        }
         fun savedDeliveries(): List<HistoryRepository.Entry> {
             var saved: HistoryRepository.Snapshot? = null
             HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { null }.load { saved = it }
@@ -1572,6 +2045,31 @@ class SuperAgentDesktopEntryTest {
         } }
         override fun close() { workerRelease.countDown(); try { owner.close() } finally { scope.cancel(); log.close() } }
         companion object {
+            const val DH_FILE = "handoff.txt"
+            const val DH_TEXT = "delivered-bytes 42 中文\n"
+            val DH_SHA256 = MessageDigest.getInstance("SHA-256").digest(DH_TEXT.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val DH_LARGE_SHA256 = MessageDigest.getInstance("SHA-256").digest(ByteArray(3 * 1024 * 1024))
+                .joinToString("") { "%02x".format(it) }
+            const val DH_SEED = "@demo 把这次要交的文件做好并报告为交付文件。"
+            const val DH_HANDOVER = "把 demo 刚做好的文件放进 personal 库。"
+            const val DH_WORK_BRIEF = "把用户这次要交的文件写成工作区文件夹里的 handoff.txt，内容为 delivered-bytes 42 中文，然后把它报告成交付文件。"
+            const val DH_HANDOVER_BRIEF = "把 demo 工作区刚报告的文件原样交给 personal，写清楚这是一份交接文件，并把文件作为附件带上。"
+            const val LIVE_CARD = "报销流程"
+            const val LIVE_ATTACHMENT = "报销流程.txt"
+            const val LIVE_SEED = "@demo 请核对 input.txt，等我确认再交。"
+            const val LIVE_STEP_1 = "我们上次定的报销流程是怎样的"
+            const val LIVE_RULE_1 = "报销单以后不用找部门主任签字，改成项目经理确认。"
+            const val LIVE_RULE_2 = "发票还是月底前交，这条不变。"
+            const val LIVE_RULE_3 = "超过五千元的报销，项目经理确认后还要财务复核。"
+            const val LIVE_STEP_3 = "上午让实验室查的那件事现在怎样"
+            const val LIVE_STEP_4 = "就按刚才说的，记成卡片"
+            const val LIVE_STEP_5 = "卡好了吗"
+            val LIVE_BRIEF = "把这次谈定的报销流程记成一张卡片：先填报销单；审批人由部门主任签字改为项目经理确认；" +
+                "发票仍在月底前交；超过五千元的报销，项目经理确认后还要财务复核。"
+            val SOURCE_BRIEF = "把 demo 工作区文件夹里的 input.txt 原样复制成 result.txt，核对两份内容一致，完成后用一句话说明结果。"
+            val LIVE_SETTLED = "报销流程：先填报销单；审批改为项目经理确认；发票仍在月底前交；" +
+                "超过五千元的报销，项目经理确认后还要财务复核。"
             fun tool(emit: (ChatStreamEvent) -> Unit, id: String, name: String, args: JSONObject) {
                 emit(ChatStreamEvent.ToolCallDelta(0, id, name, args.toString()));emit(ChatStreamEvent.Finished("tool_calls"));emit(ChatStreamEvent.Done)
             }
@@ -1582,13 +2080,14 @@ class SuperAgentDesktopEntryTest {
     }
 
     object LiveDelegation {
+        private val base = ModelPlugins.defaultBase("deepseek")
         @JvmStatic fun main(args: Array<String>) {
             require(args.size == 2 && args[0] == "--deepseek") { "Use --deepseek <report file>" }
             val report = File(args[1]).canonicalFile
             val key = DeepSeekLiveCredential.fromEnvironment()
             val model = RoleModelProfile("deepseek", mapOf("deepseek" to
-                ModelApi(DeepSeekHttp.DEFAULT_BASE_URL, "deepseek-flash", key)))
-            val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp().withoutRedirects()))
+                ModelApi(base, "deepseek-flash", key)))
+            val gateway = DiagnosticChatGateway(CompletionsGateway(ModelHttp(baseUrl = base).withoutRedirects()))
             val workspace = Files.createTempDirectory("reduction-deepseek-concurrency-").toFile()
             try {
                 run(workspace, report, gateway, RoleModels(model, model, model))
@@ -1691,7 +2190,7 @@ class SuperAgentDesktopEntryTest {
             fun isDeepSeek(expected: String): Boolean {
                 val endpoint = URI(url)
                 return provider == "deepseek" && model == expected &&
-                    endpoint == URI(DeepSeekHttp.DEFAULT_BASE_URL + "/chat/completions")
+                    endpoint == URI(base + "/chat/completions")
             }
 
             fun toJson() = JSONObject().put("requestId", requestId).put("provider", provider).put("model", model)

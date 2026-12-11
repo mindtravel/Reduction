@@ -28,7 +28,7 @@ function hasActive() {
   return runs.some((run) => !run.finished);
 }
 function placePanel() {
-  if (document.getElementById('openChief') || document.documentElement.classList.contains('desktop-client')) return;
+  if (document.getElementById('openTasks') || document.documentElement.classList.contains('desktop-client')) return;
   const parent = cardPage.classList.contains('hidden') || (!ledgerView && !hasActive())
     ? document.getElementById('cardsPage')
     : cardPage;
@@ -183,7 +183,7 @@ function viewRuns() {
 }
 
 function render() {
-  if (document.getElementById('openChief') || document.documentElement.classList.contains('desktop-client')) {
+  if (document.getElementById('openTasks') || document.documentElement.classList.contains('desktop-client')) {
     return;
   }
   placePanel();

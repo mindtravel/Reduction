@@ -11,6 +11,21 @@ object WorkspaceToolPolicy {
     fun grants(workspace: WorkspaceGrant, main: Boolean): WorkspaceGrant =
         if (main) workspace.copy(card = workspace.card.intersect(setOf("read"))) else workspace
 
+    /**
+     * The Shell bounds a workspace session is actually held to. [foregroundSeconds] is how long a
+     * call waits before the same process continues as a background job; [maximumSeconds] is the
+     * largest `timeoutSeconds` the host accepts. A subagent (a child session) waits longer than the
+     * orchestrator and a worker. The plugin's own 1..300 command-runtime bound is a different limit
+     * and is deliberately not merged with these.
+     */
+    data class ShellLimit(val foregroundSeconds: Int, val maximumSeconds: Int)
+
+    fun shellLimit(child: Boolean): ShellLimit =
+        if (child) ShellLimit(foregroundSeconds = 60, maximumSeconds = 60)
+        else ShellLimit(foregroundSeconds = 5, maximumSeconds = 30)
+
+    fun acceptsShellTimeout(child: Boolean, timeout: Int): Boolean =
+        timeout in 1..shellLimit(child).maximumSeconds
 
     // Pinned app/sessions.ts SLEEP: only a command position, not a quoted mention in another command.
     private val MAIN_SLEEP=Regex("""(?:^|[;&|({!`\n]|\b(?:do|then|else|elif|if|while|until|time|exec|nohup|command|env)\s)\s*(?:\S*\/)?sleep\b""")
@@ -34,8 +49,9 @@ object WorkspaceToolPolicy {
         if(call.name=="shell") {
             if(MAIN_SLEEP.containsMatchIn(args.optString("command")))return "Reports and new candidates arrive as messages; end the turn instead of sleeping"
             val timeout=args.opt("timeoutSeconds")
-            if((!managed || timeout!=null) && (timeout !is Int || timeout !in 1..30))
-                return "The main session requires timeoutSeconds between 1 and 30; end the turn instead of waiting"
+            val maximum=shellLimit(child = false).maximumSeconds
+            if((!managed || timeout!=null) && (timeout !is Int || !acceptsShellTimeout(child = false, timeout)))
+                return "The main session requires timeoutSeconds between 1 and $maximum; end the turn instead of waiting"
         }
         if(call.name=="job_output" && args.optBoolean("wait")) {
             val timeout=args.opt("timeout_ms")

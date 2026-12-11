@@ -28,7 +28,6 @@ interface ToolCatalog {
     fun specs(): List<ToolSpec>
     fun execute(call: ToolCall, executionId: String, requestId: String, diagnostic: DiagnosticSpan? = null): ToolResult
     fun summary(name: String, arguments: String): String
-    fun announces(name: String, arguments: String): Boolean
     fun requireEnabled(name: String)
     fun authorize(name: String, arguments: JSONObject)
     fun effect(name: String, arguments: JSONObject): WorkspaceToolEffect
@@ -76,6 +75,9 @@ data class ToolBinding(
     val recordOutcome: ((ToolInvocation, ToolResult) -> Unit)? = null,
     val protectedRoots: List<File> = emptyList(),
     val environment: () -> Map<String, String> = { emptyMap() },
+    /** The workspace session's declared Shell bounds, shown to the model in the environment facts. */
+    val shellDefaultTimeoutSeconds: Int = 35,
+    val shellMaximumTimeoutSeconds: Int = 300,
     val processStarted: (() -> Unit)? = null,
     val diagnostic: DiagnosticSpan? = null,
     val aroundCall: ((ToolInvocation, String, DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,

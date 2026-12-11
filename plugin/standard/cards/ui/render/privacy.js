@@ -2,7 +2,6 @@ import {Parser} from './privacy-parser.js';
 import {attachmentId as resourceId, attachmentIdExpression} from './resource-address.js';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
-const legacyValues = new Set(['note', 'person', 'relation', 'chat', 'uncertain']);
 const restrictedParents = new Set(['table', 'thead', 'tbody', 'tfoot', 'tr', 'colgroup', 'select', 'optgroup', 'option', 'ul', 'ol', 'dl']);
 const inertResources = new Set(['template', 'script', 'style', 'title', 'textarea', 'noscript', 'iframe', 'noembed', 'noframes', 'plaintext', 'xmp', 'select']);
 const resourceTags = new Set(['img', 'audio', 'video', 'source', 'a']);
@@ -82,11 +81,10 @@ export function inspectHtml(source) {
   for (const token of marked) {
     const start = token.location.startOffset, opening = token.location.endOffset;
     const attrs = token.attrs.filter(a => a.name === 'data-card-privacy');
-    const legacy = token.name !== 'card-private';
     if (attributeNames(source.slice(start, opening)).filter(n => n === 'data-card-privacy').length > 1)
       fail(source, start, '隐私属性重复');
-    if (legacy ? token.name !== 'span' || attrs.length !== 1 || !legacyValues.has(attrs[0].value) : attrs.length !== 0)
-      fail(source, start, '隐私属性的元素或类型无效');
+    if (token.name !== 'card-private') fail(source, start, '旧隐私类型已移除，请改用 <card-private>');
+    if (attrs.length !== 0) fail(source, start, '隐私容器不能同时使用旧标记');
     if (token.selfClosing) fail(source, start, '隐私容器不能自闭合');
     const matches = byStart.get(start) || [];
     if (matches.length !== 1) fail(source, start, '隐私标签被解析器忽略或复制');
@@ -114,10 +112,10 @@ export function inspectHtml(source) {
       if (authoredInside !== descendant || descendant && location.endOffset > closing)
         fail(source, location.startOffset, '解析改变了隐私容器的边界');
     }
-    ranges.push({start, opening, closing, end, legacy});
+    ranges.push({start, opening, closing, end});
     privateNodes.add(node);
   }
-  const closes = new Set(ranges.filter(r => !r.legacy).map(r => r.closing));
+  const closes = new Set(ranges.map(r => r.closing));
   for (const token of tokens) if (token.endTag && token.name === 'card-private' && !closes.has(token.location.startOffset))
     fail(source, token.location.startOffset, '存在孤立或交叉闭合的隐私标签');
   ranges.sort((a, b) => a.start - b.start);
@@ -131,7 +129,8 @@ export function inspectHtml(source) {
     const attrs = Object.fromEntries((node.attrs || []).map(attribute => [attribute.name, attribute.value]));
     const hidden = privateNodes.has(node) || parents.some(parent => privateNodes.has(parent));
     if (resourceTags.has(node.tagName)) {
-      const id = resourceId(attrs['data-attachment'] || attrs[node.tagName === 'a' ? 'href' : 'src'] || '');
+      const asset = attrs['data-asset'] || '';
+      const id = /^a_[A-Za-z0-9._-]{1,200}$/.test(asset) ? asset.slice(2) : resourceId(asset);
       if (id) { referencedIds.add(id); if (hidden) privateReferencedIds.add(id); }
     }
     if (node.tagName === 'figure' && attachment(attrs['data-card-derived-from'] || '') &&

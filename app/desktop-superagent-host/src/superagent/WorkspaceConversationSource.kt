@@ -15,13 +15,13 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Assessment
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentThreadContext
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -96,15 +96,25 @@ internal class WorkspaceConversationSource(
             return frozen
         }
         return assistantIngress.withAuthorizedMessage(binding.workspace,reference) { original->
-            require(trigger.text==original.text && trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
-            val expected=original.originals.map{linkedMapOf("id" to it.id,"name" to it.name,"mediaType" to it.mediaType,"sha256" to it.sha256)}
-            require(JSONObject(mapOf("files" to trigger.meta["attachments"])).similar(JSONObject(mapOf("files" to expected)))) { "Material attachment manifest changed" }
-            val origin=DispatchOrigin(reference.messageId,original.atMillis,original.originals.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
+            // The request's words are the brief its sender wrote; the saved message fixes when and where it was asked.
+            require(trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
+            // Only the files the sender named are frozen; an unnamed user file is not sent along.
+            val named=(trigger.meta["attachments"] as? List<*>).orEmpty().map { item->
+                require(item is Map<*,*>) { "Material attachment manifest is invalid" }
+                val id=item["id"] as? String ?: error("Material attachment manifest is invalid")
+                val actual=requireNotNull(original.originals.singleOrNull { it.id==id }) { "Material attachment manifest changed" }
+                require(item["name"]==actual.name && item["mediaType"]==actual.mediaType && item["sha256"]==actual.sha256) {
+                    "Material attachment manifest changed"
+                }
+                actual
+            }
+            require(named.map { it.id }.distinct().size==named.size) { "Material attachment manifest changed" }
+            val origin=DispatchOrigin(reference.messageId,original.atMillis,named.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
                 libraryId=reference.libraryId,conversationId=reference.conversationId)
             val array=attachments.capture(origin,objects,active)
             val snapshot=JSONObject().put("libraryId",binding.libraryId).put("workspaceId",binding.workspace.id)
                 .put("workspaceBinding",binding.workspace.bindingId).put("triggerId",trigger.id).put("messageId",reference.messageId)
-                .put("at",original.atMillis).put("textDigest",key(original.text)).put("chatAttachments",array)
+                .put("at",original.atMillis).put("textDigest",key(trigger.text)).put("chatAttachments",array)
             runtime.store.atomic {
                 active()
                 val saved=runtime.store.get("native-material:"+trigger.id)
@@ -119,7 +129,7 @@ internal class WorkspaceConversationSource(
     private fun acceptsTopic(reference:AssistantMessageRef,threadId:String):Boolean =
         AssistantIngress.acceptsTopic(reference,threadId) || threadOfAnswer(reference)==threadId
 
-    private fun verifiedFrozenOriginal(trigger:Trigger,reference:AssistantMessageRef,saved:JSONObject,objects:File):List<JSONObject> {
+    internal fun verifiedFrozenOriginal(trigger:Trigger,reference:AssistantMessageRef,saved:JSONObject,objects:File):List<JSONObject> {
         fun integer(value:JSONObject,name:String):Long {
             val raw=value.get(name)
             require(raw is Int || raw is Long) { "Frozen material $name is not an integer" }

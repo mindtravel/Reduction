@@ -29,7 +29,7 @@ export function composeOriginalTask(project, workspaceName, api, openTask) {
   error.setAttribute('role', 'alert');
   const actions = element('div', undefined, 'chief-original-actions');
   const cancel = button('取消', () => dialog.close());
-  const submit = element('button', '交给工作区', 'primary-btn');
+  const submit = element('button', '交给文件夹', 'primary-btn');
   submit.type = 'submit';
   actions.append(cancel, submit);
   form.append(goalLabel, picker.field, error, actions);
@@ -45,7 +45,7 @@ export function composeOriginalTask(project, workspaceName, api, openTask) {
       return;
     }
     if (selected.some(path => path.startsWith('/') || path.includes(':') || path.split('/').some(part => !part || part === '.' || part === '..'))) {
-      error.textContent = '请填写当前工作区内的相对文件路径。';
+      error.textContent = '请填写当前文件夹内的相对文件路径。';
       return;
     }
     const payload = JSON.stringify([taskGoal, selected]);
@@ -76,7 +76,7 @@ export function composeOriginalTask(project, workspaceName, api, openTask) {
 
 function workspaceFilePicker(project, workspaceName, api) {
   const field = element('fieldset', undefined, 'chief-file-picker');
-  field.append(element('legend', '选择工作区原件'));
+  field.append(element('legend', '选择文件夹原件'));
   const current = element('p'), entries = element('div', undefined, 'chief-file-options');
   const navigation = element('div', undefined, 'chief-original-actions');
   const status = element('p');
@@ -100,7 +100,7 @@ function workspaceFilePicker(project, workspaceName, api) {
     }
   }
   const manual = element('details');
-  const label = element('label','工作区内的相对路径');
+  const label = element('label','文件夹内的相对路径');
   const paths = createTextField({multiline:true,rows:2,placeholder:'每行一份，例如 报销/发票.pdf'});
   label.append(paths);
   manual.append(element('summary','粘贴文件路径'),label);
@@ -142,9 +142,9 @@ function workspaceFilePicker(project, workspaceName, api) {
       status.textContent = page.items.length ? '' : '此目录没有可选文件。';
     } catch (error) {
       if (!field.isConnected || request !== generation) return;
-      status.textContent = error.message || '无法读取工作区目录。';
+      status.textContent = error.message || '无法读取文件夹目录。';
       navigation.append(button('重试读取', () => browse(ref,offset,history,ancestors)));
-      if (offset) navigation.append(button('返回工作区根目录', () => browse()));
+      if (offset) navigation.append(button('返回文件夹根目录', () => browse()));
     }
   }
   return {

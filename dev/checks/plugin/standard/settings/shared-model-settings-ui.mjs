@@ -6,10 +6,28 @@ import path from 'node:path';
 import {openPreview,previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {sharedSettingsFixture} from '../../../support/browser/settings-fixture.mjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+import {MODEL_PLUGIN_CATALOG} from '../../../../../build/generated/webAssets/js/core/settings-template.js';
 
 const fixturePath=new URL('./fixtures/shared-model-settings-native.json',import.meta.url);
 const fixtureBytes=await readFile(fixturePath),native=JSON.parse(fixtureBytes);
 assert.equal(native.syntheticOnly,true);
+// Native RoleModelProfile.read/toJson and the UI decoder both fill every configurable
+// provider into each role. Derive that set from the catalogue so a new provider never
+// turns a stored fixture into a stale native snapshot.
+const configurableProviders=MODEL_PLUGIN_CATALOG.providers.flatMap(({profiles})=>profiles)
+  .filter(profile=>!profile.model).map(profile=>profile.id);
+function withConfiguredProviders(settings){
+  if(!settings?.roleModels)return settings;
+  for(const role of Object.values(settings.roleModels))
+    for(const id of configurableProviders)role[id]??={baseUrl:'',model:'',key:''};
+  return settings;
+}
+for(const row of [native.chooseCandidate,native.keepCurrent]){
+  for(const key of ['loadSettings','afterSyncLoadSettings'])withConfiguredProviders(row[key]);
+  for(const key of ['normalSaveRequest','rejectedSaveRequest'])for(const side of ['settings','original'])withConfiguredProviders(row[key]?.[side]);
+  withConfiguredProviders(row.normalSaveResponse?.settings);
+  withConfiguredProviders(row.resolveResponse?.settings);
+}
 const output=path.resolve(process.argv[2]??'build/shared-settings-ui');
 await mkdir(output,{recursive:true});
 const report={status:'running',negativeControl:null,scenarios:[],gmTraces:[],gcTraces:[],

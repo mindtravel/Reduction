@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {openPreview,previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+import {openFolderTasks} from '../../../support/browser/folder-task-entry.cjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 import {repositoryRoot} from '../../../support/repository.cjs';
 import {skinAssets} from '../../../../build/build-skins.mjs';
@@ -57,10 +58,16 @@ async function setup(width,skin='white_minimal',options={}){
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
  await page.evaluateOnNewDocument(installManagementHost,{settings:previewSettings(),desktop:width===1440,skin,initial,activity:previewTaskActivity(),...options});
  try{
-  await page.goto(preview.origin+'/?capture=1',{waitUntil:'load'});await page.waitForSelector('#splash',{hidden:true});await page.click('#openChief');
-  await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-session-status]'));
-  if(await page.$('[data-workspace]'))await page.locator('[data-workspace]').click();
-  await page.waitForSelector('[data-native-session-status]');await click(page,'管理','#runRows');
+  await page.goto(preview.origin+'/?capture=1',{waitUntil:'load'});await page.waitForSelector('#splash',{hidden:true});
+  if(width===1440){
+   // Desktop opens a folder's tasks from the card directory's folder row; there is no 任务 tab.
+   await openFolderTasks(page,initial.workspaceId);
+  }else{
+   await page.click('#openTasks');
+   await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-session-status]'));
+   if(await page.$('[data-workspace]'))await page.locator('[data-workspace]').click();
+  }
+  await page.waitForSelector('[data-native-session-status]');await click(page,width===1440?'设置':'管理','#runRows');
   await page.waitForFunction(()=>['Ready','Failed'].includes(document.querySelector('.superagent-management')?.dataset.managementState));
   return page;
  }catch(error){error.message+=' Startup errors: '+JSON.stringify(page.previewErrors);await screenshot(page,width,skin,'startup-failure');await page.browserContext().close();throw error;}
@@ -186,11 +193,18 @@ try{
    assert.equal(await page.$(field('prompts','promptText')),null,'Loading history stays in history; it does not activate a version');await screenshot(page,width,'white_minimal','history-draft');
   });
   await run('draft-navigation-and-late-scope',width,async(page)=>{
-   await group(page,'执行');await fill(page,field('executor','prepare'),'draft across navigation');await click(page,'返回任务','.management-header');await page.waitForSelector('[data-native-session-status]');await click(page,'管理','#runRows');
+   await group(page,'执行');await fill(page,field('executor','prepare'),'draft across navigation');await click(page,'返回任务','.management-header');await page.waitForSelector('[data-native-session-status]');await click(page,width===1440?'设置':'管理','#runRows');
    await page.waitForFunction(()=>document.querySelector('.superagent-management')?.dataset.managementState==='Ready');await group(page,'执行');assert.equal(await page.$eval(field('executor','prepare'),node=>node.value),'draft across navigation');
    await submitHeld(page,'executor');await page.evaluate(()=>{window.managementFixture.replaceScope();window.dispatchEvent(new Event('workspace-bindings-saved'));});
-   await page.waitForSelector('[data-workspace]');await release(page);assert.equal(await page.$('.superagent-management'),null);
-   await page.locator('[data-workspace]').click();await page.waitForSelector('[data-native-session-status]');await click(page,'管理','#runRows');await page.waitForFunction(()=>document.querySelector('.superagent-management')?.dataset.managementState==='Ready');await group(page,'执行');
+   await release(page);assert.equal(await page.$('.superagent-management'),null);
+   if(width===1440){
+    // Desktop stays in the folder's task view; reopen 设置 against the new binding.
+    await page.waitForSelector('[data-native-session-status]');await click(page,'设置','#runRows');
+   }else{
+    await page.waitForSelector('[data-workspace]');await page.locator('[data-workspace]').click();
+    await page.waitForSelector('[data-native-session-status]');await click(page,'管理','#runRows');
+   }
+   await page.waitForFunction(()=>document.querySelector('.superagent-management')?.dataset.managementState==='Ready');await group(page,'执行');
    assert.equal(await state(page,'executor'),'Clean');assert.notEqual(await page.$eval(field('executor','prepare'),node=>node.value),'draft across navigation');
   });
  }

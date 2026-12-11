@@ -4,11 +4,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from zipfile import ZipFile
 
@@ -29,6 +31,8 @@ class ReleaseEntryTest(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         self.entry = self.root / "dev/release/release.sh"
         shutil.copyfile(Path(__file__).with_name("release.sh"), self.entry)
+        shutil.copyfile(Path(__file__).parent.parent / "build/build-lock.sh",
+                        self.root / "dev/build/build-lock.sh")
         for name in ("prepare_run.py", "release_state.py", "requirements.py", "requirements.env"):
             shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
@@ -62,9 +66,14 @@ class ReleaseEntryTest(unittest.TestCase):
         self.machine_state = self.work / "machine.json"
         python = shlex.quote(sys.executable)
         stub = self.work / "fixture.py"
-        stub.write_text('''import hashlib,json,os,pathlib,sys,zipfile
+        stub.write_text('''import hashlib,json,os,pathlib,sys,time,zipfile
 kind,*args=sys.argv[1:]
 with open(os.environ["FIXTURE_CALLS"],"a") as f: f.write(json.dumps([kind,*args])+"\\n")
+if kind=="channels" and args[0]=="internal" and os.environ.get("FIXTURE_BLOCK"):
+    block=pathlib.Path(os.environ["FIXTURE_BLOCK"])
+    block.parent.mkdir(parents=True,exist_ok=True)
+    block.with_name(block.name+".ready").write_text("")
+    while not block.with_name(block.name+".go").exists(): time.sleep(0.02)
 if kind=="curl":
     if args[-1].endswith("/manifest.json"):
         sys.stdout.buffer.write(pathlib.Path(os.environ["FIXTURE_PUBLIC"]).read_bytes())
@@ -89,6 +98,11 @@ elif kind=="channels":
             record["gateReused"]=os.environ["FIXTURE_GATE_REUSED"]
         (folder/"candidate.json").write_text(json.dumps(record))
         (state/"internal/latest.json").write_text(json.dumps(record))
+        print(json.dumps(record)); raise SystemExit(0)
+    if args[0]=="quick":
+        record={"candidate":os.environ.get("FIXTURE_CANDIDATE","a"*64),"quick":True,
+                "gate":{"task":":verifyRelease","outcome":"not-run"},
+                "desktopOnly":"--desktop-only" in args}
         print(json.dumps(record)); raise SystemExit(0)
     action,channel,version,flag,candidate,*extra=args
     assert flag=="--candidate"
@@ -128,6 +142,8 @@ elif kind=="powershell":
     machine=pathlib.Path(os.environ["FIXTURE_MACHINE_STATE"])
     if "-Recover" in args: raise SystemExit(int(os.environ.get("FIXTURE_RECOVER_EXIT","0")))
     if "-File" in args:
+        pause=os.environ.get("FIXTURE_INSTALL_SLEEP")
+        if pause: time.sleep(float(pause))
         code=int(os.environ.get("FIXTURE_INSTALL_EXIT","0"))
         if code==0:
             version=os.environ.get("FIXTURE_VERSION","1.2.3")
@@ -165,6 +181,7 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             f"#!/bin/bash\nexec {python} {shlex.quote(str(stub))} channels \"$@\"\n")
         (self.bin / "python3").symlink_to(sys.executable)
         self.env = {**os.environ, "HOME": str(self.work / "home"),
+                    "XDG_STATE_HOME": str(self.work / "home/.local/state"),
                     "PATH": str(self.bin) + ":/usr/bin:/bin", "FIXTURE_CALLS": str(self.calls),
                     "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
@@ -179,7 +196,8 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                     "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk",
                     "REDUCTION_POWERSHELL": str(self.bin / "powershell"),
                     "REDUCTION_WINDOWS_TEMP": str(self.work / "installed")}
-        for key in ("PYTHONHOME", "PYTHONPATH", "BASH_ENV", "ENV"):
+        self.env.pop("REDUCTION_UPDATE_PUBLISH", None)
+        for key in ("PYTHONHOME", "PYTHONPATH", "BASH_ENV", "ENV", "REDUCTION_BUILD_LOCK_HELD"):
             self.env.pop(key, None)
 
     def run_entry(self, *args, **env):
@@ -356,6 +374,25 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                          [["channels", "internal", "--no-gate-reuse"]])
         self.assertNotIn("check: gate reused", check.stdout)
 
+    def test_ship_refuses_a_seal_made_from_another_source_tree(self):
+        self.init_clean_repo(self.candidate)
+        path = self.save_seal(candidate="d" * 64)
+        before = path.read_bytes()
+        result = self.run_entry("ship", "beta", self.version)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already sealed from candidate " + "d" * 64, result.stderr)
+        self.assertIn("bump the version", result.stderr)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual([row for row in self.observed() if row[0] in ("channels", "powershell")], [])
+
+    def test_ship_resumes_a_seal_made_from_this_source_tree(self):
+        self.init_clean_repo(self.candidate)
+        first = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(first.returncode, 0)
+        second = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn(f"internal: skipped (seal already names candidate {self.candidate})", second.stdout)
+
     def test_ship_install_failure_publishes_nothing_and_gives_one_resume_line(self):
         result = self.run_entry("ship", "beta", self.version, FIXTURE_INSTALL_EXIT="1")
         self.assertNotEqual(result.returncode, 0)
@@ -454,6 +491,19 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed(), [["channels", "internal"], ["channels", "status"]])
 
+    def test_quick_forwards_desktop_only_and_writes_no_seal(self):
+        plain = self.run_entry("quick")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(json.loads(plain.stdout.strip().splitlines()[-1])["gate"],
+                         {"task": ":verifyRelease", "outcome": "not-run"})
+        desktop = self.run_entry("quick", "--desktop-only")
+        self.assertEqual(desktop.returncode, 0, desktop.stderr)
+        self.assertEqual(self.observed(), [["channels", "quick"], ["channels", "quick", "--desktop-only"]])
+        self.assertFalse(any(self.state.glob("beta/*/seal.json")))
+        result = self.run_entry("quick", "--desktop-only", "extra")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("usage: release.sh quick", result.stderr)
+
     def test_release_actions_refuse_while_the_tree_is_frozen(self):
         lock = self.root / ".git/reduction-release.lock"
         lock.parent.mkdir()
@@ -471,6 +521,79 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                     self.assertIn("a release is running; do not modify the tree", result.stderr)
             self.assertEqual(self.observed(), [])
         result = self.run_entry("status")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ship_holds_the_release_lock_for_its_whole_run(self):
+        hook = Path(__file__).resolve().parents[2] / ".githooks/pre-commit"
+        if not hook.is_file():
+            self.skipTest("not-run: .githooks/pre-commit is not part of this source tree")
+        self.init_clean_repo()
+        block = self.work / "ship-block"
+        env = {**self.env, "FIXTURE_BLOCK": str(block)}
+        process = subprocess.Popen(["bash", str(self.entry), "ship", "beta", self.version],
+                                   cwd=self.root, env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+
+        def require_free():
+            return subprocess.run(
+                ["bash", "-c", f'. {shlex.quote(str(self.entry))}; require_release_lock_free'],
+                cwd=self.root, env=env, capture_output=True, text=True)
+
+        try:
+            ready = block.with_name(block.name + ".ready")
+            deadline = time.monotonic() + 30
+            while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(ready.exists(), "ship never reached the internal stage")
+            inside = require_free()
+            self.assertNotEqual(inside.returncode, 0)
+            self.assertIn("a release is running; do not modify the tree", inside.stderr)
+            hooked = subprocess.run(["bash", str(hook)], cwd=self.root, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(hooked.returncode, 1, hooked.stderr)
+            self.assertIn("a release is running; do not modify the tree", hooked.stderr)
+            second = self.run_entry("ship", "beta", self.version)
+            self.assertNotEqual(second.returncode, 0)
+            self.assertIn("a release is running; do not modify the tree", second.stderr)
+        finally:
+            block.with_name(block.name + ".go").write_text("")
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, err)
+        self.assertIn("verify: ok", out)
+        after = require_free()
+        self.assertEqual(after.returncode, 0, after.stderr)
+        hooked = subprocess.run(["bash", str(hook)], cwd=self.root, env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(hooked.returncode, 0, hooked.stderr)
+
+    def test_internal_stage_waits_for_the_machine_build_lock(self):
+        lock = Path(self.env["XDG_STATE_HOME"]) / "reduction/build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            process = subprocess.Popen(["bash", str(self.entry), "internal"], cwd=self.root,
+                                       env=self.env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True)
+            try:
+                readable, _, _ = select.select([process.stderr], [], [], 30)
+                self.assertTrue(readable, "the internal stage never reported the build lock")
+                line = process.stderr.readline()
+                self.assertIn("build-lock: waiting for another build to release", line)
+                self.assertIsNone(process.poll(), "the internal stage did not wait for the lock")
+                self.assertEqual(self.observed(), [])
+            finally:
+                fcntl.flock(held, fcntl.LOCK_UN)
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, err)
+        self.assertEqual([row for row in self.observed() if row[0] == "channels"],
+                         [["channels", "internal"]])
+
+    def test_build_lock_is_reentrant_for_nested_release_stages(self):
+        build = shlex.quote(str(self.root / "dev/build/build-lock.sh"))
+        nested = shlex.quote(f". {build}; with_build_lock true")
+        result = subprocess.run(["bash", "-c", f". {build}; with_build_lock bash -c {nested}"],
+                                cwd=self.root, env=self.env, capture_output=True, text=True,
+                                timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_doctor_requires_the_update_host_interpreter_for_a_remote_helper(self):
@@ -571,6 +694,22 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertIn("install: beta 1.2.3", result.stdout)
         self.assertNotIn("install: skipped", result.stdout)
         self.assertTrue(any("-File" in row for row in self.observed() if row[0] == "powershell"))
+
+    def test_installer_that_does_not_exit_is_bounded_without_recovery(self):
+        # The installer finished its work but never returned. The stage must report the
+        # installer's own bounded wait, print the health probe, and never run recovery.
+        self.install_fixture()
+        self.write_machine(running=self.version + "-" + "b" * 32)
+        result = self.run_entry("install", "beta", self.version, FIXTURE_INSTALL_SLEEP="30",
+                                REDUCTION_INSTALL_TIMEOUT_SECONDS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("installer did not exit", result.stdout)
+        self.assertIn("health probe:", result.stdout)
+        self.assertIn(self.version + "-" + "b" * 32, result.stdout)
+        calls = [row for row in self.observed() if row[0] == "powershell"]
+        installed = [row for row in calls if "-File" in row]
+        self.assertEqual(len(installed), 1)
+        self.assertFalse(any("-Recover" in row for row in calls))
 
     def test_install_runs_when_an_activation_recovery_is_pending(self):
         self.install_fixture()

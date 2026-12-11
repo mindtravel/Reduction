@@ -1,0 +1,17 @@
+[
+  {
+    "name": "MinGit-2.56.1.2-64-bit.zip",
+    "file": "MinGit-2.56.1.2-64-bit.zip",
+    "version": "2.56.1.2",
+    "release": "v2.56.1.windows.2",
+    "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+    "sha256": "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+    "archiveBytes": 52686313,
+    "unpackedBytes": 128228921,
+    "fileCount": 332,
+    "entry": "cmd/git.exe",
+    "longestPath": "ucrt64/share/git-core/templates/hooks/sendemail-validate.sample",
+    "license": "GPL-2.0-only",
+    "source": "https://github.com/git-for-windows/git/tree/v2.56.1.windows.2"
+  }
+]

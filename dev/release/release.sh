@@ -98,6 +98,7 @@ require_release_lock_free() {
     path="$(release_lock_path)"
     flock -n "$path" -c true 2>/dev/null || die "a release is running; do not modify the tree"
 }
+. "$ROOT/dev/build/build-lock.sh"
 env_require() {
     local exported
     local -a require=()
@@ -278,7 +279,7 @@ ship_run() {
         suffix="; nothing was published"
     fi
     printf 'ship: %s failed: %s%s; resume: bash %s ship %s %s\n' \
-        "$stage" "${reason:0:500}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+        "$stage" "${reason:0:2000}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
     timing_table
     exit 1
 }
@@ -289,18 +290,22 @@ doctor() {
     command -v curl >/dev/null || die "curl is required"
     command -v unzip >/dev/null || die "unzip is required"
     command -v python3 >/dev/null || die "python3 is required"
-    [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
-    [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
-    # The helper normally lives on the update host; publishing then needs that host's interpreter.
-    [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
-        die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
+    if [ "${REDUCTION_UPDATE_PUBLISH:-}" != files ]; then
+        [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
+        [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
+        # The helper normally lives on the update host; publishing then needs that host's interpreter.
+        [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
+            die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
+    fi
     [ -f "${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/dev/local/keystore.properties}" ] ||
         die "missing configured Android keystore properties"
     mkdir -p "$ROOT/dist" || die "cannot create release lock directory: $ROOT/dist"
     lock_free || die "another release or local build holds dist/.publish.lock"
     public_manifest "$channel" >/dev/null || die "public $channel manifest is unreachable"
-    public_download_contract "$channel" >/dev/null ||
-        die "public $channel download contract is unreachable; deploy the frozen route bundle first"
+    if [ "${REDUCTION_UPDATE_PUBLISH:-}" != files ]; then
+        public_download_contract "$channel" >/dev/null ||
+            die "public $channel download contract is unreachable; deploy the frozen route bundle first"
+    fi
     [ -n "${REDUCTION_WINDOWS_JAVA_HOME:-}" ] || die "set REDUCTION_WINDOWS_JAVA_HOME for Windows acceptance"
     bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null ||
         die "toolchain check failed; run bash dev/build/check-toolchain.sh or bash dev/build/bootstrap-dev.sh"
@@ -319,20 +324,6 @@ prepare_phase() {
     python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
 }
 
-windows_environment() {
-    # A WSL shell started without interop variables still needs the Windows locations
-    # that the Windows distribution and its checks read.
-    [ -n "${SystemRoot:-}" ] && return
-    local cmd="${REDUCTION_WINDOWS_CMD}" values
-    [ -x "$cmd" ] || return
-    values="$(cd /tmp && "$cmd" /c 'echo %SystemRoot%^|%USERPROFILE%^|%APPDATA%^|%LOCALAPPDATA%' 2>/dev/null | tr -d '\r' | tail -1)"
-    IFS='|' read -r SystemRoot USERPROFILE APPDATA LOCALAPPDATA <<<"$values"
-    # The release JVM runs on Linux; give it the mounted paths it can open.
-    SystemRoot="$(wslpath -u "$SystemRoot")"; USERPROFILE="$(wslpath -u "$USERPROFILE")"
-    APPDATA="$(wslpath -u "$APPDATA")"; LOCALAPPDATA="$(wslpath -u "$LOCALAPPDATA")"
-    export SystemRoot USERPROFILE APPDATA LOCALAPPDATA
-}
-
 background() {
     local phase="$1" digest unit state
     local -a branch_env=()
@@ -349,13 +340,12 @@ background() {
             fi ;;
         *) die "usage: release.sh background {internal|prepare CHANNEL VERSION --candidate SHA256}" ;;
     esac
-    windows_environment
     # systemd --user does not inherit the developer shell PATH. Carry the
     # resolved toolchain and the machine-specific release settings into the
     # worker so every child sees the same tools. Only variables the build and
     # publication scripts actually read are forwarded; unset ones are skipped.
     for name in PATH PYTHON NODE JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT GRADLE GRADLE_USER_HOME \
-                REDUCTION_MODEL_CACHE REDUCTION_TEST_JAVA CHROME_PATH \
+                REDUCTION_MODEL_CACHE REDUCTION_TEST_JAVA CHROME_PATH REDUCTION_TEST_CADDY \
                 REDUCTION_WINDOWS_JAVA_HOME REDUCTION_WINDOWS_JAVA_RUNTIME \
                 REDUCTION_WINDOWS_POWERSHELL REDUCTION_WINDOWS_CARD_PYTHON REDUCTION_WINDOWS_CARD_NODE \
                 REDUCTION_WINDOWS_WEBVIEW2_PACKAGE REDUCTION_WINDOWS_WORK_DIR \
@@ -365,7 +355,8 @@ background() {
                 REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
                 REDUCTION_ANDROID_CERT_SHA256 REDUCTION_ANDROID_KEYSTORE_PROPERTIES \
                 REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 \
-                SystemRoot USERPROFILE APPDATA LOCALAPPDATA WSL_INTEROP WSL_DISTRO_NAME; do
+                REDUCTION_UPDATE_PUBLISH \
+                WSL_INTEROP WSL_DISTRO_NAME; do
         [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
     done
     digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
@@ -514,7 +505,25 @@ PY
     unzip -q "$zip" -d "$temp"
     installer="$(wslpath -w "$temp/install-package.ps1")"
     say "install: $channel $version"
-    if ! "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer"; then
+    # The installer's own bounded waits, one after another: 60 s installation lock, two 68 s
+    # relay drains, the 120 s relay pause operation, the 75 s supervisor stop wait, 15 s pet
+    # stop and 15 s backend stop, the 60 s launcher lock, 10 s backend readiness, 10 s page,
+    # 10 s identity, 2 s pet startup check, the 120 s relay activate operation, the 35 s relay
+    # health wait and the 5 s transactional rename. They add up to 673 s.
+    installer_timeout="${REDUCTION_INSTALL_TIMEOUT_SECONDS:-673}"
+    local status=0
+    timeout --kill-after=30 "$installer_timeout" \
+        "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer" || status=$?
+    if [ "$status" -ne 0 ]; then
+        if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+            health="$(desktop_probe "$install_name" 1 2>/dev/null || true)"
+            if [ -n "$health" ]; then
+                say "installer did not exit; health probe: $health"
+            else
+                say "installer did not exit; health probe returned no result"
+            fi
+            die "installer did not exit after ${installer_timeout}s"
+        fi
         say "install: activation failed; running recovery once"
         "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer" -Recover ||
             die "desktop activation failed; recovery remains pending"
@@ -549,6 +558,14 @@ ship() {
 
     if [ -f "$seal" ]; then
         candidate="$(seal_candidate "$seal" || true)"
+        if [ -n "$candidate" ]; then
+            # A seal belongs to one source tree. Reusing it after the tree moved would publish
+            # content that was never gated for this version; that needs a new version instead.
+            current="$(current_internal_candidate || true)"
+            if [ -n "$current" ] && [ "$current" != "$candidate" ]; then
+                die "ship: $channel $version is already sealed from candidate $candidate, but this tree is $current; bump the version instead of reusing a stale seal"
+            fi
+        fi
     fi
     if [ -n "$candidate" ]; then
         say "internal: skipped (seal already names candidate $candidate)"
@@ -624,7 +641,6 @@ check() {
     local log="$STATE/check-internal.log" started status reason candidate gate_reused no_reuse="${1:-}"
     require_clean_tree
     env_require "${ENV_INTERNAL[@]}"
-    windows_environment
     mkdir -p "$STATE" || exit 1
     started="$(now_ns)"
     timing_root
@@ -663,7 +679,7 @@ check() {
 
 cmd=${1:-status}
 case "$cmd" in
-    check|internal|prepare|promote|verify|install|release) acquire_release_lock ;;
+    check|internal|quick|ship|prepare|promote|verify|install|release|rollback) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -681,28 +697,33 @@ case "$cmd" in
     internal)
         [ "$#" -eq 1 ] || die "usage: release.sh internal"
         env_require "${ENV_INTERNAL[@]}"
-        windows_environment
-        bash "$ROOT/dev/release/channels.sh" internal ;;
+        with_build_lock bash "$ROOT/dev/release/channels.sh" internal ;;
+    quick)
+        [ "$#" -le 2 ] || die "usage: release.sh quick [--desktop-only]"
+        desktop_only=()
+        if [ "$#" -eq 2 ]; then
+            [ "$2" = --desktop-only ] || die "usage: release.sh quick [--desktop-only]"
+            desktop_only=(--desktop-only)
+        fi
+        env_require "${ENV_INTERNAL[@]}"
+        with_build_lock bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
     check)
         case "$#" in
-            1) check ;;
+            1) with_build_lock check ;;
             2) [ "$2" = --no-gate-reuse ] || die "usage: release.sh check [--no-gate-reuse]"
-               check --no-gate-reuse ;;
+               with_build_lock check --no-gate-reuse ;;
             *) die "usage: release.sh check [--no-gate-reuse]" ;;
         esac ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
         env_require "${ENV_RELEASE[@]}"
-        # The frontend journey starts the Windows desktop host; a foreground run needs the
-        # same Windows locations the background submitter passes to its unit.
-        windows_environment
-        ship "$channel" "$version" ;;
+        with_build_lock ship "$channel" "$version" ;;
     release)
         promotion_args "$@"
         env_require "${ENV_RELEASE[@]}"
         say "release: $channel $version"
-        prepare_phase "$channel" "$version" "${prepare_options[@]}"
+        with_build_lock prepare_phase "$channel" "$version" "${prepare_options[@]}"
         install_desktop "$channel" "$version"
         promote_phase "$channel" "$version" "${promotion_options[@]}"
         verify_phase "$channel" "$version"
@@ -710,7 +731,7 @@ case "$cmd" in
     prepare)
         promotion_args "$@"
         env_require "${ENV_PREPARE[@]}"
-        prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
+        with_build_lock prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
     promote)
         promotion_args "$@"
         env_require "${ENV_PROMOTE[@]}"
@@ -727,6 +748,11 @@ case "$cmd" in
             install_desktop "$channel" "$version"
         fi
         ;;
+    rollback)
+        [ "$#" -eq 2 ] || die "usage: release.sh rollback CHANNEL"
+        channel="$2"; validate_channel "$channel"
+        env_require
+        bash "$ROOT/dev/release/channels.sh" rollback "$channel" ;;
     prune)
         [ "$#" -le 2 ] || die "usage: release.sh prune [--apply]"
         prune_args=()
@@ -736,5 +762,5 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|check|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|rollback|prune|background}" ;;
 esac

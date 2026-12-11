@@ -12,6 +12,7 @@ const {DatabaseSync} = require('node:sqlite');
 const os = require('node:os');
 const path = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 
 const repo = path.resolve(__dirname, '../../../..');
 
@@ -42,8 +43,8 @@ async function main(){
       const phoneTools = name === names[0] ? ['mika_phone_task','mika_phone_status','mika_phone_reply','mika_phone_cancel'] : [];
       let delta;
       if(role==='assistant'){
-        assert.deepEqual(tools,name===names[0]?['send_request','read_result','read_card',...phoneTools]:[]);
-        delta={content:'chat-'+name};
+        assert.deepEqual(tools,name===names[0]?['send_request','read_result','read_card',...phoneTools,'submit_reply']:['submit_reply']);
+        delta=submitReply.delta('chat-reply-'+name,'已回复。','chat-'+name);
       }else if(role==='work'){
         assert.deepEqual(tools,['github_repository','calculator',...phoneTools.filter(tool=>tool!=='mika_phone_reply'),
           'arxiv_pdf','alphaxiv_discover','shell','read']);
@@ -148,10 +149,6 @@ async function main(){
         .filter(Boolean).join(path.delimiter);
       const {verifySyncedProviders}=await import('./synced-providers.mjs');
       await verifySyncedProviders(host,path.join(temp,'peer'),java,classpath);
-      return;
-    }
-    if (process.argv.includes('--capability-packages')) {
-      await require('./capability-packages.cjs')(path.join(temp,'capability-packages'),open);
       return;
     }
     if (process.argv.includes('--plugin-calls')) {

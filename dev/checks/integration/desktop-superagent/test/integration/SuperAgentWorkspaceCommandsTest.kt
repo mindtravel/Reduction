@@ -2,7 +2,13 @@ package com.mindtravel.reduction.checks.desktopsuperagent.integration
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 
 import com.mindtravel.reduction.checks.desktopsuperagent.host.SinglePageSlicer
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
@@ -57,12 +63,13 @@ class SuperAgentWorkspaceCommandsTest {
         var mounts=listOf(WorkspaceCommandMount(root,true))
         var excluded=emptyList<File>()
         var environment=emptyMap<String,String>()
+        var stagingRoot:File?=null
         val signal=CancelSignal()
         val platform = LinuxPlatform(DesktopRuntime.company)
         val commands=SuperAgentWorkspaceCommands(pool,{request->
             check(active.get()){"grant revoked"}
             if(request is WorkspaceCommandRequest.Prepare)require(request.command==expected){"Prepare differs from saved setting"}
-            WorkspaceCommandAccess(mounts,excluded,environment){check(active.get()){"grant revoked"}}
+            WorkspaceCommandAccess(mounts,excluded,environment,stagingRoot){check(active.get()){"grant revoked"}}
         },records::add,platform,workspaceCommandRunner(platform),prepareTimeoutMs=prepareTimeoutMs)
         fun prepare(command:String,env:Map<String,String> = emptyMap()):CompletionStage<Unit> {
             expected=command;return commands.run(command,root.path,env,signal)
@@ -226,5 +233,67 @@ class SuperAgentWorkspaceCommandsTest {
         waitStarted(File(h.root,"started"),work);h.active.set(false)
         val error=failure(work);assertEquals("grant revoked",error.message)
         assertTrue(h.records.single().processTreeExited);assertFalse(File(h.root,"late").exists())
+    }
+
+    /**
+     * A person can authorize a whole home directory, so the broad root also contains the system
+     * temp and application data directories. A worker command must still run, while its own
+     * staging and the application data stay outside every mount. A read-only broad root containing
+     * a writable narrower root and a read-only narrower root must keep their own access.
+     */
+    @Test fun betaHarnessWithABroadAuthorizedProfileKeepsStagingAndApplicationDataPrivate() {
+        val home=temporary.newFolder("broad-profile").canonicalFile
+        val data=File(home,"AppData/Local/Reduction-beta").apply{mkdirs()}
+        val config=File(home,".config/reduction").apply{mkdirs()}
+        val readOnly=File(home,"shared-read-only").apply{mkdirs()}
+        val writable=File(home,"shared-writable").apply{mkdirs()}
+        File(home,"Temp").mkdirs()
+        val secret=File(data,"personal.sqlite3").apply{writeText("APP-DATA-SECRET")}
+        val beta=DesktopBetaWorkspace(data)
+        beta.prepare(DesktopBetaWorkspace.ID,AppSettings())
+        val settings=AppSettings(agentDirectories=listOf(
+            AgentDirectory(home.path,false,projectId="home"),
+            AgentDirectory(readOnly.path,false,projectId="read-only"),
+            AgentDirectory(writable.path,true,projectId="writable")))
+        val authorized=WorkspaceAccess.readAll(beta.effectiveSettings(settings)){File(it)}
+        val execution=File(beta.stateDirectory,"work").apply{mkdirs()}
+        val staging=File(data,"native-runtime/command-staging")
+        val otherStaging=File(staging,"another-command/sentinel.txt").apply{parentFile.mkdirs();writeText("STAGING-SENTINEL")}
+        val readOnlyFile=File(readOnly,"only.txt").apply{writeText("readable")}
+        val access=desktopCommandAccess(
+            authorized.map{WorkspaceCommandMount(File(it.root),it.writable)},execution,
+            beta.protectedRoots(data,config),staging){}
+        assertEquals(emptyList<File>(),access.excluded.filter{execution.toPath().startsWith(it.toPath())})
+        val pool=Executors.newSingleThreadExecutor()
+        val signal=CancelSignal()
+        val records=CopyOnWriteArrayList<WorkspaceCommandResult>()
+        val commands=SuperAgentWorkspaceCommands(pool,{access},records::add,LinuxPlatform(DesktopRuntime.company),
+            workspaceCommandRunner(LinuxPlatform(DesktopRuntime.company)))
+        val environment=mapOf("APP_DATA_FILE" to secret.path,"OTHER_STAGING" to otherStaging.path,
+            "READ_ONLY_FILE" to readOnlyFile.path,"NARROW_WRITABLE" to writable.path,
+            "READ_ONLY_BROAD" to home.path)
+        try {
+            commands.run("""
+                test ! -e "${'$'}APP_DATA_FILE"
+                test ! -e "${'$'}OTHER_STAGING"
+                test -f "${'$'}READ_ONLY_FILE"
+                printf blocked > "${'$'}READ_ONLY_FILE.new" 2>/dev/null && exit 71 || true
+                printf blocked > "${'$'}READ_ONLY_BROAD/broad.txt" 2>/dev/null && exit 72 || true
+                printf written > "${'$'}NARROW_WRITABLE/result.txt"
+                printf prepared > prepared.txt
+            """.trimIndent(),execution.path,environment,signal).toCompletableFuture().get(60,TimeUnit.SECONDS)
+        } finally {
+            signal.cancel();pool.shutdown();check(pool.awaitTermination(10,TimeUnit.SECONDS))
+        }
+        assertEquals(0,records.single().exitCode)
+        assertEquals("APP-DATA-SECRET",secret.readText())
+        assertEquals("STAGING-SENTINEL",otherStaging.readText())
+        assertEquals("readable",readOnlyFile.readText())
+        assertFalse(File(readOnly,"only.txt.new").exists())
+        assertFalse("A read-only broad root stays read-only",File(home,"broad.txt").exists())
+        assertEquals("written",File(writable,"result.txt").readText())
+        assertEquals("prepared",File(execution,"prepared.txt").readText())
+        assertEquals(emptyList<String>(),staging.listFiles().orEmpty().map{it.name}
+            .filter{it.startsWith("reduction-command-")})
     }
 }

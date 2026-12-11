@@ -34,7 +34,7 @@ class AccountDeviceClient(
 
     /** Sends only the existing sealed personal-library or workspace packets to the fixed account service. */
     fun relay(route: String, owner: String, packet: JSONObject?, signal: CancelSignal?): JSONObject {
-        require(route in setOf("health", "join", "exchange", "parts", "control"))
+        require(route in relayRoutes)
         require((route == "health") == (packet == null))
         val session = synchronized(this) { storedSession()?.takeIf { it.owner == owner } }
             ?: error("请登录已连接此电脑的账户")
@@ -233,7 +233,7 @@ class AccountResponse(val status: Int, private val body: String = "", val retryA
     fun json(): JSONObject = JSONObject(body)
 }
 
-private fun accountRequest(route: String, payload: JSONObject?, token: String?, signal: CancelSignal? = null): AccountResponse {
+internal fun accountRequest(route: String, payload: JSONObject?, token: String?, signal: CancelSignal? = null): AccountResponse {
     return accountRequestAt("https://$ACCOUNT_HOST/Reduction/account/api/$route", route, payload, token, signal)
 }
 
@@ -281,6 +281,7 @@ internal fun accountRequestAt(url: String, route: String, payload: JSONObject?, 
 }
 
 private fun accountBodyLimit(route: String): Int = when (route) {
+    "pair/redeem" -> 8_192
     "sync/health", "sync/join" -> 4_096
     "sync/exchange" -> 64 * 1024 * 1024
     "sync/parts" -> 2 * 1024 * 1024

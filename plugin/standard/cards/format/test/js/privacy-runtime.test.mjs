@@ -119,12 +119,12 @@ test('standalone HTML and Markdown producers reject reused private originals wit
   const id = '1'.repeat(32);
   const wrap = body => '<!doctype html><html><body>' + body + '</body></html>';
   const cases = [
-    {id:'direct', ext:'html', source:wrap('<card-private><img data-attachment="media:' + id + '"></card-private><img src="/card-media/file/' + id + '">')},
-    {id:'different-id', ext:'html', source:wrap('<card-private><img data-attachment="media:' + id + '"></card-private><img src="media:' + '2'.repeat(32) + '">')},
-    {id:'encoded', ext:'html', source:wrap('<card-private><img src="media:' + id + '"></card-private><a href="/card-media/file/' + '%31'.repeat(32) + '">again</a>')},
+    {id:'direct', ext:'html', source:wrap('<card-private><img data-asset="a_' + id + '"></card-private><img data-asset="a_' + id + '">')},
+    {id:'different-id', ext:'html', source:wrap('<card-private><img data-asset="a_' + id + '"></card-private><img data-asset="a_' + '2'.repeat(32) + '">')},
+    {id:'encoded', ext:'html', source:wrap('<card-private><img data-asset="a_' + id + '"></card-private><a data-asset="a_' + id + '">again</a>')},
     {id:'derived', ext:'html', source:wrap('<figure data-card-derived-from="' + id + '"><p>public<card-private>secret excerpt</card-private></p></figure>')},
-    {id:'direct', ext:'md', source:'<card-private>\n\n![private](media:' + id + ')\n\n</card-private>\n\n![public reuse](media:' + id + ')\n'},
-    {id:'different-id', ext:'md', source:'<card-private>\n\n![private](media:' + id + ')\n\n</card-private>\n\n![different reference](media:' + '2'.repeat(32) + ')\n'},
+    {id:'direct', ext:'md', source:'<card-private><img data-asset="a_' + id + '"></card-private><img data-asset="a_' + id + '">'},
+    {id:'different-id', ext:'md', source:'<card-private><img data-asset="a_' + id + '"></card-private><img data-asset="a_' + '2'.repeat(32) + '">'},
     {id:'derived', ext:'md', source:'<figure data-card-derived-from="' + id + '">\n<p>public<card-private>secret excerpt</card-private></p>\n</figure>\n'}
   ];
   try {
@@ -142,8 +142,8 @@ test('standalone HTML and Markdown producers reject reused private originals wit
       assert(!existsSync(article) && !existsSync(publicFile) && !existsSync(audit), row.id);
     }
     for (const ext of ['html', 'md']) {
-      const body = ext === 'html' ? wrap('<p>public data-card-privacy data-card-derived-from</p><card-private><img src="media:' + id + '"></card-private>')
-        : 'public data-card-privacy data-card-derived-from\r\n\r\n<card-private>\r\n\r\n![private](media:' + id + ')\r\n\r\n</card-private>\r\n';
+      const body = ext === 'html' ? wrap('<p>public data-card-privacy data-card-derived-from</p><card-private><img data-asset="a_' + id + '"></card-private>')
+        : 'public data-card-privacy data-card-derived-from\r\n\r\n<card-private><img data-asset="a_' + id + '"></card-private>\r\n';
       const source = path.join(directory, 'private-only.' + ext), output = path.join(directory, 'private-only-' + ext + '.html');
       const publicFile = path.join(directory, 'public-only.' + ext), audit = path.join(directory, 'private-only-' + ext + '.json');
       writeFileSync(source, body);
@@ -158,8 +158,8 @@ test('standalone HTML and Markdown producers reject reused private originals wit
       assert(!expected.includes(id));
     }
     for (const ext of ['html', 'md']) {
-      const body = ext === 'html' ? wrap('<p>public data-card-privacy</p><img src="media:' + id + '">')
-        : '# Public\n\n![public original](media:' + id + ')\n';
+      const body = ext === 'html' ? wrap('<p>public data-card-privacy</p><img data-asset="a_' + id + '">')
+        : '# Public\n\n<img data-asset="a_' + id + '">\n';
       const source = path.join(directory, 'unmarked.' + ext), output = path.join(directory, 'unmarked-' + ext + '.html');
       const publicFile = path.join(directory, 'unmarked-public.' + ext), audit = path.join(directory, 'unmarked-' + ext + '.json');
       writeFileSync(source, body);

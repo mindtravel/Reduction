@@ -111,6 +111,8 @@ stateDiagram-v2
 
 执行器用 Shell 生成一份较慢的索引时，前台最多等待 5 秒。若命令仍在运行，工具返回作业 ID，同一个沙箱进程继续生成索引。执行器可以用 `job_list` 查看自己的作业，用 `job_output` 读取结果，或用 `job_kill` 请求停止。也可以在发起命令时指定 `run_in_background`，沙箱就绪后立即返回作业 ID。
 
+模型在 Shell 结果里看到的 `maximumTimeoutSeconds` 就是宿主实际接受的 `timeoutSeconds` 上限：Orchestrator 和 Worker 为 30 秒，子 Agent 为 60 秒。省略时默认按前台等待时长（30 秒上限的会话为 5 秒，子 Agent 为 60 秒）。这个上限不是命令最多能跑多久：同一个沙箱进程超过前台等待就转为后台作业，仍可按沙箱自己的运行上限继续执行。
+
 ```mermaid
 stateDiagram-v2
   state "等待启动" as Starting

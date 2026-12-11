@@ -38,7 +38,7 @@ module.exports = function feedbackCard() {
     if (tools.has('send_request')) {
       if (text === requestText && !outputs.length && sent < turn) {
         sent=turn;
-        return call('delegate','send_request',{chief:prior ? 'links/'+prior+'//0' : 'links',message:requestText});
+        return call('delegate','send_request',{chief:prior ? 'links/'+prior+'//0' : 'links',message:requestText,brief:requestText});
       }
       if (text === readText && !outputs.length) return call('read','read_result',{reply_ref:'links/'+ticket+'//0'});
       if (text === readText && outputs.length) {

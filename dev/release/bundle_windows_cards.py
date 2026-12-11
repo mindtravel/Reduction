@@ -64,7 +64,8 @@ def bundle_python(runtime):
     for name in ("beautifulsoup4", "soupsieve", "typing_extensions", "Pillow", "PyMuPDF"):
         dist = metadata.distribution(name)
         for item in dist.files or ():
-            if ".." in item.parts or item.is_absolute() or "__pycache__" in item.parts:
+            if (".." in item.parts or item.is_absolute() or "__pycache__" in item.parts
+                    or "mupdf-devel" in item.parts):
                 continue
             copy(dist.locate_file(item), target / "Lib/site-packages" / item)
     pandoc = Path(metadata.distribution("pypandoc_binary").locate_file("pypandoc/files"))
@@ -379,11 +380,29 @@ NATIVE_INPUTS = ("pet.cs", "pet-capture.cs", "pet-gestures.cs", "pet-gaze.cs", "
 SHELL_OUTPUTS = ("ReductionPet.exe", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll",
                  "WebView2Loader.dll", "reduction.ico", "gaze-native.json", "gaze-provider.py", "install-gaze-plugins.ps1")
 PACKAGING_INPUTS = ("dev/release/build-windows-package.ps1", "dev/release/bundle_windows_cards.py",
-                    "dev/release/build-windows-shell.ps1", "dev/release/source_layout.py")
+                    "dev/release/build-windows-shell.ps1", "dev/release/source_layout.py",
+                    # build-windows-shell.ps1 runs from the staged copy and loads this next to itself.
+                    "dev/release/webview2-sdk.ps1")
 CARD_RUNTIME_BUNDLE = "card-runtime"
 CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
 SHELL_BUNDLE = "shell"
-WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py")
+GIT_BUNDLE = SHELL_BUNDLE + "/git"
+GIT_LOCK = "platform/windows/git-shell.lock"
+WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py", "workspace_paths.py")
+
+
+def git_pin():
+    """Read the one pinned MinGit archive the Windows shell stages."""
+    rows = json.loads((REPO / GIT_LOCK).read_text(encoding="utf-8"))
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise ValueError("The Git runtime lock must name exactly one archive")
+    row = rows[0]
+    for name in ("file", "url", "sha256", "version", "release", "entry", "longestPath"):
+        if not isinstance(row.get(name), str) or not row[name]:
+            raise ValueError(f"Git runtime lock lacks {name}")
+    if not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
+        raise ValueError("Git runtime lock has an invalid SHA-256")
+    return row
 
 
 def bundle_paths():
@@ -392,6 +411,7 @@ def bundle_paths():
     Preflight imports this list instead of keeping a second copy of the staging
     layout, so a new bundled file cannot silently escape the MAX_PATH budget.
     """
+    pin = git_pin()
     paths = {
         "release-id.txt", "release-manifest.json", ENTRY_POINTS_BUNDLE,
         f"{CARD_RUNTIME_BUNDLE}/{EXPORT_ROUTES_BUNDLE}",
@@ -405,6 +425,11 @@ def bundle_paths():
         *[f"{SHELL_BUNDLE}/{name}" for name in SHELL_OUTPUTS],
         *[f"{SHELL_BUNDLE}/{name}" for name in WORKSPACE_HELPERS],
         f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
+        f"{GIT_BUNDLE}/LICENSE.txt",
+        f"{GIT_BUNDLE}/manifest.json",
+        *[f"{GIT_BUNDLE}/{name}" for name in
+          {pin["entry"], "cmd/git.exe", "ucrt64/bin/git.exe", "mingw64/bin/git.exe",
+           pin["longestPath"]}],
     }
     return paths
 
@@ -597,6 +622,8 @@ def stage_build_inputs(bundle, jar, source):
         targets[supervisor] = source / supervisor
         lock = layout.windows + "/workspace-shell.lock"
         targets[lock] = source / lock
+        git_lock = layout.windows + "/git-shell.lock"
+        targets[git_lock] = source / git_lock
         for name in WORKSPACE_HELPERS:
             helper = Path(supervisor).parent.as_posix() + "/" + name
             targets[helper] = source / helper
@@ -650,9 +677,77 @@ def bundle_cards(bundle, node, source, jar):
     install_renderer(source / "render", card / "render", node=node)
 
 
+SQLITE_NATIVE_ROOT = "org/sqlite/native/"
+
+
+def _keeps_windows_sqlite_entry(name):
+    if not name.startswith(SQLITE_NATIVE_ROOT):
+        return True
+    parts = name.split("/")
+    return len(parts) >= 5 and parts[3:5] == ["Windows", "x86_64"]
+
+
+def _trim_sqlite_jar(path):
+    with ZipFile(path) as source:
+        entries = source.infolist()
+        kept = [(info, source.read(info)) for info in entries if _keeps_windows_sqlite_entry(info.filename)]
+    removed = len(entries) - len(kept)
+    if not removed:
+        return 0
+    temporary = path.with_name("." + path.name + ".trim")
+    try:
+        with ZipFile(temporary, "w") as target:
+            for info, data in kept:
+                target.writestr(info, data)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return removed
+
+
+def normalize_windows_libraries(library):
+    """Trim jars that the Windows package owns; callers use the same bytes for identity checks."""
+    removed = 0
+    for jar in sorted(Path(library).glob("sqlite-jdbc-*.jar")):
+        removed += _trim_sqlite_jar(jar)
+    return removed
+
+
+def normalize_windows_runtime(bundle):
+    """Keep only files the Windows runtime can load; this is part of every stage."""
+    bundle = Path(bundle)
+    development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel"
+    shutil.rmtree(development, ignore_errors=True)
+    removed = normalize_windows_libraries(bundle / "lib")
+    return {"sqliteNativeEntriesRemoved": removed, "pymupdfDevelopmentRemoved": not development.exists()}
+
+
+def validate_windows_runtime(bundle):
+    """Seal only a normalized Windows runtime, even if a caller skipped stage."""
+    bundle = Path(bundle)
+    java = bundle / "java"
+    if java.is_dir():
+        for name in ("bin/java.exe", "bin/server/jvm.dll", "lib/modules",
+                     "conf/security/java.security", "release"):
+            if not (java / name).is_file():
+                raise ValueError(f"Windows Java runtime is incomplete: {name}")
+        for name in ("jmods", "include", "lib/src.zip", "lib/ct.sym"):
+            if (java / name).exists():
+                raise ValueError(f"Windows Java runtime still contains build output: {name}")
+    development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel"
+    if development.exists():
+        raise ValueError("Windows runtime still contains PyMuPDF development files")
+    for jar in sorted((bundle / "lib").glob("sqlite-jdbc-*.jar")):
+        with ZipFile(jar) as archive:
+            foreign = [name for name in archive.namelist() if not _keeps_windows_sqlite_entry(name)]
+        if foreign:
+            raise ValueError(f"Windows runtime still contains foreign SQLite natives in {jar.name}")
+
+
 def seal_bundle(bundle, channel="stable"):
     if channel not in ("internal", "beta", "stable"):
         raise ValueError("Invalid Windows installation channel")
+    validate_windows_runtime(bundle)
     for name in SHELL_OUTPUTS:
         path = bundle / "shell" / name
         if not path.is_file() or not path.stat().st_size:
@@ -666,7 +761,7 @@ def seal_bundle(bundle, channel="stable"):
             supervisor = bundle / "shell/ReductionWorkspace.exe"
             if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
                 raise ValueError("Missing compiled Windows workspace supervisor")
-            for name in ("workspace_command.py", "workspace_stage.py"):
+            for name in WORKSPACE_HELPERS:
                 owner = layout.windows + "/native/" + name
                 if digest((bundle / "shell" / name).read_bytes()) != hashes.get(owner):
                     raise ValueError(f"Windows workspace helper and recorded source disagree: {name}")
@@ -677,6 +772,52 @@ def seal_bundle(bundle, channel="stable"):
                 dependency = bundle / "shell" / row["name"]
                 if not dependency.is_file() or digest(dependency.read_bytes()) != row["sha256"]:
                     raise ValueError(f"Windows workspace dependency differs from its pinned digest: {row['name']}")
+            git_lock = json.loads(source_bytes(hashes, layout.windows + "/git-shell.lock"))
+            if (not isinstance(git_lock, list) or len(git_lock) != 1 or not isinstance(git_lock[0], dict)
+                    or not isinstance(git_lock[0].get("entry"), str) or not git_lock[0]["entry"]):
+                raise ValueError("Invalid Windows workspace Git dependencies")
+            pin = git_lock[0]
+            for name in ("version", "release", "sha256", "longestPath"):
+                if not isinstance(pin.get(name), str) or not pin[name]:
+                    raise ValueError("Invalid Windows workspace Git dependencies")
+            git_root = bundle / GIT_BUNDLE
+            git_executable = git_root / pin["entry"]
+            if not git_executable.is_file() or git_executable.read_bytes()[:2] != b"MZ":
+                raise ValueError("Missing compiled Windows workspace Git runtime")
+            if not (git_root / "LICENSE.txt").is_file():
+                raise ValueError("Windows workspace Git runtime lacks its licence")
+            manifest_path = git_root / "manifest.json"
+            if not manifest_path.is_file():
+                raise ValueError("Missing Windows workspace Git runtime manifest")
+            try:
+                git_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise ValueError("Invalid Windows workspace Git runtime manifest") from error
+            if not isinstance(git_manifest, dict) or git_manifest.get("schema") != 1:
+                raise ValueError("Invalid Windows workspace Git runtime manifest")
+            for name in ("entry", "version", "release", "sha256", "archiveSha256"):
+                if not isinstance(git_manifest.get(name), str) or not git_manifest[name]:
+                    raise ValueError("Windows workspace Git runtime manifest lacks " + name)
+            entry = git_manifest["entry"]
+            if (entry.startswith("/") or "\\" in entry or ":" in entry or
+                    any(part in ("", ".", "..") for part in entry.split("/"))):
+                raise ValueError("Windows workspace Git runtime manifest escapes its root")
+            if entry != pin["entry"]:
+                raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned entry")
+            for name in ("version", "release"):
+                if git_manifest[name] != pin[name]:
+                    raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned " + name)
+            if git_manifest["archiveSha256"] != pin["sha256"]:
+                raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned archive")
+            if digest(git_executable.read_bytes()) != git_manifest["sha256"]:
+                raise ValueError("Windows workspace Git executable differs from its manifest")
+            git_files = [path.relative_to(git_root).as_posix() for path in git_root.rglob("*")
+                         if path.is_file() and path != manifest_path]
+            if len(git_files) != pin.get("fileCount"):
+                raise ValueError("Windows workspace Git runtime is incomplete")
+            longest = max(git_files, key=len)
+            if len(longest) != len(pin["longestPath"]):
+                raise ValueError("Windows workspace Git runtime exceeds its recorded path budget")
         helper = layout.recorded_recovery_source(hashes)
         if helper == "app/desktop-host/src/host/LibraryRecovery.kt":
             source_bytes(hashes, helper, REPO)
@@ -720,6 +861,7 @@ if __name__ == "__main__":
         install_renderer(bundle, bundle)
     elif action == "stage":
         distribution = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else None
+        normalize_windows_runtime(bundle)
         with ZipFile(bundle / "lib/desktop.jar") as jar:
             source = bundle.parent / ".build-inputs"
             stage_build_inputs(bundle, jar, source)

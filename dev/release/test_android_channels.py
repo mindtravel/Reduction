@@ -134,6 +134,22 @@ class AndroidChannelsTest(unittest.TestCase):
                               gate_receipt=self.base/("f"*64)/"candidate.json")
         self.assertEqual(build.call_count, calls)
 
+    def test_ic19_prepare_with_a_reused_distribution_runs_only_the_android_stamp(self):
+        build = self.mock_build()
+        layout = publisher.source_layout(self.project)
+        publisher.prepare("beta", "1.0.1", 11, self.base / "reuse-beta",
+                          gate_receipt=self.gate, reuse_distribution=True)
+        self.assertEqual(build.call_args_list[0].args[0], [layout.android_task + ":assembleBeta"])
+
+    def test_ic19_prepare_without_a_reused_distribution_keeps_install_dist_and_beta_gate(self):
+        build = self.mock_build()
+        layout = publisher.source_layout(self.project)
+        publisher.prepare("beta", "1.0.1", 11, self.base / "rebuild", gate_receipt=self.gate)
+        tasks = build.call_args_list[0].args[0]
+        for task in (layout.windows_task + ":installDist", layout.android_task + ":assembleBeta",
+                     layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"):
+            self.assertIn(task, tasks)
+
     def test_stable_historical_baseline_is_preserved_and_bad_apk_is_rejected(self):
         self.mock_build()
         output = self.base/"out"

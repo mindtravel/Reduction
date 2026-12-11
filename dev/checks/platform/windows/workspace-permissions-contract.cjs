@@ -11,6 +11,7 @@ const {setTimeout: delay} = require('node:timers/promises');
 const {pathToFileURL} = require('node:url');
 const {open} = require('../../support/desktop/isolated-host.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 const {ticketRows} = require('./workspace-delivery-contract.cjs');
 
 const repo = path.resolve(__dirname, '../../../..');
@@ -58,7 +59,7 @@ async function main() {
     {id:'corrected', project:'lab', title:allowed, mode:'correct'},
     {id:'denied', project:'lab', title:forbidden, mode:'deny'},
   ].map(row => ({...row, goal:'权限传递合成用例 ' + row.id + ' ' + token,
-    marker:'SYNTHETIC-PERMISSIONS-' + row.id + '-' + token, trace:[], plans:[], workRequests:0}));
+    marker:'SYNTHETIC-PERMISSIONS-' + row.id + '-' + token, trace:[], plans:[], workRequests:0, assistantRequests:0}));
   const evidence = {fixture:'Workspace permission propagation', scenarios:[], negativeControls:[]};
   let host, server, failure;
   const observed = (scenario, event, state) => {
@@ -74,20 +75,23 @@ async function main() {
     if (names.has('send_request')) {
       const scenario = scenarios.find(row => user === row.goal);
       // Result notifications can use the same Assistant while a fixture waits for its ticket.
-      if (!scenario) return {content:'Synthetic result notification received.'};
+      if (!scenario) return submitReply.delta('result-notification-' + randomUUID(), '已收到工作区结果。', 'Synthetic result notification received.');
+      scenario.assistantRequests++;
       if (!outputs.length) {
+        assert.equal(scenario.assistantRequests, 1, location('WP01') + ' Duplicate first Assistant round');
         const schema = specs.find(row => row.name === 'send_request');
         validateRoutes(schema, location);
         assert(!scenario.schema, location('WP01') + ' Duplicate dispatch');
         scenario.schema = schema;
         observed(scenario, 'WP01', 'Routed');
-        return call('send_request', {chief:scenario.project, message:scenario.goal}, 'dispatch-' + scenario.id);
+        return call('send_request', {chief:scenario.project, message:scenario.goal, brief:scenario.goal}, 'dispatch-' + scenario.id);
       }
       assert.equal(outputs.length, 1, location('WP01') + ' Unexpected Assistant tool replay');
+      assert.equal(scenario.assistantRequests, 2, location('WP01') + ' Expected exactly one extra Assistant round after the hand-over');
       const result = JSON.parse(outputs[0].content);
       assert(result.reply_ref, location('WP01') + ' Missing real dispatch receipt');
       scenario.replyRef = result.reply_ref;
-      return {content:'FIXTURE-DISPATCH-' + scenario.id};
+      return submitReply.delta('dispatch-reply-' + randomUUID(), '已交接，正在等待工作区结果。', 'FIXTURE-DISPATCH-' + scenario.id);
     }
     if (!names.size) return {content:'Synthetic workspace result.'};
     const input = JSON.parse(user);
@@ -206,8 +210,9 @@ async function main() {
         const history = JSON.parse(await host.call('loadHistory', []));
         const origin = history.findIndex(row => row.role === 'user' && row.content === scenario.goal);
         return origin >= 0 && history.slice(origin + 1).some(row =>
-          row.role === 'assistant' && row.content === '已交给 ' + scenario.project + '。');
-      }, 'saved asynchronous dispatch receipt');
+          row.role === 'assistant' && row.content === 'FIXTURE-DISPATCH-' + scenario.id);
+      }, 'saved scripted reply after the hand-over');
+      assert.equal(scenario.assistantRequests, 2, location('WP01') + ' Expected exactly one extra Assistant round after the hand-over');
       const persisted = ticketRows(profile, target.id);
       const after = await directory();
       assert(!after.some(row => row.name === forbidden), location('WP06') + ' Unauthorized card exists');

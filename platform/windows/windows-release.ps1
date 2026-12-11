@@ -17,6 +17,76 @@ function Get-FileSha256([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Start-ReductionProcess {
+    # Every long-lived program the installer starts goes through here: the backend, the pet
+    # shell and the relay. A child must never hold the caller's standard handles, because a
+    # caller reading a pipe waits for every holder to close it. Start-Process with
+    # -RedirectStandard* still passes the caller's handles to the child, so output redirection
+    # goes through a detached cmd.exe, which owns its own console handles.
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string]$Arguments = '',
+        [string]$WorkingDirectory,
+        [string]$StandardOutput,
+        [string]$StandardError
+    )
+    if ($StandardOutput -or $StandardError) {
+        if (!$StandardOutput -or !$StandardError) { throw 'Redirection needs both an output and an error log.' }
+        $command = '"' + $FilePath + '"'
+        if ($Arguments) { $command += ' ' + $Arguments }
+        $command += ' > "' + $StandardOutput + '" 2> "' + $StandardError + '"'
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $start.Arguments = '/d /s /c "' + $command + '"'
+        # ShellExecute detaches from this process instead of handing down its std handles.
+        $start.UseShellExecute = $true
+        $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+        if ($WorkingDirectory) { $start.WorkingDirectory = $WorkingDirectory }
+        return [Diagnostics.Process]::Start($start)
+    }
+    if ($WorkingDirectory) {
+        Start-Process -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -WindowStyle Hidden -PassThru
+    } else {
+        Start-Process -FilePath $FilePath -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+    }
+}
+
+function Stop-ReductionProcess {
+    # The process returned for a redirected launch is the detached cmd.exe that waits for the
+    # program; end that tree so the program itself stops too.
+    param([Diagnostics.Process]$Process)
+    if (!$Process -or $Process.HasExited) { return }
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'SilentlyContinue'
+        & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $Process.Id /T /F 2>&1 | Out-Null
+    } finally { $ErrorActionPreference = $previous }
+    if (!$Process.WaitForExit(15000)) { throw 'The installed process did not exit.' }
+}
+
+function Move-TransactionalPath([string]$Path, [scriptblock]$Action) {
+    # An indexer, antivirus scan or just-exited process can briefly hold a file in a folder being
+    # renamed. Retry only sharing/access failures, for a bounded few seconds, then name the path.
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    $delay = 50
+    while ($true) {
+        try { & $Action; return }
+        catch {
+            $record = $_
+            $cause = $record.Exception
+            while ($cause -is [System.Management.Automation.MethodInvocationException] -and $cause.InnerException) {
+                $cause = $cause.InnerException
+            }
+            $transient = $cause -is [System.IO.IOException] -or $cause -is [System.UnauthorizedAccessException]
+            if (!$transient -or [DateTime]::UtcNow -ge $deadline) {
+                throw "Could not rename '$Path': $($record.Exception.Message)"
+            }
+            Start-Sleep -Milliseconds $delay
+            $delay = [Math]::Min($delay * 2, 500)
+        }
+    }
+}
+
 function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$LegacyInstallation) {
     $path = Join-Path $Bundle 'release-manifest.json'
     $manifest = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -268,10 +338,10 @@ function Save-CardRuntimeCache([string]$InstallDir, [string]$Bundle, $Identity) 
             if ((Get-Item -LiteralPath $cache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw 'Linked CARD runtime archive.'
             }
-            [IO.File]::Replace($temporary, $cache, $previous)
+            Move-TransactionalPath $cache { [IO.File]::Replace($temporary, $cache, $previous) }
             [IO.File]::Delete($previous)
         } else {
-            [IO.File]::Move($temporary, $cache)
+            Move-TransactionalPath $cache { [IO.File]::Move($temporary, $cache) }
         }
     } finally {
         [IO.File]::Delete($temporary)
@@ -331,12 +401,12 @@ function Restore-CardRuntime([string]$InstallDir, [string]$Bundle, $Identity, [s
             }
             if ((Get-FileSha256 $target) -cne $file.Sha256) { throw "CARD runtime file differs from its release: $($file.Name)" }
         }
-        if ([IO.Directory]::Exists($runtime)) { [IO.Directory]::Move($runtime, $previous) }
+        if ([IO.Directory]::Exists($runtime)) { Move-TransactionalPath $runtime { [IO.Directory]::Move($runtime, $previous) } }
         try {
-            [IO.Directory]::Move($stage, $runtime)
+            Move-TransactionalPath $stage { [IO.Directory]::Move($stage, $runtime) }
             $published = $true
         } catch {
-            if ([IO.Directory]::Exists($previous)) { [IO.Directory]::Move($previous, $runtime) }
+            if ([IO.Directory]::Exists($previous)) { Move-TransactionalPath $runtime { [IO.Directory]::Move($previous, $runtime) } }
             throw
         }
         Write-Output 'CARD export runtime rebuilt from the verified release.'

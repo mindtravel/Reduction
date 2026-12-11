@@ -35,6 +35,7 @@ class PhoneSync(
     private val profileRevision: () -> Long = { 0L },
     private val onLibraryStateChanged: () -> Unit = {},
     private val accountComputer: AccountComputerGateway? = null,
+    private val cloudComputer: CloudComputerGateway? = null,
     private val onLibraryProgressChanged: () -> Unit = {}
 ) {
     private enum class LibraryState(val wire: String) {
@@ -151,7 +152,7 @@ class PhoneSync(
     }
 
     private fun sshProfile(): PcProfile = settings.load().let { PcProfile(it.pcHost,it.pcPort,it.pcUser) }
-    private fun configuredProfile(): PcProfile = sshProfile().let { accountComputer?.profile(it) ?: it }
+    private fun configuredProfile(): PcProfile = sshProfile().let { cloudComputer?.profile(it) ?: accountComputer?.profile(it) ?: it }
 
     private fun healthyLibrary(profile: PcProfile, hostKey: String, cancellation: CancelSignal? = null): LibraryId {
         val json = send(profile, hostKey, PhoneBackendRoute.HEALTH, byteArrayOf(), cancellation)
@@ -179,20 +180,59 @@ class PhoneSync(
         }
     }
 
-    fun joinWithCode(code: String, useAccount: Boolean = false,
+    /** The account-free cloud path: redeem the desktop code, then join through the paired relay. */
+    fun joinCloud(code: String, stillCurrent: () -> Boolean = { true }, cancellation: CancelSignal = CancelSignal()) {
+        awaitJoinTurn(cancellation, stillCurrent)
+        try {
+            cancellation.ensureActive()
+            if (!stillCurrent()) throw CancellationException("连接操作已变化")
+            val gateway = requireNotNull(cloudComputer) { "当前版本不支持云端配对" }
+            val revision = profileRevision()
+            try {
+                fun connected() = !cancellation.isCancelled && stillCurrent() && profileRevision() == revision
+                val library = LibraryId(gateway.library(cancellation))
+                cancellation.ensureActive(); check(connected()) { "云端配对连接已变化" }
+                val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
+                sync.pairing(library, phone)
+                val attempt = BlobHash.of((code + "|" + library.value + "|" + phone).toByteArray(Charsets.UTF_8)).value
+                val request = retryJoin?.takeIf { it.first == attempt }?.second
+                    ?: sync.requestInvitation(code, library, phone)
+                retryJoin = attempt to request
+                cancellation.ensureActive(); check(connected()) { "云端配对连接已变化" }
+                val scope = gateway.pairing(request.packet, cancellation, stillCurrent)
+                try {
+                    require(scope.library == library.value) { "电脑个人库与配对连接码不一致" }
+                    scope.commit { select -> sync.finishInvitation(request, scope.reply, select, ::connected) }
+                } finally { scope.close() }
+                retryJoin = null
+                check(connected()) { "云端配对连接已变化" }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw IllegalStateException("未能完成云端配对。请核对电脑上五分钟内生成的连接码。", error)
+            }
+            if (!cancellation.isCancelled && stillCurrent()) {
+                setLibraryState(revision, LibraryState.SYNCING)
+                changed()
+            }
+        } finally { exchangeLock.unlock() }
+    }
+
+    fun joinWithCode(code: String, useAccount: Boolean = false, sshRoute: PcProfile? = null,
                                   stillCurrent: () -> Boolean = { true }, cancellation: CancelSignal = CancelSignal()) {
         awaitJoinTurn(cancellation, stillCurrent)
         try {
             cancellation.ensureActive()
             if (!stillCurrent()) throw CancellationException("连接操作已变化")
             val revision = profileRevision()
-            val profile = if (useAccount) AccountComputerGateway.PROFILE else sshProfile()
+            val profile = if (useAccount) AccountComputerGateway.PROFILE else sshRoute ?: sshProfile()
             require(useAccount || profile != AccountComputerGateway.PROFILE) { "请选择正确的电脑连接方式" }
             val key = if (useAccount) requireNotNull(accountComputer?.currentAccount()) { "请先登录 Reduction 账户" }
                 else requireNotNull(pcGateway.pairedHostKey(profile)) { "请先连接电脑并核对 SSH 指纹" }
             fun connected() = !cancellation.isCancelled && stillCurrent() && profileRevision() == revision &&
                 if (useAccount) accountComputer?.currentAccount() == key
-                else sshProfile() == profile && pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile) == key
+                else (sshRoute != null || sshProfile() == profile) && pcGateway.isConnectedTo(profile) &&
+                    pcGateway.pairedHostKey(profile) == key
             check(connected()) { "请先连接电脑" }
             val bootstrap = if (useAccount) requireNotNull(accountComputer).pairing(key,cancellation,::connected) else null
             try {

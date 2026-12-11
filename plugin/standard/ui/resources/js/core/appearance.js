@@ -224,7 +224,6 @@ const EN = {
   '唤醒词打断（需耳机）': 'Interrupt with wake word (headphones needed)',
   '员工只读访问': 'Staff read-only access',
   '员工执行与写入': 'Staff execution and write access',
-  'OpenCode 会话 ID（选填）': 'OpenCode session ID (optional)',
   '填写已授权的目录': 'Enter an authorized folder',
   '填写已授权的项目目录': 'Enter a project folder you’ve granted access to',
   '目录授权与绑定': 'Folder access and bindings',
@@ -422,12 +421,32 @@ const EN = {
   '打开工作区列表': 'Open workspaces',
   '工作区任务': 'Workspace tasks',
   'Staff 执行中…': 'Staff running…',
-  'opencode 会话 ID（可留空）': 'opencode session ID (optional)',
   '子代理目录权限': 'Staff directory permissions',
   '填写电脑上的绝对路径或 ~/ 路径。子目录可单独设置，优先于上级目录。写入还需要开启上方的修改开关。':
     'Enter absolute or ~/ paths on the computer. Subdirectories can be set separately and take priority. Writing also requires the toggle above.',
   '选择文件夹': 'Choose folder',
   '无法打开系统文件夹选择器': 'Could not open the folder picker',
+  '新增文件夹': 'Add folder',
+  '打开文件夹列表': 'Open folder list',
+  '文件夹': 'Folder',
+  '和这个文件夹的主管对话': 'Talk to this folder Chief',
+  '此文件夹没有可显示的节点。': 'This folder has no nodes to show.',
+  '还没有文件夹。': 'There are no folders yet.',
+  '当前设备没有这份原件所属文件夹的读取权限。': 'This device does not have access to the folder this original belongs to.',
+  '读取文件夹…': 'Reading folders…',
+  '没有匹配的文件夹': 'No matching folders',
+  '在当前电脑的文件夹': 'In a folder on this computer',
+  '卡片窗口': 'Card window',
+  '关闭窗口': 'Close window',
+  '文件夹标识': 'Folder ID',
+  '文件夹标识（可选）': 'Folder ID (optional)',
+  '请输入文件夹目录': 'Enter a folder path',
+  '请输入文件夹标识': 'Enter a folder ID',
+  '主管 · 文件夹管理': 'Chief · Folder management',
+  '允许配对的手机使用本机 Assistant 已获准访问的文件夹和模型。': 'Allow the paired phone to use the folders and models authorized for this computer’s Assistant.',
+  '新手机兑换后将接收这台电脑的卡片和已授权文件夹。旧手机将失去资料库和 Assistant 访问权限。生成替换码？':
+    'The new phone will receive this computer’s cards and authorized folders. The old phone will lose library and Assistant access. Generate a replacement code?',
+  '按文件夹编排任务、派工，并把结果送回原对话。': 'Runs and delegates work per folder, then returns results to the original conversation.',
   '新增工作区': 'Add workspace',
   '请输入工作区目录': 'Enter a workspace directory',
   '请输入工作区标识': 'Enter a workspace ID',
@@ -442,6 +461,9 @@ const EN = {
   '目录权限': 'Directory permission',
   '只读': 'Read-only',
   '读写': 'Read/write',
+  '管理': 'Manage',
+  '打开文件夹': 'Open folder',
+  '无法打开文件夹': 'Couldn’t open the folder',
   '移除': 'Remove',
   '电脑主机（Tailscale / MagicDNS）': 'Computer host (Tailscale / MagicDNS)',
   'SSH 端口': 'SSH port',
@@ -457,7 +479,6 @@ const EN = {
   '主机指纹已验证并保存': 'Host fingerprint verified and saved',
   '在服务器控制台或向管理员核对 SHA256 主机指纹。将此手机的公钥加入该 SSH 账户后，输入指纹进行配对。':
     'Check the SHA256 host fingerprint in the server console or with its administrator. Authorize this phone’s public key on the SSH account, then enter the fingerprint to pair.',
-  '执行命令': 'Run command',
   '例如 notepad': 'e.g. notepad',
   '复制': 'Copy',
   '识别中…': 'Recognizing…',
@@ -772,6 +793,8 @@ function skipped(node) {
   if (!element) return true;
   // Directory permissions and counts are interface labels alongside a user-defined workspace name.
   if (element.closest('#runRows .chief-native-space :is(.chief-row-name small, .chief-counts)')) return false;
+  // The same labels on a bound folder row in the card directory, whose folder name is user text.
+  if (element.closest('#cardList .directory-workspace-meta :is(small, .directory-task-counts, .directory-unknown, .directory-manage, .directory-folder-button)')) return false;
   try { return !!element.closest(SKIP); } catch (_) { return false; }
 }
 

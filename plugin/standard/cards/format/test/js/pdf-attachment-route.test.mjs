@@ -48,7 +48,7 @@ test('PDF versions and translations stage named originals and still read legacy 
     return new Response(Buffer.from(writes[1].base64, 'base64'));
   });
   assert.deepEqual(await loadTranslationParts(links, pdf, 1), pages);
-  assert.deepEqual(await loadTranslationParts([{dataset:{attachment:'media:m0123456789ab.json'}}], pdf, 1), pages);
+  assert.deepEqual(await loadTranslationParts([{dataset:{asset:'a_m0123456789ab.json'}}], pdf, 1), pages);
   assert.deepEqual(requests, ['/card-media/file/' + '2'.padStart(32, '0'), '/card-media/m0123456789ab.json']);
   const part = JSON.parse(Buffer.from(writes[1].base64, 'base64'));
   part.pages[0][0].size = '0.1';
@@ -69,7 +69,7 @@ test('editing and reloading a draft settle only confirmed or unreferenced origin
       }};
       const stored = 'reduction.card.draft.id:d';
       const write = 'reduction.card.write:' + stored;
-      const body = '<img src="media&#58;' + id + '"><audio data-attachment="media:' + second + '">';
+      const body = '<img data-asset="a_' + id + '"><audio data-asset="a_' + second + '">';
       const literal = '<pre><code>media:' + id + '</code></pre><!-- <a href="media:' + second + '"> -->';
       stageOriginalAttachment('a.png','image/png',new Uint8Array([42]));
       const online = window.Android;
@@ -111,17 +111,17 @@ test('the PDF picker reads modern versions and legacy images and embedded pages 
     const result = await page.evaluate(async () => {
       const {existingPdfAttachments} = await import('/js/features/cards/multilingual-pdf/pdf-card-protocol.js');
       const {readLayout} = await import('/js/features/cards/multilingual-pdf/pdf-layout-blocks.js');
-      const modern = 'media:' + 'f'.repeat(32);
-      const group = (ref, label) => '<section data-pdf-group="g"><h3>报告</h3><p data-pdf-version><a href="' + ref + '">' + label + '</a></p></section>';
-      const doc = new DOMParser().parseFromString('<img src="media:m0123456789ab.pdf" alt="旧稿">' +
-        group(modern, '原文') + group(modern, '同一原件') + '<img data-attachment="media:' + 'e'.repeat(32) + '">' +
-        '<card-private>' + group('media:' + '0'.repeat(32), '私密版本') + '</card-private>' +
+      const modern = 'f'.repeat(32);
+      const group = (ref, label) => '<section data-pdf-group="g"><h3>报告</h3><p data-pdf-version><a data-asset="a_' + ref + '">' + label + '</a></p></section>';
+      const doc = new DOMParser().parseFromString('<img data-asset="a_m0123456789ab.pdf" alt="旧稿">' +
+        group(modern, '原文') + group(modern, '同一原件') + '<img data-asset="a_' + 'e'.repeat(32) + '">' +
+        '<card-private>' + group('0'.repeat(32), '私密版本') + '</card-private>' +
         '<details><section data-pdf-page="2"><p data-pdf-box="[0,0,1,1]" data-pdf-masks="[]" data-pdf-size=".1">第二页</p></section></details>', 'text/html');
       const pages = readLayout(doc.querySelector('details'),2);
       if (readLayout(doc.querySelector('details'),1) !== null) throw Error('out-of-range translation page was accepted');
       return {options:existingPdfAttachments(doc), first:pages[0]?.length || 0, second:pages[1][0].text};
     });
-    assert.deepEqual(result, {options:[{reference:'media:m0123456789ab.pdf',label:'旧稿'},
-      {reference:'media:' + 'f'.repeat(32),label:'报告 · 原文'}], first:0, second:'第二页'});
+    assert.deepEqual(result, {options:[{reference:'m0123456789ab.pdf',label:'旧稿'},
+      {reference:'f'.repeat(32),label:'报告 · 原文'}], first:0, second:'第二页'});
   }, {editor:true});
 });

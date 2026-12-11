@@ -164,20 +164,26 @@ try {
             }
             Write-Output "PASS $action (GW_OWNER=$owner; dialog=$hwnd above panel; modal panel re-enabled; Explorer controls and UTF-8 result verified)"
         } finally {
-            if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
-            $process.Dispose()
+            try {
+                if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+                $process.Dispose()
+            } catch { Write-Warning "Folder dialog process cleanup failed: $($_.Exception.Message)" }
         }
     }
 } finally {
-    if ($null -ne $panel) {
-        if (!$panel.HasExited) {
-            if ($owner -ne [IntPtr]::Zero -and [FolderPickerTestWindows]::Find($panel.Id, $panelTitle) -eq $owner) {
-                [void][FolderPickerTestWindows]::PostMessage($owner, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    try {
+        if ($null -ne $panel) {
+            if (!$panel.HasExited) {
+                if ($owner -ne [IntPtr]::Zero -and [FolderPickerTestWindows]::Find($panel.Id, $panelTitle) -eq $owner) {
+                    [void][FolderPickerTestWindows]::PostMessage($owner, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+                }
+                if (!$panel.WaitForExit(2000)) { $panel.Kill(); $panel.WaitForExit() }
             }
-            if (!$panel.WaitForExit(2000)) { $panel.Kill(); $panel.WaitForExit() }
+            $panel.Dispose()
         }
-        $panel.Dispose()
-    }
-    $initial.Delete()
-    $fixture.Delete()
+    } catch { Write-Warning "Folder dialog panel cleanup failed: $($_.Exception.Message)" }
+    try { if ($null -ne $initial) { $initial.Delete() } }
+    catch { Write-Warning "Folder dialog initial fixture cleanup failed: $($_.Exception.Message)" }
+    try { if ($null -ne $fixture) { $fixture.Delete() } }
+    catch { Write-Warning "Folder dialog fixture cleanup failed: $($_.Exception.Message)" }
 }

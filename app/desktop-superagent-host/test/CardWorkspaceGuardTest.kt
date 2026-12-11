@@ -83,7 +83,8 @@ class CardWorkspaceGuardTest {
         val project: String,
         val grant: WorkspaceGrant,
         val cards: CardRepository,
-        val platform: CompanyPlatform
+        val platform: CompanyPlatform,
+        writePrefix: String? = null
     ) {
         val settings = object : WorkspaceDirectoryGrants {
             override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = project))
@@ -92,7 +93,7 @@ class CardWorkspaceGuardTest {
             override fun folderNames() = emptyList<String>()
             override fun resolve(folder: String, relative: String, settings: WorkspaceDirectoryGrants) = File(root, relative)
         }
-        val policy = WorkspaceCardPolicy(platform, project, root, { settings }, mounts, emptyList()) { grant }
+        val policy = WorkspaceCardPolicy(platform, project, root, { settings }, mounts, emptyList(), { grant }, writePrefix)
         val catalog: ToolCatalog
 
         init {
@@ -152,9 +153,9 @@ class CardWorkspaceGuardTest {
         return cards
     }
 
-    private fun fixture(name: String, project: String, grant: WorkspaceGrant, cards: CardRepository): Fixture {
+    private fun fixture(name: String, project: String, grant: WorkspaceGrant, cards: CardRepository, prefix: String? = null): Fixture {
         val root = temporary.newFolder(name)
-        return Fixture(root, project, grant, cards, platform(root))
+        return Fixture(root, project, grant, cards, platform(root), prefix)
     }
 
     private data class CardState(val revision: String, val body: String, val attachments: List<String>)
@@ -329,5 +330,104 @@ class CardWorkspaceGuardTest {
         assertEquals("empty-names read a card without a named grant: ${deniedRead.text}", "permission", deniedRead.errorCode)
         val deniedList = empty.call(JSONObject().put("do", JSONObject().put("list", true)))
         assertEquals("empty-names listed the library without a named grant: ${deniedList.text}", "permission", deniedList.errorCode)
+    }
+
+    @Test fun aFolderPrefixRefusesEveryMutatingActionOutsideIt() {
+        val cards = cardsFor(temporary.newFolder("prefix-outside-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver", "export"),
+            cardNames = setOf(alpha, beta, created, moved))
+        val fixture = fixture("prefix-outside", "research", grant, cards, prefix = "Other")
+        val before = snapshot(cards)
+
+        for (action in mutatingActions().filter { it != CardAction.CARD_RESTORE }) {
+            val result = fixture.call(argumentsFor(action, cards))
+            val expected = if (action in setOf(CardAction.RENAME, CardAction.DELETE)) "invalid_arguments" else "permission"
+            assertEquals("${action.field} was not refused outside the folder prefix: ${result.text}", expected, result.errorCode)
+            assertEquals("${action.field} changed the library outside the folder prefix", before, snapshot(cards))
+        }
+    }
+
+    @Test fun everyWriteInsideTheFolderPrefixStillCommits() {
+        val cards = cardsFor(temporary.newFolder("prefix-inside-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver", "export"),
+            cardNames = setOf(alpha, created, moved))
+        val fixture = fixture("prefix-inside", "research", grant, cards, prefix = "QA")
+
+        val create = fixture.call(JSONObject().put("card", created).put("do", JSONObject().put("create", "created inside")))
+        assertEquals(create.text, ToolExecution.Status.SUCCEEDED, create.status)
+        assertTrue(cards.findCards(created).isNotEmpty())
+
+        val source = JSONObject(fixture.call(JSONObject().put("card", created)
+            .put("do", JSONObject().put("source", true))).text)
+        val replace = fixture.call(JSONObject().put("card", created).put("do", JSONObject().put("replace", "replaced inside")
+            .put("revision", source.getString("revision"))))
+        assertEquals(replace.text, ToolExecution.Status.SUCCEEDED, replace.status)
+
+        val move = fixture.call(JSONObject().put("card", created).put("do", JSONObject().put("action", "card.move")
+            .put("to", moved).put("revision", revision(cards, created))))
+        assertEquals(move.text, ToolExecution.Status.SUCCEEDED, move.status)
+        assertEquals(moved, cards.pathOf(moved))
+
+        val delete = fixture.call(JSONObject().put("card", moved).put("do", JSONObject().put("action", "card.delete")
+            .put("revision", revision(cards, moved))))
+        assertEquals(delete.text, ToolExecution.Status.SUCCEEDED, delete.status)
+        val trashId = JSONArray(cards.trashListJson()).getJSONObject(0).getString("trashId")
+        val restore = fixture.call(JSONObject().put("card", moved).put("do", JSONObject().put("action", "card.restore")
+            .put("trashId", trashId)))
+        assertEquals(restore.text, ToolExecution.Status.SUCCEEDED, restore.status)
+        assertEquals(moved, cards.pathOf(moved))
+    }
+
+    @Test fun aMoveIsRefusedWhenEitherSideLeavesTheFolderPrefix() {
+        val cards = cardsFor(temporary.newFolder("prefix-move-library"))
+        cards.create("Other/Card", "other body")
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver"),
+            cardNames = setOf(alpha, "Other/Card", moved))
+        val fixture = fixture("prefix-move", "research", grant, cards, prefix = "QA")
+        val before = snapshot(cards)
+
+        val sourceInside = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("action", "card.move")
+            .put("to", "Other/Moved").put("revision", revision(cards, alpha))))
+        assertEquals(sourceInside.text, "permission", sourceInside.errorCode)
+
+        val sourceOutside = fixture.call(JSONObject().put("card", "Other/Card").put("do", JSONObject().put("action", "card.move")
+            .put("to", moved).put("revision", revision(cards, "Other/Card"))))
+        assertEquals(sourceOutside.text, "permission", sourceOutside.errorCode)
+
+        assertEquals(before, snapshot(cards))
+    }
+
+    @Test fun aNamePrefixIsNotAFolderBoundaryForRealWrites() {
+        val cards = cardsFor(temporary.newFolder("prefix-boundary-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver"))
+        val fixture = fixture("prefix-boundary", "research", grant, cards, prefix = "工作")
+
+        val siblingName = fixture.call(JSONObject().put("card", "工作区/x").put("do", JSONObject().put("create", "sibling")))
+        assertEquals(siblingName.text, "permission", siblingName.errorCode)
+        assertTrue(cards.findCards("工作区/x").isEmpty())
+
+        val inside = fixture.call(JSONObject().put("card", "工作/x").put("do", JSONObject().put("create", "inside")))
+        assertEquals(inside.text, ToolExecution.Status.SUCCEEDED, inside.status)
+        assertTrue(cards.findCards("工作/x").isNotEmpty())
+
+        // Reads outside the prefix still work.
+        val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
+        assertEquals(read.text, ToolExecution.Status.SUCCEEDED, read.status)
+        assertTrue(JSONObject(read.text).getString("source").contains("alpha body"))
+    }
+
+    @Test fun aRestoreDestinationOutsideThePrefixIsRefused() {
+        val cards = cardsFor(temporary.newFolder("prefix-restore-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver"))
+        val fixture = fixture("prefix-restore", "research", grant, cards, prefix = "QA")
+        val delete = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("action", "card.delete")
+            .put("revision", revision(cards, alpha))))
+        assertEquals(delete.text, ToolExecution.Status.SUCCEEDED, delete.status)
+        val trashId = JSONArray(cards.trashListJson()).getJSONObject(0).getString("trashId")
+
+        val outside = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("action", "card.restore")
+            .put("trashId", trashId).put("to", "Other/Alpha")))
+        assertEquals(outside.text, "permission", outside.errorCode)
+        assertTrue(cards.findCards("Other/Alpha").isEmpty())
     }
 }

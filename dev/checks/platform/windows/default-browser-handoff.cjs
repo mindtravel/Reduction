@@ -1,4 +1,5 @@
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 // Windows: node dev/checks/platform/windows/default-browser-handoff.cjs
 // Opens a synthetic loopback page with the system HTTP handler. REDUCTION_HANDOFF_EVIDENCE
 // optionally names a new JSON receipt. REDUCTION_TEST_RELEASE_ID pins a specific installation.
@@ -62,8 +63,8 @@ async function main(){
     if(req.method==='POST' && req.url==='/v1/chat/completions'){
       for await(const _ of req){}
       modelCalls++;
-      const delta={content:'本机外链测试 ['+'打开合成页面'+']('+target+')'};
-      return res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+      const full='本机外链测试 ['+'打开合成页面'+']('+target+')';
+      return res.writeHead(200,{'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(),'本机外链测试已准备，可以打开合成页面。',full));
     }
     res.writeHead(404).end();
   });

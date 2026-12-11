@@ -666,7 +666,7 @@ async function verifyChatAttachmentShell() {
   const respond=async(names,text)=>{
     if(names.includes('send_request') && text.includes(dispatch) && !dispatched){
       dispatched=true;
-      return tool('send_request',{chief:'alpha',message:dispatch},'chat-attachment-dispatch');
+      return tool('send_request',{chief:'alpha',message:dispatch,brief:dispatch},'chat-attachment-dispatch');
     }
     if(names.includes('submit_plan')){
       manifest=contextWith(text,'chatAttachments')?.chatAttachments;
@@ -809,7 +809,7 @@ async function readShellContract() {
   const respond = async (names,text) => {
     if (names.includes('send_request') && text.includes(dispatch) && !dispatchSent) {
       dispatchSent = true;
-      return tool('send_request',{chief:project,message:dispatch},'read-shell-submit');
+      return tool('send_request',{chief:project,message:dispatch,brief:dispatch},'read-shell-submit');
     }
     if (names.includes('submit_plan')) {
       const rule = contextWith(text,'deliveryContract')?.deliveryContract.requirements.find(item=>item.path===outputName);

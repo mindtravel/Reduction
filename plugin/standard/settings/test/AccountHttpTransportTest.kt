@@ -1,8 +1,5 @@
-package com.mindtravel.reduction.checks.application.core.account
+package com.mindtravel.reduction.plugin.standard.settings.account
 
-import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
-import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
-import com.mindtravel.reduction.plugin.standard.settings.account.accountRequestAt
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject

@@ -11,6 +11,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {repositoryRoot}=require('../../support/repository.cjs');
 const isolatedHost=require('../../support/desktop/isolated-host.cjs');
 const settingsFixture=require('../../support/desktop/settings-fixture.cjs');
+const submitReply=require('../../support/model/submit-reply-packet.cjs');
 
 const repo=repositoryRoot(__filename);
 assert(process.argv[2],'Use <new evidence directory>; set REDUCTION_TEST_JAVA and REDUCTION_TEST_LIBRARY');
@@ -120,7 +121,7 @@ class Provider{
       assert(index>=0,'Missing actual original');
       const key=textOf(body.messages[index].content).match(new RegExp('RPS:'+this.prefix+':([ab])'))?.[1];assert(key);
       const already=toolCalls({messages:body.messages.slice(index+1)}).some(c=>c.name==='send_request'&&c.args.project===key);
-      return already?{content:'原消息已提交。'}:this.call(body,'send_request',{project:key});
+      return already?submitReply.delta('permission-reply-'+(++this.sequence),'原消息已提交给工作区。','原消息已提交。'):this.call(body,'send_request',{project:key,brief:'请把这次原始的隔离执行需求完整交给对应工作区处理。'});
     }
     if(body.model==='permission-main'){
       const ready=packets.findLast(p=>p.kind==='worker_report'&&p.state==='ready');

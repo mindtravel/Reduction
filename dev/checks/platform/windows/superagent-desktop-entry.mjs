@@ -48,7 +48,8 @@ const git = await readDocumentedMachine(toolsDocument, {section:'工作区 Git �
 }});
 
 assert.equal(orcaTrial.goal, '@Knowledge 调查 Orca 这个 AI workflow 项目');
-assert.equal(orcaTrial.view.triggers[0].preview, orcaTrial.goal);
+assert.equal(orcaTrial.view.triggers[0].preview, orcaTrial.brief);
+assert(!orcaTrial.view.triggers[0].preview.includes(orcaTrial.goal));
 assert.equal(orcaTrial.view.tickets[0].state, 'completed');
 assert(orcaTrial.ready.pid > 0);
 assert.equal(orcaTrial.exit.pid, orcaTrial.ready.pid);
@@ -148,7 +149,8 @@ function validate(data) {
     assert.equal(typeof data.original.id,'string');assert(data.original.id.length);
     assert.equal(typeof data.original.at,'number');
     assert.equal(data.registered.triggers.length,1);
-    assert.equal(data.registered.triggers[0].preview,data.original.text);
+    assert.equal(data.registered.triggers[0].preview,data.original.brief);
+    assert(!data.registered.triggers[0].preview.includes(data.original.text));
     assert.equal(data.registered.triggers[0].source,'assistant');
     assert.equal(data.registered.triggers[0].human,true);
     return entryState(data.registered);
@@ -397,7 +399,7 @@ const invalidHarness=structuredClone(observed);
 invalidHarness['task-harness-close'].oldInstanceIsCurrentAfterReplacement=true;
 assert.throws(()=>harnessTrace(invalidHarness),/TH06/);
 const counterexamples=[
-  ['DE01',x=>{x.original.text='substituted original'}],
+  ['DE01',x=>{x.original.brief='substituted brief'}],
   ['DE04',x=>{x['delivery-proof'].file=x['delivery-proof'].file.slice(0,-1)}],
   ['DE06',x=>{x['reopened-proof'].executions.push('run')}],
   ['DBI03',x=>{x.bindings.changed=x.bindings.first}],

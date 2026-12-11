@@ -2,9 +2,10 @@ package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -149,7 +150,7 @@ class SuperAgentConversationDelivery(
     }
     fun deliveryId(coreMessageId:String):String {
         deliveryIdentity(coreMessageId)
-        return digest("superagent-conversation-v1",scope.workspaceId,scope.bindingId,scope.libraryId,coreMessageId)
+        return digest(ConversationDeliveryProtocol.PROTOCOL,scope.workspaceId,scope.bindingId,scope.libraryId,coreMessageId)
     }
     /** A retry may have a new transport turn; the first verified device/anchor stays immutable. */
     fun registerOriginal(route:ConversationDeliveryRoute):String {
@@ -215,11 +216,15 @@ class SuperAgentConversationDelivery(
             val route=requireNotNull(route(message.channel.address)){"Original conversation is not registered"}
             require(message.channel.thread==route.thread){"Source channel changed its original thread"}
             val id=deliveryId(message.id)
+            // The assistant already said the hand-over aloud in its own words. Keep the
+            // engine's acceptance acknowledgement out of the conversation, but still record
+            // its delivery so the Core outbox and receipt settle instead of retrying.
+            val acknowledged=message.kind==ACKNOWLEDGEMENT
             val terminal=authorized(ConversationDeliveryAccess.Send(route)) {
                 check(host.channelAllowed(scope,route)){"Conversation route is not authorized"}
                 val previous=message(id)
                 if(previous!=null)require(same(previous.outbound,message)&&previous.route==route){"Source message ID was reused with different content or route"}
-                receipt(id,route.targetSource)?.terminal() ?: run {
+                confirmedOutcome(id) ?: run {
                     val admitted=current(message) {
                         val report = if (route.targetSource == DESKTOP) host.fullReport(scope,message) else null
                         val ref = report?.let { JSONObject().put("reference",it.getJSONObject("reference")).put("sha256",it.getString("sha256")) }
@@ -231,14 +236,20 @@ class SuperAgentConversationDelivery(
                             require((stored.reportReference == null && ref == null) ||
                                 (ref != null && stored.reportReference?.similar(ref) == true)) { "Result version or reference changed" }
                             require(same(stored.outbound,message)&&stored.route==route){"Source message ID was reused"}
-                            sql.execute("UPDATE conversation_message SET offerable=1 WHERE id=?",id)
-                            val cutoff=clearTime(route.targetSource)
-                            if(cutoff>=route.originAt)writeReceipt(stored,route.targetSource,ConversationDeliveryReceipt.Cleared(cutoff),false)
+                            sql.execute("UPDATE conversation_message SET offerable=? WHERE id=?",if(acknowledged)0 else 1,id)
+                            if(acknowledged) {
+                                sql.execute("INSERT OR IGNORE INTO conversation_confirmation(message,outcome) VALUES(?,?)",id,SendResult.sent.name)
+                                val existing=sql.query("SELECT outcome FROM conversation_confirmation WHERE message=?",id).single().text(0)
+                                check(existing==SendResult.sent.name){"An acknowledgement changed its delivered outcome"}
+                            }else{
+                                val cutoff=clearTime(route.targetSource)
+                                if(cutoff>=route.originAt)writeReceipt(stored,route.targetSource,ConversationDeliveryReceipt.Cleared(cutoff),false)
+                            }
                         }
                         true
                     }
                     if(admitted==null)throw CancellationException("Source message was withdrawn before delivery")
-                    receipt(id,route.targetSource)?.terminal()
+                    confirmedOutcome(id)
                 }
             }
             if(terminal!=null){future.complete(terminal);confirm(id)}
@@ -246,7 +257,7 @@ class SuperAgentConversationDelivery(
                 synchronized(monitor){check(!closed);waits.getOrPut(id){linkedSetOf()}.add(future)}
                 future.whenComplete{_,_->synchronized(monitor){waits[id]?.let{set->set.remove(future);if(set.isEmpty())waits.remove(id)}}}
                 if(host.lifetime.isCancelled)future.completeExceptionally(CancellationException("Delivery owner stopped"))
-                else receipt(id,route.targetSource)?.terminal()?.let{complete(id,it)}
+                else confirmedOutcome(id)?.let{complete(id,it)}
                 emit("source.message.queued",JSONObject().put("deliveryId",id).put("sourceMessageId",message.id).put("targetSource",route.targetSource))
                 host.wake(scope)
             }
@@ -307,7 +318,7 @@ class SuperAgentConversationDelivery(
                 writeReceipt(item,target,ConversationDeliveryReceipt.Cleared(primaryClear),false)
                 sql.execute("UPDATE conversation_message SET offerable=0 WHERE id=?",id)
             }
-            return Offer(terminal=receipt(id,target)?.terminal())
+            return Offer(terminal=confirmedOutcome(id))
         }
         fun prepare():Offer {
             host.lifetime.ensureActive()
@@ -316,7 +327,7 @@ class SuperAgentConversationDelivery(
                 val cleared=clearTime(recipient)
                 if(cleared>=item.route.originAt) {
                     writeReceipt(item,recipient,ConversationDeliveryReceipt.Cleared(cleared),false)
-                    Offer(terminal=receipt(id,target)?.terminal())
+                    Offer(terminal=confirmedOutcome(id))
                 }else{
                     sql.execute("INSERT OR IGNORE INTO conversation_offer VALUES(?,?,?)",id,recipient,now())
                     Offer(event=outboundEvent)
@@ -326,6 +337,8 @@ class SuperAgentConversationDelivery(
         // A confirmed primary delivery is a permanent fact even if Core withdrew
         // its pending row before the late ACK's continuation could recreate it.
         if(recipient!=target&&primary?.displayed!=null)return prepare()
+        // The desktop already saved it, so the Source is settled; the phone that asked collects its copy when it next connects.
+        if(confirmedOutcome(id)==SendResult.sent)return prepare()
         current(item.outbound){prepare()}?.let{return it}
         if(recipient!=target&&receipt(id,target)?.displayed!=null)return offer(item,recipient)
         database.transaction{it.execute("UPDATE conversation_message SET offerable=0 WHERE id=?",id)}
@@ -347,7 +360,7 @@ class SuperAgentConversationDelivery(
             if(!offeredTo(id,recipient))return@authorized false
             database.transaction {
                 writeReceipt(item,recipient,proof,true)
-                terminal=receipt(id,item.route.targetSource)?.terminal()
+                terminal=confirmedOutcome(id)
             }
             true
         }
@@ -453,6 +466,9 @@ class SuperAgentConversationDelivery(
             Receipt(row.nullableText(0)?.let{JSONObject(it).getString("text")},if(row.isNull(1))null else row.long(1),if(row.isNull(2))null else row.long(2))
         }
     }
+    private fun confirmedOutcome(id:String):SendResult?=database.withSession{
+        it.query("SELECT outcome FROM conversation_confirmation WHERE message=?",id).singleOrNull()?.let{row->SendResult.valueOf(row.text(0))}
+    }
     private fun clearTime(recipient:String):Long=database.withSession{it.query("SELECT cutoff FROM conversation_clear WHERE recipient=?",recipient).singleOrNull()?.long(0)?:0L}
     private fun offeredTo(id:String,recipient:String)=database.withSession{it.query("SELECT 1 FROM conversation_offer WHERE message=? AND recipient=?",id,recipient).isNotEmpty()}
     private fun writeReceipt(item:Message,recipient:String,proof:ConversationDeliveryReceipt?,peer:Boolean) {
@@ -476,11 +492,16 @@ class SuperAgentConversationDelivery(
                 }
                 null->{require(peer);sql.execute("UPDATE conversation_receipt SET legacy_at=COALESCE(legacy_at,?) WHERE message=? AND recipient=?",now(),item.id,recipient)}
             }
-            if(proof!=null&&recipient==item.route.targetSource) {
+            // The first device to save the reply settles the Source: the desktop is always here, a phone may be away for hours.
+            // A clear only settles it when it comes from the device that asked.
+            val settles=when(proof){
+                is ConversationDeliveryReceipt.Saved->recipient==item.route.targetSource||recipient==DESKTOP
+                is ConversationDeliveryReceipt.Cleared->recipient==item.route.targetSource
+                null->false
+            }
+            if(settles) {
                 val result=requireNotNull(receipt(item.id,recipient)?.terminal())
                 sql.execute("INSERT OR IGNORE INTO conversation_confirmation(message,outcome) VALUES(?,?)",item.id,result.name)
-                val existing=sql.query("SELECT outcome FROM conversation_confirmation WHERE message=?",item.id).single().text(0)
-                check(existing==result.name){"A Source confirmation changed its first terminal outcome"}
             }
         }
     }
@@ -572,8 +593,9 @@ class SuperAgentConversationDelivery(
         attempt.join()?.let{throw it}
     }
     companion object {
-        const val PROTOCOL="superagent-conversation-v1"
-        const val DESKTOP="desktop"
+        const val PROTOCOL=ConversationDeliveryProtocol.PROTOCOL
+        const val DESKTOP=ConversationDeliveryProtocol.DESKTOP
+        private const val ACKNOWLEDGEMENT="acknowledgement"
         const val PAGE_SIZE=8
         private val ID=Regex("^[0-9a-f]{64}$")
     }

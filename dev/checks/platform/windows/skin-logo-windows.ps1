@@ -77,6 +77,7 @@ try {
     $timedOut = !$runner.WaitForExit($TimeoutSeconds * 1000)
     if (!$timedOut) { $code = $runner.ExitCode }
 } finally {
+    try {
     if ($runner -and !$runner.HasExited) {
         $runner.Kill()
         $null = $runner.WaitForExit(5000)
@@ -129,6 +130,7 @@ try {
             }
         }
     }
+    } catch { Write-Warning "Windows skin logo cleanup failed: $($_.Exception.Message)" }
 }
 if (!$clean -or $timedOut -or $code -ne 0) { throw "Windows skin logo failed. Evidence at $output" }
 Write-Output 'PASS Windows logo, appearance restart, and isolation cleanup'

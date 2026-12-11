@@ -38,16 +38,17 @@ object CardAnnotation {
     fun pdfComment(source:String, reference:String, page:Int, label:String, text:String, quote:String):String {
         require(page > 0 && text.isNotBlank())
         val body = Parser.htmlParser().setTrackPosition(true).parseInput(source,"").body()
+        val assetId = CardAssetIds.forStore(reference.removePrefix("media:"))
         val groups = body.select("section[data-pdf-group]").filter { group ->
-            group.select("p[data-pdf-version] > a[data-attachment]").any { it.attr("data-attachment") == reference }
+            group.select("p[data-pdf-version] > a[data-asset]").any { it.attr("data-asset") == assetId }
         }
         require(groups.size <= 1) { "同一版本出现在多个 PDF 组中" }
         val group = groups.singleOrNull()
         if (group?.children()?.any { el -> el.hasAttr("data-pdf-note") &&
-                el.selectFirst("a[data-attachment]")?.let { it.attr("data-attachment") == reference && it.attr("data-page") == page.toString() } == true &&
+                el.selectFirst("a[data-asset]")?.let { it.attr("data-asset") == assetId && it.attr("data-page") == page.toString() } == true &&
                 el.selectFirst("q")?.wholeText().orEmpty() == quote && el.selectFirst("p")?.wholeText() == text } == true) return source
         val note = org.jsoup.nodes.Element("blockquote").attr("data-pdf-note",java.util.UUID.randomUUID().toString())
-        note.appendElement("a").attr("href","#").attr("data-attachment",reference).attr("data-page",page.toString()).text("$label · PDF 第 $page 页")
+        note.appendElement("a").attr("href","#").attr("data-asset",assetId).attr("data-page",page.toString()).text("$label · PDF 第 $page 页")
         if (quote.isNotEmpty()) note.appendElement("q").text(quote)
         note.appendElement("p").text(text)
         if (group != null) {
@@ -56,9 +57,9 @@ object CardAnnotation {
             return source.replaceRange(end.start().pos(),end.start().pos(),note.outerHtml())
         }
         val section = org.jsoup.nodes.Element("section").attr("data-pdf-group",java.util.UUID.randomUUID().toString())
-        section.appendElement("p").attr("data-pdf-version","").appendElement("a").attr("href","#").attr("data-attachment",reference).text(label)
+        section.appendElement("p").attr("data-pdf-version","").appendElement("a").attr("href","#").attr("data-asset",assetId).text(label)
         section.appendChild(note)
-        val images = body.select("img[data-attachment]").filter { it.attr("data-attachment") == reference }
+        val images = body.select("img[data-asset]").filter { it.attr("data-asset") == assetId }
         require(images.size <= 1) { "此 PDF 在卡片内出现多次，请先选择版本组" }
         val image = images.singleOrNull()?.sourceRange()
         if (image != null && image.isTracked) return source.replaceRange(image.start().pos(),image.end().pos(),section.outerHtml())

@@ -2,6 +2,8 @@ package com.mindtravel.reduction.plugin.standard.cards.tools
 
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardEffect
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.api.prompt.PromptResource
@@ -24,11 +26,10 @@ import org.junit.Test
 
 /** The model-facing CARD declaration must be projected through the live workspace grant. */
 class CardDeclarationAuthorizationTest {
-    private val editingFields = setOf(
-        "private", "components", "comment", "quote", "note", "date", "text", "target", "ref", "media",
-        "attach", "create", "replace", "changes", "cellRef", "style", "old", "rows", "columns", "row",
-        "table", "column", "url", "import", "importMarkdown", "timeline", "svg", "at", "move"
-    )
+    private val editingFields = CardAction.entries
+        .filter { it.effect == CardEffect.EDIT }
+        .flatMap { it.modelArguments() }.toSet() -
+        CardAction.entries.filter { it.effect == CardEffect.READ }.flatMap { it.modelArguments() }.toSet() - "action"
 
     /** Only card registration is exercised here; the rest of the workspace catalogue is out of scope. */
     private class FakeWorkspaceToolCatalog : WorkspaceToolCatalog {
@@ -118,7 +119,7 @@ class CardDeclarationAuthorizationTest {
             )
             assertTrue(
                 "只读声明的 action 仍含写操作：${fields.getJSONObject("action").getJSONArray("enum")}",
-                fields.getJSONObject("action").getJSONArray("enum").toString() == """["table.reconcile","table.range.describe"]"""
+                fields.getJSONObject("action").getJSONArray("enum").toString() == """["table.range.describe","table.reconcile"]"""
             )
         }
     }

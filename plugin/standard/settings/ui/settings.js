@@ -1,5 +1,5 @@
 import { createTextField } from '../../components/text-field.js';
-import { MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
+import { CUSTOM_PROFILE, MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
 import { decodeAppInfo } from "../../core/host-payload.js";
 import { callBridge } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
@@ -28,18 +28,14 @@ function renderRoleSelectors() {
       }
       (groups.get(group) || select).append(new Option(label, id));
     }
+    select.append(new Option('自定义', CUSTOM_PROFILE));
     const configured=new Set(Object.values(roleModels||{}).flatMap(role=>[role.plugin,...Object.keys(role).filter(id=>id!=='plugin')]));
-    for(const id of configured)if(!MODEL_PROFILES[id]){
-      const option=new Option(id,id);option.dataset.unavailable='';option.translate=false;select.append(option);
+    for(const id of configured)if(!MODEL_PROFILES[id]&&id!==CUSTOM_PROFILE){
+      const option=new Option('自定义',id);option.dataset.custom='';select.append(option);
     }
   }
 }
 renderRoleSelectors();
-window.addEventListener('reduction-model-catalog', () => {
-  if (roleModels) for (const panel of rolePanels) captureRole(panel.dataset.modelRole);
-  renderRoleSelectors();
-  if (roleModels) for (const panel of rolePanels) showRole(panel);
-});
 const petLongPress = /** @type {HTMLSelectElement} */ (field('petLongPress'));
 let openedSettings;
 let savedForm;
@@ -220,8 +216,8 @@ function showRole(panel) {
   const selector = field(roleSelectors[role]);
   if (![...selector.options].some(option=>option.value===draft.plugin)) {
     let paired=false;try{paired=!!pairedApiRoute(role,draft);}catch{}
-    const unavailable = new Option(draft.plugin + (paired ? '（配对电脑）' : '（未安装）'), draft.plugin);
-    unavailable.dataset.unavailable = '';
+    const unavailable = new Option(paired ? draft.plugin + '（配对电脑）' : '自定义', draft.plugin);
+    unavailable.dataset.custom = '';
     selector.append(unavailable);
   }
   selector.value = draft.plugin;
@@ -241,10 +237,16 @@ for (const panel of rolePanels) {
   });
   field(roleSelectors[role]).addEventListener('change', event => {
     captureRole(role);
-    roleModels[role].plugin = event.target.value;
     const id=event.target.value;
-    if(id.startsWith('ext-')||Object.values(roleModels).some(profile=>profile[id]))
+    roleModels[role].plugin = id;
+    const profile=MODEL_PROFILES[id];
+    if(profile){
+      roleModels[role][id] ??= {baseUrl:profile.defaultBaseUrl||'',model:profile.defaultModel||'',key:''};
+      if(!roleModels[role][id].baseUrl)roleModels[role][id].baseUrl=profile.defaultBaseUrl||'';
+      if(!roleModels[role][id].model)roleModels[role][id].model=profile.defaultModel||'';
+    } else if(id===CUSTOM_PROFILE||id.startsWith('ext-')||Object.values(roleModels).some(profile=>profile[id])) {
       roleModels[role][id] ??= {baseUrl:'',model:'',key:''};
+    }
     showRole(panel);
   });
 }
@@ -255,6 +257,10 @@ let clearTimer = null;
 const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
+if (desktopFolders) {
+  const orchestratorRole = document.querySelector('[data-model-role="orchestrator"] > summary strong');
+  if (orchestratorRole) orchestratorRole.textContent = '主管 · 文件夹管理';
+}
 let choosingFolder = false;
 
 async function chooseFolder(initial = '') {
@@ -337,10 +343,11 @@ function addDirectory({ path = '', writable = false, projectId = '' } = {}, work
   remove.addEventListener('click', () => row.remove());
 
   const project = createTextField();
-  project.placeholder = workspace ? '工作区标识' : '工作区标识（可选）';
+  project.placeholder = desktopFolders ? (workspace ? '文件夹标识' : '文件夹标识（可选）') :
+    (workspace ? '工作区标识' : '工作区标识（可选）');
   project.required = workspace;
   input.required = workspace;
-  project.setAttribute('aria-label', '工作区标识');
+  project.setAttribute('aria-label', desktopFolders ? '文件夹标识' : '工作区标识');
   project.value = projectId;
 
   project.className = 'directory-project';
@@ -374,6 +381,25 @@ addDirectoryButton.addEventListener('click', async () => {
   if (selected && !ui.els.settingsSheet.classList.contains('hidden')) addSelectedDirectory(selected, false).focus();
 });
 
+// A folder row whose tasks live in one global store offers permissions only; its 管理 opens the
+// folder section of Settings at that folder, not a per-folder task view.
+window.addEventListener('open-folder-settings', event => {
+  const project = String(event.detail?.project || '').trim();
+  openSettings();
+  const advanced = document.getElementById('advancedSettings');
+  if (advanced) advanced.open = true;
+  const directories = directoryList.closest('details');
+  if (directories) directories.open = true;
+  if (!project) return;
+  requestAnimationFrame(() => {
+    const row = [...directoryList.querySelectorAll('.agent-directory')].find(candidate =>
+      candidate.querySelector('.directory-project')?.value.trim() === project);
+    if (!row) return;
+    row.scrollIntoView({block: 'center'});
+    row.querySelector('select[aria-label="目录权限"]')?.focus();
+  });
+});
+
 function directoriesFromForm() {
   const entries = [];
   const seen = new Set();
@@ -382,7 +408,7 @@ function directoriesFromForm() {
     const input = row.querySelector('[data-bound-path]');
     const raw = (desktopFolders ? '' : input.value.trim()) || input.dataset.boundPath || '';
     if (!raw && input.required) {
-      ui.toast('请输入工作区目录'); input.focus(); return null;
+      ui.toast(desktopFolders ? '请输入文件夹目录' : '请输入工作区目录'); input.focus(); return null;
     }
     if (!raw) continue;
     const windowsPath = /^[A-Za-z]:[\\/]|^[\\/]{2}[^\\/]/.test(raw);
@@ -402,7 +428,7 @@ function directoriesFromForm() {
     const project = row.querySelector('.directory-project');
     const projectId = project.value.trim();
     if (!projectId && project.required) {
-      ui.toast('请输入工作区标识'); project.focus(); return null;
+      ui.toast(desktopFolders ? '请输入文件夹标识' : '请输入工作区标识'); project.focus(); return null;
     }
     if (projectId && projects.has(projectId)) {
       ui.toast('每个项目只能绑定一个工作目录');
@@ -432,9 +458,6 @@ function populateSettings(actual) {
   ui.els.wakeWordInput.checked = !!state.settings.wakeWordEnabled;
   ui.els.bargeInInput.checked = state.settings.bargeInEnabled !== false;
   ui.els.headsetMicInput.checked = state.settings.headsetMicEnabled === true;
-  ui.els.opencodeEnabledInput.checked = state.settings.opencodeEnabled === true;
-  ui.els.opencodeWriteInput.checked = state.settings.opencodeWriteEnabled === true;
-  ui.els.opencodeSessionInput.value = state.settings.opencodeSessionId || '';
   loadPetGestures();
   directoryList.replaceChildren();
   state.settings.agentDirectories.forEach(entry => addDirectory(entry));
@@ -560,9 +583,6 @@ function currentSettingsFromForm() {
     wakeWordEnabled: ui.els.wakeWordInput.checked,
     bargeInEnabled: ui.els.bargeInInput.checked,
     headsetMicEnabled: ui.els.headsetMicInput.checked,
-    opencodeEnabled: ui.els.opencodeEnabledInput.checked,
-    opencodeWriteEnabled: ui.els.opencodeWriteInput.checked,
-    opencodeSessionId: ui.els.opencodeSessionInput.value.trim(),
     pcHost: state.settings.pcHost || '',
     pcPort: state.settings.pcPort || 22,
     pcUser: state.settings.pcUser || ''

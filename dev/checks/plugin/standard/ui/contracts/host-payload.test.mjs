@@ -87,7 +87,7 @@ test('callbacks validate arity and primitive identity before delivery', () => {
 test('settings reject coercions, missing grants and invalid version selections', () => {
   const settings = { ...DEFAULT_SETTINGS, promptLibrary: {versions:[], assistantId:''} };
   assert.equal(decodeSettings(settings).pcPort, 22);
-  for (const change of [{pcPort:'22'}, {pcPort:65536}, {opencodeWriteEnabled:1},
+  for (const change of [{pcPort:'22'}, {pcPort:65536}, {wakeWordEnabled:1},
     {agentDirectories:[{path:'/project'}]}, {roleModels:{...settings.roleModels, orchestrator:{...settings.roleModels.orchestrator,plugin:'../bad'}}},
     {roleModels:{...settings.roleModels, worker:{...settings.roleModels.worker,plugin:'constructor'}}},
     {promptLibrary:{versions:[],assistantId:'missing'}}]) {
@@ -173,6 +173,13 @@ test('history preserves user content verbatim and rejects invalid roles or times
   const row = {id:'one',role:'assistant',at:0,content:'nullnull文本'};
   assert.deepEqual(decodeHistory([row]),[row]);
   for (const change of [{role:'tool'},{at:'0'},{content:false}]) assert.throws(() => decodeHistory([{...row,...change}]),TypeError);
+});
+
+test('history keeps summary and spoken separately while old rows with only speech still decode', () => {
+  const current = {id:'current',role:'assistant',at:2,content:'正文',speech:'摘要',spoken:'口播'};
+  assert.deepEqual(decodeHistory([current]),[current]);
+  const legacy = {id:'legacy',role:'assistant',at:1,content:'正文',speech:'摘要'};
+  assert.deepEqual(decodeHistory([legacy]),[legacy]);
 });
 
 test('history retains only typed host diagnostic identities for persisted render receipts', () => {

@@ -35,6 +35,13 @@ fun workspaceToolFactory(
     files: CardFileAccess,
     sources: CardSources,
     researchSettings: WorkspaceResearchSettings? = null,
+    /**
+     * Opt-in multi-root grant. The current harness leaves this null, so it keeps the one bound
+     * root; a beta caller can pass every authorized directory with its own writable flag.
+     */
+    roots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
+    /** The beta harness keeps its bound root under the runtime state directory. */
+    allowBoundOverProtected: Boolean = false,
     registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit
 ): ToolFactory = DesktopWorkspaceToolFactory(platform) { context, catalog ->
     val binding = context.binding
@@ -47,7 +54,8 @@ fun workspaceToolFactory(
     }
     require(!objects.toPath().startsWith(work.toPath())) { "Frozen original objects cannot be inside the execution root" }
     val protectedDirectories = binding.protectedRoots + state + objects
-    val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories, binding.grants)
+    val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories,
+        roots = roots, allowBoundOverProtected = allowBoundOverProtected, permissions = binding.grants)
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
     val atStart = binding.grants()
     val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root) }
@@ -71,7 +79,9 @@ fun workspaceToolFactory(
         if (binding.grants() != atStart) throw ToolProblem("permission", "本次 Shell 的工作区授权已变化")
     }, protectedDirectories + root, state, WorkspaceShellInputs(root, policy, originals, selection),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
-        workingDirectory = work, environmentVariables = binding.environment).also {
+        workingDirectory = work, environmentVariables = binding.environment,
+        shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
+        shellMaximumTimeoutSeconds = binding.shellMaximumTimeoutSeconds).also {
         it.processStarted = binding.processStarted
         it.diagnostic = binding.diagnostic
     }

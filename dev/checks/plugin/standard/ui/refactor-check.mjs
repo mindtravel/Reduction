@@ -17,7 +17,8 @@ const errors = page.previewErrors;
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 
 await page.evaluateOnNewDocument((settings, emptyActivity) => {
-  window.__cards = { 卡片: { purpose: '测试', text: '<h2>标题</h2><p>正文</p>' } };
+  window.__cards = { 卡片: { purpose: '测试', text: '<h2>标题</h2><p>正文</p>' },
+    另一张: { purpose: '测试', text: '<h2>另一张</h2><p>正文</p>' } };
   window.Android = {
     loadSettings: () => JSON.stringify(window.__savedSettings ?? settings),
     saveSettings: (raw) => {
@@ -81,7 +82,7 @@ const result = await page.evaluate(async activity => {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   };
-  document.getElementById('openChief').click();
+  document.getElementById('openTasks').click();
   await waitFor(taskRow);
   const shown = progress.getBoundingClientRect().height > 0 &&
     taskRow().textContent.includes(sample.title) && taskRow().dataset.status === sample.status &&
@@ -105,6 +106,58 @@ const result = await page.evaluate(async activity => {
   return { speaking, cardsPage, openCard, backToList, backToSpeech, shown, refreshes,
     completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
 }, previewTaskActivity(Date.now() - 3000));
+
+// Bare model mistakes stay literal; only canonical Markdown becomes a card anchor.
+const cardLinks = await page.evaluate(async () => {
+  const ui = await import('/js/ui/ui.js');
+  const raw = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
+  const bare = ui.appendMessage('assistant', '卡：#card=卡片 结束');
+  const canonical = ui.appendMessage('assistant', '[卡片](#card=卡片)');
+  const sameBubble = document.createElement('div');
+  ui.renderAssistantSummary(sameBubble, {id:'same', speech:'摘要', content:'摘要'});
+  const splitBubble = document.createElement('div');
+  ui.renderAssistantSummary(splitBubble, {id:'split', speech:'摘要', content:'完整正文'});
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const link = canonical.bubble.querySelector('a.card-link');
+  return {
+    id: link?.dataset.cardId, label: link?.textContent,
+    rawLiteral: raw.bubble.textContent.includes('[#card=卡片]') && !raw.bubble.querySelector('a.card-link'),
+    bareHidden: !bare.bubble.textContent.includes('#card='),
+    expandControl: !sameBubble.querySelector('.bubble-expand') && !!splitBubble.querySelector('.bubble-expand')
+  };
+});
+// The generic renderer owns Markdown and plain text; CARD contributes only the card anchor.
+const renderTextCases = await page.evaluate(async () => {
+  const { renderText } = await import('/js/rendering/text.js');
+  const plain = document.createElement('div');
+  renderText(plain, '普通文字 [#card=卡片]');
+  const markdown = document.createElement('div');
+  renderText(markdown, '**普通文字** [卡片](#card=卡片)', {markdown:true});
+  const anchor = root => root.querySelector('a.card-link[href="#card=卡片"]');
+  return {
+    plain: !anchor(plain) && plain.textContent.includes('普通文字 [#card=卡片]'),
+    markdown: !!markdown.querySelector('a.card-link[data-card-id="卡片"]') && !!markdown.querySelector('strong')
+  };
+});
+
+// Arrows switch cards only while reading. In edit mode a focused toolbar control must not
+// turn a right-arrow into a card switch and steal the editor.
+const editArrow = await page.evaluate(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const hidden = id => document.getElementById(id).classList.contains('hidden');
+  document.getElementById('tabCards').click();
+  await wait(100);
+  [...document.querySelectorAll('#cardList .card-row')].find(row => row.textContent === '卡片').click();
+  await wait(150);
+  document.querySelector('#cardBody iframe')?.contentDocument?.body.click();
+  await wait(150);
+  const editing = !hidden('cardEditor');
+  const tools = document.getElementById('cardCopy');
+  tools.focus();
+  tools.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true}));
+  return { editing, stayedEditing: !hidden('cardEditor'),
+    title: document.querySelector('#cardCrumbs .crumb.here')?.textContent };
+});
 
 // The one input under the three layouts at phone sizes: read-aloud, cards alone, and the two
 // side by side. Its bottom is measured against the visible viewport, not the window, and the
@@ -174,8 +227,13 @@ const split = await page.evaluate(async () => {
   // The phone steps above left the cards tab showing; a computer keeps one page until asked to split.
   const opensUnsplit = document.querySelector('.app').classList.contains('panes-single')
     && hidden('streamPage') !== hidden('cardsPage');
+  const singleWide = Math.abs(document.querySelector('.app').getBoundingClientRect().width
+    - document.documentElement.clientWidth) <= 1;
+  const paneLine = () => getComputedStyle(document.querySelector('#paneToggle .pane-split-line')).display;
+  const singleIcon = paneLine();
   document.getElementById('paneToggle').click();
   await wait(120);
+  const splitIcon = paneLine();
   const draft = document.getElementById('textInput');
   const safe = (() => {
     const probe = document.createElement('div');
@@ -225,7 +283,7 @@ const split = await page.evaluate(async () => {
   draft.dispatchEvent(new Event('input', { bubbles: true }));
   document.getElementById('paneToggle').click();
   await wait(100);
-  const foldedToConversation = !hidden('streamPage') && hidden('cardsPage');
+  const foldedToCard = hidden('streamPage') && !hidden('cardPage');
   document.getElementById('tabCards').click();
   await wait(100);
   const cardsOnly = measure('cards-only');
@@ -257,16 +315,52 @@ const split = await page.evaluate(async () => {
   window.dispatchEvent(new Event('resize'));
   await wait(120);
   const restored = measure('restored');
-  return { opensUnsplit, foldedToConversation, alone, withCard, cardsOnly, cardsCard, cardsEditing, cardsEditingShown,
+  return { opensUnsplit, singleWide, singleIcon, splitIcon, foldedToCard, alone, withCard, cardsOnly, cardsCard, cardsEditing, cardsEditingShown,
     splitAgain, sent, afterSend, editing, editingShown, keyboard, restored };
+});
+
+// Opening the conversation starts at the newest message, even when the previous
+// visit left a middle offset in localStorage.
+await page.evaluate(() => localStorage.setItem('reduction.chatScroll', '0'));
+await page.evaluateOnNewDocument(() => {
+  const history = Array.from({length: 60}, (_, index) => ({
+    id: 'scroll-' + index,
+    at: index + 1,
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: '第 ' + (index + 1) + ' 条消息：打开对话时应直接位于最新内容。'
+  }));
+  window.Android = {
+    ...window.Android,
+    loadHistory: () => JSON.stringify(history)
+  };
+  localStorage.setItem('reduction.chatScroll', '0');
+  localStorage.setItem('reduction.lastPage', 'stream');
+  localStorage.removeItem('reduction.openCard');
+});
+await page.reload({waitUntil:'networkidle0'});
+await new Promise(resolve => setTimeout(resolve, 200));
+const initialScroll = await page.evaluate(() => {
+  const box = document.getElementById('messages');
+  return { top: box.scrollTop, bottom: box.scrollHeight - box.clientHeight, count: box.childElementCount,
+    client: box.clientHeight, height: box.scrollHeight, page: document.getElementById('streamPage').className,
+    display: getComputedStyle(box).display, lastPage: localStorage.getItem('reduction.lastPage') };
 });
 
 const checks = {
   ...result,
+  cardRawLink: cardLinks.id === '卡片' && cardLinks.label === '卡片' && cardLinks.rawLiteral === true,
+  cardBareTarget: cardLinks.bareHidden === true,
+  cardExpandControl: cardLinks.expandControl === true,
+  cardPlainText: renderTextCases.plain,
+  cardMarkdownText: renderTextCases.markdown,
+  opensAtBottom: initialScroll.count > 0 && initialScroll.bottom > 0 && initialScroll.top >= initialScroll.bottom - 2,
+  cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',
   opensUnsplit: split.opensUnsplit,
-  foldedToConversation: split.foldedToConversation,
+  singleWide: split.singleWide,
+  paneIcon: split.singleIcon !== 'none' && split.splitIcon === 'none',
+  foldedToCard: split.foldedToCard,
   split: split.alone.atBottom && split.alone.uncovered && split.alone.app.includes('panes-split'),
   splitCard: split.withCard.atBottom && split.withCard.uncovered && split.withCard.draft === '跨页草稿',
   cardsOnly: split.cardsOnly.atBottom && split.cardsOnly.uncovered && split.cardsOnly.app.includes('panes-single'),
