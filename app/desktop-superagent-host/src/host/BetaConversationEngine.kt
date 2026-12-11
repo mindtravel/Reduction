@@ -5,10 +5,13 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.runtimeadapter.span
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
@@ -33,6 +36,8 @@ internal class BetaConversationRuntime(
     val workspace: WorkspaceRuntime? = null,
     /** A role model the master needs is missing; a turn must say so instead of waiting for it. */
     val problem: String? = null,
+    /** The step inbox pictures are written to; the workspace supplies it in the real host. */
+    val inbox: SessionInbox? = null,
 )
 
 /**
@@ -49,6 +54,8 @@ internal class BetaConversationEngine(
     private val relay: BetaConversationRelay? = null,
     /** A turn that produces no terminal output in this window fails and releases the session. */
     private val turnTimeoutMs: Long = DEFAULT_TURN_TIMEOUT_MS,
+    /** Records a picture turn that had to fall back to text; absent keeps unit tests silent. */
+    private val diagnostics: DiagnosticLog? = null,
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -153,8 +160,8 @@ internal class BetaConversationEngine(
      */
     private fun deliver(runtime: BetaConversationRuntime, requestId: String, prompt: String,
                         images: List<ChatImage>): java.util.concurrent.CompletionStage<Unit> {
-        val workspace = runtime.workspace
-        if (images.isEmpty() || workspace == null)
+        val inbox = runtime.workspace?.inbox ?: runtime.inbox
+        if (images.isEmpty() || inbox == null)
             return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
         val message = SessionMessage(
             runtime.sessions.promptedId(requestId),
@@ -164,12 +171,31 @@ internal class BetaConversationEngine(
                 })),
             JSONObject().put("kind", "dsh-superagent").put("form", "relay"),
         )
-        val appended = runCatching { workspace.inbox.append(runtime.masterId, message, SessionBox.nextStep) }
-            .getOrDefault(false)
-        if (!appended && !workspace.inbox.holds(runtime.masterId, message.deliveryId().orEmpty()))
-            return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
+        val append = runCatching { inbox.append(runtime.masterId, message, SessionBox.nextStep) }
+        val appended = append.getOrDefault(false)
+        if (!appended && !inbox.holds(runtime.masterId, message.deliveryId().orEmpty()))
+            return deliverText(runtime, requestId, prompt, "inbox_rejected: " +
+                (append.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "message was not stored"))
         return runCatching { runtime.sessions.resume(runtime.masterId) }
-            .getOrElse { runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer) }
+            .getOrElse { failure -> deliverText(runtime, requestId, prompt, "resume_failed: " +
+                (failure.message ?: failure.javaClass.simpleName)) }
+    }
+
+    /** The words still go through as text, and the reason the pictures did not is never silent. */
+    private fun deliverText(runtime: BetaConversationRuntime, requestId: String, prompt: String,
+                            reason: String): java.util.concurrent.CompletionStage<Unit> {
+        recordImageFallback(runtime.masterId, reason)
+        return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
+    }
+
+    private fun recordImageFallback(sessionId: String, reason: String) {
+        val log = diagnostics ?: DiagnosticLog.current ?: return
+        runCatching {
+            log.span("superagent-beta-conversation-" + sessionId, "workspace.conversation",
+                JSONObject().put("sessionId", sessionId))
+                .event("conversation.image.fallback",
+                    JSONObject().put("sessionId", sessionId).put("reason", reason), "incomplete")
+        }
     }
 
     /** Transport-only path for tests that do not open a real runtime. */

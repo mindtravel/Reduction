@@ -25,7 +25,7 @@ internal class SuperAgentBetaHarnessPlugin : DesktopHarnessPlugin {
         val services = context.require(DesktopHarnessServices::class.java)
         val beta = DesktopBetaWorkspace(services.data)
         val tools = SuperAgentTools(services.integration, services.toolPlugins, services.savedSettings)
-        val conversationHost = BetaConversationHost(services.conversation)
+        val conversationHost = BetaConversationHost(services.conversation, diagnostics = services.diagnostics)
         val superAgent = DesktopSuperAgent(
             services.data, services.config, services.savedSettings, services.settingsLock,
             services.originals, services.personalCards, services.privacy, services.gateway,

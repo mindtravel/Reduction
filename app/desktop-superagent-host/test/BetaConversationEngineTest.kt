@@ -1,10 +1,14 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
@@ -13,11 +17,15 @@ import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 
 class BetaConversationEngineTest {
+    @get:Rule val folder = TemporaryFolder()
     private val master = "orchestrator-test"
 
     private class FakeSessions(private val masterId: String) : WorkerSessions {
@@ -44,7 +52,7 @@ class BetaConversationEngineTest {
 
         override fun ensure(info: SessionInfo): CompletionStage<Unit> = error("ensure is not used")
         override fun holds(sessionId: String, requestId: String): CompletionStage<Boolean> = error("holds is not used")
-        override fun promptedId(requestId: String): String = error("promptedId is not used")
+        override fun promptedId(requestId: String): String = "message-$requestId"
         override fun removePending(sessionId: String, messageId: String): CompletionStage<Unit> = error("removePending is not used")
         override fun exists(sessionId: String): Boolean = error("exists is not used")
         override fun running(sessionId: String): Boolean = error("running is not used")
@@ -134,5 +142,38 @@ class BetaConversationEngineTest {
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(listOf(submitted), callbacks.completed)
         assertEquals(emptyList<String>(), callbacks.failed)
+    }
+
+    @Test fun inboxAppendFailureFallsBackToTextAndLeavesADiagnosticRecord() {
+        val log = DiagnosticLog(folder.newFolder("diagnostics"), "engine-test", freeSpace = { Long.MAX_VALUE })
+        SessionInbox(JdbcSqliteDatabase(File(folder.newFolder("sessions"), "sessions.sqlite"))).use { inbox ->
+            val sessions = FakeSessions(master)
+            sessions.respond = { it.output(master, "纯文本也收到了") }
+            val callbacks = RecordingCallbacks()
+            val engine = BetaConversationEngine(diagnostics = log) {
+                // No master session was ensured, so appending the picture message is refused.
+                BetaConversationRuntime(master, sessions, inbox = inbox)
+            }
+            val image = ChatImage("shot.png", "image/png", "Zml4dHVyZQ==")
+            val withPicture = ChatRequest("", "test",
+                listOf(ChatMessage(Role.USER, "请按这张图整理", images = listOf(image))),
+                emptyList(), turnId = "turn-image")
+            engine.run(withPicture, ToolRegistry(emptyList()), callbacks)
+
+            assertEquals(listOf("纯文本也收到了"), callbacks.completed)
+            assertEquals("请按这张图整理", sessions.promptedText)
+
+            val events = log.traceIds().flatMap { trace ->
+                val rows = log.readTrace(trace)
+                (0 until rows.length()).map { rows.getJSONObject(it) }
+            }
+            val fallback = events.single { it.getString("eventType") == "conversation.image.fallback" }
+            assertEquals("superagent-beta-conversation-" + master, fallback.getString("traceId"))
+            assertEquals("incomplete", fallback.getString("outcome"))
+            val data = JSONObject(log.readEvidence(fallback.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+            assertEquals(master, data.getString("sessionId"))
+            assertTrue("the record must say why the text path was used: " + data,
+                data.getString("reason").startsWith("inbox_rejected:") && data.getString("reason").contains("Session not found"))
+        }
     }
 }

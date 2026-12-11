@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
 internal class BetaConversationHost(
     private val conversation: () -> Conversation,
     private val masterPrompt: () -> String = ::betaMasterPrompt,
+    /** The host recorder; a picture turn that falls back to text leaves a record here. */
+    private val diagnostics: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = null,
 ) {
     private val origins = ConcurrentHashMap<String, DispatchOrigin>()
     val relay = BetaConversationRelay(conversation)
@@ -37,7 +39,7 @@ internal class BetaConversationHost(
     fun prompt(): String = masterPrompt()
 
     fun engine(open: () -> BetaConversationRuntime) =
-        BetaConversationEngine(originOf = origins::get, relay = relay, open = open)
+        BetaConversationEngine(originOf = origins::get, relay = relay, diagnostics = diagnostics, open = open)
 
     /**
      * Records the host's existing capabilities hand-off without adding a field to ChatRequest.

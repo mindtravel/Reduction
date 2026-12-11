@@ -143,6 +143,19 @@ internal fun composedSessionPrompt(
     return if (role != SessionRole.orchestrator && !workerSuffix.isNullOrBlank()) base + "\n\n" + workerSuffix else base
 }
 
+/**
+ * The command mounts a workspace hands its executor. A multi-root harness (beta) reaches every
+ * authorized folder with its own writable flag; a single-root harness keeps only its bound root.
+ */
+internal fun workspaceCommandMounts(
+    multiRoot: Boolean,
+    authorized: List<WorkspaceAccess>,
+    boundRoot: File,
+    boundWritable: Boolean,
+): List<WorkspaceCommandMount> =
+    if (multiRoot) authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
+    else listOf(WorkspaceCommandMount(boundRoot, boundWritable))
+
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
     private val peer: DesktopPeerAuthority,
@@ -213,7 +226,7 @@ internal class DesktopSuperAgent(
     private fun settings() = builtinWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
         AssistantWorkspaceAccess.resolve(builtinWorkspace.effectiveSettings(snapshot), ::scope)
-    private fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
+    internal fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
         WorkflowPolicy.cardGrant(project, builtinWorkspace.defaultGrant(project, snapshot))
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
@@ -258,19 +271,6 @@ internal class DesktopSuperAgent(
         val settings = savedSettings()
         return project in builtinWorkspace.listedProjects(settings) &&
             project !in builtinWorkspace.managedProjects(settings)
-    }
-
-    /**
-     * Card folders each saved workspace keeps its memory in. A harness with one hidden runtime
-     * reads them all, because one ticket may concern any folder; a per-folder harness reads only
-     * the folder the ticket belongs to.
-     */
-    private fun workspaceMemoryFolders(project: String): Map<String, List<String>> {
-        val current = builtinWorkspace.effectiveSettings(savedSettings())
-        return current.agentDirectories
-            .filter { it.projectId.isNotBlank() && it.cardFolders.isNotEmpty() }
-            .filter { builtinWorkspace.multiRoot || !builtinWorkspace.listed || it.projectId == project }
-            .associate { it.projectId to it.cardFolders.distinct() }
     }
 
     override fun scope(project: String): String =
@@ -329,12 +329,7 @@ internal class DesktopSuperAgent(
                 composedSessionPrompt(info.role, masterPrompt,
                     { contexts.getValue(runtime).services.systemPrompt(info) }, workerPromptSuffix)
             },
-            orchestrationTools = { runtime, info, signal ->
-                val tools = contexts.getValue(runtime).services.tools(info, signal)
-                if (info.role == SessionRole.orchestrator)
-                    WorkspaceMemoryNoteTools(tools, runtime) { workspaceMemoryFolders(binding.project) }
-                else tools
-            },
+            orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
             commandAccess = { runtime, _ ->
                 checkBinding(binding)
                 val saved = runtime.store.settings().executor
@@ -347,9 +342,8 @@ internal class DesktopSuperAgent(
                     ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
                 // The personal harness still exposes only its bound root to commands; the beta
                 // harness opts into every authorized root with its own writable flag.
-                val workspaceMounts = if (builtinWorkspace.multiRoot)
-                    authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
-                else listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable))
+                val workspaceMounts = workspaceCommandMounts(builtinWorkspace.multiRoot, authorized,
+                    binding.root, directoryAccess.writable)
                 val protectedPaths = builtinWorkspace.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
                 // The Windows launcher keeps its private staging under the application's own state
                 // directory, never in the system temp directory a broad authorization may mount.
@@ -1069,7 +1063,6 @@ internal class DesktopSuperAgent(
                 .put("scope", registered?.authorizationId.orEmpty())
                 .put("writable", directory?.writable ?: false)
                 .put("available", available || registered != null)
-                .put("cardFolders", JSONArray(directory?.cardFolders.orEmpty()))
                 .put("taskCounts", counts ?: JSONObject.NULL)
                 .apply { if (allTasks) put("allTasks", true) }
                 .apply { if (folderOnly) put("folderOnly", true) }

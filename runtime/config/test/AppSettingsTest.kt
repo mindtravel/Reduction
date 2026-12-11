@@ -65,18 +65,6 @@ class AppSettingsTest {
         }
     }
 
-    @Test fun workspaceCardFoldersSurviveASettingsRoundTrip() {
-        val settings = AppSettings(agentDirectories = listOf(
-            AgentDirectory("/home/someone/reduction", true, projectId = "reduction",
-                cardFolders = listOf("Reduction", "资料/记忆")),
-            AgentDirectory("/home/someone/study", false, projectId = "study")))
-        val restored = AppSettings.fromJson(settings.toJson().toString())
-        assertEquals(settings, restored)
-        assertEquals(listOf("Reduction", "资料/记忆"), restored.agentDirectories.first().cardFolders)
-        assertFalse("a workspace without memory cards keeps the field out of the file",
-            restored.toJson().getJSONArray("agentDirectories").getJSONObject(1).has("cardFolders"))
-    }
-
     @Test fun retiredDefaultProjectIsIgnoredAndNeverSavedAgain() {
         val expected = AppSettings(agentDirectories = listOf(AgentDirectory("/authorized", false)))
         assertTrue(!expected.toJson().has("pcProject"))

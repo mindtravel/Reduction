@@ -1324,19 +1324,6 @@
   width: auto;
 }
 
-.agent-directory .directory-card-folders {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.agent-directory .directory-card-folders select {
-  flex: 1;
-  min-width: 0;
-}
-
 .card-split.inline-html { display: flex; }
 .inline-html > .card-pane:first-child, .inline-html #cardRenderLabel { display: none; }
 .inline-html > .card-pane:last-child { flex: 1; }

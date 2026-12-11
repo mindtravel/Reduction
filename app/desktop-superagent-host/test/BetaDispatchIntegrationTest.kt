@@ -182,7 +182,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String, private val cardFolders: List<String> = emptyList()) : AutoCloseable {
+    private inner class Fixture(val name: String) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -196,8 +196,7 @@ class BetaDispatchIntegrationTest {
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo",
-                cardFolders = cardFolders)),
+            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
             roleModels = RoleModels(profile, profile, profile))
         private val settingsGateway = object : SettingsGateway { override fun load() = settings }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
@@ -305,8 +304,7 @@ class BetaDispatchIntegrationTest {
 
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
-    private fun fixture(name: String, cardFolders: List<String> = emptyList()): Fixture =
-        Fixture(name, cardFolders)
+    private fun fixture(name: String): Fixture = Fixture(name)
 
     private val shellPolicy = object : WorkspaceFilePolicy {
         override fun requireBinding() = Unit
@@ -465,23 +463,6 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    @Test fun acceptedTicketInputNamesTheWorkspaceMemoryFolder() {
-        fixture("memory-binding", cardFolders = listOf("Reduction")).use { h ->
-            h.submit("把 demo 里的记忆整理一下")
-            h.await("one ticket") { h.tickets().size == 1 }
-            val ticket = h.tickets().single()
-            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
-            h.await("memory note on the ticket") {
-                h.runtime().store.tickets.get(ticket.id)?.inputs?.any {
-                    it.kind == "note" && it.text.orEmpty().contains("Reduction")
-                } == true
-            }
-            val note = h.runtime().store.tickets.get(ticket.id)!!.inputs.single { it.kind == "note" }
-            assertTrue("the note must say finished cards go under the folder",
-                note.text.orEmpty().contains("成品卡片"))
-        }
-    }
-
     @Test fun messageWithoutAttachmentsIsUnchanged() {
         fixture("plain").use { h ->
             h.submit("帮我整理卡片")
@@ -492,8 +473,6 @@ class BetaDispatchIntegrationTest {
             val trigger = requireNotNull(h.runtime().store.triggers.get(triggerId))
             assertTrue((trigger.meta["attachments"] as List<*>).isEmpty())
             assertTrue("a message without pictures must not gain any", h.gateway.masterImages.all { it.isEmpty() })
-            assertTrue("a workspace without memory folders must not add a note",
-                ticket.inputs.none { it.kind == "note" })
 
             val prompt = h.gateway.masterMessages.map(::JSONObject)
                 .first { it.optString("trigger_id") == triggerId }
