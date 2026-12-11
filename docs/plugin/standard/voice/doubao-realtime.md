@@ -1,0 +1,107 @@
+# 豆包实时语音：只当耳朵、嘴和眼睛
+
+你在语音设置里选「豆包」之后，按住说话、松手提交的操作和现在完全一样。区别只在两头：你说的话由豆包听写成文字，助手的回答由豆包念出来；你发图片时，豆包先把图看成一段文字。中间想问题、派工单、读写卡片的仍是现在的助手和执行者，模型设置、工单、多 Agent 一概不变。
+
+```mermaid
+flowchart LR
+  M["你说话"] ==> A["豆包：听写"] ==> T["文字"] ==> S["助手（原样）"]
+  S ==> R["回答文字"] ==> P["豆包：照着念"] ==> O["你听到"]
+  I["你发图片"] -.-> V["豆包：看图成文"] -.-> T
+```
+
+状态：**设计稿，尚未实现**。下面的接口事实来自火山引擎文档和 Mac 参考分支；带「待实测」的项要拿到 API Key 后在真机上确认。
+
+## 和 Mac 分支的区别
+
+[Mac 参考分支](https://github.com/accestfromim/Reduction/tree/ref/macos)（`desktop/macos/RealtimeConnection.swift`）做的是整通电话：豆包自己听、自己想、自己答，助手和工单被绕开。这里只借它的连接方式，不借它的形态。
+
+| | Mac 分支 | 这里 |
+| --- | --- | --- |
+| 谁回答 | 豆包的模型 | 现在的助手，不变 |
+| 豆包做什么 | 听、想、说、看 | 只听写、照念、看图成文 |
+| 工单与卡片 | 没有 | 不变 |
+| 对话历史 | 豆包会话里 | 个人库，不变 |
+
+## 接在哪里
+
+现在的普通语音只经过一个窄口 [`AudioGateway`](../../../../runtime/api/src/audio/AudioGateway.kt)：
+
+```kotlin
+fun transcribe(apiKey: String, wav: ByteArray): String
+fun synthesize(apiKey: String, text: String, voice: String): ByteArray
+```
+
+豆包作为这个接口的第二个实现接入，和 [`DeepSeekAudioApi`](../../../../plugin/standard/voice/src/model/DeepSeekAudioApi.kt) 并列，由 [`BoundAudioGateway`](../../../../plugin/standard/voice/src/model/BoundAudioGateway.kt) 按设置选择。对话、口播分句、播放、打断都在这个口子上游，不需要改。看图成文是同一个提供方上的第三个方法，由附件入口在提交前调用。
+
+不走 [GPT Realtime](gpt-realtime.md) 那条 `RealtimeVoiceSession` 路：那条路是让远端模型直接作答，与本设计的目的相反。
+
+## 豆包的三件事各用哪个事件
+
+连接：WebSocket 文本帧，每帧一个 JSON，按顶层 `type` 区分；请求头 `X-Api-Key`；音频用 Base64 放在 JSON 里。输入 16 kHz PCM，20 ms 一包按实时节奏发送；输出 24 kHz，取 `pcm_s16le`。
+
+| 事 | 做法 | 来源 |
+| --- | --- | --- |
+| 听写 | 发 `input_audio_buffer.append`，松手时发 `input_audio_buffer.commit`；取 `conversation.item.input_audio_transcription.completed` 里的文字 | 文档「ASR」「强制判停」 |
+| 照念 | 发 `speech_text_buffer.replacement.append` 逐段送入要念的文字，结束时提交；收 `response.output_audio.delta` | 文档「干预模型回复」：用于“不需要模型闲聊结果、希望直接指定文本合成音频” |
+| 看图成文 | `session.create` 里声明 `extension.video`，发 `input_image_buffer.append`，再让它描述；取 `response.output_text.done` | Mac 分支；模型 `1.3.0.0`，地址 `/api/v3/realtime` |
+| 打断 | 发 `response.cancel`，收 `response.canceled` | 文档「客户端打断」 |
+| 不说话时 | 发 `input_audio_mute.commit`，否则服务端因收不到音频而超时 | 文档「发送音频流」 |
+
+听写和照念都有专用事件，**不需要靠提示词约束**。只有看图成文需要一句指令，它的初稿放在「提示词/草稿」由你定稿。
+
+听写之后豆包会自己开始作答；我们在拿到听写文字后立即 `response.cancel`，并丢弃这一轮的 `response.output_*`。备选：若只需要听写，改连同一平台的纯识别地址 `/api/v3/speech-to-text/realtime`（`session.type=transcription`，模型 `seed-asr-realtime-2.0`，不传 `turn_detection` 即手动分句），它根本不会作答。两种在实测后二选一，不同时保留。
+
+## 状态
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "未连接" as Idle
+  state "已就绪" as Ready
+  state "听写中" as Hearing
+  state "念稿中" as Speaking
+  state "已失败" as Failed
+  [*] --> Idle
+  Idle --> Ready: DB01 连接并收到 session.created
+  Idle --> Failed: DB02 鉴权或网络失败
+  Ready --> Hearing: DB03 开始上传录音
+  Hearing --> Ready: DB04 提交并取得听写文字
+  Hearing --> Ready: DB05 取消录音
+  Ready --> Speaking: DB06 送入要念的文字
+  Speaking --> Ready: DB07 念完
+  Speaking --> Ready: DB08 被打断
+  Hearing --> Failed: DB09 听写失败或超时
+  Speaking --> Failed: DB09 合成失败或超时
+  Failed --> Idle: DB10 关闭连接
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| DB01 | 夹具服务端收到一次 `session.create`，请求头带 `X-Api-Key`；网关返回就绪 |
+| DB02 | 服务端回 401 或 `error`；`transcribe`/`synthesize` 抛出带原因的失败，日志里没有密钥 |
+| DB03 | 服务端按顺序收到与录音字节一致的 `input_audio_buffer.append` |
+| DB04 | 收到一次 `commit`；`transcribe` 返回的文字等于 `…transcription.completed` 的文字；之后服务端收到 `response.cancel`，没有任何音频被交给播放 |
+| DB05 | 没有 `commit`；`transcribe` 不返回文字；助手没有收到这一轮 |
+| DB06 | 服务端收到的替换文本逐字等于助手的口播文字 |
+| DB07 | `synthesize` 返回的字节等于各 `response.output_audio.delta` 解码后的拼接 |
+| DB08 | 服务端收到 `response.cancel`；之后到达的音频块没有进入播放 |
+| DB09 | 服务端回 `…transcription.failed` 或超时不答；调用方得到失败，界面显示普通语音同样的失败提示 |
+| DB10 | 服务端收到 `session.close`；套接字和读线程都已结束 |
+
+## 设置
+
+语音设置的服务选择里多一项「豆包」，保存它自己的 API Key 和音色，不借用对话模型或 DeepSeek 语音的密钥。切回 DeepSeek 后下一次录音走原链路。手机端暂不接。
+
+## 实现顺序
+
+1. 协议适配与夹具服务端：按上表事件做编解码，离线跑通 DB01–DB10。
+2. `AudioGateway` 的豆包实现和设置项；真实联网只在你的机器上验：听写准确度、念稿延迟、打断是否干净。
+3. 看图成文：先出指令草稿，定稿后接附件入口。
+
+## 待实测
+
+- 听写后取消作答是否干净（不漏出半句音频、不计多余费用），否则改用纯识别地址。
+- `speech_text_buffer.replacement.*` 是否逐字照念，长段文字是否需要分句送入。
+- 一次连接能否在听写和念稿之间反复切换，还是各开一条。
+- 看图成文所用模型 `1.3.0.0` 与听写/念稿文档里的 `1.2.6.1` 是否需要分两条连接。
+- 你的账号是否已开通这些模型。
