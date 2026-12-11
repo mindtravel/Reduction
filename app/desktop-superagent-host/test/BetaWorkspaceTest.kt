@@ -121,7 +121,7 @@ class BetaWorkspaceTest {
         val readOnly = folder.newFolder("study")
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         val settings = AppSettings(agentDirectories = listOf(
-            AgentDirectory(writable.path, true, projectId = "reduction"),
+            AgentDirectory(writable.path, true, projectId = "reduction", cardFolders = listOf("Reduction")),
             AgentDirectory(readOnly.path, false, projectId = "study"),
         ))
         val beta = DesktopBetaWorkspace(data)
@@ -144,6 +144,9 @@ class BetaWorkspaceTest {
             assertEquals(true, folders[0].getBoolean("writable"))
             assertEquals(false, folders[1].getBoolean("writable"))
             assertTrue(folders.all { it.getBoolean("available") })
+            assertEquals(listOf("Reduction"), (0 until folders[0].getJSONArray("cardFolders").length())
+                .map { folders[0].getJSONArray("cardFolders").getString(it) })
+            assertEquals(0, folders[1].getJSONArray("cardFolders").length())
 
             val all = rows.single { it.optBoolean("allTasks") }
             assertEquals(DesktopBetaWorkspace.ID, all.getString("project"))

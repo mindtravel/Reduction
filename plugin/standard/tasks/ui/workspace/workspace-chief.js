@@ -151,6 +151,8 @@ document.addEventListener('DOMContentLoaded', () => {
     row.dataset.folderWorkspace=workspace.id;
     const meta=make('span',undefined,'directory-workspace-meta');
     meta.append(make('small',!available?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
+    const cardFolders=Array.isArray(workspace.cardFolders)?workspace.cardFolders.filter(name=>typeof name==='string'&&name):[];
+    if(cardFolders.length)meta.append(make('small','记忆 '+cardFolders.join('、'),'directory-memory'));
     if(!workspace.folderOnly && hasFourCounts(workspace.taskCounts)){
       const metrics=make('span',undefined,'directory-task-counts');
       for(const [key,label,color] of taskStates){

@@ -260,6 +260,19 @@ internal class DesktopSuperAgent(
             project !in builtinWorkspace.managedProjects(settings)
     }
 
+    /**
+     * Card folders each saved workspace keeps its memory in. A harness with one hidden runtime
+     * reads them all, because one ticket may concern any folder; a per-folder harness reads only
+     * the folder the ticket belongs to.
+     */
+    private fun workspaceMemoryFolders(project: String): Map<String, List<String>> {
+        val current = builtinWorkspace.effectiveSettings(savedSettings())
+        return current.agentDirectories
+            .filter { it.projectId.isNotBlank() && it.cardFolders.isNotEmpty() }
+            .filter { builtinWorkspace.multiRoot || !builtinWorkspace.listed || it.projectId == project }
+            .associate { it.projectId to it.cardFolders.distinct() }
+    }
+
     override fun scope(project: String): String =
         if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
     private fun checkBinding(expected: DesktopWorkspaceBinding) {
@@ -316,7 +329,12 @@ internal class DesktopSuperAgent(
                 composedSessionPrompt(info.role, masterPrompt,
                     { contexts.getValue(runtime).services.systemPrompt(info) }, workerPromptSuffix)
             },
-            orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
+            orchestrationTools = { runtime, info, signal ->
+                val tools = contexts.getValue(runtime).services.tools(info, signal)
+                if (info.role == SessionRole.orchestrator)
+                    WorkspaceMemoryNoteTools(tools, runtime) { workspaceMemoryFolders(binding.project) }
+                else tools
+            },
             commandAccess = { runtime, _ ->
                 checkBinding(binding)
                 val saved = runtime.store.settings().executor
@@ -1051,6 +1069,7 @@ internal class DesktopSuperAgent(
                 .put("scope", registered?.authorizationId.orEmpty())
                 .put("writable", directory?.writable ?: false)
                 .put("available", available || registered != null)
+                .put("cardFolders", JSONArray(directory?.cardFolders.orEmpty()))
                 .put("taskCounts", counts ?: JSONObject.NULL)
                 .apply { if (allTasks) put("allTasks", true) }
                 .apply { if (folderOnly) put("folderOnly", true) }

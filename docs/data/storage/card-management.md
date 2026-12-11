@@ -277,3 +277,17 @@ CE01–CE15 的观察点为会话读回的草稿/原请求、宿主实际调用�
 回执定义同时约束字段类型与解析：`status` 必需；成功回执必须有字符串 `cardId`；`path`、`revision`、`trashId` 为可选字符串，`attachmentIds` 为可选字符串数组。原有只含状态和 CardId 的合法成功回执继续可读，不额外要求 UUID 格式或修订摘要字段。额外扩展字段沿用原协议允许保留。Kotlin 与 JS 均按同一状态/动作绑定、字段定义和 JSON 对象解析规则判断；未知状态、字段类型错误、成功动作不符和损坏 JSON 都不得确认或清除原请求。宿主在事务内生成与读取缓存回执时校验，页面在消费回执前再次校验。
 
 网页编辑会话与回执生成器的权威定义位于 `plugin/standard/cards/contracts/card-write-contract.json`。定义不作为网页资源重复打包；生成的 JS 保持 `js/features/cards/card-write-contract.js` URL，Kotlin 与 CardRepository 同属 cards 模块。组件 Node 回归由 `:plugin:standard:cards:checkCardEditorWeb` 运行；真实库与 Node 联测由 `:dev:checks:integration:application:test` 运行，复用集成测试的 `testLibrary`。
+
+## 工作区的记忆卡片文件夹
+
+一个工作区文件夹可以记下“我的记忆卡片放在哪些卡片文件夹里”。比如把 `reduction` 工作区挂到卡片文件夹 `Reduction`。挂上以后，文件夹页那一行会写出记忆文件夹的名字；派给这个工作区的工单会在输入里看到一句“记忆卡片在这些文件夹下，成品卡片写到这里”。卡片的读写权限不变，主会话照旧能搜索和阅读全部卡片。
+
+绑定只记卡片文件夹的名字，目录仍来自现有的 `card-sources.json`；一个工作区可以挂零个或多个，解除后立即消失，重开应用后仍在。没有绑定任何卡片文件夹时，工单输入和以前一样。
+
+```mermaid
+flowchart LR
+  S["设置里的工作区<br/>reduction · 记忆 Reduction"] --> W["派给这个工作区"]
+  C["card-sources.json<br/>Reduction → 磁盘目录"] --- S
+  W --> I["工单输入<br/>记忆在 Reduction<br/>成品写到 Reduction"]
+  I --> K["执行者读写卡片"]
+```

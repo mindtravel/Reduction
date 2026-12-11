@@ -257,6 +257,13 @@ let clearTimer = null;
 const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
+// The card folder names come from the existing card-sources.json mapping; no second list.
+let cardFolderChoices = [];
+try {
+  const raw = callBridge('cardSourceFolders');
+  cardFolderChoices = JSON.parse(typeof raw === 'string' ? raw : '[]')
+    .filter(name => typeof name === 'string' && name.trim()).map(name => name.trim());
+} catch (_) { /* A device without the card host keeps the names already saved. */ }
 if (desktopFolders) {
   const orchestratorRole = document.querySelector('[data-model-role="orchestrator"] > summary strong');
   if (orchestratorRole) orchestratorRole.textContent = '主管 · 文件夹管理';
@@ -298,7 +305,7 @@ function workspaceName(path, current) {
   return name;
 }
 
-function addDirectory({ path = '', writable = false, projectId = '' } = {}, workspace = false) {
+function addDirectory({ path = '', writable = false, projectId = '', cardFolders = [] } = {}, workspace = false) {
   const row = document.createElement('div');
   row.className = 'agent-directory';
   const input = desktopFolders ? document.createElement('button') : createTextField({ label: '目录路径', autocomplete: 'off' });
@@ -351,8 +358,27 @@ function addDirectory({ path = '', writable = false, projectId = '' } = {}, work
   project.value = projectId;
 
   project.className = 'directory-project';
-  if (desktopFolders) row.append(input, project, access, remove);
-  else row.append(input, access, project, remove);
+  row.dataset.cardFolders = JSON.stringify(cardFolders);
+  const choices = [...new Set([...cardFolderChoices, ...cardFolders])];
+  if (choices.length) {
+    const memory = document.createElement('label');
+    memory.className = 'directory-card-folders';
+    memory.append(document.createTextNode(desktopFolders ? '记忆卡片文件夹' : '卡片文件夹'));
+    const folders = document.createElement('select');
+    folders.multiple = true;
+    folders.size = Math.min(Math.max(choices.length, 2), 4);
+    folders.setAttribute('aria-label', '卡片文件夹');
+    for (const name of choices) {
+      const option = new Option(name, name);
+      option.selected = cardFolders.includes(name);
+      folders.append(option);
+    }
+    memory.append(folders);
+    row.append(memory);
+  }
+  if (desktopFolders) row.prepend(input, project, access);
+  else row.prepend(input, access, project);
+  row.insertBefore(remove, row.querySelector('.directory-card-folders'));
   directoryList.append(row);
   return input;
 }
@@ -436,7 +462,10 @@ function directoriesFromForm() {
       return null;
     }
     projects.add(projectId);
-    entries.push({path: savedPath, writable: row.querySelector('select').value === 'write', projectId});
+    const folders = row.querySelector('select[aria-label="卡片文件夹"]');
+    const cardFolders = folders ? [...folders.selectedOptions].map(option => option.value) :
+      JSON.parse(row.dataset.cardFolders || '[]');
+    entries.push({path: savedPath, writable: row.querySelector('select').value === 'write', projectId, cardFolders});
   }
   return entries;
 }

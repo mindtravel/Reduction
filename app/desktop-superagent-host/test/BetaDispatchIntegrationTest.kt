@@ -25,6 +25,7 @@ import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
@@ -93,6 +94,7 @@ class BetaDispatchIntegrationTest {
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
         val masterMessages = CopyOnWriteArrayList<String>()
+        val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
         val workerGate = CountDownLatch(1)
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
@@ -101,6 +103,7 @@ class BetaDispatchIntegrationTest {
         @Volatile var workerReport: JSONObject? = null
         @Volatile var echoWorkerSummary = false
         @Volatile var stopOnFollowUp = false
+        @Volatile var followUpAware = false
 
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             val system = request.messages.firstOrNull { it.role == Role.SYSTEM }?.content.orEmpty()
@@ -108,6 +111,7 @@ class BetaDispatchIntegrationTest {
             if (system == betaMasterPrompt()) {
                 masterSystemPrompts += system
                 masterMessages += lastUser
+                masterImages += request.messages.lastOrNull { it.role == Role.USER }?.images.orEmpty()
                 masterTools += request.tools.map { it.name }
                 val prompt = runCatching { JSONObject(lastUser) }.getOrNull()
                 when {
@@ -121,6 +125,10 @@ class BetaDispatchIntegrationTest {
                         val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
                         routeStop(onEvent, prompt.getString("trigger_id"), ticketId)
                         submit(onEvent, "已停止。", "已停止。")
+                    }
+                    followUpAware && prompt?.has("delivered_to") == true -> {
+                        val title = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("title")
+                        submit(onEvent, "已更新到工单《$title》。", "已更新。")
                     }
                     else -> {
                         val trigger = JSONObject(lastUser).getString("trigger_id")
@@ -174,7 +182,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String) : AutoCloseable {
+    private inner class Fixture(val name: String, private val cardFolders: List<String> = emptyList()) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -188,7 +196,8 @@ class BetaDispatchIntegrationTest {
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo",
+                cardFolders = cardFolders)),
             roleModels = RoleModels(profile, profile, profile))
         private val settingsGateway = object : SettingsGateway { override fun load() = settings }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
@@ -296,7 +305,8 @@ class BetaDispatchIntegrationTest {
 
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
-    private fun fixture(name: String): Fixture = Fixture(name)
+    private fun fixture(name: String, cardFolders: List<String> = emptyList()): Fixture =
+        Fixture(name, cardFolders)
 
     private val shellPolicy = object : WorkspaceFilePolicy {
         override fun requireBinding() = Unit
@@ -383,6 +393,95 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    @Test fun followUpUpdatesTheNamedTicketWithoutStopOrRedispatch() {
+        fixture("followup-updated").use { h ->
+            h.gateway.followUpAware = true
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+
+            val body = "截图里的位置是新的范围。"
+            h.submitAttachment("派吧，放到这", "shot.md", body)
+            val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val followUpTrigger = triggerOf(h, followUpMessage)
+            h.await("master saw the follow-up") {
+                h.gateway.masterMessages.any { JSONObject(it).optString("trigger_id") == followUpTrigger }
+            }
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == followUpTrigger }
+            assertTrue("the master must see the user's own words first",
+                prompt.getString("text").startsWith("派吧，放到这"))
+            assertTrue("the follow-up must name the ticket it updates", prompt.has("delivered_to"))
+            val delivered = prompt.getJSONArray("delivered_to").getJSONObject(0)
+            assertEquals(ticket.id, delivered.getString("ticket_id"))
+            assertEquals("整理卡片", delivered.getString("title"))
+            assertTrue("the delivered ticket state must be readable", delivered.getString("state").isNotBlank())
+            assertEquals("shot.md", prompt.getJSONArray("attachments").getString(0))
+
+            h.await("follow-up answer saved") {
+                h.assistantRows().any { it.getString("content").contains("已更新到工单《整理卡片》") }
+            }
+            assertEquals("a follow-up must not create a second ticket", 1, h.tickets().size)
+            assertNull("a follow-up must not stop the ticket", h.runtime().store.tickets.get(ticket.id)?.ended)
+            assertTrue("the worker must receive the user's own words as a ticket input",
+                h.runtime().store.tickets.get(ticket.id)?.inputs?.any { it.kind == "trigger" && it.triggerId == followUpTrigger } == true)
+            h.await("frozen follow-up attachment") {
+                h.runtime().store.get("native-material:$followUpTrigger") != null
+            }
+            val destination = folder.newFolder("followup-updated-inputs")
+            materialiseWorkerInputs(h, ticket.id, destination)
+            assertTrue("the worker input directory did not receive the follow-up attachment",
+                destination.walkTopDown().filter { it.isFile }.any { it.readBytes().contentEquals(body.toByteArray()) })
+        }
+    }
+
+    @Test fun imageOnBetaMessageReachesTheMasterAndTheWorker() {
+        fixture("image").use { h ->
+            val bytes = "fixture-png-bytes".toByteArray()
+            val encoded = java.util.Base64.getEncoder().encodeToString(bytes)
+            val pictures = JSONArray().put(JSONObject().put("name", "shot.png")
+                .put("mediaType", "image/png").put("base64", encoded)).toString()
+            assertTrue("message with an image was not accepted", h.conversation.submitWithPictures("按这张图整理", pictures))
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("master request") { h.gateway.masterImages.isNotEmpty() }
+            val image = h.gateway.masterImages.last().single()
+            assertEquals("shot.png", image.name)
+            assertEquals("image/png", image.mediaType)
+            assertEquals(encoded, image.base64)
+
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val triggerId = triggerOf(h, messageId)
+            val prompt = h.gateway.masterMessages.map(::JSONObject)
+                .first { it.optString("trigger_id") == triggerId }
+            assertEquals("shot.png", prompt.getJSONArray("attachments").getString(0))
+
+            h.await("frozen worker image") { h.runtime().store.get("native-material:$triggerId") != null }
+            val destination = folder.newFolder("worker-input-image")
+            materialiseWorkerInputs(h, ticket.id, destination)
+            assertTrue("the worker input directory did not receive the image",
+                destination.walkTopDown().filter { it.isFile }.any { it.readBytes().contentEquals(bytes) })
+        }
+    }
+
+    @Test fun acceptedTicketInputNamesTheWorkspaceMemoryFolder() {
+        fixture("memory-binding", cardFolders = listOf("Reduction")).use { h ->
+            h.submit("把 demo 里的记忆整理一下")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("memory note on the ticket") {
+                h.runtime().store.tickets.get(ticket.id)?.inputs?.any {
+                    it.kind == "note" && it.text.orEmpty().contains("Reduction")
+                } == true
+            }
+            val note = h.runtime().store.tickets.get(ticket.id)!!.inputs.single { it.kind == "note" }
+            assertTrue("the note must say finished cards go under the folder",
+                note.text.orEmpty().contains("成品卡片"))
+        }
+    }
+
     @Test fun messageWithoutAttachmentsIsUnchanged() {
         fixture("plain").use { h ->
             h.submit("帮我整理卡片")
@@ -392,6 +491,9 @@ class BetaDispatchIntegrationTest {
             val triggerId = triggerOf(h, messageId)
             val trigger = requireNotNull(h.runtime().store.triggers.get(triggerId))
             assertTrue((trigger.meta["attachments"] as List<*>).isEmpty())
+            assertTrue("a message without pictures must not gain any", h.gateway.masterImages.all { it.isEmpty() })
+            assertTrue("a workspace without memory folders must not add a note",
+                ticket.inputs.none { it.kind == "note" })
 
             val prompt = h.gateway.masterMessages.map(::JSONObject)
                 .first { it.optString("trigger_id") == triggerId }

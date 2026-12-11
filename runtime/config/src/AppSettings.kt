@@ -74,11 +74,20 @@ data class AppSettings(
             val grants = json.getJSONArray("agentDirectories")
             val dirs = (0 until grants.length()).map { index ->
                 val entry = grants.getJSONObject(index)
-                require(entry.keys().asSequence().all { it in setOf("path", "writable", "projectId") })
+                require(entry.keys().asSequence().all { it in setOf("path", "writable", "projectId", "cardFolders") })
                 val path = entry.requiredText("path")
                 require(path.isNotBlank()) { "目录不能为空" }
+                val cardFolders = if (entry.has("cardFolders")) {
+                    val array = entry.getJSONArray("cardFolders")
+                    (0 until array.length()).map { array.getString(it).trim() }.also { names ->
+                        require(names.all(String::isNotBlank) && names.distinct().size == names.size) {
+                            "卡片文件夹不能为空或重复"
+                        }
+                    }
+                } else emptyList()
                 AgentDirectory(path, entry.requiredFlag("writable"), projectId =
-                    if (entry.has("projectId")) entry.requiredText("projectId") else "")
+                    if (entry.has("projectId")) entry.requiredText("projectId") else "",
+                    cardFolders = cardFolders)
             }
             return AppSettings(
                 apiKey = json.requiredText("apiKey"),

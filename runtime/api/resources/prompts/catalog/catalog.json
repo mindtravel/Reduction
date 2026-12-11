@@ -72,6 +72,13 @@
       "status": "referenced"
     },
     {
+      "id": "harness/superagent-beta/draft/followup-memory",
+      "version": 1,
+      "file": "harness/superagent-beta/draft/followup-memory.txt",
+      "sha256": "f6c57a165f422b00bdb23297062b54e62de61c0b5e2c98fd69d656c7e0e8f44a",
+      "status": "draft"
+    },
+    {
       "id": "runtime/tool/failure/prefix",
       "version": 1,
       "file": "runtime/tool/failure/prefix.txt",

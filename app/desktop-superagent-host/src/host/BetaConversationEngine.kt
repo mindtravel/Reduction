@@ -4,15 +4,20 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -47,7 +52,9 @@ internal class BetaConversationEngine(
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
-        val text = request.messages.lastOrNull { it.role == Role.USER }?.content?.trim().orEmpty()
+        val userMessage = request.messages.lastOrNull { it.role == Role.USER }
+        val text = userMessage?.content?.trim().orEmpty()
+        val images = userMessage?.images.orEmpty().take(ChatImage.MAX_PER_MESSAGE)
         if (text.isEmpty()) {
             callbacks.onFailed("没有可发送的对话内容")
             return
@@ -76,8 +83,8 @@ internal class BetaConversationEngine(
             betaPrompt(message.first, message.second)
         } else text
         relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
-        if (relay != null) runThroughRelay(runtime, relay, request, prompt, callbacks)
-        else runWithLocalListener(runtime, request, prompt, callbacks)
+        if (relay != null) runThroughRelay(runtime, relay, request, prompt, images, callbacks)
+        else runWithLocalListener(runtime, request, prompt, images, callbacks)
     }
 
     /** One quiet engine command: receive, and keep a message that reached no ticket out of eval. */
@@ -106,14 +113,15 @@ internal class BetaConversationEngine(
     }
 
     private fun runThroughRelay(runtime: BetaConversationRuntime, relay: BetaConversationRelay,
-                                request: ChatRequest, prompt: String, callbacks: ChatCallbacks) {
+                                request: ChatRequest, prompt: String, images: List<ChatImage>,
+                                callbacks: ChatCallbacks) {
         val turn = relay.beginTurn()
         val cancelHook = request.cancellation.onCancel {
             runtime.sessions.cancel(runtime.masterId)
             relay.cancelTurn(turn)
         }
         try {
-            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer)
+            deliver(runtime, request.turnId, prompt, images)
                 .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
             callbacks.onCompleted(turn.answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS))
         } catch (failure: TimeoutException) {
@@ -137,9 +145,36 @@ internal class BetaConversationEngine(
         }
     }
 
+    /**
+     * A master prompt with the pictures from this turn. The fixed session transport takes text
+     * only, so the message is written straight to its step inbox with the same `ChatMessage`
+     * image shape the chat history already uses. If that is unavailable, the words still go
+     * through the ordinary text-only path rather than failing the turn.
+     */
+    private fun deliver(runtime: BetaConversationRuntime, requestId: String, prompt: String,
+                        images: List<ChatImage>): java.util.concurrent.CompletionStage<Unit> {
+        val workspace = runtime.workspace
+        if (images.isEmpty() || workspace == null)
+            return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
+        val message = SessionMessage(
+            runtime.sessions.promptedId(requestId),
+            JSONObject().put("role", Role.USER.wire).put("content", prompt)
+                .put("images", JSONArray(images.map { image ->
+                    JSONObject().put("name", image.name).put("mediaType", image.mediaType).put("base64", image.base64)
+                })),
+            JSONObject().put("kind", "dsh-superagent").put("form", "relay"),
+        )
+        val appended = runCatching { workspace.inbox.append(runtime.masterId, message, SessionBox.nextStep) }
+            .getOrDefault(false)
+        if (!appended && !workspace.inbox.holds(runtime.masterId, message.deliveryId().orEmpty()))
+            return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
+        return runCatching { runtime.sessions.resume(runtime.masterId) }
+            .getOrElse { runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer) }
+    }
+
     /** Transport-only path for tests that do not open a real runtime. */
     private fun runWithLocalListener(runtime: BetaConversationRuntime, request: ChatRequest,
-                                     prompt: String, callbacks: ChatCallbacks) {
+                                     prompt: String, images: List<ChatImage>, callbacks: ChatCallbacks) {
         val terminal = AtomicBoolean()
         val answer = CompletableFuture<String>()
         val listener = object : NativeSessionListener {
@@ -165,7 +200,7 @@ internal class BetaConversationEngine(
             if (terminal.compareAndSet(false, true)) answer.completeExceptionally(CancellationException("回复已取消"))
         }
         try {
-            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer)
+            deliver(runtime, request.turnId, prompt, images)
                 .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
             callbacks.onCompleted(answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS))
         } catch (failure: TimeoutException) {
