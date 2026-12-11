@@ -91,6 +91,12 @@ class BetaDispatchIntegrationTest {
     private class Gateway : ChatGateway {
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
+        /** Every message a worker's request carried, so a test can see what the worker was told. */
+        val workerRequests = CopyOnWriteArrayList<String>()
+        /** The names a worker was offered, and what its first read of its own ticket returned. */
+        val workerTools = CopyOnWriteArrayList<List<String>>()
+        val workerToolResults = CopyOnWriteArrayList<String>()
+        @Volatile var workerReadsTicketFirst = false
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
@@ -138,9 +144,20 @@ class BetaDispatchIntegrationTest {
                 }
             } else {
                 workerSystemPrompts += system
+                workerRequests += request.messages.joinToString("\n") { it.content.orEmpty() }
+                workerTools += request.tools.map { it.name }
+                request.messages.filter { it.role == Role.TOOL }.forEach { workerToolResults += it.content.orEmpty() }
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
+                if (workerReadsTicketFirst && round == 1) {
+                    val ticket = Regex("ticket/([a-f0-9]{32})").find(workerRequests.last())?.groupValues?.get(1).orEmpty()
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_read",
+                        JSONObject().put("resource", "ticket/$ticket").toString()))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 if (workerMalformedFirst && round == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
                         JSONObject().put("state", "ready").toString()))
@@ -447,6 +464,35 @@ class BetaDispatchIntegrationTest {
             materialiseWorkerInputs(h, ticket.id, destination)
             assertTrue("the worker input directory did not receive the image",
                 destination.walkTopDown().filter { it.isFile }.any { it.readBytes().contentEquals(bytes) })
+        }
+    }
+
+    /**
+     * docs/plugin/harness/superagent-beta.md, "谁能做什么": the ticket tells the worker where things
+     * are. The worker lands in the harness's own empty folder, so the folders the person authorized
+     * must be named to it, each with the path its shell sees and whether it may write there.
+     */
+    @Test fun theWorkerIsToldEveryAuthorizedFolderByNameAndPath() {
+        fixture("folders").use { h ->
+            h.submit("汇总里面的资料写一个卡片")
+            h.await("the worker ran") { h.gateway.workerRequests.isNotEmpty() }
+            val told = h.gateway.workerRequests.first()
+            assertTrue("the worker was not told the folder's name: $told", told.contains("demo"))
+            assertTrue("the worker was not told where the folder is mounted: $told", told.contains("/workspace-roots/0"))
+            assertTrue("the worker was not told it may write there: $told", Regex("/workspace-roots/0[^\\n]*(可写|writable)").containsMatchIn(told))
+        }
+    }
+
+    /** Upstream's worker prompt tells it to read with orchestrator_read; the ticket's grant must allow it. */
+    @Test fun theWorkerCanReadItsOwnTicket() {
+        fixture("worker-read").use { h ->
+            h.gateway.workerReadsTicketFirst = true
+            h.submit("帮我整理卡片")
+            h.await("the worker read and went on") { h.gateway.workerRounds.get() >= 2 }
+            assertTrue(h.gateway.workerTools.first().contains("orchestrator_read"))
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("the worker was refused its own ticket: $answer", answer.contains("未授权"))
+            assertTrue("the read returned no ticket: $answer", answer.contains(h.tickets().single().id))
         }
     }
 
