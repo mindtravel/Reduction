@@ -61,7 +61,7 @@ class BetaMemoToolTest {
         override fun python(script: String, useConfiguredReader: Boolean): Process = error("no python in this test")
         override fun copyCardExport(file: File, usePublishedFile: Boolean) = false
         override fun openFolder(folder: File) = Unit
-        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = error("no shell in this test")
+        override fun workspaceSupervisor(): WorkspaceCommandSupervisor = WorkspaceCommandSupervisor { error("no shell in this test") }
     }
 
     private fun catalog(root: File, personal: PersonalStore, memoTool: ChatTool?): ToolCatalog {

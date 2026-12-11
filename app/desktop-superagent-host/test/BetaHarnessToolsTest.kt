@@ -84,7 +84,7 @@ class BetaHarnessToolsTest {
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
         val result = master.execute(ToolCall("todo", "todo", """{"action":"add","text":"交周报"}"""), "todo", "turn")
         assertFalse(result.succeeded)
-        assertEquals("unknown_tool", result.errorCode)
+        assertEquals("denied", result.errorCode)
         assertEquals(emptyList<String>(), wrapped.executed)
     }
 
