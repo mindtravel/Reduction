@@ -197,7 +197,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String) : AutoCloseable {
+    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true) : AutoCloseable {
         val data = folder.newFolder(name)
         val config = File(data, "config").apply { mkdirs() }
         val user = File(data, "user").apply { mkdirs() }
@@ -211,7 +211,7 @@ class BetaDispatchIntegrationTest {
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            agentDirectories = if (authorized) listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
             roleModels = RoleModels(profile, profile, profile))
         private val settingsGateway = object : SettingsGateway { override fun load() = settings }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
@@ -308,7 +308,8 @@ class BetaDispatchIntegrationTest {
 
     private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
 
-    private fun fixture(name: String): Fixture = Fixture(name)
+    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true): Fixture =
+        Fixture(name, authorized, writable)
 
     private val shellPolicy = object : WorkspaceFilePolicy {
         override fun requireBinding() = Unit
@@ -480,6 +481,31 @@ class BetaDispatchIntegrationTest {
             assertTrue("the worker was not told the folder's name: $told", told.contains("demo"))
             assertTrue("the worker was not told where the folder is mounted: $told", told.contains("/workspace-roots/0"))
             assertTrue("the worker was not told it may write there: $told", Regex("/workspace-roots/0[^\\n]*(可写|writable)").containsMatchIn(told))
+        }
+    }
+
+    @Test fun aReadOnlyAuthorizedFolderIsToldItIsReadOnly() {
+        fixture("folders-read-only", writable = false).use { h ->
+            h.submit("读一下里面的资料")
+            h.await("the worker ran") { h.gateway.workerRequests.isNotEmpty() }
+            val told = h.gateway.workerRequests.first()
+            val line = told.lineSequence().first { it.startsWith("- DSH_SUPERAGENT_FOLDERS =") }
+            assertTrue("the worker was not told the folder's name: $line", line.contains("demo"))
+            assertTrue("the worker was not told its path: $line", line.contains("/workspace-roots/0"))
+            assertTrue("the worker was not told the folder is read-only: $line", line.contains("/workspace-roots/0 (read-only)"))
+            assertFalse("a read-only folder was offered as writable: $line", line.contains("/workspace-roots/0 (writable)"))
+        }
+    }
+
+    @Test fun withNoAuthorizedFolderTheWorkerIsToldThereIsNone() {
+        fixture("folders-none", authorized = false).use { h ->
+            h.submit("帮我整理卡片")
+            h.await("the worker ran") { h.gateway.workerRequests.isNotEmpty() }
+            val told = h.gateway.workerRequests.first()
+            val line = told.lineSequence().first { it.startsWith("- DSH_SUPERAGENT_FOLDERS =") }
+            assertTrue("the worker was not told there is no folder: $line", line.contains("none"))
+            assertTrue("the worker was not told what none means: $line", line.lowercase().contains("no folder was authorized"))
+            assertFalse("no folder was authorized, yet one was listed: $line", line.contains("/workspace-roots/"))
         }
     }
 

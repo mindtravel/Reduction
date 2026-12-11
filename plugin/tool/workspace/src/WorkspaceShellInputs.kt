@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
 
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONArray
@@ -11,6 +12,19 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+
+/** One authorized root as the Shell names it: the bound root is /workspace, the rest are numbered. */
+data class ShellRoot(val mountPath: String, val source: Path, val writable: Boolean)
+
+/**
+ * The one mapping from an authorized root to its Shell path. The bound root stays /workspace;
+ * the other roots follow as /workspace-roots/0, /1, ... in path order, so the Shell mounts and the
+ * environment facts a worker reads name the same folder by the same path.
+ */
+fun additionalShellRoots(mounts: List<WorkspaceShellMount>, primary: Path): List<ShellRoot> =
+    mounts.filter { it.path != primary }.sortedBy { it.path.toString() }.mapIndexed { index, mount ->
+        ShellRoot("/workspace-roots/$index", mount.path, mount.writable)
+    }
 
 /** Materializes only the ticket's eligible sources before the sandbox can open them. */
 class WorkspaceShellInputs(
@@ -49,11 +63,12 @@ class WorkspaceShellInputs(
         val pages = WorkspaceSourcePages(root, policy::requireFile, check)
         val primary = root.toPath().toRealPath()
         // WorkspaceShellBinding.mounts carries every authorized root; the bound root stays primary.
-        val additional = binding.mounts.filter { it.path != primary }.mapIndexed { index, mount ->
-            val mountPages = WorkspaceSourcePages(mount.path.toFile(), policy::requireFile, check)
+        val additional = additionalShellRoots(binding.mounts, primary).map { root ->
+            val mount = binding.mounts.first { it.path == root.source }
+            val mountPages = WorkspaceSourcePages(root.source.toFile(), policy::requireFile, check)
             val mountAllows: (Path) -> Boolean =
-                { path -> path.startsWith(mount.path) && mount.excluded.none(path::startsWith) }
-            Mount("/workspace-roots/$index", mount.path, mount.writable, mountPages.shellExclusions(mountAllows))
+                { path -> path.startsWith(root.source) && mount.excluded.none(path::startsWith) }
+            Mount(root.mountPath, root.source, root.writable, mountPages.shellExclusions(mountAllows))
         }
         return Access(primary, writable, pages.shellExclusions(allowsPath), additional, check)
     }

@@ -104,6 +104,26 @@ stateDiagram-v2
 
 所以跨文件夹的事（比如把一张卡从一个文件夹挪到另一个）一张工单就能做，不需要转交，也不需要专门的整理角色。
 
+### 执行者落在哪，怎么知道你的文件夹在哪
+
+执行者落地在 beta 的内置工作区里，Shell 从空的 `/workspace` 开始，那里不是你的文件夹。你授权的文件夹被单独挂到 `/workspace-roots/0`、`/workspace-roots/1`……它第一次请求的环境事实里就逐条写着：工作区名、在 Shell 里的路径、可写还是只读。没有授权文件夹时，它会看到 `none`，而不是自己去猜。
+
+```mermaid
+flowchart TB
+  W["执行者第一次请求"] ==> E["环境事实 DSH_SUPERAGENT_FOLDERS"]
+  E ==> F["WF01 名字 + Shell 路径 + 可写"]
+  E ==> R["WF02 只读文件夹标明 read-only"]
+  E ==> N["WF03 没有授权文件夹时写 none"]
+  classDef main fill:#174c4c,color:#fff,stroke:#123f3f,stroke-width:3px;
+  class E main;
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| WF01 | 工单第一次模型请求的系统提示里有 `DSH_SUPERAGENT_FOLDERS`，含工作区名与其 `/workspace-roots/N` 路径 |
+| WF02 | 只读授权的名字后面写 `read-only`，写授权的写 `writable`；路径编号与 Shell 实际挂载一致 |
+| WF03 | 只有一个内置工作区时，同一项写着 `none`，不虚构文件夹 |
+
 执行者的成品写成卡片：清单、总结、建议、报告用 `card` 工具写成一张卡片，放在对应工作区的卡片文件夹下；工作区里的文件只是过程材料，不能用一句指向路径的话代替成品。
 
 仍然有的边界只有一条：**你在设置里授权了哪些磁盘目录、各自是读写还是只读**。没授权的目录谁也碰不到，只读的目录谁也改不了。

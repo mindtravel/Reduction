@@ -882,7 +882,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertTrue(output,output.contains("AMBIENT=ambient-value"));assertTrue(output,output.contains("TOKEN=\n"))
                 assertEquals("private-original",privateFile.readText());assertEquals("input-original",File(h.workspace,"source.txt").readText())
                 val displayed=host.publicEnvironment(runtime,ticket)
-                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
+                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_FOLDERS","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
                 assertTrue(displayed.all{environment[it.key]==it.value})
                 assertFalse(environment.containsKey("PRIVATE_TOKEN"));assertFalse(displayed.any{it.key=="ALLOWED_AMBIENT"})
                 assertFalse(displayed.any{it.key=="UNDECLARED_PRIVATE"})
