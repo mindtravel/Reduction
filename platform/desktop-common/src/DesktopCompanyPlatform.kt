@@ -5,12 +5,13 @@ import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import java.io.File
 
 /** Local platform operations for one explicitly composed desktop host. */
-class DesktopCompanyPlatform(
-    private val desktop: DesktopPlatform,
-    private val supervisors: WorkspaceSupervisorFactory,
+open class DesktopCompanyPlatform(
+    protected val desktop: DesktopPlatform,
+    protected val supervisors: WorkspaceSupervisorFactory,
 ) : CompanyPlatform {
     override val windows get() = desktop.execution.nativeWorkspacePaths
     override val configDir get() = desktop.paths.configDir
@@ -18,11 +19,10 @@ class DesktopCompanyPlatform(
     override val cardPageSlicer: CardPageSlicer = DesktopCardPageSlicer()
     override fun localPath(path: String) = desktop.paths.localPath(path)
     override fun python(script: String, useConfiguredReader: Boolean) = desktop.execution.python(script, useConfiguredReader)
-    override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = desktop.execution.linuxCommand(arguments, rootDirectory)
     override fun openFolder(folder: File) = desktop.files.openFolder(folder)
     override fun copyCardExport(file: File, usePublishedFile: Boolean) = desktop.files.copyCardExport(file, usePublishedFile)
     override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
         desktop.git.gitVerification(root, writable, config)
-    override fun startLinuxWorkspaceScope(bootstrap: String) = launchLinuxWorkspaceScope(bootstrap)
-    override fun workspaceSupervisor() = supervisors.create(::startLinuxWorkspaceScope)
+    override fun workspaceSupervisor(): WorkspaceCommandSupervisor =
+        supervisors.create { error("This platform does not provide a Linux workspace scope") }
 }

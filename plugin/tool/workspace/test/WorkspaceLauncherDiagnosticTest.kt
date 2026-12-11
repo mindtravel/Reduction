@@ -36,8 +36,6 @@ class WorkspaceLauncherDiagnosticTest {
             val platform = object : PlatformProcesses {
                 val windows = System.getProperty("os.name").startsWith("Windows")
                 override fun localPath(path: String) = File(path)
-                override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) =
-                    error("The supplied process supervisor must be used")
             }
             val java = File(System.getProperty("java.home"), if (platform.windows) "bin/java.exe" else "bin/java")
             val classpath = listOf(ExitBeforeReceipt::class.java, Unit::class.java)

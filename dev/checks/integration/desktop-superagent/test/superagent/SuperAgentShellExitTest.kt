@@ -75,7 +75,7 @@ class SuperAgentShellExitTest {
             val pids = listOf(exit.getLong("supervisorLinuxPid")) + (0 until observed.length()).map(observed::getLong)
             val command = listOf("/usr/bin/python3", "-I", "-c",
                 "from pathlib import Path; import sys; print(' '.join(pid for pid in sys.argv[1:] if (Path('/proc')/pid).exists()))")
-            val probe = ProcessBuilder(DesktopRuntime.company.linuxCommand(command + pids.map(Long::toString), rootDirectory = true)).start()
+            val probe = ProcessBuilder(DesktopRuntime.linuxCompany.linuxCommand(command + pids.map(Long::toString), rootDirectory = true)).start()
             try {
                 assertTrue(probe.waitFor(10, TimeUnit.SECONDS))
                 assertEquals(0, probe.exitValue())
@@ -266,7 +266,7 @@ class SuperAgentShellExitTest {
         """.trimIndent()
         val encoded = encoder.encodeToString(observer.toByteArray(Charsets.UTF_8))
         val supervisor = WorkspaceCommandSupervisor {
-            DesktopRuntime.company.startLinuxWorkspaceScope("import base64;exec(base64.b64decode('$encoded'))")
+            DesktopRuntime.linuxCompany.startLinuxWorkspaceScope("import base64;exec(base64.b64decode('$encoded'))")
         }
         val sandboxStarted = AtomicBoolean()
         val stopUnconfirmed = AtomicBoolean()

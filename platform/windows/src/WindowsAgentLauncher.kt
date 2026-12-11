@@ -21,12 +21,9 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
 
     private fun resolve(raw: String): File {
         val path = raw.replace('\\', '/')
-        val wslRoot = System.getenv("REDUCTION_WSL_PROJECT_ROOT")?.trimEnd('/')?.takeIf { it.isNotEmpty() }
         val file = when {
             path.startsWith("~/") -> File(home, path.drop(2))
             Regex("^/mnt/[a-zA-Z](/.*)?").matches(path) -> File(path[5] + ":/" + path.drop(7))
-            wslRoot != null && (path == wslRoot || path.startsWith("$wslRoot/")) ->
-                File(platform.paths.root, path.removePrefix(wslRoot).trimStart('/'))
             Regex("^[a-zA-Z]:/.*").matches(path) -> File(path)
             else -> error("未映射为 Windows 本机目录：$raw")
         }
@@ -37,9 +34,7 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
 
     private fun mappedExclusion(raw: String): File? {
         val path = raw.replace('\\', '/')
-        val wslRoot = System.getenv("REDUCTION_WSL_PROJECT_ROOT")?.trimEnd('/')?.takeIf(String::isNotEmpty)
-        val mapped = path.startsWith("~/") || Regex("^([A-Za-z]:/|/mnt/[A-Za-z](/|$)).*").matches(path) ||
-            (wslRoot != null && (path == wslRoot || path.startsWith("$wslRoot/")))
+        val mapped = path.startsWith("~/") || Regex("^([A-Za-z]:/|/mnt/[A-Za-z](/|$)).*").matches(path)
         return if (mapped) resolve(raw) else null
     }
 

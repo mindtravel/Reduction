@@ -26,8 +26,6 @@ import org.junit.Test
 class ToolFactoryContractTest {
     private val platform = object : PlatformProcesses {
         override fun localPath(path: String) = File(path)
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> =
-            error("The in-memory provider cannot start a process")
     }
     private val authority = object : WorkspaceToolAuthority {
         override fun requireEnabled(name: String) {}

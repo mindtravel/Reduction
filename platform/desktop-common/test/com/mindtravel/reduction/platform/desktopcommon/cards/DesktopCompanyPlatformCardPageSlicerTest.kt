@@ -76,7 +76,6 @@ class DesktopCompanyPlatformCardPageSlicerTest {
         override val execution: DesktopExecution = object : DesktopExecution {
             override val nativeWorkspacePaths = false
             override fun python(script: String, useConfiguredReader: Boolean): Process = unused()
-            override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
             override fun nativeWorkerExecutor(data: File): WorkerExecutor? = unused()
         }
         override val account: AccountRuntime = object : AccountRuntime {

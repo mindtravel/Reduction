@@ -356,7 +356,7 @@ internal class WorkspaceBash(
     }
 
     companion object {
-        fun supervisor(platform: CompanyPlatform) = WorkspaceCommandSupervisor { platform.startLinuxWorkspaceScope(bootstrap) }
+        fun supervisor(platform: CompanyPlatform) = platform.workspaceSupervisor(bootstrap)
 
         val specification = ToolSpec("shell", "在断网 Shell 中执行工作区命令。工作目录、挂载范围、限时和后台执行按本次会话授权检查。", listOf(
             ToolParam("command", "要运行的 Bash 脚本。修改工作区授权时省略。", false),
