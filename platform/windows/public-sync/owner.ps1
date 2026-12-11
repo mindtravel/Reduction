@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$InstallDir="$env:LOCALAPPDATA\Reduction",
-      [ValidateSet('Start','Stop','Pause','Resume','Runtime','Inspect','Remove')][string]$Operation='Inspect',
-      [string]$RuntimePath,[string]$PauseToken)
+      [ValidateSet('Start','Stop','Runtime','Inspect','Remove')][string]$Operation='Inspect',
+      [string]$RuntimePath)
 $ErrorActionPreference='Stop'
 $InstallDir=[IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 if ($InstallDir -match '["\r\n]') {throw 'Invalid relay installation path.'}
@@ -212,21 +212,15 @@ try {
         $task=Get-RelayTask
         $state=Invoke-RelaySupervisor @('--operation','Inspect')|ConvertFrom-Json
         $runtime=if(Test-Path -LiteralPath $ownerFile){[string]$state.runtime}else{''}
-        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=[string]$state.desired;pause=[string]$state.pause;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
+        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=[string]$state.desired;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
         return
     }
     $arguments=@('--operation',$Operation)
-    if($Operation -in @('Pause','Resume')){$arguments+=@('--pause-token',[string]$PauseToken)}
     if($RuntimePath){$arguments+=@('--runtime-path',[IO.Path]::GetFullPath($RuntimePath))}
     $result=Invoke-RelaySupervisor $arguments
     switch($Operation){
         Start {Start-RelayWorker}
         Stop {Stop-RelayWorker}
-        Pause {Stop-RelayWorker}
-        Resume {
-            $state=$result|ConvertFrom-Json
-            if($state.desired -ceq 'Running'){Start-RelayWorker}else{Stop-RelayWorker}
-        }
         Runtime {}
         Remove {
             Stop-RelayWorker

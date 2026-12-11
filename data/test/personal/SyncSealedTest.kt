@@ -68,7 +68,7 @@ class SyncSealedTest {
         client.transfer(pair, { true }) { packet, part ->
             val bytes = Base64.getDecoder().decode(packet.getString("body"))
             assertFalse(String(bytes, Charsets.ISO_8859_1).contains(marker))
-            assertEquals(setOf("protocol", "body", "nonce"), packet.keys().asSequence().toSet())
+            assertEquals(setOf("protocol", "body", "nonce", "sequence"), packet.keys().asSequence().toSet())
             val bad = JSONObject(packet.toString())
             bytes[0] = (bytes[0].toInt() xor 1).toByte()
             bad.put("body", Base64.getEncoder().encodeToString(bytes))

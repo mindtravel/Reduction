@@ -104,7 +104,6 @@ class ChildErrorLog(
     companion object {
         const val DEFAULT_MAX_BYTES = 256L * 1024
         const val DEFAULT_KEEP_BYTES = 64L * 1024
-        const val LISTENER_FILE_NAME = "listener.err.log"
         const val TUNNEL_FILE_NAME = "transport.err.log"
     }
 }

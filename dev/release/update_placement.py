@@ -33,6 +33,10 @@ def referenced_files(manifest):
         require(isinstance(name, str) and NAME.fullmatch(name), "Invalid update file name")
         require(isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest),
                 "Invalid update file digest")
+        for existing, existing_digest in files:
+            if existing == name:
+                require(existing_digest == digest, "Conflicting duplicate update file")
+                return
         files.append((name, digest))
     add(manifest.get("apk"), manifest.get("sha256"))
     patch = manifest.get("patch")
@@ -45,8 +49,20 @@ def referenced_files(manifest):
     if windows is not None:
         require(isinstance(windows, dict), "Invalid windows entry")
         add(windows.get("zip"), windows.get("sha256"))
+    entries = manifest.get("files")
+    if entries is not None:
+        require(isinstance(entries, list), "Invalid files list")
+        for entry in entries:
+            require(isinstance(entry, dict), "Invalid file entry")
+            add(entry.get("name"), entry.get("sha256"))
     require(len({name for name, _ in files}) == len(files), "Duplicate update file name")
     return files
+
+
+def file_entries(files, source):
+    """Every placed manifest names each file with its size, so the phone can check the bytes."""
+    return [{"name": name, "size": (Path(source) / name).stat().st_size, "sha256": digest}
+            for name, digest in files]
 
 
 def require(ok, message):
@@ -105,6 +121,12 @@ def place(seal_path, source, destination):
             continue
         _atomic_file(destination, name, origin, digest)
         require(sha(destination / name) == digest, f"Placed update file digest differs: {name}")
+
+    entries = file_entries(files, source)
+    if manifest.get("files") != entries:
+        placed = dict(manifest)
+        placed["files"] = entries
+        raw = (json.dumps(placed, ensure_ascii=False) + "\n").encode()
 
     # The manifest is the switch; until it is replaced the old version stays selected.
     _replace_manifest(destination, raw)
