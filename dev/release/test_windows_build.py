@@ -58,6 +58,25 @@ class WindowsRuntimeContract(unittest.TestCase):
 
 
 class WindowsBuildContract(unittest.TestCase):
+    def test_pinned_git_archive_is_official_and_checksummed(self):
+        pin = windows.git_pin()
+        self.assertEqual(pin["file"], pin["name"])
+        self.assertRegex(pin["url"],
+                         r"^https://github\.com/git-for-windows/git/releases/download/v[0-9.]+\.windows\.[0-9]+/"
+                         r"MinGit-[0-9.]+-64-bit\.zip$")
+        self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(pin["entry"], "cmd/git.exe")
+        self.assertEqual(pin["license"], "GPL-2.0-only")
+        self.assertIn(f"{windows.GIT_BUNDLE}/{pin['longestPath']}", windows.bundle_paths())
+        self.assertIn(f"{windows.GIT_BUNDLE}/{pin['entry']}", windows.bundle_paths())
+
+    def test_shell_builder_fetches_and_verifies_the_pinned_git(self):
+        builder = (Path(__file__).resolve().parents[0] / "build-windows-shell.ps1").read_text(encoding="utf-8")
+        self.assertIn("git-shell.lock", builder)
+        self.assertIn("$git.url", builder)
+        self.assertIn("$git.sha256", builder)
+        self.assertIn("ExtractToDirectory", builder)
+
     def test_generated_programs_are_staged_from_the_distribution(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -103,14 +122,29 @@ class WindowsBuildContract(unittest.TestCase):
                 (bundle / "shell" / name).write_bytes(payload)
             lock = [{"name": name, "sha256": windows.digest(name.encode())}
                     for name in ("busybox.exe", "busybox-source.tgz")]
+            git_files = ("cmd/git.exe", "ucrt64/bin/git.exe", "LICENSE.txt")
+            for name in git_files:
+                path = bundle / "shell/git" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"MZfixture")
+            git_lock = [{"entry": "cmd/git.exe", "longestPath": "ucrt64/bin/git.exe",
+                         "fileCount": len(git_files), "sha256": "0" * 64}]
+
+            def source(hashes, name):
+                return json.dumps(git_lock if name.endswith("git-shell.lock") else lock).encode()
+
             with patch.object(windows, "verified_build", return_value=("version", files)), \
-                    patch.object(windows, "source_bytes", return_value=json.dumps(lock).encode()):
+                    patch.object(windows, "source_bytes", side_effect=source):
                 with self.assertRaisesRegex(ValueError, "compiled Windows workspace supervisor"):
                     windows.seal_bundle(bundle)
                 (bundle / "shell/ReductionWorkspace.exe").write_bytes(b"MZfixture")
                 (bundle / "shell/busybox.exe").write_bytes(b"busybox.exe")
                 (bundle / "shell/busybox-source.tgz").write_bytes(b"wrong source archive")
                 with self.assertRaisesRegex(ValueError, "pinned digest: busybox-source.tgz"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/busybox-source.tgz").write_bytes(b"busybox-source.tgz")
+                (bundle / "shell/git/LICENSE.txt").unlink()
+                with self.assertRaisesRegex(ValueError, "Git runtime lacks its licence"):
                     windows.seal_bundle(bundle)
 
     def test_relay_recovery_marker_requires_matching_deployment_files(self):

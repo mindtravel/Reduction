@@ -445,9 +445,9 @@ jobs:
           name: android-update-evidence
           path: ${{ runner.temp }}/android-update
           if-no-files-found: warn
-  # The pinned busybox binaries are mirrored on this repository's `build-inputs` release.
-  # Only this optional, non-gating job downloads them; the required Windows job restores
-  # verified bytes from the cache and never reaches the release.
+  # The pinned busybox binaries are mirrored on this repository's `build-inputs` release;
+  # MinGit is fetched once from its official GitHub release. Only this optional, non-gating
+  # job downloads them; the required Windows job restores verified bytes from the cache.
   windows-shell-cache:
     name: Cache the pinned Windows workspace shell
     runs-on: ubuntu-latest
@@ -459,7 +459,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/windows-shell
-          key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock') }}
+          key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock', 'platform/windows/git-shell.lock') }}
       - name: Download the pinned workspace shell
         if: steps.shell-cache.outputs.cache-hit != 'true'
         env:
@@ -470,6 +470,10 @@ jobs:
           import json
           from pathlib import Path
           import subprocess
+          import urllib.request
+
+          def checksum(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
 
           lock = json.loads(Path('platform/windows/workspace-shell.lock').read_text(encoding='utf-8'))
           target = Path('.cache/windows-shell')
@@ -485,9 +489,24 @@ jobs:
                       f"Missing GitHub Release asset {name!r} on tag 'build-inputs'. "
                       f"Upload {name} from $REDUCTION_WINDOWS_SHELL_CACHE on the release host. "
                       f"{result.stderr.strip()}")
-              actual = hashlib.sha256(destination.read_bytes()).hexdigest()
+              actual = checksum(destination)
               if actual != row['sha256']:
                   raise SystemExit(f"checksum mismatch: {name} (got {actual})")
+          git = json.loads(Path('platform/windows/git-shell.lock').read_text(encoding='utf-8'))
+          if len(git) != 1:
+              raise SystemExit('git-shell.lock must name exactly one archive')
+          row = git[0]
+          destination = target / row['file']
+          for attempt in range(3):
+              try:
+                  urllib.request.urlretrieve(row['url'], destination)
+                  if checksum(destination) == row['sha256']:
+                      break
+              except Exception:
+                  if attempt == 2:
+                      raise
+          else:
+              raise SystemExit(f"checksum mismatch: {row['file']}")
           PY
   windows-build:
     needs: build-freeze
@@ -500,14 +519,17 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/windows-shell
-          key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock') }}
+          key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock', 'platform/windows/git-shell.lock') }}
           fail-on-cache-miss: true
       - name: Export the pinned workspace shell cache
         shell: pwsh
         run: |
           $cache = Join-Path $env:GITHUB_WORKSPACE '.cache/windows-shell'
-          $lock = Get-Content -Raw platform/windows/workspace-shell.lock | ConvertFrom-Json
-          foreach ($row in $lock) {
+          $locks = @()
+          foreach ($lock in @('platform/windows/workspace-shell.lock', 'platform/windows/git-shell.lock')) {
+            $locks += @(Get-Content -Raw $lock | ConvertFrom-Json)
+          }
+          foreach ($row in $locks) {
             $file = Join-Path $cache $row.file
             if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing pinned workspace shell: $($row.file)" }
             $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()

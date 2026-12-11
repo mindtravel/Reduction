@@ -55,11 +55,11 @@ foreach ($file in @('workspace_command.py', 'workspace_stage.py', 'workspace_pat
 # A pinned local copy keeps packaging independent of the upstream download site.
 # Every file is still checked against the lock below, whichever source it came from.
 if (!$WorkspaceDependencyCache) { $WorkspaceDependencyCache = $env:REDUCTION_WINDOWS_SHELL_CACHE }
-$dependencies = Get-Content -Raw -LiteralPath (Join-Path $source 'workspace-shell.lock') | ConvertFrom-Json
 . (Join-Path $PSScriptRoot 'webview2-sdk.ps1')
 $contentCache = if ($WorkspaceDependencyCache) { $WorkspaceDependencyCache }
     elseif ($env:LOCALAPPDATA) { [IO.Path]::Combine($env:LOCALAPPDATA, 'Reduction-build-cache', 'workspace-shell') }
     else { $null }
+$dependencies = Get-Content -Raw -LiteralPath (Join-Path $source 'workspace-shell.lock') | ConvertFrom-Json
 foreach ($dependency in $dependencies) {
     $target = Join-Path $output $dependency.Name
     $provided = if ($WorkspaceDependencyCache) { Join-Path $WorkspaceDependencyCache $dependency.File } else { $null }
@@ -76,3 +76,41 @@ foreach ($dependency in $dependencies) {
         -CacheName ($dependency.sha256 + '.bin')
     if ((Get-FileHash -LiteralPath $target).Hash -ine $dependency.sha256) { throw "Windows workspace dependency checksum mismatch: $($dependency.File)" }
 }
+
+# MinGit is the workspace's Git runtime. It follows the same pinned-cache rule as
+# BusyBox: one release asset, verified by its published SHA-256, never fetched by the
+# installer or the running app.
+$gitDependencies = @((Get-Content -Raw -LiteralPath (Join-Path $source 'git-shell.lock') | ConvertFrom-Json) |
+    ForEach-Object { $_ })
+if ($gitDependencies.Count -ne 1) { throw 'The Git runtime lock must name exactly one archive.' }
+$git = $gitDependencies[0]
+$gitArchive = Join-Path ([IO.Path]::GetTempPath()) ('reduction-mingit-' + [Guid]::NewGuid().ToString('N') + '.zip')
+try {
+    $provided = if ($WorkspaceDependencyCache) { Join-Path $WorkspaceDependencyCache $git.file } else { $null }
+    if ($provided -and (Test-Path -LiteralPath $provided -PathType Leaf)) {
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $provided).Hash -ieq $git.sha256) {
+            Copy-Item -LiteralPath $provided -Destination $gitArchive
+        } else {
+            Remove-Item -LiteralPath $provided -Force
+        }
+    }
+    if (!(Test-Path -LiteralPath $gitArchive -PathType Leaf)) {
+        Get-PinnedDownload -Url $git.url -Sha256 $git.sha256 -Target $gitArchive `
+            -CacheDirectory $contentCache -CacheName ($git.sha256 + '.zip')
+    }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $gitArchive).Hash -ine $git.sha256) {
+        throw "Windows workspace Git checksum mismatch: $($git.file)"
+    }
+    $gitTarget = Join-Path $output 'git'
+    [IO.Directory]::CreateDirectory($gitTarget) | Out-Null
+    [IO.Compression.ZipFile]::ExtractToDirectory($gitArchive, $gitTarget)
+} finally {
+    if (Test-Path -LiteralPath $gitArchive -PathType Leaf) { Remove-Item -LiteralPath $gitArchive -Force }
+}
+$gitEntry = Join-Path $gitTarget $git.entry
+if (!(Test-Path -LiteralPath $gitEntry -PathType Leaf)) { throw "Pinned MinGit lacks its entry point: $($git.entry)" }
+$gitPaths = @(Get-ChildItem -LiteralPath $gitTarget -Recurse -File -Force |
+    ForEach-Object { $_.FullName.Substring($gitTarget.Length + 1).Replace('\','/') })
+if ($gitPaths.Count -ne [int]$git.fileCount) { throw "Pinned MinGit file count changed: $($gitPaths.Count)" }
+$longest = ($gitPaths | Sort-Object Length -Descending | Select-Object -First 1)
+if ($longest.Length -ne ([string]$git.longestPath).Length) { throw "Pinned MinGit longest path changed: $longest" }

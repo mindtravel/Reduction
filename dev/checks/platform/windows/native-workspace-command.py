@@ -141,6 +141,30 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual(verified["exitCode"], 1)
         self.assertTrue((self.work / ".git/HEAD").exists())
 
+    def test_bundled_git_is_the_runtime_without_path_or_override(self):
+        git_root = (dispatcher.parent / "git").resolve()
+        bundled = next((path for path in (git_root / "cmd/git.exe", git_root / "ucrt64/bin/git.exe",
+                                          git_root / "mingw64/bin/git.exe") if path.is_file()), None)
+        self.assertIsNotNone(bundled, "the package must ship Git under shell/git")
+        probe = subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import importlib.util,sys;"
+             "spec=importlib.util.spec_from_file_location('workspace_command', sys.argv[1]);"
+             "module=importlib.util.module_from_spec(spec);"
+             "spec.loader.exec_module(module);"
+             "print(module.git_runtime())",
+             str(dispatcher)],
+            capture_output=True, text=True, env={**os.environ, "REDUCTION_GIT": "", "PATH": ""})
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        resolved = Path(probe.stdout.strip()).resolve()
+        self.assertTrue(resolved.is_relative_to(git_root), (resolved, git_root))
+        ticket = self.work / "bundled-ticket"
+        ticket.mkdir()
+        record = self.command(["reduction-verify-git", str(self.work), "write"], cwd=ticket,
+                              process_env={"REDUCTION_GIT": "", "PATH": ""})
+        self.assertEqual(record["exitCode"], 1, record)
+        self.assertTrue((self.work / ".git/HEAD").is_file())
+
     def test_git_verification_never_reads_or_enumerates_large_project_contents(self):
         size = 17 << 30
         large = self.readonly / "unopened.bin"

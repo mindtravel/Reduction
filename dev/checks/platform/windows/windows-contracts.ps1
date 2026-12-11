@@ -154,12 +154,21 @@ function Invoke-ShellCheck {
     # private staging outside every mount even when the profile contains the system
     # temp and application data directories.
     $python = Join-Path $bundle 'card-runtime/python/python.exe'
-    $git = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
-    if (!$git) { throw 'SHELL01 requires Git for Windows on PATH to run the workspace command.' }
+    # The package now owns Git. The contracts must pass with this runtime even when
+    # PATH has no Git and REDUCTION_GIT is unset, which is the machine-without-Git case.
+    $git = @('cmd/git.exe', 'ucrt64/bin/git.exe', 'mingw64/bin/git.exe') |
+        ForEach-Object { Join-Path $shell ('git/' + $_) } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        Select-Object -First 1
+    if (!$git) { throw 'SHELL01 requires the packaged Git runtime under shell/git.' }
     & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
         --shell $shell --git $git `
         NativeWorkspaceContract.test_broad_profile_keeps_staging_and_application_data_private
     if ($LASTEXITCODE) { throw 'Workspace staging contract failed.' }
+    & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
+        --shell $shell --git $git `
+        NativeWorkspaceContract.test_bundled_git_is_the_runtime_without_path_or_override
+    if ($LASTEXITCODE) { throw 'Packaged Git runtime contract failed.' }
     & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
 }
 

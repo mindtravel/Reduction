@@ -386,7 +386,23 @@ PACKAGING_INPUTS = ("dev/release/build-windows-package.ps1", "dev/release/bundle
 CARD_RUNTIME_BUNDLE = "card-runtime"
 CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
 SHELL_BUNDLE = "shell"
+GIT_BUNDLE = SHELL_BUNDLE + "/git"
+GIT_LOCK = "platform/windows/git-shell.lock"
 WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py", "workspace_paths.py")
+
+
+def git_pin():
+    """Read the one pinned MinGit archive the Windows shell stages."""
+    rows = json.loads((REPO / GIT_LOCK).read_text(encoding="utf-8"))
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise ValueError("The Git runtime lock must name exactly one archive")
+    row = rows[0]
+    for name in ("file", "url", "sha256", "entry", "longestPath"):
+        if not isinstance(row.get(name), str) or not row[name]:
+            raise ValueError(f"Git runtime lock lacks {name}")
+    if not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
+        raise ValueError("Git runtime lock has an invalid SHA-256")
+    return row
 
 
 def bundle_paths():
@@ -395,6 +411,7 @@ def bundle_paths():
     Preflight imports this list instead of keeping a second copy of the staging
     layout, so a new bundled file cannot silently escape the MAX_PATH budget.
     """
+    pin = git_pin()
     paths = {
         "release-id.txt", "release-manifest.json", ENTRY_POINTS_BUNDLE,
         f"{CARD_RUNTIME_BUNDLE}/{EXPORT_ROUTES_BUNDLE}",
@@ -408,6 +425,10 @@ def bundle_paths():
         *[f"{SHELL_BUNDLE}/{name}" for name in SHELL_OUTPUTS],
         *[f"{SHELL_BUNDLE}/{name}" for name in WORKSPACE_HELPERS],
         f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
+        f"{GIT_BUNDLE}/LICENSE.txt",
+        *[f"{GIT_BUNDLE}/{name}" for name in
+          {pin["entry"], "cmd/git.exe", "ucrt64/bin/git.exe", "mingw64/bin/git.exe",
+           pin["longestPath"]}],
     }
     return paths
 
@@ -600,6 +621,8 @@ def stage_build_inputs(bundle, jar, source):
         targets[supervisor] = source / supervisor
         lock = layout.windows + "/workspace-shell.lock"
         targets[lock] = source / lock
+        git_lock = layout.windows + "/git-shell.lock"
+        targets[git_lock] = source / git_lock
         for name in WORKSPACE_HELPERS:
             helper = Path(supervisor).parent.as_posix() + "/" + name
             targets[helper] = source / helper
@@ -748,6 +771,22 @@ def seal_bundle(bundle, channel="stable"):
                 dependency = bundle / "shell" / row["name"]
                 if not dependency.is_file() or digest(dependency.read_bytes()) != row["sha256"]:
                     raise ValueError(f"Windows workspace dependency differs from its pinned digest: {row['name']}")
+            git_lock = json.loads(source_bytes(hashes, layout.windows + "/git-shell.lock"))
+            if (not isinstance(git_lock, list) or len(git_lock) != 1 or not isinstance(git_lock[0], dict)
+                    or not isinstance(git_lock[0].get("entry"), str) or not git_lock[0]["entry"]):
+                raise ValueError("Invalid Windows workspace Git dependencies")
+            git_root = bundle / GIT_BUNDLE
+            git_executable = git_root / git_lock[0]["entry"]
+            if not git_executable.is_file() or git_executable.read_bytes()[:2] != b"MZ":
+                raise ValueError("Missing compiled Windows workspace Git runtime")
+            if not (git_root / "LICENSE.txt").is_file():
+                raise ValueError("Windows workspace Git runtime lacks its licence")
+            git_files = [path.relative_to(git_root).as_posix() for path in git_root.rglob("*") if path.is_file()]
+            if len(git_files) != git_lock[0].get("fileCount"):
+                raise ValueError("Windows workspace Git runtime is incomplete")
+            longest = max(git_files, key=len)
+            if len(longest) != len(str(git_lock[0].get("longestPath", ""))):
+                raise ValueError("Windows workspace Git runtime exceeds its recorded path budget")
         helper = layout.recorded_recovery_source(hashes)
         if helper == "app/desktop-host/src/host/LibraryRecovery.kt":
             source_bytes(hashes, helper, REPO)

@@ -80,18 +80,36 @@ def acl(path, *arguments):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
+def bundled_git():
+    """The Git executable shipped beside this launcher, or None on an older package."""
+    runtime = HERE / "git"
+    for entry in ("cmd/git.exe", "ucrt64/bin/git.exe", "mingw64/bin/git.exe"):
+        candidate = runtime / entry
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def git_runtime():
+    """Resolve Git: REDUCTION_GIT, then the packaged runtime, then PATH.
+
+    The packaged runtime is found before PATH so a machine without Git works. An
+    explicit REDUCTION_GIT still wins, and PATH remains the fallback for packages
+    that predate the bundled runtime.
+    """
     configured = os.environ.get("REDUCTION_GIT")
     if configured:
         exe = local(configured).resolve(strict=True)
     else:
-        directories = (Path(part.strip('"')) for part in os.get_exec_path())
-        candidates = (shutil.which(str(folder / "git")) for folder in directories
-                      if folder.is_absolute() and ".." not in folder.parts)
-        exe = next((Path(candidate) for candidate in candidates
-                    if candidate and Path(candidate).suffix.lower() == ".exe"), None)
+        exe = bundled_git()
         if exe is None:
-            raise FileNotFoundError("Git for Windows is required; set REDUCTION_GIT to its executable")
+            directories = (Path(part.strip('"')) for part in os.get_exec_path())
+            candidates = (shutil.which(str(folder / "git")) for folder in directories
+                          if folder.is_absolute() and ".." not in folder.parts)
+            exe = next((Path(candidate) for candidate in candidates
+                        if candidate and Path(candidate).suffix.lower() == ".exe"), None)
+            if exe is None:
+                raise FileNotFoundError("The packaged Git runtime is missing; set REDUCTION_GIT to its executable")
         exe = local(str(exe)).resolve(strict=True)
     root = exe.parent.parent
     for folder in (root / "mingw64" / "bin", root / "ucrt64" / "bin", exe.parent):
