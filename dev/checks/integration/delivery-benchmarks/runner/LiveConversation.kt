@@ -186,28 +186,18 @@ internal object LiveCaseJudge {
 }
 
 /**
- * The assistant's tool calls in one conversation trace, read from the model responses the runner
- * already stores. Deltas of the same call are one call.
+ * Every tool the Super-agent's own session has started so far, in the order the diagnostic log
+ * returns them. A turn's calls are the ones added since the previous turn was measured, so the
+ * report the master reads back between two user turns counts towards the turn that relies on it.
  */
 internal object AssistantTurnTools {
-    fun read(log: DiagnosticLog, traceId: String): List<String> {
-        val rows = runCatching { log.readTrace(traceId) }.getOrNull() ?: return emptyList()
-        val byCall = LinkedHashMap<String, String>()
-        for (index in 0 until rows.length()) {
-            val event = rows.optJSONObject(index) ?: continue
-            if (event.optString("eventType") != "model.response") continue
-            // readTrace returns the event envelope; the stream rows live in the retained event data.
-            val dataRef = event.optJSONObject("dataRef") ?: continue
-            val data = runCatching { JSONObject(log.readEvidence(dataRef).toString(Charsets.UTF_8)) }.getOrNull() ?: continue
-            val streamEvents = data.optJSONArray("events") ?: continue
-            for (position in 0 until streamEvents.length()) {
-                val row = streamEvents.optJSONObject(position) ?: continue
-                if (row.optString("type") != "tool_call_delta") continue
-                val name = row.optString("name").takeIf(String::isNotBlank) ?: continue
-                val callId = row.optString("callId").takeIf(String::isNotBlank) ?: "index-${row.optInt("index")}-$position"
-                byCall[callId] = name
-            }
-        }
-        return byCall.values.toList()
+    fun read(log: DiagnosticLog): List<String> = DiagnosticDigestReader.read(log).interesting
+        .filter { it.optString("eventType") == "workspace.tool.started" && it.optString("session").startsWith("orchestrator") }
+        .mapNotNull { it.optString("tool").takeIf(String::isNotBlank) }
+
+    /** What [now] holds beyond [before], whatever order the log returned the traces in. */
+    fun since(before: List<String>, now: List<String>): List<String> {
+        val seen = before.groupingBy { it }.eachCount().toMutableMap()
+        return now.filter { name -> (seen[name] ?: 0).let { left -> if (left > 0) { seen[name] = left - 1; false } else true } }
     }
 }

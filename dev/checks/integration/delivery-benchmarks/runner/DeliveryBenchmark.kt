@@ -261,6 +261,7 @@ private fun runConversationCase(
         val deadline = startedNs + TimeUnit.MINUTES.toNanos(timeoutMinutes)
         val turnBudget = TimeUnit.SECONDS.toNanos(turnTimeoutSeconds)
         val records = mutableListOf<TurnRecord>()
+        var toolsSeen = emptyList<String>()
         for ((index, turn) in case.turns.withIndex()) {
             val number = index + 1
             if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) {
@@ -283,7 +284,9 @@ private fun runConversationCase(
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             val afterTriggers = conversationTriggers(chain)
             val created = (afterTriggers.keys - beforeTriggers.keys).map { afterTriggers.getValue(it) }
-            val tools = savedUser?.let { AssistantTurnTools.read(chain.log, it.id) }.orEmpty()
+            val toolsNow = AssistantTurnTools.read(chain.log)
+            val tools = AssistantTurnTools.since(toolsSeen, toolsNow)
+            toolsSeen = toolsNow
             val slow = number < case.confirmationTurn && elapsedMs > TimeUnit.SECONDS.toMillis(case.liveTurnBudgetSeconds)
             val spoken = chain.speech.since(speechMark)
             records.add(TurnRecord(number, turn.say, elapsedMs, tools, created.size, reply.content, slow,
