@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import org.json.JSONObject
@@ -14,6 +15,8 @@ class WorkspaceSummaryTool(
     private val project: String,
     private val now: () -> Long = System::currentTimeMillis
 ) : ChatTool {
+    override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
+        resources = setOf(CapabilityResource.PATHS))
     override val spec: ToolSpec get() = specification
 
     override fun execute(argumentsJson: String): String {

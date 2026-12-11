@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.tool.github
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -15,6 +16,7 @@ import java.util.concurrent.TimeUnit
 
 /** Read-only public GitHub API, without the user's Git or GitHub credentials. */
 class PublicRepositoryTool(private val cancellation: CancelSignal, private val http: OkHttpClient = client) : ChatTool {
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.NETWORK))
     override val spec = ToolSpec("github_repository", ModelText.text("tool/github_repository/description"), listOf(
         ToolParam("query", ModelText.text("tool/github_repository/param/query"), required = false),
         ToolParam("repo", ModelText.text("tool/github_repository/param/repo"), required = false),

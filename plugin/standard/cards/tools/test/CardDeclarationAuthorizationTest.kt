@@ -63,6 +63,7 @@ class CardDeclarationAuthorizationTest {
             origin: String,
             enabled: () -> Boolean,
             effect: (JSONObject) -> WorkspaceToolEffect,
+            metadata: com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata,
             call: (JSONObject) -> String
         ) = unsupported("register")
 

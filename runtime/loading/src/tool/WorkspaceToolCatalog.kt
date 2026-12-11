@@ -10,6 +10,7 @@ interface WorkspaceToolCatalog : CompanyToolCatalog, WorkspaceCardCatalog, Works
                  enabled: () -> Boolean = { true })
     fun register(spec: ToolSpec, origin: String, enabled: () -> Boolean,
                  effect: (JSONObject) -> WorkspaceToolEffect = { WorkspaceToolEffect.UNKNOWN },
+                 metadata: CapabilityMetadata = CapabilityMetadata(),
                  call: (JSONObject) -> String)
     val tools: List<ChatTool>
     fun invokeWithOutcome(name: String, arguments: JSONObject): ToolExecution

@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.loading.tool.MaintainedCards
 
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -23,6 +24,7 @@ import java.time.Duration
 
 /** Public repository metadata for the assistant. */
 class GitHubTool(private val cards: MaintainedCards, private val writes: GitHubWrites? = null) : ChatTool {
+    override val metadata = CapabilityMetadata(resources = setOf(CapabilityResource.NETWORK))
     override val spec = ToolSpec("github", ModelText.text("tool/github/description"),listOf(
         ToolParam("kind",ModelText.text("tool/github/param/kind"),choices=listOf("issues","pulls","releases","sync","create_issue","update_issue","comment","publish_card")),
         ToolParam("repo",ModelText.text("tool/github/param/repo"),false),

@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -91,8 +92,9 @@ class WorkspaceTools(
         entries[name]?.effect?.invoke(arguments) ?: WorkspaceToolEffect.UNKNOWN
 
     override fun register(spec: ToolSpec, origin: String, enabled: () -> Boolean,
-                 effect: (JSONObject) -> WorkspaceToolEffect, call: (JSONObject) -> String) =
+                 effect: (JSONObject) -> WorkspaceToolEffect, metadata: CapabilityMetadata, call: (JSONObject) -> String) =
         register(object : ChatTool {
+            override val metadata = metadata
             override val spec = spec
             override fun execute(argumentsJson: String) = call(JSONObject(argumentsJson))
         }, origin, effect, enabled)

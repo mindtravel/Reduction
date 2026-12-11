@@ -29,7 +29,7 @@ data class ToolExecution(
     }
 }
 
-interface ChatTool {
+interface ChatTool : CapabilityDeclaring {
     val spec: ToolSpec
     fun execute(argumentsJson: String): String
     fun executeWithOutcome(argumentsJson: String): ToolExecution = ToolExecution(execute(argumentsJson))

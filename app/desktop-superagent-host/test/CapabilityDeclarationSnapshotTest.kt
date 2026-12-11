@@ -8,7 +8,9 @@ import com.mindtravel.reduction.plugin.tool.search.WebSearchTool
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
+import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.LongResults
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
@@ -25,18 +27,34 @@ class CapabilityDeclarationSnapshotTest {
         override fun execute(argumentsJson: String) = "fixture"
     }
 
+    private fun registry() = ToolRegistry(listOf(
+        tool(WorkspaceReadTool.specification),
+        tool(CardTool.workspaceDeclaration(PromptPack)),
+        tool(CardReadTools.searchSpec),
+        tool(CardReadTools.readSpec),
+        tool(WebSearchTool { emptyList() }.spec),
+        tool(WorkspaceResearchTools.paperSpec),
+        tool(WorkspaceResearchTools.discoverySpec),
+        tool(WorkspaceMaterialTools.organizeSpec),
+        tool(SubmitReplyTool().spec)
+    ), LongResults())
+
+    private fun parameter(param: ToolParam): String =
+        listOf(param.name, param.required.toString(), param.jsonType.wire,
+            param.items?.wire.orEmpty(), param.otherTypes.joinToString(",") { it.wire }).joinToString(":") +
+            if (param.fields.isEmpty()) "" else "{" + param.fields.joinToString(";") { parameter(it) } + "}"
+
+    @Test fun everyExistingDeclarationKeepsItsParameterNamesRequirednessAndTypes() {
+        val canonical = registry().specs().joinToString("\n") { spec ->
+            spec.name + "(" + spec.parameters.joinToString(";") { parameter(it) } + ")"
+        }
+        // Captured from the declarations before the capability table was removed.
+        assertEquals("7a3cc43984faff17f04c2a5f9e19c726bbce5cbbbe8837124361aa2518807773",
+            ModelText.sha256(canonical))
+    }
+
     @Test fun everyExistingDeclarationKeepsItsNameAndRequiredArguments() {
-        val registry = ToolRegistry(listOf(
-            tool(WorkspaceReadTool.specification),
-            tool(CardTool.workspaceDeclaration(PromptPack)),
-            tool(CardReadTools.searchSpec),
-            tool(CardReadTools.readSpec),
-            tool(WebSearchTool { emptyList() }.spec),
-            tool(WorkspaceResearchTools.paperSpec),
-            tool(WorkspaceResearchTools.discoverySpec),
-            tool(WorkspaceMaterialTools.organizeSpec),
-            tool(SubmitReplyTool().spec)
-        ), LongResults())
+        val registry = registry()
 
         val expected = linkedMapOf(
             "read" to emptyList<String>(),

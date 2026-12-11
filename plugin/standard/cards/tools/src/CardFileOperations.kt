@@ -7,6 +7,7 @@ import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapsh
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -144,6 +145,8 @@ open class CardFileOperations(
     fun tool(settings: WorkspaceDirectoryGrants): ChatTool = tool(settings,null)
 
     override fun tool(settings: WorkspaceDirectoryGrants, commit: CardCommit?): ChatTool = object : ChatTool {
+        override val metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+            resources = setOf(CapabilityResource.PATHS))
         private var image: ChatImage? = null
         override fun pictures(): List<ChatImage> = listOfNotNull(image).also { image = null }
         override val spec = ToolSpec("card_files", "CARD 电脑端文件工具。挂载原件、列出或读取附件，或导出卡片并返回交付文件的绝对路径。", listOf(

@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.shellPath
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -46,6 +47,8 @@ internal class WorkspaceBash(
     private val shellDefaultTimeoutSeconds: Int = 35,
     private val shellMaximumTimeoutSeconds: Int = 300,
 ) : WorkspaceShellTool {
+    override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
+        resources = setOf(CapabilityResource.PATHS, CapabilityResource.PROCESS))
     private val nativeWorkPath:String? by lazy { workingDirectory?.let { platform.shellPath(it.path) } }
     override fun beginNode() = cards.beginNode()
     override var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null

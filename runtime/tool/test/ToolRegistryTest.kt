@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.runtime.tool
 
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityProfile
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityProfiler
-import com.mindtravel.reduction.runtime.tool.registry.CapabilityRisk
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityResource
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.tool.registry.ConfirmationGate
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -15,10 +15,22 @@ import org.junit.Test
 
 class ToolRegistryTest {
 
-    private class Echo : ChatTool {
+    private class Echo(private val declared: CapabilityMetadata = CapabilityMetadata()) : ChatTool {
         override val spec = ToolSpec("echo", "repeats", "text", "what to repeat")
+        override val metadata = declared
         override fun execute(argumentsJson: String) = argumentsJson
         override fun describe(argumentsJson: String) = "重复一句话"
+    }
+
+    private class Named(name: String, private val declared: CapabilityMetadata = CapabilityMetadata()) : ChatTool {
+        override val spec = ToolSpec(name, "repeats", "text", "what to repeat")
+        override val metadata = declared
+        override fun execute(argumentsJson: String) = argumentsJson
+    }
+
+    private class Plain : ChatTool {
+        override val spec = ToolSpec("plain", "repeats", "text", "what to repeat")
+        override fun execute(argumentsJson: String) = argumentsJson
     }
 
     @Test
@@ -59,13 +71,33 @@ class ToolRegistryTest {
     @Test
     fun theRegistryUsesTheSharedConfirmationGateForIrreversibleTools() {
         val registry = ToolRegistry(
-            listOf(Echo()),
-            confirmation = ConfirmationGate { _, _ -> false },
-            profile = CapabilityProfiler { CapabilityProfile(risk = CapabilityRisk.IRREVERSIBLE) }
+            listOf(Echo(CapabilityMetadata(risk = CapabilityRisk.IRREVERSIBLE))),
+            confirmation = ConfirmationGate { _, _ -> false }
         )
         val result = registry.executeWithOutcome("echo", """{"text":"x"}""")
         assertEquals(ToolExecution.Status.FAILED, result.status)
         assertEquals("denied", result.errorCode)
+    }
+
+    @Test
+    fun declarationsComeFromTheToolNotItsName() {
+        val read = Named("same", CapabilityMetadata(risk = CapabilityRisk.READ,
+            resources = setOf(CapabilityResource.PATHS)))
+        val irreversible = Named("same", CapabilityMetadata(risk = CapabilityRisk.IRREVERSIBLE))
+
+        val gates = mutableListOf<String>()
+        val confirmation = ConfirmationGate { capability, _ -> gates += capability.name; false }
+        assertEquals("denied", ToolRegistry(listOf(irreversible), confirmation = confirmation)
+            .executeWithOutcome("same", "{}").errorCode)
+        assertEquals(listOf("same"), gates)
+        assertEquals(ToolExecution.Status.SUCCEEDED,
+            ToolRegistry(listOf(read), confirmation = confirmation).executeWithOutcome("same", "{}").status)
+
+        assertEquals(CapabilityMetadata(), Plain().metadata)
+        var asked = false
+        ToolRegistry(listOf(Plain()), confirmation = ConfirmationGate { _, _ -> asked = true; false })
+            .executeWithOutcome("plain", "{}")
+        assertTrue(!asked)
     }
 
     @Test

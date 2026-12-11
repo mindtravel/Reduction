@@ -23,6 +23,7 @@ import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.plugin.standard.cards.format.CardTableProblem
@@ -38,6 +39,9 @@ import org.json.JSONObject
 import java.io.File
 
 class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, val prompts: PromptCatalog, private val libraryRoot:File?=null) : ChatTool {
+
+    override val metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+        resources = setOf(CapabilityResource.PATHS), keepsWholeResult = true)
 
     private val libraryEditing=libraryRoot!=null
     private val storage = files.tool(settings)

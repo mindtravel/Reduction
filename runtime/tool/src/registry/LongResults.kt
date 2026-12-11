@@ -2,6 +2,8 @@ package com.mindtravel.reduction.runtime.tool.registry
 
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -73,6 +75,8 @@ class LongResults {
 
 /** Fetches the rest of a long answer: pieces by number, or the pieces that hold given words. */
 class ReadMoreTool(private val results: LongResults) : ChatTool {
+
+    override val metadata = CapabilityMetadata(provider = CapabilityProvider.HARNESS, keepsWholeResult = true)
 
     override val spec = ToolSpec(
         name = "read_more",

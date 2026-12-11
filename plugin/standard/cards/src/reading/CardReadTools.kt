@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.cards.reading
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -97,6 +98,8 @@ class CardReadTools(
     private fun href(id: String) = "#card=" + URLEncoder.encode(id, "UTF-8").replace("+", "%20")
 
     private fun tool(declaration: ToolSpec, action: (JSONObject) -> ToolExecution): ChatTool = object : ChatTool {
+        override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.CARD,
+            resources = setOf(CapabilityResource.PATHS))
         override val spec = declaration
         override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
         override fun executeWithOutcome(argumentsJson: String): ToolExecution {

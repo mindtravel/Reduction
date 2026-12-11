@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
 import com.mindtravel.reduction.runtime.loading.tool.PdfSource
 
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
@@ -44,6 +45,8 @@ class WorkspaceReadTool(
     private val defaultReference: String = WorkspaceSourcePages.ROOT,
     private val imageEncoder: RasterImageEncoder? = null,
 ) : ChatTool {
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.WORKSPACE,
+        resources = setOf(CapabilityResource.PATHS))
     override val spec get() = specification
 
     companion object {

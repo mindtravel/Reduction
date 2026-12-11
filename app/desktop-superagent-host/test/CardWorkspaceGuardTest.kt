@@ -131,7 +131,7 @@ class CardWorkspaceGuardTest {
 
         fun call(arguments: JSONObject): ToolExecution {
             val id = java.util.UUID.randomUUID().toString()
-            return catalog.execute(ToolCall("call-$id", "card", arguments.toString()), "exec-$id", "request-$id").execution
+            return catalog.executeTool(ToolCall("call-$id", "card", arguments.toString()), "exec-$id", "request-$id").execution
         }
 
         private fun githubFixture() = object : ChatTool {
