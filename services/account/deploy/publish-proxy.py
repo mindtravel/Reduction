@@ -72,8 +72,10 @@ def verify_account(previous, proposed, previous_path, proposed_path):
 
 
 def publish(expected_hash, evidence, dry_run=False, *, backend=None):
-    with local.open("http://127.0.0.1:18794/Reduction/account/healthz", timeout=5) as response:
-        check(response.status == 200, "Account health failed")
+    request = urllib.request.Request("http://127.0.0.1:18794/Reduction/account/healthz",
+                                     headers={"X-Reduction-Relay": "reduction-relay-v2"})
+    with local.open(request, timeout=5) as response:
+        check(response.status == 200, "Relay health failed")
     return ConfigTransaction(config, lock, backend).run(
         expected_hash, render_account, verify_account, evidence, validate_only=dry_run)
 
