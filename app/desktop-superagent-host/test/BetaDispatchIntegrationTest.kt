@@ -362,6 +362,9 @@ class BetaDispatchIntegrationTest {
             h.await("master saw the follow-up") {
                 h.gateway.masterMessages.any { JSONObject(it).optString("trigger_id") == followUpTrigger }
             }
+            h.await("follow-up answer saved") {
+                h.assistantRows().any { it.getString("content").contains("收到后续要求") }
+            }
             assertEquals(1, h.tickets().size)
 
             val trigger = requireNotNull(h.runtime().store.triggers.get(followUpTrigger))
@@ -558,6 +561,23 @@ class BetaDispatchIntegrationTest {
             }
             h.gateway.workerGate.countDown()
             h.await("ticket ends") { h.runtime().store.tickets.get(ticket.id)?.ended != null }
+        }
+    }
+
+    @Test fun statusQuestionWhileTheWorkerRunsGetsAReplyWithoutEndingTheTicket() {
+        fixture("status-during-work").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+
+            // The worker is still blocked, so the answer must not wait for the ticket to end.
+            h.submit("现在做到哪了？")
+            h.await("status answer") {
+                h.assistantRows().any { it.getString("content").contains("收到后续要求") }
+            }
+            assertEquals(1, h.tickets().size)
+            assertNull(h.runtime().store.tickets.get(ticket.id)?.ended)
         }
     }
 

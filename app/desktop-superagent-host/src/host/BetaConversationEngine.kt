@@ -16,6 +16,8 @@ import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The master session and the inbox the beta conversation writes into. */
@@ -40,6 +42,8 @@ internal class BetaConversationRuntime(
 internal class BetaConversationEngine(
     private val originOf: (String) -> DispatchOrigin? = { null },
     private val relay: BetaConversationRelay? = null,
+    /** A turn that produces no terminal output in this window fails and releases the session. */
+    private val turnTimeoutMs: Long = DEFAULT_TURN_TIMEOUT_MS,
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -109,8 +113,15 @@ internal class BetaConversationEngine(
             relay.cancelTurn(turn)
         }
         try {
-            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer).toCompletableFuture().get()
-            callbacks.onCompleted(turn.answer.get())
+            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer)
+                .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
+            callbacks.onCompleted(turn.answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS))
+        } catch (failure: TimeoutException) {
+            // Release the session so this turn cannot occupy the next one; the user still gets a
+            // readable terminal result instead of waiting forever.
+            runtime.sessions.cancel(runtime.masterId)
+            relay.cancelTurn(turn)
+            callbacks.onFailed(NO_RESULT)
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")
         } catch (failure: CancellationException) {
@@ -154,8 +165,13 @@ internal class BetaConversationEngine(
             if (terminal.compareAndSet(false, true)) answer.completeExceptionally(CancellationException("回复已取消"))
         }
         try {
-            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer).toCompletableFuture().get()
-            callbacks.onCompleted(answer.get())
+            runtime.sessions.prompt(runtime.masterId, request.turnId, prompt, DeliveryMode.Steer)
+                .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
+            callbacks.onCompleted(answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS))
+        } catch (failure: TimeoutException) {
+            runtime.sessions.cancel(runtime.masterId)
+            if (terminal.compareAndSet(false, true)) answer.completeExceptionally(TimeoutException(NO_RESULT))
+            callbacks.onFailed(NO_RESULT)
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")
         } catch (failure: CancellationException) {
@@ -169,5 +185,13 @@ internal class BetaConversationEngine(
             cancelHook.close()
             subscription.close()
         }
+    }
+
+    internal companion object {
+        /** Longer than a normal model round, short enough that a stuck turn releases the next message. */
+        const val DEFAULT_TURN_TIMEOUT_MS = 180_000L
+
+        /** Existing host wording for a turn that produced no answer; no new user-visible text. */
+        const val NO_RESULT = "主会话这一轮没有产生答复"
     }
 }

@@ -160,6 +160,8 @@ val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
     // Blank follows the shipped desktop default; -Pharness=superagent or superagent-beta selects one.
     systemProperty("deliveryBenchmarkHarness", providers.gradleProperty("harness").getOrElse(""))
     systemProperty("deliveryBenchmarkTimeoutMinutes", providers.gradleProperty("timeoutMinutes").getOrElse("40"))
+    // One turn may not wait for its reply longer than this before the case fails with the state it saw.
+    systemProperty("deliveryBenchmarkTurnTimeoutSeconds", providers.gradleProperty("turnTimeoutSeconds").getOrElse("300"))
     systemProperty("deliveryBenchmarkRunsRoot", rootProject.file("dev/local/delivery-benchmarks/runs").absolutePath)
     systemProperty("deliveryBenchmarkCasesFile", rootProject.file("dev/checks/integration/delivery-benchmarks/cases/cases.json").absolutePath)
     systemProperty("deliveryBenchmarkProjectRoot", rootProject.projectDir.absolutePath)
