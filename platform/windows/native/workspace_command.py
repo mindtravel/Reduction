@@ -79,6 +79,12 @@ def acl(path, *arguments):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
+def junction(link, target):
+    """Point one staged name at another without copying; a ticket draft is one place for /workspace and /work."""
+    subprocess.run([SYSTEM / "cmd.exe", "/c", "mklink", "/J", str(link), str(target)], check=True,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
+
+
 def bundled_git():
     """The Git executable declared by the packaged runtime manifest."""
     return bundled_git_executable(HERE / "git")
@@ -106,13 +112,12 @@ def git_runtime():
 def verify_git(argv, cwd, roots, mounts, mapped, execute):
     if len(argv) != 3 or argv[2] not in ("write", "read"):
         raise ValueError("Invalid native Git verification request")
-    targets = []
+    # Only the ticket directory is a Git repository. The optional workspace root is still
+    # checked against the current grant, but it is never initialized or verified.
     if argv[1]:
         root = local(argv[1])
         if root not in roots or (argv[2] == "write" and not roots[root]):
             raise PermissionError("Git root is outside the current grant")
-        if argv[2] == "write":
-            targets.append(root)
 
     def owner(path):
         parents = [root for root in mounts if path.is_relative_to(root)]
@@ -153,7 +158,7 @@ def verify_git(argv, cwd, roots, mounts, mapped, execute):
         return rec
 
     configs = []
-    for at in dict.fromkeys([*targets, cwd]):
+    for at in (cwd,):
         if capture(at) is not None:
             raise ValueError("Git verification root is not a directory")
         marker = at / ".git"
@@ -170,8 +175,6 @@ def verify_git(argv, cwd, roots, mounts, mapped, execute):
         gitdir = marker if value is None else directory_pointer(marker, value, "gitdir: ")
         if not isinstance(capture(gitdir / "HEAD"), bytes):
             raise ValueError("Invalid Git HEAD in the workspace")
-        if at != cwd:
-            continue
         common = gitdir
         pointer = gitdir / "commondir"
         data = capture(pointer)
@@ -225,6 +228,24 @@ def verify_git(argv, cwd, roots, mounts, mapped, execute):
 
 
 SHELL_TOKEN = re.compile(r"[A-Za-z0-9-]{1,128}")
+WORKSPACE_ALSO = "/workspace-also/"
+
+
+def mount_component(target):
+    """Return the single name after /workspace-also/, rejecting anything that could escape it."""
+    if type(target) is not str or not target.startswith(WORKSPACE_ALSO):
+        raise ValueError("Invalid workspace mount path")
+    name = target[len(WORKSPACE_ALSO):]
+    if not name or name in (".", "..") or any(
+            character in "/\\\0" or ord(character) < 0x20 or ord(character) == 0x7f for character in name):
+        raise ValueError("Invalid workspace mount path")
+    if len(name.encode("utf-8")) > 255:
+        raise ValueError("Invalid workspace mount path")
+    return name
+
+
+def overlaps(first, second):
+    return first == second or first.is_relative_to(second) or second.is_relative_to(first)
 
 
 def frame(data):
@@ -278,23 +299,55 @@ def _run_shell(data):
         raise ValueError("Invalid execution environment")
     if environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").strip():
         raise ValueError("Windows Shell with blocked applets requires a policy-aware shell")
-    roots = [
-        ("workspace", local(data["workspace"]), data.get("workspaceWritable", False), data.get("excluded", [])),
-        ("work", local(data["work"]), True, []),
-        ("input", local(data["input"]), False, []),
-    ]
-    if type(roots[0][2]) is not bool:
+    workspace = local(data["workspace"])
+    work = local(data["work"])
+    inputs = local(data["input"])
+    writable = data.get("workspaceWritable", False)
+    if type(writable) is not bool:
         raise ValueError("Invalid workspace access")
+    # A ticket without a main workspace uses its draft folder for both /workspace and /work.
+    same_draft = workspace == work
+    if same_draft:
+        writable = True
+    if same_draft:
+        roots = [
+            ("workspace", work, True, data.get("excluded", [])),
+            ("input", inputs, False, []),
+        ]
+    else:
+        roots = [
+            ("workspace", workspace, writable, data.get("excluded", [])),
+            ("work", work, True, []),
+            ("input", inputs, False, []),
+        ]
     extra_mounts = data.get("mounts", [])
     if type(extra_mounts) is not list:
         raise ValueError("Invalid workspace mounts")
-    for index, mount in enumerate(extra_mounts):
+    granted = [(workspace, writable), (work, True)]
+    seen_paths, seen_folded = set(), set()
+    for mount in extra_mounts:
         if type(mount) is not dict or type(mount.get("writable")) is not bool:
             raise ValueError("Invalid workspace mount")
-        if mount.get("path") != "/workspace-roots/" + str(index):
+        target = mount.get("path")
+        name = mount_component(target)
+        folded = name.casefold()
+        if target in seen_paths or folded in seen_folded:
             raise ValueError("Invalid workspace mount path")
-        roots.append(("workspace-roots/" + str(index), local(mount["source"]),
-                      mount["writable"], mount.get("excluded", [])))
+        seen_paths.add(target)
+        seen_folded.add(folded)
+        source = local(mount["source"])
+        if source in (workspace, work, inputs) or overlaps(source, inputs):
+            raise ValueError("Workspace mount duplicates a reserved directory")
+        granted.append((source, mount["writable"]))
+        roots.append(("workspace-also/" + name, source, mount["writable"], mount.get("excluded", [])))
+    access = {}
+    for path, writable_root in granted:
+        access[path] = access.get(path, False) or writable_root
+    writable_roots = [path for path, can_write in access.items() if can_write]
+    readonly_roots = [path for path, can_write in access.items() if not can_write]
+    if any(other == root or other.is_relative_to(root)
+           for root in writable_roots for other in readonly_roots):
+        raise ValueError("A writable workspace contains a read-only mount")
     host_roots = [root for _, root, _, _ in roots]
     holes = []
     for _, root, _, excluded in roots:
@@ -341,6 +394,11 @@ def _run_shell(data):
             acl(stage, "/grant", "*" + sid + ":(OI)(CI)" + ("M" if writable else "RX"))
             if writable:
                 acl(stage, "/setintegritylevel", "(OI)(CI)L", "/T")
+        draft_link = None
+        if same_draft:
+            # /workspace and /work are one place for a ticket without a main workspace.
+            draft_link = tree / "work"
+            junction(draft_link, tree / "workspace")
         scratch = tree / "tmp"
         scratch.mkdir()
         acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M")
@@ -391,7 +449,7 @@ def _run_shell(data):
                     if receipt.get("treeExited") is not True:
                         raise RuntimeError("Native process tree exit was not confirmed")
                     return receipt
-                record = invoke([str(drive / "bin/busybox.exe"), "sh", str(drive / "task")], drive / "work")
+                record = invoke([str(drive / "bin/busybox.exe"), "sh", str(drive / "task")], drive / "workspace")
                 if not record["cancelled"] and not closed.is_set():
                     plans = [(mount, *mount.changes()) for mount in mounts.values()]
                     publish_all(plans, base / "rollback")
@@ -399,6 +457,11 @@ def _run_shell(data):
                     sys.stderr.buffer.write(base64.b64decode(record[stream]))
                 sys.stderr.buffer.flush()
         finally:
+            if draft_link is not None:
+                try:
+                    os.rmdir(draft_link)
+                except OSError:
+                    pass
             observed = sorted(set(record["pids"])) if record else []
             if not observed:
                 observed = [os.getpid()]
