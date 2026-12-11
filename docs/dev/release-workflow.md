@@ -26,6 +26,52 @@ flowchart LR
   Public ==> Verify[公网清单复核]
 ```
 
+## 一份阶段清单，两个入口
+
+所有发版阶段只写在 `dev/release/stages.json`。`release.sh`、`:verifyRelease`、冻结源码检查和 Windows 验收都读这一份清单，不再各自维护列表；新增阶段只改这里和它指名的执行入口。开发目录和发版目录走同一条路：开发时用固定入口跑单个阶段，发版时同一阶段由 `release.sh check` 或 `ship` 用完全相同的方式调用。
+
+```mermaid
+flowchart LR
+  M["dev/release/stages.json<br/>一份阶段清单"] ==> D["开发入口<br/>release.sh stage NAME"]
+  M ==> R["发版入口<br/>release.sh check / ship"]
+  M ==> G[":verifyRelease<br/>Gradle 门禁"]
+  M ==> F["冻结源码检查<br/>check_frozen_source.py"]
+  M ==> W["Windows 验收<br/>windows_checks.py"]
+  D ==> S["同一执行入口"]
+  R ==> S
+  G ==> S
+  F ==> S
+  W ==> S
+```
+
+| 阶段 | 执行入口 | 清单里的 surface |
+| --- | --- | --- |
+| `doctor` | `bash dev/release/release.sh doctor` | `release` |
+| `check` | `bash dev/release/release.sh check` | `release` |
+| `internal` | `bash dev/release/release.sh internal` | `release` |
+| `quick` | `bash dev/release/release.sh quick` | `release` |
+| `prepare` | `bash dev/release/release.sh prepare CHANNEL VERSION --candidate SHA256` | `release` |
+| `install` | `bash dev/release/release.sh install CHANNEL VERSION` | `release` |
+| `promote` | `bash dev/release/release.sh promote CHANNEL VERSION --candidate SHA256` | `release` |
+| `verify` | `bash dev/release/release.sh verify CHANNEL VERSION` | `release` |
+| `quick-ui` | `dev/release/run_release_gate.py quick` | `gate` |
+| `frontend` | `dev/release/run_release_gate.py frontend` | `gate` |
+| `python-tests` | `dev/release/run_release_gate.py python` | `gate` / `frozen` |
+| `generated-sources` | `dev/release/run_release_gate.py generated` | `gate` / `frozen` |
+| `windows-checks` | `dev/release/windows_checks.py run`（检查清单由阶段指向 `dev/checks/platform/windows/checks.json`） | `windows` |
+
+开发时跑单个阶段：
+
+```bash
+bash dev/release/release.sh stage --list
+bash dev/release/release.sh stage quick-ui
+bash dev/release/release.sh stage python-tests --frozen
+```
+
+`--frozen` 先按发版流程生成不含 `.git` 的源码快照，再在快照里执行同一阶段，只转发流水线白名单里的环境变量。`stage python-tests` 与 `check_frozen_source.py` 默认运行清单里所有标了 `frozen` 的阶段；`stage NAME --frozen` 可指定其中任意一个阶段。`python3 dev/release/stages.py check` 检查清单里的每个阶段都有执行入口、每个执行入口都在清单里。
+
+门禁、Windows 验收和本机安装使用同一个候选摘要：`:verifyRelease` 的结论按候选摘要写入内部回执，`prepare` 把同一 `candidate.json` 传给产物构建并复用候选里的桌面分发，Windows 回执绑定被检查 ZIP 的摘要与源码身份，`install` 核对封存 ZIP 的摘要后才执行安装。这些绑定由 `dev/release/test_stage_manifest.py`、`test_channel_promotion.py` 和 `test_release_entry.py` 锁住。
+
 ## Beta 与 Stable
 
 `beta` 是日常使用的内测通道，`stable` 是正式通道。beta 使用 `beta/manifest.json`，stable 继续使用根目录的 `manifest.json`。两者各自封存、各自更新，互不改动对方的地址、封存或公开指针。

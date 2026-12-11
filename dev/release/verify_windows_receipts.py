@@ -11,9 +11,9 @@ CHECKS_FILE = Path(__file__).resolve().parents[2] / "dev/checks/platform/windows
 SUITES = ("Package", "Interactive")
 
 
-def load_check_definitions():
+def load_check_definitions(path=CHECKS_FILE):
     """Read the one Windows acceptance list shared with the PowerShell runner."""
-    definitions = json.loads(CHECKS_FILE.read_text(encoding="utf-8"))
+    definitions = json.loads(Path(path).read_text(encoding="utf-8"))
     ids = set()
     for definition in definitions:
         check_id, suite = definition.get("id"), definition.get("suite")
