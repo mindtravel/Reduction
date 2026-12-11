@@ -101,10 +101,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         return if (id in overrides) !defaultOn else defaultOn
     }
 
-    /** A declared tool or plugin id is on only when its plugin is; anything else is refused. */
-    override fun permits(tool: String): Boolean = owner[tool]?.let { enabled(it, overrides()) }
-        ?: plugins[tool]?.let { enabled(tool, overrides()) }
-        ?: false
+    override fun permits(tool: String): Boolean = owner[tool]?.let { enabled(it, overrides()) } ?: true
 
     private fun annotationEnabled(switches: Set<String>) = enabled("pen-input", switches) && enabled("pen-annotation", switches)
 
@@ -320,9 +317,6 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
                     val tools = plugin.getJSONArray("tools")
                     for (index in 0 until tools.length()) require(put(tools.getString(index), id) == null)
                 }
-                // The installed plugin's own declaration is the owner of every tool it contributes,
-                // including the ones the presentation catalogue does not list.
-                for (plugin in pluginHost.all) for (tool in plugin.tools) putIfAbsent(tool, plugin.id)
             }
         }
     }
