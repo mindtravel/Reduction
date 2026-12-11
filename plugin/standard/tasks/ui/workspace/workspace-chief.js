@@ -43,7 +43,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const taskStates=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
   let screen='tasks',space,offset=0,revision=0,timer,last='';
   let nativeQuery=null;
-  let managementView,managementGeneration=0;
   let folderTaskView=false,folderTasksReturnFocus=null;
   const { api, workspaceArgs } = createWorkspaceClient(desktop);
   let folderRows=new Map(), folderRowsRevision=0;
@@ -199,20 +198,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.addEventListener('workspace-bindings-saved',()=>{
     refreshFolderRows();
-    if(screen==='management' && folderTaskView)go('tasks');
   });
   new IntersectionObserver(entries=>{
     clearInterval(timer);
     if(entries[0].isIntersecting && desktop && folderTaskView){ refresh();timer=setInterval(refresh,4000); }
   }).observe(panel);
   function go(next) {
-    const previousManagement=managementView;managementView=undefined;previousManagement?.dispose();managementGeneration++;
     content.classList.remove('native-workspace');
     panel.classList.toggle('ledger-full',next==='tasks' && space?.protocol==='superagent-workspace-v1');
     if(next==='tasks')nativeQuery=null;
     screen=next;revision++;fetching='';last='';content.replaceChildren();actions.replaceChildren();crumbs.replaceChildren();notice.textContent='';
     page.removeAttribute('aria-busy');
-    if(next==='tasks'||next==='management')header.append(actions);
+    if(next==='tasks')header.append(actions);
     header.hidden=false;panel.scrollTop=0;
     crumbs.append(button('任务',()=>closeFolderTasks(),'text-btn chief-crumb-home'));
     if(next!=='tasks' || space){
@@ -227,40 +224,16 @@ document.addEventListener('DOMContentLoaded', () => {
       crumbs.append(separator(),workspace);
       if(next==='tasks')workspace.setAttribute('aria-current','page');
       else {
-        const current=make('span',next==='management'?'设置':'任务详情','chief-crumb-current');
+        const current=make('span','任务详情','chief-crumb-current');
         current.setAttribute('aria-current','page');
         crumbs.append(separator(),current);
       }
     }
     title.hidden=false;
     page.dataset.screen=next;
-    title.textContent=next==='tasks'?(desktop?display(space)+' · 任务':'工作区任务'):(desktop?display(space)+' · 设置':'工作区管理');
-    if(next==='tasks' && space?.protocol==='superagent-workspace-v1'){
-      actions.append(button('刷新',refresh,'text-btn'));
-      const settings=button(desktop?'设置':'管理',()=>{go('management');},'text-btn');settings.dataset.openManagement='true';actions.append(settings);
-    }
+    title.textContent=desktop?display(space)+' · 任务':'工作区任务';
+    if(next==='tasks' && space?.protocol==='superagent-workspace-v1')actions.append(button('刷新',refresh,'text-btn'));
     if(desktop && folderTaskView && next==='tasks')actions.prepend(button('关闭',closeFolderTasks,'text-btn'));
-    if(next==='management'){
-      const generation=managementGeneration,binding=space;
-      notice.textContent=desktop?'正在读取设置…':'正在读取工作区管理…';
-      import('./superagent-panel/host.js').then(module=>{
-        if(generation!==managementGeneration||screen!=='management'||space!==binding)return;
-        notice.textContent='';
-        managementView=module.mountSuperAgentPanel({binding,request:body=>api('panel',body),
-          onClose:()=>{
-            if(!managementView)return;
-            managementView=undefined;
-            go('tasks');
-            actions.querySelector('[data-open-management]')?.focus({preventScroll:true});
-          }});
-        if(desktop){
-          const heading=managementView.element.querySelector('.superagent-panel-title h2');
-          if(heading)heading.textContent=display(space)+' · 设置';
-          if(managementView.frame)managementView.frame.title=display(space)+' · 设置';
-        }
-      }).catch(error=>{if(generation===managementGeneration)showError(error);});
-      return;
-    }
     refresh();
   }
   let fetching='';
