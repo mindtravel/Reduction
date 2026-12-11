@@ -75,7 +75,15 @@ class RelayGateTest {
         assertEquals(401, request("/personal/exchange").statusCode())
         assertEquals(401, request("/personal/exchange", "Bearer " + "0".repeat(64)).statusCode())
         val credential = requireNotNull(exchange.relayCredential())
-        assertEquals(401, request("/personal/parts", "Bearer " + credential.dropLast(1) + "f").statusCode())
+        // Change the last hex digit to a fixed different one, so this never becomes "no change".
+        val changed = credential.dropLast(1) + if (credential.last() == '0') '1' else '0'
+        assertEquals(401, request("/personal/parts", "Bearer $changed").statusCode())
+        // A carried credential whose length differs, whose scheme case differs, or whose token is
+        // empty is refused before the business handler. (The hex token itself is case-insensitive.)
+        assertEquals(401, request("/personal/parts", "Bearer ${credential}0").statusCode())
+        assertEquals(401, request("/personal/parts", "Bearer ${credential.dropLast(1)}").statusCode())
+        assertEquals(401, request("/personal/parts", "bearer $credential").statusCode())
+        assertEquals(401, request("/personal/parts", "Bearer ").statusCode())
         assertEquals(0, delivered.get())
     }
 

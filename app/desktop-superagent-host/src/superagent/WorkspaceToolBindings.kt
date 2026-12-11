@@ -100,7 +100,7 @@ internal class WorkspaceToolBindings(
                 .filter { it in MAIN_SESSION_TOOLS }.toSet() + "submit_reply"
         ) else ToolGroup(
             "harness.worker.mutate", CapabilityProvider.HARNESS, CapabilityRisk.MUTATE,
-            (if (child == null) OrchestrationTools.roleToolNames(worker = true) else emptySet<String>()) +
+            (if (child == null) OrchestrationTools.roleToolNames(worker = true) + "skill" else emptySet<String>()) +
                 (if (managedJobs == null) emptySet() else WorkspaceToolPolicy.JOB_TOOLS.map { it.name }.toSet()) +
                 (if (childService == null) emptySet() else WorkspaceToolPolicy.CHILD_TOOLS.map { it.name }.toSet())
         )
@@ -209,10 +209,10 @@ internal class WorkspaceToolBindings(
             (if (managedJobs==null) emptyList() else WorkspaceToolPolicy.JOB_TOOLS).plus(if (childService==null) emptyList() else WorkspaceToolPolicy.CHILD_TOOLS)
         val allExtraNames: Set<String> = allExtraSpecs.mapTo(linkedSetOf()) { it.name }
         fun extraSpecs(): List<ToolSpec> = allExtraSpecs.filter { roleGrants().permitsTool(it.name) && harnessAllows(it.name) }
-        // The main session sees only the engine tools its own group carries; a worker keeps every
-        // declaration it was given (a model-visible tool may still be refused when a call runs).
+        // Every role sees only the engine tools its own group carries: a tool the ticket does not
+        // grant is neither listed nor callable, and the workspace's own deny list still applies.
         val visibleCore = object : HarnessTools {
-            private fun shown(name: String) = !main || harnessAllows(name)
+            private fun shown(name: String) = harnessAllows(name)
             override fun declarations(): List<ToolSpec> = core.declarations().filter { shown(it.name) }
             override fun prepare(calls: List<ToolCall>) = core.prepare(calls.filter { shown(it.name) })
             override fun presentation(call: ToolCall) = core.presentation(call)

@@ -53,7 +53,12 @@ internal fun verifyWorkspacePermissions(temp: File) {
     var settings = AppSettings(agentDirectories = dirs)
     var live = named
     var active = true
-    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir), permissions = { live })
+    // This policy is bound to one folder; a second authorized folder is a separate root and is
+    // covered by the opt-in `multi` policy below. Pinning the roots keeps the cross-folder
+    // attach refusal meaningful under the new default that follows every authorized directory.
+    val singleRoot = { listOf(project.canonicalFile.toPath().toRealPath() to false) }
+    val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),
+        roots = singleRoot, permissions = { live })
     val workspace = WorkspaceTools({ live }) { if (!active) throw ToolProblem("permission", "binding changed") }
     var called = 0
     val fields = listOf("list", "source", "deliver", "attach", "rename").map { ToolParam(it, it, false) }

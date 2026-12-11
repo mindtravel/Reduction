@@ -780,6 +780,40 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    /** Upstream's worker prompt says to load the matching skill; the worker's group must allow it. */
+    @Test fun aRealTicketsWorkerCanLoadASkill() {
+        fixture("worker-skill").use { h ->
+            h.gateway.workerCallsFirst = "skill" to JSONObject().put("name", "dsh-superagent-github").toString()
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+            assertTrue("the worker was not offered skill: " + h.gateway.workerTools.first(),
+                h.gateway.workerTools.first().contains("skill"))
+            h.await("the worker loaded the skill and went on") { h.gateway.workerRounds.get() >= 2 }
+            val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
+            assertFalse("the worker's skill was refused: $answer", answer.contains("未授权"))
+            assertTrue("no skill content came back: $answer", answer.contains("dsh-superagent-github"))
+        }
+    }
+
+    /** A workspace's own deny list beats the role's harness group, just as it does for todo. */
+    @Test fun aWorkspaceThatDeniesSkillKeepsItFromTheWorker() {
+        fixture("worker-skill-denied").use { h ->
+            File(h.config, "workflow").mkdirs()
+            File(h.config, "workflow/workspaces.json").writeText(
+                JSONObject().put(DesktopBetaWorkspace.ID, JSONObject().put("denyTools", JSONArray().put("skill"))).toString())
+            com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(h.config)
+            try {
+                h.gateway.workerGate.countDown()
+                h.submit("帮我整理卡片")
+                h.await("the worker ran") { h.gateway.workerTools.isNotEmpty() }
+                assertFalse("a denied skill was still offered", h.gateway.workerTools.first().contains("skill"))
+            } finally {
+                com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(folder.newFolder("bundled-policy-skill"))
+            }
+        }
+    }
+
     /** Upstream's worker prompt tells it to read with orchestrator_read; the ticket's grant must allow it. */
     @Test fun theWorkerCanReadItsOwnTicket() {
         fixture("worker-read").use { h ->
