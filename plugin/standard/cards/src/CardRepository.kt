@@ -286,6 +286,7 @@ class CardRepository(
         val title = path?.substringAfterLast('/')
         if ((request.purpose?.length ?: 0) > MAX_PURPOSE) return editorWriteResult("limit")
         if (request.action == "create") {
+            WorkflowPromptCards.requireEditable(requireNotNull(path), WorkflowPromptCards.Writer.USER)
             val id = CardId.new()
             if (request.rejectExistingPath && cardDestinationOccupied(id, requireNotNull(folder), requireNotNull(title)))
                 return editorWriteResult("path_conflict")
@@ -297,11 +298,13 @@ class CardRepository(
         if (request.action == "restore") {
             val info = trashInfo(requireNotNull(request.trashId)) ?: return editorWriteResult("not_found")
             if (isProgramCard(info.cardId.value) || isProgramCard(info.path)) return editorWriteResult("invalid")
+            WorkflowPromptCards.requireEditable(path ?: info.path, WorkflowPromptCards.Writer.USER)
             return applyEditorLifecycle(request.action, request.operationId, null, null, request.trashId, folder, title)
         }
         val current = card(requireNotNull(request.cardId)) ?: return editorWriteResult("not_found")
         if (isProgramCard(current.id.value) || isProgramCard(current.path)) return editorWriteResult("invalid")
         if (request.revision != current.lifecycleRevision()) return editorWriteResult("version_conflict")
+        WorkflowPromptCards.requireEditable(path ?: current.path, WorkflowPromptCards.Writer.USER)
         if (request.action != "save") {
             return applyEditorLifecycle(request.action, request.operationId, current.id, request.revision, null, folder, title)
         }
@@ -330,6 +333,7 @@ class CardRepository(
     @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null): Boolean {
         val path = cleanName(to) ?: return false
         if (isProgramCard(from) || isProgramCard(path)) return false
+        WorkflowPromptCards.requireEditable(path, WorkflowPromptCards.Writer.USER)
         val receipt = try {
             store.transaction {
                 val row = findCard(from) ?: return@transaction null
@@ -346,6 +350,7 @@ class CardRepository(
 
     @JvmOverloads fun delete(name: String, expectedRevision: String? = null): Boolean {
         if (isProgramCard(name)) return false
+        WorkflowPromptCards.requireEditable(name, WorkflowPromptCards.Writer.USER)
         val receipt = store.transaction {
             val row = findCard(name) ?: return@transaction null
             trashCard(row.id,expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
@@ -362,6 +367,7 @@ class CardRepository(
         val receipt = store.transaction {
             val entry = trashedCard(trashId) ?: return@transaction null
             if (isProgramCard(entry.card.path)) return@transaction null
+            WorkflowPromptCards.requireEditable(entry.card.path, WorkflowPromptCards.Writer.USER)
             restoreCard(trashId,UUID.randomUUID().toString())
         } ?: return false
         notifyChanges(listOf(receipt.cardId.value))
