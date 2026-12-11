@@ -214,6 +214,20 @@ for line in reversed(lines):
 raise SystemExit(1)
 PY
 }
+log_gate_reused() {
+    python3 -B - "$1" <<'PY'
+import json,sys
+from pathlib import Path
+for line in reversed(Path(sys.argv[1]).read_text(errors="replace").splitlines()):
+    try: record=json.loads(line)
+    except ValueError: continue
+    reused=record.get("gateReused") if isinstance(record, dict) else None
+    if isinstance(reused, str) and reused:
+        print(reused)
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
 ship_receipt_matches() {
     python3 -B - "$1" "$2" "$3" <<'PY'
 import json,sys
@@ -624,7 +638,7 @@ require_clean_tree() {
 }
 
 check() {
-    local log="$STATE/check-internal.log" started status reason candidate
+    local log="$STATE/check-internal.log" started status reason candidate gate_reused no_reuse="${1:-}"
     require_clean_tree
     env_require "${ENV_INTERNAL[@]}"
     mkdir -p "$STATE" || exit 1
@@ -633,8 +647,16 @@ check() {
     REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/check"
     export REDUCTION_TIMING_EVIDENCE
     say "check: gating the current clean source"
-    if ! bash "$ROOT/dev/release/channels.sh" internal >"$log" 2>&1; then
-        status=$?
+    local check_status
+    if [ -n "$no_reuse" ]; then
+        check_status=0
+        bash "$ROOT/dev/release/channels.sh" internal --no-gate-reuse >"$log" 2>&1 || check_status=$?
+    else
+        check_status=0
+        bash "$ROOT/dev/release/channels.sh" internal >"$log" 2>&1 || check_status=$?
+    fi
+    if [ "$check_status" -ne 0 ]; then
+        status="$check_status"
         timing_record check "$started"
         reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
         [ -n "$reason" ] || reason="exit status $status"
@@ -646,6 +668,9 @@ check() {
     candidate="$(log_candidate "$log" || true)"
     [ -n "$candidate" ] || die "check finished without a candidate receipt"
     say "check: candidate $candidate sealed; a following ship reuses it"
+    if gate_reused="$(log_gate_reused "$log" || true)" && [ -n "$gate_reused" ]; then
+        say "check: gate reused $gate_reused"
+    fi
     timing_table
 }
 
@@ -683,8 +708,12 @@ case "$cmd" in
         env_require "${ENV_INTERNAL[@]}"
         with_build_lock bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
     check)
-        [ "$#" -eq 1 ] || die "usage: release.sh check"
-        with_build_lock check ;;
+        case "$#" in
+            1) with_build_lock check ;;
+            2) [ "$2" = --no-gate-reuse ] || die "usage: release.sh check [--no-gate-reuse]"
+               with_build_lock check --no-gate-reuse ;;
+            *) die "usage: release.sh check [--no-gate-reuse]" ;;
+        esac ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"

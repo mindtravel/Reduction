@@ -362,9 +362,10 @@ val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
 
 // The release pipeline runs these checks outside :verifyRelease. The gate calls the same
 // commands through dev/release/run_release_gate.py, so exit 0 means the same candidate checks
-// passed. Quick UI needs only Chrome; the frontend journey needs the Windows desktop host,
-// decided by internal_build.frontend_platform_reason. A missing host prints "not-run: <reason>"
-// and fails unless -PallowFrontendNotRun=true explicitly acknowledges it.
+// passed. Quick UI needs only Chrome; the installed-package check starts the packaged host on
+// Windows and calls its loopback bridge without a browser, decided by
+// internal_build.frontend_platform_reason. A missing host prints "not-run: <reason>" and fails
+// unless -PallowFrontendNotRun=true explicitly acknowledges it.
 val releaseGate = file("dev/release/run_release_gate.py")
 val releaseGatePython = providers.environmentVariable("PYTHON").orElse(HostTools.python())
 val releaseGateChecks = ":plugin:standard:cards:format:prepareCardBrowserDependencies"
@@ -383,8 +384,8 @@ val verifyReleaseQuickUi by tasks.registering(Exec::class) {
 
 val verifyReleaseFrontend by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Run the release frontend journey against the packaged desktop host."
-    dependsOn(assembleWebAssets, ":platform:windows:installDist", releaseGateChecks)
+    description = "Check the packaged desktop host over its loopback HTTP bridge without a browser."
+    dependsOn(assembleWebAssets, ":platform:windows:installDist")
     workingDir(rootProject.projectDir)
     inputs.file(releaseGate)
     outputs.upToDateWhen { false }

@@ -714,7 +714,11 @@ def publish_sealed(net, folder, confirm=record_operator):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("internal", help="build and publish changed development inputs to this user's private directory")
+    internal_parser = sub.add_parser(
+        "internal", help="build and publish changed development inputs to this user's private directory")
+    internal_parser.add_argument(
+        "--no-gate-reuse", action="store_true",
+        help="run :verifyRelease even when a matching passed gate receipt exists")
     quick = sub.add_parser("quick", help="build a local candidate from only the lanes the change touches")
     quick.add_argument("--desktop-only", action="store_true",
                        help="never build or require the Android lane")
@@ -804,10 +808,10 @@ def main():
         try:
             with locked(STATE / "internal.lock"):
                 if timing is None:
-                    result = build_internal(ROOT, STATE)
+                    result = build_internal(ROOT, STATE, reuse_gate=not args.no_gate_reuse)
                 else:
                     with timing.phase("internal", parent=None):
-                        result = build_internal(ROOT, STATE, timing)
+                        result = build_internal(ROOT, STATE, timing, reuse_gate=not args.no_gate_reuse)
             status = "passed"
             print(json.dumps(result, ensure_ascii=False))
         finally:

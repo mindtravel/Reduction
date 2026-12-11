@@ -96,7 +96,7 @@ flowchart TD
 | `desktop` | `shared/`、`runtime/`、`plugin/`、`platform/desktop-common/` 等 Kotlin/JVM 源码与打包配置 | 桌面分发（`lib/desktop.jar`） |
 | `android` | `platform/android/`、`device/android/` | 内部 APK |
 | `windows-package` | `platform/windows/`、`device/windows/`、Windows 打包脚本 | Windows ZIP 与 `windows-receipt.json` |
-| `frontend` | `shared/web/`、`plugin/skin/`、`dev/checks/` 前端检查 | 前端旅程与快速 UI 回执 |
+| `frontend` | `shared/web/`、`plugin/skin/`、`dev/checks/` 前端检查 | 安装包 HTTP 检查与快速 UI 回执 |
 
 `windows-package` 的输入哈希包含 `desktop` 的输入，因为 Windows 包内嵌桌面 JAR；桌面一变，Windows 包必须重打，本机安装才会带上这次改动。`frontend` 的输入只算前端自己的路径：只改 Kotlin 时跳过完整前端验收，沿用上一候选的验收产物（快速候选本来就不声称前端门禁已通过）。
 

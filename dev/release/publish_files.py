@@ -105,6 +105,20 @@ def fingerprint(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _prefix_digest(path, size):
+    """Return the SHA-256 of the first ``size`` local bytes for a resume decision."""
+    digest = hashlib.sha256()
+    remaining = size
+    with Path(path).open("rb") as source:
+        while remaining:
+            block = source.read(min(remaining, 1024 * 1024))
+            if not block:
+                _refuse("PB03", f"Candidate became shorter while resuming {Path(path).name}")
+            digest.update(block)
+            remaining -= len(block)
+    return digest.hexdigest()
+
+
 def _refuse(edge, message):
     raise PublishRefused(edge, message)
 
@@ -134,9 +148,9 @@ def _ok(transport, command, edge, message):
     return result
 
 
-def _put(transport, local, remote, edge, message):
+def _put(transport, local, remote, edge, message, offset=0):
     try:
-        transport.put(local, remote)
+        transport.put(local, remote, offset=offset)
     except Exception as error:
         _refuse(edge, f"{message}: {error}")
 
@@ -262,11 +276,19 @@ def _upload(transport, target, folder, files, skipped):
             skipped.add(name)
             continue
         staged = _state(transport, temp)
-        if staged is not None and staged != (size, digest):
-            _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB03", f"Cannot discard a partial upload of {name}")
-            staged = None
-        if staged is None:
-            _put(transport, folder / name, temp, "PB02", f"Cannot upload {name}")
+        if staged != (size, digest):
+            # Resume only when the staged bytes are a true prefix of this source file. A
+            # larger partial, a different file, or a corrupted prefix is removed and
+            # transferred again from the start.
+            offset = 0
+            if staged is not None:
+                staged_size, staged_digest = staged
+                if staged_size < size and _prefix_digest(folder / name, staged_size) == staged_digest:
+                    offset = staged_size
+                else:
+                    _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB03",
+                        f"Cannot discard a partial upload of {name}")
+            _put(transport, folder / name, temp, "PB02", f"Cannot upload {name}", offset=offset)
         staged = _state(transport, temp)
         if staged != (size, digest):
             _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB05", f"Digest mismatch for {name}")
@@ -442,23 +464,29 @@ class SshTransport:
                                 stdin=subprocess.DEVNULL, timeout=self.net.upload_timeout)
         return CommandResult(result.returncode, result.stdout, result.stderr)
 
-    def put(self, local, remote):
+    def put(self, local, remote, offset=0):
         local, remote = str(local), str(remote)
         cwd = None
         if self.net.windows:
             local = subprocess.check_output(["wslpath", "-m", local], text=True).strip()
             cwd = Path(self.net.sftp).parent
-        batch = f"put {_sftp_path(local)} {_sftp_path(remote)}\n"
         for attempt in range(self.net.upload_attempts):
+            # ``reput`` continues at the host file's current size, so a retry after a
+            # timeout keeps the bytes already transferred. ``put`` always rewrites.
+            method = "reput" if offset or attempt else "put"
+            batch = f"{method} {_sftp_path(local)} {_sftp_path(remote)}\n"
             try:
                 subprocess.run([self.net.sftp, *self.net.options, "-q", "-b", "-", self.net.host],
                                input=batch.encode("utf-8"), stdout=subprocess.DEVNULL,
                                cwd=cwd, check=True, timeout=self.net.upload_timeout)
                 return
+            except subprocess.TimeoutExpired:
+                if attempt + 1 == self.net.upload_attempts:
+                    raise
             except subprocess.CalledProcessError as error:
                 if attempt + 1 == self.net.upload_attempts or error.returncode not in (1, 255):
                     raise
-                time.sleep(2 ** attempt)
+            time.sleep(2 ** attempt)
 
     def get(self, url):
         result = self._curl(url, "--write-out", "\n%{http_code}")
