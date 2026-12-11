@@ -21,6 +21,11 @@ internal data class BenchmarkCase(
     val workspace: BenchmarkWorkspace?,
     /** Who the user of this case is and what they want; the simulated user answers questions from it. */
     val persona: String = "",
+    /**
+     * What the simulated user says when a ticket's latest report stops and waits for confirmation
+     * without a registered question. On by default for every case that has a persona.
+     */
+    val questionReply: String = "继续",
     /** A conversation case: the ordered turns of a live dialogue instead of one request. */
     val turns: List<BenchmarkTurn> = emptyList(),
     val cards: List<BenchmarkCardSeed> = emptyList(),
@@ -88,6 +93,7 @@ internal object BenchmarkCases {
                 attachment = attachment,
                 workspace = workspace,
                 persona = row.optString("persona"),
+                questionReply = row.optString("questionReply", "继续"),
                 turns = turns,
                 cards = cards,
                 promptDraft = row.optString("promptDraft").takeIf(String::isNotBlank),

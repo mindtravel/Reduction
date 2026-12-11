@@ -125,6 +125,7 @@ private fun runCase(
             .put("case", case.id).put("tier", case.tier)
             .put("entry", if (attachment == null) "desktop.chat.submitText" else "desktop.chat.submitWithPictures")
             .put("text", case.request ?: "")
+            .put("questionReply", case.questionReply)
             .put("attachment", attachment?.let { file ->
                 JSONObject().put("name", file.name).put("bytes", file.length())
                     .put("sha256", case.attachment!!.sha256).put("mediaType", "text/markdown")
@@ -139,7 +140,7 @@ private fun runCase(
             } ?: JSONObject.NULL)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
-        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.persona, case.request.orEmpty())
+        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.persona, case.request.orEmpty(), case.questionReply)
         delivery.startedNs = System.nanoTime()
         val submitted = if (attachment == null) chain.submitText(requireNotNull(case.request))
         else chain.submitAttachment(case.request.orEmpty(), attachment.name, "text/markdown", attachment.readText())
@@ -657,7 +658,17 @@ private fun verdict(
     val ticket = last?.let { "${it.state}（项目 ${it.project}${if (it.endedReason.isNotBlank()) "，结束原因 ${it.endedReason}" else ""}）" }
         ?: "没有工单"
     val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
+    // A push that never got the ticket moving still counts: the verdict names how many were sent.
+    val stoppedAfter = when {
+        deliveredForVerdict -> null
+        delivery.stoppedAfterPushes != null -> delivery.stoppedAfterPushes
+        delivery.stopPushes.isNotEmpty() && last?.state?.substringAfterLast('/') in setOf("blocked", "failed") ->
+            delivery.stopPushes.size
+        else -> null
+    }
     val stop = when {
+        stoppedAfter != null ->
+            "未交付：第 $stoppedAfter 次推动「${case.questionReply}」后工单仍未完成，最新报告仍在停问"
         delivery.askedTooOften -> "未交付：向用户提问 ${delivery.questions.size} 次，超过 ${DeliveryRun.MAX_QUESTIONS} 次，这一轮提前结束"
         !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
         pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
@@ -686,8 +697,9 @@ private fun verdict(
         appendLine("- 交付：${deliveries.size} 段（工单结束后进入对话；另有受理回执 ${acknowledgements.size} 条）")
         appendLine("- 模型调用：assistant ${digest.assistantCalls} / orchestrator ${digest.orchestratorCalls} / " +
             "worker ${digest.workerCalls} / subagent ${digest.subagentCalls}（worker 调用数即 worker 回合数）")
-        appendLine("- 向用户提问：${delivery.questions.size} 次" + if (delivery.questions.isEmpty()) "" else
-            "（" + delivery.questions.joinToString("；") { plainText(it).take(80) } + "）")
+        appendLine("- 向用户提问：${delivery.userPrompts.size} 次" + if (delivery.userPrompts.isEmpty()) "" else
+            "（" + delivery.userPrompts.joinToString("；") { plainText(it).take(80) } + "）")
+        if (delivery.stopPushes.isNotEmpty()) appendLine("- 停问推动：" + delivery.stopPushes.joinToString("；"))
         appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}" +
             (if (digest.lastInvalidReason.isBlank()) "" else "；最后一条原因：${digest.lastInvalidReason}"))
         appendLine("- 首个偏离：$stop")
