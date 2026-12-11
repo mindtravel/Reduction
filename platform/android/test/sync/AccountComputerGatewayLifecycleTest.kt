@@ -6,9 +6,9 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountResponse
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -42,9 +42,7 @@ class AccountComputerGatewayLifecycleTest {
             transport(signal)
         }, { 0L })
         val sshClosed = AtomicInteger()
-        val ssh = object : PcGateway {
-            override fun isConnected() = false
-            override fun connect(profile: PcProfile) = Unit
+        val ssh = object : TestPcGateway() {
             override fun info(profile: PcProfile) = PcInfo(hostname = "isolated")
             override fun exec(profile: PcProfile, command: String) = error("Unexpected SSH command")
             override fun send(profile: PcProfile, command: String, input: ByteArray) = error("Unexpected SSH send")
