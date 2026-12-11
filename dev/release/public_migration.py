@@ -14,7 +14,7 @@ import tempfile
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from release_protocol import SERVED_ARTIFACT_PATTERNS
+from release_protocol import SERVED_ARTIFACT_PATTERNS, require, sha256_bytes
 
 LEGACY_FRAGMENT_SHA256 = "5dea6fb958a057696a55bf87fb3daa9c54f6a0a65026390b0ebeea511015e420"
 BEGIN = b"    # BEGIN Reduction published downloads\n"
@@ -26,13 +26,8 @@ ARTIFACT_KEYS = {"kind", "name", "sha256", "size", "path"}
 MAX_PLAN = 6 * 1024 * 1024
 
 
-def require(value, message):
-    if not value:
-        raise ValueError(message)
-
-
 def digest(data):
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def canonical(value):

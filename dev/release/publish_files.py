@@ -23,7 +23,8 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 from release_protocol import (MANIFEST_PATTERN, SERVED_ARTIFACT_PATTERNS, VERSION_PATTERN,
-                              parse_manifest, parse_android_update_manifest, require, sha)
+                              parse_manifest, parse_android_update_manifest, require, sha, sha256_bytes,
+                              sftp_path)
 
 DOC = "docs/dev/release-publish.md"
 MANIFEST = "manifest.json"
@@ -102,7 +103,7 @@ def target_for(net):
 
 
 def fingerprint(data):
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def _prefix_digest(path, size):
@@ -447,11 +448,6 @@ sha256sum < manifest.json | cut -d' ' -f1
                 url=target.manifest_url, rolledBackAt=datetime.now(timezone.utc).isoformat())
 
 
-def _sftp_path(path):
-    require(not any(char in path for char in "\r\n\0"), "Invalid SFTP path")
-    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 class SshTransport:
     """The production adapter over the existing authenticated release transport."""
 
@@ -474,7 +470,7 @@ class SshTransport:
             # ``reput`` continues at the host file's current size, so a retry after a
             # timeout keeps the bytes already transferred. ``put`` always rewrites.
             method = "reput" if offset or attempt else "put"
-            batch = f"{method} {_sftp_path(local)} {_sftp_path(remote)}\n"
+            batch = f"{method} {sftp_path(local)} {sftp_path(remote)}\n"
             try:
                 subprocess.run([self.net.sftp, *self.net.options, "-q", "-b", "-", self.net.host],
                                input=batch.encode("utf-8"), stdout=subprocess.DEVNULL,

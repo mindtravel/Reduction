@@ -29,6 +29,15 @@ def sha(path):
         return hashlib.file_digest(f,"sha256").hexdigest()
 
 
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sftp_path(path):
+    require(not any(char in path for char in "\r\n\0"), "Invalid SFTP path")
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def parse_manifest(raw):
     m = json.loads(raw)
     version,code = m["versionName"],m["versionCode"]

@@ -23,6 +23,8 @@ import tempfile
 import uuid
 from contextlib import contextmanager
 
+from release_protocol import sha256_bytes
+
 SCHEMA = 2
 RECEIPT_NAME = ".reduction-install.json"
 INSTALL_FLAGS = ("--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund")
@@ -75,10 +77,6 @@ class Installed:
 def sha256_file(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def sha256_bytes(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def canonical(value):
