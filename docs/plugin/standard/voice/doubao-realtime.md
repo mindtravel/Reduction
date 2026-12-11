@@ -39,17 +39,29 @@ fun synthesize(apiKey: String, text: String, voice: String): ByteArray
 
 连接：WebSocket 文本帧，每帧一个 JSON，按顶层 `type` 区分；请求头 `X-Api-Key`；音频用 Base64 放在 JSON 里。输入 16 kHz PCM，20 ms 一包按实时节奏发送；输出 24 kHz，取 `pcm_s16le`。
 
-| 事 | 做法 | 来源 |
+| 事 | 做法 | 依据 |
 | --- | --- | --- |
-| 听写 | 发 `input_audio_buffer.append`，松手时发 `input_audio_buffer.commit`；取 `conversation.item.input_audio_transcription.completed` 里的文字 | 文档「ASR」「强制判停」 |
-| 照念 | 发 `speech_text_buffer.replacement.append` 逐段送入要念的文字，结束时提交；收 `response.output_audio.delta` | 文档「干预模型回复」：用于“不需要模型闲聊结果、希望直接指定文本合成音频” |
-| 看图成文 | `session.create` 里声明 `extension.video`，发 `input_image_buffer.append`，再让它描述；取 `response.output_text.done` | Mac 分支；模型 `1.3.0.0`，地址 `/api/v3/realtime` |
-| 打断 | 发 `response.cancel`，收 `response.canceled` | 文档「客户端打断」 |
-| 不说话时 | 发 `input_audio_mute.commit`，否则服务端因收不到音频而超时 | 文档「发送音频流」 |
+| 听写 | 连纯识别地址 `/api/v3/speech-to-text/realtime`；`session.create` 里 `type=transcription`，`audio.input.transcription.model=seed-asr-realtime-2.0`，不传 `turn_detection`；发 `input_audio_buffer.append`，松手时发 `input_audio_buffer.commit`；取 `conversation.item.input_audio_transcription.completed` 的 `transcript` | 实测 2026-12-11 |
+| 照念 | 连 `/api/v3/duplex/realtime/dialogue`（模型 `1.2.6.1`）；收到 `session.created` 后发 `input_audio_mute.commit`，再发 `speech_text_buffer.commit` 带 `text`；收 `response.output_audio.delta`，到 `response.done` 结束 | 实测 2026-12-11 |
+| 看图成文 | 连 `/api/v3/realtime`（模型 `1.3.0.0`），`session.create` 里声明 `extension.video`，发 `input_image_buffer.append`，再让它描述；取 `response.output_text.done` | Mac 分支；未实测 |
+| 打断 | 发 `response.cancel`，收 `response.canceled` | 实测 |
 
-听写和照念都有专用事件，**不需要靠提示词约束**。只有看图成文需要一句指令，它的初稿放在「提示词/草稿」由你定稿。
+听写和照念都有专用做法，**不需要靠提示词约束**。只有看图成文需要一句指令，它的初稿放在「提示词/草稿」由你定稿。
 
-听写之后豆包会自己开始作答；我们在拿到听写文字后立即 `response.cancel`，并丢弃这一轮的 `response.output_*`。备选：若只需要听写，改连同一平台的纯识别地址 `/api/v3/speech-to-text/realtime`（`session.type=transcription`，模型 `seed-asr-realtime-2.0`，不传 `turn_detection` 即手动分句），它根本不会作答。两种在实测后二选一，不同时保留。
+### 实测结论（2026-12-11，用你的 Key）
+
+让它念“报销单由项目经理确认，超过五千元还要财务复核。”，再把这段语音送回去听写：
+
+| 项 | 结果 |
+| --- | --- |
+| 照念 | `speech_text_buffer.commit` 出声，4.2 秒音频，首包 0.31 秒。文档写的 `speech_text_buffer.replacement.*` 在没有进行中的回答时**不出声**（它只用来替换模型正在说的话） |
+| 照念是否逐字 | 是：纯识别听回来是“报销单由项目经理确认，超过5000元还要财务复核。” |
+| 纯识别听写 | 正确，提交后 0.84 秒出结果；它不会作答 |
+| 对话模型听写 | 提交后 0.54 秒出结果，但把“报销单”听成了“爆笑单”，并且已经开始自己作答（取消后没有音频漏出） |
+| 字段名 | 对话模型的听写文字在 `text`；纯识别在 `transcript`；音频块在 `delta` |
+| 上行保活 | 念稿时发 `input_audio_mute.commit` 即可，不必持续送静音帧 |
+
+所以听写走纯识别地址（更准，而且根本不会作答），照念走对话地址。两件事各开一条连接。
 
 ## 状态
 
@@ -100,8 +112,6 @@ stateDiagram-v2
 
 ## 待实测
 
-- 听写后取消作答是否干净（不漏出半句音频、不计多余费用），否则改用纯识别地址。
-- `speech_text_buffer.replacement.*` 是否逐字照念，长段文字是否需要分句送入。
-- 一次连接能否在听写和念稿之间反复切换，还是各开一条。
-- 看图成文所用模型 `1.3.0.0` 与听写/念稿文档里的 `1.2.6.1` 是否需要分两条连接。
-- 你的账号是否已开通这些模型。
+- 长段回答是否要分句送入，以及分句之间的停顿是否自然。
+- 看图成文整条路（模型 `1.3.0.0`）。
+- 真机麦克风下的听写准确度和你的听感。
