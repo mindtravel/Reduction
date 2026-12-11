@@ -27,14 +27,6 @@
       "entries": {"release": ["dev/release/release.sh", "install"]}
     },
     {
-      "id": "promote",
-      "entries": {"release": ["dev/release/release.sh", "promote"]}
-    },
-    {
-      "id": "verify",
-      "entries": {"release": ["dev/release/release.sh", "verify"]}
-    },
-    {
       "id": "quick-ui",
       "gradleTask": "verifyReleaseQuickUi",
       "entries": {"gate": ["dev/release/run_release_gate.py", "quick"]}

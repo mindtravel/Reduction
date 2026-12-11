@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 import bundle_windows_cards
+from package_inputs import DISTRIBUTION_MODULES, normalize_distribution
 from requirements import load_requirements
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -151,15 +152,6 @@ def check_signing(failures, properties_path=None, keytool=None, now=None):
     return f"{values['keyAlias']} valid until {expiry:%Y-%m-%d}"
 
 
-# Distribution names -> the module that must import cleanly in the packaged Python runtime.
-RUNTIME_MODULES = {
-    "beautifulsoup4": "bs4",
-    "soupsieve": "soupsieve",
-    "typing_extensions": "typing_extensions",
-    "pillow": "PIL",
-    "pypandoc_binary": "pypandoc",
-    "pymupdf": "pymupdf",
-}
 REQUIREMENTS = ROOT / "dev/release/windows-runtime-requirements.txt"
 
 
@@ -175,9 +167,10 @@ def check_runtime_imports(failures):
         return
     modules = []
     for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
-        name = re.split(r"[=<>!\[; ]", line.strip(), maxsplit=1)[0].lower()
-        if name in RUNTIME_MODULES:
-            modules.append(RUNTIME_MODULES[name])
+        name = normalize_distribution(re.split(r"[=<>!\[; ]", line.strip(), maxsplit=1)[0])
+        module = DISTRIBUTION_MODULES.get(name)
+        if module:
+            modules.append(module)
     for module in modules:
         result = subprocess.run([sys.executable, "-c", f"import {module}"],
                                 capture_output=True, text=True, timeout=120)

@@ -107,7 +107,6 @@ class PhoneAccountPairingTest {
             override fun send(profile: PcProfile,command: String,input: ByteArray) = error("Unexpected SSH send")
             override fun pairedHostKey(profile: PcProfile) = "fixture-ssh-pin"
             override fun publicKey() = "isolated-account-phone-public-key"
-            override fun watchUpdates(profile: PcProfile,manifestUrl: String,onLine: (String)->Unit) = AutoCloseable {}
             override fun close() { sshCloses.incrementAndGet();sshConnected.set(false) }
         }
         val gateway = AccountComputerGateway(choices.preferences,ssh,account)

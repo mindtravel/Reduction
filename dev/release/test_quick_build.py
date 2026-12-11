@@ -29,7 +29,7 @@ class QuickBuildTest(unittest.TestCase):
             "device/android/build.gradle.kts": "fixture",
             "settings.gradle.kts": "fixture\n",
             "version.properties": "versionName=1.2.3\nversionCode=73\n",
-            "shared/application/src/main/A.kt": "before\n",
+            "runtime/chat/src/A.kt": "before\n",
             "dev/checks/integration/frontend.mjs": "fixture\n",
             "LICENSE": "fixture\n",
             ".gitignore": "ignored.kt\n",
@@ -137,7 +137,7 @@ class QuickBuildTest(unittest.TestCase):
     def test_ic04_changed_paths_select_the_lanes_that_run(self):
         self.build()
         before = self.calls["gradle"]
-        self.write("shared/application/src/main/A.kt", "after kotlin\n")
+        self.write("runtime/chat/src/A.kt", "after kotlin\n")
         result = self.build()
         self.assertIn("desktop", result["lanes"])
         self.assertIn("windows-package", result["lanes"])
@@ -164,7 +164,7 @@ class QuickBuildTest(unittest.TestCase):
         self.build()
         gradle_calls = self.calls["gradle"]
         frontend_calls = self.calls["frontend"]
-        self.write("shared/application/src/main/A.kt", "only kotlin\n")
+        self.write("runtime/chat/src/A.kt", "only kotlin\n")
         result = self.build()
         self.assertIn("frontend", result["reused"])
         self.assertEqual(self.calls["frontend"], frontend_calls)
@@ -173,7 +173,7 @@ class QuickBuildTest(unittest.TestCase):
 
     def test_ic08_unselected_lane_with_a_new_input_hash_is_rebuilt(self):
         first = self.build()
-        self.write("shared/application/src/main/A.kt", "kotlin changed\n")
+        self.write("runtime/chat/src/A.kt", "kotlin changed\n")
         inputs = source_archive.inventory(self.repo)
         previous = self.latest()
         run, reuse, lane_inputs = qb.lane_plan(self.state, previous, inputs)

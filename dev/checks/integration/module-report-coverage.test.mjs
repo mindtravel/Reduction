@@ -4,10 +4,9 @@ import path from 'node:path';
 import os from 'node:os';
 import test from 'node:test';
 import {repositoryRoot} from '../support/repository.cjs';
-import {isTestSourcePath} from './module-inventory.mjs';
+import {isTestSourcePath,moduleRoots} from './module-inventory.mjs';
 
 const excluded = new Set(['build','dist','node_modules','.git','.gradle','.kotlin','test','tests','androidTest','instrumentation','fixtures']);
-const moduleRoots = ['app','platform','runtime','data','logging','plugin','services'];
 function filesBelow(directory, predicate) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, {withFileTypes:true}).flatMap(entry => {

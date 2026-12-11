@@ -24,19 +24,6 @@ JUNIT = """<?xml version="1.0" encoding="UTF-8"?>
 """.format(message="x" * 600)
 
 
-class Host:
-    channel = "beta"
-    host = "fixture"
-    directory = "/files/beta"
-    manifest_url = "https://example.test/files/beta/manifest.json"
-
-    def manifest_or_none(self):
-        return None
-
-    def windows_release(self, raw, manifest):
-        return None
-
-
 class PrepareEvidenceTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -71,13 +58,11 @@ class PrepareEvidenceTest(unittest.TestCase):
             (source / "prepare.log").write_text("android failed\n")
             raise subprocess.CalledProcessError(7, command)
 
-        with patch.dict(os.environ, {"REDUCTION_UPDATE_ROUTE_HELPER": "",
-                                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": ""}), \
-                patch.object(channels, "unpack_source", self.unpack_fixture), \
+        with patch.object(channels, "unpack_source", self.unpack_fixture), \
                 patch("internal_build.materialize_inputs"), \
                 patch.object(channels.subprocess, "run", failed_android):
             with self.assertRaises(subprocess.CalledProcessError):
-                channels.prepare_candidate(Host(), "1.2.3", CANDIDATE)
+                channels.prepare_candidate("beta", "1.2.3", CANDIDATE)
 
         receipts = list((self.state / "beta/failures/1.2.3").glob("*/failure.json"))
         self.assertEqual(len(receipts), 1)
@@ -102,11 +87,16 @@ class PrepareEvidenceTest(unittest.TestCase):
 
     def test_successful_prepare_removes_the_versions_failure_evidence(self):
         folder = self.state / "beta/1.2.3"
+        folder.mkdir(parents=True)
+        channels.save(folder / "manifest.json", {
+            "versionName": "1.2.3", "versionCode": 43,
+            "apk": "Reduction-v1.2.3.apk", "sha256": "d" * 64})
         channels.save(folder / "seal.json", {
-            "channel": "beta", "version": "1.2.3", "candidate": CANDIDATE, "code": 43})
+            "channel": "beta", "version": "1.2.3", "candidate": CANDIDATE, "code": 43,
+            "manifest": channels.fingerprint((folder / "manifest.json").read_bytes())})
         channels.save(folder.parent / "failures/1.2.3/20260101T000000/failure.json", {
             "version": "1.2.3", "candidate": CANDIDATE, "error": "old failure"})
-        self.assertEqual(channels.prepare_candidate(Host(), "1.2.3", CANDIDATE), folder)
+        self.assertEqual(channels.prepare_candidate("beta", "1.2.3", CANDIDATE), folder)
         self.assertFalse((folder.parent / "failures/1.2.3").exists())
 
 

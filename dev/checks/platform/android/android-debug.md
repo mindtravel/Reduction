@@ -66,16 +66,3 @@ python3 dev/checks/platform/android/ui-webview.py --case skin-appearance \
 在空白 AVD 上加 `--previous-apk "$old_debug_apk"` 可测同签名覆盖升级。它会记录旧桌面入口，升级后再次打开该入口并核对应用 UID，再运行切肤测试。
 
 测试通过 WebView 的皮肤选择控件切换，从 Android 桌面启动器接口取图标，并从已挂载的桌宠窗口读取绘制结果。第二个进程检查重启恢复和切回信笺。证据目录保存两次 instrumentation 输出、每种外观的 PNG、像素比较结果和 `skin-comparison.png`。
-
-## 网页更新的端到端验收
-
-在 Linux 或 WSL 的仓库根目录运行。需要 Node.js 22 或更新版本、OpenSSL、Python 3、Android SDK、可用于 Gradle 的依赖和 Android 35 Google APIs x86_64 模拟器镜像。测试新建一次性模拟器、调试签名和隔离资料库。
-
-```sh
-node dev/checks/platform/android/android-update-e2e.mjs \
-  --sdk /path/to/android-sdk --output /path/to/new-evidence
-```
-
-两份调试 APK 编入本轮本地 HTTPS 地址。临时证书只由本轮调试包信任，签名补丁基于实际安装的旧 APK 生成。测试通过旧版前台启动触发检查，再通过应用弹窗和 Android 安装窗口完成升级。冷启动后核对系统版本、安装文件摘要和旧版测试卡 ID 及正文。
-
-默认验证仅用补丁升级、补丁返回 404 后改下整包、整包流在 3% 中断后重开续传、拒绝同长度的损坏 APK，以及取消安装后使用原有 APK 再次安装。可用 `--scenario patch`、`--scenario fallback`、`--scenario resume`、`--scenario corrupt` 或 `--scenario cancel` 单独复测。Gradle 可读取网络依赖，已有完整本地缓存时可设 `REDUCTION_E2E_GRADLE_OFFLINE=1`。每轮在 `report.json` 记录状态图边、请求及字节偏移，在 `build.log` 和 `emulator.log` 保留运行证据。[Android 应用更新状态机](../../../../docs/platform/android/update.md)

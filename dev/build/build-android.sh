@@ -23,7 +23,7 @@ if owner["target"] == sys.argv[1]:
 PY
 fi
 $GRADLE --no-daemon -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" \
-  -PupdateManifestUrl="$REDUCTION_UPDATE_MANIFEST" assembleRelease 9>&-
+  -PupdateManifestUrl= assembleRelease 9>&-
 
 output="dist/Reduction-v${VERSION_NAME}.apk"
 stage_dir=$(mktemp -d dist/.build-apk-XXXXXXXX)

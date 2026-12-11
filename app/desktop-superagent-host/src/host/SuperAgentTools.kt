@@ -50,7 +50,7 @@ class SuperAgentTools(
         val saved = integrationConfig.localApi("search")
         if (saved.credential.isNotBlank()) return SearchConnection(saved.endpoint, saved.credential, "search:" + saved.revision)
         val roles = settings().roleModels
-        for (profile in listOf(roles.worker, roles.orchestrator, roles.assistant)) {
+        for (profile in listOf(roles.worker, roles.assistant)) {
             val api = profile.api() ?: continue
             if (api.key.isBlank() || api.baseUrl.isBlank()) continue
             val plugin = installedModelPlugins.firstOrNull { it.id == profile.plugin } ?: continue

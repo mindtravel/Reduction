@@ -1,12 +1,12 @@
 package com.mindtravel.reduction.platform.android.update.ui
 
-import com.mindtravel.reduction.BuildConfig
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.host.UpdateHost
 import com.mindtravel.reduction.platform.android.update.BsPatch
-import com.mindtravel.reduction.platform.android.update.UpdateClient
 import com.mindtravel.reduction.platform.android.update.UpdateManifest
+import com.mindtravel.reduction.platform.android.update.UpdateSource
+import com.mindtravel.reduction.platform.android.update.UpdateUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,16 +25,14 @@ import java.nio.file.StandardCopyOption
 
 class UpdateController(
     private val host: UpdateHost,
-    private val client: UpdateClient,
-    private val updateAssets: (String, UpdateManifest) -> Boolean,
+    private val source: UpdateSource,
+    private val updateAssets: (UpdateManifest) -> Boolean,
     private val emitter: EventSink,
     private val scope: CoroutineScope,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val manifestUrl: String = MANIFEST_URL
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     companion object {
-        val MANIFEST_URL: String = BuildConfig.UPDATE_MANIFEST_URL
         private val preparation = Mutex()
         private const val CHECK_INTERVAL = 15 * 60_000L
         private const val FIRST_RETRY = 15_000L
@@ -62,7 +60,7 @@ class UpdateController(
     fun version(): String = display.version
 
     fun onForeground() {
-        if (manifestUrl.isBlank() || foreground?.isActive == true) return
+        if (foreground?.isActive == true) return
         foreground = scope.launch(mainDispatcher) {
             while (isActive) {
                 if (now() >= nextCheckAt) check()
@@ -76,11 +74,16 @@ class UpdateController(
         foreground = null
     }
 
+    /** A paired connection was just verified; honour the same interval as foreground checks. */
+    fun onComputerVerified() {
+        if (now() >= nextCheckAt) check()
+    }
+
     // Global archive preparation is serialized even if one Activity is replaced during I/O.
     fun check(userInitiated: Boolean = false) {
         scope.launch(mainDispatcher) {
-            if (manifestUrl.isBlank()) {
-                if (userInitiated) emitter.onUpdateError("当前版本未配置更新地址，无法检查更新")
+            if (!source.available()) {
+                if (userInitiated) emitter.onUpdateError("请先连接电脑")
                 return@launch
             }
             if (checking) {
@@ -107,6 +110,10 @@ class UpdateController(
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: UpdateUnavailable) {
+                Logs.add("Update source unavailable: ${error.message}")
+                nextCheckAt = now()
+                setStatus(if (ready != null) "ready" else "idle", ready?.versionName.orEmpty())
             } catch (error: Exception) {
                 Logs.add("Update check failed: ${error.message}")
                 scheduleRetry()
@@ -137,16 +144,16 @@ class UpdateController(
             }
         }
         val manifest = try {
-            client.fetch(manifestUrl)
+            source.fetch()
         } catch (error: Exception) {
             if (error is CancellationException || cached == null) throw error
             Logs.add("Update manifest unavailable; retaining verified APK")
             return CheckResult(update = cached, checkAgain = true)
         }
-        if (manifest.versionCode <= installed) {
+        if (manifest == null || manifest.versionCode <= installed) {
             saved.clear()
             saved.keepOnly(null)
-            updateAssets(manifestUrl, manifest)
+            if (manifest != null) updateAssets(manifest)
             return CheckResult()
         }
 
@@ -161,7 +168,7 @@ class UpdateController(
             destination.delete()
             if (!applyPatch(manifest, installed, destination)) {
                 setStatus("downloading", target.versionName)
-                client.download(manifestUrl, manifest, destination) { progress ->
+                source.download(manifest, destination) { progress ->
                     setStatus("downloading", target.versionName, progress)
                 }
             }
@@ -184,9 +191,11 @@ class UpdateController(
         if (fallback.isFile) return false
         setStatus("downloading", manifest.versionName)
         try {
-            client.downloadFile(manifestUrl, patch.apk, patch.sha256, patchFile, { progress ->
+            source.downloadFile(patch.apk, patch.sha256, patchFile, { progress ->
                 setStatus("downloading", manifest.versionName, progress)
             }, minBytes = 1_000)
+        } catch (error: UpdateUnavailable) {
+            throw error
         } catch (error: IOException) {
             val count = (runCatching { interruptions.readText().toInt() }.getOrDefault(0)
                 .coerceIn(0, PATCH_TRANSPORT_ATTEMPTS) + 1)

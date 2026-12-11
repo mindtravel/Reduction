@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from source_archive import (MODEL_INPUTS, inventory, selected, source_paths,
+from source_archive import (MODEL_INPUTS, inventory, manifest_paths, selected, source_paths,
                             unpack_source, write_ci_inputs, write_source_archive)
 
 
@@ -281,6 +281,24 @@ class SourceArchiveTest(unittest.TestCase):
             path.write_bytes(data)
         self.assertEqual(source_paths(snapshot),
                          [".githooks/pre-commit", "dev/build/assemble.mjs", "runtime/loading/src/Kept.kt"])
+
+    def test_source_manifest_covers_data_sources_and_unregistered_production_files(self):
+        # The old hand-written include list matched `data/*/src/**`, never the real `data/src/**`,
+        # so Android source was missing from the installed fingerprint. The manifest now lists
+        # every production source git tracks, so a new path needs no registration.
+        self.assertIn("data/src/files/RecordingFiles.kt", manifest_paths(ROOT))
+        self.assertNotIn("dev/release/config/products.json", manifest_paths(ROOT))
+        snapshot = self.root / "manifest-snapshot"
+        names = ("data/src/files/RecordingFiles.kt", "runtime/x/src/New.kt", "runtime/x/build/Generated.kt",
+                 "docs/ignored.md", "dev/checks/ignored.mjs", "app/desktop-host/test/IgnoredTest.kt")
+        for name in names:
+            path = snapshot / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture\n", encoding="utf-8")
+        selected = manifest_paths(snapshot)
+        self.assertIn(names[0], selected)
+        self.assertIn(names[1], selected)
+        self.assertEqual([name for name in names[2:] if name in selected], [])
 
     def test_current_account_sources_and_process_documents_are_frozen(self):
         required = {}

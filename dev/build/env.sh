@@ -36,7 +36,5 @@ fi
 # executable only for an explicit experiment.
 GRADLE="${GRADLE:-$ROOT/gradlew}"
 export GRADLE
-# Where the phone app looks for updates; empty means it does not look.
-export REDUCTION_UPDATE_MANIFEST="${REDUCTION_UPDATE_MANIFEST:-}"
 # A native Windows JDK compiles acceptance fixtures; the packaged Windows runtime can be a JRE.
 export REDUCTION_WINDOWS_JAVA_HOME="${REDUCTION_WINDOWS_JAVA_HOME:-}"

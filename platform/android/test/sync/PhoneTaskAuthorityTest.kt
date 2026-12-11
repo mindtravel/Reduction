@@ -264,7 +264,6 @@ class PhoneTaskAuthorityTest {
         override fun info(profile:PcProfile):PcInfo=error("Unexpected info")
         override fun exec(profile:PcProfile,command:String)=error("Unpinned exec")
         override fun send(profile:PcProfile,command:String,input:ByteArray)=error("Unpinned send")
-        override fun watchUpdates(profile:PcProfile,manifestUrl:String,onLine:(String)->Unit):AutoCloseable=error("Unexpected watch")
         override fun close(){queue.shutdownNow();check(queue.awaitTermination(5,TimeUnit.SECONDS));selected.close();replacement.close()}
     }
 }

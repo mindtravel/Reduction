@@ -8,19 +8,6 @@ import shutil
 import subprocess
 import sys
 
-CONTRACT_NAMES = (
-    "REDUCTION_POWERSHELL",
-    "REDUCTION_WINDOWS_CMD",
-    "REDUCTION_UPDATE_WINDOWS_BIN",
-    "REDUCTION_SANDBOX_PYTHON",
-    "REDUCTION_WINDOWS_TEMP",
-    "REDUCTION_WINDOWS_JAVA_HOME",
-    "REDUCTION_WINDOWS_JAVA_RUNTIME",
-    "REDUCTION_WINDOWS_SHELL_CACHE",
-    "REDUCTION_TEST_DEEPSEEK_AUTH_FILE",
-)
-
-
 class Requirements:
     """Resolved values plus the origin of each value."""
 
@@ -76,6 +63,9 @@ def _read_env(path):
     return values
 
 
+CONTRACT_NAMES = tuple(_read_env(Path(__file__).with_name("requirements.env")))
+
+
 def _run(argv):
     try:
         return subprocess.run(argv, capture_output=True, timeout=15)
@@ -129,10 +119,6 @@ def _derive(values, sources):
         if cmd:
             values["REDUCTION_WINDOWS_CMD"] = cmd
             sources["REDUCTION_WINDOWS_CMD"] = "derived"
-
-    if not values.get("REDUCTION_UPDATE_WINDOWS_BIN") and cmd:
-        values["REDUCTION_UPDATE_WINDOWS_BIN"] = str(Path(cmd).parent)
-        sources["REDUCTION_UPDATE_WINDOWS_BIN"] = "derived"
 
     if not values.get("REDUCTION_POWERSHELL") and cmd:
         powershell = Path(cmd).parent / "WindowsPowerShell/v1.0/powershell.exe"

@@ -34,13 +34,13 @@
       </fieldset>
       <fieldset class="settings-group">
         <legend>模型</legend>
-        <p class="settings-help">三个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。</p>
+        <p class="settings-help">两个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。</p>
         <p id="modelSettingsMessage" class="settings-help" role="status" aria-live="polite"></p>
         <button type="button" id="reloadModelSettings" class="secondary-btn">重新读取设置</button>
         <button type="button" id="discardSettingsDraft" class="secondary-btn" disabled>放弃本页修改</button>
         <div class="settings-models">
           <details class="plugin-config" data-model-role="assistant" open>
-            <summary><strong>助手 · 汇报和对话</strong><span class="plugin-status"></span></summary>
+            <summary><strong>助手 · 对话和派活</strong><span class="plugin-status"></span></summary>
             <div class="settings-fields">
               <label class="field settings-wide"><span>服务</span><select id="assistantProfile"></select></label>
               <div class="settings-fields settings-wide" data-model-api>
@@ -50,19 +50,8 @@
               </div>
             </div>
           </details>
-<details class="plugin-config" data-model-role="orchestrator">
-            <summary><strong>主管 · 总管工作区</strong><span class="plugin-status"></span></summary>
-            <div class="settings-fields">
-              <label class="field settings-wide"><span>服务</span><select id="orchestratorProfile"></select></label>
-              <div class="settings-fields settings-wide" data-model-api>
-                <label class="field settings-wide"><span>API 地址</span><input id="orchestratorBase" type="url" spellcheck="false" /></label>
-                <label class="field"><span>模型 ID</span><input id="orchestratorModel" spellcheck="false" /></label>
-                <label class="field"><span>API 密钥</span><input id="orchestratorKey" type="password" autocomplete="off" /></label>
-              </div>
-            </div>
-          </details>
           <details class="plugin-config" data-model-role="worker">
-            <summary><strong>员工 · 执行</strong><span class="plugin-status"></span></summary>
+            <summary><strong>执行者 · 动手做事</strong><span class="plugin-status"></span></summary>
             <div class="settings-fields">
               <label class="field settings-wide"><span>服务</span><select id="workerPlugin"></select></label>
               <div class="settings-fields settings-wide" data-model-api>

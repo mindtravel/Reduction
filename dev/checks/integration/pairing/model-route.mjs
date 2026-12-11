@@ -193,7 +193,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       await fs.mkdir(personalRoot);
       desktopSettings.agentDirectories.push({projectId:'personal',path:personalRoot,writable:false});
       const endpoint='http://127.0.0.1:'+port+'/v1';
-      for(const [role,model] of [['orchestrator','fixture-desktop-orchestrator'],['worker','fixture-desktop-worker']]){
+      for(const [role,model] of [['assistant','fixture-desktop-orchestrator'],['worker','fixture-desktop-worker']]){
         desktopSettings.roleModels[role].plugin='deepseek';
         desktopSettings.roleModels[role].deepseek={baseUrl:endpoint,model,key:''};
       }
@@ -311,7 +311,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       const count=calls;await type('@unbound-project 查询进度');
       assert.match((await sendDraft()).error,/未绑定/);assert.equal(calls,count);
       const cfg=JSON.parse(await desktop('loadSettings',[]));
-      cfg.roleModels.orchestrator.plugin='deepseek';cfg.roleModels.orchestrator.deepseek={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
+      cfg.roleModels.assistant.plugin='deepseek';cfg.roleModels.assistant.deepseek={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
       assert(await desktop('saveSettings',[JSON.stringify(cfg)]));
       await click('#openTasks');
       await click('#userQuestionButton');

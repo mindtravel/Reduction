@@ -348,7 +348,6 @@ CARD_FILES = (
     "files.py", "privacy.py", "card_privacy.py", "markdown_export.py",
     "render/export.mjs", "render/modules.json",
 )
-EXPORT_ROUTES = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
 # Installed bundles keep a short path; Windows paths must stay under MAX_PATH.
 EXPORT_ROUTES_BUNDLE = "card/export-routes.json"
 RENDER_INPUTS = ("package.json", "package-lock.json", "bundle.cjs")

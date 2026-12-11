@@ -20,14 +20,16 @@ BUNDLE = "dev/release/bundle_windows_cards.py"
 CARD_SOURCE = "app/desktop-host/card"
 LAUNCHER = "platform/windows/windows-release.ps1"
 
-# Distribution names -> the import names that prove they reached the package.
+# Normalized distribution names -> the import name that proves they reached the runtime.
 DISTRIBUTION_MODULES = {
-    "beautifulsoup4": ("bs4",),
-    "soupsieve": ("soupsieve",),
-    "typing-extensions": ("typing_extensions",),
-    "pillow": ("PIL",),
-    "pypandoc-binary": ("pypandoc",),
-    "pymupdf": ("pymupdf",),
+    "beautifulsoup4": "bs4",
+    "soupsieve": "soupsieve",
+    "typing-extensions": "typing_extensions",
+    "pillow": "PIL",
+    "pypandoc-binary": "pypandoc",
+    "pymupdf": "pymupdf",
+    "pyyaml": "yaml",
+    "python-dateutil": "dateutil",
 }
 # Requirements whose files are copied with their own layout instead of site-packages.
 SPECIAL_BUNDLE_COPIES = {"pypandoc-binary"}
@@ -118,7 +120,7 @@ def check_runtime_dependencies(root):
         failures.append(f"package: {BUNDLE} copies {name}, but {REQUIREMENTS} does not declare it")
     for name in sorted(requirements - bundled - SPECIAL_BUNDLE_COPIES):
         failures.append(f"package: {REQUIREMENTS} declares {name}, but bundle_python does not copy it")
-    provided = {module for name in requirements for module in DISTRIBUTION_MODULES.get(name, ())}
+    provided = {DISTRIBUTION_MODULES[name] for name in requirements if name in DISTRIBUTION_MODULES}
     for module, (path, line) in sorted(card_imports(root).items()):
         if module in sys.stdlib_module_names or module in EXTERNAL_CARD_MODULES or module in provided:
             continue

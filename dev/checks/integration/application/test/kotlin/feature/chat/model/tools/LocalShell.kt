@@ -30,8 +30,6 @@ class LocalShell(private val home: File? = null) : PcGateway {
     override fun connect(profile: PcProfile) = Unit
     override fun isConnected() = true
     override fun info(profile: PcProfile): PcInfo = throw UnsupportedOperationException()
-    override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit) =
-        AutoCloseable { }
     override fun publicKey() = ""
     override fun close() = Unit
 }

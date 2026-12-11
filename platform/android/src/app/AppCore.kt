@@ -34,7 +34,7 @@ import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.platform.android.memo.data.MemoStoreProvider
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
-import com.mindtravel.reduction.platform.android.update.ui.UpdateController
+import com.mindtravel.reduction.platform.android.update.PairedUpdateSource
 import com.mindtravel.reduction.platform.android.voice.AckCue
 import com.mindtravel.reduction.runtime.api.audio.Cue
 import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
@@ -470,10 +470,11 @@ class AppCore private constructor(context: Context) {
         emitter = ui,
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
-        updateManifestUrl = UpdateController.MANIFEST_URL,
         configuredProfile = { settingsRepository.load().pcProfile() },
         cloudSelected = { cloudComputer.isCloudSelected }
     )
+
+    val updateSource = PairedUpdateSource(pcGateway) { settingsRepository.load().pcProfile() }
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
     val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)

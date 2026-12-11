@@ -56,7 +56,6 @@ tasks.test {
     dependsOn(rootProject.tasks.named("assembleWebAssets"))
     systemProperty("reduction.webAssets", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
     val roundCheck = rootProject.file("dev/checks/integration/application/assistant-card-round.mjs")
-    systemProperty("reduction.assistantRoundCheck", roundCheck.absolutePath)
     inputs.files(roundCheck, rootProject.file("dev/checks/support/model/model.mjs"),
         rootProject.file("dev/checks/support/model/documented-machine.mjs"), rootProject.file("docs/plugin/harness/harness-loop-contract.md"))
     inputs.files(rootProject.file("docs/plugin/harness/model-harness-protocol.md"))

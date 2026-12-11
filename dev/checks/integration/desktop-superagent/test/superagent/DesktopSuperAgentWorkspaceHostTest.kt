@@ -473,7 +473,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun readExposesModelOpenFailureBeforeAnyTicketAndRetainsRecoveryAcrossRestart() {
         Fixture().use { h->
             var runtime=h.open()
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=emptyMap())))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(assistant=h.model.copy(apis=emptyMap())))
             runtime.sessions.prompt(runtime.masterId,"model-config-failure","Read this pending input",DeliveryMode.Queue).toCompletableFuture().get(5,TimeUnit.SECONDS)
             runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
             var snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
@@ -493,7 +493,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertFalse(master.getBoolean("exists"));assertTrue(master.getBoolean("persisted"));assertFalse(master.getBoolean("running"))
             assertTrue(master.getBoolean("needsResume"));assertTrue(error.similar(master.getJSONObject("lastError")))
             h.manager.stop(h.workspaceRef).get(10,TimeUnit.SECONDS)
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(assistant=h.model))
             runtime=h.open();runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
             master=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS).getJSONObject("master")
             snapshotEvidence("recovered",master)
@@ -675,7 +675,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertThrows(IllegalArgumentException::class.java){host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))}
             host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator"))
             h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(worker=h.worker,
-                orchestrator=h.model.copy(apis=mapOf("deepseek" to h.model.apis.getValue("deepseek").copy(key="")))))
+                assistant=h.model.copy(apis=mapOf("deepseek" to h.model.apis.getValue("deepseek").copy(key="")))))
             assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator"))}
             host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))
             assertEquals(before,runtime.store.settings().encode());assertEquals(history,runtime.store.settingsHistory().size)
@@ -693,9 +693,9 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertThrows(RuntimeException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,candidate)}
             }
             val invalid=h.model.apis.getValue("deepseek").copy(pluginOptions=ModelPluginOptions("deepseek",JSONObject().put("reasoning_effort","invalid")))
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=mapOf("deepseek" to invalid))))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(assistant=h.model.copy(apis=mapOf("deepseek" to invalid))))
             assertThrows(ModelFailure::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","model"))}
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=mapOf("deepseek" to invalid.copy(
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(assistant=h.model.copy(apis=mapOf("deepseek" to invalid.copy(
                 baseUrl="https://user:password@fixture.invalid/v1",pluginOptions=ModelPluginOptions())))))
             assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","model"))}
             assertEquals(before,runtime.store.settings().encode());assertTrue(h.requests.isEmpty())
@@ -705,7 +705,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         Fixture().use { h->
             val host=h.host()
             h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(
-                orchestrator=h.model.copy(apis=h.model.apis+("deepseek" to ModelApi("https://api.deepseek.com/v1","saved-deepseek-model",""))),
+                assistant=h.model.copy(apis=h.model.apis+("deepseek" to ModelApi("https://api.deepseek.com/v1","saved-deepseek-model",""))),
                 worker=h.worker.copy(apis=h.worker.apis+("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","")))))
             val view=host.modelsView("deepseek")
             assertTrue(view.getBoolean("known"));assertFalse(view.getBoolean("available"))

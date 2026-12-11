@@ -244,13 +244,14 @@ class WindowsBuildContract(unittest.TestCase):
                               f"{name} loads {loaded} beside itself, so it must be staged with it")
 
     def test_versions_cannot_mix_at_the_packaging_boundary(self):
+        export_routes = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
         with TemporaryDirectory() as directory:
             temp = Path(directory)
             checkout = temp / "checkout"
             bundle = temp / "package/bundle"
             renderer = temp / "sealed"
             paths = (
-                windows.EXPORT_ROUTES,
+                export_routes,
                 *(f"device/windows/{name}" for name in windows.SHELL_FILES),
                 *(f"device/windows/{name}" for name in windows.NATIVE_INPUTS),
                 "device/windows/install-package.ps1",
@@ -280,7 +281,7 @@ class WindowsBuildContract(unittest.TestCase):
             write_jar(config_data)
             with patch.object(windows, "REPO", checkout), ZipFile(jar_file) as jar:
                 windows.stage_build_inputs(bundle, jar, renderer)
-                self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES_BUNDLE).read_bytes(), windows.EXPORT_ROUTES.encode())
+                self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES_BUNDLE).read_bytes(), export_routes.encode())
                 worker = "device/windows/card/files.py"
                 (checkout / worker).write_bytes(b"new version of worker")
                 self.assertEqual((bundle / "card-runtime/desktop/card/files.py").read_bytes(), worker.encode())
