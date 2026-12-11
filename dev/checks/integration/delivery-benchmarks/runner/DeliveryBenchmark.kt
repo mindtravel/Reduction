@@ -278,13 +278,13 @@ private fun runConversationCase(
             val started = System.nanoTime()
             check(chain.submitText(turn.say)) { "[${case.id}] the desktop conversation refused turn $number" }
             run.trace(JSONObject().put("source", "user").put("turn", number).put("say", turn.say))
-            val reply = awaitAssistantReply(chain, user, beforeIds,
-                TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
-                ?: failTurn(case, run, chain, number, "回复", turnTimeoutSeconds, startedNs)
+            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
+            val reply = awaitAssistantReply(case, run, chain, user, beforeIds, savedUser?.id,
+                TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
+                number, turnTimeoutSeconds, startedNs)
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             val afterTriggers = conversationTriggers(chain)
             val created = (afterTriggers.keys - beforeTriggers.keys).map { afterTriggers.getValue(it) }
-            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
             val tools = savedUser?.let { AssistantTurnTools.read(chain.log, it.id) }.orEmpty()
             val slow = number < case.confirmationTurn && elapsedMs > TimeUnit.SECONDS.toMillis(case.liveTurnBudgetSeconds)
             val spoken = chain.speech.since(speechMark)
@@ -483,21 +483,42 @@ private fun failTurn(case: BenchmarkCase, run: BenchmarkRunDirectory, chain: Ben
         TurnTimeouts.describe(turn, phase, seconds, states, lastEvent))
 }
 
+/**
+ * Waits for this turn's saved answer. A turn whose conversation already reported a terminal
+ * failure can never produce one, so it fails at once instead of waiting for the turn budget.
+ */
 private fun awaitAssistantReply(
+    case: BenchmarkCase,
+    run: BenchmarkRunDirectory,
     chain: BenchmarkChain,
     user: ConversationUser,
     beforeIds: Set<String>,
+    userMessageId: String?,
     deadline: Long,
-): com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry? {
+    turn: Int,
+    seconds: Long,
+    startedNs: Long,
+): com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry {
     while (System.nanoTime() < deadline) {
         chain.wake()
         user.pump()
         chain.savedConversation().lastOrNull { it.role == "assistant" && it.id !in beforeIds &&
             !WorkspaceDeliveryNaming.isResultLine(it.id) }?.let { return it }
+        if (userMessageId != null && chatTurnFailed(chain, userMessageId)) {
+            failTurn(case, run, chain, turn, "回复失败", seconds, startedNs)
+        }
         Thread.sleep(200)
     }
-    return null
+    failTurn(case, run, chain, turn, "回复", seconds, startedNs)
 }
+
+/** The conversation recorded a terminal failure for this user message, so no reply is coming. */
+private fun chatTurnFailed(chain: BenchmarkChain, messageId: String): Boolean = runCatching {
+    val rows = chain.log.readTrace(messageId)
+    (0 until rows.length()).any {
+        rows.optJSONObject(it)?.optString("eventType") in setOf("chat.failed", "chat.cancelled")
+    }
+}.getOrDefault(false)
 
 /** Waits until the work handed over earlier ended: a personal ticket in a terminal state or a card. */
 /**
