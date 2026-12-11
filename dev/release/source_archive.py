@@ -14,7 +14,7 @@ import tempfile
 from zipfile import ZipFile
 
 from android_transport import require, sha
-from source_layout import source_layout, version_file
+from source_layout import version_file
 
 
 def model_input_paths(android):
@@ -26,9 +26,8 @@ def model_input_paths(android):
     return names
 
 
-# The model recipe produces these ignored compiler inputs under either supported checkout layout.
-MODEL_INPUTS = set(model_input_paths("platform/android") + model_input_paths("device/android") + model_input_paths("app"))
-APP_MODULE_DIRS = ("app/desktop-host/", "app/desktop-superagent-host/", "app/desktop-common/")
+# The model recipe produces these ignored compiler inputs under the current checkout layout.
+MODEL_INPUTS = set(model_input_paths("platform/android"))
 # What a build leaves behind inside a snapshot. Two tracked folders are themselves named `build`.
 GENERATED_DIRS = {"build", "node_modules", "__pycache__", ".gradle", ".git", ".kotlin"}
 TRACKED_BUILD_DIRS = ("dev/build/", "dev/checks/dev/build/")
@@ -103,16 +102,12 @@ def inventory(repo):
     ignored = git(repo, "ls-files", "--cached", "--ignored", "--exclude-standard", "-z").decode("utf-8")
     candidates = set(paths.split("\0")).difference(ignored.split("\0")) | MODEL_INPUTS
     records = {}
-    standard = source_layout(repo).standard
-    retired_roots = ("device/", "shared/", "plugin/core/", "plugin/features/", "plugin/prompt/", "app/", "desktop/")
     with source_reader(repo) as read:
         for name in sorted(candidates):
             if not name or not selected(name):
                 continue
             item = read(name)
             if item is not None:
-                require(not standard or name.startswith(APP_MODULE_DIRS) or not name.startswith(retired_roots),
-                        f"Retired production source still exists beside the standard layout: {name}")
                 data, mode = item
                 records[name] = [hashlib.sha256(data).hexdigest(), mode]
     require(version_file(repo).relative_to(repo).as_posix() in records and "settings.gradle.kts" in records,
@@ -142,6 +137,16 @@ def source_paths(root):
             if selected(relative):
                 found.append(relative)
     return sorted(found)
+
+
+def manifest_paths(root):
+    """The installed fingerprint's production source, without tests, docs or checks."""
+    excluded = ("docs/", "dev/checks/", "tests/", "dev/release/config/products.json")
+    excluded_parts = {"test", "tests", "androidTest", "instrumentation", "testFixtures"}
+    return [name for name in source_paths(root)
+            if not name.startswith(excluded)
+            and not excluded_parts.intersection(PurePosixPath(name).parts[:-1])
+            and not re.search(r"\.(?:test|type-test)\.", PurePosixPath(name).name)]
 
 
 def verify_compiled_inputs(manifest, source_hashes):
@@ -265,7 +270,15 @@ def write_ci_inputs(root, distribution, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--distribution", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--distribution", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--list-production", type=Path, metavar="ROOT",
+                        help="print the production source names Gradle fingerprints under ROOT")
     args = parser.parse_args()
-    write_ci_inputs(Path(__file__).resolve().parents[2], args.distribution.resolve(), args.output.resolve())
+    if args.list_production is not None:
+        for name in manifest_paths(args.list_production.resolve()):
+            print(name)
+    else:
+        if args.distribution is None or args.output is None:
+            parser.error("--distribution and --output are required")
+        write_ci_inputs(Path(__file__).resolve().parents[2], args.distribution.resolve(), args.output.resolve())

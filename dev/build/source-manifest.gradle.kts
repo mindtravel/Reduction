@@ -1,48 +1,27 @@
 import java.security.DigestInputStream
 import java.security.MessageDigest
 
-// Production inputs shared by both packaged hosts. Layout changes must not hide sources or page fragments.
-val traceSources = rootProject.fileTree(".") {
-    include(
-        "platform/android/src/**", "platform/android/resources/**", "platform/android/libs/*.aar",
-        "platform/android/*.gradle.kts", "platform/android/*.xml",
-        "platform/desktop-common/src/**", "platform/desktop-common/resources/**", "platform/desktop-common/card/**", "platform/desktop-common/*.gradle.kts",
-        "platform/wsl/src/**", "platform/wsl/resources/**", "platform/wsl/*.gradle.kts", "platform/wsl/*.sh",
-        "platform/windows/src/**", "platform/windows/resources/**", "platform/windows/native/**",
-        "platform/windows/card/**", "platform/windows/public-sync/**", "platform/windows/*.gradle.kts",
-        "platform/windows/*.ps1", "platform/windows/*.sh", "platform/windows/*.cmd",
-        "platform/windows/*.cs", "platform/windows/*.py", "platform/windows/*.ico",
-        "platform/windows/*.lock", "platform/windows/*.json",
-        "app/desktop-host/card/**", "app/**/src/**", "app/**/resources/**", "app/**/*.gradle.kts",
-        "runtime/**/src/**", "runtime/**/resources/**", "runtime/**/*.gradle.kts",
-        "data/*/src/**", "data/*/resources/**", "data/resources/**", "data/**/*.gradle.kts",
-        "logging/**/src/**", "logging/**/resources/**", "logging/**/*.gradle.kts",
-        "plugin/**/src/**", "plugin/**/resources/**", "plugin/**/ui/**", "plugin/**/contracts/**",
-        "plugin/**/libs/*.jar", "plugin/**/libs/*.aar", "plugin/**/*.gradle.kts",
-        "plugin/skill/**", "plugin/skin/**",
-        "plugin/standard/cards/format/*.mjs", "plugin/standard/cards/format/*.md",
-        "dev/build/**", "dev/release/config/settings.json", "dev/release/config/model-plugins.json",
-        "dev/release/build-windows-package.ps1", "dev/release/build-windows-shell.ps1", "dev/release/bundle_windows_cards.py",
-        "dev/release/source_layout.py", "dev/release/version.properties", "dev/release/webview2-sdk.ps1",
-        "dev/maintenance/start-wsl.sh",
-        "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat"
-    )
-    exclude(
-        "**/node_modules/**", "**/.gradle/**", "**/.kotlin/**", "**/__pycache__/**",
-        "app/**/build/**", "platform/**/build/**", "runtime/**/build/**", "data/**/build/**", "logging/**/build/**",
-        "plugin/**/build/**", "dev/build/**/build/**",
-        "**/test/**", "**/tests/**", "**/instrumentation/**", "platform/android/src/androidTest/**",
-        "**/*.test.*", "**/*.type-test.*",
-        "**/*.log", "**/*.pyc", "**/*.header", "**/*.sqlite3", "**/*.db"
-    )
-}
+// The fingerprint is the source archive's production files, not a hand-kept include list.
+// dev/release/source_archive.py answers from git in a checkout and walks a frozen snapshot;
+// this task only hashes that single answer.
 val traceResources = rootProject.layout.buildDirectory.dir("generated/traceResources")
+val tracePython = providers.environmentVariable("PYTHON").orElse(
+    if (System.getProperty("os.name").lowercase().startsWith("windows")) "python" else "python3")
+val traceSourcePaths = providers.provider {
+    providers.exec {
+        workingDir(rootProject.projectDir)
+        commandLine(tracePython.get(), "dev/release/source_archive.py",
+            "--list-production", rootProject.projectDir.absolutePath)
+    }.standardOutput.asText.get().lineSequence().filter { it.isNotBlank() }.toList()
+}
+val traceSources = traceSourcePaths.map { rootProject.files(it) }
+
 tasks.register("writeTraceVersion") {
-    inputs.files(traceSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(traceSources)
     outputs.dir(traceResources)
     doLast {
         val digest = MessageDigest.getInstance("SHA-256")
-        val manifest = traceSources.files.sortedBy { it.relativeTo(rootDir).invariantSeparatorsPath }
+        val manifest = traceSources.get().files.sortedBy { it.relativeTo(rootDir).invariantSeparatorsPath }
             .joinToString("\n") { file ->
                 file.inputStream().buffered().use { input ->
                     DigestInputStream(input, digest).use { stream ->
@@ -60,4 +39,3 @@ tasks.register("writeTraceVersion") {
         )
     }
 }
-
