@@ -75,6 +75,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+/** One scripted master turn: optional route decisions, then the reply it submits. */
+private data class MasterTurn(
+    val decisions: String? = null,
+    val summary: String,
+    val spoken: String,
+    val full: String? = null,
+)
+
 /** Dispatch, follow-ups and worker results through the real beta runtime and a fake gateway. */
 class BetaDispatchIntegrationTest {
     @get:Rule val folder = TemporaryFolder()
@@ -159,7 +167,8 @@ class BetaDispatchIntegrationTest {
         @Volatile var workerReport: JSONObject? = null
         @Volatile var echoWorkerSummary = false
         @Volatile var stopOnFollowUp = false
-        @Volatile var followUpAware = false
+        /** A scripted master decision for one turn; null keeps the default accept. */
+        @Volatile var scriptedTurn: ((JSONObject) -> MasterTurn?)? = null
         /** What the master writes on an accept's workspaces field; null omits it. */
         @Volatile var acceptWorkspaces: List<String>? = null
         /** What the master adds to a live ticket on a follow-up note. */
@@ -180,36 +189,38 @@ class BetaDispatchIntegrationTest {
                     onEvent(ChatStreamEvent.Done)
                     return
                 }
-                val prompt = runCatching { JSONObject(lastUser) }.getOrNull()
+                val prompt = runCatching { JSONObject(lastUser) }.getOrNull() ?: JSONObject()
+                val open = prompt.optJSONArray("open_tickets")
+                val hasOpen = open != null && open.length() > 0
+                val scripted = scriptedTurn?.invoke(prompt)
                 when {
                     lastUser.contains("\"kind\":\"worker_report\"") -> {
                         if (echoWorkerSummary) {
-                            val summary = prompt?.optString("summary").orEmpty().ifBlank { "第一张卡可以合并。" }
+                            val summary = prompt.optString("summary").orEmpty().ifBlank { "第一张卡可以合并。" }
                             submit(onEvent, summary, summary, summary)
                         } else submit(onEvent, "第一张卡可以合并。", "整理完成。", "整理完成：第一张卡可以合并。")
                     }
-                    stopOnFollowUp && prompt?.has("delivered_to") == true -> {
-                        val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
+                    scripted != null -> {
+                        scripted.decisions?.let {
+                            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", it))
+                        }
+                        submit(onEvent, scripted.summary, scripted.spoken, scripted.full)
+                    }
+                    stopOnFollowUp && hasOpen -> {
+                        val ticketId = open!!.getJSONObject(0).getString("ticket_id")
                         routeStop(onEvent, prompt.getString("trigger_id"), ticketId)
                         submit(onEvent, "已停止。", "已停止。")
                     }
-                    followUpAddsWorkspaces != null && prompt?.has("delivered_to") == true -> {
-                        val ticketId = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id")
+                    followUpAddsWorkspaces != null && hasOpen -> {
+                        val ticketId = open!!.getJSONObject(0).getString("ticket_id")
                         onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_ticket_note",
                             JSONObject().put("ticket_id", ticketId).put("text", "这张工单还要用这些工作区。")
                                 .put("add_workspaces", JSONArray(followUpAddsWorkspaces!!)).toString()))
                         submit(onEvent, "已补上工作区。", "已补上。")
                     }
-                    followUpAware && prompt?.has("delivered_to") == true -> {
-                        val title = prompt.getJSONArray("delivered_to").getJSONObject(0).getString("title")
-                        submit(onEvent, "已更新到工单《$title》。", "已更新。")
-                    }
                     else -> {
-                        val trigger = JSONObject(lastUser).getString("trigger_id")
-                        routeAccept(onEvent, trigger)
-                        submit(onEvent, if (JSONObject(lastUser).has("delivered_to"))
-                            "收到后续要求，已经交给正在做的工单。" else "已派工：先出整理清单。",
-                            if (JSONObject(lastUser).has("delivered_to")) "收到后续要求。" else "已派工。")
+                        routeAccept(onEvent, prompt.getString("trigger_id"))
+                        submit(onEvent, "已派工：先出整理清单。", "已派工。")
                     }
                 }
             } else {
@@ -451,6 +462,21 @@ class BetaDispatchIntegrationTest {
     private fun triggerOf(h: Fixture, messageId: String): String =
         AssistantIngress.triggerId(AssistantMessageRef(h.store.libraryId.value, ASSISTANT_MAIN_CONVERSATION, messageId))
 
+    private fun acceptDecision(prompt: JSONObject, title: String, worktree: String): String =
+        JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "accept")
+            .put("trigger_id", prompt.getString("trigger_id"))
+            .put("title", title).put("worktree_name", worktree).put("acknowledgement", "先给你一份清单。"))).toString()
+
+    private fun attachDecision(prompt: JSONObject, ticketId: String): String =
+        JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "attach")
+            .put("trigger_id", prompt.getString("trigger_id")).put("ticket_id", ticketId))).toString()
+
+    private fun openTicketId(prompt: JSONObject, title: String): String {
+        val rows = prompt.getJSONArray("open_tickets")
+        return (0 until rows.length()).map { rows.getJSONObject(it) }
+            .first { it.getString("title") == title }.getString("ticket_id")
+    }
+
     @Test fun attachmentOnBetaMessageReachesWorkerInputs() {
         fixture("attachment").use { h ->
             val body = "随消息附上的调研要求：请按本文件完成调研。"
@@ -476,25 +502,30 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    @Test fun followUpAttachmentReachesTheLiveTicket() {
+    @Test fun followUpAttachmentReachesTheAttachedTicketOnly() {
         fixture("followup-attachment").use { h ->
             h.submit("帮我整理卡片")
             h.await("one ticket") { h.tickets().size == 1 }
             val ticket = h.tickets().single()
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
 
+            h.gateway.scriptedTurn = { prompt ->
+                if (prompt.optString("text").startsWith("再按这个附件整理"))
+                    MasterTurn(attachDecision(prompt, ticket.id), "已追加。", "已追加。")
+                else null
+            }
             val body = "后续补充：按这份附件继续。"
             h.submitAttachment("再按这个附件整理", "followup.md", body)
             val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
             val followUpTrigger = triggerOf(h, followUpMessage)
-            h.await("follow-up reached the live ticket") {
+            h.await("follow-up attached to the live ticket") {
                 h.runtime().store.tickets.get(ticket.id)?.inputs?.any { it.triggerId == followUpTrigger } == true
             }
             h.await("master saw the follow-up") {
                 h.gateway.masterMessages.any { JSONObject(it).optString("trigger_id") == followUpTrigger }
             }
             h.await("follow-up answer saved") {
-                h.assistantRows().any { it.getString("content").contains("收到后续要求") }
+                h.assistantRows().any { it.getString("content").contains("已追加") }
             }
             assertEquals(1, h.tickets().size)
 
@@ -503,20 +534,25 @@ class BetaDispatchIntegrationTest {
             assertEquals("followup.md", (manifest.single() as Map<*, *>)["name"])
             val prompt = h.gateway.masterMessages.map(::JSONObject)
                 .first { it.optString("trigger_id") == followUpTrigger }
-            assertTrue(prompt.has("delivered_to"))
-            assertEquals(ticket.id, prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id"))
+            assertTrue("the prompt must list the ticket the master may attach to",
+                prompt.has("open_tickets") && prompt.getJSONArray("open_tickets").length() == 1)
+            assertEquals(ticket.id, prompt.getJSONArray("open_tickets").getJSONObject(0).getString("ticket_id"))
             assertEquals("followup.md", prompt.getJSONArray("attachments").getString(0))
         }
     }
 
-    @Test fun followUpUpdatesTheNamedTicketWithoutStopOrRedispatch() {
+    @Test fun followUpAttachesToTheNamedTicketWithoutStopOrRedispatch() {
         fixture("followup-updated").use { h ->
-            h.gateway.followUpAware = true
             h.submit("帮我整理卡片")
             h.await("one ticket") { h.tickets().size == 1 }
             val ticket = h.tickets().single()
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
 
+            h.gateway.scriptedTurn = { prompt ->
+                if (prompt.optString("text").startsWith("派吧，放到这"))
+                    MasterTurn(attachDecision(prompt, ticket.id), "已更新到工单《整理卡片》。", "已更新。")
+                else null
+            }
             val body = "截图里的位置是新的范围。"
             h.submitAttachment("派吧，放到这", "shot.md", body)
             val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
@@ -528,11 +564,13 @@ class BetaDispatchIntegrationTest {
                 .first { it.optString("trigger_id") == followUpTrigger }
             assertTrue("the master must see the user's own words first",
                 prompt.getString("text").startsWith("派吧，放到这"))
-            assertTrue("the follow-up must name the ticket it updates", prompt.has("delivered_to"))
-            val delivered = prompt.getJSONArray("delivered_to").getJSONObject(0)
-            assertEquals(ticket.id, delivered.getString("ticket_id"))
-            assertEquals("整理卡片", delivered.getString("title"))
-            assertTrue("the delivered ticket state must be readable", delivered.getString("state").isNotBlank())
+            assertTrue("the master must see the ticket it may attach to",
+                prompt.has("open_tickets") && prompt.getJSONArray("open_tickets").length() == 1)
+            val openTicket = prompt.getJSONArray("open_tickets").getJSONObject(0)
+            assertEquals(ticket.id, openTicket.getString("ticket_id"))
+            assertEquals("整理卡片", openTicket.getString("title"))
+            assertTrue("the ticket state must be readable", openTicket.getString("state").isNotBlank())
+            assertTrue("the ticket start time must be readable", openTicket.getString("started_at").isNotBlank())
             assertEquals("shot.md", prompt.getJSONArray("attachments").getString(0))
 
             h.await("follow-up answer saved") {
@@ -1338,32 +1376,46 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    @Test fun followUpReachesLiveTicketAndCannotBeAcceptedAgain() {
-        fixture("followup").use { h ->
-            h.submit("帮我整理卡片")
-            h.await("one ticket") { h.tickets().size == 1 }
-            val ticket = h.tickets().single()
-            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
-            h.submit("只整理学习卡")
-            h.await("follow-up delivered to the ticket") {
-                h.runtime().store.tickets.get(ticket.id)?.inputs?.any { it.kind == "trigger" } == true &&
-                    h.gateway.masterMessages.size >= 2
+    /**
+     * A clear follow-up attaches only to the ticket the master names; a second running ticket is
+     * untouched and routing never gets `workerDecides`.
+     */
+    @Test fun followUpAttachesToTheChosenTicketAndTheOtherIsUntouched() {
+        fixture("followup-parallel").use { h ->
+            h.gateway.scriptedTurn = { prompt ->
+                when (prompt.optString("text")) {
+                    "整理学习卡" -> MasterTurn(acceptDecision(prompt, "整理学习卡", "study-cards"), "已派工。", "已派工。")
+                    "整理生活卡" -> MasterTurn(acceptDecision(prompt, "整理生活卡", "life-cards"), "已派工。", "已派工。")
+                    "重试一下" -> MasterTurn(attachDecision(prompt, openTicketId(prompt, "整理学习卡")), "已追加到整理学习卡。", "已追加。")
+                    else -> null
+                }
             }
-            val prompt = h.gateway.masterMessages.map(::JSONObject).first { it.optString("text") == "只整理学习卡" }
-            assertTrue(prompt.has("delivered_to"))
-            assertEquals(ticket.id, prompt.getJSONArray("delivered_to").getJSONObject(0).getString("ticket_id"))
-            assertEquals(1, h.tickets().size)
-            val inputs = h.runtime().store.tickets.get(ticket.id)!!.inputs.filter { it.kind == "trigger" }
-            assertEquals(1, inputs.size)
-            assertEquals(prompt.getString("trigger_id"), inputs.single().triggerId)
-            val runtime = h.runtime()
-            h.await("refused second accept") {
-                runtime.inbox.messages(runtime.masterId, SessionBox.history).map { it.message() }
-                    .filter { it.optString("role") == "tool" }
-                    .any { it.optString("content").contains("This message reached ticket") }
+            h.submit("整理学习卡")
+            h.await("study ticket") { h.tickets().any { it.title == "整理学习卡" } }
+            h.submit("整理生活卡")
+            h.await("both tickets") { h.tickets().size == 2 }
+            val study = h.tickets().first { it.title == "整理学习卡" }
+            val life = h.tickets().first { it.title == "整理生活卡" }
+            val before = study.inputs.count { it.kind == "trigger" }
+
+            h.submit("重试一下")
+            val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val followUpTrigger = triggerOf(h, followUpMessage)
+            h.await("follow-up attached to the study ticket") {
+                h.runtime().store.tickets.get(study.id)?.inputs?.any { it.triggerId == followUpTrigger } == true
             }
-            h.gateway.workerGate.countDown()
-            h.await("ticket ends") { h.runtime().store.tickets.get(ticket.id)?.ended != null }
+
+            assertEquals("the chosen ticket gained exactly one input",
+                before + 1, h.runtime().store.tickets.get(study.id)!!.inputs.count { it.kind == "trigger" })
+            assertFalse("the other running ticket must not receive the follow-up",
+                h.runtime().store.tickets.get(life.id)!!.inputs.any { it.triggerId == followUpTrigger })
+            assertEquals("a follow-up must not create a third ticket", 2, h.tickets().size)
+            assertNull("a follow-up must not stop the chosen ticket", h.runtime().store.tickets.get(study.id)?.ended)
+            assertNull("a follow-up must not stop the other ticket", h.runtime().store.tickets.get(life.id)?.ended)
+
+            h.await("routing result recorded") { h.masterToolResults().any { it.contains("Attached") } }
+            assertTrue("routing must not be refused with workerDecides: " + h.masterToolResults(),
+                h.masterToolResults().none { it.contains("workerDecides") || it.contains("This message reached ticket") })
         }
     }
 
@@ -1374,12 +1426,17 @@ class BetaDispatchIntegrationTest {
             val ticket = h.tickets().single()
             h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
 
+            h.gateway.scriptedTurn = { prompt ->
+                if (prompt.optString("text") == "现在做到哪了？")
+                    MasterTurn(summary = "还在整理，稍等。", spoken = "还在整理，稍等。")
+                else null
+            }
             // The worker is still blocked, so the answer must not wait for the ticket to end.
             h.submit("现在做到哪了？")
             h.await("status answer") {
-                h.assistantRows().any { it.getString("content").contains("收到后续要求") }
+                h.assistantRows().any { it.getString("content").contains("还在整理") }
             }
-            assertEquals(1, h.tickets().size)
+            assertEquals("the master's own answer must not create a ticket", 1, h.tickets().size)
             assertNull(h.runtime().store.tickets.get(ticket.id)?.ended)
         }
     }
@@ -1400,10 +1457,102 @@ class BetaDispatchIntegrationTest {
             assertNotNull(ended.ended)
             assertTrue(h.tickets().any { it.id != first.id })
             val thirdPrompt = h.gateway.masterMessages.map(::JSONObject).first { it.optString("text") == "再整理一遍卡片" }
-            assertFalse(thirdPrompt.has("delivered_to"))
+            assertEquals("an ended ticket is not offered for attach", 0,
+                thirdPrompt.getJSONArray("open_tickets").length())
             assertFalse(h.runtime().store.tickets.get(first.id)!!.inputs.any {
                 it.kind == "trigger" && it.triggerId == thirdPrompt.getString("trigger_id")
             })
+        }
+    }
+
+    /**
+     * An unrelated new message while a ticket runs: the master accepts it, and both workers have a
+     * model round in flight at the same time. The message must not enter the first ticket.
+     */
+    @Test fun anUnrelatedMessageStartsASecondTicketAlongsideTheRunningOne() {
+        fixture("parallel").use { h ->
+            h.submit("整理学习卡")
+            h.await("first ticket") { h.tickets().size == 1 }
+            val first = h.tickets().single()
+            h.await("first dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+
+            h.submit("查一下十二月十九到二十号有什么事")
+            h.await("second ticket") { h.tickets().size == 2 }
+            val second = h.tickets().first { it.id != first.id }
+            val messageId = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val trigger = triggerOf(h, messageId)
+
+            h.await("both workers have a round in progress") {
+                h.gateway.workerRequests.any { it.contains(first.id) } &&
+                    h.gateway.workerRequests.any { it.contains(second.id) }
+            }
+            assertNull("the first ticket keeps running", h.runtime().store.tickets.get(first.id)?.ended)
+            assertNull("the second ticket starts running", h.runtime().store.tickets.get(second.id)?.ended)
+            assertFalse("an unrelated message must not enter the first ticket",
+                h.runtime().store.tickets.get(first.id)!!.inputs.any { it.triggerId == trigger })
+        }
+    }
+
+    /**
+     * The accident shape: five messages arrive, three are separate new matters and two are
+     * follow-ups. Three tickets run at once and each follow-up reaches only its own ticket.
+     */
+    @Test fun theAccidentBecameThreeParallelTicketsAndTwoOwnedFollowUps() {
+        fixture("accident").use { h ->
+            h.gateway.scriptedTurn = { prompt ->
+                when (prompt.optString("text")) {
+                    "记入 12-13 课程考试" ->
+                        MasterTurn(acceptDecision(prompt, "整理课程考试", "exam-cards"), "已派工。", "已派工。")
+                    "把汇报顺序表也整理一下" ->
+                        MasterTurn(acceptDecision(prompt, "整理汇报顺序表", "report-order"), "已派工。", "已派工。")
+                    "帮我确认 12 月 19–20 号有什么事" ->
+                        MasterTurn(acceptDecision(prompt, "确认12月19-20日安排", "date-check"), "已派工。", "已派工。")
+                    "课程考试那张按新顺序重排" ->
+                        MasterTurn(attachDecision(prompt, openTicketId(prompt, "整理课程考试")), "已追加。", "已追加。")
+                    "汇报顺序表再补一列" ->
+                        MasterTurn(attachDecision(prompt, openTicketId(prompt, "整理汇报顺序表")), "已追加。", "已追加。")
+                    else -> null
+                }
+            }
+            h.submit("记入 12-13 课程考试")
+            h.await("exam ticket") { h.tickets().any { it.title == "整理课程考试" } }
+            h.submit("把汇报顺序表也整理一下")
+            h.await("report ticket") { h.tickets().any { it.title == "整理汇报顺序表" } }
+            h.submit("帮我确认 12 月 19–20 号有什么事")
+            h.await("date ticket") { h.tickets().any { it.title == "确认12月19-20日安排" } }
+
+            val exam = h.tickets().first { it.title == "整理课程考试" }
+            val report = h.tickets().first { it.title == "整理汇报顺序表" }
+            val dates = h.tickets().first { it.title == "确认12月19-20日安排" }
+
+            h.submit("课程考试那张按新顺序重排")
+            val firstFollowMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val firstFollow = triggerOf(h, firstFollowMessage)
+            h.await("first follow-up reached its ticket") {
+                h.runtime().store.tickets.get(exam.id)?.inputs?.any { it.triggerId == firstFollow } == true
+            }
+            h.submit("汇报顺序表再补一列")
+            val secondFollowMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            val secondFollow = triggerOf(h, secondFollowMessage)
+            h.await("second follow-up reached its ticket") {
+                h.runtime().store.tickets.get(report.id)?.inputs?.any { it.triggerId == secondFollow } == true
+            }
+
+            assertEquals("three parallel tickets", 3, h.tickets().size)
+            assertFalse("the first follow-up must not reach the report ticket",
+                h.runtime().store.tickets.get(report.id)!!.inputs.any { it.triggerId == firstFollow })
+            assertFalse("the second follow-up must not reach the exam ticket",
+                h.runtime().store.tickets.get(exam.id)!!.inputs.any { it.triggerId == secondFollow })
+            assertFalse("the date ticket must receive neither follow-up",
+                h.runtime().store.tickets.get(dates.id)!!.inputs.any { it.triggerId == firstFollow || it.triggerId == secondFollow })
+
+            h.await("all three workers have a round in progress") {
+                listOf(exam.id, report.id, dates.id).all { id ->
+                    h.gateway.workerRequests.any { it.contains(id) }
+                }
+            }
+            assertTrue("routing must not be refused with workerDecides: " + h.masterToolResults(),
+                h.masterToolResults().none { it.contains("workerDecides") || it.contains("This message reached ticket") })
         }
     }
 }

@@ -122,7 +122,7 @@ class BetaToolStepsTest {
         }
 
         private fun routeStop(onEvent: (ChatStreamEvent) -> Unit, prompt: JSONObject) {
-            val ticketId = prompt.optJSONArray("delivered_to")?.optJSONObject(0)?.optString("ticket_id").orEmpty()
+            val ticketId = prompt.optJSONArray("open_tickets")?.optJSONObject(0)?.optString("ticket_id").orEmpty()
             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
                 .put("decisions", JSONArray().put(JSONObject()
                     .put("kind", "stop").put("trigger_id", prompt.optString("trigger_id"))
