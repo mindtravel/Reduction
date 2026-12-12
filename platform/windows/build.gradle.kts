@@ -3,6 +3,7 @@ import java.io.File
 import org.gradle.api.distribution.DistributionContainer
 import org.gradle.api.plugins.JavaApplication
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.toolchain.JavaLanguageVersion
@@ -120,6 +121,31 @@ val verifyWindowsCheckSources by tasks.registering {
 }
 
 tasks.check { dependsOn(verifyWindowsCheckSources) }
+
+// The same end-to-end command cases the Windows acceptance runs, driven here through the real
+// host Shell tool against the real Linux/WSL sandbox. It shares one Java source with
+// WORKSPACEHOST01; a host that cannot start Bubblewrap under systemd records the task as not run.
+val verifyHostCommandContract by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Run the host Shell tool against the real WSL sandbox for the shared command cases."
+    dependsOn(verifyWindowsCheckSources)
+    classpath = files(layout.buildDirectory.dir("check-sources/windows")) +
+        fileTree(layout.buildDirectory.dir("install/reduction/lib")) { include("*.jar") }
+    mainClass.set("HostCommandContract")
+    val scratch = layout.buildDirectory.dir("host-command-contract").get().asFile
+    doFirst { scratch.deleteRecursively(); scratch.mkdirs() }
+    args = listOf(
+        "--platform", "linux",
+        "--python", "/usr/bin/python3",
+        "--supervisor", rootProject.file("platform/wsl/resources/workspace-supervisor.py").absolutePath,
+        "--root", scratch.absolutePath,
+    )
+    onlyIf {
+        System.getProperty("os.name").equals("Linux", ignoreCase = true) &&
+            file("/usr/bin/systemd-run").exists() && file("/usr/bin/bwrap").exists() &&
+            file("/usr/bin/python3").exists()
+    }
+}
 
 // The development launcher reads all installed skins before the distribution resources.
 tasks.named<JavaExec>("run") {

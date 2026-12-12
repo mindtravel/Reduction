@@ -176,6 +176,66 @@ function Invoke-ShellCheck {
     & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
 }
 
+function Get-AppContainerWorkspaceProfiles {
+    $storage = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Storage'
+    if (!(Test-Path -LiteralPath $storage)) { return @() }
+    return @(Get-ChildItem -LiteralPath $storage |
+        Where-Object { $_.PSChildName.ToLowerInvariant().StartsWith('reduction.workspace.') } |
+        ForEach-Object { $_.PSChildName })
+}
+
+function Invoke-HostCommandCheck {
+    # The check runs the real host Shell tool, which starts the real packaged sandbox. It covers
+    # success, a non-zero exit code, the timeout, cancellation and a checkout-shaped folder on
+    # one code path; a CRLF-only protocol difference fails here instead of in the app.
+    $shell = Join-Path $bundle 'shell'
+    $python = Join-Path $bundle 'card-runtime/python/python.exe'
+    $lib = Join-Path $bundle 'lib'
+    $compiler = Join-Path $JavaHome 'bin/javac.exe'
+    $java = Join-Path $bundle 'java/bin/java.exe'
+    foreach ($file in $compiler, $java, $python, (Join-Path $shell 'workspace_command.py'),
+            (Join-Path $shell 'ReductionWorkspace.exe'), (Join-Path $lib 'desktop.jar')) {
+        if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "WORKSPACEHOST01 is missing $file" }
+    }
+    $scratch = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('host-command-' + [guid]::NewGuid().ToString('N')))).FullName
+    $classes = [IO.Directory]::CreateDirectory((Join-Path $scratch 'classes')).FullName
+    $classpath = Join-Path $lib '*'
+    & $compiler -encoding UTF-8 -cp $classpath -d $classes (Join-Path $PSScriptRoot 'HostCommandContract.java')
+    if ($LASTEXITCODE) { throw 'WORKSPACEHOST01 compilation failed.' }
+    $before = @(Get-AppContainerWorkspaceProfiles)
+    $saved = @{}
+    foreach ($name in 'REDUCTION_ROOT','REDUCTION_CONFIG_DIR','REDUCTION_DATA_DIR','REDUCTION_TOOLS_DIR') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    try {
+        $env:REDUCTION_ROOT = $bundle
+        $env:REDUCTION_CONFIG_DIR = Join-Path $scratch 'config'
+        $env:REDUCTION_DATA_DIR = Join-Path $scratch 'data'
+        $env:REDUCTION_TOOLS_DIR = Join-Path $scratch 'tools'
+        [IO.Directory]::CreateDirectory($env:REDUCTION_CONFIG_DIR) | Out-Null
+        [IO.Directory]::CreateDirectory($env:REDUCTION_DATA_DIR) | Out-Null
+        [IO.Directory]::CreateDirectory($env:REDUCTION_TOOLS_DIR) | Out-Null
+        & $java '-Dfile.encoding=UTF-8' -cp "$classes;$classpath" HostCommandContract `
+            --platform windows --python $python --supervisor (Join-Path $shell 'workspace_command.py') --root $scratch
+        $code = $LASTEXITCODE
+    } finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+        $helper = Join-Path $shell 'ReductionWorkspace.exe'
+        foreach ($name in @(Get-AppContainerWorkspaceProfiles | Where-Object { $before -notcontains $_ })) {
+            $hex = $name.Substring($name.LastIndexOf('.') + 1)
+            try {
+                $identity = [guid]::ParseExact($hex, 'N', $null)
+                & $helper --delete $identity.ToString('D') | Out-Null
+            } catch {
+                Write-Warning "Could not remove the AppContainer profile $name"
+            }
+        }
+        $after = @(Get-AppContainerWorkspaceProfiles)
+        if ($after.Count -ne $before.Count) { throw 'WORKSPACEHOST01 leaked an AppContainer profile.' }
+    }
+    if ($code) { throw 'The host command contract failed.' }
+}
+
 function Invoke-ReplyCheck {
     $profile = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('reply-' + [guid]::NewGuid().ToString('N').Substring(0,12)))).FullName
     $install = Join-Path $profile 'install'

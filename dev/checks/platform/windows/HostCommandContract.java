@@ -1,0 +1,501 @@
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceBash;
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceCardCommand;
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs;
+import com.mindtravel.reduction.runtime.api.CancelSignal;
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer;
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount;
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution;
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform;
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function0;
+import org.json.JSONObject;
+
+/**
+ * The one end-to-end check for the workspace command chain.
+ *
+ * It drives the real host Shell tool ({@link WorkspaceBash}, the same object a ticket uses)
+ * against the real sandbox helper for the current platform. It never reads the helper's raw
+ * output: startup, success, failure and the process-tree confirmation are taken from what the
+ * host tool returns, so a protocol mismatch such as a CRLF "READY" fails here exactly as it
+ * fails in the app.
+ *
+ * Same cases on Windows and Linux: success and output, a non-zero exit code returned as-is,
+ * the timeout, cancellation with the process tree gone, and a first command inside a
+ * checkout-shaped folder that does not slow down with the number of files.
+ *
+ * Usage: HostCommandContract --platform windows|linux --python <exe> --supervisor <file>
+ *                            --root <writable temp dir> [--files N]
+ * Exit 0: every case passed. Exit 1: a case failed. Exit 3: this host cannot run the suite.
+ */
+public final class HostCommandContract {
+    private static final int CHECKOUT_FILES = 20000;
+    private final boolean windows;
+    private final String python;
+    private final String supervisor;
+    private final File root;
+    private final List<String> failures = new ArrayList<>();
+    private volatile RecordingInputStream firstFrame;
+    private int passed;
+
+    private HostCommandContract(boolean windows, String python, String supervisor, File root) {
+        this.windows = windows;
+        this.python = python;
+        this.supervisor = supervisor;
+        this.root = root;
+    }
+
+    public static void main(String[] args) {
+        String platform = value(args, "--platform", "");
+        String python = value(args, "--python", "");
+        String supervisor = value(args, "--supervisor", "");
+        String root = value(args, "--root", "");
+        int files = Integer.parseInt(value(args, "--files", Integer.toString(CHECKOUT_FILES)));
+        if (platform.isEmpty() || python.isEmpty() || supervisor.isEmpty() || root.isEmpty()) {
+            System.out.println("NOT-RUN: HostCommandContract needs --platform --python --supervisor --root");
+            System.exit(3);
+        }
+        boolean current = platform.equals("windows") == System.getProperty("os.name").toLowerCase().contains("win");
+        if (!current) {
+            System.out.println("NOT-RUN: requested " + platform + " but this host is " + System.getProperty("os.name"));
+            System.exit(3);
+        }
+        if (!new File(python).isFile() || !new File(supervisor).isFile()) {
+            System.out.println("NOT-RUN: missing python or supervisor: " + python + " / " + supervisor);
+            System.exit(3);
+        }
+        File rootDirectory = new File(root);
+        if (!rootDirectory.isDirectory() && !rootDirectory.mkdirs()) {
+            System.out.println("NOT-RUN: cannot create the scratch root " + root);
+            System.exit(3);
+        }
+        HostCommandContract contract = new HostCommandContract(platform.equals("windows"), python, supervisor, rootDirectory);
+        contract.runCase("success", contract::successAndOutput);
+        contract.runCase("nonzero", contract::nonZeroExitCodeIsReturned);
+        contract.runCase("timeout", contract::timeoutIsReportedAsTimeout);
+        contract.runCase("cancel", contract::cancelWaitsForTheTreeToExit);
+        contract.runCase("checkout", () -> contract.checkoutShapedFolderStartsAtOnce(files));
+        for (String failure : contract.failures) {
+            System.out.println("FAIL " + failure);
+        }
+        if (contract.failures.isEmpty()) {
+            System.out.println("PASS all " + contract.passed + " host command cases on " + platform);
+            System.exit(0);
+        }
+        System.out.println("FAILED " + contract.failures.size() + " of " + (contract.passed + contract.failures.size())
+                + " host command cases on " + platform);
+        System.exit(1);
+    }
+
+    private void successAndOutput() throws Exception {
+        Room room = room("success");
+        ToolExecution result = run(room, "printf 'contract-ok'", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("success", "the host reported " + result.getStatus() + " instead of SUCCEEDED: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.equals("contract-ok")) {
+            fail("success", "output was " + quote(output) + " instead of contract-ok");
+            return;
+        }
+        pass("success");
+    }
+
+    private void nonZeroExitCodeIsReturned() throws Exception {
+        Room room = room("nonzero");
+        ToolExecution result = run(room, "exit 7", 20);
+        if (result.getStatus() != ToolExecution.Status.FAILED || !"command_failed".equals(result.getErrorCode())) {
+            fail("nonzero", "expected a failed command, got " + result.getStatus() + "/" + result.getErrorCode());
+            return;
+        }
+        int exit = new JSONObject(result.getText()).getInt("exit");
+        if (exit != 7) {
+            fail("nonzero", "exit code " + exit + " was not returned as-is");
+            return;
+        }
+        pass("nonzero");
+    }
+
+    private void timeoutIsReportedAsTimeout() throws Exception {
+        Room room = room("timeout");
+        ToolExecution result = run(room, "sleep 5", 1);
+        if (result.getStatus() != ToolExecution.Status.FAILED || !"timeout".equals(result.getErrorCode())) {
+            fail("timeout", "expected a timeout, got " + result.getStatus() + "/" + result.getErrorCode());
+            return;
+        }
+        pass("timeout");
+    }
+
+    private void cancelWaitsForTheTreeToExit() throws Exception {
+        Room room = room("cancel");
+        CancelSignal signal = new CancelSignal();
+        WorkspaceBash shell = shell(room, signal);
+        AtomicReference<ToolExecution> outcome = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                outcome.set(shell.executeWithOutcome(new JSONObject()
+                        .put("command", "echo $$ > /work/pid; sleep 31337; printf late > /work/late")
+                        .put("timeoutSeconds", 60).toString()));
+            } catch (Throwable thrown) {
+                error.set(thrown);
+            }
+        }, "host-command-cancel");
+        worker.start();
+        File pidFile = new File(room.work, "pid");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!pidFile.isFile() && worker.isAlive() && System.nanoTime() < deadline) Thread.sleep(20);
+        if (!pidFile.isFile()) {
+            signal.cancel();
+            worker.join(15000);
+            fail("cancel", "the sandbox never wrote its start marker");
+            return;
+        }
+        long pid = Long.parseLong(Files.readString(pidFile.toPath(), StandardCharsets.UTF_8).trim());
+        signal.cancel();
+        worker.join(20000);
+        if (worker.isAlive()) {
+            fail("cancel", "the host did not return after the cancellation");
+            return;
+        }
+        // A confirmed cancellation returns a failed "cancelled" result; a host that could not
+        // see the sandbox start still has to raise a cancellation, never a clean success.
+        boolean cancelled = error.get() instanceof CancellationException
+                || (outcome.get() != null && outcome.get().getStatus() == ToolExecution.Status.FAILED
+                    && "cancelled".equals(outcome.get().getErrorCode()));
+        if (!cancelled) {
+            fail("cancel", "expected cancellation, got " + describe(error.get()) + " / outcome " + outcome.get());
+            return;
+        }
+        if (new File(room.work, "late").exists()) {
+            fail("cancel", "a process survived the cancellation and wrote its late file");
+            return;
+        }
+        long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
+        if (survivor(pid)) {
+            fail("cancel", "a sandboxed process survived the cancellation");
+            return;
+        }
+        pass("cancel");
+    }
+
+    private void checkoutShapedFolderStartsAtOnce(int files) throws Exception {
+        Room room = room("checkout");
+        File source = new File(room.workspace, "src");
+        File outside = new File(room.base, "outside");
+        if (!outside.mkdirs() && !outside.isDirectory()) throw new IOException("cannot create " + outside);
+        Files.writeString(new File(outside, "secret.txt").toPath(), "outside-secret", StandardCharsets.UTF_8);
+        for (int index = 0; index < files; index++) {
+            File folder = new File(source, "m" + (index / 500));
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("cannot create " + folder);
+            Files.writeString(new File(folder, "f" + index + ".kt").toPath(), "x", StandardCharsets.UTF_8);
+        }
+        link(new File(room.workspace, ".venv"), outside);
+        long began = System.nanoTime();
+        ToolExecution result = run(room, "ls src | wc -l; cat .venv/secret.txt 2>/dev/null && echo LINK_READ || echo link_denied", 60);
+        long firstMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("checkout", "the first command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("link_denied")) {
+            fail("checkout", "the unapproved link target was reachable: " + quote(output));
+            return;
+        }
+        began = System.nanoTime();
+        ToolExecution again = run(room, "printf second", 20);
+        long secondMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
+        if (again.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("checkout", "the second command failed: " + again.getText());
+            return;
+        }
+        if (firstMillis >= 60000) {
+            fail("checkout", "the first command took " + firstMillis + " ms in a " + files + "-file folder");
+            return;
+        }
+        if (secondMillis >= 15000) {
+            fail("checkout", "the reused command took " + secondMillis + " ms in a " + files + "-file folder");
+            return;
+        }
+        pass("checkout");
+        System.out.println("     checkout: " + files + " files, first command " + firstMillis
+                + " ms, reused " + secondMillis + " ms");
+    }
+
+    private ToolExecution run(Room room, String command, int timeoutSeconds) throws Exception {
+        CancelSignal signal = new CancelSignal();
+        try {
+            return shell(room, signal).executeWithOutcome(new JSONObject()
+                    .put("command", command).put("timeoutSeconds", timeoutSeconds).toString());
+        } finally {
+            signal.cancel();
+        }
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal) throws IOException {
+        File objects = new File(room.state, "objects");
+        if (!objects.isDirectory() && !objects.mkdirs()) throw new IOException("cannot create " + objects);
+        WorkspaceFilePolicy policy = new Policy();
+        WorkspaceShellInputs inputs = new WorkspaceShellInputs(room.workspace, policy,
+                new TaskOriginals(objects, room.state), new JSONObject(), emptyWorkspaces());
+        WorkspaceCommandSupervisor supervisor = this::startSupervisor;
+        return new WorkspaceBash(new HostPlatform(), signal, noop(), List.of(room.workspace, room.state),
+                room.state, inputs, never(), noCards(), never(), null, room.work, noEnvironment(), null,
+                room.state, supervisor, 35, 300);
+    }
+
+    private void runCase(String name, Case body) {
+        try {
+            body.run();
+        } catch (Throwable error) {
+            fail(name, describe(error) + firstFrameHint());
+        }
+    }
+
+    private String firstFrameHint() {
+        RecordingInputStream tap = firstFrame;
+        if (tap == null || tap.printable().isEmpty()) return "";
+        return " (the sandbox sent " + tap.printable() + ")";
+    }
+
+    private Process startSupervisor() {
+        List<String> command = new ArrayList<>();
+        if (windows) {
+            command.add(python);
+            command.add("-I");
+            command.add("-B");
+            command.add(supervisor);
+        } else {
+            command.add("systemd-run");
+            command.add("--user");
+            command.add("--scope");
+            command.add("--quiet");
+            command.add("--property=TasksMax=32");
+            command.add("--property=MemoryMax=2G");
+            command.add(python);
+            command.add("-I");
+            command.add("-B");
+            command.add(supervisor);
+        }
+        try {
+            Process real = new ProcessBuilder(command).start();
+            RecordingInputStream tap = new RecordingInputStream(real.getInputStream());
+            firstFrame = tap;
+            return new TappedProcess(real, tap);
+        } catch (IOException error) {
+            throw new IllegalStateException("cannot start the workspace supervisor: " + error.getMessage(), error);
+        }
+    }
+
+    private void link(File link, File target) throws Exception {
+        if (windows) {
+            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.getPath(), target.getPath())
+                    .redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (!process.waitFor(20, TimeUnit.SECONDS) || process.exitValue() != 0) {
+                throw new IOException("cannot create the junction " + link + ": " + output);
+            }
+        } else {
+            Files.createSymbolicLink(link.toPath(), target.toPath());
+        }
+    }
+
+    /** The command's own process, or a leftover sleep from the same command tree. */
+    private boolean survivor(long pid) {
+        if (windows && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) return true;
+        return ProcessHandle.allProcesses().anyMatch(handle -> handle.info().commandLine()
+                .map(line -> line.contains("31337")).orElse(false));
+    }
+
+    private Room room(String name) throws IOException {
+        File base = Files.createTempDirectory(root.toPath(), "host-command-" + name + "-").toFile();
+        Room room = new Room(base);
+        for (File folder : List.of(room.workspace, room.state, room.work)) {
+            if (!folder.mkdirs() && !folder.isDirectory()) throw new IOException("cannot create " + folder);
+        }
+        return room;
+    }
+
+    private void fail(String name, String detail) {
+        failures.add(name + ": " + detail);
+    }
+
+    private void pass(String name) {
+        passed++;
+        System.out.println("PASS " + name);
+    }
+
+    private static String value(String[] args, String name, String fallback) {
+        for (int index = 0; index + 1 < args.length; index++) {
+            if (args[index].equals(name)) return args[index + 1];
+        }
+        return fallback;
+    }
+
+    private static String describe(Throwable error) {
+        if (error == null) return "no result";
+        String message = error.getMessage();
+        return error.getClass().getSimpleName() + (message == null || message.isEmpty() ? "" : ": " + message);
+    }
+
+    private static String quote(String value) {
+        String single = value.replace("\r", "\\r").replace("\n", "\\n");
+        return single.length() > 400 ? single.substring(0, 400) + "…" : single;
+    }
+
+    private static Function0<Unit> noop() {
+        return new Function0<>() {
+            @Override public Unit invoke() { return Unit.INSTANCE; }
+        };
+    }
+
+    private static Function0<Boolean> never() {
+        return new Function0<>() {
+            @Override public Boolean invoke() { return Boolean.FALSE; }
+        };
+    }
+
+    private static Function0<java.util.Map<String, String>> noEnvironment() {
+        return new Function0<>() {
+            @Override public java.util.Map<String, String> invoke() { return Collections.emptyMap(); }
+        };
+    }
+
+    private static Function0<List<String>> emptyWorkspaces() {
+        return new Function0<>() {
+            @Override public List<String> invoke() { return Collections.emptyList(); }
+        };
+    }
+
+    private static WorkspaceCardCommand noCards() {
+        return new WorkspaceCardCommand() {
+            @Override public void beginNode() { }
+            @Override public ToolExecution execute(JSONObject frame, DiagnosticSpan diagnostic) {
+                return new ToolExecution("card commands are not part of this check", false, null,
+                        ToolExecution.Status.FAILED, Collections.emptyList(), "unavailable", null);
+            }
+        };
+    }
+
+    private static final class Room {
+        final File base;
+        final File workspace;
+        final File state;
+        final File work;
+        Room(File base) {
+            this.base = base;
+            this.workspace = new File(base, "workspace");
+            this.state = new File(base, "state");
+            this.work = new File(base, "work");
+        }
+    }
+
+    /** Only the answers the Shell tool reads: the platform name and the fixed folder layout. */
+    private final class HostPlatform implements CompanyPlatform {
+        @Override public boolean getWindows() { return windows; }
+        @Override public File getConfigDir() { return root; }
+        @Override public void openFolder(File folder) { }
+        @Override public WorkspaceCommandSupervisor workspaceSupervisor() { return HostCommandContract.this::startSupervisor; }
+        @Override public File getCardProgramDirectory() { return root; }
+        @Override public CardPageSlicer getCardPageSlicer() { return null; }
+        @Override public Process python(String script, boolean configured) { throw new UnsupportedOperationException(); }
+        @Override public boolean copyCardExport(File file, boolean published) { return false; }
+        @Override public List<String> gitVerification(String rootPath, boolean writable, List<String> config) {
+            throw new UnsupportedOperationException();
+        }
+        @Override public File localPath(String path) { return new File(path); }
+    }
+
+    private interface Case {
+        void run() throws Exception;
+    }
+
+    /** A copy of the supervisor's first frame, so a startup mismatch can be named. */
+    private static final class RecordingInputStream extends FilterInputStream {
+        private final ByteArrayOutputStream first = new ByteArrayOutputStream();
+        private boolean sealed;
+        RecordingInputStream(InputStream input) { super(input); }
+        private void record(byte[] bytes, int offset, int length) {
+            if (sealed) return;
+            for (int index = 0; index < length; index++) {
+                byte value = bytes[offset + index];
+                first.write(value);
+                if (value == '\n') { sealed = true; return; }
+            }
+        }
+        @Override public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0) record(new byte[] {(byte) value}, 0, 1);
+            return value;
+        }
+        @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+            int count = super.read(bytes, offset, length);
+            if (count > 0) record(bytes, offset, count);
+            return count;
+        }
+        String printable() {
+            String text = first.toString(StandardCharsets.UTF_8);
+            return text.isEmpty() ? "" : quote(text);
+        }
+    }
+
+    /** Delegates to the real supervisor process while the host reads through the tap. */
+    private static final class TappedProcess extends Process {
+        private final Process real;
+        private final InputStream input;
+        TappedProcess(Process real, InputStream input) { this.real = real; this.input = input; }
+        @Override public OutputStream getOutputStream() { return real.getOutputStream(); }
+        @Override public InputStream getInputStream() { return input; }
+        @Override public InputStream getErrorStream() { return real.getErrorStream(); }
+        @Override public int waitFor() throws InterruptedException { return real.waitFor(); }
+        @Override public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+            return real.waitFor(timeout, unit);
+        }
+        @Override public int exitValue() { return real.exitValue(); }
+        @Override public void destroy() { real.destroy(); }
+        @Override public Process destroyForcibly() { return real.destroyForcibly(); }
+        @Override public boolean isAlive() { return real.isAlive(); }
+        @Override public long pid() { return real.pid(); }
+        @Override public ProcessHandle toHandle() { return real.toHandle(); }
+        @Override public ProcessHandle.Info info() { return real.info(); }
+        @Override public Stream<ProcessHandle> children() { return real.children(); }
+        @Override public Stream<ProcessHandle> descendants() { return real.descendants(); }
+        @Override public boolean supportsNormalTermination() { return real.supportsNormalTermination(); }
+    }
+
+    /** The ticket policy surface the Shell tool reads; this check has no cards or extra mounts. */
+    private static final class Policy implements WorkspaceFilePolicy {
+        @Override public void requireBinding() { }
+        @Override public File requireFile(File file) { return file; }
+        @Override public File requireWritable(File file) { return file; }
+        @Override public void requireSnapshotFile(File file) { }
+        @Override public WorkspaceShellBinding shellBinding() {
+            Function0<Unit> check = new Function0<>() {
+                @Override public Unit invoke() { return Unit.INSTANCE; }
+            };
+            return new WorkspaceShellBinding(check, Collections.<WorkspaceShellMount>emptyList());
+        }
+    }
+}
