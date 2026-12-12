@@ -1,28 +1,35 @@
-# Windows 执行者在真实文件夹里原地干活
+# Windows 执行者：全盘可读，只有获准的文件夹可写
 
-你在设置里授权“实验室”以后，Windows 上的执行者不再先把整个“实验室”复制到临时目录。它第一次接到命令时，给“实验室”这个路径一个固定的沙箱身份，只在这一个文件夹（以及工单写明的工作区）上加可继承的读写权限，然后直接在真实文件夹里运行命令。你改了文件、执行者写了文件，都是同一份，不回写、不比对。
+你在设置里授权“实验室”以后，Windows 上的执行者直接在真实文件夹里运行命令。它不需要把整个磁盘搬进沙箱：命令以当前用户的受限令牌启动，读文件和联网就是你自己用户的权限；写文件要同时过“你本人”和“本次可写文件夹对应的能力 SID”两道检查。因此整个磁盘照常可读，只有获准写入的文件夹能改。
 
-这样做解决的是最普通的一种情况：你的源码目录有几万个文件、里面还有链接。旧做法在命令开始前就试图把所有文件复制一遍并拒绝链接，于是工单只得到“执行环境没能启动”。现在复制这一步没有了，链接保持原样；链接指向的未授权位置仍然读不到，因为权限只加在工单写明的文件夹上。
+授权文件夹的可写权限只在**授权时**加一次（保存设置或应用启动对账），不在每条命令里重复；取消授权或改成只读时立即撤销。命令启动只做一件事：按宿主给出的真实工作目录、读写文件夹列表、环境、时限启动受限进程，再用作业对象收掉整棵进程树。
 
 ```mermaid
 flowchart LR
-  U["你在设置里授权文件夹"] ==> I["按工作区路径确定稳定身份"]
-  I ==> A["只给工单写明的文件夹加权限\n私有目录保持不可见"]
-  A ==> R["命令直接在真实文件夹里执行"]
-  R ==> D["结果就是你的文件本身\n没有复制、比对、回写"]
-  A -.-> X["设置一改就撤销或降级\n不需要等下一条命令"]
-  R -.-> C["取消命令\n结束整棵进程树"]
+  U["你在设置里授权文件夹"] ==> G["对账：给可写文件夹加一次能力 SID"]
+  G ==> R["命令在真实路径下运行\n读和网络用当前用户"]
+  R ==> D["写只过带 SID 条目的文件夹\n结果就是硬盘上的同一份文件"]
+  G -.-> X["取消授权或改只读\n立即撤销，不等下一条命令"]
+  R -.-> C["取消/超时：作业对象收树"]
 ```
 
-## 身份和权限
+## 职责
 
-- 一个工作区路径只对应一个 AppContainer 身份。身份名由规范化的路径散列成固定 GUID，再交给 `ReductionWorkspace.exe` 创建或复用。同一路径的下一条命令拿到同一个 SID，不再每条命令新建。
-- 第一次给某个文件夹加权限时，系统会遍历它的现有内容；之后只要根上的权限没有变化就跳过，不再遍历。大目录只在第一次授权时付出一次成本。
-- 工单写明可写就加修改权限，写明只读就加读取和执行权限；没写进工单的授权文件夹不加权限。
-- 固定名字 `/workspace`、`/work`、`/input`、`/workspace-also/<名>` 由私有目录里的 junction 提供，盘符指向这棵私有树。这样命令看到的名字和 Linux 一致，又不用读取宿主祖先目录。
-- 位于授权文件夹内部的私有目录（应用自己的数据、工单输入、临时暂存）不靠改它自己的 ACL：含这类目录的授权根不拿整根可继承权限，根只拿到不向下继承的权限，一级子项各自授权，含受保护目录的那一支跳过。受保护目录保持它从用户目录继承来的条目，SYSTEM、Administrators 等不被删。
-- 设置变化时（`DesktopSuperAgent.refresh` 这个唤醒点）立即按现有清单撤销不再授权的根、把降级的根改成只读；应用启动时也对清单对账一次。取消授权的工作区连同它的 AppContainer profile 一起删除，不需要等下一条命令。应用自己的私有目录若不在授权工作区里，仍可按应用需要收紧。
-- Windows 11 26100 上，带 `PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT` 的受限进程无法再创建子进程，`sh` 会报 `unable to spawn shell`。这里去掉这个策略，让脚本里的每一条命令都能执行；沙箱仍然没有网络能力，回环请求到不了服务端。
+| 谁 | 负责什么 |
+| --- | --- |
+| 宿主（`DesktopSuperAgent.refresh` 的现有 reconcile 入口） | 保存设置和应用启动时交出授权的文件夹、可写标志和私有路径；取消授权时触发同一入口 |
+| `ReductionWorkspace.exe` | 由真实路径确定稳定能力 SID；对账时加/删 ACL；每条命令按宿主给出的 `cwd`、`argv`、环境、时限和本次可写文件夹列表创建受限令牌、启动进程、收作业树 |
+| 宿主 `WorkspaceProcessRunner` / `WorkspaceBash` | 传真实 `cwd`、本次可写文件夹列表、环境、时限；读输出、判退出码、取消/超时；不再每命令授权 |
+| 应用工作根 | 工单草稿所在的 `native-runtime/superagent-workspaces` 在启动对账时登记一次，命令不再为草稿目录单独授权 |
+
+能力 SID 由规范化后的真实路径确定（SHA-256 后编码成 `S-1-5-21-…`），同一路径每次得到同一个 SID；不创建 AppContainer profile，也不按命令派生新身份。
+
+## 受限令牌
+
+- `CreateRestrictedToken(WRITE_RESTRICTED)`，限制 SID 列表为：本次可写文件夹的 SID、令牌的登录 SID、Everyone。只限制写；读和网络保持当前用户的能力。
+- 新令牌的默认 DACL 给登录 SID 完全控制、给 OWNER RIGHTS 只读控制；启用 `SeChangeNotifyPrivilege`。这是官方 Windows 沙箱做法，避免受限令牌在启动时访问不了自己的进程/线程或桌面。
+- 用 `CreateProcessAsUserW`、作业对象（`KillOnClose`、活动进程上限）和显式 `winsta0\default` 启动命令。命令的 stdout/stderr 就是助手的管道，退出码就是命令的退出码；未启动命令用保留退出码 125 加一行结构化 stderr。
+- 只读工作区不把它的 SID 放进令牌；对它只做撤销，不加可写条目。嵌套在可写根里的只读根仍按更严的子根处理，父根用不带继承的条目，逐个子项授权并跳过该支。
 
 ## 状态
 
@@ -30,16 +37,16 @@ flowchart LR
 stateDiagram-v2
   direction LR
   state "未授权" as Absent
-  state "已授权" as Granted
-  state "只读" as ReadOnly
+  state "已授权（已登记可写 SID）" as Granted
+  state "只读（无写条目）" as ReadOnly
   state "执行中" as Running
   state "已撤销" as Revoked
   state "文件夹不存在" as Missing
   state "已拒绝" as Refused
   [*] --> Absent
-  Absent --> Granted: WW01 首次授权
-  Granted --> Running: WW02 开始命令
-  ReadOnly --> Running: WW03 只读命令开始
+  Absent --> Granted: WW01 首次对账（授权）
+  Granted --> Running: WW02 开始命令（把 SID 放进令牌）
+  ReadOnly --> Running: WW03 只读命令开始（不放 SID）
   Running --> Granted: WW04 命令结束
   Running --> Granted: WW05 取消并确认进程树退出
   Granted --> Granted: WW06 再次命令复用权限
@@ -49,42 +56,117 @@ stateDiagram-v2
   ReadOnly --> Revoked: WW10 取消只读文件夹授权
   Absent --> Missing: WW11 文件夹已不存在
   Granted --> Missing: WW12 命令前发现文件夹已不存在
-  Absent --> Refused: WW13 授权中途失败
-  Granted --> Refused: WW14 授权中途失败
-  Missing --> Granted: WW16 文件夹恢复后重新授权
-  Refused --> Granted: WW17 修复后重新授权
+  Absent --> Refused: WW13 对账写入失败
+  Granted --> Refused: WW14 对账写入失败
+  Missing --> Granted: WW16 文件夹恢复后重新对账
+  Refused --> Granted: WW17 修复后重新对账
   Revoked --> Granted: WW15 重新授权
 ```
 
 | 边 | 能区分结果的证据 |
 | --- | --- |
-| WW01 | 真实文件夹的 ACL 出现该工作区身份的可继承条目；命令看到 `/workspace` 的内容等于硬盘上的内容；没有临时副本目录 |
-| WW02 | 命令的进程树在真实文件夹里运行；写入直接出现在硬盘上的同一路径 |
-| WW03 | 只读工作区的命令能读不能写；写入尝试失败，原文件字节不变 |
-| WW04 | 助手进程退出就是进程树已退出（作业对象 `KillOnClose`）；工作区的权限保持，下一次命令不再遍历整个目录 |
-| WW05 | 宿主按 PID 结束助手，作业对象收掉整棵树；记录的 PID 全部不再存活；取消前已写出的字节保留（原地执行不回滚）；宿主先关 stdin 让助手自行收树释放盘符，做不到再强杀 |
-| WW06 | 第二次命令没有重新创建身份；根目录的 ACL 条目同一条；大目录的第二次启动时间不随目录大小增长 |
-| WW07 | 把同一个工作区改成只读后，设置变化的对账立即把 ACL 的可写条目变成读取和执行；随后写入失败 |
-| WW08 | 改回可写后，ACL 恢复修改权限；随后写入成功 |
-| WW09 | 删除该文件夹的授权后，设置变化的唤醒点立即撤销它的 ACL 和 profile，不需要下一条命令；再按真实路径读取会被拒绝 |
-| WW10 | 只读文件夹撤销后同样立即不再有该身份的任何权限和 profile |
-| WW11 | 文件夹不存在的授权请求得到拒绝，并写明“文件夹已不存在”；没有启动命令 |
-| WW12 | 已经授权过的文件夹被删除后再命令，助手以保留退出码 125 退出，stderr 写一行 `{"stage":"prepare",…}` 并带原路径；没有命令进程 |
-| WW13 | 授权写入失败时，工单的 detail 带结构化准备失败的 `message` 和 `path`，而不是 JSON 解析错误 |
-| WW14 | 同上；失败发生在命令启动前，没有命令进程，助手自身的 PID 已退出 |
+| WW01 | 真实文件夹的 ACL 出现该路径能力 SID 的可继承修改条目；没有 AppContainer profile、临时目录树、junction 或盘符 |
+| WW02 | 命令在真实 `cwd` 里运行；写入直接出现在硬盘同一路径；`git status`、`git log`、`git diff`、`git add`、`git commit` 都成功 |
+| WW03 | 只读工作区的命令能读不能写；写入失败，原文件字节不变 |
+| WW04 | 助手退出即进程树已退出（作业对象 `KillOnClose`）；权限保持，下一条命令不重新授权 |
+| WW05 | 宿主按 PID 结束助手，作业对象收掉整棵树；记录的 PID 全部不再存活；取消前已写出的字节保留 |
+| WW06 | 第二次命令没有重新加 SID 条目；大目录的第二次启动时间不随文件数增长 |
+| WW07 | 改成只读后，对账立即撤销该路径的可写条目；随后写入失败 |
+| WW08 | 改回可写后，对账恢复修改条目；随后写入成功 |
+| WW09 | 取消授权后，设置变化的对账立即撤销 ACL，不需要下一条命令；再按真实路径写入被拒 |
+| WW10 | 只读文件夹撤销后同样不再有该路径的任何条目 |
+| WW11 | 文件夹不存在的授权请求在命令前得到拒绝，并写明“文件夹已不存在” |
+| WW12 | 已授权文件夹被删除后再命令，助手以 125 退出，stderr 写 `{"stage":"prepare",…}` 并带原路径；没有命令进程 |
+| WW13 | 对账写入失败时，宿主记录结构化失败原因，而不是假装授权成功 |
+| WW14 | 同上；失败发生在命令启动前，没有命令进程，助手 PID 已退出 |
 | WW15 | 重新授权后 ACL 重新出现，命令恢复可执行 |
-| WW16 | 文件夹重新出现并再次授权后，命令照常启动 |
-| WW17 | 修复授权失败的原因后，下一次命令重新授权成功 |
+| WW16 | 文件夹重新出现并再次对账后，命令照常启动 |
+| WW17 | 修复失败原因后，下一次对账成功 |
 
 ## 实现约定
 
-- 权限的添加和撤销都在可信的 `ReductionWorkspace.exe`（C#）里完成。宿主只表达“身份、文件夹、读或写”，不读写授权清单；`workspace_command.py` 只保留 Git 稀疏元数据校验。
-- 每个身份在应用自己的状态目录里保存一份授权清单（工作区路径、根目录和可写标志）。设置变化和启动时由对账收口：`reconcile` 按当前授权撤销清单里不再出现的根、把降级的根改到新级别，并删除整个工作区都不再授权时的 profile。清单仍是唯一记录被加过条目的地方。
-- 撤销一个根时用递归方式清掉它下面已经物化的条目；只撤销根上的条目会留下子文件的旧权限。
-- 受保护目录不再做收回继承；含它的根按一级子项授权并跳过那一支，受保护目录保留原本的用户继承条目。
-- Git 校验保留为单独的 `workspace_command.py` 模块（`GitMetadataMount`）：链接工作区的 `.git` 文件可能指向授权根之外的绝对 `gitdir`/`commondir`，只有把少量元数据复制到私有视图并改写成相对路径，才能在不读取项目正文的情况下验证凭据配置。工作区正文本身不再复制、比对或回写。
+- 权限的添加、撤销和稳定 SID 都在可信的 `ReductionWorkspace.exe`（C#）里完成。宿主只表达“文件夹、读或写、私有路径”，不读写授权清单。
+- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存路径和读写级别。应用启动和设置变化走同一个入口；清单里不再出现的路径被撤销，级别变化的路径被降级或恢复。
+- 旧版本留下的 `grants-*.json` 与 `Reduction.Workspace.*` AppContainer profile 只在对账时按旧清单清理；清单外的东西不碰。
+- 授权条目用托管 ACL API 添加，因为能力 SID 不是本机账户，`icacls` 无法解析。撤销时删除显式条目，继承条目由系统随父项 DACL 更新。
+- 命令不再复制 busybox/git、不再建临时目录树、不再映射盘符；`PATH` 直接加入安装包里 `busybox.exe` 与 `git` 的真实目录。
+- 卡片回调：宿主为每条命令在 `127.0.0.1` 上开一次性 HTTP 端点（随机端口 + 一次性口令），把 URL 和口令放进受限命令的环境；`reduction` CLI 向它 POST 一次并打印宿主分派器的结果。网络已经可用，这比命名管道更简单，也便于两个平台以后共用同一协议。Linux 监督器本任务不改，仍走原有通道。
+- Git 校验保留为单独的 `workspace_command.py` 模块；它用助手的 `grant`、`--sid`、`run-spec` 在同一受限令牌模型下验证凭据，不再创建 AppContainer profile 或盘符映射。
 - 助手在“还没运行命令就失败”时用保留退出码 125，并在 stderr 按字节写一行 `{"stage":"prepare","code","message","path"}`；宿主只在 stderr 末行是这条且 `stage=="prepare"` 时判“未启动”。命令自己的 125 不会混淆。
 
-## 验收
+## 验证记录（2026-12-12，本机 Windows）
 
-`dev/checks/platform/windows/native-workspace-command.py` 保留 ACL、Git 和策略用例（稳定身份、撤销、降级、只读、排除、链接、取消、回环隔离）；Shell 成功/非零/超时/取消/大目录和卡片回调由 `HostCommandContract.java` 覆盖，并在整个套件前后核对 `reduction.workspace.*` profile 数量不增加。状态图由 `dev/checks/plugin/harness/superagent/windows-workspace.mjs` 读取并核对可达性；Windows 上的检查使用仓库固定的 Windows Python 和打包的 shell 目录实际运行。
+### 阶段 0：最小探针（独立 C# 程序，临时目录，未改用户真实文件夹权限）
+
+```
+admin=False
+sid=S-1-5-21-1290399462-2627614521-4044912436-3386168579
+childExit=0
+child-result:
+windowsIni=; for 16-bit app support  [fonts]  [exte
+homeRead=readable outside the writable folder
+writeWritable=OK
+writeBlocked=DENIED UnauthorizedAccessException 路径…blocked\no.txt…访问被拒绝
+writeOutside=DENIED UnauthorizedAccessException 路径…outside-write-child.txt…访问被拒绝
+writeHomeRead=DENIED UnauthorizedAccessException 路径…home-read-me.txt…访问被拒绝
+gitStatus=exit=0 M tracked.txt
+gitLog=exit=0 805a941 initial
+gitDiff=exit=0 diff --git a/tracked.txt b/tracked.txt | … | +changed
+gitAdd=exit=0
+gitCommit=exit=0
+gitLogAfter=exit=0 f19b1d3 restricted commit | 805a941 initial
+network=pong
+grandchildSpawned=50096
+jobActiveAfterChildExit=2
+jobActiveAfterTerminate=0
+grandchildAliveAfterTerminate=False
+removedGrant=…（能力 SID 条目已移除）
+```
+
+结论：不受限读 `C:\Windows\win.ini` 和用户主目录下的临时文件；只有带 SID 条目的目录可写，临时目录其他位置、用户主目录写入被拒；经过 `C:\Users` 的真实形状 Git 仓库里 `status/log/diff/add/commit` 全部成功；回环 HTTP 可用；子进程继承限制，作业对象关闭后整棵树退出；全程未提权。`CreateRestrictedToken` 在本机工作正常（未出现 87）。
+
+### HostCommandContract（从源码编译的助手 + 安装包运行时）
+
+Windows 12 个用例全部通过；7 万文件的登记发生在对账阶段，命令启动不随目录大小变化：
+
+```
+     reconcile: 1790 ms
+PASS success
+     reconcile: 115 ms
+PASS nonzero
+     reconcile: 945 ms
+PASS timeout
+     reconcile: 1789 ms
+PASS cancel
+     reconcile: 117 ms
+PASS git
+     reconcile: 119 ms
+PASS readOutside
+     reconcile: 116 ms
+PASS writeOutside
+     reconcile: 124 ms
+PASS readonly
+     reconcile: 116 ms
+PASS network
+     reconcile: 7239 ms
+PASS checkout
+     checkout: 70000 files, registration 7239 ms, first command 238 ms, reused 217 ms
+     reconcile: 137 ms
+PASS card
+PASS prepare
+PASS all 12 host command cases on windows
+```
+
+Linux 侧本任务不改，`git`、`readOutside`、`writeOutside`、`readonly`、`network` 在 Linux 上显式打印 `NOT-RUN`；其余用例保持原样。
+
+### 保留的 `native-workspace-command.py` 用例
+
+新模型的 6 个用例在 Windows 上全部通过：
+
+```
+......
+Ran 6 tests in 1.861s
+OK
+```
+
+覆盖：对账登记与无命令撤销、只读读成功写失败、工作区外读成功写被拒、文件夹消失的结构化拒绝、多命令逐条完成、取消后进程树退出。旧 AppContainer profile、盘符、junction 和“未授权位置不可读”的用例随机制删除；Git 命令的成功、非零、超时、取消、大目录与卡片回调由 `HostCommandContract.java` 覆盖。

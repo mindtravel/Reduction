@@ -9,15 +9,12 @@
 ```mermaid
 flowchart LR
   U["你发一句话"] ==> H["宿主：确定文件夹和读/写"]
-  H ==> A{"首次或变更后<br/>要先授权"}
-  A -- 是 --> G["正在授权文件夹<br/>单独计时，界面显示"]
-  G -- 成功 --> S["启动沙箱助手"]
-  A -- 否 --> S
+  H ==> S["启动沙箱助手"]
   S ==> R["命令在沙箱里运行<br/>stdout/stderr 走管道"]
   R ==> E["助手退出 = 进程树已退出<br/>退出码即成败"]
   E ==> M["把退出码、输出、是否超时交给模型"]
   R -.-> C["取消 / 超时 / 撤权：按 PID 结束助手<br/>作业对象或 cgroup 收掉整棵树"]
-  G -.-> X["授权失败 / 文件夹不存在：不启动命令<br/>结构化拒绝"]
+  H -.-> X["保存设置或启动对账时：文件夹不存在/写入失败<br/>不登记可写条目"]
   R -.-> K["卡片命令：一次性口令的回调通道"]
 ```
 
@@ -27,18 +24,20 @@ flowchart LR
 
 | 字段 | 含义 | 谁给 | 备注 |
 | --- | --- | --- | --- |
-| `identity` | 这个沙箱的稳定身份 | 宿主 | 由工作区真实路径散列；同一路径复用同一个身份 |
-| `mounts` | 要交给沙箱的文件夹 | 宿主 | 每项 `{path, source, writable}`；`path` 是沙箱里的名字，`source` 是硬盘上的真实文件夹，整个交出，不遍历、不复制 |
-| `excluded` | 授权文件夹里必须挡住的私有目录 | 宿主 | 应用的私有目录、工单输入、内嵌的另一个授权根 |
-| `cwd` | 命令从哪开始 | 宿主 | 通常是 `/workspace` |
+| `identity`（Linux） | 这个沙箱的稳定身份 | 宿主 | 由工作区真实路径散列；同一路径复用同一个身份 |
+| `mounts`（Linux） | 要交给沙箱的文件夹 | 宿主 | 每项 `{path, source, writable}`；`path` 是沙箱里的名字，`source` 是硬盘上的真实文件夹，整个交出，不遍历、不复制 |
+| `writable`（Windows） | 本次可写文件夹 | 宿主 | 真实路径列表；助手只为这些路径把能力 SID 放进受限令牌。只读文件夹不在列表里 |
+| `excluded`（Linux） | 授权文件夹里必须挡住的私有目录 | 宿主 | 应用的私有目录、工单输入、内嵌的另一个授权根 |
+| `cwd` | 命令从哪开始 | 宿主 | Linux 通常是 `/workspace`；Windows 是主工作区或草稿目录的真实路径 |
 | `argv` | 程序和参数 | 模型 | Shell 就是 `["/bin/sh","-c",脚本]`；目录检查就是 `git …` |
 | `environment` | 允许带进沙箱的变量 | 宿主 | 名字含 `KEY|PASSWORD|SECRET|TOKEN` 的丢弃 |
 | `timeoutMs` | 这条命令的时限 | 宿主 | 从“命令开始运行”算，不含授权 |
 | `outputLimitBytes` | stdout/stderr 各保留多少 | 宿主 | 超过就只留前 N 字节并标记 `truncated`，其余继续排空 |
-| `callback` | 卡片回调通道 | 宿主 | `{kind:"pipe"|"socket", name, token}`；一次性口令；不开放网络 |
+| `callback`（Windows） | 卡片回调通道 | 宿主 | `{kind:"http", url, token}`；`127.0.0.1` 随机端口 + 一次性口令 |
+| `callback`（Linux） | 卡片回调通道 | 宿主 | 沿用现有本地套接字通道；本任务不改 Linux 监督器 |
 | `stateRoot` | 授权记录和撤销对账的位置 | 宿主 | 只有宿主读写 |
 
-授权不是第二条命令格式，而是一次单独的控制操作：宿主把“身份、文件夹、读或写”交给助手，助手返回“已授权 / 失败”，之后才发上面的命令请求。这样“首次授权很慢”就不会落进命令的时限。
+Windows 上授权不再是每条命令前的控制操作：宿主在保存设置和应用启动对账时把“文件夹、读或写、私有路径”交给助手一次，助手加/删 ACL。命令请求里只带本次可写文件夹列表。Linux 仍保留现有的每命令授权步骤，本任务不改它；这样两个平台的“首次授权很慢”都不会落进命令时限。
 
 ## 结果怎么取
 
@@ -63,7 +62,8 @@ stateDiagram-v2
   state "助手异常，效果未知" as Unconfirmed
   state "已交给模型（终态）" as Returned
   [*] --> Idle
-  Idle --> Authorizing: CX01 收到执行请求
+  Idle --> Starting: CX01 收到执行请求（Windows）
+  Idle --> Authorizing: CX01 收到执行请求（Linux）
   Authorizing --> Starting: CX02 授权成功
   Authorizing --> Refused: CX03 授权失败 / 文件夹不存在 / 身份建立失败
   Starting --> Running: CX04 助手开始运行命令
@@ -85,8 +85,8 @@ stateDiagram-v2
 
 | 边 | 事件 | 成功/失败去向 | 能区分结果的实际证据 |
 | --- | --- | --- | --- |
-| CX01 | 收到执行请求 | 去授权阶段 | 宿主记录本次身份、文件夹、读写和时限；助手进程尚未启动 |
-| CX02 | 授权成功 | 去启动沙箱 | 真实文件夹的 ACL 出现该身份的可继承条目（或本来就有一条且级别相同）；授权耗时与命令时限分开记录 |
+| CX01 | 收到执行请求 | Windows 直接去启动，Linux 去授权阶段 | 宿主记录本次真实 `cwd`、可写文件夹、环境和时限；Windows 的命令启动不遍历或复制文件夹；助手进程尚未启动 |
+| CX02 | 授权成功（Linux） | 去启动沙箱 | 真实文件夹的 ACL 出现该身份的可继承条目（或本来就有一条且级别相同）；授权耗时与命令时限分开记录。Windows 的条目在设置对账时已经加好 |
 | CX03 | 授权失败 / 文件夹不存在 / 身份建立失败 | 去“未启动”，交回拒绝 | 助手返回保留退出码和结构化错误；没有命令进程，没有命令副作用；文件夹不存在时错误里带原路径 |
 | CX04 | 助手开始运行命令 | 去运行中 | 助手 PID 存在；命令写入的标记文件出现或第一块输出到达；命令计时从这里开始 |
 | CX05 | 助手起不来或准备阶段失败 | 去“未启动” | 启动器抛错或助手以保留退出码退出；stderr 有结构化“准备失败”；没有命令副作用 |
@@ -112,30 +112,22 @@ stateDiagram-v2
 
 ## 卡片回调
 
-命令里的 `reduction` CLI 需要在命令运行期间调用宿主的卡片工具。候选与实测：
+Windows 现在读和联网都保持当前用户的能力，所以卡片回调选**回环 HTTP + 一次性口令**：宿主为每条命令在 `127.0.0.1` 上开一个随机端口，生成一次性口令，把 URL 和口令放进受限命令的环境变量；`reduction` CLI 向它 POST 一次，宿主分派器执行卡片工具并返回结果。
 
-| 候选 | Windows AppContainer | Linux bwrap | 要放开什么 | 是否扩大联网面 |
-| --- | --- | --- | --- | --- |
-| (a) 回环 HTTP + 一次性口令 | **不通**。沙箱内 `wget` 到 `127.0.0.1` 时服务端一次都没收到（套件 `test_native_job_denies_loopback…` 断言服务端只看到沙箱外的 `/control` 请求）；上一轮 `/job` 也未到达。 | **不通**。`--unshare-all` 隔离网络，回环连接被拒绝（探针里宿主 `/control` 通过，沙箱 `/sandbox` 连接被拒）。 | 要允许回环，等于放宽联网限制 | **是** |
-| (b) 命名管道 / Unix 套接字 | **可行**。宿主按 AppContainer SID 给命名管道写 DACL，沙箱里的原生客户端连上并送到 `pipe-token`（探针：`hostOut=LISTENING/RECEIVED:pipe-token`，客户端退出 0）。 | **可行**。宿主把放套接字的目录 bind 进沙箱，沙箱 `connect` 后送到 `unix-token`。 | Windows 需要给管道 DACL 加上工作区身份；Linux 需要把套接字目录 bind 进沙箱 | **否**（管道/文件系统套接字不走 TCP 栈） |
-| (c) 继承的匿名管道句柄 | 需要助手把额外句柄放进 `HANDLE_LIST` 并让客户端知道句柄号；是第 2、3 步才动的助手代码，这次没有单独探针。 | **可行**。父进程把 fd 3 传进 bwrap，沙箱 `printf … >&3`，宿主收到 `inherited-token`。 | Windows 改助手与原生客户端；Linux 传 fd | **否** |
+理由：这是两个平台都能直接实现的最小协议，不需要给管道写 DACL、不需要额外助手进程，也不需要放宽任何文件名或目录权限。Linux 监督器本任务不改，仍走原有的本地套接字通道；等 Linux 执行层迁移时可以直接复用同一个 HTTP 协议。
 
-**推荐 (b)**：每个命令一条一次性的命名管道（Windows）/ Unix 套接字（Linux），路径固定、口令一次性；Windows 只给工作区身份加管道 DACL，Linux 只 bind 一个私有目录。它不放开沙箱的联网限制，也不需要（c）那样改助手的句柄传递。若某天只有放开回环才能通，就停下，交集成者决定，不自行放宽。
-
-探针只在临时目录里跑，按 PID 结束自己启动的进程，结束后清掉自己创建的 AppContainer profile；套件前后 `reduction.workspace.*` 数量不变（Windows 探针实测 `before=6 after=6`）。
+旧的 AppContainer 探针结论（命名管道可行、回环不可达）只记录当时机制；新的 Windows 模型不再使用 AppContainer，因此回环 HTTP 成为更简单的选择。
 
 ## 文件改动与行数（第 2、3 步）
 
 | 文件 | 现在 | 目标 | 大约 |
 | --- | --- | --- | --- |
-| `platform/windows/native/workspace_command.py` | 941 | **删除整层**；`verify_git` 抽成单独的小模块 | 删约 680，保留约 260 |
-| `platform/windows/native/workspace-command.cs` | 314 | 并入授权/记账/撤销（`apply_access`、`grant_*`、`revoke`、`reconcile`、manifest） | +约 120–160 |
-| `platform/windows/src/WindowsWorkspaceCommandSupervisor.kt` | 31 | 直接启动 C# 助手，不再经过 Python | 约 −10 |
-| `plugin/tool/workspace/src/WorkspaceBash.kt` | 386 | 去掉 READY/EXIT/NOT_STARTED、token、marker、watcher 和卡片文字通道；保留挂载、取消、输出、退出码 | −约 220 |
-| `plugin/tool/workspace/src/WorkspaceProcessRunner.kt` | 122 | 变成命令与目录检查共用的唯一运行器 | +约 30 |
-| `platform/wsl/resources/workspace-supervisor.py` | 553 | 去掉 Shell 帧、marker、文字回执；合并 `command_args`/`shell_args`，保留 bwrap、cgroup、进程树、卡片回调挂载 | −约 320 |
-| `dev/checks/platform/windows/native-workspace-command.py` | 795 | 保留 ACL、Git、策略用例；Shell 信号用例由 `HostCommandContract.java` 取代 | −约 250 |
-| `dev/checks/platform/windows/HostCommandContract.java` | 新增 501 | 宿主机真实 Shell 工具的端到端检查，Windows/Linux 同一组用例 | 新增 |
+| `platform/windows/native/workspace-command.cs` | 1039 | 受限令牌、稳定能力 SID、对账时加/删 ACL、真实路径执行；删掉 AppContainer、临时树、junction、盘符和运行时复制 | 约 978 |
+| `platform/windows/native/workspace_command.py` | 421 | Git 校验改用助手的 `grant`/`--sid`/`run-spec` 受限令牌；去掉 AppContainer 与盘符映射 | 约 390 |
+| `plugin/tool/workspace/src/WorkspaceBash.kt` | 386 | Windows 传真实 `cwd` 和真实路径环境；保留挂载、取消、输出、退出码 | 约 234 |
+| `plugin/tool/workspace/src/WorkspaceProcessRunner.kt` | 122 | Windows 分支发真实 `cwd` + 可写文件夹列表 + 回环 HTTP 卡片通道；Linux 保持原请求 | 约 300 |
+| `dev/checks/platform/windows/native-workspace-command.py` | 795 | 保留新模型的 ACL/命令用例；旧 AppContainer profile/盘符/未授权不可读用例删除 | 约 198 |
+| `dev/checks/platform/windows/HostCommandContract.java` | 580 | 增加 Git、工作区外读写、只读、联网；7 万文件登记与命令启动分开计时 | 约 773 |
 
 净删除来自两处：Windows Python 启动器整层，以及两个宿主里只为文字信号存在的读取/超时/回执分支。
 
@@ -160,7 +152,13 @@ stateDiagram-v2
 2. 非零退出码原样返回；
 3. 超时；
 4. 取消后进程树已退出（不再出现“取消后本来会写的文件”，也没有残留进程）；
-5. 在照真实源码目录形状搭的文件夹里启动（两万文件 + 一个重解析点链接，首条命令不随目录大小变慢，第二条复用授权）。
+5. 工作区里 `git status`、`git log`、`git diff` 与一次提交成功；
+6. 读工作区外的文件成功，写工作区外被拒；
+7. 只读工作区读成功、写被拒，`/work` 仍可写；
+8. 回环 HTTP 可用；
+9. 卡片 CLI 到达宿主分派器；
+10. 文件夹消失时在命令前结构化拒绝；
+11. 在七万文件、带重解析点链接的目录里，登记（对账）单独计时；首条命令和复用命令都小于 2 秒。
 
 怎么进门禁：
 
@@ -178,7 +176,7 @@ FAIL cancel: expected cancellation, got ToolProblem: 未收到受限 Bash 的完
 FAIL checkout: ToolProblem: 未收到受限 Bash 的完整进程退出凭据 (the sandbox sent READY\r\n)
 ```
 
-同一份检查在 Linux 上通过（成功、非零、超时、取消、两万文件的目录），说明分叉只发生在 Windows 的文字信号。
+实现后的 Windows 实测（7 万文件）全部通过：登记 7239 ms，首条命令 238 ms，复用命令 217 ms；原始输出见 [Windows 原地工作区](windows-workspace-sandbox.md#验证记录2026-12-12本机-windows)。Linux 侧本任务不改，`git`、`readOutside`、`writeOutside`、`readonly`、`network` 在 Linux 上显式打印 `NOT-RUN`，其余旧用例保持。
 
 ## 拿不准的地方
 
