@@ -4,25 +4,29 @@ import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import java.io.File
 
+/**
+ * The Windows supervisor is the native helper itself. It owns the AppContainer identity, the
+ * grant manifests, the private junction tree and the job object, so the host launches it directly.
+ */
 internal object WindowsWorkspaceCommandSupervisor : WorkspaceCommandSupervisor {
     override fun start(): Process = start(System.getenv())
 
     /** Split out so the missing-component contract can be checked without a Windows host. */
     internal fun start(environment: Map<String, String>): Process {
-        fun installed(name: String): File {
-            val file = environment[name]?.takeIf(String::isNotBlank)?.let(::File)
-            require(file != null && file.isAbsolute && file.isFile) {
-                "Missing native Windows workspace component: $name"
-            }
-            return file.canonicalFile
+        fun configured(name: String): File? =
+            environment[name]?.takeIf(String::isNotBlank)?.let(::File)?.canonicalFile
+        val helper = configured("REDUCTION_WORKSPACE_HELPER")
+            ?: configured("REDUCTION_WORKSPACE_SUPERVISOR")?.let { File(it.parentFile, "ReductionWorkspace.exe") }
+        require(helper != null && helper.isAbsolute && helper.isFile) {
+            "Missing native Windows workspace component: REDUCTION_WORKSPACE_HELPER"
         }
-        val python = installed("REDUCTION_WORKSPACE_PYTHON")
-        val supervisor = installed("REDUCTION_WORKSPACE_SUPERVISOR")
-        val helper = File(supervisor.parentFile, "ReductionWorkspace.exe")
-        require(helper.isFile) {
-            "Missing native Windows workspace component: ReductionWorkspace.exe beside $supervisor"
+        require(File(helper.parentFile, "busybox.exe").isFile) {
+            "Missing native Windows workspace component: busybox.exe beside $helper"
         }
-        return ProcessBuilder(python.path, "-I", "-B", supervisor.path).start()
+        require(File(helper.parentFile, "git/manifest.json").isFile) {
+            "Missing native Windows workspace component: git/manifest.json beside $helper"
+        }
+        return ProcessBuilder(helper.path).start()
     }
 }
 

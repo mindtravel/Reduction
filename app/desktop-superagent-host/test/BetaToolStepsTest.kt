@@ -143,9 +143,9 @@ class BetaToolStepsTest {
     }
 
     private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = { WorkspaceCommandSupervisor {
-        ProcessBuilder("/bin/sh", "-c", "read line; printf '%s' '" +
-            "{\"treeExited\":true,\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"\"," +
-            "\"stdoutTruncated\":false,\"stderrTruncated\":false,\"cancelled\":false,\"pid\":0,\"pids\":[]}'").start()
+        // Authorization exits silently; a command request returns a clean exit with no output.
+        ProcessBuilder("/bin/sh", "-c",
+            "read line; case \"\$line\" in *\\\"argv\\\"*) printf '' ;; esac; exit 0").start()
     } })
 
     private inner class Fixture(

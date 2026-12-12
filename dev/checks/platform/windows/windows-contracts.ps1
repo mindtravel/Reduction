@@ -167,8 +167,8 @@ function Invoke-ShellCheck {
     }
     & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
         --shell $shell --git $git `
-        NativeWorkspaceContract.test_broad_profile_keeps_staging_and_application_data_private
-    if ($LASTEXITCODE) { throw 'Workspace staging contract failed.' }
+        NativeWorkspaceContract.test_settings_change_revokes_without_a_command
+    if ($LASTEXITCODE) { throw 'Workspace ACL revocation contract failed.' }
     & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
         --shell $shell --git $git `
         NativeWorkspaceContract.test_bundled_git_is_the_runtime_without_path_or_override
@@ -193,8 +193,7 @@ function Invoke-HostCommandCheck {
     $lib = Join-Path $bundle 'lib'
     $compiler = Join-Path $JavaHome 'bin/javac.exe'
     $java = Join-Path $bundle 'java/bin/java.exe'
-    foreach ($file in $compiler, $java, $python, (Join-Path $shell 'workspace_command.py'),
-            (Join-Path $shell 'ReductionWorkspace.exe'), (Join-Path $lib 'desktop.jar')) {
+    foreach ($file in $compiler, $java, (Join-Path $shell 'ReductionWorkspace.exe'), (Join-Path $lib 'desktop.jar')) {
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "WORKSPACEHOST01 is missing $file" }
     }
     $scratch = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('host-command-' + [guid]::NewGuid().ToString('N')))).FullName
@@ -216,7 +215,7 @@ function Invoke-HostCommandCheck {
         [IO.Directory]::CreateDirectory($env:REDUCTION_DATA_DIR) | Out-Null
         [IO.Directory]::CreateDirectory($env:REDUCTION_TOOLS_DIR) | Out-Null
         & $java '-Dfile.encoding=UTF-8' -cp "$classes;$classpath" HostCommandContract `
-            --platform windows --python $python --supervisor (Join-Path $shell 'workspace_command.py') --root $scratch
+            --platform windows --python $python --supervisor (Join-Path $shell 'ReductionWorkspace.exe') --root $scratch
         $code = $LASTEXITCODE
     } finally {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }

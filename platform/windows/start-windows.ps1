@@ -59,8 +59,7 @@ function Start-InstalledReduction {
     if ($config.Browser) { $runtimeEnvironment.CHROME_PATH = $config.Browser }
     $java = (Get-Item -LiteralPath $config.Java).FullName
     $lib = (Get-Item -LiteralPath $config.Library).FullName
-    $runtimeEnvironment.REDUCTION_WORKSPACE_SUPERVISOR = Join-Path (Split-Path -Parent $lib) 'shell/workspace_command.py'
-    $runtimeEnvironment.REDUCTION_WORKSPACE_PYTHON = Join-Path (Split-Path -Parent $lib) 'card-runtime/python/python.exe'
+    $runtimeEnvironment.REDUCTION_WORKSPACE_HELPER = Join-Path (Split-Path -Parent $lib) 'shell/ReductionWorkspace.exe'
     $dataHome = (Get-Item -LiteralPath $config.DataHome).FullName
     if (!$Stop) {
         if ($java -ne (Join-Path (Split-Path -Parent $lib) 'java/bin/java.exe')) { throw 'Java belongs to another release.' }

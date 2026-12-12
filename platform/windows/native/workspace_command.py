@@ -1,3 +1,9 @@
+"""The standalone Windows Git verification helper.
+
+The command path no longer uses this module: the host launches ReductionWorkspace.exe,
+which owns authorization and execution. This module keeps the one operation that must
+read a project's .git metadata in the trusted process and run Git on a sparse staged copy.
+"""
 """Trusted dispatcher for the Windows AppContainer workspace command.
 
 Commands execute directly in the authorized folder. One stable AppContainer identity
@@ -23,6 +29,7 @@ import uuid
 # -I omits the script directory. Load only our sealed sibling modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workspace_paths import bundled_git_executable, reachable_through_mounts
+from workspace_stage import GitMetadataMount
 
 SYSTEM = Path(os.environ["SystemRoot"], "System32")
 HERE = Path(__file__).resolve().parent
@@ -133,6 +140,7 @@ def git_runtime():
         if binary.is_file() and any(folder.glob("*.dll")):
             return binary
     raise FileNotFoundError("The configured Windows Git runtime lacks its native DLLs")
+
 
 
 def verify_git(argv, cwd, roots, mounts, mapped, execute):
@@ -260,509 +268,17 @@ def verify_git(argv, cwd, roots, mounts, mapped, execute):
     return execute(work, "config", "-z", "--show-scope", "--get-regexp", r"^(credential\..*|http\..*extraheader)$")
 
 
-SHELL_TOKEN = re.compile(r"[A-Za-z0-9-]{1,128}")
-WORKSPACE_ALSO = "/workspace-also/"
-
-
-def mount_component(target):
-    """Return the single name after /workspace-also/, rejecting anything that could escape it."""
-    if type(target) is not str or not target.startswith(WORKSPACE_ALSO):
-        raise ValueError("Invalid workspace mount path")
-    name = target[len(WORKSPACE_ALSO):]
-    if not name or name in (".", "..") or any(
-            character in "/\\\0" or ord(character) < 0x20 or ord(character) == 0x7f for character in name):
-        raise ValueError("Invalid workspace mount path")
-    if len(name.encode("utf-8")) > 255:
-        raise ValueError("Invalid workspace mount path")
-    return name
-
-
-def overlaps(first, second):
-    return first == second or first.is_relative_to(second) or second.is_relative_to(first)
-
-
-def frame(data):
-    """The one parser for both host frames: argv commands and the ticket Shell."""
-    if not isinstance(data, dict):
-        raise ValueError("Invalid workspace frame")
-    if "reconcile" in data:
-        return "reconcile"
-    if "exitToken" in data or "outputMarker" in data:
-        token = data.get("exitToken")
-        if not isinstance(token, str) or not SHELL_TOKEN.fullmatch(token):
-            raise ValueError("Invalid Shell control token")
-        if not isinstance(data.get("command"), str) or not data["command"].strip():
-            raise ValueError("Empty Shell command")
-        if not isinstance(data.get("outputMarker"), str) or not data["outputMarker"]:
-            raise ValueError("Invalid Shell output marker")
-        timeout = data.get("timeoutSeconds", 35)
-        if type(timeout) is not int or not 1 <= timeout <= 300:
-            raise ValueError("Invalid Shell command deadline")
-        return "shell"
-    if not isinstance(data.get("argv"), list):
-        raise ValueError("Unsupported Windows workspace executable")
-    return "command"
-
-
-def shell_environment(data, drive):
-    environment = data.get("environment", {})
-    if type(environment) is not dict:
-        raise ValueError("Invalid execution environment")
-    public = {}
-    for name, value in environment.items():
-        if type(name) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) or type(value) is not str:
-            raise ValueError("Invalid execution environment")
-        if re.search("KEY|PASSWORD|SECRET|TOKEN", name, re.I):
-            continue
-        public[name] = value
-    public.update(PATH=str(drive / "bin"), HOME=str(drive / "tmp"), TMP=str(drive / "tmp"),
-                  TEMP=str(drive / "tmp"), PWD="/workspace",
-                  GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="NUL")
-    if "DSH_SUPERAGENT_DIR" in public:
-        public["DSH_SUPERAGENT_DIR"] = str(drive / "work")
-    return public
-
-
-def private_state(data):
-    raw = data.get("stateRoot") or data.get("stagingRoot")
-    root = local(raw) if raw else Path(tempfile.gettempdir(), "reduction-workspace-state")
-    root.mkdir(parents=True, exist_ok=True)
-    return root
-
-
-def manifest_path(state, key):
-    digest = identity_guid(key).hex
-    return state / ("grants-" + digest + ".json")
-
-
-def read_manifest(target):
-    try:
-        value = json.loads(target.read_text(encoding="utf-8"))
-        if isinstance(value, dict) and isinstance(value.get("grants"), dict):
-            return value
-    except (OSError, ValueError, TypeError):
-        pass
-    return None
-
-
-def load_manifest(state, key):
-    value = read_manifest(manifest_path(state, key))
-    if value is None:
-        return {}
-    try:
-        return {Path(path): int(level) for path, level in value["grants"].items()}
-    except (TypeError, ValueError):
-        return {}
-
-
-def write_manifest(target, workspace, grants):
-    payload = json.dumps({"schema": 3, "workspace": str(workspace) if workspace is not None else None,
-                          "grants": {str(path): level for path, level in grants.items()}},
-                         ensure_ascii=False)
-    temporary = target.with_name(target.name + "." + str(os.getpid()) + ".tmp")
-    temporary.write_text(payload, encoding="utf-8")
-    os.replace(temporary, target)
-
-
-def save_manifest(state, key, grants):
-    write_manifest(manifest_path(state, key), key, grants)
-
-
-def explicit_aces(path, sid):
-    output = subprocess.run([ICACLS, path], check=True, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            creationflags=NO_WINDOW).stdout.decode("utf-8", "replace")
-    found = []
-    for line in output.splitlines():
-        if sid not in line:
-            continue
-        flags = set(re.findall(r"\(([A-Z]+)\)", line))
-        if "I" in flags:
-            continue
-        found.append(flags)
-    return found
-
-
-def grant_entry(path, sid, writable):
-    """Add one inheritable grant on a directory, or one exact grant on a file."""
-    inherit = path.is_dir()
-    wanted = ({"OI", "CI"} if inherit else set()) | {"M" if writable else "RX"}
-    if wanted in explicit_aces(path, sid):
-        return False
-    mask = ("(OI)(CI)" if inherit else "") + ("M" if writable else "RX")
-    acl(path, "/grant:r", "*" + sid + ":" + mask)
-    return True
-
-
-def grant_local(path, sid, writable):
-    """Grant one object without letting the entry reach its children."""
-    wanted = {"M" if writable else "RX"}
-    if wanted in explicit_aces(path, sid):
-        return False
-    # Removing the explicit ACE also withdraws the copies descendants inherited from it.
-    acl(path, "/remove:g", "*" + sid)
-    acl(path, "/grant:r", "*" + sid + (":M" if writable else ":RX"))
-    return True
-
-
-def revoke(path, sid, recursive=False):
-    if not exists(path):
-        return
-    try:
-        acl(path, "/remove:g", "*" + sid, *(["/T"] if recursive else []))
-    except subprocess.CalledProcessError:
-        pass
-
-
-def children(path):
-    try:
-        with os.scandir(path) as entries:
-            return [Path(entry.path) for entry in entries]
-    except OSError:
-        return []
-
-
-def apply_access(roots, holes, sid):
-    """Grant each root without taking the inherited ACL away from a protected folder.
-
-    A root with no protected or stricter descendant receives one inheritable ACE. When
-    the root contains a protected folder, or a read-only workspace inside a writable
-    one, the root only receives a non-inheriting grant and every first-level child is
-    granted on its own; the branch that leads to the protected path is skipped. The
-    protected folder keeps the ACL it inherited from the person's own tree, and the
-    sandbox never receives an entry on it.
-    """
-    for root in sorted(roots, key=lambda path: len(path.parts)):
-        if not exists(root):
-            continue
-        level = roots[root]
-        writable = level >= 3
-        inside = [hole for hole in holes if hole != root and within(hole, root)]
-        stricter = [other for other, child_level in roots.items()
-                    if other != root and within(other, root) and child_level < level]
-        if not inside and not stricter:
-            grant_entry(root, sid, writable)
-            continue
-        grant_local(root, sid, writable)
-        for child in children(root):
-            if any(within(hole, child) for hole in inside) or any(within(other, child) for other in stricter):
-                # A nested authorized workspace is granted at its own root below.
-                if child not in roots:
-                    revoke(child, sid, recursive=True)
-                continue
-            grant_entry(child, sid, writable)
-
-
-def derive_sid(helper, identity):
-    try:
-        sid = subprocess.check_output([helper, "--derive", identity], text=True,
-                                      stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                      creationflags=NO_WINDOW).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return sid if re.fullmatch(r"S-1-15-2-(?:\d+-){6}\d+", sid) else None
-
-
-def delete_profile(helper, identity):
-    result = subprocess.run([helper, "--delete", identity], stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=NO_WINDOW)
-    return result.returncode == 0
-
-
-def reconcile(data):
-    """Withdraw grants and profiles that the current settings no longer authorize.
-
-    The manifests written by the command paths stay the only record of which folders
-    received an entry. Each one is checked against the current authorization; a folder
-    outside it is revoked, a downgraded folder is re-applied at its new level, and an
-    identity whose workspace is gone loses its AppContainer profile.
-    """
-    if type(data) is not dict or type(data.get("stateRoot")) is not str:
-        raise ValueError("Invalid Windows workspace reconciliation")
-    state = local(data["stateRoot"])
-    state.mkdir(parents=True, exist_ok=True)
-    roots, holes = {}, set()
-    entries = data.get("roots", [])
-    if type(entries) is not list:
-        raise ValueError("Invalid Windows workspace reconciliation")
-    for entry in entries:
-        if type(entry) is not dict or type(entry.get("path")) is not str or type(entry.get("writable")) is not bool:
-            raise ValueError("Invalid Windows workspace reconciliation")
-        path = local(entry["path"])
-        roots[path] = 3 if entry["writable"] else 2
-        excluded = entry.get("excluded", [])
-        if type(excluded) is not list or any(type(raw) is not str for raw in excluded):
-            raise ValueError("Invalid Windows workspace reconciliation")
-        holes.update(local(raw) for raw in excluded)
-    private = data.get("private", [])
-    if type(private) is not list or any(type(raw) is not str for raw in private):
-        raise ValueError("Invalid Windows workspace reconciliation")
-    holes.update(local(raw) for raw in private)
-    helper = HERE / "ReductionWorkspace.exe"
-    revoked = 0
-    for target in sorted(state.glob("grants-*.json")):
-        value = read_manifest(target)
-        if value is None:
-            continue
-        try:
-            identity = uuid.UUID(hex=target.name[len("grants-"):-len(".json")])
-        except ValueError:
-            continue
-        try:
-            grants = {Path(path): int(level) for path, level in value["grants"].items()}
-        except (TypeError, ValueError):
-            continue
-        try:
-            workspace = local(value["workspace"]) if type(value.get("workspace")) is str else None
-        except ValueError:
-            workspace = None
-        if workspace is None:
-            workspace = next((path for path in grants if identity_guid(path) == identity), None)
-        sid = derive_sid(helper, str(identity))
-        if sid is None:
-            continue
-        remaining = {}
-        for path, level in grants.items():
-            if path not in roots:
-                revoke(path, sid, recursive=True)
-                revoked += 1
-            else:
-                remaining[path] = roots[path]
-        if workspace is None or workspace not in roots:
-            for path in remaining:
-                revoke(path, sid, recursive=True)
-                revoked += 1
-            if delete_profile(helper, str(identity)):
-                target.unlink(missing_ok=True)
-            else:
-                write_manifest(target, workspace, {})
-            continue
-        apply_access(remaining, holes, sid)
-        write_manifest(target, workspace, remaining)
-    return {"reconciled": revoked}
-
-
 def safe_directory(path, label):
     if not exists(path) or not path.is_dir():
         raise FileNotFoundError(f"{label} is no longer available: {path}")
     return path
 
 
-def _run_shell(data):
-    token, marker = data["exitToken"], data["outputMarker"]
-    timeout = data.get("timeoutSeconds", 35)
-    managed = data.get("managedJob", False)
-    if type(managed) is not bool:
-        raise ValueError("Invalid managed Shell flag")
-    environment = data.get("environment", {})
-    if type(environment) is not dict:
-        raise ValueError("Invalid execution environment")
-    if environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").strip():
-        raise ValueError("Windows Shell with blocked applets requires a policy-aware shell")
-    workspace = local(data["workspace"])
-    work = local(data["work"])
-    inputs = local(data["input"])
-    writable = data.get("workspaceWritable", False)
-    if type(writable) is not bool:
-        raise ValueError("Invalid workspace access")
-    # A ticket without a main workspace uses its draft folder for both /workspace and /work.
-    same_draft = workspace == work
-    if same_draft:
-        writable = True
-    if same_draft:
-        roots = [
-            ("workspace", work, True, data.get("excluded", [])),
-            ("input", inputs, False, []),
-        ]
-    else:
-        roots = [
-            ("workspace", workspace, writable, data.get("excluded", [])),
-            ("work", work, True, []),
-            ("input", inputs, False, []),
-        ]
-    extra_mounts = data.get("mounts", [])
-    if type(extra_mounts) is not list:
-        raise ValueError("Invalid workspace mounts")
-    granted = [(workspace, writable), (work, True)]
-    seen_paths, seen_folded = set(), set()
-    for mount in extra_mounts:
-        if type(mount) is not dict or type(mount.get("writable")) is not bool:
-            raise ValueError("Invalid workspace mount")
-        target = mount.get("path")
-        name = mount_component(target)
-        folded = name.casefold()
-        if target in seen_paths or folded in seen_folded:
-            raise ValueError("Invalid workspace mount path")
-        seen_paths.add(target)
-        seen_folded.add(folded)
-        source = local(mount["source"])
-        if source in (workspace, work, inputs) or overlaps(source, inputs):
-            raise ValueError("Workspace mount duplicates a reserved directory")
-        granted.append((source, mount["writable"]))
-        roots.append(("workspace-also/" + name, source, mount["writable"], mount.get("excluded", [])))
-    access = {}
-    for path, writable_root in granted:
-        access[path] = access.get(path, False) or writable_root
-    writable_roots = [path for path, can_write in access.items() if can_write]
-    readonly_roots = [path for path, can_write in access.items() if not can_write]
-    if any(other == root or other.is_relative_to(root)
-           for root in writable_roots for other in readonly_roots):
-        raise ValueError("A writable workspace contains a read-only mount")
-    host_roots = [root for _, root, _, _ in roots]
-    holes = set()
-    for _, root, _, excluded in roots:
-        for entry in excluded:
-            if type(entry) is not dict or type(entry.get("path")) is not str or type(entry.get("directory")) is not bool:
-                raise ValueError("Invalid workspace exclusion")
-            relative = Path(entry["path"])
-            if relative.is_absolute() or any(part in ("..", ".") for part in relative.parts) or not relative.parts:
-                raise ValueError("Invalid workspace exclusion")
-            holes.add(root / relative)
-    private_roots = data.get("private", [])
-    if type(private_roots) is not list or any(type(raw) is not str for raw in private_roots):
-        raise ValueError("Invalid private roots")
-    holes.update(local(raw) for raw in private_roots)
-    private = local(data["privateTools"]) if data.get("privateTools") else None
-    if private is not None and reachable_through_mounts(private, host_roots, holes):
-        raise ValueError("Private tool state is reachable through the workspace mount")
-    staging = local(data["stagingRoot"]) if data.get("stagingRoot") else None
-    if staging is not None and reachable_through_mounts(staging, host_roots, holes):
-        raise ValueError("Workspace mount overlaps private staging")
-    for _, root, _, _ in roots:
-        safe_directory(root, "Workspace folder")
-
-    helper = HERE / "ReductionWorkspace.exe"
-    uid = str(identity_guid(workspace))
-    sid = subprocess.check_output([helper, "--sid", uid], text=True, creationflags=NO_WINDOW).strip()
-    if not re.fullmatch(r"S-1-15-2-(?:\d+-){6}\d+", sid):
-        raise RuntimeError("Invalid AppContainer identity")
-
-    state = private_state(data)
-    previous = load_manifest(state, workspace)
-    persistent = {workspace: 3 if writable else 2}
-    for name, root, can_write, _ in roots:
-        if name.startswith("workspace-also/"):
-            persistent[root] = 3 if can_write else 2
-    temporary = {}
-    if work != workspace:
-        temporary[work] = 3
-    temporary[inputs] = 2
-    # A root without protected children reuses its exact ACE; a filtered root only
-    # enumerates the path to a protected child, never the project body.
-    apply_access({**persistent, **temporary}, holes, sid)
-    for path in previous:
-        if path not in persistent:
-            revoke(path, sid, recursive=True)
-    save_manifest(state, workspace, persistent)
-    applied_temporary = [path for path in temporary if path not in persistent]
-    with tempfile.TemporaryDirectory(prefix="reduction-command-") as folder:
-        base = Path(folder).resolve()
-        tree = base / "tree"
-        tree.mkdir()
-        tools = tree / "bin"
-        tools.mkdir()
-        for name in ("busybox.exe", "sh.exe", "bash.exe"):
-            shutil.copyfile(HERE / "busybox.exe", tools / name)
-        git = git_runtime()
-        for src in [git, *git.parent.glob("*.dll")]:
-            shutil.copyfile(src, tools / src.name)
-        scratch = tree / "tmp"
-        scratch.mkdir()
-        script = scratch / "task"
-        script.write_text("exec 1>&2\n" + data["command"] + "\n", encoding="utf-8")
-        # Grant the private tree before creating junctions so propagation cannot reach a host folder.
-        acl(tree, "/grant", "*" + sid + ":(OI)(CI)RX")
-        acl(tools, "/grant", "*" + sid + ":(OI)(CI)RX")
-        acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M")
-        for name, host, _, _ in roots:
-            link = tree / name
-            link.parent.mkdir(parents=True, exist_ok=True)
-            junction(link, host)
-        closed = threading.Event()
-        def watch():
-            os.read(0, 1)
-            closed.set()
-        threading.Thread(target=watch, daemon=True).start()
-        sys.stderr.buffer.write((marker + "\n").encode("utf-8"))
-        sys.stderr.buffer.flush()
-        print("READY", flush=True)
-        record = None
-        try:
-            try:
-                with staging_drive(tree) as drive:
-                    public = shell_environment(data, drive)
-                    request = base / "request.json"
-                    def invoke(command, at):
-                        request.write_text(json.dumps(dict(cwd=str(at), argv=command,
-                                                           environment=public, timeoutMs=timeout * 1000)),
-                                           encoding="utf-8")
-                        if closed.is_set():
-                            raise InterruptedError("Workspace command authorization ended")
-                        proc = subprocess.Popen([helper, "run-spec", uid, request], stdin=subprocess.PIPE,
-                                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                                creationflags=NO_WINDOW)
-                        result = []
-                        def drain():
-                            result.append((proc.stdout.read(), proc.stderr.read()))
-                        reader = threading.Thread(target=drain)
-                        reader.start()
-                        try:
-                            while proc.poll() is None:
-                                if closed.wait(0.05):
-                                    proc.stdin.close()
-                                    proc.wait(10)
-                                    break
-                        finally:
-                            proc.stdin.close()
-                            if proc.poll() is None:
-                                proc.kill()
-                                proc.wait()
-                            reader.join()
-                        stdout, stderr = result[0]
-                        if proc.returncode:
-                            raise RuntimeError(stderr.decode("utf-8", "replace").strip() or "Native workspace launch failed")
-                        receipt = json.loads(stdout)
-                        if receipt.get("treeExited") is not True:
-                            raise RuntimeError("Native process tree exit was not confirmed")
-                        return receipt
-                    record = invoke([str(drive / "bin/busybox.exe"), "sh", str(drive / "tmp/task")],
-                                    drive / "workspace")
-                    for stream in ("stderr", "stdout"):
-                        sys.stderr.buffer.write(base64.b64decode(record[stream]))
-                    sys.stderr.buffer.flush()
-            finally:
-                for path in applied_temporary:
-                    revoke(path, sid, recursive=True)
-        finally:
-            observed = sorted(set(record["pids"])) if record else []
-            if not observed:
-                observed = [os.getpid()]
-            receipt = {"supervisorLinuxPid": os.getpid(), "observedLinuxPids": observed,
-                       "timedOut": bool(record and record["cancelled"])}
-            print("EXIT " + token + " " + json.dumps(receipt), flush=True)
-        return record
+run = None
 
 
-def run_shell(data):
-    token = data.get("exitToken") if isinstance(data, dict) else None
-    try:
-        return _run_shell(data)
-    except Exception as error:
-        print("NOT_STARTED " + str(token) + " " + json.dumps({
-            "supervisorLinuxPid": os.getpid(), "stage": "before_worker_spawn", "error": str(error)[:2048]}), flush=True)
-        sys.stderr.buffer.write(("Reduction Shell: " + str(error) + "\n").encode("utf-8"))
-        sys.exit(125)
-
-
-def run(data):
-    mode = frame(data)
-    if mode == "reconcile":
-        return reconcile(data["reconcile"])
-    if mode == "shell":
-        run_shell(data)
-        return None
-    from workspace_stage import GitMetadataMount
+def run_verification(data):
+    """Stage only the repository metadata the verifier needs and run Git in the sandbox."""
     closed = threading.Event()
     def watch():
         os.read(0, 1)
@@ -781,16 +297,11 @@ def run(data):
         raise ValueError("Command directory is outside the current grant")
     if any(not any(p.is_relative_to(m) for m in roots) for p in holes):
         raise ValueError("Excluded path is outside the current grant")
-    env = data["environment"]
-    # BusyBox standalone applets take precedence over PATH shims.
-    if data["argv"][:1] == ["/bin/sh"] and env.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").strip():
-        raise PermissionError("Windows command execution with blocked applets requires a policy-aware shell")
+    argv = data["argv"]
+    if not argv or argv[0] != "reduction-verify-git":
+        raise ValueError("Unsupported Windows workspace executable")
     if not isinstance(data["timeoutMs"], int) or not 1 <= data["timeoutMs"] <= 600000:
         raise ValueError("Invalid workspace command deadline")
-    argv = data["argv"]
-    if not argv or argv[0] not in ("/bin/sh", "git", "reduction-verify-git"):
-        raise ValueError("Unsupported Windows workspace executable")
-    # The command's private staging must never be reachable through an authorized mount.
     private = data.get("stagingRoot")
     if private is None:
         parent = None
@@ -802,7 +313,6 @@ def run(data):
         parent = parent.resolve(strict=True)
         if not parent.is_dir():
             raise ValueError("Invalid private staging root")
-    verifying = argv[0] == "reduction-verify-git"
     helper = HERE / "ReductionWorkspace.exe"
     identity = local(data["identity"]) if data.get("identity") else cwd
     uid = str(identity_guid(identity))
@@ -811,29 +321,12 @@ def run(data):
         raise RuntimeError("Invalid AppContainer identity")
     for root in roots:
         safe_directory(root, "Workspace folder")
-    levels = {root: 3 if writable else 2 for root, writable in roots.items()}
-    # Git verification copies sparse metadata into the private tree and never lets the
-    # sandbox open a host folder, so it must not touch or enumerate the person's folders.
-    state = None
-    previous = {}
-    if not verifying:
-        state = private_state(data) if (data.get("stateRoot") or data.get("stagingRoot")) else None
-        previous = load_manifest(state, identity) if state is not None else {}
-        apply_access(levels, holes, sid)
-        if state is not None:
-            for path in previous:
-                if path not in levels:
-                    revoke(path, sid, recursive=True)
-            save_manifest(state, identity, levels)
     with tempfile.TemporaryDirectory(prefix="reduction-command-", dir=parent) as folder:
         base = Path(folder).resolve()
         tree = base / "tree"
         tree.mkdir()
         tools = tree / "bin"
         tools.mkdir()
-        if not verifying:
-            for name in ("busybox.exe", "sh.exe", "bash.exe"):
-                shutil.copyfile(HERE / "busybox.exe", tools / name)
         git = git_runtime()
         for src in [git, *git.parent.glob("*.dll")]:
             check()
@@ -845,25 +338,20 @@ def run(data):
         acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M")
         mounts = {}
         metadata_holes = holes | set(roots)
-        if verifying:
-            for index, (host, writable) in enumerate(roots.items()):
-                stage = tree / ("mount-" + str(index))
-                mounts[host] = GitMetadataMount(host, stage, writable,
-                                                {p for p in metadata_holes if p != host and p.is_relative_to(host)},
-                                                check)
-                acl(stage, "/grant", "*" + sid + ":(OI)(CI)M")
-        else:
-            for index, (host, writable) in enumerate(roots.items()):
-                junction(tree / ("mount-" + str(index)), host)
+        for index, (host, writable) in enumerate(roots.items()):
+            stage = tree / ("mount-" + str(index))
+            mounts[host] = GitMetadataMount(host, stage, writable,
+                                            {p for p in metadata_holes if p != host and p.is_relative_to(host)},
+                                            check)
+            acl(stage, "/grant", "*" + sid + ":(OI)(CI)M")
         with staging_drive(tree) as drive:
             def mapped(value):
                 p = Path(value)
-                matches = [host for host in mounts if p.is_relative_to(host)] if verifying else [
-                    host for host in roots if p.is_relative_to(host)]
+                matches = [host for host in mounts if p.is_relative_to(host)]
                 if not matches:
                     return value
                 host = max(matches, key=lambda root: len(root.parts))
-                names = list(mounts if verifying else roots)
+                names = list(mounts)
                 index = names.index(host)
                 relative = p.relative_to(host)
                 return str(drive / ("mount-" + str(index)) / relative) if relative.parts else str(
@@ -872,7 +360,7 @@ def run(data):
             def invoke(command, at):
                 request = base / "request.json"
                 request.write_text(json.dumps(dict(cwd=str(at), argv=command,
-                                                   environment=public, timeoutMs=data["timeoutMs"])), encoding="utf-8")
+                                                   environment={}, timeoutMs=data["timeoutMs"])), encoding="utf-8")
                 check()
                 proc = subprocess.Popen([helper, "run-spec", uid, request], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
@@ -901,41 +389,33 @@ def run(data):
                     raise RuntimeError("Native process exit was not confirmed")
                 return record
 
-            command_env = {} if verifying else env
-            public = {name: mapped(value) for name, value in command_env.items()
-                      if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) and
-                      not re.search("KEY|PASSWORD|SECRET|TOKEN", name, re.I)}
-            public.update(PATH=str(drive / "bin"), HOME=str(drive / "tmp"), TMP=str(drive / "tmp"),
-                          TEMP=str(drive / "tmp"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="NUL")
             work = Path(mapped(str(cwd)))
             git_exe = str(drive / "bin" / git.name)
-            if verifying:
-                observed = set()
-                def execute_git(at, *args):
-                    rec = invoke([git_exe, *args], at)
-                    observed.update(rec["pids"])
-                    rec["pids"] = sorted(observed)
-                    return rec
-                try:
-                    record = verify_git(argv, cwd, roots, mounts, mapped, execute_git)
-                except InvalidGitMetadata as error:
-                    detail = ("Invalid Git metadata: " + str(error) + "\n").encode("utf-8")
-                    return dict(exitCode=2, cancelled=closed.is_set(), treeExited=True,
-                                pid=os.getpid(), pids=sorted(observed), stdout="",
-                                stderr=base64.b64encode(detail).decode("ascii"),
-                                stdoutTruncated=False, stderrTruncated=False)
-            else:
-                program = [str(drive / "bin/busybox.exe"), "sh"] if argv[0] == "/bin/sh" else [git_exe]
-                arguments = [mapped(value) if Path(value).drive else value for value in argv[1:]]
-                record = invoke(program + arguments, work)
+            observed = set()
+            def execute_git(at, *args):
+                rec = invoke([git_exe, *args], at)
+                observed.update(rec["pids"])
+                rec["pids"] = sorted(observed)
+                return rec
+            try:
+                record = verify_git(argv, cwd, roots, mounts, mapped, execute_git)
+            except InvalidGitMetadata as error:
+                detail = ("Invalid Git metadata: " + str(error) + "\n").encode("utf-8")
+                return dict(exitCode=2, cancelled=closed.is_set(), treeExited=True,
+                            pid=os.getpid(), pids=sorted(observed), stdout="",
+                            stderr=base64.b64encode(detail).decode("ascii"),
+                            stdoutTruncated=False, stderrTruncated=False)
             return record
+
+
+run = run_verification
 
 
 if __name__ == "__main__":
     try:
-        result = run(json.loads(sys.stdin.buffer.readline().decode("utf-8")))
+        result = run_verification(json.loads(sys.stdin.buffer.readline().decode("utf-8")))
         if result is not None:
             print(json.dumps(result))
     except Exception as error:
-        sys.stderr.buffer.write(("Windows workspace command: " + str(error) + "\n").encode("utf-8"))
+        sys.stderr.buffer.write(("Windows workspace verification: " + str(error) + "\n").encode("utf-8"))
         sys.exit(125)

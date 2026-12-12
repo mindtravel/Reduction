@@ -108,29 +108,16 @@ class BetaDispatchIntegrationTest {
             }
             val request = JSONObject(line)
             captured += request
-            val out = stdoutWrite.bufferedWriter()
-            val err = stderrWrite.bufferedWriter()
-            if (request.has("argv")) {
-                out.write(JSONObject().put("treeExited", true).put("exitCode", 1)
-                    .put("stdout", "").put("stderr", "")
-                    .put("stdoutTruncated", false).put("stderrTruncated", false)
-                    .put("cancelled", false).put("pid", 1).put("pids", JSONArray()).toString() + "\n")
-                out.flush()
-            } else {
-                out.write("READY\n")
-                out.flush()
-                err.write(request.optString("outputMarker") + "\n")
-                err.flush()
-                val token = request.optString("exitToken")
-                val pid = ProcessHandle.current().pid()
-                out.write("EXIT $token " + JSONObject().put("timedOut", false)
-                    .put("supervisorLinuxPid", pid)
-                    .put("observedLinuxPids", JSONArray().put(pid)).toString() + "\n")
-                out.flush()
-                code = 0
+            // One request per control operation: authorization succeeds silently and the
+            // command request returns this process's exit code with no output.
+            when (request.optString("op")) {
+                "authorize" -> code = 0
+                // A prepare/verify command (not the Shell's /workspace) exits 1 like the old fake.
+                "execute" -> code = if (request.optString("cwd") == "/workspace") 0 else 1
+                else -> code = 1
             }
-            runCatching { out.close() }
-            runCatching { err.close() }
+            runCatching { stdoutWrite.close() }
+            runCatching { stderrWrite.close() }
             done.countDown()
         }
         override fun getOutputStream() = stdinWrite
@@ -409,8 +396,20 @@ class BetaDispatchIntegrationTest {
         /** The attachment names on a card, so a test can see whether an attach really happened. */
         fun attachmentNames(title: String): List<String> = cards.listAttachments(title).map { it.filename }
 
-        /** The shell requests the host sent the fake execution layer. */
-        fun shellRequests(): List<JSONObject> = captured.filter { !it.has("argv") }
+        /** The shell command requests the host sent the fake execution layer (not authorization). */
+        fun shellRequests(): List<JSONObject> = captured.filter { it.optString("op") == "execute" && it.optString("cwd") == "/workspace" }
+
+        /** The sandbox name for the ticket's primary workspace in the unified request. */
+        fun primaryMount(request: JSONObject): JSONObject {
+            val mounts = request.getJSONArray("mounts")
+            return (0 until mounts.length()).map { mounts.getJSONObject(it) }.first { it.getString("path") == "/workspace" }
+        }
+
+        fun alsoMount(request: JSONObject, name: String): JSONObject? {
+            val mounts = request.getJSONArray("mounts")
+            return (0 until mounts.length()).map { mounts.getJSONObject(it) }
+                .firstOrNull { it.getString("path") == "/workspace-also/$name" }
+        }
 
         fun fixtureWaitForShell(timeoutMs: Long = 20_000): JSONObject {
             await("a shell request", timeoutMs) { shellRequests().isNotEmpty() }
@@ -602,12 +601,10 @@ class BetaDispatchIntegrationTest {
             assertEquals(listOf("lab", "papers"), h.workspaceNames(ticket.id))
 
             val request = h.fixtureWaitForShell()
-            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
-            val mounts = request.getJSONArray("mounts")
-            assertEquals(1, mounts.length())
-            assertEquals("/workspace-also/papers", mounts.getJSONObject(0).getString("path"))
-            assertEquals(papers.path, File(mounts.getJSONObject(0).getString("source")).canonicalFile.path)
-            assertTrue("the ticket's other workspace is writable", mounts.getJSONObject(0).getBoolean("writable"))
+            assertEquals(lab.path, File(h.primaryMount(request).getString("source")).canonicalFile.path)
+            val papersMount = requireNotNull(h.alsoMount(request, "papers"))
+            assertEquals(papers.path, File(papersMount.getString("source")).canonicalFile.path)
+            assertTrue("the ticket's other workspace is writable", papersMount.getBoolean("writable"))
         }
     }
 
@@ -760,8 +757,9 @@ class BetaDispatchIntegrationTest {
 
             val request = h.fixtureWaitForShell()
             assertEquals(File(requireNotNull(ticket.execution).directory).canonicalFile.path,
-                File(request.getString("workspace")).canonicalFile.path)
-            assertEquals(0, request.optJSONArray("mounts")?.length() ?: 0)
+                File(h.primaryMount(request).getString("source")).canonicalFile.path)
+            val mounts = request.getJSONArray("mounts")
+            assertTrue((0 until mounts.length()).none { mounts.getJSONObject(it).getString("path").startsWith("/workspace-also/") })
         }
     }
 
@@ -805,8 +803,8 @@ class BetaDispatchIntegrationTest {
             h.submit("在实验室里写一个清单")
             h.await("one ticket") { h.tickets().size == 1 }
             val request = h.fixtureWaitForShell()
-            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
-            assertTrue(request.getBoolean("workspaceWritable"))
+            assertEquals(lab.path, File(h.primaryMount(request).getString("source")).canonicalFile.path)
+            assertTrue(h.primaryMount(request).getBoolean("writable"))
         }
     }
 
@@ -820,8 +818,8 @@ class BetaDispatchIntegrationTest {
             h.submit("只读看看实验室")
             h.await("one ticket") { h.tickets().size == 1 }
             val request = h.fixtureWaitForShell()
-            assertEquals(lab.path, File(request.getString("workspace")).canonicalFile.path)
-            assertFalse(request.getBoolean("workspaceWritable"))
+            assertEquals(lab.path, File(h.primaryMount(request).getString("source")).canonicalFile.path)
+            assertFalse(h.primaryMount(request).getBoolean("writable"))
         }
     }
 
@@ -1023,7 +1021,7 @@ class BetaDispatchIntegrationTest {
 
             h.gateway.workerGate.countDown()
             val request = h.fixtureWaitForShell()
-            assertEquals(papers.path, File(request.getString("workspace")).canonicalFile.path)
+            assertEquals(papers.path, File(h.primaryMount(request).getString("source")).canonicalFile.path)
         }
     }
 

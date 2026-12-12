@@ -46,7 +46,7 @@ $exe = Join-Path $output 'ReductionPet.exe'
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Native shell compilation failed.' }
 
 $supervisor = Join-Path $output 'ReductionWorkspace.exe'
-& (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 /optimize+ "/out:$supervisor" "/r:$(Join-Path $framework 'System.Web.Extensions.dll')" (Join-Path $native 'workspace-command.cs')
+& (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 /optimize+ "/out:$supervisor" "/r:$(Join-Path $framework 'System.Web.Extensions.dll')" "/r:$(Join-Path $framework 'System.Core.dll')" "/r:$(Join-Path $framework 'System.IO.Pipes.dll')" (Join-Path $native 'workspace-command.cs')
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $supervisor -PathType Leaf)) { throw 'Native workspace supervisor compilation failed.' }
 
 foreach ($file in @('workspace_command.py', 'workspace_stage.py', 'workspace_paths.py')) {

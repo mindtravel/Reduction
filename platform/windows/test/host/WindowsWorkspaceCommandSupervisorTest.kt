@@ -11,35 +11,31 @@ import org.junit.rules.TemporaryFolder
 class WindowsWorkspaceCommandSupervisorTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    @Test fun missingPythonAndSupervisorAreNamedInTheFailure() {
-        val missingPython = assertThrows(IllegalArgumentException::class.java) {
+    @Test fun theNativeHelperIsRequired() {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
             WindowsWorkspaceCommandSupervisor.start(emptyMap())
         }
-        assertTrue(missingPython.message.orEmpty().contains("REDUCTION_WORKSPACE_PYTHON"))
-
-        val python = temporary.newFile("python.exe")
-        val missingSupervisor = assertThrows(IllegalArgumentException::class.java) {
-            WindowsWorkspaceCommandSupervisor.start(mapOf("REDUCTION_WORKSPACE_PYTHON" to python.absolutePath))
-        }
-        assertTrue(missingSupervisor.message.orEmpty().contains("REDUCTION_WORKSPACE_SUPERVISOR"))
+        assertTrue(failure.message.orEmpty().contains("REDUCTION_WORKSPACE_HELPER"))
     }
 
-    @Test fun aSupervisorWithoutItsNativeHelperIsRejectedBeforeAnyProcessStarts() {
-        val python = temporary.newFile("python.exe")
-        val supervisor = temporary.newFile("workspace_command.py")
-        val failure = assertThrows(IllegalArgumentException::class.java) {
-            WindowsWorkspaceCommandSupervisor.start(mapOf(
-                "REDUCTION_WORKSPACE_PYTHON" to python.absolutePath,
-                "REDUCTION_WORKSPACE_SUPERVISOR" to supervisor.absolutePath,
-            ))
+    @Test fun aHelperWithoutItsPackagedRuntimeIsRejectedBeforeAnyProcessStarts() {
+        val helper = temporary.newFile("ReductionWorkspace.exe")
+        val noBusybox = assertThrows(IllegalArgumentException::class.java) {
+            WindowsWorkspaceCommandSupervisor.start(mapOf("REDUCTION_WORKSPACE_HELPER" to helper.absolutePath))
         }
-        assertTrue(failure.message.orEmpty().contains("ReductionWorkspace.exe"))
+        assertTrue(noBusybox.message.orEmpty().contains("busybox.exe"))
+
+        temporary.newFile("busybox.exe")
+        val noGit = assertThrows(IllegalArgumentException::class.java) {
+            WindowsWorkspaceCommandSupervisor.start(mapOf("REDUCTION_WORKSPACE_HELPER" to helper.absolutePath))
+        }
+        assertTrue(noGit.message.orEmpty().contains("git/manifest.json"))
     }
 
-    @Test fun aRelativeComponentPathIsRejectedWithItsName() {
+    @Test fun aRelativeHelperPathIsRejectedWithItsName() {
         val failure = assertThrows(IllegalArgumentException::class.java) {
-            WindowsWorkspaceCommandSupervisor.start(mapOf("REDUCTION_WORKSPACE_PYTHON" to "python.exe"))
+            WindowsWorkspaceCommandSupervisor.start(mapOf("REDUCTION_WORKSPACE_HELPER" to "ReductionWorkspace.exe"))
         }
-        assertTrue(failure.message.orEmpty().contains("REDUCTION_WORKSPACE_PYTHON"))
+        assertTrue(failure.message.orEmpty().contains("REDUCTION_WORKSPACE_HELPER"))
     }
 }
