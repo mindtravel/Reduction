@@ -13,7 +13,7 @@ import com.mindtravel.reduction.runtime.platform.DesktopPresentation
 import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -35,7 +35,7 @@ class DesktopCompanyPlatformCardPageSlicerTest {
     @Test fun thePortHostsUseSlicesATallPngIntoMoreThanOnePage() {
         val file = temporary.newFile("card.png")
         file.writeBytes(png(8, 3200))
-        val platform = DesktopCompanyPlatform(FakeDesktop(temporary.newFolder("desktop")), WorkspaceSupervisorFactory { error("unused") })
+        val platform = DesktopCompanyPlatform(FakeDesktop(temporary.newFolder("desktop")), WorkspaceSandboxFactory { _, _ -> error("unused") })
 
         assertTrue(platform.cardPageSlicer.pageCount(file) > 1)
         assertNotNull(platform.cardPageSlicer.slice(file, 1, 1600))
@@ -89,7 +89,7 @@ class DesktopCompanyPlatformCardPageSlicerTest {
         override val git: GitRuntime = object : GitRuntime {
             override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
         }
-        override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
+        override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
         override val ui: DesktopPresentation = object : DesktopPresentation {
             override fun prepareSockets() = unused()
             override fun checkStartup() = unused()

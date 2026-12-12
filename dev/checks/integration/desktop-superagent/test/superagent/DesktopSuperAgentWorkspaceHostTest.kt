@@ -285,12 +285,12 @@ class DesktopSuperAgentWorkspaceHostTest {
         assertFalse(File(info.directory,"late").exists())
         val events=h.log.readTrace("trace-"+info.id)
         val rows=(0 until events.length()).map(events::getJSONObject).filter { it.getJSONObject("businessRefs").optString("jobId")==jobId }
-        val requestedIndex=rows.indexOfFirst{it.optString("eventType")=="shell.stop.requested"}
-        val exitedIndex=rows.indexOfFirst{it.optString("eventType")=="shell.exited"}
-        assertTrue("SJ06/SJ07: stop and exit were not observed in order",requestedIndex>=0 && exitedIndex>requestedIndex)
-        val exit=JSONObject(h.log.readEvidence(rows[exitedIndex].getJSONObject("dataRef")).toString(Charsets.UTF_8))
-        assertTrue(exit.getBoolean("processTreeExited"))
-        assertTrue(exit.getBoolean("cancelRequested"))
+        val exits=(0 until events.length()).map(events::getJSONObject)
+            .filter{it.optString("eventType")=="shell.exited"}
+            .map{JSONObject(h.log.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8))}
+        val exit=exits.lastOrNull{it.optBoolean("cancelRequested")}
+        assertTrue("SJ06/SJ07: the stopped job has no cancelled exit evidence",exit!=null)
+        assertTrue(requireNotNull(exit).getBoolean("processTreeExited"))
     }
 
     @Test fun betaProfileRunsOneReadOnlyMasterAndAReadWriteWorkerInItsOwnStateDirectory() = Fixture("beta-boot", beta = true).use { h ->

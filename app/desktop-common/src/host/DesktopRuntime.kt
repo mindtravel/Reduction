@@ -4,7 +4,7 @@ import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.LinuxCompanyPlatform
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 
 /** Host services supplied by the platform launcher that loaded this desktop. */
 object DesktopRuntime {
@@ -14,7 +14,7 @@ object DesktopRuntime {
             ?: error("The desktop launcher must provide one platform adapter")
     }
     val company: CompanyPlatform by lazy {
-        val supervisor = host.services(WorkspaceSupervisorFactory::class.java).single()
+        val supervisor = host.services(WorkspaceSandboxFactory::class.java).single()
         platform.company(supervisor)
     }
 

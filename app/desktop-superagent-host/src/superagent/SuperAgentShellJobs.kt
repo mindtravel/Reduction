@@ -125,6 +125,12 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
         val outcome = try {
             job.signal.ensureActive()
             run(job.signal) { job.started.complete(true) }
+        } catch (cancelled: com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled) {
+            // A stopped command keeps what it already wrote, like the foreground Shell does.
+            val result = cancelled.result
+            HarnessToolResult(JSONObject().put("exit", result.exitCode)
+                .put("output", result.stdout + result.stderr).put("cancelRequested", true).toString(),
+                false, "cancelled")
         } catch (_: CancellationException) {
             HarnessToolResult("Shell job stopped", false, "cancelled")
         } catch (failure: ToolProblem) {

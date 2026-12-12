@@ -7,6 +7,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunne
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
+import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
@@ -25,7 +26,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.reconcileWindowsWorkspaceGrants
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
@@ -333,9 +333,7 @@ internal class DesktopSuperAgent(
                     // directory, never in the system temp directory. The command mounts only the work
                     // root, so that root is also the folder its sandbox identity is derived from.
                     desktopCommandAccess(emptyList(), root, protectedPaths,
-                        stateRoot = if (execution.platform.windows) {
-                            File(execution.platform.configDir, "native-workspace")
-                        } else null,
+                        stateRoot = File(execution.platform.configDir, "native-workspace"),
                         identityRoot = root) {
                         checkBinding(binding)
                     }
@@ -541,7 +539,6 @@ internal class DesktopSuperAgent(
     }
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
     private fun reconcileWorkspaceAccess(snapshot: AppSettings) {
-        if (!execution.platform.windows) return
         // Every ticket's draft is a folder under this one root. Register exactly it, once, so a
         // command never pays for authorization and the application's own databases beside it
         // (sessions, orchestrator, delivery) stay outside what a worker may write.
@@ -557,8 +554,8 @@ internal class DesktopSuperAgent(
         val protectedPaths = beta.protectedRoots(data, config)
             .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
-            reconcileWindowsWorkspaceGrants(execution.platform,
-                File(execution.platform.configDir, "native-workspace"), authorized, protectedPaths)
+            execution.platform.workspaceSandbox().reconcile(
+                authorized.map { AuthorizedRoot(File(it.root), it.writable) }, protectedPaths)
         }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
             .onSuccess { reconciledWorkspaceAccess.set(signature) }
     }

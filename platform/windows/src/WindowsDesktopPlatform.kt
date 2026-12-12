@@ -12,7 +12,7 @@ import com.mindtravel.reduction.runtime.platform.DesktopPresentation
 import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
@@ -39,7 +39,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     override val accountSupported = true
     override val browser: BrowserRuntime get() = this
     override val git: GitRuntime get() = this
-    override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
+    override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
     override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
         listOf("reduction-verify-git", root, if (writable) "write" else "read")
     override val ui: DesktopPresentation get() = this

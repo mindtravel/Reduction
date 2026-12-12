@@ -12,7 +12,7 @@ interface DesktopPlatform {
     val account: AccountRuntime
     val browser: BrowserRuntime
     val git: GitRuntime
-    fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform
+    fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform
     val ui: DesktopPresentation
 }
 
