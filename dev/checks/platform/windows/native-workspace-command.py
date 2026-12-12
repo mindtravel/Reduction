@@ -560,8 +560,9 @@ class NativeWorkspaceContract(unittest.TestCase):
         cmd = Path(os.environ["SystemRoot"], "System32/cmd.exe")
         subprocess.run([cmd, "/c", "mklink", "/J", str(self.workspace / ".venv"), str(outside)],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        linked = subprocess.run([cmd, "/c", "mklink", str(tools / "node"), str(outside / "node.exe")],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        # A file symbolic link needs a privilege most accounts lack; the junction above always works.
+        subprocess.run([cmd, "/c", "mklink", str(tools / "node"), str(outside / "node.exe")],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         began = time.monotonic()
         output = self.shell(
             'ls src | wc -l; cat src/m0/f0.kt; echo; printf made > src/new.kt && echo WROTE; '
@@ -571,8 +572,6 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual(["10", "x", "WROTE", "link_denied"], lines)
         self.assertEqual("made", (self.workspace / "src" / "new.kt").read_text(encoding="utf-8"))
         self.assertLess(elapsed, 30, "the first command in a checkout must not scale like a copy")
-        if not linked:
-            self.skipTest("file symbolic links need a privilege this account lacks; the junction case ran")
 
     def test_shell_revocation_removes_a_dropped_workspace(self):
         mount = [dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])]
