@@ -90,10 +90,12 @@ Linux 这次仍保留 bwrap 的只读挂载模型：命令只能看到宿主交�
 
 ## 删除清单（本任务的净删除来源）
 
-- Windows：`--sid`、`grant`、`run-spec` 三个入口，Python 的 `identity_guid` 与 C# 的 `LegacyIdentityGuid` 的运行时用途；`ApplyAccess` 的“根降成不继承再逐项补”分支。
+- Windows：`--sid`、`grant`、`run-spec` 三个入口，`LegacyIdentityGuid` 的运行时用途（只保留对账里按旧清单清理）；`ApplyAccess` 的“根降成不继承再逐项补”分支。Git 校验改为普通 `git`，`GitRuntime.gitVerification` 接口与 `WslGitRuntime` 删除。
 - 宿主：`WorkspaceProcessRunner` 的 `if (windows)` 请求分叉、Linux 的每命令 `authorize` 帧、`WorkspaceBash` 与 `DesktopSuperAgent` 里的平台分叉。
 - Linux 监督器：`READY`/`EXIT`/`NOT_STARTED` 文字信号、`exitToken`、`outputMarker` 及其读取和超时回执分支。
 - 只测旧文字信号的用例（按测试精简标准逐条说明意图由谁覆盖）。
+
+`platform/windows/native/workspace_command.py` 已没有产品调用方；它仍被 Windows 打包脚本和旧发布检查按名字引用，删它要一起改 `dev/release/**` 和那个检查（本轮只审核）。因此本轮保留文件并在报告里标为待删；产品路径已经不再调用 `--sid`/`grant`/`run-spec`。
 
 ## 实现入口
 
