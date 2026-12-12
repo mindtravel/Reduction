@@ -18,6 +18,13 @@ const labels = {
 const documented = await readDocumentedMachine(documentUrl, {section:'实时链路状态机', labels});
 const selection = await readDocumentedMachine(documentUrl,
   {section:'语音服务选择', labels:{VS01:'页面保存选择实时语音', VS02:'页面保存选择语音与朗读'}});
+const speakLabels = {
+  SPK01:'送入一句', SPK02:'收到音频块', SPK03:'打断或播放拒绝', SPK04:'收到 response.done',
+  SPK05:'收到 response.canceled', SPK06:'取消后收到 response.done', SPK07:'取消后连接关闭',
+  SPK08:'服务端 error', SPK09:'连接关闭或读线程到期', SPK10:'取消后读线程到期',
+  SPK11:'说完后回到未开始', SPK12:'被打断后回到未开始', SPK13:'失败后重建连接',
+};
+const speak = await readDocumentedMachine(documentUrl, {section:'说的链路状态机', labels:speakLabels});
 
 const HAPPY = [
   {event:'RTV01', state:'Connecting'}, {event:'RTV02', state:'Ready'},
@@ -79,6 +86,25 @@ test('negative control: a misreported state is rejected at the offending edge', 
     {event:'RTV02', state:'Ready'},
     {event:'RTV03', state:'Ready'},
   ]), /RTV03.*expected Listening, observed "Ready"/);
+});
+
+test('canonical SPK graph covers every speak outcome with observable evidence', () => {
+  const covered = speak.machine.verifyCoverage([
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK02', state:'Speaking'},
+      {event:'SPK04', state:'Done'}, {event:'SPK11', state:'Idle'}],
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK03', state:'Cancelling'},
+      {event:'SPK05', state:'Interrupted'}, {event:'SPK12', state:'Idle'}],
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK03', state:'Cancelling'},
+      {event:'SPK06', state:'Interrupted'}, {event:'SPK12', state:'Idle'}],
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK03', state:'Cancelling'},
+      {event:'SPK07', state:'Interrupted'}, {event:'SPK12', state:'Idle'}],
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK08', state:'Failed'}, {event:'SPK13', state:'Idle'}],
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK09', state:'Failed'}, {event:'SPK13', state:'Idle'}],
+    [{event:'SPK01', state:'Speaking'}, {event:'SPK03', state:'Cancelling'},
+      {event:'SPK10', state:'Failed'}, {event:'SPK13', state:'Idle'}],
+  ]);
+  assert.deepEqual(new Set(covered), new Set(Object.keys(speakLabels)));
+  assert.match(speak.location('SPK05'), /doubao-realtime\.md:\d+ \[SPK05\]/);
 });
 
 test('the voice-service choice has both documented edges', () => {

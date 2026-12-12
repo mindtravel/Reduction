@@ -61,6 +61,8 @@ stateDiagram-v2
 
 这条链路一次只服务一次按键。缺密钥、连不上、超时都直接提示，不悄悄切回整段录音。图中「失败」只是状态，连接和采集资源的关闭仍要实际完成。
 
+听与说用同一种收尾形状：每次「听一段」也只能完成一次（完成 / 被取消 / 失败 / 连接关闭），只有读线程能完成它；`cancel()` 只发 `session.close` 表达意图，不清暂定文字、不打断读线程，之后到达的 partial 不再显示。`finish()` 和 `cancel()` 都不轮询标志。
+
 ```mermaid
 stateDiagram-v2
   direction LR
@@ -115,7 +117,52 @@ stateDiagram-v2
 
 回答文字按 `SentenceSplitter` 的句/短句切开，**顺序**送入豆包的 `speech_text_buffer.commit`：前一句收到 `response.done` 再送下一句。实测同一条连接里并发送多句会互相打架（后送的文字没有声音），顺序送则音频连续。每个 `response.output_audio.delta` 解出来就交给现有 `SpeechOutput` 播放，不等整段。
 
-打断：`SpeechController.stop()` → `ReplyStreamer.stop()` 取消工作协程、发 `response.cancel` 并关闭播放；之后到达的音频块被丢弃，不进入播放。现有口播分句、Playback token、onTtsStart/Done/Stop 都复用；不需要的是整句合成缓存（实时链路不做缓存）和「合成完再播」的等待。
+**一句只由一个结果收尾。** 每次 `say()` 建立一个只能完成一次的结果（完成 / 被打断 / 失败 / 连接关闭）；只有读 WebSocket 的线程能完成它，连接断开和读线程退出也完成它。`say()` 只等这个结果，不看标志、不轮询。`interrupt()`/`cancel()` 只表达意图：发 `response.cancel`，之后到达的音频由读线程丢弃；它们不清队列、不打断读线程，也不自己宣布结束。
+
+打断：`SpeechController.stop()` → `ReplyStreamer.stop()` 取消工作协程（`say()` 的等待立刻抛出取消），再由 `DoubaoSpeech.stop()` 发 `response.cancel` 并关闭连接；之后到达的音频块被丢弃，不进入播放。服务端在打断后回 `response.canceled` 时 `say()` 返回 false；什么都不回时，读线程按期限（连接超时）结束并报出原因，不会挂住。现有口播分句、Playback token、onTtsStart/Done/Stop 都复用；不需要的是整句合成缓存（实时链路不做缓存）和「合成完再播」的等待。
+
+## 说的链路状态机
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "没有在说的句子" as Idle
+  state "在说（等事件）" as Speaking
+  state "已表达打断" as Cancelling
+  state "说完" as Done
+  state "被打断" as Interrupted
+  state "失败" as Failed
+  [*] --> Idle
+  Idle --> Speaking: SPK01 送入一句
+  Speaking --> Speaking: SPK02 收到音频块
+  Speaking --> Cancelling: SPK03 打断或播放拒绝
+  Speaking --> Done: SPK04 收到 response.done
+  Cancelling --> Interrupted: SPK05 收到 response.canceled
+  Cancelling --> Interrupted: SPK06 取消后收到 response.done
+  Cancelling --> Interrupted: SPK07 取消后连接关闭
+  Speaking --> Failed: SPK08 服务端 error
+  Speaking --> Failed: SPK09 连接关闭或读线程到期
+  Cancelling --> Failed: SPK10 取消后读线程到期
+  Done --> Idle: SPK11 说完后回到未开始
+  Interrupted --> Idle: SPK12 被打断后回到未开始
+  Failed --> Idle: SPK13 失败后重建连接
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| SPK01 | 夹具收到一次 `speech_text_buffer.commit`，文本是该句；同一条连接上等前一句结束再送下一句。 |
+| SPK02 | 每个 `response.output_audio.delta` 在未表达打断时交给播放；顺序与到达一致。 |
+| SPK03 | 夹具收到一次 `response.cancel`；此后到达的音频块不进播放。 |
+| SPK04 | `say()` 返回 true；本句只完成一次。 |
+| SPK05 | 打断后服务端回 `response.canceled`：`say()` 返回 false，迟到音频不播。 |
+| SPK06 | 打断意图已发，服务端仍回 `response.done`：`say()` 返回 false（音频已按取消丢弃）。 |
+| SPK07 | 打断的同时连接断开：`say()` 返回 false，读线程退出。 |
+| SPK08 | 服务端 `error`/`response.failed`：`say()` 抛错并带原因，密钥被抹掉。 |
+| SPK09 | 未取消时连接关闭，或读线程到期：`say()` 抛错并带原因。 |
+| SPK10 | 取消后服务端什么都不回：读线程到期，`say()` 抛错并报原因，不挂住。 |
+| SPK11 | 下一句用同一连接建立新的结果；上一句迟到的事件不会再进来。 |
+| SPK12 | 被取消后连接可以继续用于下一句；读线程和结果都已收尾。 |
+| SPK13 | 失败后下一次朗读重建连接，不复用失败会话。 |
 
 ## 第 0 步：真实接口验证记录（2026-12-12，官方 Key）
 

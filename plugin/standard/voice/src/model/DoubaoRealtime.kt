@@ -1,8 +1,12 @@
 package com.mindtravel.reduction.plugin.standard.voice.model
 
 import com.mindtravel.reduction.runtime.api.ApiException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -10,6 +14,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -21,6 +26,10 @@ import java.util.concurrent.TimeUnit
  *   模型，也没有“整理中”。
  * - [speak] 把回答文字逐句送入，收到音频块就交给播放；打断时发 `response.cancel`，之后
  *   到达的音频不再交给播放。
+ *
+ * 每次听一段、每次说一句各有一个只能完成一次的结果（[Turn]）。只有读 WebSocket 的线程能
+ * 完成它，连接关闭和读线程退出也会完成它。打断/取消只表达意图：发协议消息，之后到达的音频
+ * 或暂定文字由读线程丢弃，谁也不轮询标志。
  *
  * 这里不解析 WAV，也不再提供“整段录音 → 一次调用返回文字/音频”的用法。
  */
@@ -37,12 +46,15 @@ class DoubaoRealtime(
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
-    /** One press-to-talk utterance. Send microphone frames, read partials, then [finish] for the final text. */
+    /** One press-to-talk utterance. Send microphone frames, read partials, then [Listen.finish] for the final text. */
     fun listen(apiKey: String, onPartial: (String) -> Unit): Listen =
         Listen(apiKey, onPartial).also { it.open() }
 
     /** One spoken reply. Text may be committed句-by-句; audio is forwarded as it arrives. */
     fun speak(apiKey: String, voice: String?): Speak = Speak(apiKey, voice)
+
+    private fun deadline() =
+        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
 
     private inner class Wire(
         private val apiKey: String,
@@ -50,7 +62,7 @@ class DoubaoRealtime(
         private val type: String
     ) {
         val incoming = LinkedBlockingQueue<Event>()
-        private val opened = java.util.concurrent.CountDownLatch(1)
+        private val opened = CountDownLatch(1)
         @Volatile var socket: WebSocket? = null
         @Volatile protected var failure: String? = null
 
@@ -80,8 +92,6 @@ class DoubaoRealtime(
 
         fun send(event: JSONObject): Boolean = socket?.send(event.toString()) ?: false
 
-        fun failure() = failure
-
         protected fun onText(text: String) {
             incoming.offer(Event.Text(text))
         }
@@ -102,6 +112,7 @@ class DoubaoRealtime(
             return incoming.poll(remaining, TimeUnit.NANOSECONDS) ?: throw ApiException("豆包响应超时")
         }
 
+        @Synchronized
         fun close() {
             runCatching { socket?.close(1000, null) }
             socket = null
@@ -144,16 +155,13 @@ class DoubaoRealtime(
         private val onPartial: (String) -> Unit
     ) {
         private val wire = Wire(apiKey, transcriptionEndpoint, "豆包听写")
+        private val turn = Turn<String>()
         private val finalized = ArrayList<String>()
         private val finalizedItems = HashSet<String>()
-        @Volatile private var currentItem = ""
-        @Volatile private var currentPartial = ""
-        @Volatile private var cancelled = false
-        @Volatile private var closing = false
-        @Volatile private var result: String? = null
-        @Volatile private var failure: String? = null
-        private val done = java.util.concurrent.CountDownLatch(1)
+        private var currentItem = ""
+        private var currentPartial = ""
         private val reader: Thread
+        private val readerStopped = CountDownLatch(1)
 
         init {
             reader = Thread({ read() }, "doubao-listen").apply { isDaemon = true }
@@ -165,82 +173,109 @@ class DoubaoRealtime(
         }
 
         fun send(pcm: ByteArray) {
-            if (cancelled || closing || pcm.isEmpty()) return
+            if (pcm.isEmpty() || turn.cancelled.get() || turn.finishing.get() || turn.result.isCompleted) return
             val ok = wire.send(JSONObject().put("type", "input_audio_buffer.append")
                 .put("event_id", eventId()).put("audio", Base64.getEncoder().encodeToString(pcm)))
             if (!ok) throw ApiException("豆包连接已关闭")
         }
 
+        /** Asks for the end without pretending the utterance has ended; the reader owns the result. */
         fun cancel() {
-            if (cancelled) return
-            cancelled = true
+            if (!turn.cancelled.compareAndSet(false, true)) return
             runCatching { wire.send(JSONObject().put("type", "session.close").put("event_id", eventId())) }
-            wire.close()
-            done.countDown()
-            reader.interrupt()
+            if (turn.result.isCompleted) wire.close()
         }
 
         /** Sends the end of the utterance and returns all finalized text joined in order. */
         fun finish(): String {
-            if (cancelled) throw ApiException("已取消录音")
-            closing = true
+            if (turn.cancelled.get()) {
+                wire.close()
+                throw ApiException("已取消录音")
+            }
+            turn.finishing.set(true)
             val sent = wire.send(JSONObject().put("type", "session.close").put("event_id", eventId()))
-            try {
-                if (!done.await(timeoutMillis, TimeUnit.MILLISECONDS)) {
-                    throw ApiException(if (sent) "豆包听写超时" else "豆包连接已关闭")
-                }
-                failure?.let { throw ApiException(it) }
-                return (result ?: finalized.joinToString("")).trim()
+            val outcome = try {
+                turn.awaitBlocking()
             } finally {
                 wire.close()
-                reader.interrupt()
+            }
+            return when (outcome) {
+                is Outcome.Completed -> outcome.value.trim()
+                Outcome.Cancelled -> throw ApiException("已取消录音")
+                is Outcome.Failed -> throw ApiException(outcome.message)
+                Outcome.Closed -> throw ApiException(if (sent) "豆包听写超时" else "豆包连接已关闭")
             }
         }
+
+        internal fun awaitReaderStopped(millis: Long = 2_000): Boolean =
+            readerStopped.await(millis, TimeUnit.MILLISECONDS)
 
         private fun read() {
             try {
                 while (true) {
-                    val event = wire.poll(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis))
-                    when (event) {
-                        is Event.Failure -> { failure = event.message; done.countDown(); return }
-                        is Event.Closed -> {
-                            if (!closing && !cancelled) failure = "豆包连接已断开"
-                            done.countDown(); return
+                    when (val event = wire.poll(deadline())) {
+                        is Event.Failure -> {
+                            complete(if (turn.cancelled.get()) Outcome.Cancelled else Outcome.Failed(event.message))
+                            return
+                        }
+                        Event.Closed -> {
+                            complete(if (turn.cancelled.get()) Outcome.Cancelled else Outcome.Closed)
+                            return
                         }
                         is Event.Text -> {
                             val message = runCatching { JSONObject(event.json) }.getOrNull()
-                                ?: run { failure = "豆包返回了无法解析的消息"; done.countDown(); return }
+                            if (message == null) {
+                                complete(Outcome.Failed("豆包返回了无法解析的消息"))
+                                return
+                            }
                             when (message.optString("type")) {
                                 "conversation.item.input_audio_transcription.partial" -> {
+                                    if (turn.cancelled.get()) continue
                                     currentItem = message.optString("item_id")
                                     currentPartial = message.optString("partial_transcript")
-                                    if (!cancelled) onPartial(combined())
+                                    onPartial(combined())
                                 }
                                 "conversation.item.input_audio_transcription.completed" -> {
+                                    if (turn.cancelled.get()) continue
                                     val item = message.optString("item_id")
                                     val transcript = message.optString("transcript")
                                     if (item.isBlank() || finalizedItems.add(item)) {
                                         if (transcript.isNotBlank()) finalized += transcript
                                     }
                                     currentPartial = ""
-                                    if (!cancelled) onPartial(combined())
+                                    onPartial(combined())
                                 }
                                 "conversation.item.input_audio_transcription.failed", "session.failed", "error" -> {
-                                    failure = "豆包听写失败：${wire.errorMessage(message)}"
-                                    done.countDown(); return
+                                    complete(if (turn.cancelled.get()) Outcome.Cancelled
+                                    else Outcome.Failed("豆包听写失败：${wire.errorMessage(message)}"))
+                                    return
                                 }
                                 "session.closed" -> {
-                                    result = combined()
-                                    done.countDown(); return
+                                    complete(when {
+                                        turn.cancelled.get() -> Outcome.Cancelled
+                                        turn.finishing.get() -> Outcome.Completed(combined())
+                                        else -> Outcome.Closed
+                                    })
+                                    return
                                 }
                             }
                         }
                     }
                 }
             } catch (error: Throwable) {
-                failure = wire.redact(error.message ?: "豆包连接中断")
-                done.countDown()
+                // A failed read is a connection failure: it must be reported, not silently turned into a cancel.
+                complete(Outcome.Failed(wire.redact(error.message ?: "豆包听写中断")))
+            } finally {
+                if (!turn.result.isCompleted) {
+                    turn.complete(if (turn.cancelled.get()) Outcome.Cancelled else Outcome.Closed)
+                }
+                wire.close()
+                readerStopped.countDown()
             }
+        }
+
+        private fun complete(outcome: Outcome<String>) {
+            turn.complete(outcome)
         }
 
         private fun combined(): String {
@@ -266,12 +301,13 @@ class DoubaoRealtime(
         private val voice: String?
     ) {
         private val wire = Wire(apiKey, dialogueEndpoint, "豆包朗读")
-        private val queue = LinkedBlockingQueue<AudioEvent>()
+        @Volatile private var active: Turn<Boolean>? = null
         @Volatile private var opened = false
-        @Volatile private var cancelled = false
-        @Volatile private var closed = false
+        @Volatile private var finished = false
         private var reader: Thread? = null
+        private val readerStopped = CountDownLatch(1)
 
+        @Synchronized
         fun start() {
             if (opened) return
             openConnection()
@@ -280,44 +316,85 @@ class DoubaoRealtime(
 
         /** Speaks [text]; returns false when it was interrupted before `response.done`. */
         suspend fun say(text: String, emit: suspend (ByteArray) -> Boolean): Boolean {
-            if (cancelled) return false
             start()
+            if (finished) throw ApiException("豆包连接已关闭")
+            val turn = Turn<Boolean>()
+            active = turn
             if (!wire.send(JSONObject().put("type", "speech_text_buffer.commit")
                     .put("event_id", eventId()).put("text", text)))
                 throw ApiException("豆包连接已关闭")
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val event = queue.poll(100, TimeUnit.MILLISECONDS) ?: continue
-                when (event) {
-                    is AudioEvent.Delta -> if (!cancelled && !emit(event.bytes)) {
-                        interrupt(); return false
-                    }
-                    AudioEvent.Done -> return true
-                    AudioEvent.Canceled -> return false
-                    is AudioEvent.Failure -> throw ApiException(event.message)
-                }
+            val outcome = try {
+                pump(turn, emit)
+            } catch (cancelled: CancellationException) {
+                // Coroutine cancellation ends the wait at once and takes the same cancel path.
+                requestCancel(turn)
+                throw cancelled
+            }
+            return when (outcome) {
+                is Outcome.Completed -> true
+                Outcome.Cancelled -> false
+                is Outcome.Failed -> throw ApiException(outcome.message)
+                Outcome.Closed -> throw ApiException("豆包连接已断开")
             }
         }
 
+        /** Only asks the provider to stop; the reader decides when this sentence has ended. */
         fun interrupt() {
-            if (cancelled) return
-            cancelled = true
-            runCatching { wire.send(JSONObject().put("type", "response.cancel").put("event_id", eventId())) }
-            queue.clear()
-            reader?.interrupt()
+            active?.let(::requestCancel)
         }
 
         fun finish() {
-            if (closed) return
-            closed = true
+            if (finished) return
+            finished = true
             runCatching { wire.send(JSONObject().put("type", "session.close").put("event_id", eventId())) }
             wire.close()
-            reader?.interrupt()
         }
 
         fun cancel() {
             interrupt()
             finish()
+        }
+
+        internal fun awaitReaderStopped(millis: Long = 2_000): Boolean =
+            readerStopped.await(millis, TimeUnit.MILLISECONDS)
+
+        private fun requestCancel(turn: Turn<Boolean>) {
+            if (!turn.cancelled.compareAndSet(false, true)) return
+            runCatching { wire.send(JSONObject().put("type", "response.cancel").put("event_id", eventId())) }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private suspend fun pump(turn: Turn<Boolean>, emit: suspend (ByteArray) -> Boolean): Outcome<Boolean> {
+            var audioClosed = false
+            while (true) {
+                var chunk: ByteArray? = null
+                val outcome = select<Outcome<Boolean>?> {
+                    turn.result.onAwait { it }
+                    if (!audioClosed) turn.audio.onReceiveCatching { received ->
+                        if (received.isClosed) audioClosed = true
+                        else if (!turn.cancelled.get()) chunk = received.getOrNull()
+                        null
+                    }
+                }
+                if (outcome != null) {
+                    // Play the pieces that were already queued before `response.done`; on any other
+                    // outcome the sentence was interrupted or failed, so the reader dropped them.
+                    if (outcome is Outcome.Completed && !drain(turn, emit)) return Outcome.Cancelled
+                    return outcome
+                }
+                val bytes = chunk ?: continue
+                if (!turn.cancelled.get() && !emit(bytes)) {
+                    interrupt()
+                    return Outcome.Cancelled
+                }
+            }
+        }
+
+        private suspend fun drain(turn: Turn<Boolean>, emit: suspend (ByteArray) -> Boolean): Boolean {
+            while (true) {
+                val bytes = turn.audio.tryReceive().getOrNull() ?: return true
+                if (!turn.cancelled.get() && !emit(bytes)) return false
+            }
         }
 
         private fun openConnection() {
@@ -330,24 +407,35 @@ class DoubaoRealtime(
         private fun read() {
             try {
                 while (true) {
-                    val event = wire.poll(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis))
-                    when (event) {
-                        is Event.Failure -> { queue.offer(AudioEvent.Failure(event.message)); return }
-                        is Event.Closed -> { if (!cancelled) queue.offer(AudioEvent.Failure("豆包连接已关闭")); return }
+                    when (val event = wire.poll(deadline())) {
+                        is Event.Failure -> {
+                            completeActive(Outcome.Failed(event.message))
+                            return
+                        }
+                        Event.Closed -> {
+                            completeActive(Outcome.Closed)
+                            return
+                        }
                         is Event.Text -> {
                             val message = runCatching { JSONObject(event.json) }.getOrNull()
-                                ?: run { queue.offer(AudioEvent.Failure("豆包返回了无法解析的消息")); return }
+                            if (message == null) {
+                                completeActive(Outcome.Failed("豆包返回了无法解析的消息"))
+                                return
+                            }
+                            val turn = active ?: continue
                             when (message.optString("type")) {
                                 "response.output_audio.delta" -> {
-                                    if (cancelled) continue
+                                    if (turn.cancelled.get()) continue
                                     val bytes = runCatching { Base64.getDecoder().decode(message.optString("delta")) }
                                         .getOrDefault(ByteArray(0))
-                                    if (bytes.isNotEmpty() && !cancelled) queue.offer(AudioEvent.Delta(bytes))
+                                    if (bytes.isNotEmpty()) turn.audio.trySend(bytes)
                                 }
-                                "response.done" -> queue.offer(AudioEvent.Done)
-                                "response.canceled" -> queue.offer(AudioEvent.Canceled)
+                                "response.done" ->
+                                    complete(turn, if (turn.cancelled.get()) Outcome.Cancelled
+                                    else Outcome.Completed(true))
+                                "response.canceled" -> complete(turn, Outcome.Cancelled)
                                 "error", "session.failed", "response.failed" -> {
-                                    if (!cancelled) queue.offer(AudioEvent.Failure("豆包朗读失败：${wire.errorMessage(message)}"))
+                                    completeActive(Outcome.Failed("豆包朗读失败：${wire.errorMessage(message)}"))
                                     return
                                 }
                             }
@@ -355,8 +443,25 @@ class DoubaoRealtime(
                     }
                 }
             } catch (error: Throwable) {
-                if (!cancelled && !closed) queue.offer(AudioEvent.Failure(wire.redact(error.message ?: "豆包朗读中断")))
+                // Expiry is a connection failure with its reason, even after an interrupt was asked for.
+                val turn = active
+                if (turn != null) complete(turn, Outcome.Failed(wire.redact(error.message ?: "豆包朗读中断")))
+            } finally {
+                completeActive(Outcome.Closed)
+                active = null
+                wire.close()
+                readerStopped.countDown()
             }
+        }
+
+        private fun completeActive(outcome: Outcome<Boolean>) {
+            val turn = active ?: return
+            complete(turn, if (turn.cancelled.get()) Outcome.Cancelled else outcome)
+        }
+
+        private fun complete(turn: Turn<Boolean>, outcome: Outcome<Boolean>) {
+            turn.complete(outcome)
+            if (active === turn) active = null
         }
 
         private fun dialogueCreate(): JSONObject {
@@ -381,11 +486,30 @@ class DoubaoRealtime(
         object Closed : Event
     }
 
-    private sealed interface AudioEvent {
-        data class Delta(val bytes: ByteArray) : AudioEvent
-        object Done : AudioEvent
-        object Canceled : AudioEvent
-        data class Failure(val message: String) : AudioEvent
+    /**
+     * The one result of a listen/finish or one `say()`. [complete] can succeed once; only the reader
+     * thread calls it (a closed connection and the reader exiting also complete it).
+     */
+    private class Turn<T> {
+        val result = CompletableDeferred<Outcome<T>>()
+        val audio = Channel<ByteArray>(Channel.UNLIMITED)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finishing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun complete(outcome: Outcome<T>): Boolean {
+            if (!result.complete(outcome)) return false
+            audio.close()
+            return true
+        }
+
+        fun awaitBlocking(): Outcome<T> = runBlocking { result.await() }
+    }
+
+    private sealed interface Outcome<out T> {
+        data class Completed<T>(val value: T) : Outcome<T>
+        object Cancelled : Outcome<Nothing>
+        data class Failed(val message: String) : Outcome<Nothing>
+        object Closed : Outcome<Nothing>
     }
 
     private fun eventId() = "evt_" + java.util.UUID.randomUUID().toString().replace("-", "")
