@@ -600,6 +600,8 @@ try_candidate() {
     if ! quick_json="$(bash "$ROOT/dev/release/channels.sh" quick --desktop-only --channel "$channel")"; then
         die "try: quick build failed"
     fi
+    # Tools the build starts may print their own lines first; the receipt is the last line.
+    quick_json="$(printf '%s\n' "$quick_json" | tail -n 1)"
     candidate="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["candidate"])')" ||
         die "try: quick build returned no candidate"
     version="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["versionName"])')" ||

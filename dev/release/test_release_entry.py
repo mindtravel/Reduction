@@ -124,6 +124,7 @@ elif kind=="channels":
                 "windowsReceiptSha256":hashlib.sha256(b"fixture receipt").hexdigest()}
         (folder/"candidate.json").write_text(json.dumps(record))
         (folder.parent/"latest.json").write_text(json.dumps(record))
+        if os.environ.get("FIXTURE_QUICK_NOISE"): print(os.environ["FIXTURE_QUICK_NOISE"])
         print(json.dumps(record)); raise SystemExit(0)
     if args[0]=="quick-check":
         raise SystemExit(int(os.environ.get("FIXTURE_COMPAT_EXIT","0")))
@@ -484,6 +485,12 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         result = self.run_entry("quick", "--desktop-only", "extra")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("usage: release.sh quick", result.stderr)
+
+    def test_try_reads_the_candidate_when_a_build_tool_prints_before_the_receipt(self):
+        # On this machine wsl.exe writes a localhost notice to standard output during the build.
+        result = self.run_entry("try", FIXTURE_QUICK_NOISE="wsl: a notice from a tool the build started")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((self.state / "beta" / "try.json").read_text())["candidate"], "a" * 64)
 
     def test_try_installs_the_quick_candidate_before_running_the_gate(self):
         result = self.run_entry("try")
