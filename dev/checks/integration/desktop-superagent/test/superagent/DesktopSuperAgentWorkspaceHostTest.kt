@@ -422,11 +422,14 @@ class DesktopSuperAgentWorkspaceHostTest {
                 put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
                     listOf(AttachmentRef(AttachmentId("attachment"),"source.txt","text/plain",digest))))
             }
+            val papers=File(h.root,"papers").apply{mkdirs()}
+            h.settings=h.settings.copy(agentDirectories=h.settings.agentDirectories+
+                AgentDirectory(papers.path,true,projectId="papers"))
             val runtime=h.open();h.submit(runtime)
-            val paper=File(h.workspace,"paper.pdf")
+            val paper=File(papers,"paper.pdf")
             org.apache.pdfbox.pdmodel.PDDocument().use { doc->doc.addPage(org.apache.pdfbox.pdmodel.PDPage());doc.save(paper) }
             val info=h.main(runtime);val bridge=h.host().modelHost(runtime)
-            val call=ToolCall("pdf","read","{\"ref\":\"workspace/source/path/paper.pdf\",\"page\":1}")
+            val call=ToolCall("pdf","read","{\"ref\":\"workspace/source/path/papers/paper.pdf\",\"page\":1}")
             val result=bridge.tools(info,CancelSignal()).execute(call,"pdf-execution","pdf-request")
             assertTrue(result.text,result.succeeded);assertEquals(1,result.pictures.size)
             assertEquals(result.pictures,bridge.recoverToolResult(info,SessionToolIntent("pdf-execution","pdf-request",call))!!.pictures)
@@ -434,6 +437,21 @@ class DesktopSuperAgentWorkspaceHostTest {
             val material=runtime.store.get("native-material:"+AssistantIngress.triggerId(h.reference)) as JSONObject
             assertEquals(h.reference.messageId,material.getString("messageId"))
             assertEquals(1,material.getJSONArray("chatAttachments").length())
+        }
+    }
+    @Test fun mainSessionRefusesAnUnnamedReferenceAndPointsAtTheWorkspaceRoot() {
+        Fixture().use { h->
+            val papers=File(h.root,"papers").apply{mkdirs()}
+            File(papers,"paper.md").writeText("old-style reference is not a workspace")
+            h.settings=h.settings.copy(agentDirectories=h.settings.agentDirectories+
+                AgentDirectory(papers.path,true,projectId="papers"))
+            val runtime=h.open();val info=h.main(runtime);val bridge=h.host().modelHost(runtime)
+            val call=ToolCall("old","read","{\"ref\":\"workspace/source/path/paper.md\"}")
+            val result=bridge.tools(info,CancelSignal()).execute(call,"old-ref","request")
+            assertFalse(result.text,result.succeeded)
+            assertEquals("permission",result.errorCode)
+            assertTrue("the refusal must name the rejected workspace: "+result.text,result.text.contains("paper.md"))
+            assertTrue("the refusal must teach the correct reference: "+result.text,result.text.contains("workspace/source"))
         }
     }
     @Test fun toolInstanceFencesReplacedAssignmentBeforeItsNextEffect() {
