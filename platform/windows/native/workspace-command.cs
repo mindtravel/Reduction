@@ -11,14 +11,15 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32.SafeHandles;
 
-// The trusted caller provisions a fresh private staging tree for the session SID.
-// This executable never grants access to a host directory or modifies an ACL.
+// The trusted caller provisions a private junction tree for one stable workspace identity.
+// This executable creates or reuses that AppContainer profile and never changes host ACLs.
 internal static class WorkspaceCommand {
     const uint Infinite = 0xffffffff, WaitObject = 0, WaitTimeout = 258;
     const uint StartFlags = 0x00080000 | 0x00000400 | 0x08000000; // extended startup, Unicode environment, no window
     const uint KillOnClose = 0x2000, JobMemory = 0x200, ActiveProcess = 0x8;
     const int JobAccounting = 1, JobProcessIds = 3, JobLimits = 9, MaxWorkers = 32;
-    const int HandleList = 0x20002, SecurityCapabilities = 0x20009, JobList = 0x2000d, AllPackagesPolicy = 0x2000f;
+    const int HandleList = 0x20002, SecurityCapabilities = 0x20009, JobList = 0x2000d;
+    const int AlreadyExists = unchecked((int)0x800700B7);
     static readonly IntPtr Invalid = new IntPtr(-1);
 
     [StructLayout(LayoutKind.Sequential)] struct Sa { public int size; public IntPtr descriptor; public int inherit; }
@@ -124,9 +125,6 @@ internal static class WorkspaceCommand {
             IntPtr p = AddBuffer(size);
             Marshal.StructureToPtr(caps, p, false);
             Set(SecurityCapabilities, p, size);
-            IntPtr policy = AddBuffer(sizeof(uint));
-            Marshal.WriteInt32(policy, 1); // PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT
-            Set(AllPackagesPolicy, policy, sizeof(uint));
         }
         public void Dispose() {
             if (initialized) DeleteProcThreadAttributeList(Address);
@@ -263,6 +261,18 @@ internal static class WorkspaceCommand {
         public int timeoutMs { get; set; }
         public Dictionary<string,string> environment { get; set; }
     }
+    // One profile per workspace path. The trusted caller derives the GUID from the
+    // directory, so every command reuses the same AppContainer SID and its ACL grants.
+    static IntPtr EnsureProfile(string profile) {
+        IntPtr sid;
+        int created = CreateAppContainerProfile(profile, profile, profile, IntPtr.Zero, 0, out sid);
+        if (created == AlreadyExists) {
+            Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile, out sid));
+        } else if (created != 0) {
+            Marshal.ThrowExceptionForHR(created);
+        }
+        return sid;
+    }
     public static int Main(string[] args) {
         IntPtr sid = IntPtr.Zero;
         try {
@@ -270,8 +280,19 @@ internal static class WorkspaceCommand {
             if (IntPtr.Size != 8 || args.Length < 2 || !Guid.TryParseExact(args[1], "D", out id)) throw new ArgumentException("Expected a 64-bit supervisor and a session GUID");
             string profile = "Reduction.Workspace." + id.ToString("N");
             if (args[0] == "--sid" && args.Length == 2) {
+                sid = EnsureProfile(profile);
+                Console.WriteLine(new SecurityIdentifier(sid).Value);
+            }
+            else if (args[0] == "--derive" && args.Length == 2) {
+                // Read-only lookup for reconciliation; never creates or changes the profile.
                 Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile, out sid));
                 Console.WriteLine(new SecurityIdentifier(sid).Value);
+            }
+            else if (args[0] == "--delete" && args.Length == 2) {
+                int deleted = DeleteAppContainerProfile(profile);
+                // Deleting an already absent profile is the desired end state.
+                if (deleted != 0 && deleted != unchecked((int)0x80070002) && deleted != unchecked((int)0x80070490))
+                    Marshal.ThrowExceptionForHR(deleted);
             }
             else if (args[0] == "run" || args[0] == "run-spec") {
                 Dictionary<string,string> environment = null;
@@ -281,10 +302,8 @@ internal static class WorkspaceCommand {
                     environment = request.environment;
                     args = new[] { "run", id.ToString(), request.timeoutMs.ToString(), request.cwd }.Concat(request.argv).ToArray();
                 }
-                Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile, profile, profile, IntPtr.Zero, 0, out sid));
-                object result;
-                try { result = Run(sid, args, environment); }
-                finally { Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(profile)); }
+                sid = EnsureProfile(profile);
+                object result = Run(sid, args, environment);
                 Console.WriteLine(new JavaScriptSerializer { MaxJsonLength = 2 << 20 }.Serialize(result));
             }
             else throw new ArgumentException("Unsupported workspace supervisor operation");

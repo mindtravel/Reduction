@@ -41,6 +41,7 @@ internal class WorkspaceBash(
     private val workingDirectory: File,
     private val environmentVariables: () -> Map<String,String> = { emptyMap() },
     private val onUnconfirmedStop: (() -> Unit)? = null,
+    private val stateDirectory: File? = null,
     private val supervisor: WorkspaceCommandSupervisor,
     private val shellDefaultTimeoutSeconds: Int = 35,
     private val shellMaximumTimeoutSeconds: Int = 300,
@@ -240,6 +241,7 @@ internal class WorkspaceBash(
                 .put("private", JSONArray(privateRoots.map { it.absolutePath }))
                 .put("timeoutSeconds",timeout).put("workspaceWritable",access.writable).put("excluded",access.excluded)
                 .put("workspace",access.root.toString())
+                .apply { stateDirectory?.let { put("stateRoot", it.canonicalPath) } }
                 .apply { if (access.additional.isNotEmpty()) put("mounts", JSONArray(access.additional.map { mount ->
                     JSONObject().put("path", mount.path).put("source", mount.source.toString())
                         .put("writable", mount.writable).put("excluded", mount.excluded)

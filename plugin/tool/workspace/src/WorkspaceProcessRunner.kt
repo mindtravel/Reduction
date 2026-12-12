@@ -46,7 +46,9 @@ class WorkspaceProcessRunner(
         val payload=JSONObject().put("argv",JSONArray(argv)).put("cwd",cwd.toString()).put("environment",JSONObject(env))
             .put("mounts",JSONArray(mounts.map{JSONObject().put("path",it.first.toString()).put("writable",it.second)}))
             .put("excluded",JSONArray(excluded.map{it.toString()})).put("timeoutMs",timeout)
+            .put("identity", (access.identityRoot ?: cwd.toFile()).canonicalPath)
             .apply { access.stagingRoot?.let { put("stagingRoot", it.canonicalPath) } }
+            .apply { access.stateRoot?.let { put("stateRoot", it.canonicalPath) } }
         access.checkCurrent();signal.ensureActive()
         val process = supervisor.start()
         val output=Capture(process.inputStream,2*1024*1024);val diagnostic=Capture(process.errorStream,64*1024)
@@ -79,9 +81,12 @@ class WorkspaceProcessRunner(
             val raw=output.text()
             val record=try {JSONObject(raw)}catch(error:Exception){
                 reason.get()?.let{throw it}
+                // The launcher writes its NOT_STARTED receipt to stdout and the cause to stderr.
+                // Keep both in the reported detail; the JSON parse failure above is not the reason.
                 val detail = workspaceLauncherDiagnostic(diagnostic.bytes())
+                val launcher = listOf(detail, raw.trim().take(4000)).filter{it.isNotEmpty()}.joinToString("\n")
                 val message = "Isolated workspace command unavailable (launcher exit ${process.exitValue()})"
-                throw IllegalStateException(if (detail.isEmpty()) message else "$message: $detail", submissionFailure ?: error)
+                throw IllegalStateException(if (launcher.isEmpty()) message else "$message: $launcher", submissionFailure)
             }
             require(record.getBoolean("treeExited")) { "Workspace process tree did not stop" }
             val pids=record.getJSONArray("pids").let { a->(0 until a.length()).map{a.getLong(it)} }

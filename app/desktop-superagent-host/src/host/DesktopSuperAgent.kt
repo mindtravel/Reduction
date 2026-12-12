@@ -25,6 +25,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.reconcileWindowsWorkspaceGrants
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
@@ -101,6 +102,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.text.Collator
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -156,6 +158,8 @@ internal class DesktopSuperAgent(
     private val pendingWorkspaces = ConcurrentHashMap<String, List<String>>()
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
+    /** The authorization snapshot the native launcher already reconciled; null means it has not run. */
+    private val reconciledWorkspaceAccess = AtomicReference<String?>()
 
     private fun settings() = beta.effectiveSettings(authority.savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = authority.savedSettings()) =
@@ -317,19 +321,23 @@ internal class DesktopSuperAgent(
                 platform = execution.platform,
                 commandRunner = workspaceCommandRunner(execution.platform),
                 protectedRoots = protectedRoots,
-                commandAccess = { runtime, _ ->
+                commandAccess = { runtime, request ->
                     checkBinding(binding)
-                    val saved = runtime.store.settings().executor
-                    val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
+                    val root = File(request.directory).canonicalFile
                     check(root.isDirectory)
-                    // The prepare and verify commands run in the ticket's own directory under [root] and
+                    // The prepare and verify commands run in the directory the request names and
                     // touch nothing else, so no authorized folder is handed to them. The Windows launcher
                     // copies every mount it receives; a drive root among them can never be copied.
                     val protectedPaths = beta.protectedRoots(data, config)
                     // The Windows launcher keeps its private staging under the application's own state
-                    // directory, never in the system temp directory.
+                    // directory, never in the system temp directory. The command mounts only the work
+                    // root, so that root is also the folder its sandbox identity is derived from.
                     desktopCommandAccess(emptyList(), root, protectedPaths,
-                        if (execution.platform.windows) File(data, "native-runtime/command-staging") else null) {
+                        if (execution.platform.windows) File(data, "native-runtime/command-staging") else null,
+                        stateRoot = if (execution.platform.windows) {
+                            File(execution.platform.configDir, "native-workspace")
+                        } else null,
+                        identityRoot = root) {
                         checkBinding(binding)
                     }
                 },
@@ -501,18 +509,24 @@ internal class DesktopSuperAgent(
     }
     override fun refresh() {
         if (closed.get()) return
-        synchronized(refreshLock) {
-            val current = withBindingSnapshot { snapshot, library ->
+        var snapshot: AppSettings? = null
+        val current = synchronized(refreshLock) {
+            withBindingSnapshot { settings, library ->
+                snapshot = settings
                 if (closed.get()) return@withBindingSnapshot emptyMap()
-                val projects = beta.managedProjects(snapshot).toSet()
+                val projects = beta.managedProjects(settings).toSet()
                 val bindings = projects.mapNotNull { project ->
-                    runCatching { resolveBinding(project, snapshot, library) }
+                    runCatching { resolveBinding(project, settings, library) }
                         .onFailure { diagnostics.warning("工作区暂不可用：" + project + " (" + it.javaClass.simpleName + ")") }
                         .getOrNull()
                 }.associateBy { it.project }
                 bindingJournal.retain(projects)
                 bindings
             }
+        }
+        if (closed.get()) return
+        snapshot?.let { reconcileWorkspaceAccess(it) }
+        synchronized(refreshLock) {
             if (closed.get()) return
             for ((project, previous) in active.toMap()) {
                 val context = contexts.values.find { it.binding == previous && it.ready }
@@ -525,6 +539,21 @@ internal class DesktopSuperAgent(
             for ((project, registered) in current) if (active.putIfAbsent(project, registered) == null)
                 open(registered.workspace).whenComplete { _, failure -> if (failure != null) { active.remove(project, registered); diagnostics.warning("工作区启动失败：" + project + " (" + failure.javaClass.simpleName + ")") } }
         }
+    }
+    /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
+    private fun reconcileWorkspaceAccess(snapshot: AppSettings) {
+        if (!execution.platform.windows) return
+        val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
+        val signature = authorized.joinToString("\u0000") {
+            it.root + "|" + it.writable + "|" + it.excluded.joinToString(",")
+        }
+        if (reconciledWorkspaceAccess.get() == signature) return
+        runCatching {
+            reconcileWindowsWorkspaceGrants(execution.platform,
+                File(execution.platform.configDir, "native-workspace"), authorized,
+                beta.protectedRoots(data, config) + File(data, "native-runtime/command-staging"))
+        }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
+            .onSuccess { reconciledWorkspaceAccess.set(signature) }
     }
     private fun restart(registered: DesktopWorkspaceBinding) {
         val retiring = runCatching {

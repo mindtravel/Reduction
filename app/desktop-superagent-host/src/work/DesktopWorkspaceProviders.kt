@@ -111,6 +111,7 @@ fun workspaceToolFactory(
         WorkspaceShellInputs(work, policy, originals, selection, workspaces = binding.workspaces),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
         workingDirectory = work, environmentVariables = binding.environment,
+        stateDirectory = if (platform.windows) File(platform.configDir, "native-workspace") else null,
         shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
         shellMaximumTimeoutSeconds = binding.shellMaximumTimeoutSeconds).also {
         it.processStarted = binding.processStarted

@@ -15,6 +15,10 @@ data class WorkspaceCommandAccess(
      * outside every mount or listed in [excluded] when a broad mount contains it.
      */
     val stagingRoot: File? = null,
+    /** The application-owned directory holding the grant manifests reconciled on settings changes. */
+    val stateRoot: File? = null,
+    /** The folder whose path names the stable sandbox identity (the ticket's primary workspace). */
+    val identityRoot: File? = null,
     val checkCurrent: () -> Unit,
 )
 

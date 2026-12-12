@@ -39,11 +39,12 @@ class WorkspaceFileToolProvider(
             workingDirectory: File,
             mayManageWorkspace: () -> Boolean = { false }, updateWorkspaceAccess: ((Boolean) -> Unit)? = null,
             environmentVariables: () -> Map<String, String> = { emptyMap() },
-            onUnconfirmedStop: (() -> Unit)? = null, supervisor: WorkspaceCommandSupervisor = WorkspaceBash.supervisor(platform),
+            onUnconfirmedStop: (() -> Unit)? = null, stateDirectory: File? = null,
+            supervisor: WorkspaceCommandSupervisor = WorkspaceBash.supervisor(platform),
             shellDefaultTimeoutSeconds: Int = 35, shellMaximumTimeoutSeconds: Int = 300
         ): WorkspaceShellTool = WorkspaceBash(platform, cancellation, checkAccess, privateRoots, ticketFolder,
             originals, cardsAvailable, cardCommand(cardCall), mayManageWorkspace, updateWorkspaceAccess, workingDirectory,
-            environmentVariables, onUnconfirmedStop, supervisor, shellDefaultTimeoutSeconds, shellMaximumTimeoutSeconds)
+            environmentVariables, onUnconfirmedStop, stateDirectory, supervisor, shellDefaultTimeoutSeconds, shellMaximumTimeoutSeconds)
     }
 
     override fun tools(context: ToolContext): List<ChatTool> {
