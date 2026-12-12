@@ -10,11 +10,6 @@ data class WorkspaceCommandAccess(
     val mounts: List<WorkspaceCommandMount>,
     val excluded: List<File>,
     val environment: Map<String, String> = emptyMap(),
-    /**
-     * An application-owned directory for the native supervisor's private staging tree. It must be
-     * outside every mount or listed in [excluded] when a broad mount contains it.
-     */
-    val stagingRoot: File? = null,
     /** The application-owned directory holding the grant manifests reconciled on settings changes. */
     val stateRoot: File? = null,
     /** The folder whose path names the stable sandbox identity (the ticket's primary workspace). */

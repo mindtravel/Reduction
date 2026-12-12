@@ -3,40 +3,46 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Pipes;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Win32.SafeHandles;
 
-// The one trusted Windows workspace helper. It owns the AppContainer identity, the
-// grant manifests, the private junction/drive tree and the job object. The host
-// sends one request per control operation (authorize/reconcile) or per command
-// (execute); a command's stdout/stderr are this process's pipes and its exit code
-// is this process's exit code. A command that never started is reported with the
-// reserved exit code 125 and one structured JSON line on stderr.
+// The one trusted Windows workspace helper. It derives a stable capability SID from each
+// authorized folder, records the folder's write grant once when the settings authorize it,
+// and runs each command under a restricted token that carries the SIDs of the writable
+// folders for that command. Reads and the network are the signed-in user's; the terminal
+// only fails when it writes outside a writable folder. The host sends one request per
+// command (execute) or settings change (reconcile); a command's stdout/stderr are this
+// process's pipes and its exit code is this process's exit code.
 internal static class WorkspaceCommand {
-    const uint Infinite = 0xffffffff, WaitObject = 0, WaitTimeout = 258;
-    const uint StartFlags = 0x00080000 | 0x00000400 | 0x08000000; // extended startup, Unicode environment, no window
+    const uint WaitObject = 0, WaitTimeout = 258;
+    const uint StartFlags = 0x00080000 | 0x00000400 | 0x08000000 | 0x00000100; // extended startup, Unicode, no window, std handles
     const uint KillOnClose = 0x2000, JobMemory = 0x200, ActiveProcess = 0x8;
     const int JobAccounting = 1, JobProcessIds = 3, JobLimits = 9, MaxWorkers = 32;
-    const int HandleList = 0x20002, SecurityCapabilities = 0x20009, JobList = 0x2000d;
+    const int HandleList = 0x20002, JobList = 0x2000d;
+    const int TokenQuery = 0x0008, TokenDuplicate = 0x0002, TokenAssignPrimary = 0x0001;
+    const uint TokenAll = 0xF01FF;
+    const int TokenGroups = 2, TokenDefaultDaclClass = 6;
+    const uint DisableMaxPrivilege = 0x01, LuaToken = 0x04, WriteRestricted = 0x08;
+    const int WinWorldSid = 1;
+    const uint GenericAll = 0x10000000, ReadControlRight = 0x00020000;
     const int AlreadyExists = unchecked((int)0x800700B7), FileNotFound = unchecked((int)0x80070002);
     const int PathNotFound = unchecked((int)0x80070003), NotFound = unchecked((int)0x80070490);
     const int PrepareExit = 125, CommandStartedFailureExit = 126, HelperTimeoutExit = 124;
     const int DefaultOutputLimit = 1048576;
     static readonly IntPtr Invalid = new IntPtr(-1);
     static readonly string HERE = AppDomain.CurrentDomain.BaseDirectory;
-    static readonly Guid IdentityNamespace = new Guid("6c5b7f43-0f0e-4f0b-9d0f-1d7a0a7d8e11");
+    static readonly Guid LegacyIdentityNamespace = new Guid("6c5b7f43-0f0e-4f0b-9d0f-1d7a0a7d8e11");
     static readonly string[] DroppedEnvironment = { "KEY", "PASSWORD", "SECRET", "TOKEN" };
 
     [StructLayout(LayoutKind.Sequential)] struct Sa { public int size; public IntPtr descriptor; public int inherit; }
-    [StructLayout(LayoutKind.Sequential)] struct Caps { public IntPtr sid, capabilities; public uint count, reserved; }
     [StructLayout(LayoutKind.Sequential)] struct Startup {
         public int size;
         public IntPtr reserved, desktop, title;
@@ -64,10 +70,19 @@ internal static class WorkspaceCommand {
         public long user, kernel, periodUser, periodKernel;
         public uint faults, total, active, terminated;
     }
-    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
-    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string displayName, string description, IntPtr capabilities, uint count, out IntPtr sid);
-    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeleteAppContainerProfile(string name);
-    [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
+    [StructLayout(LayoutKind.Sequential)] struct SIDAndAttributes { public IntPtr sid; public uint attributes; }
+    [StructLayout(LayoutKind.Sequential)] struct Trustee {
+        public IntPtr multipleTrustee; public int multipleTrusteeOperation;
+        public int trusteeForm; public int trusteeType; public IntPtr name;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct ExplicitAccess {
+        public uint access; public int mode; public int inheritance; public Trustee trustee;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct TokenDefaultDacl { public IntPtr acl; }
+    [StructLayout(LayoutKind.Sequential)] struct Luid { public uint low; public int high; }
+    [StructLayout(LayoutKind.Sequential)] struct TokenPrivileges { public uint count; public Luid luid; public uint attributes; }
+
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr sa, string name);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int info, ref Limits value, int size);
     [DllImport("kernel32.dll", SetLastError=true, EntryPoint="QueryInformationJobObject")] static extern bool AccountingInfo(IntPtr job, int info, out Accounting value, int size, IntPtr used);
@@ -76,18 +91,29 @@ internal static class WorkspaceCommand {
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr p, int count, uint flags, ref IntPtr bytes);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr p, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr prev, IntPtr used);
     [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr p);
-    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder line, IntPtr processSa, IntPtr threadSa, bool inherit, uint flags, IntPtr env, string cwd, ref StartupEx startup, out Child child);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder line, IntPtr processSa, IntPtr threadSa, bool inherit, uint flags, IntPtr env, string cwd, ref StartupEx startup, out Child child);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool CreatePipe(out IntPtr read, out IntPtr write, ref Sa sa, int size);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateFileW(string name, uint access, uint share, ref Sa sa, uint disposition, uint flags, IntPtr template);
     [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(IntPtr h, uint timeout);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr h, out uint code);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr h);
-    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool DefineDosDeviceW(uint flags, string name, string target);
-    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern uint QueryDosDeviceW(string name, StringBuilder target, uint maximum);
-    [DllImport("kernel32.dll", SetLastError=true)] static extern uint GetLogicalDrives();
-    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateMutexW(IntPtr attributes, bool owner, string name);
-    [DllImport("kernel32.dll", SetLastError=true)] static extern bool ReleaseMutex(IntPtr h);
+
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int info, IntPtr buffer, int length, out int needed);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disableCount, IntPtr disableSids, uint deleteCount, IntPtr deleteSids, uint restrictCount, [In] SIDAndAttributes[] restrictSids, out IntPtr newToken);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateWellKnownSid(int type, IntPtr domain, IntPtr sid, ref int size);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern int GetLengthSid(IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CopySid(int length, IntPtr target, IntPtr source);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool ConvertStringSidToSid(string value, out IntPtr sid);
+    [DllImport("advapi32.dll")] static extern int SetEntriesInAclW(uint count, [In] ExplicitAccess[] entries, IntPtr old, out IntPtr newAcl);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref TokenDefaultDacl info, int size);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool LookupPrivilegeValue(string system, string name, out Luid luid);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivileges state, int length, IntPtr previous, IntPtr used);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeleteAppContainerProfile(string name);
+    [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
 
     static void Check(bool success, string name) {
         if (!success) throw new Win32Exception(Marshal.GetLastWin32Error(), name + ": " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
@@ -115,6 +141,7 @@ internal static class WorkspaceCommand {
             throw new ArgumentException("Expected a fully qualified local path");
         return canonical;
     }
+
     sealed class Attributes : IDisposable {
         public IntPtr Address;
         readonly List<IntPtr> values = new List<IntPtr>();
@@ -137,13 +164,6 @@ internal static class WorkspaceCommand {
             IntPtr p = AddBuffer(size);
             Marshal.Copy(handles, 0, p, handles.Length); Set(attribute, p, size);
         }
-        public void RestrictedContainer(IntPtr sid) {
-            Caps caps = new Caps { sid = sid };
-            int size = Marshal.SizeOf(caps);
-            IntPtr p = AddBuffer(size);
-            Marshal.StructureToPtr(caps, p, false);
-            Set(SecurityCapabilities, p, size);
-        }
         public void Dispose() {
             if (initialized) DeleteProcThreadAttributeList(Address);
             if (Address != IntPtr.Zero) Marshal.FreeHGlobal(Address);
@@ -153,14 +173,10 @@ internal static class WorkspaceCommand {
     sealed class Capture : IDisposable {
         internal IntPtr writer;
         readonly FileStream input;
-        readonly MemoryStream kept = new MemoryStream();
         readonly Stream forward;
-        readonly int maximum;
         Thread drain;
         Exception failure;
-        public bool truncated;
-        public Capture(ref Sa sa, int limit, Stream forward = null) {
-            maximum = limit;
+        public Capture(ref Sa sa, Stream forward) {
             this.forward = forward;
             IntPtr reader;
             Check(CreatePipe(out reader, out writer, ref sa, 0), "CreatePipe");
@@ -176,9 +192,45 @@ internal static class WorkspaceCommand {
                 try {
                     var buffer = new byte[8192];
                     int n;
+                    while ((n = input.Read(buffer, 0, buffer.Length)) > 0) { forward.Write(buffer, 0, n); forward.Flush(); }
+                } catch (Exception e) { failure = e; }
+            });
+            drain.IsBackground = true; drain.Start();
+        }
+        public void Join() {
+            if (!drain.Join(10000)) throw new IOException("Output pipe remained open after job exit");
+            if (failure != null) throw new IOException("Output forwarding failed", failure);
+        }
+        public void Dispose() { Close(ref writer); input.Dispose(); }
+    }
+    sealed class Collect : IDisposable {
+        internal IntPtr writer;
+        readonly FileStream input;
+        readonly MemoryStream kept = new MemoryStream();
+        readonly int maximum;
+        Thread drain;
+        Exception failure;
+        public bool truncated;
+        public Collect(ref Sa sa, int limit) {
+            maximum = limit;
+            IntPtr reader;
+            Check(CreatePipe(out reader, out writer, ref sa, 0), "CreatePipe");
+            var handle = new SafeFileHandle(reader, true);
+            try {
+                Check(SetHandleInformation(reader, 1, 0), "Protect pipe reader");
+                input = new FileStream(handle, FileAccess.Read);
+            } catch { handle.Dispose(); Close(ref writer); throw; }
+        }
+        public void Start() {
+            Close(ref writer);
+            drain = new Thread(delegate() {
+                try {
+                    var buffer = new byte[8192];
+                    int n;
                     while ((n = input.Read(buffer, 0, buffer.Length)) > 0) {
-                        if (forward != null) { forward.Write(buffer, 0, n); forward.Flush(); }
-                        else { int keep = Math.Min(n, maximum - (int)kept.Length); kept.Write(buffer, 0, keep); truncated |= keep < n; }
+                        int keep = Math.Min(n, maximum - (int)kept.Length);
+                        kept.Write(buffer, 0, keep);
+                        truncated |= keep < n;
                     }
                 } catch (Exception e) { failure = e; }
             });
@@ -189,10 +241,6 @@ internal static class WorkspaceCommand {
             if (failure != null) throw new IOException("Output collection failed", failure);
             return Convert.ToBase64String(kept.ToArray());
         }
-        public void Join() {
-            if (!drain.Join(10000)) throw new IOException("Output pipe remained open after job exit");
-            if (failure != null) throw new IOException("Output forwarding failed", failure);
-        }
         public void Dispose() { Close(ref writer); input.Dispose(); }
     }
     static void Observe(IntPtr job, IntPtr buf, int size, HashSet<int> pids) {
@@ -200,7 +248,6 @@ internal static class WorkspaceCommand {
         int count = Marshal.ReadInt32(buf, 4);
         for (int i = 0; i < count; i++) pids.Add(Marshal.ReadIntPtr(buf, 8 + i * IntPtr.Size).ToInt32());
     }
-    static void StopAndConfirm(IntPtr job) { StopAndConfirm(job, PrepareExit); }
     static void StopAndConfirm(IntPtr job, int code) {
         Check(TerminateJobObject(job, (uint)code), "Terminate job");
         var elapsed = Stopwatch.StartNew();
@@ -212,289 +259,256 @@ internal static class WorkspaceCommand {
             Thread.Sleep(5);
         }
     }
-    static object Run(IntPtr sid, string[] args, Dictionary<string,string> approvedEnvironment) {
-        int timeout;
-        if (args.Length < 5 || !Int32.TryParse(args[2], out timeout) || timeout <= 0) throw new ArgumentException("run GUID TIMEOUT_MS CWD EXE [ARG...]");
-        string cwd = FullLocal(args[3]), exe = FullLocal(args[4]);
-        var env = EnvironmentVariables(approvedEnvironment);
-        var command = new StringBuilder(String.Join(" ", args.Skip(4).Select(Quote)));
-        IntPtr job = CreateJobObject(IntPtr.Zero, null);
-        Check(job != IntPtr.Zero, "CreateJobObject");
-        IntPtr environment = IntPtr.Zero, nul = IntPtr.Zero, list = IntPtr.Zero;
-        var child = new Child();
-        try {
-            var limits = new Limits { basic = new BasicLimits { flags = ActiveProcess | JobMemory | KillOnClose, maxProcesses = MaxWorkers }, jobMemory = new UIntPtr(384U << 20) };
-            Check(SetInformationJobObject(job, JobLimits, ref limits, Marshal.SizeOf(limits)), "Set job limits");
-            var sa = new Sa { size = Marshal.SizeOf(typeof(Sa)), inherit = 1 };
-            nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
-            Check(nul != Invalid, "Open worker stdin");
-            using (var output = new Capture(ref sa, 1 << 20))
-            using (var error = new Capture(ref sa, 1 << 16))
-            using (var attributes = new Attributes(4)) {
-                attributes.RestrictedContainer(sid);
-                attributes.Handles(JobList, job);
-                attributes.Handles(HandleList, nul, output.writer, error.writer);
-                var startup = new StartupEx { attributes = attributes.Address, std = new Startup { size = Marshal.SizeOf(typeof(StartupEx)), flags = 0x100, input = nul, output = output.writer, error = error.writer } };
-                environment = Marshal.StringToHGlobalUni(EnvironmentBlock(env));
-                Check(CreateProcessW(exe, command, IntPtr.Zero, IntPtr.Zero, true, StartFlags, environment, cwd, ref startup, out child), "Create restricted process");
-                Close(ref child.thread);
-                output.Start(); error.Start();
-                var control = new ManualResetEvent(false);
-                WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { control.Set(); } });
-                var pids = new HashSet<int> { child.pid };
-                int size = 8 + IntPtr.Size * MaxWorkers;
-                list = Marshal.AllocHGlobal(size);
-                var elapsed = Stopwatch.StartNew();
-                bool cancelled = false;
-                while (true) {
-                    Observe(job, list, size, pids);
-                    uint waited = WaitForSingleObject(child.process, 10);
-                    if (waited == WaitObject) break;
-                    Check(waited == WaitTimeout, "Wait for restricted process");
-                    if (control.WaitOne(0) || elapsed.ElapsedMilliseconds >= timeout) { cancelled = true; break; }
-                }
-                Observe(job, list, size, pids);
-                StopAndConfirm(job);
-                uint exitCode;
-                Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm root process exit");
-                Check(GetExitCodeProcess(child.process, out exitCode), "Read worker exit code");
-                return new { pid = Process.GetCurrentProcess().Id, pids = pids.OrderBy(i => i).ToArray(),
-                    exitCode = unchecked((int)exitCode), cancelled, treeExited = true,
-                    stdout = output.Result(), stderr = error.Result(), stdoutTruncated = output.truncated, stderrTruncated = error.truncated };
-            }
-        } finally {
-            Close(ref job); Close(ref child.thread); Close(ref child.process); Close(ref nul);
-            if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
-            if (list != IntPtr.Zero) Marshal.FreeHGlobal(list);
-        }
-    }
-    // Run the command with its own stdout/stderr forwarded to this process's pipes and
-    // return the command's exit code. The host kills this process on timeout/cancel; the
-    // job object's KillOnClose tears down the whole tree when that happens.
-    static int RunForward(IntPtr sid, string cwd, string[] args, Dictionary<string,string> approvedEnvironment, int timeoutMs) {
-        string exe = FullLocal(args[0]);
-        var env = EnvironmentVariables(approvedEnvironment);
-        var command = new StringBuilder(String.Join(" ", args.Select(Quote)));
-        IntPtr job = CreateJobObject(IntPtr.Zero, null);
-        Check(job != IntPtr.Zero, "CreateJobObject");
-        IntPtr environment = IntPtr.Zero, nul = IntPtr.Zero;
-        var child = new Child();
-        var output = Console.OpenStandardOutput();
-        var error = Console.OpenStandardError();
-        try {
-            var limits = new Limits { basic = new BasicLimits { flags = ActiveProcess | JobMemory | KillOnClose, maxProcesses = MaxWorkers }, jobMemory = new UIntPtr(384U << 20) };
-            Check(SetInformationJobObject(job, JobLimits, ref limits, Marshal.SizeOf(limits)), "Set job limits");
-            var sa = new Sa { size = Marshal.SizeOf(typeof(Sa)), inherit = 1 };
-            nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
-            Check(nul != Invalid, "Open worker stdin");
-            using (var stdout = new Capture(ref sa, DefaultOutputLimit, output))
-            using (var stderr = new Capture(ref sa, DefaultOutputLimit, error))
-            using (var attributes = new Attributes(4)) {
-                attributes.RestrictedContainer(sid);
-                attributes.Handles(JobList, job);
-                attributes.Handles(HandleList, nul, stdout.writer, stderr.writer);
-                var startup = new StartupEx { attributes = attributes.Address, std = new Startup { size = Marshal.SizeOf(typeof(StartupEx)), flags = 0x100, input = nul, output = stdout.writer, error = stderr.writer } };
-                environment = Marshal.StringToHGlobalUni(EnvironmentBlock(env));
-                Check(CreateProcessW(exe, command, IntPtr.Zero, IntPtr.Zero, true, StartFlags, environment, cwd, ref startup, out child), "Create restricted process");
-                Close(ref child.thread);
-                stdout.Start(); stderr.Start();
-                // The host keeps stdin open for the command's lifetime. A closed stdin means the
-                // host wants this command stopped; clean up the drive/tree before exiting.
-                var stopRequested = new ManualResetEvent(false);
-                WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { stopRequested.Set(); } });
-                bool finished = false;
-                var elapsed = Stopwatch.StartNew();
-                long hard = (long)timeoutMs + 30000;
-                while (true) {
-                    uint waited = WaitForSingleObject(child.process, 10);
-                    if (waited == WaitObject) { finished = true; break; }
-                    Check(waited == WaitTimeout, "Wait for restricted process");
-                    if (stopRequested.WaitOne(0) || elapsed.ElapsedMilliseconds >= hard) break;
-                }
-                StopAndConfirm(job, finished ? PrepareExit : HelperTimeoutExit);
-                uint exitCode;
-                Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm root process exit");
-                Check(GetExitCodeProcess(child.process, out exitCode), "Read worker exit code");
-                stdout.Join(); stderr.Join();
-                return finished ? unchecked((int)exitCode) : HelperTimeoutExit;
-            }
-        } finally {
-            Close(ref job); Close(ref child.thread); Close(ref child.process); Close(ref nul);
-            if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
-        }
-    }
-    static SortedDictionary<string,string> EnvironmentVariables(Dictionary<string,string> approved) {
-        var env = new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        if (approved != null) foreach (var pair in approved) env[pair.Key] = pair.Value;
-        string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        string windows = Path.GetDirectoryName(system);
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        env["ComSpec"] = Path.Combine(system, "cmd.exe");
-        env["HOSTNAME"] = "workspace";
-        env["LOCALAPPDATA"] = local;
-        if (!env.ContainsKey("PATH")) env["PATH"] = system;
-        env["SystemRoot"] = env["WINDIR"] = windows;
-        return env;
-    }
-    static string EnvironmentBlock(SortedDictionary<string,string> env) {
-        return String.Join("\0", env.Select(pair => pair.Key + "=" + pair.Value)) + "\0\0";
-    }
 
-    // ---- identity, ACLs and grant manifests ----
+    // ---- capability SIDs and the restricted token ----
 
-    static byte[] NamespaceBytes() {
-        byte[] bytes = IdentityNamespace.ToByteArray();
-        // Guid.ToByteArray lays out the first three fields little-endian; RFC 4122 needs big-endian.
-        return new byte[] { bytes[3], bytes[2], bytes[1], bytes[0], bytes[5], bytes[4], bytes[7], bytes[6],
-            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15] };
-    }
-    static Guid IdentityGuid(string key) {
-        string folded = key.Replace('/', '\\').ToLowerInvariant();
-        byte[] name = Encoding.UTF8.GetBytes(folded);
-        byte[] seed = NamespaceBytes();
-        byte[] input = new byte[seed.Length + name.Length];
-        Buffer.BlockCopy(seed, 0, input, 0, seed.Length);
-        Buffer.BlockCopy(name, 0, input, seed.Length, name.Length);
+    static string SidForKey(string key) {
         byte[] hash;
-        using (var sha = System.Security.Cryptography.SHA1.Create()) hash = sha.ComputeHash(input);
-        byte[] g = new byte[16];
-        Array.Copy(hash, g, 16);
-        g[6] = (byte)((g[6] & 0x0F) | 0x50);
-        g[8] = (byte)((g[8] & 0x3F) | 0x80);
-        return Guid.ParseExact(BitConverter.ToString(g).Replace("-", "").ToLowerInvariant(), "N");
+        using (var sha = SHA256.Create()) hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key.ToLowerInvariant()));
+        return "S-1-5-21-" + BitConverter.ToUInt32(hash, 0) + "-" + BitConverter.ToUInt32(hash, 4) + "-"
+            + BitConverter.ToUInt32(hash, 8) + "-" + BitConverter.ToUInt32(hash, 12);
     }
-    static string ProfileName(Guid id) { return "Reduction.Workspace." + id.ToString("N"); }
-    static IntPtr EnsureProfile(string profile) {
-        IntPtr sid;
-        int created = CreateAppContainerProfile(profile, profile, profile, IntPtr.Zero, 0, out sid);
-        if (created == AlreadyExists) {
-            Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile, out sid));
-        } else if (created != 0) {
-            Marshal.ThrowExceptionForHR(created);
-        }
+    static string SidFor(string path) { return SidForKey(FullLocal(path)); }
+    static IntPtr LogonSid(IntPtr token) {
+        int needed;
+        GetTokenInformation(token, TokenGroups, IntPtr.Zero, 0, out needed);
+        IntPtr buffer = Marshal.AllocHGlobal(needed);
+        try {
+            Check(GetTokenInformation(token, TokenGroups, buffer, needed, out needed), "GetTokenInformation(TokenGroups)");
+            int count = Marshal.ReadInt32(buffer, 0);
+            int start = IntPtr.Size == 8 ? 8 : 4, stride = IntPtr.Size == 8 ? 16 : 8;
+            for (int i = 0; i < count; i++) {
+                uint attributes = (uint)Marshal.ReadInt32(buffer, start + i * stride + IntPtr.Size);
+                if ((attributes & 0xC0000000) != 0xC0000000) continue;
+                IntPtr source = Marshal.ReadIntPtr(buffer, start + i * stride);
+                int length = GetLengthSid(source);
+                IntPtr copy = Marshal.AllocHGlobal(length);
+                Check(CopySid(length, copy, source), "CopySid");
+                return copy;
+            }
+            throw new Exception("no logon SID in the token");
+        } finally { Marshal.FreeHGlobal(buffer); }
+    }
+    static IntPtr WorldSid() {
+        int size = 0;
+        CreateWellKnownSid(WinWorldSid, IntPtr.Zero, IntPtr.Zero, ref size);
+        IntPtr sid = Marshal.AllocHGlobal(size);
+        Check(CreateWellKnownSid(WinWorldSid, IntPtr.Zero, sid, ref size), "CreateWellKnownSid");
         return sid;
     }
-    static string SidValue(IntPtr sid) { return new SecurityIdentifier(sid).Value; }
-    static ProcessResult Exec(string exe, IEnumerable<string> args) {
-        var info = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, Arguments = String.Join(" ", args.Select(Quote)) };
-        using (var process = Process.Start(info)) {
-            string output = process.StandardOutput.ReadToEnd();
-            string error = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            return new ProcessResult { code = process.ExitCode, stdout = output, stderr = error };
-        }
+    static void SetDefaultDacl(IntPtr token, IntPtr logon) {
+        IntPtr owner;
+        Check(ConvertStringSidToSid("S-1-3-4", out owner), "owner rights SID");
+        var entries = new ExplicitAccess[2];
+        entries[0].access = GenericAll;
+        entries[0].mode = 1;
+        entries[0].trustee.name = logon;
+        entries[1].access = ReadControlRight;
+        entries[1].mode = 1;
+        entries[1].trustee.name = owner;
+        IntPtr acl;
+        int result = SetEntriesInAclW(2, entries, IntPtr.Zero, out acl);
+        if (result != 0) throw new Win32Exception(result, "SetEntriesInAcl");
+        var info = new TokenDefaultDacl();
+        info.acl = acl;
+        Check(SetTokenInformation(token, TokenDefaultDaclClass, ref info, Marshal.SizeOf(typeof(TokenDefaultDacl))), "SetTokenInformation(TokenDefaultDacl)");
+        LocalFree(owner);
     }
-    static ProcessResult Icacls(params string[] args) { return Exec("icacls.exe", args); }
-    sealed class ProcessResult { public int code; public string stdout; public string stderr; }
-    static void Acl(string path, params string[] args) {
-        var all = new List<string> { path };
-        all.AddRange(args);
-        var result = Icacls(all.ToArray());
-        if (result.code != 0) throw new IOException("icacls failed for " + path + ": " + result.stderr.Trim());
+    static void EnableChangeNotify(IntPtr token) {
+        Luid luid;
+        Check(LookupPrivilegeValue(null, "SeChangeNotifyPrivilege", out luid), "LookupPrivilegeValue");
+        var state = new TokenPrivileges();
+        state.count = 1;
+        state.luid = luid;
+        state.attributes = 2;
+        Check(AdjustTokenPrivileges(token, false, ref state, 0, IntPtr.Zero, IntPtr.Zero), "AdjustTokenPrivileges");
     }
-    static HashSet<HashSet<string>> ExplicitAces(string path, string sid) {
-        var result = Icacls(path);
-        var found = new HashSet<HashSet<string>>(new SetComparer());
-        if (result.code != 0) return found;
-        foreach (string line in result.stdout.Split(new[] { '\n' }, StringSplitOptions.None)) {
-            if (line.IndexOf(sid, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            var flags = new HashSet<string>();
-            int index = 0;
-            while ((index = line.IndexOf('(', index)) >= 0) {
-                int close = line.IndexOf(')', index);
-                if (close < 0) break;
-                string flag = line.Substring(index + 1, close - index - 1);
-                if (flag.All(c => c >= 'A' && c <= 'Z')) flags.Add(flag);
-                index = close + 1;
+    static IntPtr CreateTokenForSids(List<string> sids) {
+        IntPtr baseToken = IntPtr.Zero, logon = IntPtr.Zero, world = IntPtr.Zero, token = IntPtr.Zero;
+        var capabilitySids = new List<IntPtr>();
+        try {
+            Check(OpenProcessToken(GetCurrentProcess(), TokenAll, out baseToken), "OpenProcessToken");
+            logon = LogonSid(baseToken);
+            world = WorldSid();
+            var entries = new List<SIDAndAttributes>();
+            foreach (string value in sids) {
+                IntPtr sid;
+                Check(ConvertStringSidToSid(value, out sid), "ConvertStringSidToSid");
+                capabilitySids.Add(sid);
+                entries.Add(new SIDAndAttributes { sid = sid });
             }
-            if (!flags.Contains("I")) found.Add(flags);
+            entries.Add(new SIDAndAttributes { sid = logon });
+            entries.Add(new SIDAndAttributes { sid = world });
+            Check(CreateRestrictedToken(baseToken, DisableMaxPrivilege | LuaToken | WriteRestricted,
+                0, IntPtr.Zero, 0, IntPtr.Zero, (uint)entries.Count, entries.ToArray(), out token), "CreateRestrictedToken");
+            SetDefaultDacl(token, logon);
+            EnableChangeNotify(token);
+            return token;
+        } catch {
+            if (token != IntPtr.Zero) CloseHandle(token);
+            throw;
+        } finally {
+            foreach (IntPtr sid in capabilitySids) LocalFree(sid);
+            if (logon != IntPtr.Zero) Marshal.FreeHGlobal(logon);
+            if (world != IntPtr.Zero) Marshal.FreeHGlobal(world);
+            if (baseToken != IntPtr.Zero) CloseHandle(baseToken);
         }
-        return found;
     }
-    sealed class SetComparer : IEqualityComparer<HashSet<string>> {
-        public bool Equals(HashSet<string> a, HashSet<string> b) { return a.SetEquals(b); }
-        public int GetHashCode(HashSet<string> set) { int h = 0; foreach (string value in set.OrderBy(v => v)) h = h * 31 + value.GetHashCode(); return h; }
+    static IntPtr CreateWorkspaceToken(List<string> writable) {
+        return CreateTokenForSids(writable.Select(SidFor).ToList());
     }
-    static bool GrantEntry(string path, string sid, bool writable) {
-        bool directory = Directory.Exists(path);
-        var wanted = new HashSet<string>();
-        if (directory) { wanted.Add("OI"); wanted.Add("CI"); }
-        wanted.Add(writable ? "M" : "RX");
-        if (ExplicitAces(path, sid).Contains(wanted)) return false;
-        string mask = (directory ? "(OI)(CI)" : "") + (writable ? "M" : "RX");
-        Acl(path, "/grant:r", "*" + sid + ":" + mask);
-        return true;
+
+    // ---- ACL grants, recorded once per authorization ----
+
+    static bool IsDirectory(string path) { return Directory.Exists(path); }
+    static DirectorySecurity DirectoryAcl(string path) { return new DirectoryInfo(path).GetAccessControl(); }
+    static void SaveDirectoryAcl(string path, DirectorySecurity security) { new DirectoryInfo(path).SetAccessControl(security); }
+    static FileSecurity FileAcl(string path) { return new FileInfo(path).GetAccessControl(); }
+    static void SaveFileAcl(string path, FileSecurity security) { new FileInfo(path).SetAccessControl(security); }
+    static bool RemoveExplicit(FileSystemSecurity security, string sid) {
+        bool removed = false;
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) {
+            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
+            security.RemoveAccessRuleSpecific(rule);
+            removed = true;
+        }
+        return removed;
     }
-    static bool GrantLocal(string path, string sid, bool writable) {
-        var wanted = new HashSet<string> { writable ? "M" : "RX" };
-        if (ExplicitAces(path, sid).Contains(wanted)) return false;
-        // Removing the explicit ACE also withdraws the copies descendants inherited from it.
-        Icacls(path, "/remove:g", "*" + sid);
-        Acl(path, "/grant:r", "*" + sid + (writable ? ":M" : ":RX"));
-        return true;
+    static void Revoke(string path, string sid) {
+        if (Directory.Exists(path)) {
+            var security = DirectoryAcl(path);
+            if (RemoveExplicit(security, sid)) SaveDirectoryAcl(path, security);
+            foreach (string child in Children(path)) {
+                if (IsReparse(child)) continue;
+                if (Directory.Exists(child)) {
+                    var childSecurity = DirectoryAcl(child);
+                    if (RemoveExplicit(childSecurity, sid)) SaveDirectoryAcl(child, childSecurity);
+                } else if (File.Exists(child)) {
+                    var fileSecurity = FileAcl(child);
+                    if (RemoveExplicit(fileSecurity, sid)) SaveFileAcl(child, fileSecurity);
+                }
+            }
+        } else if (File.Exists(path)) {
+            var security = FileAcl(path);
+            if (RemoveExplicit(security, sid)) SaveFileAcl(path, security);
+        }
     }
-    static void Revoke(string path, string sid, bool recursive) {
-        if (!Directory.Exists(path) && !File.Exists(path)) return;
-        var args = new List<string> { path, "/remove:g", "*" + sid };
-        if (recursive) args.Add("/T");
-        Icacls(args.ToArray());
+    static bool HasGrant(string path, string sid, bool writable, bool inherit) {
+        if (!Directory.Exists(path)) return false;
+        var rights = writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute;
+        var inheritance = inherit ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
+        foreach (FileSystemAccessRule rule in DirectoryAcl(path).GetAccessRules(true, false, typeof(SecurityIdentifier))) {
+            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
+            if (rule.AccessControlType != AccessControlType.Allow) continue;
+            if (rule.FileSystemRights != rights || rule.InheritanceFlags != inheritance || rule.PropagationFlags != PropagationFlags.None) continue;
+            return true;
+        }
+        return false;
+    }
+    static void Grant(string path, string sid, bool writable, bool inherit) {
+        if (HasGrant(path, sid, writable, inherit)) return;
+        var security = DirectoryAcl(path);
+        RemoveExplicit(security, sid);
+        var rights = writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute;
+        var inheritance = inherit ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), rights, inheritance,
+            PropagationFlags.None, AccessControlType.Allow));
+        SaveDirectoryAcl(path, security);
     }
     static List<string> Children(string path) {
         try { return Directory.GetFileSystemEntries(path).ToList(); }
         catch (Exception) { return new List<string>(); }
+    }
+    static bool IsReparse(string path) {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch (Exception) { return true; }
     }
     static bool Within(string path, string root) {
         string p = path.TrimEnd('\\'), r = root.TrimEnd('\\');
         return String.Equals(p, r, StringComparison.OrdinalIgnoreCase) ||
             p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
     }
-    static void ApplyAccess(Dictionary<string,int> roots, HashSet<string> holes, string sid) {
+    static void ApplyAccess(Dictionary<string,int> roots, HashSet<string> holes) {
         foreach (var root in roots.Keys.OrderBy(p => p.Split('\\').Length)) {
-            if (!Directory.Exists(root) && !File.Exists(root)) continue;
+            if (!Directory.Exists(root)) continue;
             int level = roots[root];
-            bool writable = level >= 3;
             var inside = holes.Where(hole => !Within(root, hole) && Within(hole, root)).ToList();
-            var stricter = roots.Where(other => other.Key != root && Within(other.Key, root) && other.Value < level).Select(other => other.Key).ToList();
-            if (inside.Count == 0 && stricter.Count == 0) { GrantEntry(root, sid, writable); continue; }
-            GrantLocal(root, sid, writable);
-            foreach (string child in Children(root)) {
-                if (inside.Any(hole => Within(hole, child)) || stricter.Any(other => Within(other, child))) {
-                    if (!roots.ContainsKey(child)) Revoke(child, sid, true);
-                    continue;
-                }
-                GrantEntry(child, sid, writable);
+            var stricter = roots.Where(other => other.Key != root && Within(other.Key, root) && other.Value < level)
+                .Select(other => other.Key).ToList();
+            if (inside.Count == 0 && stricter.Count == 0) {
+                if (level >= 3) Grant(root, SidFor(root), true, true);
+                else Revoke(root, SidFor(root));
+                continue;
             }
+            if (level >= 3) {
+                Grant(root, SidFor(root), true, false);
+                foreach (string child in Children(root)) {
+                    if (IsReparse(child)) continue;
+                    if (inside.Any(hole => Within(hole, child)) || stricter.Any(other => Within(other, child))) {
+                        if (!roots.ContainsKey(child)) Revoke(child, SidFor(root));
+                        continue;
+                    }
+                    if (IsDirectory(child)) Grant(child, SidFor(root), true, true);
+                }
+            } else Revoke(root, SidFor(root));
         }
     }
-    static string ManifestPath(string state, Guid id) { return Path.Combine(state, "grants-" + id.ToString("N") + ".json"); }
-    sealed class ManifestRow { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
-    static ManifestRow ReadManifest(string target) {
-        try {
-            var row = new JavaScriptSerializer().Deserialize<ManifestRow>(File.ReadAllText(target, Encoding.UTF8));
-            if (row != null && row.grants != null) return row;
-        } catch (Exception) { }
-        return null;
+
+    // ---- request shapes ----
+
+    private sealed class Root { public string path { get; set; } public bool writable { get; set; } }
+    private sealed class Callback { public string url { get; set; } public string token { get; set; } }
+    private sealed class Request {
+        public string op { get; set; }
+        public string cwd { get; set; }
+        public string[] argv { get; set; }
+        public Dictionary<string,string> environment { get; set; }
+        public int timeoutMs { get; set; }
+        public int outputLimitBytes { get; set; }
+        public List<string> writable { get; set; }
+        public Callback callback { get; set; }
+        public string stateRoot { get; set; }
+        public string bin { get; set; }
+        public string scratch { get; set; }
+        public List<Root> roots { get; set; }
+        public List<string> privatePaths { get; set; }
     }
-    static void WriteManifest(string target, string workspace, Dictionary<string,int> grants) {
-        var row = new ManifestRow { schema = 3, workspace = workspace, grants = grants };
-        string payload = new JavaScriptSerializer().Serialize(row);
-        string temporary = target + "." + Process.GetCurrentProcess().Id + ".tmp";
-        File.WriteAllText(temporary, payload, Encoding.UTF8);
-        if (File.Exists(target)) File.Replace(temporary, target, null); else File.Move(temporary, target);
-    }
-    static Dictionary<string,int> LoadManifest(string state, Guid id) {
-        var row = ReadManifest(ManifestPath(state, id));
-        if (row == null || row.grants == null) return new Dictionary<string,int>();
-        return new Dictionary<string,int>(row.grants, StringComparer.OrdinalIgnoreCase);
-    }
-    static void SaveManifest(string state, Guid id, string workspace, Dictionary<string,int> grants) {
-        Directory.CreateDirectory(state);
-        WriteManifest(ManifestPath(state, id), workspace, grants);
+    private sealed class Manifest { public int schema { get; set; } public List<Root> roots { get; set; } public List<string> privatePaths { get; set; } }
+    private sealed class LegacyManifest { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
+    sealed class PrepareException : Exception {
+        public readonly string code, path;
+        public PrepareException(string code, string message, string path = null) : base(message) { this.code = code; this.path = path; }
     }
 
-    // ---- private staging tree and drive ----
+    static string ReadRequestLine() {
+        var buffer = new MemoryStream();
+        var input = Console.OpenStandardInput();
+        int value;
+        while ((value = input.ReadByte()) >= 0) {
+            if (value == 10) break;
+            buffer.WriteByte((byte)value);
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+    static Request ReadRequest() {
+        var serializer = new JavaScriptSerializer { MaxJsonLength = 32 << 20 };
+        return serializer.Deserialize<Request>(ReadRequestLine());
+    }
+    static Dictionary<string,string> FilteredEnvironment(Dictionary<string,string> source) {
+        var filtered = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        if (source == null) return filtered;
+        foreach (var pair in source) {
+            if (String.IsNullOrEmpty(pair.Key) || String.IsNullOrEmpty(pair.Value)) continue;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(pair.Key, "^[A-Za-z_][A-Za-z0-9_]*$")) continue;
+            if (DroppedEnvironment.Any(word => pair.Key.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+            if (pair.Value.IndexOf('\0') >= 0) continue;
+            filtered[pair.Key] = pair.Value;
+        }
+        return filtered;
+    }
 
-    static readonly object DriveLock = new object();
+    // ---- packaged runtimes ----
+
     static string Busybox() {
         string candidate = Path.Combine(HERE, "busybox.exe");
         if (File.Exists(candidate)) return candidate;
@@ -525,333 +539,255 @@ internal static class WorkspaceCommand {
         }
         throw new PrepareException("missing_git", "The configured Windows Git runtime lacks its native DLLs", exePath);
     }
-    static void CopyRuntimeInto(string bin) {
-        Directory.CreateDirectory(bin);
-        string busybox = Busybox();
-        foreach (string name in new[] { "busybox.exe", "sh.exe", "bash.exe" }) File.Copy(busybox, Path.Combine(bin, name), true);
-        string git = GitRuntime();
-        string folder = Path.GetDirectoryName(git);
-        File.Copy(git, Path.Combine(bin, Path.GetFileName(git)), true);
-        foreach (string dll in Directory.GetFiles(folder, "*.dll")) File.Copy(dll, Path.Combine(bin, Path.GetFileName(dll)), true);
-    }
-    static void Junction(string link, string target) {
-        Directory.CreateDirectory(Path.GetDirectoryName(link));
-        var result = Exec("cmd.exe", new[] { "/c", "mklink", "/J", link, target });
-        if (result.code != 0) throw new PrepareException("mount_failed", "Could not mount a workspace folder: " + (result.stdout + result.stderr).Trim(), target);
-    }
-    sealed class Drive : IDisposable {
-        public string Root;
-        IntPtr mutex;
-        string name, target;
-        public Drive(string tree) {
-            mutex = CreateMutexW(IntPtr.Zero, false, "Local\\ReductionWorkspaceDrive");
-            if (mutex == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateMutex");
-            uint waited = WaitForSingleObject(mutex, 15000);
-            if (waited != 0 && waited != 0x80) throw new TimeoutException("Temporary workspace drive is busy");
-            try {
-                target = "\\??\\" + tree;
-                RemoveStaleMappings();
-                uint used = GetLogicalDrives();
-                for (int i = 25; i > 2; i--) {
-                    if ((used & (1u << i)) != 0) continue;
-                    string candidate = ((char)('A' + i)) + ":";
-                    if (DefineDosDeviceW(9, candidate, target)) { name = candidate; break; }
-                }
-            } finally { ReleaseMutex(mutex); }
-            if (name == null) throw new PrepareException("mount_failed", "No temporary Windows drive is available", tree);
-            Root = name + "\\";
-        }
-        static void RemoveStaleMappings() {
-            // A helper killed without cleanup leaves its drive letter pointing at a temp tree.
-            for (int i = 25; i > 2; i--) {
-                string candidate = ((char)('A' + i)) + ":";
-                var target = new StringBuilder(1024);
-                if (QueryDosDeviceW(candidate, target, (uint)target.Capacity) == 0) continue;
-                string value = target.ToString();
-                if (value.IndexOf("\\reduction-command-", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                string path = value.StartsWith("\\??\\") ? value.Substring(4) : value;
-                if (Directory.Exists(path)) continue;
-                DefineDosDeviceW(15, candidate, value);
+
+    // ---- command execution ----
+
+    static List<string> WritableRoots(Request request) {
+        var paths = new List<string>();
+        if (request.writable != null) {
+            foreach (string raw in request.writable) {
+                if (String.IsNullOrEmpty(raw)) continue;
+                string path = FullLocal(raw);
+                if (!Directory.Exists(path)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + path, path);
+                if (!paths.Contains(path, StringComparer.OrdinalIgnoreCase)) paths.Add(path);
             }
         }
-        public void Dispose() {
-            if (name != null) DefineDosDeviceW(15, name, target);
-            Close(ref mutex);
+        return paths;
+    }
+    static string Scratch(Request request, List<string> writable) {
+        string scratch = !String.IsNullOrEmpty(request.scratch) ? FullLocal(request.scratch) : null;
+        if (scratch == null && writable.Count > 0) scratch = Path.Combine(writable[0], ".reduction-tmp");
+        if (scratch == null) throw new PrepareException("invalid_request", "The command has no writable folder");
+        if (!writable.Any(path => Within(scratch, path)))
+            throw new PrepareException("invalid_request", "The command scratch folder is not writable", scratch);
+        Directory.CreateDirectory(scratch);
+        return scratch;
+    }
+    static string[] ResolveArgv(Request request, string scratch) {
+        var argv = request.argv;
+        if (argv == null || argv.Length == 0) throw new PrepareException("invalid_request", "The command has no program");
+        if (argv[0] == "/bin/sh") {
+            var tail = argv.Skip(1).ToList();
+            string script;
+            if (tail.Count >= 2 && tail[0].StartsWith("-") && tail[0].Contains("c")) script = tail[1];
+            else script = String.Join(" ", tail);
+            return new[] { Busybox(), "sh", "-c", script };
         }
+        if (argv[0] == "git") return new[] { GitRuntime() }.Concat(argv.Skip(1)).ToArray();
+        return argv;
     }
-    static string MapValue(string value, List<KeyValuePair<string,string>> mounts) {
-        if (String.IsNullOrEmpty(value) || value.Length < 3 || !Char.IsLetter(value[0]) || value[1] != ':') return value;
-        foreach (var mount in mounts) {
-            if (!Within(value, mount.Key)) continue;
-            string relative = value.Substring(mount.Key.TrimEnd('\\').Length).TrimStart('\\');
-            return relative.Length == 0 ? mount.Value : mount.Value.TrimEnd('/') + "/" + relative.Replace('\\', '/');
+    static Dictionary<string,string> CommandEnvironment(Request request, string scratch) {
+        var env = FilteredEnvironment(request.environment);
+        string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        string windows = Path.GetDirectoryName(system);
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var path = new List<string> { Path.GetDirectoryName(Busybox()), Path.GetDirectoryName(GitRuntime()) };
+        if (!String.IsNullOrEmpty(request.bin)) path.Add(FullLocal(request.bin));
+        path.Add(system);
+        string powershell = Path.Combine(windows, "System32\\WindowsPowerShell\\v1.0");
+        if (Directory.Exists(powershell)) path.Add(powershell);
+        string inherited;
+        if (env.TryGetValue("PATH", out inherited) && !String.IsNullOrEmpty(inherited)) path.Add(inherited);
+        env["PATH"] = String.Join(";", path);
+        env["ComSpec"] = Path.Combine(system, "cmd.exe");
+        env["HOSTNAME"] = "workspace";
+        env["LOCALAPPDATA"] = local;
+        env["USERPROFILE"] = userProfile;
+        env["SystemRoot"] = env["WINDIR"] = windows;
+        env["HOME"] = scratch;
+        env["TMP"] = env["TEMP"] = scratch;
+        if (request.callback != null) {
+            if (String.IsNullOrEmpty(request.callback.url) || String.IsNullOrEmpty(request.callback.token))
+                throw new PrepareException("invalid_request", "The card callback is incomplete");
+            env["REDUCTION_CARD_URL"] = request.callback.url;
+            env["REDUCTION_CARD_TOKEN"] = request.callback.token;
         }
-        return value;
+        return env;
     }
-    // ---- request shapes ----
-
-    private sealed class Request {
-        public string op { get; set; }
-        public string identity { get; set; }
-        public List<Mount> mounts { get; set; }
-        public List<string> excluded { get; set; }
-        public string cwd { get; set; }
-        public string[] argv { get; set; }
-        public Dictionary<string,string> environment { get; set; }
-        public int timeoutMs { get; set; }
-        public int outputLimitBytes { get; set; }
-        public Callback callback { get; set; }
-        public string stateRoot { get; set; }
-        public List<Mount> roots { get; set; }
-        public List<string> privatePaths { get; set; }
+    static SortedDictionary<string,string> EnvironmentBlock(Dictionary<string,string> source) {
+        var env = new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in source) env[pair.Key] = pair.Value;
+        return env;
     }
-    private sealed class Mount { public string path { get; set; } public string source { get; set; } public bool writable { get; set; } }
-    private sealed class Callback { public string kind { get; set; } public string name { get; set; } public string token { get; set; } }
-    sealed class PrepareException : Exception {
-        public readonly string code, path;
-        public PrepareException(string code, string message, string path = null) : base(message) { this.code = code; this.path = path; }
-    }
-    sealed class Sandbox : IDisposable {
-        public string Cwd;
-        public string[] Argv;
-        public Dictionary<string,string> Environment = new Dictionary<string,string>();
-        public string Root;
-        public Drive Drive;
-        public void Dispose() {
-            if (Drive != null) Drive.Dispose();
-            if (Root != null) { try { Directory.Delete(Root, true); } catch (Exception) { } }
-        }
-    }
-    static string ReadRequestLine() {
-        var buffer = new MemoryStream();
-        var input = Console.OpenStandardInput();
-        int value;
-        while ((value = input.ReadByte()) >= 0) {
-            if (value == 10) break;
-            buffer.WriteByte((byte)value);
-        }
-        return Encoding.UTF8.GetString(buffer.ToArray());
-    }
-    static Request ReadRequest() {
-        var serializer = new JavaScriptSerializer { MaxJsonLength = 32 << 20 };
-        return serializer.Deserialize<Request>(ReadRequestLine());
-    }
-    static Dictionary<string,string> FilteredEnvironment(Dictionary<string,string> environment) {
-        var filtered = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        if (environment == null) return filtered;
-        foreach (var pair in environment) {
-            if (String.IsNullOrEmpty(pair.Key) || String.IsNullOrEmpty(pair.Value)) continue;
-            if (!System.Text.RegularExpressions.Regex.IsMatch(pair.Key, "^[A-Za-z_][A-Za-z0-9_]*$")) continue;
-            if (DroppedEnvironment.Any(word => pair.Key.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
-            if (pair.Value.IndexOf('\0') >= 0) continue;
-            filtered[pair.Key] = pair.Value;
-        }
-        return filtered;
-    }
-    static bool IsLogical(string path) { return !String.IsNullOrEmpty(path) && path[0] == '/'; }
-    static string LogicalRelative(string path) { return path.TrimStart('/').Replace('/', '\\'); }
-
-    static Guid RequireIdentity(Request request) {
-        if (String.IsNullOrEmpty(request.identity)) throw new PrepareException("invalid_request", "The workspace identity is missing");
-        return IdentityGuid(request.identity);
-    }
-    static List<Mount> RequireMounts(Request request) {
-        if (request.mounts == null || request.mounts.Count == 0) throw new PrepareException("invalid_request", "The command has no authorized folder");
-        foreach (var mount in request.mounts)
-            if (mount == null || String.IsNullOrEmpty(mount.path) || String.IsNullOrEmpty(mount.source))
-                throw new PrepareException("invalid_request", "A command mount is incomplete");
-        return request.mounts;
-    }
-    static HashSet<string> Holes(Request request) {
-        var holes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (request.excluded != null)
-            foreach (string raw in request.excluded)
-                if (!String.IsNullOrEmpty(raw)) holes.Add(FullLocal(raw));
-        return holes;
+    static string EnvironmentText(SortedDictionary<string,string> env) {
+        return String.Join("\0", env.Select(pair => pair.Key + "=" + pair.Value)) + "\0\0";
     }
 
-    static int Authorize(Request request) {
-        Guid id = RequireIdentity(request);
-        var mounts = RequireMounts(request);
-        IntPtr sid = EnsureProfile(ProfileName(id));
+    static int RunForward(IntPtr token, string cwd, string[] argv, Dictionary<string,string> environment, int timeoutMs) {
+        var env = EnvironmentBlock(environment);
+        string exe = argv[0];
+        string commandLine = argv[0] == exe && !exe.Contains(" ") ? String.Join(" ", argv.Select(Quote)) : String.Join(" ", argv.Select(Quote));
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        Check(job != IntPtr.Zero, "CreateJobObject");
+        IntPtr environmentPtr = IntPtr.Zero, nul = IntPtr.Zero, list = IntPtr.Zero;
+        var child = new Child();
+        var output = Console.OpenStandardOutput();
+        var error = Console.OpenStandardError();
         try {
-            var roots = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var mount in mounts) {
-                string source;
-                try { source = FullLocal(mount.source); }
-                catch (Exception) { throw new PrepareException("invalid_request", "The workspace folder is not a local path", mount.source); }
-                if (!Directory.Exists(source)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + source, source);
-                roots[source] = mount.writable ? 3 : 2;
+            var limits = new Limits { basic = new BasicLimits { flags = ActiveProcess | JobMemory | KillOnClose, maxProcesses = MaxWorkers }, jobMemory = new UIntPtr(384U << 20) };
+            Check(SetInformationJobObject(job, JobLimits, ref limits, Marshal.SizeOf(limits)), "Set job limits");
+            var sa = new Sa { size = Marshal.SizeOf(typeof(Sa)), inherit = 1 };
+            nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
+            Check(nul != Invalid, "Open worker stdin");
+            using (var stdout = new Capture(ref sa, output))
+            using (var stderr = new Capture(ref sa, error))
+            using (var attributes = new Attributes(2)) {
+                attributes.Handles(JobList, job);
+                attributes.Handles(HandleList, nul, stdout.writer, stderr.writer);
+                var startup = new StartupEx {
+                    attributes = attributes.Address,
+                    std = new Startup {
+                        size = Marshal.SizeOf(typeof(StartupEx)), flags = 0x100,
+                        desktop = Marshal.StringToHGlobalUni("winsta0\\default"), input = nul, output = stdout.writer, error = stderr.writer
+                    }
+                };
+                try {
+                    environmentPtr = Marshal.StringToHGlobalUni(EnvironmentText(env));
+                    Check(CreateProcessAsUserW(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
+                        StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcessAsUser");
+                } finally {
+                    if (startup.std.desktop != IntPtr.Zero) Marshal.FreeHGlobal(startup.std.desktop);
+                }
+                Close(ref child.thread);
+                stdout.Start(); stderr.Start();
+                var stopRequested = new ManualResetEvent(false);
+                WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { stopRequested.Set(); } });
+                bool finished = false;
+                var elapsed = Stopwatch.StartNew();
+                long hard = (long)Math.Max(timeoutMs, 1) + 30000;
+                while (true) {
+                    uint waited = WaitForSingleObject(child.process, 10);
+                    if (waited == WaitObject) { finished = true; break; }
+                    Check(waited == WaitTimeout, "Wait for restricted process");
+                    if (stopRequested.WaitOne(0) || elapsed.ElapsedMilliseconds >= hard) break;
+                }
+                StopAndConfirm(job, finished ? PrepareExit : HelperTimeoutExit);
+                uint exitCode;
+                Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm root process exit");
+                Check(GetExitCodeProcess(child.process, out exitCode), "Read worker exit code");
+                stdout.Join(); stderr.Join();
+                return finished ? unchecked((int)exitCode) : HelperTimeoutExit;
             }
-            var holes = Holes(request);
-            ApplyAccess(roots, holes, SidValue(sid));
-            if (!String.IsNullOrEmpty(request.stateRoot)) {
-                string state = FullLocal(request.stateRoot);
-                Guid manifestId = id;
-                var previous = LoadManifest(state, manifestId);
-                foreach (string path in previous.Keys)
-                    if (!roots.ContainsKey(path)) Revoke(path, SidValue(sid), true);
-                SaveManifest(state, manifestId, request.identity, roots);
+        } finally {
+            Close(ref job); Close(ref child.thread); Close(ref child.process); Close(ref nul);
+            if (environmentPtr != IntPtr.Zero) Marshal.FreeHGlobal(environmentPtr);
+        }
+    }
+
+    static object RunCapture(IntPtr token, string cwd, string[] argv, Dictionary<string,string> environment, int timeoutMs) {
+        var env = EnvironmentBlock(environment);
+        string commandLine = String.Join(" ", argv.Select(Quote));
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        Check(job != IntPtr.Zero, "CreateJobObject");
+        IntPtr environmentPtr = IntPtr.Zero, nul = IntPtr.Zero;
+        var child = new Child();
+        try {
+            var limits = new Limits { basic = new BasicLimits { flags = ActiveProcess | JobMemory | KillOnClose, maxProcesses = MaxWorkers }, jobMemory = new UIntPtr(384U << 20) };
+            Check(SetInformationJobObject(job, JobLimits, ref limits, Marshal.SizeOf(limits)), "Set job limits");
+            var sa = new Sa { size = Marshal.SizeOf(typeof(Sa)), inherit = 1 };
+            nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
+            Check(nul != Invalid, "Open worker stdin");
+            using (var stdout = new Collect(ref sa, DefaultOutputLimit))
+            using (var stderr = new Collect(ref sa, DefaultOutputLimit))
+            using (var attributes = new Attributes(2)) {
+                attributes.Handles(JobList, job);
+                attributes.Handles(HandleList, nul, stdout.writer, stderr.writer);
+                var startup = new StartupEx {
+                    attributes = attributes.Address,
+                    std = new Startup {
+                        size = Marshal.SizeOf(typeof(StartupEx)), flags = 0x100,
+                        desktop = Marshal.StringToHGlobalUni("winsta0\\default"), input = nul, output = stdout.writer, error = stderr.writer
+                    }
+                };
+                try {
+                    environmentPtr = Marshal.StringToHGlobalUni(EnvironmentText(env));
+                    Check(CreateProcessAsUserW(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
+                        StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcessAsUser");
+                } finally {
+                    if (startup.std.desktop != IntPtr.Zero) Marshal.FreeHGlobal(startup.std.desktop);
+                }
+                Close(ref child.thread);
+                stdout.Start(); stderr.Start();
+                var stopRequested = new ManualResetEvent(false);
+                WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { stopRequested.Set(); } });
+                bool finished = false;
+                var elapsed = Stopwatch.StartNew();
+                long hard = (long)Math.Max(timeoutMs, 1) + 30000;
+                while (true) {
+                    uint waited = WaitForSingleObject(child.process, 10);
+                    if (waited == WaitObject) { finished = true; break; }
+                    Check(waited == WaitTimeout, "Wait for restricted process");
+                    if (stopRequested.WaitOne(0) || elapsed.ElapsedMilliseconds >= hard) break;
+                }
+                StopAndConfirm(job, finished ? PrepareExit : HelperTimeoutExit);
+                uint exitCode;
+                Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm root process exit");
+                Check(GetExitCodeProcess(child.process, out exitCode), "Read worker exit code");
+                return new { pid = Process.GetCurrentProcess().Id, pids = new[] { child.pid },
+                    exitCode = unchecked((int)exitCode), cancelled = !finished, treeExited = true,
+                    stdout = stdout.Result(), stderr = stderr.Result(),
+                    stdoutTruncated = stdout.truncated, stderrTruncated = stderr.truncated };
             }
+        } finally {
+            Close(ref job); Close(ref child.thread); Close(ref child.process); Close(ref nul);
+            if (environmentPtr != IntPtr.Zero) Marshal.FreeHGlobal(environmentPtr);
+        }
+    }
+    static Dictionary<string,string> SpecEnvironment(Request request, string cwd) {
+        var env = FilteredEnvironment(request.environment);
+        string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        string windows = Path.GetDirectoryName(system);
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string busybox = Path.Combine(HERE, "busybox.exe");
+        env["PATH"] = (File.Exists(busybox) ? Path.GetDirectoryName(busybox) + ";" : "") + Path.GetDirectoryName(GitRuntime()) + ";" + system;
+        env["ComSpec"] = Path.Combine(system, "cmd.exe");
+        env["LOCALAPPDATA"] = local;
+        env["SystemRoot"] = env["WINDIR"] = windows;
+        env["HOME"] = cwd;
+        env["TMP"] = env["TEMP"] = cwd;
+        return env;
+    }
+    static int RunSpec(string uid, string requestFile) {
+        var request = new JavaScriptSerializer().Deserialize<Request>(File.ReadAllText(FullLocal(requestFile), Encoding.UTF8));
+        if (request == null || String.IsNullOrEmpty(request.cwd) || request.argv == null || request.argv.Length == 0)
+            throw new PrepareException("invalid_request", "The private request is incomplete");
+        string cwd = FullLocal(request.cwd);
+        IntPtr token = CreateTokenForSids(new List<string> { SidForKey(uid) });
+        try {
+            object result = RunCapture(token, cwd, request.argv, SpecEnvironment(request, cwd),
+                request.timeoutMs > 0 ? request.timeoutMs : 600000);
+            Console.WriteLine(new JavaScriptSerializer { MaxJsonLength = 2 << 20 }.Serialize(result));
             return 0;
-        } finally { FreeSid(sid); }
-    }
-
-    static int Reconcile(Request request) {
-        if (String.IsNullOrEmpty(request.stateRoot)) throw new PrepareException("invalid_request", "Reconciliation needs a state root");
-        string state = FullLocal(request.stateRoot);
-        Directory.CreateDirectory(state);
-        var roots = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-        if (request.roots != null)
-            foreach (var row in request.roots) {
-                if (row == null || String.IsNullOrEmpty(row.path)) continue;
-                string path = FullLocal(row.path);
-                roots[path] = row.writable ? 3 : 2;
-            }
-        var holes = Holes(request);
-        if (request.privatePaths != null)
-            foreach (string raw in request.privatePaths)
-                if (!String.IsNullOrEmpty(raw)) holes.Add(FullLocal(raw));
-        int revoked = 0;
-        foreach (string target in Directory.GetFiles(state, "grants-*.json").OrderBy(p => p)) {
-            var row = ReadManifest(target);
-            if (row == null || row.grants == null) continue;
-            Guid id;
-            string name = Path.GetFileNameWithoutExtension(target).Substring("grants-".Length);
-            if (!Guid.TryParseExact(name, "N", out id)) continue;
-            IntPtr sid;
-            int derived = DeriveAppContainerSidFromAppContainerName(ProfileName(id), out sid);
-            if (derived != 0) continue;
-            try {
-                string value = SidValue(sid);
-                var remaining = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-                foreach (var grant in row.grants) {
-                    if (!roots.ContainsKey(grant.Key)) { Revoke(grant.Key, value, true); revoked++; }
-                    else remaining[grant.Key] = roots[grant.Key];
-                }
-                string workspace = row.workspace;
-                if (String.IsNullOrEmpty(workspace) || !roots.ContainsKey(workspace)) {
-                    foreach (string path in remaining.Keys) { Revoke(path, value, true); revoked++; }
-                    int deleted = DeleteAppContainerProfile(ProfileName(id));
-                    if (deleted == 0 || deleted == FileNotFound || deleted == PathNotFound) File.Delete(target);
-                    else WriteManifest(target, workspace, new Dictionary<string,int>());
-                    continue;
-                }
-                ApplyAccess(remaining, holes, value);
-                WriteManifest(target, workspace, remaining);
-            } finally { FreeSid(sid); }
-        }
-        return 0;
-    }
-
-    static Sandbox Build(Request request, string sid, Guid id) {
-        var mounts = RequireMounts(request);
-        bool logical = mounts.Any(mount => IsLogical(mount.path));
-        var sandbox = new Sandbox();
-        var java = new List<KeyValuePair<string,string>>();
-        try {
-            string baseDir = Path.Combine(Path.GetTempPath(), "reduction-command-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(baseDir);
-            sandbox.Root = baseDir;
-            string tree = Path.Combine(baseDir, "tree");
-            string bin = Path.Combine(tree, "bin");
-            string scratch = Path.Combine(tree, "tmp");
-            Directory.CreateDirectory(scratch);
-            CopyRuntimeInto(bin);
-            Acl(tree, "/grant", "*" + sid + ":(OI)(CI)RX");
-            Acl(bin, "/grant", "*" + sid + ":(OI)(CI)RX");
-            Acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M");
-            string cwd = request.cwd;
-            if (logical) {
-                foreach (var mount in mounts) {
-                    if (!IsLogical(mount.path)) throw new PrepareException("invalid_request", "Mixed logical and absolute mounts are not supported", mount.path);
-                    string source = FullLocal(mount.source);
-                    if (!Directory.Exists(source)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + source, source);
-                    string link = Path.Combine(tree, LogicalRelative(mount.path));
-                    Junction(link, source);
-                    java.Add(new KeyValuePair<string,string>(source, "/" + LogicalRelative(mount.path).Replace('\\', '/')));
-                }
-                if (!IsLogical(cwd)) throw new PrepareException("invalid_request", "A logical command needs a logical working directory", cwd);
-                if (cwd == "/workspace" || cwd.StartsWith("/workspace/")) {
-                    sandbox.Drive = new Drive(tree);
-                    sandbox.Cwd = sandbox.Drive.Root + LogicalRelative(cwd);
-                } else throw new PrepareException("invalid_request", "The command must start in /workspace", cwd);
-            } else {
-                cwd = FullLocal(request.cwd);
-                if (!Directory.Exists(cwd)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + cwd, cwd);
-                sandbox.Cwd = cwd;
-            }
-            var env = FilteredEnvironment(request.environment);
-            string path = bin;
-            env["PATH"] = path;
-            env["HOME"] = scratch;
-            env["TMP"] = env["TEMP"] = scratch;
-            env["PWD"] = "/workspace";
-            env["GIT_CONFIG_NOSYSTEM"] = "1";
-            env["GIT_CONFIG_GLOBAL"] = "NUL";
-            if (logical) {
-                foreach (var pair in env.ToList()) env[pair.Key] = MapValue(pair.Value, java);
-            }
-            if (request.callback != null) {
-                if (!String.Equals(request.callback.kind, "pipe", StringComparison.OrdinalIgnoreCase) || String.IsNullOrEmpty(request.callback.name))
-                    throw new PrepareException("invalid_request", "Unsupported card callback");
-                string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
-                File.Copy(self, Path.Combine(bin, "reduction-card.exe"), true);
-                File.WriteAllText(Path.Combine(bin, "reduction"), "#!/bin/sh\nexec reduction-card.exe card-cli \"$@\"\n", new UTF8Encoding(false));
-                env["REDUCTION_CARD_PIPE"] = request.callback.name;
-                env["REDUCTION_CARD_TOKEN"] = request.callback.token ?? "";
-            }
-            sandbox.Environment = env;
-            var argv = request.argv;
-            if (argv == null || argv.Length == 0) throw new PrepareException("invalid_request", "The command has no program");
-            if (argv[0] == "/bin/sh") {
-                // A script file avoids the single-command `sh -c` edge cases on Windows.
-                string scriptFile = Path.Combine(scratch, "task");
-                string script;
-                var tail = argv.Skip(1).ToList();
-                if (tail.Count >= 2 && tail[0].StartsWith("-") && tail[0].Contains("c")) script = tail[1];
-                else script = String.Join(" ", tail);
-                File.WriteAllText(scriptFile, script, new UTF8Encoding(false));
-                sandbox.Argv = new[] { Path.Combine(bin, "busybox.exe"), "sh", scriptFile };
-            } else if (argv[0] == "git") {
-                sandbox.Argv = new[] { Path.Combine(bin, "git.exe") }.Concat(argv.Skip(1)).ToArray();
-            } else if (argv[0] == "reduction-verify-git") {
-                throw new PrepareException("unsupported", "Git verification is not a command operation");
-            } else {
-                var resolved = new List<string>();
-                foreach (string arg in argv) resolved.Add(logical && arg.Length >= 3 && Char.IsLetter(arg[0]) && arg[1] == ':' ? MapValue(arg, java) : arg);
-                sandbox.Argv = resolved.ToArray();
-            }
-            return sandbox;
-        } catch {
-            sandbox.Dispose();
-            throw;
-        }
+        } finally { CloseHandle(token); }
     }
 
     static int Execute(Request request) {
-        Guid id = RequireIdentity(request);
-        IntPtr sid = EnsureProfile(ProfileName(id));
+        if (String.IsNullOrEmpty(request.cwd)) throw new PrepareException("invalid_request", "The command has no working directory");
+        string cwd = FullLocal(request.cwd);
+        if (!Directory.Exists(cwd)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + cwd, cwd);
+        var writable = WritableRoots(request);
+        string scratch = Scratch(request, writable);
+        string[] argv;
+        Dictionary<string,string> environment;
         try {
-            string sidValue = SidValue(sid);
-            Sandbox sandbox;
-            try { sandbox = Build(request, sidValue, id); }
-            catch (PrepareException) { throw; }
-            catch (Exception error) { throw new PrepareException("prepare_failed", error.Message); }
+            argv = ResolveArgv(request, scratch);
+            environment = CommandEnvironment(request, scratch);
+        } catch (PrepareException) { throw; }
+        catch (Exception error) { throw new PrepareException("prepare_failed", error.Message); }
+        IntPtr token = IntPtr.Zero;
+        try {
+            token = CreateWorkspaceToken(writable);
             try {
-                try {
-                    int code = RunForward(sid, sandbox.Cwd, sandbox.Argv, sandbox.Environment,
-                        request.timeoutMs > 0 ? request.timeoutMs : 600000);
-                    return code;
-                } catch (PrepareException) { throw; }
-                catch (Exception error) {
-                    // The command may have started; do not claim a prepare failure.
-                    WriteStderr("Workspace command failed after start: " + error.Message);
-                    return CommandStartedFailureExit;
-                }
-            } finally { sandbox.Dispose(); }
-        } finally { FreeSid(sid); }
+                return RunForward(token, cwd, argv, environment, request.timeoutMs > 0 ? request.timeoutMs : 600000);
+            } catch (PrepareException) { throw; }
+            catch (Exception error) {
+                WriteStderr("Workspace command failed after start: " + error.Message);
+                return CommandStartedFailureExit;
+            }
+        } finally { if (token != IntPtr.Zero) CloseHandle(token); }
     }
+
     static void WriteStderr(string text) {
         byte[] bytes = Encoding.UTF8.GetBytes(text + "\n");
         var error = Console.OpenStandardError();
@@ -859,22 +795,115 @@ internal static class WorkspaceCommand {
         error.Flush();
     }
     static int FailPrepare(PrepareException error) {
-        var row = new Dictionary<string,object> {
-            { "stage", "prepare" }, { "code", error.code }, { "message", error.Message }
-        };
+        var row = new Dictionary<string,object> { { "stage", "prepare" }, { "code", error.code }, { "message", error.Message } };
         if (!String.IsNullOrEmpty(error.path)) row["path"] = error.path;
-        string payload = new JavaScriptSerializer().Serialize(row);
-        byte[] bytes = Encoding.UTF8.GetBytes(payload + "\n");
-        var stderr = Console.OpenStandardError();
-        stderr.Write(bytes, 0, bytes.Length);
-        stderr.Flush();
+        WriteStderr(new JavaScriptSerializer().Serialize(row));
         return PrepareExit;
     }
 
+    // ---- settings reconciliation and legacy cleanup ----
+
+    static string ManifestPath(string state) { return Path.Combine(state, "grants.json"); }
+    static Manifest ReadManifest(string state) {
+        string target = ManifestPath(state);
+        try { return new JavaScriptSerializer().Deserialize<Manifest>(File.ReadAllText(target, Encoding.UTF8)); }
+        catch (Exception) { return null; }
+    }
+    static void WriteManifest(string state, List<Root> roots, List<string> privatePaths) {
+        Directory.CreateDirectory(state);
+        var row = new Manifest { schema = 4, roots = roots, privatePaths = privatePaths };
+        string target = ManifestPath(state);
+        string temporary = target + "." + Process.GetCurrentProcess().Id + ".tmp";
+        File.WriteAllText(temporary, new JavaScriptSerializer().Serialize(row), new UTF8Encoding(false));
+        if (File.Exists(target)) File.Replace(temporary, target, null); else File.Move(temporary, target);
+    }
+    static byte[] LegacyNamespaceBytes() {
+        byte[] bytes = LegacyIdentityNamespace.ToByteArray();
+        return new byte[] { bytes[3], bytes[2], bytes[1], bytes[0], bytes[5], bytes[4], bytes[7], bytes[6],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15] };
+    }
+    static Guid LegacyIdentityGuid(string key) {
+        byte[] name = Encoding.UTF8.GetBytes(key.Replace('/', '\\').ToLowerInvariant());
+        byte[] seed = LegacyNamespaceBytes();
+        byte[] input = new byte[seed.Length + name.Length];
+        Buffer.BlockCopy(seed, 0, input, 0, seed.Length);
+        Buffer.BlockCopy(name, 0, input, seed.Length, name.Length);
+        byte[] hash;
+        using (var sha = SHA1.Create()) hash = sha.ComputeHash(input);
+        byte[] g = new byte[16];
+        Array.Copy(hash, g, 16);
+        g[6] = (byte)((g[6] & 0x0F) | 0x50);
+        g[8] = (byte)((g[8] & 0x3F) | 0x80);
+        return Guid.ParseExact(BitConverter.ToString(g).Replace("-", "").ToLowerInvariant(), "N");
+    }
+    static string LegacyProfile(Guid id) { return "Reduction.Workspace." + id.ToString("N"); }
+    static void CleanupLegacy(string state) {
+        foreach (string target in Directory.GetFiles(state, "grants-*.json").OrderBy(path => path)) {
+            LegacyManifest row = null;
+            try { row = new JavaScriptSerializer().Deserialize<LegacyManifest>(File.ReadAllText(target, Encoding.UTF8)); }
+            catch (Exception) { }
+            if (row != null && !String.IsNullOrEmpty(row.workspace)) {
+                string profile = LegacyProfile(LegacyIdentityGuid(row.workspace));
+                IntPtr sid;
+                if (DeriveAppContainerSidFromAppContainerName(profile, out sid) == 0) {
+                    string value = new SecurityIdentifier(sid).Value;
+                    if (row.grants != null) foreach (string path in row.grants.Keys) Revoke(path, value);
+                    FreeSid(sid);
+                }
+                int deleted = DeleteAppContainerProfile(profile);
+                if (deleted != 0 && deleted != FileNotFound && deleted != PathNotFound && deleted != NotFound) {
+                    // Leave the manifest in place so the next reconcile retries the cleanup.
+                    continue;
+                }
+            }
+            try { File.Delete(target); } catch (Exception) { }
+        }
+    }
+    static void EnsureCardBin(string state) {
+        string bin = Path.Combine(state, "bin");
+        Directory.CreateDirectory(bin);
+        string helper = System.Reflection.Assembly.GetExecutingAssembly().Location;
+        string shell = "#!/bin/sh\nexec \"" + helper.Replace('\\', '/') + "\" card-cli \"$@\"\n";
+        string command = "@echo off\r\n\"" + helper + "\" card-cli %*\r\n";
+        WriteIfChanged(Path.Combine(bin, "reduction"), shell);
+        WriteIfChanged(Path.Combine(bin, "reduction.cmd"), command);
+    }
+    static void WriteIfChanged(string path, string text) {
+        if (File.Exists(path) && File.ReadAllText(path) == text) return;
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+    }
+    static int Reconcile(Request request) {
+        if (String.IsNullOrEmpty(request.stateRoot)) throw new PrepareException("invalid_request", "Reconciliation needs a state root");
+        string state = FullLocal(request.stateRoot);
+        Directory.CreateDirectory(state);
+        CleanupLegacy(state);
+        var roots = new List<Root>();
+        var levels = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        if (request.roots != null) {
+            foreach (var row in request.roots) {
+                if (row == null || String.IsNullOrEmpty(row.path)) continue;
+                string path = FullLocal(row.path);
+                if (!levels.ContainsKey(path)) { roots.Add(new Root { path = path, writable = row.writable }); levels[path] = row.writable ? 3 : 2; }
+            }
+        }
+        var privatePaths = new List<string>();
+        if (request.privatePaths != null) foreach (string raw in request.privatePaths) if (!String.IsNullOrEmpty(raw)) privatePaths.Add(FullLocal(raw));
+        var previous = ReadManifest(state);
+        if (previous != null && previous.roots != null)
+            foreach (var old in previous.roots)
+                if (old != null && !levels.ContainsKey(old.path)) Revoke(old.path, SidFor(old.path));
+        ApplyAccess(levels, new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase));
+        WriteManifest(state, roots, privatePaths);
+        EnsureCardBin(state);
+        return 0;
+    }
+
+    // ---- card CLI over the host's one-time loopback endpoint ----
+
     static int CardCli(string[] args) {
-        string pipe = Environment.GetEnvironmentVariable("REDUCTION_CARD_PIPE");
+        string url = Environment.GetEnvironmentVariable("REDUCTION_CARD_URL");
         string token = Environment.GetEnvironmentVariable("REDUCTION_CARD_TOKEN");
-        if (String.IsNullOrEmpty(pipe)) { Console.Error.WriteLine("reduction: no card channel"); return 2; }
+        if (String.IsNullOrEmpty(url)) { Console.Error.WriteLine("reduction: no card channel"); return 2; }
         var argv = args.Skip(1).ToArray();
         if (argv.Length == 0 || argv[0] != "card") {
             Console.Write("reduction card read NAME_OR_ID\nreduction card create NAME < document\nreduction card edit NAME_OR_ID < document\nreduction card move NAME_OR_ID --to FULL_NAME\nreduction card delete NAME_OR_ID\nreduction card restore TRASH_ID_OR_RECEIPT [--to FULL_NAME]\n");
@@ -887,21 +916,23 @@ internal static class WorkspaceCommand {
             frame["input"] = input;
         }
         try {
-            using (var client = new NamedPipeClientStream(".", pipe, PipeDirection.InOut)) {
-                client.Connect(15000);
-                byte[] request = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(frame) + "\n");
-                client.Write(request, 0, request.Length);
-                client.Flush();
-                var reader = new StreamReader(client, Encoding.UTF8);
-                string line = reader.ReadLine();
-                if (String.IsNullOrEmpty(line)) { Console.Error.WriteLine("reduction: no card reply"); return 2; }
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.Method = "POST";
+            request.ContentType = "application/json";
+            request.Timeout = 15000;
+            byte[] body = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(frame));
+            request.ContentLength = body.Length;
+            using (var stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
+            using (var response = (HttpWebResponse)request.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) {
+                string line = reader.ReadToEnd();
                 var reply = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(line);
                 object ok, text;
                 reply.TryGetValue("ok", out ok);
                 reply.TryGetValue("text", out text);
-                string body = text == null ? "" : text.ToString();
-                if (ok is bool && (bool)ok) { Console.Out.Write(body); Console.Out.Write("\n"); return 0; }
-                Console.Error.Write(body); Console.Error.Write("\n");
+                string content = text == null ? "" : text.ToString();
+                if (ok is bool && (bool)ok) { Console.Out.Write(content); Console.Out.Write("\n"); return 0; }
+                Console.Error.Write(content); Console.Error.Write("\n");
                 return 1;
             }
         } catch (Exception error) {
@@ -910,130 +941,38 @@ internal static class WorkspaceCommand {
         }
     }
 
-    // A card bridge: this process owns the sandbox-side pipe and relays each one-shot
-    // request to the host over its own stdin/stdout, which the host reads reliably.
-    static int CardServer(string name, string identity) {
-        if (String.IsNullOrEmpty(name) || String.IsNullOrEmpty(identity)) throw new ArgumentException("card-server NAME IDENTITY");
-        Guid id = IdentityGuid(identity);
-        IntPtr sid = EnsureProfile(ProfileName(id));
-        try {
-            var security = new PipeSecurity();
-            security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(sid), PipeAccessRights.FullControl, AccessControlType.Allow));
-            var user = WindowsIdentity.GetCurrent().User;
-            if (user != null) security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
-            var stdin = Console.OpenStandardInput();
-            var stdout = Console.OpenStandardOutput();
-            using (var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
-                PipeTransmissionMode.Byte, PipeOptions.None, 1 << 16, 1 << 16, security)) {
-                // The pipe exists before READY, so a command started after this line can connect at once.
-                Console.Out.WriteLine("READY"); Console.Out.Flush();
-                while (true) {
-                    server.WaitForConnection();
-                    byte[] request = ReadLine(server);
-                    if (request == null) { server.Disconnect(); continue; }
-                    WriteLine(stdout, request);
-                    byte[] reply = ReadLine(stdin);
-                    if (reply == null) return 0;
-                    WriteLine(server, reply);
-                    server.Disconnect();
-                }
-            }
-        } finally { FreeSid(sid); }
-    }
-    static byte[] ReadLine(Stream stream) {
-        var buffer = new MemoryStream();
-        int value;
-        while ((value = stream.ReadByte()) >= 0) {
-            if (value == 10) return buffer.ToArray();
-            buffer.WriteByte((byte)value);
-        }
-        return null;
-    }
-    static void WriteLine(Stream stream, byte[] line) {
-        stream.Write(line, 0, line.Length);
-        stream.WriteByte((byte)10);
-        stream.Flush();
-    }
-
     public static int Main(string[] args) {
-        IntPtr sid = IntPtr.Zero;
         try {
             if (IntPtr.Size != 8) throw new ArgumentException("Expected a 64-bit supervisor");
-            if (args.Length == 0) {
-                Request first;
-                try { first = ReadRequest(); }
-                catch (Exception error) { throw new ArgumentException("Invalid workspace request: " + error.Message); }
-                try {
-                    if (first.op == "card-server") {
-                        if (first.callback == null) throw new ArgumentException("A card server needs a channel name");
-                        return CardServer(first.callback.name, first.identity);
-                    }
-                    if (first.op == "authorize") return Authorize(first);
-                    if (first.op == "reconcile") return Reconcile(first);
-                    if (first.op == "execute") return Execute(first);
-                    throw new ArgumentException("Unsupported workspace request");
-                } catch (PrepareException error) { return FailPrepare(error); }
-                catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }
-            }
-            if (args[0] == "card-cli") return CardCli(args);
-            if (args[0] == "card") return CardCli(new[] { "card-cli" }.Concat(args).ToArray());
-            if (args[0] == "authorize") {
-                try { return Authorize(ReadRequest()); }
-                catch (PrepareException error) { return FailPrepare(error); }
-                catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }
-            }
-            if (args[0] == "reconcile") {
-                try { return Reconcile(ReadRequest()); }
-                catch (PrepareException error) { return FailPrepare(error); }
-                catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }
-            }
-            if (args[0] == "execute") {
-                try { return Execute(ReadRequest()); }
-                catch (PrepareException error) { return FailPrepare(error); }
-                catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }
-            }
-            if (args[0] == "--identity" && args.Length == 2) {
-                Console.WriteLine(IdentityGuid(args[1]).ToString());
-                return 0;
-            }
-            if (args[0] == "--sid" && args.Length == 2) {
-                sid = EnsureProfile(ProfileName(IdentityFromValue(args[1])));
-                Console.WriteLine(SidValue(sid));
-                return 0;
-            }
-            Guid id;
-            if (args.Length < 2 || (!Guid.TryParseExact(args[1], "D", out id) && !Guid.TryParseExact(args[1], "N", out id)))
-                throw new ArgumentException("Expected a workspace identity");
-            string profile = ProfileName(id);
-            if (args[0] == "--derive" && args.Length == 2) {
-                // Read-only lookup for reconciliation; never creates or changes the profile.
-                Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile, out sid));
-                Console.WriteLine(SidValue(sid));
-            } else if (args[0] == "--delete" && args.Length == 2) {
-                int deleted = DeleteAppContainerProfile(profile);
-                // Deleting an already absent profile is the desired end state.
-                if (deleted != 0 && deleted != FileNotFound && deleted != NotFound)
-                    Marshal.ThrowExceptionForHR(deleted);
-            } else if (args[0] == "run" || args[0] == "run-spec") {
-                Dictionary<string,string> environment = null;
-                if (args[0] == "run-spec") {
-                    if (args.Length != 3) throw new ArgumentException("Expected a private request file");
-                    var request = new JavaScriptSerializer().Deserialize<Request>(File.ReadAllText(FullLocal(args[2]), Encoding.UTF8));
-                    environment = request.environment;
-                    args = new[] { "run", id.ToString(), request.timeoutMs.ToString(), request.cwd }.Concat(request.argv).ToArray();
+            if (args.Length > 0) {
+                if (args[0] == "card-cli") return CardCli(args);
+                if (args[0] == "card") return CardCli(new[] { "card-cli" }.Concat(args).ToArray());
+                if (args[0] == "--sid" && args.Length == 2) { Console.WriteLine(SidForKey(args[1])); return 0; }
+                if (args[0] == "grant" && args.Length >= 4) {
+                    string path = FullLocal(args[1]);
+                    if (!Directory.Exists(path)) return 3;
+                    Grant(path, args[2], args[3] == "M", args.Length < 5 || args[4] == "inherit");
+                    return 0;
                 }
-                sid = EnsureProfile(profile);
-                object result = Run(sid, args, environment);
-                Console.WriteLine(new JavaScriptSerializer { MaxJsonLength = 2 << 20 }.Serialize(result));
-            } else throw new ArgumentException("Unsupported workspace supervisor operation");
-            return 0;
+                if (args[0] == "run-spec" && args.Length == 3) {
+                    try { return RunSpec(args[1], args[2]); }
+                    catch (PrepareException error) { return FailPrepare(error); }
+                }
+                try {
+                    if (args[0] == "reconcile") return Reconcile(ReadRequest());
+                    if (args[0] == "execute") return Execute(ReadRequest());
+                } catch (PrepareException error) { return FailPrepare(error); }
+                throw new ArgumentException("Unsupported workspace supervisor operation");
+            }
+            Request request;
+            try { request = ReadRequest(); }
+            catch (Exception error) { throw new ArgumentException("Invalid workspace request: " + error.Message); }
+            try {
+                if (request.op == "execute") return Execute(request);
+                if (request.op == "reconcile") return Reconcile(request);
+                throw new ArgumentException("Unsupported workspace request");
+            } catch (PrepareException error) { return FailPrepare(error); }
+            catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }
         } catch (Exception e) { Console.Error.WriteLine("Windows workspace supervisor: " + e.Message); return PrepareExit; }
-        finally { if (sid != IntPtr.Zero) FreeSid(sid); }
-    }
-    static Guid IdentityFromValue(string value) {
-        Guid id;
-        if (Guid.TryParseExact(value, "D", out id)) return id;
-        if (Guid.TryParseExact(value, "N", out id)) return id;
-        return IdentityGuid(value);
     }
 }

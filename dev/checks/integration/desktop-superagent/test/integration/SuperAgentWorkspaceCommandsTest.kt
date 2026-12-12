@@ -256,12 +256,11 @@ class SuperAgentWorkspaceCommandsTest {
             AgentDirectory(writable.path,true,projectId="writable")))
         val authorized=WorkspaceAccess.readAll(beta.effectiveSettings(settings)){File(it)}
         val execution=File(beta.stateDirectory,"work").apply{mkdirs()}
-        val staging=File(data,"native-runtime/command-staging")
-        val otherStaging=File(staging,"another-command/sentinel.txt").apply{parentFile.mkdirs();writeText("STAGING-SENTINEL")}
+        val otherStaging=File(data,"native-runtime/command-staging/another-command/sentinel.txt").apply{parentFile.mkdirs();writeText("STAGING-SENTINEL")}
         val readOnlyFile=File(readOnly,"only.txt").apply{writeText("readable")}
         val access=desktopCommandAccess(
             authorized.map{WorkspaceCommandMount(File(it.root),it.writable)},execution,
-            beta.protectedRoots(data,config),staging){}
+            beta.protectedRoots(data,config)){}
         assertEquals(emptyList<File>(),access.excluded.filter{execution.toPath().startsWith(it.toPath())})
         val pool=Executors.newSingleThreadExecutor()
         val signal=CancelSignal()
@@ -292,7 +291,5 @@ class SuperAgentWorkspaceCommandsTest {
         assertFalse("A read-only broad root stays read-only",File(home,"broad.txt").exists())
         assertEquals("written",File(writable,"result.txt").readText())
         assertEquals("prepared",File(execution,"prepared.txt").readText())
-        assertEquals(emptyList<String>(),staging.listFiles().orEmpty().map{it.name}
-            .filter{it.startsWith("reduction-command-")})
     }
 }

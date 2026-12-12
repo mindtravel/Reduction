@@ -44,6 +44,6 @@ class DesktopWorkspaceToolFactory(
 }
 
 fun workspaceCommandRunner(platform: CompanyPlatform) = WorkspaceCommandRunnerFactory { result, transport ->
-    val runner = WorkspaceProcessRunner(platform, result, platform.workspaceSupervisor(), transport)
+    val runner = WorkspaceProcessRunner(platform, result, platform.workspaceSupervisor(), transport, windows = platform.windows)
     WorkspaceCommandRunner(runner::execute)
 }

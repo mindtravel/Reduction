@@ -333,7 +333,6 @@ internal class DesktopSuperAgent(
                     // directory, never in the system temp directory. The command mounts only the work
                     // root, so that root is also the folder its sandbox identity is derived from.
                     desktopCommandAccess(emptyList(), root, protectedPaths,
-                        if (execution.platform.windows) File(data, "native-runtime/command-staging") else null,
                         stateRoot = if (execution.platform.windows) {
                             File(execution.platform.configDir, "native-workspace")
                         } else null,
@@ -543,15 +542,22 @@ internal class DesktopSuperAgent(
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
     private fun reconcileWorkspaceAccess(snapshot: AppSettings) {
         if (!execution.platform.windows) return
-        val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
+        // Ticket drafts live under this one application work root. Register it once with the
+        // settings snapshot so a command never pays for authorization.
+        val workRoot = File(data, "native-runtime/superagent-workspaces").canonicalFile
+        workRoot.mkdirs()
+        val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath) +
+            listOf(WorkspaceAccess(workRoot.path, writable = true, excluded = emptyList()),
+                WorkspaceAccess(beta.root.canonicalPath, writable = true, excluded = emptyList()))
         val signature = authorized.joinToString("\u0000") {
             it.root + "|" + it.writable + "|" + it.excluded.joinToString(",")
         }
         if (reconciledWorkspaceAccess.get() == signature) return
+        val protectedPaths = beta.protectedRoots(data, config)
+            .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
             reconcileWindowsWorkspaceGrants(execution.platform,
-                File(execution.platform.configDir, "native-workspace"), authorized,
-                beta.protectedRoots(data, config) + File(data, "native-runtime/command-staging"))
+                File(execution.platform.configDir, "native-workspace"), authorized, protectedPaths)
         }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
             .onSuccess { reconciledWorkspaceAccess.set(signature) }
     }

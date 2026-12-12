@@ -7,36 +7,40 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRefused
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** One sandbox mount: the sandbox name and the real folder it exposes. */
 data class WorkspaceMountRequest(val path: String, val source: File, val writable: Boolean)
 
-/** One card channel. The host dispatches a frame and returns the reply the CLI prints. */
+/** One card channel. The host answers a one-shot loopback request and returns the reply the CLI prints. */
 data class WorkspaceCardChannel(val name: String, val token: String, val dispatch: (JSONObject) -> JSONObject)
 
 /**
  * The single native runner shared by the worker Shell and the directory checks.
  *
- * It sends one request to the platform supervisor for an authorization control operation and
- * then one for the command. The helper's stdout/stderr are the command's pipes and its exit
- * code is the command's exit code; a command that never started is a reserved exit code with a
- * structured stderr line. The host alone caps output at [OUTPUT_LIMIT_BYTES] per stream.
+ * On Windows the helper derives the token's restricting SIDs from the writable folders the host
+ * names and runs the command in the real working directory. On Linux it keeps the Bubblewrap
+ * request with mounts and excluded paths. In both cases the helper's stdout/stderr are the
+ * command's pipes and its exit code is the command's exit code; the host alone caps output.
  */
 class WorkspaceProcessRunner(
     private val platform: PlatformPaths,
     private val recordResult: (WorkspaceCommandResult) -> Unit,
     private val supervisor: WorkspaceCommandSupervisor,
     private val recordTransport: (JSONObject) -> Unit = {},
+    private val windows: Boolean = false,
 ) {
     fun execute(kind: String, directory: String, argv: List<String>, environment: Map<String, String>,
                 signal: CancelSignal, timeout: Long, access: WorkspaceCommandAccess): WorkspaceCommandResult {
@@ -64,7 +68,7 @@ class WorkspaceProcessRunner(
             access.stateRoot, null, access.checkCurrent, null, null)
     }
 
-    /** Run a logical Shell command in [cwd] (for example /workspace) with the mount names the command uses. */
+    /** Run a Shell command in [cwd] with the mounts the command uses. */
     fun executeShell(kind: String, identity: File, mounts: List<WorkspaceMountRequest>, excluded: List<File>,
                      cwd: String, argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
                      timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
@@ -79,10 +83,12 @@ class WorkspaceProcessRunner(
         signal.ensureActive()
         checkCurrent()
         onStarted?.invoke()
-        onAuthorizing?.invoke()
-        authorize(identity, mounts, excluded, stateRoot, signal, checkCurrent)
+        if (!windows) {
+            onAuthorizing?.invoke()
+            authorize(identity, mounts, excluded, stateRoot, signal, checkCurrent)
+        }
         checkCurrent(); signal.ensureActive()
-        val cards = channel?.let { serveCards(it, identity) }
+        val cards = channel?.let { startCardServer(it) }
         val process = try {
             supervisor.start()
         } catch (failure: Exception) {
@@ -98,20 +104,36 @@ class WorkspaceProcessRunner(
         var checkFailure: Throwable? = null
         try {
             val payload = JSONObject()
-                .put("op", "execute")
-                .put("identity", identity.path)
-                .put("mounts", JSONArray(mounts.map { mount ->
-                    JSONObject().put("path", mount.path).put("source", mount.source.path).put("writable", mount.writable)
-                }))
-                .put("excluded", JSONArray(excluded.map { it.path }))
-                .put("cwd", cwd)
-                .put("argv", JSONArray(argv))
-                .put("environment", JSONObject(environment))
-                .put("timeoutMs", timeout)
-                .put("outputLimitBytes", OUTPUT_LIMIT_BYTES)
-                .apply { stateRoot?.let { put("stateRoot", it.canonicalPath) } }
-                .apply { channel?.let { put("callback", JSONObject().put("kind", "pipe")
-                    .put("name", it.name).put("token", it.token)) } }
+            if (windows) {
+                val writable = mounts.filter { it.writable }.map { it.source.canonicalPath }.distinct()
+                val work = mounts.filter { it.writable }
+                    .firstOrNull { it.path == "/work" }?.source
+                    ?: mounts.firstOrNull { it.writable }?.source
+                    ?: throw WorkspaceCommandRefused("executor_unavailable", cwd, "命令没有可写工作目录")
+                payload.put("op", "execute")
+                    .put("cwd", File(cwd).canonicalPath)
+                    .put("argv", JSONArray(argv))
+                    .put("environment", JSONObject(environment))
+                    .put("timeoutMs", timeout)
+                    .put("outputLimitBytes", OUTPUT_LIMIT_BYTES)
+                    .put("writable", JSONArray(writable))
+                    .put("scratch", work.resolve(".reduction-tmp").path)
+                    .apply { stateRoot?.let { put("bin", File(it, "bin").path) } }
+            } else {
+                payload.put("op", "execute")
+                    .put("identity", identity.path)
+                    .put("mounts", JSONArray(mounts.map { mount ->
+                        JSONObject().put("path", mount.path).put("source", mount.source.path).put("writable", mount.writable)
+                    }))
+                    .put("excluded", JSONArray(excluded.map { it.path }))
+                    .put("cwd", cwd)
+                    .put("argv", JSONArray(argv))
+                    .put("environment", JSONObject(environment))
+                    .put("timeoutMs", timeout)
+                    .put("outputLimitBytes", OUTPUT_LIMIT_BYTES)
+                    .apply { stateRoot?.let { put("stateRoot", it.canonicalPath) } }
+            }
+            cards?.let { payload.put("callback", JSONObject().put("kind", "http").put("url", it.url).put("token", it.token)) }
             try {
                 process.outputStream.write((payload.toString() + "\n").toByteArray(UTF_8))
                 process.outputStream.flush()
@@ -126,8 +148,8 @@ class WorkspaceProcessRunner(
                 try { checkCurrent() } catch (failure: Throwable) { checkFailure = failure; break }
             }
             if (cancelled || timedOut || checkFailure != null) {
-                // Closing stdin lets the helper release its drive and temp tree before it exits;
-                // the kill below still guarantees the whole tree is gone.
+                // Closing stdin lets the helper release the job before it exits; the kill below
+                // still guarantees the whole tree is gone.
                 runCatching { process.outputStream.close() }
                 if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
                 process.waitFor()
@@ -203,40 +225,39 @@ class WorkspaceProcessRunner(
         checkCurrent(); signal.ensureActive()
     }
 
-    /** A separate helper process owns the sandbox pipe and relays each one-shot request over its stdio. */
-    private fun serveCards(channel: WorkspaceCardChannel, identity: File): AutoCloseable? {
-        val server = try { supervisor.start() } catch (_: Exception) { return null }
-        val ready = java.util.concurrent.CountDownLatch(1)
-        val worker = thread(name = "workspace-card-channel", isDaemon = true) {
-            try {
-                val input = server.inputStream.bufferedReader(UTF_8)
-                val output = server.outputStream.bufferedWriter(UTF_8)
-                output.write(JSONObject().put("op", "card-server").put("identity", identity.path)
-                    .put("callback", JSONObject().put("kind", "pipe").put("name", channel.name).put("token", channel.token))
-                    .toString())
-                output.write("\n"); output.flush()
-                if (input.readLine() == null) return@thread
-                ready.countDown()
-                while (true) {
-                    val line = input.readLine() ?: break
-                    val frame = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                    val allowed = frame.optString("token") == channel.token
-                    val reply = if (!allowed) JSONObject().put("ok", false).put("text", "unauthorized") else runCatching {
-                        frame.remove("token"); channel.dispatch(frame)
-                    }.getOrElse { JSONObject().put("ok", false).put("text", it.message.orEmpty()) }
-                    output.write(reply.toString() + "\n"); output.flush()
-                }
-            } catch (_: Exception) {
-            } finally {
-                ready.countDown()
-                runCatching { server.destroyForcibly() }
-                runCatching { server.waitFor() }
-            }
+    /** The host answers the CLI's one-shot loopback request; the token is valid for this command only. */
+    private fun startCardServer(channel: WorkspaceCardChannel): CardServer {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val executor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "workspace-card-http").apply { isDaemon = true }
         }
-        ready.await(15, TimeUnit.SECONDS)
-        return AutoCloseable {
-            runCatching { server.destroyForcibly() }
-            worker.interrupt()
+        server.executor = executor
+        server.createContext("/card") { exchange ->
+            val reply = runCatching {
+                val body = exchange.requestBody.readBytes().toString(UTF_8)
+                val frame = JSONObject(body)
+                if (frame.optString("token") != channel.token) JSONObject().put("ok", false).put("text", "unauthorized")
+                else {
+                    frame.remove("token")
+                    runCatching { channel.dispatch(frame) }
+                        .getOrElse { JSONObject().put("ok", false).put("text", it.message.orEmpty()) }
+                }
+            }.getOrElse { JSONObject().put("ok", false).put("text", it.message.orEmpty()) }
+            val bytes = reply.toString().toByteArray(UTF_8)
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        return CardServer(server, executor, channel.token)
+    }
+
+    private class CardServer(private val server: HttpServer,
+                             private val executor: java.util.concurrent.ExecutorService,
+                             val token: String) : AutoCloseable {
+        val url get() = "http://127.0.0.1:${server.address.port}/card"
+        override fun close() {
+            runCatching { server.stop(0) }
+            executor.shutdownNow()
         }
     }
 

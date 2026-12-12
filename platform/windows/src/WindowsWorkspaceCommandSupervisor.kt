@@ -5,8 +5,8 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import java.io.File
 
 /**
- * The Windows supervisor is the native helper itself. It owns the AppContainer identity, the
- * grant manifests, the private junction tree and the job object, so the host launches it directly.
+ * The Windows supervisor is the native helper itself. It owns the capability SIDs, the grant
+ * manifests, the restricted token and the job object, so the host launches it directly.
  */
 internal object WindowsWorkspaceCommandSupervisor : WorkspaceCommandSupervisor {
     override fun start(): Process = start(System.getenv())

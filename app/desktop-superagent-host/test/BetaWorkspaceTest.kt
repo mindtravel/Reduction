@@ -160,8 +160,7 @@ class BetaWorkspaceTest {
             assertTrue(grant.card.containsAll(setOf("read", "deliver", "edit")))
 
             val work = File(beta.root, "work").apply { mkdirs() }
-            val access = desktopCommandAccess(emptyList(), work, beta.protectedRoots(data, config),
-                File(data, "native-runtime/command-staging")) {}
+            val access = desktopCommandAccess(emptyList(), work, beta.protectedRoots(data, config)) {}
             assertEquals("only the ticket work root is mounted, writable",
                 listOf(work.canonicalFile to true), access.mounts.map { it.directory.canonicalFile to it.writable })
             assertTrue("nothing protected lies inside the work root", access.excluded.isEmpty())

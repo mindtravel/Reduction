@@ -4,9 +4,9 @@ The command path no longer uses this module: the host launches ReductionWorkspac
 which owns authorization and execution. This module keeps the one operation that must
 read a project's .git metadata in the trusted process and run Git on a sparse staged copy.
 """
-"""Trusted dispatcher for the Windows AppContainer workspace command.
+"""Trusted dispatcher for the Windows restricted-token workspace command.
 
-Commands execute directly in the authorized folder. One stable AppContainer identity
+Commands execute directly in the authorized folder. One stable capability identity
 per workspace path receives inheritable ACLs on the ticket's folders, and a private
 junction tree supplies the fixed /workspace, /work, /input and /workspace-also names.
 """
@@ -70,46 +70,15 @@ def identity_guid(key):
 
 @contextlib.contextmanager
 def staging_drive(path):
-    # A transient drive maps the private junction tree without exposing host ancestors.
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.DefineDosDeviceW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR]
-    target = "\\??\\" + str(path)
-    name = None
-    mutex = kernel.CreateMutexW
-    mutex.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
-    mutex.restype = wintypes.HANDLE
-    handle = mutex(None, False, "Local\\ReductionWorkspaceDrive")
-    if not handle:
-        raise ctypes.WinError(ctypes.get_last_error())
-    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-    kernel.ReleaseMutex.argtypes = [wintypes.HANDLE]
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    try:
-        if kernel.WaitForSingleObject(handle, 15000) not in (0, 0x80):
-            raise TimeoutError("Temporary workspace drive is busy")
-        try:
-            used = kernel.GetLogicalDrives()
-            for i in range(25, 2, -1):
-                if used & (1 << i):
-                    continue
-                candidate = string.ascii_uppercase[i] + ":"
-                if kernel.DefineDosDeviceW(9, candidate, target):
-                    name = candidate
-                    break
-        finally:
-            kernel.ReleaseMutex(handle)
-        if name is None:
-            raise OSError("No temporary Windows drive is available")
-        yield Path(name + "\\")
-    finally:
-        kernel.CloseHandle(handle)
-        if name and not kernel.DefineDosDeviceW(15, name, target):
-            raise ctypes.WinError(ctypes.get_last_error())
+    # Reads are the signed-in user's on Windows now, so the private staging tree can use its
+    # real path; no drive mapping or junction hides the host ancestors any more.
+    yield Path(path)
 
 
-def acl(path, *arguments):
-    subprocess.run([ICACLS, path, *arguments], check=True,
-                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
+def grant(path, sid, mask, inherit=True):
+    subprocess.run([HERE / "ReductionWorkspace.exe", "grant", str(path), sid, mask,
+                    "inherit" if inherit else "local"], check=True, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
 
 def junction(link, target):
@@ -317,8 +286,8 @@ def run_verification(data):
     identity = local(data["identity"]) if data.get("identity") else cwd
     uid = str(identity_guid(identity))
     sid = subprocess.check_output([helper, "--sid", uid], text=True, creationflags=NO_WINDOW).strip()
-    if not re.fullmatch(r"S-1-15-2-(?:\d+-){6}\d+", sid):
-        raise RuntimeError("Invalid AppContainer identity")
+    if not re.fullmatch(r"S-1-5-21-(?:\d+-){3}\d+", sid):
+        raise RuntimeError("Invalid workspace identity")
     for root in roots:
         safe_directory(root, "Workspace folder")
     with tempfile.TemporaryDirectory(prefix="reduction-command-", dir=parent) as folder:
@@ -333,9 +302,9 @@ def run_verification(data):
             shutil.copyfile(src, tools / src.name)
         scratch = tree / "tmp"
         scratch.mkdir()
-        acl(tree, "/grant", "*" + sid + ":(OI)(CI)RX")
-        acl(tools, "/grant", "*" + sid + ":(OI)(CI)RX")
-        acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M")
+        grant(tree, sid, "RX")
+        grant(tools, sid, "RX")
+        grant(scratch, sid, "M")
         mounts = {}
         metadata_holes = holes | set(roots)
         for index, (host, writable) in enumerate(roots.items()):
@@ -343,7 +312,7 @@ def run_verification(data):
             mounts[host] = GitMetadataMount(host, stage, writable,
                                             {p for p in metadata_holes if p != host and p.is_relative_to(host)},
                                             check)
-            acl(stage, "/grant", "*" + sid + ":(OI)(CI)M")
+            grant(stage, sid, "M")
         with staging_drive(tree) as drive:
             def mapped(value):
                 p = Path(value)

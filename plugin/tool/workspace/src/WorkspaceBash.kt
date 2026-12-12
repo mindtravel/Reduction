@@ -51,6 +51,25 @@ internal class WorkspaceBash(
 
     private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
 
+    // The Linux supervisor names the mounts /workspace, /work and /input. Windows runs in the
+    // real folders and reports those paths; the model sees the same layout it acts on.
+    private fun workspaceDescription(access: WorkspaceShellInputs.Access): JSONObject =
+        if (platform.windows) JSONObject().put("path", access.root.toString()).put("writable", access.writable)
+        else access.description()
+
+    private fun environment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject {
+        if (!platform.windows) return environment()
+        val root = access?.root?.toString() ?: workingDirectory.canonicalPath
+        val inputPath = input?.toString() ?: "/input"
+        val workPath = work?.toString() ?: workingDirectory.canonicalPath
+        return JSONObject().put("cwd", root)
+            .put("input", JSONObject().put("path", inputPath).put("writable", false))
+            .put("work", JSONObject().put("path", workPath).put("writable", true))
+            .put("workspace", JSONObject().put("path", root).put("writable", access?.writable ?: true))
+            .put("network", true).put("defaultTimeoutSeconds", shellDefaultTimeoutSeconds)
+            .put("maximumTimeoutSeconds", shellMaximumTimeoutSeconds)
+    }
+
     // Both execution layers start in /workspace: the ticket's primary workspace, or its draft.
     override fun environment() = originals.description().let { workspace ->
         JSONObject().put("cwd","/workspace")
@@ -145,10 +164,11 @@ internal class WorkspaceBash(
                 JSONObject().put("ok", result.status == ToolExecution.Status.SUCCEEDED).put("text", result.text)
             }
         } else null
-        val runner = WorkspaceProcessRunner(platform, {}, supervisor)
+        val runner = WorkspaceProcessRunner(platform, {}, supervisor, windows = platform.windows)
         val managed = processStarted != null
         val result = try {
-            runner.executeShell("shell", access.root.toFile(), mounts, excluded.toList(), "/workspace",
+            runner.executeShell("shell", access.root.toFile(), mounts, excluded.toList(),
+                if (platform.windows) access.root.toString() else "/workspace",
                 listOf("/bin/sh", "-c", command), variables, cancellation, timeout.toLong(), stateDirectory, channel,
                 checkCurrent = { access.check(); cancellation.ensureActive() },
                 onStarted = { processStarted?.invoke() },
@@ -160,7 +180,7 @@ internal class WorkspaceBash(
         } catch (cancelled: WorkspaceCommandCancelled) {
             fullOutput?.interrupted("cancelled"); fullOutput?.finish()
             if (cancelled.result.timedOut) {
-                val report = environment().put("workspace", access.description())
+                val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access))
                     .put("timeoutSeconds", if (managed) JSONObject.NULL else timeout)
                     .put("exit", cancelled.result.exitCode).put("output", cancelled.result.stdout + cancelled.result.stderr)
                 return ToolExecution(report.put("error", "timeout").toString(), status = ToolExecution.Status.FAILED, errorCode = "timeout")
@@ -175,7 +195,7 @@ internal class WorkspaceBash(
         trace?.event("shell.exited", JSONObject().put("pid", result.supervisorPid).put("exitCode", result.exitCode)
             .put("stdoutTruncated", result.stdoutTruncated).put("stderrTruncated", result.stderrTruncated)
             .put("cancelRequested", cancellation.isCancelled).put("processTreeExited", result.processTreeExited))
-        val report = environment().put("workspace", access.description()).put("timeoutSeconds",if (managed) JSONObject.NULL else timeout)
+        val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access)).put("timeoutSeconds",if (managed) JSONObject.NULL else timeout)
             .put("exit", result.exitCode).put("output", result.stdout + result.stderr)
         return if (result.exitCode == 0) ToolExecution(report.toString())
             else ToolExecution(report.toString(), status = ToolExecution.Status.FAILED, errorCode = "command_failed")

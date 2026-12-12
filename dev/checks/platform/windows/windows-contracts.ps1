@@ -150,12 +150,8 @@ function Invoke-RelayCheck {
 
 function Invoke-ShellCheck {
     $shell = Join-Path $bundle 'shell'
-    # A person can authorize a whole profile, so the packaged launcher must keep its
-    # private staging outside every mount even when the profile contains the system
-    # temp and application data directories.
     $python = Join-Path $bundle 'card-runtime/python/python.exe'
-    # The package now owns Git. The contracts must pass with this runtime even when
-    # PATH has no Git and REDUCTION_GIT is unset, which is the machine-without-Git case.
+    # The package owns Git; the helper resolves it from the manifest, not from PATH.
     $gitManifestPath = Join-Path $shell 'git/manifest.json'
     if (!(Test-Path -LiteralPath $gitManifestPath -PathType Leaf)) {
         throw 'SHELL01 requires the packaged Git manifest under shell/git.'
@@ -165,14 +161,8 @@ function Invoke-ShellCheck {
     if (!(Test-Path -LiteralPath $git -PathType Leaf)) {
         throw 'SHELL01 requires the Git entry named by the packaged manifest.'
     }
-    & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
-        --shell $shell --git $git `
-        NativeWorkspaceContract.test_settings_change_revokes_without_a_command
-    if ($LASTEXITCODE) { throw 'Workspace ACL revocation contract failed.' }
-    & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') `
-        --shell $shell --git $git `
-        NativeWorkspaceContract.test_bundled_git_is_the_runtime_without_path_or_override
-    if ($LASTEXITCODE) { throw 'Packaged Git runtime contract failed.' }
+    & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') --shell $shell --git $git
+    if ($LASTEXITCODE) { throw 'Workspace restricted-token contract failed.' }
     & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
 }
 
