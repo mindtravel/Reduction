@@ -37,6 +37,7 @@ def quick_ui_fixture(schema=3):
     matrices[5] = (*matrices[4], "card-directory-workspaces")
     matrices[6] = (*matrices[5], "dividers")
     matrices[7] = tuple(name for name in matrices[6] if name != "question-inbox")
+    matrices[8] = (*matrices[7], "card-render-performance")
     return {"schema": schema, "mode": "quick", "status": "passed",
             "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
 
@@ -180,7 +181,8 @@ class FrontendReportTest(unittest.TestCase):
     def test_each_later_schema_requires_exactly_the_stage_it_added(self):
         # A report cannot claim a newer schema while leaving out the stage that schema introduced,
         # nor carry that stage under an older schema number.
-        for schema, added in ((4, "card-directory"), (5, "card-directory-workspaces"), (6, "dividers")):
+        for schema, added in ((4, "card-directory"), (5, "card-directory-workspaces"), (6, "dividers"),
+                              (8, "card-render-performance")):
             with self.subTest(schema=schema):
                 complete = quick_ui_fixture(schema)
                 self.report.write_text(json.dumps(complete))

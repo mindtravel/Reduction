@@ -42,8 +42,9 @@ QUICK_UI_STAGES_V5 = (*QUICK_UI_STAGES_V4, "card-directory-workspaces")
 QUICK_UI_STAGES_V6 = (*QUICK_UI_STAGES_V5, "dividers")
 # The question inbox left with the two-layer chain; schema 7 is schema 6 without that stage.
 QUICK_UI_STAGES_V7 = tuple(stage for stage in QUICK_UI_STAGES_V6 if stage != "question-inbox")
+QUICK_UI_STAGES_V8 = (*QUICK_UI_STAGES_V7, "card-render-performance")
 QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4,
-                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6, 7: QUICK_UI_STAGES_V7}
+                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6, 7: QUICK_UI_STAGES_V7, 8: QUICK_UI_STAGES_V8}
 RANK = {"unpack": 0, "materialize": 1, "gradle": 2, "platformVerification": 3,
         "frontend": 4, "windows": 5, "seal": 6}
 RESUME_FIELDS = {
@@ -334,7 +335,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     raw = path.read_bytes()
     report = json.loads(raw)
     # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
-    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6, 7)
+    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6, 7, 8)
     require(isinstance(report, dict) and type(report.get("schema")) is int
             and report["schema"] in schemas
             and report.get("mode") == "quick" and report.get("status") == "passed",
