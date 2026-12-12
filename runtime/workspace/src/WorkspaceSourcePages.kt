@@ -163,11 +163,16 @@ class WorkspaceSourcePages(
         return !lower.startsWith("keystore.properties.") && !lower.startsWith("local.properties.")
     }
 
+    /**
+     * Private folders and copied profiles are judged below the workspace root. Where the root itself
+     * lives is the host's choice: a ticket's draft sits under the application's own data directory.
+     */
     private fun inSourceRange(actual: Path): Boolean {
-        val segments = actual.map { it.toString().lowercase() }
+        if (!actual.startsWith(base)) return false
+        val segments = base.relativize(actual).map { it.toString().lowercase() }
         val copiedProfile = segments.windowed(2).any { it == listOf(".config","reduction") } ||
             segments.windowed(3).any { it == listOf(".local","share","reduction") }
-        return actual.startsWith(base) && !copiedProfile && segments.none { it in privateFolders }
+        return !copiedProfile && segments.none { it in privateFolders }
     }
 
     private fun verified(path: Path): Path {
