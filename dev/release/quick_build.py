@@ -75,7 +75,7 @@ def changed_paths(state, previous, current_inputs):
     return {name for name in set(old) | set(current) if old.get(name) != current.get(name)}
 
 
-def lane_plan(state, previous, current_inputs, desktop_only=False):
+def lane_plan(state, previous, current_inputs, desktop_only=False, channel="internal"):
     """Return (run, reuse, laneInputs) for this source against the previous candidate."""
     hashes = {name: record[0] for name, record in current_inputs.items()}
     current = lanes.lane_inputs(hashes)
@@ -83,6 +83,9 @@ def lane_plan(state, previous, current_inputs, desktop_only=False):
     selected = set(lanes.ALL_LANES) if changed is None else lanes.lanes_for(changed)
     if desktop_only:
         selected.discard("android")
+    # The Windows package carries its install channel, so a different target must repack it.
+    if previous is not None and previous.get("channel", "internal") != channel:
+        selected.add("windows-package")
     previous_inputs = previous.get("laneInputs") if isinstance(previous, dict) else None
     previous_inputs = previous_inputs if isinstance(previous_inputs, dict) else {}
     run, reuse = set(), set()
@@ -199,7 +202,12 @@ def verify_quick_stored(folder, entry):
     folder = Path(folder)
     require(isinstance(entry, dict) and entry.get("candidate") == folder.name and entry.get("quick") is True,
             "Invalid stored quick candidate")
-    require(entry.get("gate") == GATE_NOT_RUN, "Quick candidate must record gate not-run")
+    gate = entry.get("gate")
+    require(isinstance(gate, dict) and gate.get("task") == GATE_NOT_RUN["task"]
+            and gate.get("outcome") in ("not-run", "passed", "failed"),
+            "Quick candidate must record a release gate outcome")
+    require(entry.get("channel", "internal") in ("internal", "beta"),
+            "Quick candidate must name an install channel")
     require(sha(folder / "source.tar") == entry["sourceTarSha256"], "Stored quick source archive is damaged")
     require(sha(folder / "windows-receipt.json") == entry["windowsReceiptSha256"],
             "Stored quick Windows receipt is damaged")
@@ -235,8 +243,9 @@ def _candidate_version_code(state, base_code):
     return max(base_code, previous + 1, quick + 1)
 
 
-def build_quick(repo, state, desktop_only=False, timing=None):
+def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"):
     repo, state = Path(repo).resolve(), Path(state).resolve()
+    require(channel in ("internal", "beta"), "A quick candidate installs to internal or beta")
     branch = ib.trusted_branch(repo)
     require(not state.is_relative_to(repo), "Release state must be outside the development worktree")
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -263,16 +272,22 @@ def build_quick(repo, state, desktop_only=False, timing=None):
         if folder.exists() and not folder.is_symlink():
             existing = ib.receipt(folder / "candidate.json")
             verify_quick_stored(folder, existing)
-            if latest and existing.get("versionCode", 0) < latest.get("versionCode", 0):
-                newer = quick / latest["candidate"]
-                verify_quick_stored(newer, latest)
-                return latest
-            if latest != existing:
-                ib.atomic_json(latest_path, existing)
-            return existing
+            if existing.get("channel", "internal") == channel:
+                if latest and existing.get("versionCode", 0) < latest.get("versionCode", 0):
+                    newer = quick / latest["candidate"]
+                    verify_quick_stored(newer, latest)
+                    return latest
+                if latest != existing:
+                    ib.atomic_json(latest_path, existing)
+                return existing
+            # The same frozen source was packaged for another install target. The quick
+            # candidate is disposable, so rebuild its Windows package for this one.
+            shutil.rmtree(folder)
+            if latest and latest.get("candidate") == candidate:
+                latest_path.unlink(missing_ok=True)
 
         previous = _previous(state)
-        run, reuse, lane_inputs = lane_plan(state, previous, inputs, desktop_only)
+        run, reuse, lane_inputs = lane_plan(state, previous, inputs, desktop_only, channel)
         failure_path = quick / "last-failure.json"
         work = quick / ".work"
         if work.exists() or work.is_symlink():
@@ -351,10 +366,10 @@ def build_quick(repo, state, desktop_only=False, timing=None):
                             out = work / "windows"
                             out.mkdir()
                             from windows_candidate import build_windows
-                            package = build_windows(snapshot, distribution, out, version, "internal",
+                            package = build_windows(snapshot, distribution, out, version, channel,
                                                     source_version=jar_source)
                             require(package.is_file(), "Windows lane produced no package")
-                            ib.verify_zip(package, jar_source, jar_sha, version)
+                            ib.verify_zip(package, jar_source, jar_sha, version, channel)
                             return package, out / "windows-receipt.json"
                     except Exception as error:
                         raise LaneFailure("windows-package", log, error) from error
@@ -428,7 +443,7 @@ def build_quick(repo, state, desktop_only=False, timing=None):
                 evidence = quick_evidence = frontend_sha = quick_sha = None
 
             result = {"candidate": candidate, "quick": True, "gate": dict(GATE_NOT_RUN),
-                      "versionName": version, "versionCode": code,
+                      "channel": channel, "versionName": version, "versionCode": code,
                       "sourceTarSha256": source_hash, "sourceVersion": jar_source,
                       "branch": branch, "desktopOnly": bool(desktop_only),
                       "lanes": sorted(run), "reused": sorted(reuse), "laneInputs": lane_inputs,

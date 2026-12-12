@@ -19,6 +19,10 @@
       "entries": {"release": ["dev/release/release.sh", "quick"]}
     },
     {
+      "id": "try",
+      "entries": {"release": ["dev/release/release.sh", "try"]}
+    },
+    {
       "id": "prepare",
       "entries": {"release": ["dev/release/release.sh", "prepare"]}
     },

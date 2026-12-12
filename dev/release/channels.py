@@ -312,6 +312,54 @@ def require_not_quick_candidate(candidate_id):
             "run release.sh ship CHANNEL VERSION to build a sealed candidate")
 
 
+def check_quick_install(channel, candidate_id):
+    """Refuse a quick install that the channel's fallback could not read (CH04)."""
+    from quick_build import quick_root, verify_quick_stored
+    folder = quick_root(STATE) / candidate_id
+    entry = verify_quick_stored(folder, read(folder / "candidate.json"))
+    require(entry.get("channel", "internal") == channel, "This quick candidate was built for another install channel")
+    if channel == "beta":
+        import formats
+        refused = formats.refused_for_beta(STATE, folder / "source.tar")
+        require(not refused, "Stable cannot read what this release writes; ship the reader to Stable first: "
+                + "; ".join(refused))
+    return entry
+
+
+def run_quick_gate(candidate_id):
+    """Run :verifyRelease on a quick candidate's frozen source and record the conclusion."""
+    from quick_build import quick_root, verify_quick_stored
+    import internal_build as ib
+    from source_archive import unpack_source
+    folder = quick_root(STATE) / candidate_id
+    entry = verify_quick_stored(folder, read(folder / "candidate.json"))
+    work = quick_root(STATE) / ".gate" / candidate_id
+    if work.exists() or work.is_symlink():
+        require(work.is_dir() and not work.is_symlink(), "Invalid quick gate directory")
+        shutil.rmtree(work)
+    work.mkdir(mode=0o700, parents=True)
+    log = work / "gate.log"
+    snapshot = work / "source"
+    snapshot.mkdir()
+    unpack_source(folder / "source.tar", snapshot, entry["sourceTarSha256"])
+    ib.materialize_inputs(snapshot, ROOT)
+    env = ib.build_environment(work, STATE / "internal")
+    outcome, status = "passed", 0
+    try:
+        with log.open("w", encoding="utf-8") as stream:
+            ib.gradle(snapshot, entry["versionName"], entry["versionCode"], env, stream, verify_gate=True)
+    except subprocess.CalledProcessError as error:
+        outcome, status = "failed", error.returncode or 1
+    record = dict(entry)
+    record["gate"] = {"task": ib.GATE_TASK, "outcome": outcome, "log": str(log)}
+    ib.atomic_json(folder / "candidate.json", record)
+    os.chmod(folder / "candidate.json", 0o400)
+    latest = read(folder.parent / "latest.json")
+    if isinstance(latest, dict) and latest.get("candidate") == candidate_id:
+        ib.atomic_json(folder.parent / "latest.json", record)
+    return status
+
+
 def prepare_candidate(channel, version, candidate_id, android_only=False, migration_request=None,
                       minimum_version_code=None, progress=lambda phase, staging=None: None, timing=None):
     if minimum_version_code is not None:
@@ -504,6 +552,13 @@ def main():
     quick = sub.add_parser("quick", help="build a local candidate from only the lanes the change touches")
     quick.add_argument("--desktop-only", action="store_true",
                        help="never build or require the Android lane")
+    quick.add_argument("--channel", choices=("internal", "beta"), default="internal",
+                       help="install target packaged into the Windows candidate")
+    check = sub.add_parser("quick-check", help="refuse a quick candidate the channel's fallback cannot read")
+    check.add_argument("channel", choices=("beta", "internal"))
+    check.add_argument("candidate")
+    gate = sub.add_parser("quick-gate", help="run :verifyRelease on a quick candidate's frozen source")
+    gate.add_argument("candidate")
     sub.add_parser("status")
     command = sub.add_parser("prepare")
     command.add_argument("channel", choices=("beta", "stable"))
@@ -548,8 +603,21 @@ def main():
                 primary = (activity, channel_failure, command)
         records["lastFailure"] = primary[1] if primary else None
         records["next"] = primary[2] if primary else None
+        attempt = read(STATE / "beta" / "try.json")
+        if isinstance(attempt, dict):
+            outcome = (attempt.get("gate") or {}).get("outcome", "not-run")
+            labels = {"not-run": "未运行", "passed": "通过", "failed": "失败"}
+            attempt["summary"] = ("本机装的是未过门禁的候选，门禁结论："
+                                  + labels.get(outcome, str(outcome)))
+            records["betaTry"] = attempt
         print(json.dumps(records, indent=2, ensure_ascii=False))
         return
+    if args.command == "quick-check":
+        entry = check_quick_install(args.channel, args.candidate)
+        print(json.dumps({"candidate": entry["candidate"], "channel": args.channel}))
+        return
+    if args.command == "quick-gate":
+        return run_quick_gate(args.candidate)
     if args.command == "quick":
         from quick_build import build_quick
         timing = stage_timing()
@@ -557,10 +625,11 @@ def main():
         try:
             with locked(STATE / "internal.lock"):
                 if timing is None:
-                    result = build_quick(ROOT, STATE, desktop_only=args.desktop_only)
+                    result = build_quick(ROOT, STATE, desktop_only=args.desktop_only, channel=args.channel)
                 else:
                     with timing.phase("quick", parent=None):
-                        result = build_quick(ROOT, STATE, desktop_only=args.desktop_only, timing=timing)
+                        result = build_quick(ROOT, STATE, desktop_only=args.desktop_only,
+                                             timing=timing, channel=args.channel)
             status = "passed"
             print(json.dumps(result, ensure_ascii=False))
         finally:
@@ -607,6 +676,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        exit_status = main()
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         sys.exit(f"Release failed: {error}")
+    raise SystemExit(exit_status or 0)

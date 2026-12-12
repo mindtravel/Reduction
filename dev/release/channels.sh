@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$ROOT"
 export GRADLE
 case "${1:-status}" in
-  internal|quick|status)
+  internal|quick|quick-check|quick-gate|status)
     unset REDUCTION_ANDROID_KEYSTORE_PROPERTIES REDUCTION_ANDROID_CERT_SHA256
     ;;
   prepare)
