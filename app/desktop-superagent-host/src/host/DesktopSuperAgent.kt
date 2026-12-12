@@ -8,7 +8,6 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunne
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
@@ -113,10 +112,6 @@ import kotlin.concurrent.write
 internal fun composedSessionPrompt(role: SessionRole, composed: () -> String): String =
     if (role == SessionRole.orchestrator) betaMasterPrompt()
     else composed() + "\n\n" + com.mindtravel.reduction.runtime.api.prompt.ModelText.text("harness/superagent-beta/worker/delivery")
-
-/** Every authorized folder reaches an executor with its own writable flag. */
-internal fun workspaceCommandMounts(authorized: List<WorkspaceAccess>): List<WorkspaceCommandMount> =
-    authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
 
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
@@ -327,14 +322,13 @@ internal class DesktopSuperAgent(
                     val saved = runtime.store.settings().executor
                     val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
                     check(root.isDirectory)
-                    val authorized = WorkspaceAccess.readAll(settings(), execution.platform::localPath)
-                    val directoryAccess = authorized.singleOrNull { it.root == binding.root.canonicalPath }
-                        ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), execution.platform::localPath))
-                    val workspaceMounts = workspaceCommandMounts(authorized)
-                    val protectedPaths = beta.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
+                    // The prepare and verify commands run in the ticket's own directory under [root] and
+                    // touch nothing else, so no authorized folder is handed to them. The Windows launcher
+                    // copies every mount it receives; a drive root among them can never be copied.
+                    val protectedPaths = beta.protectedRoots(data, config)
                     // The Windows launcher keeps its private staging under the application's own state
-                    // directory, never in the system temp directory a broad authorization may mount.
-                    desktopCommandAccess(workspaceMounts, root, protectedPaths,
+                    // directory, never in the system temp directory.
+                    desktopCommandAccess(emptyList(), root, protectedPaths,
                         if (execution.platform.windows) File(data, "native-runtime/command-staging") else null) {
                         checkBinding(binding)
                     }

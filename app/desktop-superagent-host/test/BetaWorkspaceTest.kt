@@ -13,7 +13,7 @@ import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
-import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -138,11 +138,11 @@ class BetaWorkspaceTest {
     }
 
     /**
-     * The person wants the executor to read the whole workspace. That means every authorized
-     * folder is mounted, each with its own writable flag, and the card grant is not narrowed to
-     * one workspace's cards. This pins today's beta behaviour so a later change cannot tighten it.
+     * The executor reads every card. The command that prepares and checks a ticket's own directory
+     * receives that work root and no authorized folder: on Windows each mount is copied, and a
+     * person who authorized a drive root would otherwise never get a ticket started.
      */
-    @Test fun betaExecutorMountsEveryAuthorizedFolderAndReadsEveryCard() {
+    @Test fun betaExecutorReadsEveryCardAndDirectoryCommandsMountOnlyTheWorkRoot() {
         val data = folder.newFolder("data")
         val config = folder.newFolder("config")
         val writable = folder.newFolder("reduction")
@@ -159,14 +159,12 @@ class BetaWorkspaceTest {
             assertNull("the executor reads every card, not only one workspace's cards", grant.cardNames)
             assertTrue(grant.card.containsAll(setOf("read", "deliver", "edit")))
 
-            val authorized = WorkspaceAccess.readAll(beta.effectiveSettings(settings), { File(it) })
-            val mounts = workspaceCommandMounts(authorized)
-            val byPath = mounts.associate { it.directory.canonicalFile to it.writable }
-            assertEquals("every authorized folder is mounted",
-                setOf(writable.canonicalFile, readOnly.canonicalFile, beta.root.canonicalFile), byPath.keys)
-            assertTrue("a writable folder stays writable for the executor", byPath.getValue(writable.canonicalFile))
-            assertFalse("a read-only folder stays read-only for the executor", byPath.getValue(readOnly.canonicalFile))
-            assertTrue("the hidden workspace root stays writable", byPath.getValue(beta.root.canonicalFile))
+            val work = File(beta.root, "work").apply { mkdirs() }
+            val access = desktopCommandAccess(emptyList(), work, beta.protectedRoots(data, config),
+                File(data, "native-runtime/command-staging")) {}
+            assertEquals("only the ticket work root is mounted, writable",
+                listOf(work.canonicalFile to true), access.mounts.map { it.directory.canonicalFile to it.writable })
+            assertTrue("nothing protected lies inside the work root", access.excluded.isEmpty())
         } finally { owner.close() }
     }
 
