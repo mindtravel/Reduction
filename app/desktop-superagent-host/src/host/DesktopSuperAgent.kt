@@ -542,13 +542,14 @@ internal class DesktopSuperAgent(
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
     private fun reconcileWorkspaceAccess(snapshot: AppSettings) {
         if (!execution.platform.windows) return
-        // Ticket drafts live under this one application work root. Register it once with the
-        // settings snapshot so a command never pays for authorization.
-        val workRoot = File(data, "native-runtime/superagent-workspaces").canonicalFile
+        // Every ticket's draft is a folder under this one root. Register exactly it, once, so a
+        // command never pays for authorization and the application's own databases beside it
+        // (sessions, orchestrator, delivery) stay outside what a worker may write.
+        val workRoot = File(beta.stateDirectory, "work").canonicalFile
         workRoot.mkdirs()
-        val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath) +
-            listOf(WorkspaceAccess(workRoot.path, writable = true, excluded = emptyList()),
-                WorkspaceAccess(beta.root.canonicalPath, writable = true, excluded = emptyList()))
+        val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
+            .filterNot { it.root == beta.root.canonicalPath } +
+            WorkspaceAccess(workRoot.path, writable = true, excluded = emptyList())
         val signature = authorized.joinToString("\u0000") {
             it.root + "|" + it.writable + "|" + it.excluded.joinToString(",")
         }
