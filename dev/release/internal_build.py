@@ -33,18 +33,29 @@ MODELS = {
     "kws-chinese.tar.bz2": None,
 }
 HASH = re.compile(r"[0-9a-f]{64}")
-QUICK_UI_STAGES_V1 = ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility")
-QUICK_UI_STAGES_V2 = (*QUICK_UI_STAGES_V1, "chat-composer")
-QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer",
-                   "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply")
-QUICK_UI_STAGES_V4 = (*QUICK_UI_STAGES, "card-directory")
-QUICK_UI_STAGES_V5 = (*QUICK_UI_STAGES_V4, "card-directory-workspaces")
-QUICK_UI_STAGES_V6 = (*QUICK_UI_STAGES_V5, "dividers")
-# The question inbox left with the two-layer chain; schema 7 is schema 6 without that stage.
-QUICK_UI_STAGES_V7 = tuple(stage for stage in QUICK_UI_STAGES_V6 if stage != "question-inbox")
-QUICK_UI_STAGES_V8 = (*QUICK_UI_STAGES_V7, "card-render-performance")
-QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4,
-                          5: QUICK_UI_STAGES_V5, 6: QUICK_UI_STAGES_V6, 7: QUICK_UI_STAGES_V7, 8: QUICK_UI_STAGES_V8}
+QUICK_UI_MANIFEST = Path(__file__).resolve().parents[2] / "dev/checks/integration/ui-stages.json"
+
+
+def quick_stage_manifest(path=QUICK_UI_MANIFEST):
+    """The one quick UI stage list; the pipeline and this verifier both read it."""
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError("Cannot read quick UI stage list {}: {}".format(path, error)) from error
+    versions = data.get("versions") if isinstance(data, dict) else None
+    legacy = data.get("legacy") if isinstance(data, dict) else None
+    current = data.get("current") if isinstance(data, dict) else None
+    require(type(current) is int and isinstance(versions, dict) and isinstance(legacy, list)
+            and all(type(number) is int for number in legacy)
+            and str(current) in versions and {str(number) for number in legacy} <= set(versions)
+            and all(isinstance(rows, list) and rows and len(set(rows)) == len(rows)
+                    and all(isinstance(stage, str) and stage for stage in rows)
+                    for rows in versions.values()),
+            "Invalid quick UI stage list: " + str(path))
+    return data
+
+
 RANK = {"unpack": 0, "materialize": 1, "gradle": 2, "platformVerification": 3,
         "frontend": 4, "windows": 5, "seal": 6}
 RESUME_FIELDS = {
@@ -329,19 +340,22 @@ def print_gate_summary(record):
         print("NOT RUN {}: {}".format(row.get("task"), row.get("reason", "")), flush=True)
 
 
-def verify_quick_report(evidence, *, allow_legacy=False):
+def verify_quick_report(evidence, *, allow_legacy=False, manifest_path=None):
     path = evidence / "report.json"
     require(path.is_file() and path.resolve() == path, "Missing or linked quick UI report")
     raw = path.read_bytes()
     report = json.loads(raw)
+    data = quick_stage_manifest(manifest_path or QUICK_UI_MANIFEST)
+    versions = data["versions"]
+    legacy = {str(number) for number in data["legacy"]}
     # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
-    schemas = (1, 2) if allow_legacy else (3, 4, 5, 6, 7, 8)
+    allowed = legacy if allow_legacy else set(versions) - legacy
     require(isinstance(report, dict) and type(report.get("schema")) is int
-            and report["schema"] in schemas
+            and str(report["schema"]) in allowed
             and report.get("mode") == "quick" and report.get("status") == "passed",
             "Expected a passing quick UI report")
     stages = report.get("stages")
-    required = QUICK_UI_STAGE_SCHEMAS[report["schema"]]
+    required = versions[str(report["schema"])]
     require(isinstance(stages, list) and len(stages) == len(required)
             and all(isinstance(step, dict) and step.get("id") in required
                     and step.get("status") == "passed" for step in stages)
