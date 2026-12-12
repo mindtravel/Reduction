@@ -7,7 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -20,6 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * Edge numbers refer to docs/plugin/standard/voice/doubao-realtime.md.
  */
 class DoubaoRealtimeTest {
+
+    /** A turn that can no longer complete must fail the test, never hang the build. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(10)
 
     @Test
     fun rt01rt04rt06rt09PartialsReplaceAndFinishJoinsTheCompletedSentences() {

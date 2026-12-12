@@ -3,7 +3,9 @@ package com.mindtravel.reduction.plugin.device.desktopcapture
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -13,6 +15,9 @@ import java.util.UUID
  * share the same routing, and switching back never connects the realtime provider again.
  */
 class StreamingCaptureRoutingTest {
+
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(10)
 
     private class FakeStreaming(val wav: ByteArray) : StreamingCapture {
         val calls = mutableListOf<String>()

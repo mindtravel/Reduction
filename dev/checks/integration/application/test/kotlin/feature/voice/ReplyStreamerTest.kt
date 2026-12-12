@@ -14,13 +14,18 @@ import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ReplyStreamerTest {
+
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(10)
 
     private class Synth : AudioGateway {
         val oldStarted = CountDownLatch(1)
