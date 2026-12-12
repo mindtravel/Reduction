@@ -86,6 +86,8 @@ try {
     await page.click('#settingsBtn');
     await waitReady();
   };
+  // The person named the two choices; the page shows exactly these.
+  const optionNames = () => page.$$eval('#voiceServiceSelect option', all => all.map(option => option.textContent));
   async function groupHidden(selector) {
     return page.$eval(selector, el => el.hidden || getComputedStyle(el).display === 'none');
   }
@@ -95,6 +97,8 @@ try {
   }
 
   await openSettings();
+
+  assert.deepEqual(await optionNames(), ['语音与朗读', '实时语音']);
   assert.equal(await page.$eval('#voiceServiceSelect', el => el.value), 'separate');
   assert.equal(await groupHidden('[data-voice-service-panel="doubao"]'), true);
   assert.equal(await groupHidden('[data-local-api="asr"]'), false);
