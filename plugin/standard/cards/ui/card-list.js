@@ -192,7 +192,11 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
       button.dataset.name = card.id;
       button.onclick = () => openDocument({ kind: 'card', name: card.id });
     }
-    for(const name of [...folder.folders.keys()].sort((a,b)=>a.localeCompare(b,'zh'))) {
+    // A first-level folder offered by an extension is bound to a disk directory. It leads the
+    // directory; ordinary card folders follow. Both groups keep their name order.
+    const pinned = depth === 0 ? new Set(firstLevelFolderNames()) : null;
+    const rank = name => pinned?.has(name) ? 0 : 1;
+    for(const name of [...folder.folders.keys()].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b,'zh'))) {
       const inner = folder.folders.get(name);
       const head = branch(parent,name,depth,'folder:'+inner.path,opened.has(inner.path),expand=>{
         if(expand) opened.add(inner.path); else opened.delete(inner.path);
