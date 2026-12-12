@@ -545,6 +545,35 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn("ALPHA", output)
         self.assertEqual("secret", (outside / "secret.txt").read_text(encoding="utf-8"))
 
+    def test_shell_runs_in_a_source_checkout_with_links_and_many_files(self):
+        # The shape that could never start under the copying launcher: a real checkout holds
+        # thousands of files and tool folders full of links (node_modules/.bin, a virtualenv).
+        for index in range(3000):
+            folder = self.workspace / "src" / f"m{index // 300}"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"f{index}.kt").write_text("x", encoding="utf-8")
+        outside = self.base / "tool-store"
+        outside.mkdir()
+        (outside / "node.exe").write_text("outside", encoding="utf-8")
+        tools = self.workspace / ".tools" / "node_modules" / ".bin"
+        tools.mkdir(parents=True)
+        cmd = Path(os.environ["SystemRoot"], "System32/cmd.exe")
+        subprocess.run([cmd, "/c", "mklink", "/J", str(self.workspace / ".venv"), str(outside)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        linked = subprocess.run([cmd, "/c", "mklink", str(tools / "node"), str(outside / "node.exe")],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        began = time.monotonic()
+        output = self.shell(
+            'ls src | wc -l; cat src/m0/f0.kt; echo; printf made > src/new.kt && echo WROTE; '
+            'cat .venv/node.exe 2>/dev/null && echo LINK_READ || echo link_denied')
+        elapsed = time.monotonic() - began
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        self.assertEqual(["10", "x", "WROTE", "link_denied"], lines)
+        self.assertEqual("made", (self.workspace / "src" / "new.kt").read_text(encoding="utf-8"))
+        self.assertLess(elapsed, 30, "the first command in a checkout must not scale like a copy")
+        if not linked:
+            self.skipTest("file symbolic links need a privilege this account lacks; the junction case ran")
+
     def test_shell_revocation_removes_a_dropped_workspace(self):
         mount = [dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])]
         first = self.shell('cat "/workspace-also/旁 边/beta.txt"', mounts=mount)
