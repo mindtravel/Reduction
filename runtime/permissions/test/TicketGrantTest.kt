@@ -104,6 +104,7 @@ class TicketGrantTest {
         val readOnly = grant().readOnly()
         assertEquals(TicketGrant.READ_ONLY_GROUPS, readOnly.groups)
         assertTrue(readOnly.permitsGroup("card.read"))
+        assertTrue(readOnly.permitsGroup("workspace.read"))
         assertFalse(readOnly.permitsGroup("card.mutate"))
         assertFalse(readOnly.permitsCapability("shell"))
         assertFalse(readOnly.permitsCard("edit", "研究/结果"))
@@ -120,7 +121,7 @@ class TicketGrantTest {
         val explicit = grant(capabilities = setOf("orchestrator_route", "read_card", "shell"))
         val readOnly = explicit.readOnly()
         assertEquals(emptySet<String>(), readOnly.capabilities)
-        // The main session's authority is the same two groups for every grant.
+        // The main session's authority is the same read-only groups for every grant.
         assertEquals(TicketGrant.READ_ONLY_GROUPS, readOnly.groups)
         assertFalse(readOnly.permitsGroup("workspace.mutate"))
     }

@@ -105,7 +105,9 @@ data class ToolBinding(
     /** The ticket's workspace names; empty means the ticket named none. */
     val workspaces: () -> List<String> = { emptyList() },
     /** The ticket authorization carrying groups; null keeps the legacy workspace-only gate. */
-    val ticketGrant: (() -> TicketGrant)? = null
+    val ticketGrant: (() -> TicketGrant)? = null,
+    /** The main session reads every authorized folder by name and never writes one. */
+    val main: Boolean = false
 )
 
 /** The provider may dispatch a nested call only during an outstanding invocation on this context. */

@@ -15,7 +15,7 @@ class WorkspaceSummaryTool(
     private val project: String,
     private val now: () -> Long = System::currentTimeMillis
 ) : ChatTool {
-    override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.WORKSPACE,
         resources = setOf(CapabilityResource.PATHS))
     override val spec: ToolSpec get() = specification
 

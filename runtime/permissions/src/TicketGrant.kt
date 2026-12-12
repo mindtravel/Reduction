@@ -59,8 +59,8 @@ data class TicketGrant(
         /** The harness group a main session carries; members are registered by the harness. */
         const val HARNESS_MAIN = "harness.main.read"
 
-        /** The main session's whole authority: its own reads and the card library's reads. */
-        val READ_ONLY_GROUPS: Set<String> = linkedSetOf(HARNESS_MAIN, "card.read")
+        /** The main session's whole authority: its own reads, card reads and every workspace's reads. */
+        val READ_ONLY_GROUPS: Set<String> = linkedSetOf(HARNESS_MAIN, "card.read", "workspace.read")
 
         /** The groups a fresh ticket's executor carries; members are registered by the providers. */
         val WORKER_GROUPS: Set<String> = linkedSetOf(

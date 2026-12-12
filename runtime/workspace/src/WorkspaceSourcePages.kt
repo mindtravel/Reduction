@@ -19,8 +19,15 @@ import java.security.MessageDigest
 class WorkspaceSourcePages(
     root: File,
     private val authorize: (File) -> File,
-    private val checkActive: () -> Unit
+    private val checkActive: () -> Unit,
+    /** The workspace name a multi-workspace reader exposes; blank keeps the existing refs. */
+    private val mount: String = ""
 ) {
+    init {
+        require(mount.isEmpty() || mount.none { it == '/' || it == '\\' || it.isISOControl() }) {
+            "工作区名不能包含分隔符或控制字符：$mount"
+        }
+    }
     private val base = root.toPath().toRealPath()
     private data class Entry(val name: String, val directory: Boolean)
     private val sha = Regex("[0-9a-f]{64}")
@@ -188,7 +195,8 @@ class WorkspaceSourcePages(
         val items = directory.getJSONArray("entries").objects().map { entry ->
             val name = entry.getString("name")
             val isDirectory = entry.getString("kind") == "directory"
-            val target = if (isDirectory) entry.getString("ref") else listOf(relative,name).filter(String::isNotEmpty).joinToString("/")
+            val target = if (isDirectory) entry.getString("ref") else
+                listOf(mount, relative, name).filter(String::isNotEmpty).joinToString("/")
             JSONObject().put("name",name).put("ref",target).put("directory",isDirectory)
         }
         return JSONObject().put("items",JSONArray(items)).put("ref",directory.getString("ref")).put("path",relative).apply {
@@ -218,8 +226,8 @@ class WorkspaceSourcePages(
                 (before.size() != after.size() || before.lastModifiedTime() != after.lastModifiedTime()))
                 throw ToolProblem("version_conflict","源码已变化，请从头读取")
             val current = result.getString("sha256")
-            val suffix = if (relative.isEmpty()) "" else "/$relative"
-            return result.put("path",relative).put("ref","$ROOT/version/$current$suffix")
+            val suffix = listOf(mount, relative).filter(String::isNotEmpty).joinToString("/")
+            return result.put("path",relative).put("ref","$ROOT/version/$current" + if (suffix.isEmpty()) "" else "/$suffix")
         } catch (_: CharacterCodingException) {
             throw IllegalArgumentException("请选择 UTF-8 文本文件")
         } catch (_: IOException) {
@@ -230,14 +238,22 @@ class WorkspaceSourcePages(
     private fun sourceReference(ref: String): Pair<String, String?> {
         require(handles(ref)) { "未知项目源码引用" }
         val tail = ref.removePrefix(ROOT)
+        fun withoutMount(rest: String): String = when {
+            mount.isEmpty() -> rest
+            rest == mount -> ""
+            rest.startsWith("$mount/") -> rest.removePrefix("$mount/")
+            else -> throw IllegalArgumentException("未知项目源码引用")
+        }
         return when {
             tail.isEmpty() -> "" to null
-            tail.startsWith("/path/") -> tail.removePrefix("/path/").also { require(it.isNotEmpty()) } to null
+            tail.startsWith("/path/") -> withoutMount(tail.removePrefix("/path/")).also {
+                require(it.isNotEmpty() || mount.isNotEmpty()) { "未知项目源码引用" }
+            } to null
             tail.startsWith("/version/") -> {
                 val versioned = tail.removePrefix("/version/")
                 val revision = versioned.substringBefore('/')
                 require(sha.matches(revision)) { "源码版本引用无效" }
-                versioned.substringAfter('/', "") to revision
+                withoutMount(versioned.substringAfter('/', "")) to revision
             }
             else -> throw IllegalArgumentException("未知项目源码引用")
         }
@@ -269,7 +285,8 @@ class WorkspaceSourcePages(
         require(offset <= entries.size) { "目录读取位置无效" }
         val end = minOf(offset.toLong()+DIRECTORY_PAGE,entries.size.toLong()).toInt()
         val rows = entries.subList(offset,end).map { entry ->
-            val path = if (relative.isEmpty()) entry.name else "$relative/${entry.name}"
+            val inner = if (relative.isEmpty()) entry.name else "$relative/${entry.name}"
+            val path = listOf(mount, inner).filter(String::isNotEmpty).joinToString("/")
             JSONObject().put("name",entry.name).put("kind",if (entry.directory) "directory" else "file").put("ref","$ROOT/path/$path")
         }
         return JSONObject().put("kind","directory").put("total",entries.size).put("entries",JSONArray(rows))

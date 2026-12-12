@@ -165,7 +165,8 @@ internal class WorkspaceToolBindings(
                 workspaces = { workspaceTicket?.let { runtime.store.tickets.get(it) }?.let(ticketWorkspaces) ?: emptyList() },
                 shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
                 shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
-                processStarted = started, diagnostic = trace, workRecord = artifacts
+                processStarted = started, diagnostic = trace, workRecord = artifacts,
+                main = main
             )))
         }
         fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,
@@ -342,7 +343,17 @@ internal class WorkspaceToolBindings(
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, { harnessAllows("subagent") }, ::assignmentActive)
                     }).also { record(intent,it) }
                 }
-                val target=Listing().owner(call.name)
+                val listing=Listing()
+                if(listing.all.none { it.name==call.name }) {
+                    // A tool the role's groups do not grant is refused by the one decision function,
+                    // even when a caller reaches execution without the model seeing a declaration.
+                    val denied=runCatching { native().authorize(call) }.exceptionOrNull()
+                    val result=HarnessToolResult((denied as? ToolProblem)?.message ?: "工具未授权：${call.name}",
+                        false, (denied as? ToolProblem)?.code ?: "denied")
+                    receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
+                    return result
+                }
+                val target=listing.owner(call.name)
                 if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
                     val denied=HarnessToolResult(reason,false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())

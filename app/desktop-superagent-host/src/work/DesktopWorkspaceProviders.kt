@@ -14,10 +14,13 @@ import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchToo
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.PdfSource
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.tool.ToolFactory
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+import com.mindtravel.reduction.runtime.workspace.WorkspaceNamedSources
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
@@ -64,12 +67,20 @@ fun workspaceToolFactory(
     // workspaces plus its draft/inputs. The same ticketWorkspaceLayout decides both, so the two
     // routes cannot disagree about which folders a ticket can touch.
     val reachable: () -> List<Pair<Path, Boolean>> = {
-        val layout = ticketFileLayout(binding.workspaces(), settings, platform::localPath, work)
-        // A ticket with no workspace reads its own draft. The harness's bound root stays readable
-        // (it is not one of the person's folders); an authorized folder the ticket did not name
-        // does not enter this list.
-        val bound = if (binding.workspaces().isEmpty()) listOf(root.toPath() to false) else emptyList()
-        bound + (listOf(layout.workspace) + layout.also).map { it.source to it.writable } + (work.toPath() to true)
+        if (binding.main) {
+            // The main session reads every authorized folder and none of the application's own
+            // directories; its hidden harness root is not one of the person's workspaces.
+            settings().agentDirectories
+                .filter { it.projectId.isNotBlank() && it.path.isNotBlank() && it.projectId != binding.project }
+                .map { platform.localPath(it.path).toPath() to false }
+        } else {
+            val layout = ticketFileLayout(binding.workspaces(), settings, platform::localPath, work)
+            // A ticket with no workspace reads its own draft. The harness's bound root stays readable
+            // (it is not one of the person's folders); an authorized folder the ticket did not name
+            // does not enter this list.
+            val bound = if (binding.workspaces().isEmpty()) listOf(root.toPath() to false) else emptyList()
+            bound + (listOf(layout.workspace) + layout.also).map { it.source to it.writable } + (work.toPath() to true)
+        }
     }
     val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories,
         roots = reachable, bindingRoots = roots, scratchRoots = { listOf(work.toPath()) },
@@ -112,15 +123,28 @@ fun workspaceToolFactory(
         val primary = if (binding.workspaces().isEmpty()) root else layout.workspace.source.toFile()
         return WorkspaceSourcePages(primary, policy::requireFile, check)
     }
+    // The main session names a workspace the same way it does when dispatching; a worker reads the
+    // one ticket layout. Both are the same read tool and the same source pages.
+    fun namedPages(): WorkspaceNamedSources? {
+        if (!binding.main) return null
+        val roots = settings().agentDirectories
+            .filter { it.projectId.isNotBlank() && it.path.isNotBlank() && it.projectId != binding.project }
+            .map { it.projectId to platform.localPath(it.path) }
+        return WorkspaceNamedSources(roots, policy::requireFile, check)
+    }
+    fun workspacePage(ref: String, offset: Int): JSONObject =
+        namedPages()?.page(ref, offset) ?: pages().page(ref, offset)
+    fun workspacePdf(ref: String, inspect: (PdfSource) -> ToolExecution): ToolExecution =
+        namedPages()?.inspectPdf(ref, inspect) ?: pages().inspectPdf(ref, inspect)
     val read = WorkspaceReadTool(
-        workspacePage = { ref, offset -> pages().page(ref, offset) },
+        workspacePage = { ref, offset -> workspacePage(ref, offset) },
         paper = { id ->
             if (!allowed("arxiv_pdf")) throw ToolProblem("permission", "工作区没有论文读取授权")
             val bound = research ?: throw ToolProblem("unavailable", "当前调用缺少论文存档上下文")
             bound.paperSource({ allowed("arxiv_pdf") }, id)
         },
         attachment = { name, selector -> policy.requireRead(name); tool.pdfAttachment(name, selector) },
-        filePdf = { ref, inspect -> pages().inspectPdf(ref, inspect) },
+        filePdf = { ref, inspect -> workspacePdf(ref, inspect) },
         imageEncoder = com.mindtravel.reduction.platform.desktopcommon.DesktopRasterImageEncoder()
     )
     val cardReads = CardReadTools({ cards }, {

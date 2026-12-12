@@ -42,12 +42,17 @@ import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
+import com.mindtravel.reduction.runtime.tool.registry.ToolAuthorization
+import com.mindtravel.reduction.runtime.tool.registry.ToolDecision
+import com.mindtravel.reduction.runtime.tool.registry.ToolDenial
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
@@ -157,6 +162,9 @@ class BetaDispatchIntegrationTest {
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
+        val masterRounds = java.util.concurrent.atomic.AtomicInteger()
+        /** A tool the master calls in its first round, with these arguments. */
+        @Volatile var masterCallsFirst: Pair<String, String>? = null
         val workerGate = CountDownLatch(1)
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var workerMalformedFirst = false
@@ -178,6 +186,13 @@ class BetaDispatchIntegrationTest {
                 masterMessages += lastUser
                 masterImages += request.messages.lastOrNull { it.role == Role.USER }?.images.orEmpty()
                 masterTools += request.tools.map { it.name }
+                val first = masterCallsFirst
+                if (first != null && masterRounds.incrementAndGet() == 1) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 val prompt = runCatching { JSONObject(lastUser) }.getOrNull()
                 when {
                     lastUser.contains("\"kind\":\"worker_report\"") -> {
@@ -615,6 +630,124 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    /** The master reads a named workspace through the same `read` the worker uses. */
+    @Test fun theMasterReadsAFileInAnAuthorizedWorkspaceByName() {
+        val lab = folder.newFolder("master-read-lab").canonicalFile
+        File(lab, "hello.md").writeText("master-read-sentinel")
+        fixture("master-read", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.masterCallsFirst = "read" to
+                JSONObject().put("ref", "workspace/source/path/lab/hello.md").toString()
+            h.submit("读一下实验室的文件")
+            h.await("the master read a file") { h.masterToolResults().any { it.contains("master-read-sentinel") } }
+            val result = h.masterToolResults().first { it.contains("master-read-sentinel") }
+            assertFalse("the master must not receive the disk path: $result", result.contains(lab.path))
+        }
+    }
+
+    /** The root reference lists the person's workspace names and no disk path. */
+    @Test fun theMasterListsWorkspaceNamesAtTheRoot() {
+        val lab = folder.newFolder("master-root-lab").canonicalFile
+        val papers = folder.newFolder("master-root-papers").canonicalFile
+        File(lab, "lab.md").writeText("lab")
+        File(papers, "papers.md").writeText("papers")
+        fixture("master-root", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.masterCallsFirst = "read" to JSONObject().put("ref", "workspace/source").toString()
+            h.submit("有哪些工作区")
+            h.await("the master listed the workspace names") {
+                h.masterToolResults().any { it.contains("\"name\":\"lab\"") && it.contains("\"name\":\"papers\"") }
+            }
+            val result = h.masterToolResults().first { it.contains("\"name\":\"lab\"") }
+            assertFalse("the root listing exposed a disk path: $result", result.contains(lab.path))
+            assertTrue("the root listing did not page itself: $result", result.contains("\"kind\":\"directory\""))
+        }
+    }
+
+    /** A folder the person did not authorize is not addressable by name. */
+    @Test fun theMasterCannotReadAnUnauthorizedFolder() {
+        val lab = folder.newFolder("master-secret-lab").canonicalFile
+        File(lab, "hello.md").writeText("authorized-sentinel")
+        val secret = folder.newFolder("master-secret-outside").canonicalFile
+        File(secret, "secret.md").writeText("outside-sentinel")
+        fixture("master-secret", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.masterCallsFirst = "read" to
+                JSONObject().put("ref", "workspace/source/path/secret/secret.md").toString()
+            h.submit("读一下 secret 文件夹")
+            h.await("the master received the refusal") {
+                h.masterToolResults().any { it.contains("不存在或未授权") }
+            }
+            assertTrue(h.masterToolResults().none { it.contains("outside-sentinel") })
+        }
+    }
+
+    /** Private folders and credential-shaped files stay hidden inside an authorized workspace. */
+    @Test fun theMasterCannotReadPrivateFilesInsideAWorkspace() {
+        val lab = folder.newFolder("master-private-lab").canonicalFile
+        File(lab, ".ssh").mkdirs()
+        File(lab, ".ssh/id_rsa").writeText("private-key-sentinel")
+        File(lab, "notes.md").writeText("notes-sentinel")
+        fixture("master-private", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+            h.gateway.masterCallsFirst = "read" to
+                JSONObject().put("ref", "workspace/source/path/lab/.ssh/id_rsa").toString()
+            h.submit("读一下实验室里的密钥")
+            h.await("the master received the refusal") { h.masterToolResults().isNotEmpty() }
+            assertTrue(h.masterToolResults().none { it.contains("private-key-sentinel") })
+        }
+    }
+
+    /** A drive root is listed one page at a time; a nested folder is not walked. */
+    @Test fun theMasterListsAnAuthorizedDriveRootInBoundedTime() {
+        val drive = folder.newFolder("master-drive-root").canonicalFile
+        repeat(45) { File(drive, "file-$it.txt").writeText("entry") }
+        File(drive, "nested").mkdirs()
+        File(drive, "nested/deep.txt").writeText("deep-sentinel")
+        fixture("master-drive", directories = listOf(AgentDirectory(drive.path, true, projectId = "drive"))).use { h ->
+            h.gateway.masterCallsFirst = "read" to
+                JSONObject().put("ref", "workspace/source/path/drive").toString()
+            val started = System.nanoTime()
+            h.submit("列一下这个盘")
+            h.await("the master listed the drive root", timeoutMs = 10_000) {
+                h.masterToolResults().any { it.contains("file-0.txt") }
+            }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("listing the drive root took ${elapsedMs}ms", elapsedMs < 5_000)
+            val result = h.masterToolResults().first { it.contains("file-0.txt") }
+            assertTrue("the first page must be bounded: $result", result.contains("\"nextOffset\""))
+            assertFalse("listing must not walk a nested folder: $result", result.contains("deep-sentinel"))
+        }
+    }
+
+    /**
+     * The master's read-only groups carry the two read tools and still refuse every write group.
+     * This is the same grant and the same decision function the real master session uses.
+     */
+    @Test fun writeToolsStayOutOfTheMasterByGroupNotByName() {
+        fixture("master-write-groups").use { h ->
+            h.submit("帮我整理卡片")
+            h.await("master tools") { h.gateway.masterTools.isNotEmpty() }
+            val offered = h.gateway.masterTools.first().toSet()
+            assertTrue(offered.containsAll(setOf("read", "workspace_summary")))
+            assertTrue("no write tool may be offered: $offered",
+                offered.none { it in setOf("card", "shell", "todo", "job_kill", "subagent") })
+
+            val known = setOf("harness.main.read", "card.read", "card.mutate", "workspace.read",
+                "workspace.mutate", "harness.worker.mutate", "plugin.read", "plugin.mutate")
+            val grant = TicketGrant.readOnly()
+            for ((groupId, tool) in listOf(
+                "workspace.mutate" to "shell",
+                "card.mutate" to "card",
+                "harness.worker.mutate" to "todo")) {
+                val group = ToolGroup(groupId, if (groupId.startsWith("card")) CapabilityProvider.CARD
+                    else if (groupId.startsWith("harness")) CapabilityProvider.HARNESS
+                    else CapabilityProvider.WORKSPACE, CapabilityRisk.MUTATE, setOf(tool))
+                val decision = ToolAuthorization.decide(grant, group, tool, known)
+                assertEquals("$tool was not refused by its group: $decision", ToolDenial.GROUP_NOT_GRANTED,
+                    (decision as ToolDecision.Denied).reason)
+            }
+        }
+    }
+
     /** TW02/TW06: an accept without workspaces stores an empty list and the worker lands in its draft. */
     @Test fun tw02AcceptWithoutWorkspacesLeavesTheWorkerInItsDraft() {
         fixture("tw02").use { h ->
@@ -994,9 +1127,10 @@ class BetaDispatchIntegrationTest {
     }
 
     /**
-     * Baseline recorded before tools became groups: the master is offered six tools and the
-     * worker these twenty-three. The move to groups must not change either set (card_files is
-     * not registered by any provider in this build, so it is absent from both sides).
+     * Baseline recorded before tools became groups: the master keeps its six dispatch/read tools
+     * and gains the two read-only workspace tools its `workspace.read` group carries; the worker
+     * keeps these twenty-three. card_files is not registered by any provider in this build, so it
+     * is absent from both sides.
      */
     @Test fun theMasterAndWorkerAreOfferedTheSameToolSetsAsBeforeGroups() {
         fixture("tool-groups-baseline").use { h ->
@@ -1006,7 +1140,7 @@ class BetaDispatchIntegrationTest {
             h.await("worker tools") { h.gateway.workerTools.isNotEmpty() }
             assertEquals(
                 setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                    "search_cards", "read_card", "submit_reply"),
+                    "search_cards", "read_card", "submit_reply", "read", "workspace_summary"),
                 h.gateway.masterTools.first().toSet())
             assertEquals(
                 setOf(
@@ -1091,7 +1225,8 @@ class BetaDispatchIntegrationTest {
 
 
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                "search_cards", "read_card", "submit_reply"), h.gateway.masterTools.single().toSet())
+                "search_cards", "read_card", "submit_reply", "read", "workspace_summary"),
+                h.gateway.masterTools.single().toSet())
             assertEquals(betaMasterPrompt(), h.gateway.masterSystemPrompts.first())
             assertFalse("the orchestrator must not receive the worker delivery rule",
                 h.gateway.masterSystemPrompts.first().contains(ModelText.text("harness/superagent-beta/worker/delivery")))
