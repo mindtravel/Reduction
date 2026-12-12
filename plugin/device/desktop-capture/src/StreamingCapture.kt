@@ -1,0 +1,21 @@
+package com.mindtravel.reduction.plugin.device.desktopcapture
+
+/**
+ * The realtime speech chain's microphone side. It is independent of [DesktopRealtimeCapture]:
+ * that one lets a remote model answer, this one only turns a press-to-talk utterance into text.
+ * The host supplies the native recording, the provider and where partial/final text goes.
+ */
+interface StreamingCapture {
+    /** True when the voice-service choice is the realtime chain and it has a credential. */
+    fun enabled(): Boolean
+
+    /** Starts the microphone and the provider session for [captureId]. */
+    fun open(ownerId: String, owner: CaptureOwner, captureId: String, purpose: CapturePurpose): CaptureRecording
+
+    /** Ends the utterance, waits for the provider's final text and hands it to the host. */
+    fun finish(captureId: String)
+
+    fun cancel(captureId: String)
+
+    fun releaseOwner(owner: String)
+}

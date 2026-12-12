@@ -191,6 +191,12 @@ try {
   ]), {tasks: superagentTasks});
   try {
     await waitState(pageA, 'reduction', 'Decorated');
+    const folderOrder = await pageA.$$eval('#cardList .card-folder[data-depth="0"]',
+      rows => rows.map(row => row.dataset.folder));
+    assert.deepEqual(folderOrder.slice(0, 3), ['empty', 'reduction', 'study'],
+      'folders bound to a disk directory lead the directory');
+    assert(folderOrder.slice(3).every(name => !['empty', 'reduction', 'study'].includes(name)),
+      'unbound card folders follow the bound folders');
     const tabs = await pageA.$$eval('.topbar .tabs .tab', nodes => nodes.map(node => node.textContent.trim()));
     assert.deepEqual(tabs, ['对话', '任务'], 'the desktop top bar is 对话 and 任务');
     assert.equal(tabs.includes('卡片'), false, 'there is no top-level 卡片 tab on the desktop');

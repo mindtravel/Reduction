@@ -21,6 +21,7 @@ sealed class PetCaptureClient : IDisposable {
   volatile bool disposed, quitting, discardRequested, uncertainRelease;
   volatile PetCapturePhase phase;
   volatile string captureId;
+  volatile bool streamingMode;
   string ownerId, epoch, token, mode;
   bool renewEnabled;
   long sequence;
@@ -41,6 +42,7 @@ sealed class PetCaptureClient : IDisposable {
     if (quitting || Active) return;
     string id = captureId = Guid.NewGuid().ToString();
     mode = dictate ? "Dictation" : "Chat";
+    streamingMode = false;
     discardRequested = false;
     phase = PetCapturePhase.Opening;
     Queue(delegate {
@@ -75,7 +77,7 @@ sealed class PetCaptureClient : IDisposable {
         if (state == "Released") {
           if (decision == "Discarded") { Complete(id); return; }
           if (discardRequested) Command("Discard",id,null);
-          else { Command("CommitSend",id,null); Say("识别中…"); }
+          else { Command("CommitSend",id,null); if (!streamingMode) Say("识别中…"); }
           Complete(id); return;
         }
         if (discardRequested && decision != "Discarded") Command("Discard",id,null);
@@ -159,13 +161,15 @@ sealed class PetCaptureClient : IDisposable {
     if (captureId == null || quitting) return;
     var item = Capture(response,captureId);
     if (item == null) return;
+    if (Flag(item,"streaming")) streamingMode = true;
     if (Value(item,"decision") == "Discarded" && Value(item,"state") == "Released") {
       string reason = Value(item,"reason");
       Complete(captureId);
       if (reason != "UserCancelled" && reason != "OwnerClosed") Say(Message(reason));
     } else if (Value(item,"state") == "Recording" && phase == PetCapturePhase.Opening) {
       phase = PetCapturePhase.Recording;
-      Say(mode == "Dictation" ? "在听…松开后整理成文字，放进剪贴板" : "在听…松开发送");
+      if (streamingMode) Say(mode == "Dictation" ? "在听…松开后放进剪贴板" : "在听…松开发送");
+      else Say(mode == "Dictation" ? "在听…松开后整理成文字，放进剪贴板" : "在听…松开发送");
     } else if (Value(item,"state") == "ReleaseFailed") throw new InvalidOperationException("录音资源未能释放");
   }
   Dictionary<string,object> Identity(string action, string id) {
@@ -226,6 +230,7 @@ sealed class PetCaptureClient : IDisposable {
     switch(code) {
       case "Busy": return "已有录音正在进行";
       case "NotConfigured": return "先点我一下，在面板的设置里填 API Key";
+      case "RealtimeCredentialRequired": return "先在设置里填豆包 API 密钥";
       case "OpenFailed": case "UnsupportedSource": return "用不了麦克风";
       case "MicrophoneDisconnected": return "所选麦克风未连接";
       case "EmptyAudio": return "没有录到声音";

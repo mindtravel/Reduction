@@ -1,10 +1,15 @@
 // One desktop choice of speech provider. The host owns the value; this view only submits it.
+// It has no button of its own: the settings page's single save action persists this choice too,
+// so pressing the page's "保存" can never silently drop the voice-service record.
 const voiceServiceSelect = document.getElementById('voiceServiceSelect');
-if (voiceServiceSelect && document.documentElement.classList.contains('desktop-client')) {
+const available = Boolean(voiceServiceSelect) && document.documentElement.classList.contains('desktop-client');
+
+let persistChoice = async () => true;
+
+if (available) {
   const status = document.getElementById('voiceServiceStatus');
   const key = document.getElementById('doubaoApiKey');
   const voice = document.getElementById('doubaoVoice');
-  const save = document.getElementById('saveVoiceService');
   const clear = document.getElementById('clearDoubaoKey');
   const panel = document.querySelector('[data-voice-service-panel="doubao"]');
   const separate = document.querySelectorAll('[data-voice-separate]');
@@ -17,12 +22,12 @@ if (voiceServiceSelect && document.documentElement.classList.contains('desktop-c
     panel.hidden = !doubao;
   }
   function refresh() {
-    voiceServiceSelect.disabled = key.disabled = voice.disabled = save.disabled = busy;
-    save.disabled = busy || !saved;
+    voiceServiceSelect.disabled = key.disabled = voice.disabled = busy;
     if (clear) clear.disabled = busy || !saved?.doubaoCredentialSet;
   }
   function render(record) {
     saved = record;
+    document.documentElement.dataset.voiceService = record.service;
     apply(record.service);
     key.value = '';
     key.placeholder = record.doubaoCredentialSet ? '已保存，留空保留' : '未配置';
@@ -47,8 +52,17 @@ if (voiceServiceSelect && document.documentElement.classList.contains('desktop-c
     catch (error) { status.textContent = error.message || '读取语音服务设置失败'; }
     finally { busy = false; refresh(); }
   }
+  function changed() {
+    if (!saved) return true;
+    return voiceServiceSelect.value !== saved.service
+      || voice.value.trim() !== (saved.doubaoVoice || '')
+      || clearRequested || Boolean(key.value);
+  }
   async function persist() {
-    if (busy || !saved) return;
+    if (!saved) { await read(); }
+    if (!saved) throw Error('读取语音服务设置失败，未保存');
+    if (!changed()) return true;
+    if (busy) throw Error('正在读取语音服务设置，请稍后重试');
     const change = {action: 'save', revision: saved.revision, service: voiceServiceSelect.value,
       doubaoVoice: voice.value.trim(),
       credentialAction: clearRequested ? 'clear' : key.value ? 'replace' : 'keep'};
@@ -59,8 +73,11 @@ if (voiceServiceSelect && document.documentElement.classList.contains('desktop-c
       if (value.revision !== saved.revision + 1) throw Error('未收到匹配的语音服务回执');
       render(value);
       status.textContent = '语音服务已保存';
-    } catch (error) { status.textContent = error.message || '保存语音服务失败'; }
-    finally { busy = false; refresh(); }
+      return true;
+    } catch (error) {
+      status.textContent = error.message || '保存语音服务失败';
+      throw error;
+    } finally { busy = false; refresh(); }
   }
   voiceServiceSelect.onchange = () => {
     apply(voiceServiceSelect.value);
@@ -72,10 +89,18 @@ if (voiceServiceSelect && document.documentElement.classList.contains('desktop-c
     key.value = '';
     status.textContent = '移除豆包密钥将在保存后生效';
   };
-  save.onclick = persist;
   const sheet = document.getElementById('settingsSheet');
   if (sheet) new MutationObserver(() => {
     if (!sheet.classList.contains('hidden')) read();
   }).observe(sheet, {attributes: true, attributeFilter: ['class']});
   refresh();
+  // The conversation page needs the same choice to decide whether the recorder needs the
+  // separate speech key and whether release shows "识别中". Read once at startup too.
+  read();
+  persistChoice = persist;
+}
+
+/** Called by the settings page's single save action before the shared settings are written. */
+export async function persistVoiceService() {
+  return persistChoice();
 }

@@ -92,7 +92,9 @@ try {
     return page.$eval(selector, el => el.hidden || getComputedStyle(el).display === 'none');
   }
   async function saveAndWait(text) {
-    await page.click('#saveVoiceService');
+    // The voice-service choice is saved by the page's single save action, not a separate button.
+    await page.waitForSelector('#saveSettings:not([disabled])');
+    await page.click('#saveSettings');
     await page.waitForFunction(expected => document.getElementById('voiceServiceStatus')?.textContent === expected, {}, text);
   }
 
@@ -171,6 +173,19 @@ try {
   assert.equal(await groupHidden('[data-voice-service-panel="doubao"]'), false);
   assert.equal(await page.$eval('#doubaoApiKey', el => el.placeholder), '已保存，留空保留');
   report.scenarios.push('choosing Doubao again shows the retained credential');
+
+  // Real browser: the realtime chain's tentative text replaces the current sentence in the
+  // status line instead of appending to it, and the event path is the app's own Native handler.
+  await page.evaluate(() => window.Native.onVoiceState('LISTENING'));
+  await page.evaluate(() => window.Native.onVoicePartial('我们在讨论'));
+  await page.waitForFunction(() => document.getElementById('status')?.textContent === '我们在讨论');
+  await page.evaluate(() => window.Native.onVoicePartial('我们在讨论报销单'));
+  assert.equal(await page.$eval('#status', el => el.textContent), '我们在讨论报销单',
+    'a partial replaces the earlier tentative text');
+  await page.evaluate(() => window.Native.onVoicePartial(''));
+  assert.equal(await page.$eval('#status', el => el.textContent), '正在听…');
+  await page.evaluate(() => window.Native.onVoiceState('IDLE'));
+  report.scenarios.push('real browser replaces the tentative text while listening');
 
   assert(page.previewErrors.length === 0, page.previewErrors.join('\n'));
   report.status = 'passed';

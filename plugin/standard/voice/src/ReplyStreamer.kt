@@ -26,6 +26,8 @@ class ReplyStreamer(
     private val player: SpeechOutput,
     private val scope: CoroutineScope,
     private val openNativeVoice: (suspend () -> SpeechVoice)? = null,
+    private val streaming: StreamingSpeech? = null,
+    private val streamingActive: () -> Boolean = { false },
     private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }
 ) {
     /** Delivered on the thread of the scope this was given. Exactly one of onDone / onError ends a session that is not stopped. */
@@ -54,6 +56,7 @@ class ReplyStreamer(
         splitter = SentenceSplitter()
         val queue = Channel<String>(Channel.UNLIMITED)
         texts = queue
+        val streamingForReply = streaming?.takeIf { streamingActive() }
 
         val fail = { message: String ->
             if (abort(current)) scope.launch { events.onError(message) }
@@ -80,6 +83,20 @@ class ReplyStreamer(
                 if (voice == "android-system") native = checkNotNull(openNativeVoice) { "此设备不支持安卓原生朗读" }.invoke()
                 var index = 0
                 for (text in queue) {
+                    if (streamingForReply != null) {
+                        // The realtime chain has no whole-sentence cache: the provider gives audio
+                        // pieces while it speaks, and the player hears each one as it arrives.
+                        var first = true
+                        val ok = streamingForReply.speak(text) { chunk ->
+                            if (current != session) return@speak false
+                            val accepted = player.send(chunk, token)
+                            if (accepted && first) { first = false; events.onFirstAudio() }
+                            accepted
+                        }
+                        if (!ok) { streamingForReply.stop(); return@launch }
+                        Logs.add("TTS realtime piece ${index++} chars=${text.length}")
+                        continue
+                    }
                     // Timings go to the log: they show where a pause in speech comes from.
                     val synthStart = System.currentTimeMillis()
                     // Every piece at one loudness: the same as the cues around it.
@@ -104,6 +121,7 @@ class ReplyStreamer(
                             "audio=${audioMs}ms waitedForPlayer=${System.currentTimeMillis() - queueStart}ms"
                     )
                 }
+                if (current == session) streamingForReply?.finish()
                 if (current == session) player.finish(token)
             } catch (t: CancellationException) {
                 throw t
@@ -112,6 +130,7 @@ class ReplyStreamer(
                 Logs.add("TTS synthesis failed: ${t.message}")
                 fail(t.message ?: "TTS 失败")
             } finally {
+                runCatching { streamingForReply?.stop() }
                 try { native?.close() } catch(error:Throwable) { observed.failed(error); throw error }
                 finally { observed.workerEnded(current != session) }
             }
@@ -147,6 +166,7 @@ class ReplyStreamer(
         texts?.close()
         texts = null
         if (wasRunning) Logs.add("TTS stream stopped at ${System.currentTimeMillis()}")
+        streaming?.stop()
         player.stop()
         if(wasRunning && player !is SpeechPlaybackFacts) diagnostic?.observation(SpeechPlaybackFact("stop_returned",false,JSONObject().put("boundary","SpeechOutput.stop")))
     }

@@ -8,7 +8,7 @@ import {createModelConflictView} from './model-settings-conflicts.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
 import './local-api-settings.js';
-import './voice-service-settings.js';
+import { persistVoiceService } from './voice-service-settings.js';
 import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
 
@@ -537,10 +537,19 @@ function currentSettingsFromForm() {
   };
 }
 
-export function saveSettingsForm() {
+export async function saveSettingsForm() {
   if(!openedSettings||['Reading','Saving','Unavailable'].includes(formState)||conflicts.busy)return;
   const next=currentSettingsFromForm();if(!next)return;
   const turn=formEpoch,libraryId=openedSettings.settingsContext.libraryId;
+  try {
+    // The voice-service choice is part of this same save; a failure here must keep the sheet open.
+    await persistVoiceService();
+  } catch (error) {
+    ui.toast(error?.message || '语音服务未能保存');
+    markSettings('Editing', error?.message || '语音服务未能保存');
+    return;
+  }
+  if(turn!==formEpoch)return;
   markSettings('Saving','正在保存并读回设置…');unconfirmed=true;
   const result=persistSettings(next,openedSettings);
   if(turn!==formEpoch)return;

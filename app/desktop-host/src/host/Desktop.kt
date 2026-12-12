@@ -20,6 +20,9 @@ import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
 import com.mindtravel.reduction.plugin.device.desktopcapture.SystemAudio
 import com.mindtravel.reduction.app.desktophost.capture.desktopRealtimeVoice
+import com.mindtravel.reduction.app.desktophost.capture.DoubaoStreamingCapture
+import com.mindtravel.reduction.plugin.standard.voice.DoubaoSpeech
+import com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtime
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.http.DesktopBridge
@@ -186,24 +189,18 @@ class Desktop(
         val handle = personalStore.libraryId.value + "/" + id + "/" + epoch
         return com.mindtravel.reduction.runtime.config.AudioServiceBinding(handle,connection.endpoint,key,legacy)
     }
-    private fun doubaoAudioBinding(): com.mindtravel.reduction.runtime.config.DoubaoAudioBinding? {
+    private fun doubaoHandle(): String {
         val voice = integrationConfig.voiceService()
-        if (!voice.usesDoubao || voice.doubaoCredential.isBlank()) return null
+        if (!voice.usesDoubao) return ""
         val epoch = java.security.MessageDigest.getInstance("SHA-256")
             .digest((voice.doubaoCredential + "\u0000" + voice.doubaoVoice).toByteArray())
             .joinToString("") { "%02x".format(it) }
-        return com.mindtravel.reduction.runtime.config.DoubaoAudioBinding(
-            handle = personalStore.libraryId.value + "/doubao/" + epoch,
-            credential = voice.doubaoCredential,
-            voice = voice.doubaoVoice,
-            transcriptionEndpoint = com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtimeAudio.DEFAULT_TRANSCRIPTION_ENDPOINT,
-            dialogueEndpoint = com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtimeAudio.DEFAULT_DIALOGUE_ENDPOINT
-        )
+        return personalStore.libraryId.value + "/doubao/" + epoch
     }
     private val voiceSettings = object : com.mindtravel.reduction.runtime.config.SettingsGateway {
         override fun load()=settings.load()
         override fun audioHandle(service:String)=
-            if (integrationConfig.voiceService().usesDoubao) doubaoAudioBinding()?.handle.orEmpty()
+            if (integrationConfig.voiceService().usesDoubao) doubaoHandle()
             else audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
@@ -213,7 +210,7 @@ class Desktop(
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(
-            ::audioBinding, voiceSettings::audioHandle, modelHttp, ::doubaoAudioBinding)
+            ::audioBinding, voiceSettings::audioHandle, modelHttp)
     private fun modelGateway() = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
         com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
             com.mindtravel.reduction.runtime.model.ModelTransports(), modelHttp
@@ -233,6 +230,24 @@ class Desktop(
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
     private val audio = SystemAudio.find(DesktopRuntime.platform.audio)
     private val microphones = DesktopRuntime.platform.audio.microphones(File(configDir, "microphone-input"))
+    private val doubaoRealtime = DoubaoRealtime(client = okhttp3.OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false).build())
+    private val doubaoSpeech = DoubaoSpeech(doubaoRealtime,
+        { integrationConfig.voiceService().doubaoCredential }, { integrationConfig.voiceService().doubaoVoice })
+    private val streamingVoice: DoubaoStreamingCapture? by lazy {
+        val device = audio ?: return@lazy null
+        DoubaoStreamingCapture(
+            realtime = doubaoRealtime,
+            recording = { frames -> device.openCapture(microphones?.captureInput(), frames) },
+            active = { integrationConfig.voiceService().usesDoubao },
+            credential = { integrationConfig.voiceService().doubaoCredential },
+            partial = { owner, text -> if (owner == CaptureOwner.Page) page.onVoicePartial(text) else petSays(text) },
+            final = { owner, purpose, captureId, text -> deliverStreamingText(owner, purpose, captureId, text) },
+            error = { owner, captureId, message ->
+                if (owner == CaptureOwner.Page) page.onAsrResult(captureId, false, message) else petSays(message)
+            }
+        )
+    }
     private val realtimeVoice by lazy {
         audio?.takeIf { DesktopRuntime.platform.audio.supportsRealtimeVoice }?.let { device ->
             desktopRealtimeVoice({ frames -> device.openCapture(microphones?.captureInput(),frames) },
@@ -248,11 +263,13 @@ class Desktop(
     val usesSystemAudio: Boolean get() = audio != null
     private val pageSpeech = PageSpeech(page, onMain)
     private val speech = SpeechController(
-        voiceSettings, ReplyStreamer(synthesizer, audio?.Speech(onMain) ?: pageSpeech, scope), ttsCache, page
+        voiceSettings, ReplyStreamer(synthesizer, audio?.Speech(onMain) ?: pageSpeech, scope,
+            streaming = doubaoSpeech, streamingActive = { integrationConfig.voiceService().usesDoubao }), ttsCache, page
     )
     private val captures by lazy { CaptureCoordinator(audio?.let { microphone ->
         { microphone.openCapture(microphones?.captureInput()) }
-    }, ::acceptCapture, realtime = realtimeVoice, yieldOutput = { speech.stop(notify = false) }) }
+    }, ::acceptCapture, realtime = realtimeVoice, streaming = streamingVoice,
+        yieldOutput = { speech.stop(notify = false) }) }
     private val cues = SpokenCues(
         settingsRepository = voiceSettings,
         synthesizer = synthesizer,
@@ -416,10 +433,27 @@ class Desktop(
         instructions = toolPlugins::annotationInstructions,
         launch = { action -> scope.launch(Dispatchers.IO) { action() } },
         transcribe = { audio ->
-            val key = voiceSettings.audioHandle("asr")
-            check(key.isNotBlank()) { "语音录入需要配置语音 API Key" }
-            val heard = audioGateway.transcribe(key, audio)
-            (EndWords.strip(heard) ?: heard).trim()
+            val service = integrationConfig.voiceService()
+            if (service.usesDoubao) {
+                check(service.doubaoCredential.isNotBlank()) { "实时语音需要配置豆包 API 密钥" }
+                val pcm = com.mindtravel.reduction.data.files.media.WavPcm.parse(audio)
+                val listen = doubaoRealtime.listen(service.doubaoCredential) {}
+                try {
+                    var offset = 0
+                    while (offset < pcm.data.size) {
+                        val end = minOf(offset + 640, pcm.data.size)
+                        listen.send(pcm.data.copyOfRange(offset, end))
+                        offset = end
+                    }
+                    val heard = listen.finish()
+                    (EndWords.strip(heard) ?: heard).trim()
+                } catch (failure: Throwable) { listen.cancel(); throw failure }
+            } else {
+                val key = voiceSettings.audioHandle("asr")
+                check(key.isNotBlank()) { "语音录入需要配置语音 API Key" }
+                val heard = audioGateway.transcribe(key, audio)
+                (EndWords.strip(heard) ?: heard).trim()
+            }
         },
         submit = { id, text, png, instructions, authorized ->
             val pictures = JSONArray().put(JSONObject().put("name","圈画.png").put("mediaType","image/png").put("base64",png))
@@ -510,6 +544,15 @@ class Desktop(
         }
         .put("ready", voiceSettings.audioHandle("asr").isNotBlank())
         .toString()
+    }
+
+    /** The realtime listen chain's final text: no "识别中", no model tidy, straight to the user. */
+    private fun deliverStreamingText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String) {
+        val submission = java.util.UUID.randomUUID().toString()
+        if (owner == CaptureOwner.Pet) {
+            if (purpose == CapturePurpose.Dictation) petSays(text, kind = "dictation")
+            else { petSays("“$text”"); conversation.submitVoice(submission, text, "[]") }
+        } else page.onCaptureText(captureId, submission, text)
     }
 
     /** Only committed capture receipts can enter transcription; UI loss cannot replay this operation. */

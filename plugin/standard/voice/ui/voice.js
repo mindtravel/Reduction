@@ -36,7 +36,9 @@ export function applyVoiceState(name) {
 }
 
 export function showPartial(text) {
-  if (state.voice === 'LISTENING') ui.setStatus(text || '正在听…');
+  // Realtime dictation shows the current sentence's whole tentative text; a later partial
+  // replaces it rather than being appended. It is visible while the microphone is open.
+  if (state.voice === 'LISTENING' || state.recording) ui.setStatus(text || '正在听…');
 }
 
 export function showVoiceError(message) {
@@ -112,11 +114,12 @@ export function startRecording() {
     return;
   }
   const realtime = document.documentElement.dataset.realtimeVoice === 'true';
-  if (realtime && state.pictures?.length) {
+  const streaming = !realtime && document.documentElement.dataset.voiceService === 'doubao';
+  if ((realtime || streaming) && state.pictures?.length) {
     ui.toast('请切换到普通语音发送所选附件');
     return;
   }
-  if (!realtime && !state.settings.apiKey.trim()) {
+  if (!realtime && !streaming && !state.settings.apiKey.trim()) {
     ui.toast('语音录入需要配置语音 API Key');
     return;
   }
@@ -140,8 +143,11 @@ export function startRecording() {
 export function endRecording(event) {
   if (event) event.preventDefault();
   if (!state.recording) return;
+  const realtime = document.documentElement.dataset.realtimeVoice === 'true';
+  const streaming = !realtime && document.documentElement.dataset.voiceService === 'doubao';
   ui.hideRecordingBar();
-  ui.setStatus(document.documentElement.dataset.realtimeVoice === 'true' ? '等待语音回答' : '识别中…');
+  // Realtime speech has no "识别中" step: the tentative text stays until the final text arrives.
+  if (!streaming) ui.setStatus(realtime ? '等待语音回答' : '识别中…');
   callBridge('submitCapture', state.recId);
 }
 

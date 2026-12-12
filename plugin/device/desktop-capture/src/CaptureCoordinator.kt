@@ -38,6 +38,7 @@ class CaptureCoordinator(
     private val worker: Executor = Executors.newCachedThreadPool { Thread(it,"capture-device").apply { isDaemon=true } },
     private val diagnostics: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
     private val realtime: DesktopRealtimeCapture? = null,
+    private val streaming: StreamingCapture? = null,
     private val yieldOutput: () -> Unit = {},
     private val yieldExecutor: Executor = Executors.newCachedThreadPool { Thread(it,"capture-yield").apply { isDaemon=true } }
 ) : AutoCloseable {
@@ -56,6 +57,7 @@ class CaptureCoordinator(
         var recording: CaptureRecording? = null
         var opening = source == CaptureSource.HostMicrophone
         var releasing = false
+        var streaming = false
         var audio: ByteArray? = null
         var ticket: String? = null
         var releasedAt = 0L
@@ -143,7 +145,10 @@ class CaptureCoordinator(
                     owner.kind != CaptureOwner.Page || realtime == null)) throw CaptureFailure("UnsupportedSource")
                 if ((source == CaptureSource.NativeStream) != (purpose == CapturePurpose.Annotation) ||
                     (source == CaptureSource.NativeStream && owner.kind != CaptureOwner.Pet)) throw CaptureFailure("UnsupportedSource")
+                val stream = purpose in setOf(CapturePurpose.Chat, CapturePurpose.Dictation) &&
+                    source == CaptureSource.HostMicrophone && streaming?.enabled() == true
                 val created = Capture(requireNotNull(captureId),owner,source,purpose,clock())
+                created.streaming = stream
                 created.reservedUntil = created.opened + RESERVATION_MS
                 created.diagnostic = diagnostics()?.span("capture-$epoch-${created.id}", "capture.device",
                     JSONObject().put("captureId",created.id).put("ownerId",owner.id).put("generation",epoch))
@@ -188,16 +193,26 @@ class CaptureCoordinator(
                 if (current.decision !is CaptureDecision.Submitted) {
                     requireUndecided(current)
                     if (current.state != CaptureState.Released || !current.resourceConfirmed) throw CaptureFailure("ResourceReleaseUnconfirmed")
-                    val audio = current.audio ?: throw CaptureFailure("AudioNotReady")
-                    validateWav(audio)
                     val submission = UUID.randomUUID().toString()
-                    if (current.purpose == CapturePurpose.Realtime) requireNotNull(realtime).finish(owner.id,current.id)
-                    current.decision = CaptureDecision.Submitted(submission)
-                    current.audio = null
-                    val diagnostic = current.diagnostic?.child("capture.submission",JSONObject().put("submissionId",submission))
-                    diagnostic?.event("capture.submitted",JSONObject().put("captureId",current.id).put("submissionId",submission))
-                    if (current.purpose != CapturePurpose.Realtime)
-                        worker.execute { submit(CaptureSubmission(submission,current.id,owner.kind,current.purpose,audio,diagnostic)) }
+                    if (current.streaming) {
+                        // The provider already holds the audio stream; the WAV is not uploaded or validated.
+                        current.decision = CaptureDecision.Submitted(submission)
+                        current.audio = null
+                        val diagnostic = current.diagnostic?.child("capture.submission",JSONObject().put("submissionId",submission))
+                        diagnostic?.event("capture.submitted",JSONObject().put("captureId",current.id).put("submissionId",submission))
+                        val id = current.id
+                        worker.execute { streaming?.finish(id) }
+                    } else {
+                        val audio = current.audio ?: throw CaptureFailure("AudioNotReady")
+                        validateWav(audio)
+                        if (current.purpose == CapturePurpose.Realtime) requireNotNull(realtime).finish(owner.id,current.id)
+                        current.decision = CaptureDecision.Submitted(submission)
+                        current.audio = null
+                        val diagnostic = current.diagnostic?.child("capture.submission",JSONObject().put("submissionId",submission))
+                        diagnostic?.event("capture.submitted",JSONObject().put("captureId",current.id).put("submissionId",submission))
+                        if (current.purpose != CapturePurpose.Realtime)
+                            worker.execute { submit(CaptureSubmission(submission,current.id,owner.kind,current.purpose,audio,diagnostic)) }
+                    }
                 }
             }
             "CloseOwner" -> closeOwner(owner,"OwnerClosed")
@@ -277,6 +292,7 @@ class CaptureCoordinator(
         if (owner.closedAt == null) owner.closedAt = clock()
         owner.captures.values.filter { it.decision !is CaptureDecision.Submitted }.forEach { discard(it,reason) }
         realtime?.releaseOwner(owner.id)
+        streaming?.releaseOwner(owner.id)
     }
     private fun discard(capture: Capture, reason: String) {
         if (capture.decision is CaptureDecision.Submitted) return
@@ -294,6 +310,7 @@ class CaptureCoordinator(
     }
     private fun markDiscarded(capture: Capture, reason: String) {
         if (capture.purpose == CapturePurpose.Realtime) realtime?.cancel(capture.owner.id, capture.id)
+        if (capture.streaming) streaming?.cancel(capture.id)
         if (capture.cancellationId == null) {
             val id = UUID.randomUUID().toString(); capture.cancellationId = id
             capture.diagnostic?.event("cancellation.requested",JSONObject().put("requestId",id)
@@ -341,7 +358,8 @@ class CaptureCoordinator(
                 if (!proceed) return@execute
             }
             val result = runCatching {
-                if (capture.purpose == CapturePurpose.Realtime) requireNotNull(realtime).open(capture.owner.id,capture.id)
+                if (capture.streaming) requireNotNull(streaming).open(capture.owner.id,capture.owner.kind,capture.id,capture.purpose)
+                else if (capture.purpose == CapturePurpose.Realtime) requireNotNull(realtime).open(capture.owner.id,capture.id)
                 else requireNotNull(openHost).invoke()
             }
             synchronized(this) {
@@ -408,9 +426,13 @@ class CaptureCoordinator(
                     released(capture,"capture.release_returned")
                     if (capture.decision == CaptureDecision.Undecided) {
                         if (bytes == null) {
-                            if (capture.purpose == CapturePurpose.Realtime) realtime?.cancel(capture.owner.id,capture.id)
-                            capture.decision = CaptureDecision.Discarded("EmptyAudio")
-                            capture.error = "EmptyAudio"
+                            if (capture.streaming) {
+                                capture.audio = null
+                            } else {
+                                if (capture.purpose == CapturePurpose.Realtime) realtime?.cancel(capture.owner.id,capture.id)
+                                capture.decision = CaptureDecision.Discarded("EmptyAudio")
+                                capture.error = "EmptyAudio"
+                            }
                         } else {
                             capture.audio = bytes
                             capture.ticket = UUID.randomUUID().toString()
@@ -458,6 +480,7 @@ class CaptureCoordinator(
     private fun snapshot(capture: Capture): JSONObject = JSONObject().put("id",capture.id).put("state",capture.state.name)
         .put("source",capture.source.name).put("resourceRelease",if(capture.resourceConfirmed) "Confirmed" else "Unknown")
         .put("error",capture.error).put("ticket",capture.ticket).put("audioReady",capture.audio != null)
+        .put("streaming",capture.streaming)
         .apply { when(val decision = capture.decision) {
             CaptureDecision.Undecided -> put("decision","Undecided")
             is CaptureDecision.Discarded -> put("decision","Discarded").put("reason",decision.reason)
