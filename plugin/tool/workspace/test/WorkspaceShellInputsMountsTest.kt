@@ -87,8 +87,39 @@ class WorkspaceShellInputsMountsTest {
         val readOnlyExcluded = access.additional[0].excluded.let { array ->
             (0 until array.length()).map { array.getJSONObject(it).getString("path") }.toSet()
         }
-        assertTrue("Private names stay hidden inside an additional root", readOnlyExcluded.contains(".ssh"))
-        assertFalse("Ordinary files of an additional root stay visible", readOnlyExcluded.contains("hidden"))
+        // An authorized folder is handed over whole; nothing inside it is picked over by name.
+        assertEquals("Nothing inside an authorized folder is hidden by its name", emptySet<String>(), readOnlyExcluded)
+    }
+
+    /**
+     * Preparing a command never walks the workspace. A checkout holds tens of thousands of files and
+     * entries the host cannot open (a link WSL made reads as "the system cannot access the file" on
+     * Windows); a per-command walk made every command wait a minute, or fail on that one entry.
+     */
+    @Test fun preparingACommandDoesNotWalkTheWorkspace() {
+        val bound = temporary.newFolder("walk-bound").canonicalFile
+        val checkout = temporary.newFolder("checkout").canonicalFile
+        File(checkout, "src/build").mkdirs()
+        File(checkout, ".env").writeText("local")
+        val unreadable = File(checkout, "sealed").apply { mkdirs() }
+        File(unreadable, "inside.txt").writeText("x")
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(bound.path, true, projectId = "beta"),
+                AgentDirectory(checkout.path, true, projectId = "code"))
+        }
+        val paths = mapOf(bound.path to bound, checkout.path to checkout)
+        val policy = WorkspaceFileAccess(paths::getValue, "beta", bound, { grants }, emptyList(),
+            roots = { listOf(bound.toPath().toRealPath() to true, checkout.toPath().toRealPath() to true) })
+        val inputs = WorkspaceShellInputs(bound, policy, TaskOriginals(File(bound, "objects"), bound), JSONObject(),
+            workspaces = { listOf("code") })
+        // Listing this folder throws, as an entry the host cannot open would.
+        org.junit.Assume.assumeTrue(unreadable.setReadable(false) && unreadable.list() == null)
+        try {
+            val access = inputs.access {}
+            assertEquals(checkout.toPath().toRealPath(), access.root)
+            assertEquals("Build output, env files and unreadable entries are not picked out", 0, access.excluded.length())
+        } finally { unreadable.setReadable(true) }
     }
 
     @Test fun theTicketsFirstNamedWorkspaceIsWorkspaceAndTheRestAreWorkspaceAlso() {

@@ -49,17 +49,19 @@ class WorkspaceShellInputs(
         val check = { checkAccess(); checkBinding() }
         val draftMount = ShellWorkspace("/workspace", real(draft), true)
         val layout = ticketWorkspaceLayout(workspaces(), binding.mounts, draftMount)
-        fun allows(workspace: ShellWorkspace, path: Path): Boolean =
-            path.startsWith(workspace.source) && workspace.excluded.none(path::startsWith)
+        // An authorized folder is handed over whole, as Codex and Claude Code do: nothing inside it is
+        // walked or picked over, so a command starts as fast in a large checkout as in an empty folder.
+        // What stays hidden is the short list the host already knows: the application's own private
+        // folders and a nested workspace that carries its own grant.
+        fun hidden(workspace: ShellWorkspace) = JSONArray(workspace.excluded.filter { it.startsWith(workspace.source) }
+            .filter { Files.exists(it, java.nio.file.LinkOption.NOFOLLOW_LINKS) }
+            .map { JSONObject().put("path", workspace.source.relativize(it).joinToString("/"))
+                .put("directory", Files.isDirectory(it, java.nio.file.LinkOption.NOFOLLOW_LINKS)) })
         val primary = layout.workspace
-        val pages = WorkspaceSourcePages(primary.source.toFile(), policy::requireFile, check)
         val additional = layout.also.map { workspace ->
-            val mountPages = WorkspaceSourcePages(workspace.source.toFile(), policy::requireFile, check)
-            Mount(workspace.mountPath, workspace.source, workspace.writable,
-                mountPages.shellExclusions { path -> allows(workspace, path) })
+            Mount(workspace.mountPath, workspace.source, workspace.writable, hidden(workspace))
         }
-        return Access(primary.source, primary.writable, pages.shellExclusions { path -> allows(primary, path) },
-            additional, check)
+        return Access(primary.source, primary.writable, hidden(primary), additional, check)
     }
 
     fun description() = JSONObject().put("path","/workspace").put("writable",

@@ -52,40 +52,6 @@ class WorkspaceSourcePages(
 
     fun rootReference(): JSONObject = JSONObject().put("tool","read").put("kind","directory").put("ref",ROOT)
 
-    /** Keep source-listing performance exclusions out of the live workspace permission boundary. */
-    fun shellExclusions(allowsPath: (Path) -> Boolean): JSONArray {
-        checkActive()
-        require(allowsPath(base) && inSourceRange(base) && base.toRealPath() == base) { "工作区挂载根不可用" }
-        val excluded = JSONArray()
-        val pending = ArrayDeque<Path>()
-        pending.add(base)
-        var nextCheck = System.nanoTime()
-        while (pending.isNotEmpty()) {
-            Files.newDirectoryStream(pending.removeFirst()).use { children ->
-                for (child in children) {
-                    if (System.nanoTime() >= nextCheck) {
-                        checkActive()
-                        nextCheck = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(250)
-                    }
-                    val attrs = Files.readAttributes(child, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-                    // Windows junctions are directories to Java and links to WSL. Their targets also
-                    // resolve inside the namespace; mounting over a missing target would reject the whole command.
-                    if (attrs.isSymbolicLink) continue
-                    val actual = child.toRealPath()
-                    if (actual != child) continue
-                    val allowedName = safeName(child.fileName.toString()) ||
-                        attrs.isDirectory && child.fileName.toString().lowercase() in generatedFolders
-                    val allowed = allowedName && allowsPath(actual) && inSourceRange(actual)
-                    if (!allowed) excluded.put(JSONObject().put("path",base.relativize(child).joinToString("/"))
-                        .put("directory",attrs.isDirectory))
-                    else if (attrs.isDirectory) pending.add(child)
-                }
-            }
-        }
-        checkActive()
-        return excluded
-    }
-
     /** Capture one explicitly named file, applying the same project and private-path checks as source paging. */
     fun <T> inspectArtifact(relative: String, inspect: (File) -> T): T =
         inspectFile(relative, true, Long.MAX_VALUE, inspect)
