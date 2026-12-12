@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.standard.voice.model
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.config.AudioServiceBinding
+import com.mindtravel.reduction.runtime.config.DoubaoAudioBinding
 import com.mindtravel.reduction.runtime.http.ModelHttp
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -10,6 +11,7 @@ class BoundAudioGateway(
     private val binding: (String) -> AudioServiceBinding?,
     private val currentHandle: (String) -> String,
     legacyHttp: ModelHttp,
+    private val doubaoBinding: () -> DoubaoAudioBinding? = { null },
     client: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()
 ) : AudioGateway {
@@ -33,7 +35,27 @@ class BoundAudioGateway(
         return send(api, bound.credential).also { requireCurrent(service, handle) }
     }
 
-    override fun transcribe(apiKey: String, wav: ByteArray) = use("asr", apiKey) { api, key -> api.transcribe(key, wav) }
-    override fun synthesize(apiKey: String, text: String, voice: String) =
-        use("tts", apiKey) { api, key -> api.synthesize(key, text, voice) }
+    private fun doubao(handle: String): Pair<DoubaoRealtimeAudio, DoubaoAudioBinding>? {
+        val bound = doubaoBinding() ?: return null
+        check(handle.isNotBlank() && bound.handle == handle) { "语音服务配置已改变，请重试" }
+        return DoubaoRealtimeAudio(
+            transcriptionEndpoint = bound.transcriptionEndpoint,
+            dialogueEndpoint = bound.dialogueEndpoint,
+            client = client
+        ) to bound
+    }
+
+    override fun transcribe(apiKey: String, wav: ByteArray): String {
+        doubao(apiKey)?.let { (api, bound) ->
+            return api.transcribe(bound.credential, wav).also { requireCurrent("asr", apiKey) }
+        }
+        return use("asr", apiKey) { api, key -> api.transcribe(key, wav) }
+    }
+
+    override fun synthesize(apiKey: String, text: String, voice: String): ByteArray {
+        doubao(apiKey)?.let { (api, bound) ->
+            return api.synthesize(bound.credential, text, bound.voice).also { requireCurrent("tts", apiKey) }
+        }
+        return use("tts", apiKey) { api, key -> api.synthesize(key, text, voice) }
+    }
 }

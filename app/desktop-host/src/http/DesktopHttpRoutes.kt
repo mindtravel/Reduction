@@ -396,6 +396,7 @@ internal class DesktopHttpRoutes(
                     }
                     "integration-api-settings" -> integrationConfig.integrationSettings(args)
                     "local-api-settings" -> integrationConfig.localApiSettings(args)
+                    "voice-service-settings" -> integrationConfig.voiceServiceSettings(args)
                     "research-settings" -> try {
                         integrationConfig.alphaXivSettings(args)
                     } catch (_: java.io.IOException) {

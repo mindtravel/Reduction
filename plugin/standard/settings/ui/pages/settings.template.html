@@ -74,7 +74,7 @@
       </fieldset>
       <details id="advancedSettings" class="settings-more">
         <summary>高级设置</summary>
-        <fieldset class="settings-group" id="localApiSettings" data-platform="desktop">
+        <fieldset class="settings-group" id="localApiSettings" data-platform="desktop" data-local-api-root>
           <legend>本机 API 连接</legend>
           <details data-integration-api="email"><summary>邮件 API 与 SMTP</summary></details>
           <details data-integration-api="wechat"><summary>微信通知 Webhook</summary></details>
@@ -82,9 +82,7 @@
           <details data-local-api="dot"><summary>GPT-Dot 转发地址</summary></details>
           <details data-local-api="mika"><summary>Mika CLI 连接</summary></details>
           <details data-local-api="search"><summary>网页搜索</summary></details>
-          <details data-local-api="asr"><summary>语音识别地址</summary></details>
-          <details data-local-api="tts"><summary>语音朗读地址</summary></details>
-          <details data-local-api="realtime"><summary>实时语音连接</summary></details>
+          <details data-local-api="realtime"><summary>OpenAI 实时语音连接（整通电话）</summary></details>
         </fieldset>
 <!-- reduction:include voice.settings -->        <fieldset class="settings-group" id="petGestureSettings" data-platform="android" hidden>
           <legend>桌宠手势</legend>

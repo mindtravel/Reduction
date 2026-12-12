@@ -95,6 +95,7 @@ for (const [id, script] of [
   ['card-directory', '../plugin/standard/ui/card-directory-folding.mjs'],
   ['card-directory-workspaces', '../plugin/standard/ui/card-directory-workspaces.mjs'],
   ['shared-model-settings', '../plugin/standard/settings/shared-model-settings-ui.mjs'],
+  ['voice-service-choice', '../plugin/standard/voice/voice-service-choice-ui.mjs'],
   ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],
   ['accessibility', '../plugin/standard/ui/accessibility-contract.mjs']
 ]) {

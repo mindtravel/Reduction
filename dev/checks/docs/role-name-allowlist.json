@@ -864,6 +864,24 @@
     "class": "B"
   },
   {
+    "glob": "plugin/standard/settings/ui/voice-service-settings.js",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
+    "glob": "dev/checks/plugin/standard/voice/voice-service-choice-ui.mjs",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path mirrored by the isolated settings fixture.",
+    "class": "B"
+  },
+  {
+    "glob": "docs/plugin/standard/voice/doubao-realtime.md",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "Names the existing desktop settings route for the speech choice.",
+    "class": "B"
+  },
+  {
     "glob": "plugin/standard/settings/ui/settings.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
