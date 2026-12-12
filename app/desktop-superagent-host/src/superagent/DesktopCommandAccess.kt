@@ -65,11 +65,10 @@ internal fun reconcileWindowsWorkspaceGrants(
     require(platform.windows) { "Windows workspace reconciliation requires Windows" }
     val roots = JSONArray(authorized.map { access ->
         JSONObject().put("path", access.root).put("writable", access.writable)
-            .put("excluded", JSONArray(access.excluded))
     })
     val private = JSONArray(protectedPaths.map { it.canonicalPath }.distinct())
-    val frame = JSONObject().put("reconcile", JSONObject()
-        .put("stateRoot", stateRoot.canonicalPath).put("roots", roots).put("private", private))
+    val frame = JSONObject().put("op", "reconcile")
+        .put("stateRoot", stateRoot.canonicalPath).put("roots", roots).put("privatePaths", private)
     val process = platform.workspaceSupervisor().start()
     try {
         val error = StringBuilder()

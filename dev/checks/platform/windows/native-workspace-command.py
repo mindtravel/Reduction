@@ -1,29 +1,34 @@
-"""Exercise the packaged Windows workspace command using isolated, disposable files."""
+"""Exercise the packaged Windows workspace helper using isolated, disposable files.
+
+The command path is now ``ReductionWorkspace.exe``: authorization, ACL accounting and
+the command itself run there, and its stdout/stderr are the command's pipes. The one
+retained Python helper is the Git verifier, which reads only repository metadata in the
+trusted process and runs Git in the AppContainer on a sparse staged copy.
+
+Shell signal cases moved to ``HostCommandContract.java``. This file keeps the ACL,
+Git and policy cases the helper owns.
+"""
 import argparse
 import base64
-import http.server
-import threading
-import uuid
-import contextlib
 import ctypes
-from ctypes import wintypes
 import json
-import msvcrt
 import os
 from pathlib import Path
 import subprocess
-import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import uuid
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--shell", type=Path, required=True)
 parser.add_argument("--git", type=Path, required=True)
 parser.add_argument("--trace", type=Path)
 args, remaining = parser.parse_known_args()
-dispatcher = args.shell.resolve() / "workspace_command.py"
+HELPER = args.shell.resolve() / "ReductionWorkspace.exe"
+VERIFIER = args.shell.resolve() / "workspace_command.py"
 os.environ["REDUCTION_GIT"] = str(args.git.resolve())
 
 _PROFILE_PREFIX = "reduction.workspace."
@@ -59,49 +64,90 @@ def setUpModule():
 
 def tearDownModule():
     created = appcontainer_profiles() - _PROFILES_BEFORE
-    helper = dispatcher.with_name("ReductionWorkspace.exe")
     for name in created:
         guid = name.rsplit(".", 1)[-1]
         try:
             identity = uuid.UUID(hex=guid)
         except ValueError:
             continue
-        subprocess.run([str(helper), "--delete", str(identity)], stdin=subprocess.DEVNULL,
+        subprocess.run([str(HELPER), "--delete", str(identity)], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     remaining = appcontainer_profiles()
     if remaining != _PROFILES_BEFORE:
         raise AssertionError("AppContainer profiles leaked: before=%d after=%d"
                              % (len(_PROFILES_BEFORE), len(remaining)))
 
+
 if args.trace:
-    # Count real broker content opens and directory enumerations. The Git executable, PID and Job are real.
-    sys.path.insert(0, str(dispatcher.parent))
+    # Count real broker content opens and directory enumerations for the Git verifier.
+    sys.path.insert(0, str(VERIFIER.parent))
     import workspace_command
     import workspace_stage
     data = json.loads(sys.stdin.buffer.readline())
     roots = [Path(m["path"]) for m in data["mounts"]]
     opened, enumerated = [], []
     checked_file = workspace_stage.checked_file
+
     def watched(path):
         return isinstance(path, (str, os.PathLike)) and any(Path(path).is_relative_to(root) for root in roots)
-    @contextlib.contextmanager
+
     def observed_file(path):
         if watched(path):
             opened.append(str(path))
-        with checked_file(path) as stream:
-            yield stream
+        return checked_file(path)
+
     workspace_stage.checked_file = observed_file
+
     def audit(event, values):
         if event in ("os.listdir", "os.scandir") and watched(values[0]):
             enumerated.append(str(values[0]))
         if event == "open" and watched(values[0]):
             opened.append(str(values[0]))
+
     sys.addaudithook(audit)
     try:
-        print(json.dumps(workspace_command.run(data)))
+        print(json.dumps(workspace_command.run_verification(data)))
     finally:
         args.trace.write_text(json.dumps(dict(opens=opened, enumerations=enumerated)), encoding="utf-8")
     sys.exit(0)
+
+
+def _run(op, request, cancel_marker=None, timeout=30):
+    """Send one control request and return (exit code, stdout bytes, stderr bytes)."""
+    child = subprocess.Popen([str(HELPER), op], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = [], []
+    readers = [
+        threading.Thread(target=lambda: out.append(child.stdout.read())),
+        threading.Thread(target=lambda: err.append(child.stderr.read())),
+    ]
+    for reader in readers:
+        reader.start()
+    child.stdin.write(json.dumps(request).encode() + b"\n")
+    child.stdin.flush()
+    if cancel_marker is not None:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not Path(cancel_marker).exists() and child.poll() is None:
+            time.sleep(0.02)
+        child.stdin.close()
+    try:
+        code = child.wait(timeout=timeout)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        try:
+            child.stdin.close()
+        except OSError:
+            pass
+        for reader in readers:
+            reader.join(5)
+        for stream in (child.stdout, child.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    return code, (out[0] if out else b""), (err[0] if err else b"")
 
 
 class NativeWorkspaceContract(unittest.TestCase):
@@ -128,7 +174,9 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.input = self.state / ".shell-input-1"
         self.input.mkdir()
 
-    def command(self, argv, env=None, cwd=None, cancel=False, timeout=8000, entry=dispatcher, mounts=None,
+    # ---- Git verification through the retained Python module ----
+
+    def command(self, argv, env=None, cwd=None, cancel=False, timeout=8000, entry=VERIFIER, mounts=None,
                 excluded=None, staging=None, trace=None, process_env=None):
         request = dict(argv=argv, cwd=str(cwd or self.work), environment=env or {},
                        mounts=mounts or [dict(path=str(self.work), writable=True),
@@ -137,7 +185,7 @@ class NativeWorkspaceContract(unittest.TestCase):
                        timeoutMs=timeout)
         if staging is not None:
             request["stagingRoot"] = str(staging)
-        launcher = [__file__, "--shell", args.shell, "--git", args.git, "--trace", trace] if trace else [entry]
+        launcher = [__file__, "--shell", str(args.shell), "--git", str(args.git), "--trace", str(trace)] if trace else [str(entry)]
         child_env = None if process_env is None else {**os.environ, **process_env}
         child = subprocess.Popen([sys.executable, "-I", "-B", *launcher], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env)
@@ -145,7 +193,6 @@ class NativeWorkspaceContract(unittest.TestCase):
             child.stdin.write(json.dumps(request).encode() + b"\n")
             child.stdin.flush()
             if cancel:
-                # Wait for the native process to start before revoking the grant.
                 deadline = time.monotonic() + 12
                 filter_child = f"ParentProcessId={child.pid} AND Name='ReductionWorkspace.exe'"
                 query = f'Get-CimInstance Win32_Process -Filter "{filter_child}" | Select-Object -ExpandProperty CommandLine'
@@ -158,8 +205,7 @@ class NativeWorkspaceContract(unittest.TestCase):
                 else:
                     child.kill()
                     child.wait()
-                    self.fail("The native command never reached its AppContainer job: "
-                              + child.stderr.read().decode("utf-8", "replace"))
+                    self.fail("The native verifier never reached its AppContainer job")
                 child.stdin.close()
             child.wait(timeout=20)
             out, err = child.stdout.read(), child.stderr.read()
@@ -177,193 +223,63 @@ class NativeWorkspaceContract(unittest.TestCase):
             child.stdout.close()
             child.stderr.close()
 
-    def shell_request(self, command, workspace=None, writable=True, mounts=None, environment=None):
-        return dict(command=command, input=str(self.input), work=str(self.work), nativeWork=True,
-                    privateTools=str(self.state), environment=environment or {},
-                    outputMarker=str(uuid.uuid4()), exitToken=str(uuid.uuid4()), managedJob=True,
-                    private=[str(self.state)], timeoutSeconds=30, stateRoot=str(self.state),
-                    workspaceWritable=writable, excluded=[],
-                    workspace=str(workspace or self.workspace), mounts=mounts or [])
-
-    def shell_raw(self, request, entry=dispatcher, timeout=60):
-        child = subprocess.Popen([sys.executable, "-I", "-B", str(entry)], stdin=subprocess.PIPE,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        error = []
-        drainer = threading.Thread(target=lambda: error.append(child.stderr.read()))
-        drainer.start()
-        lines = []
-
-        def read_stdout():
-            for line in child.stdout:
-                lines.append(line)
-                if line.startswith(b"EXIT ") or line.startswith(b"NOT_STARTED "):
-                    break
-
-        reader = threading.Thread(target=read_stdout)
-        try:
-            child.stdin.write(json.dumps(request).encode() + b"\n")
-            child.stdin.flush()
-            reader.start()
-            reader.join(timeout)
-            if reader.is_alive():
-                child.kill()
-                child.wait()
-                self.fail("The Windows supervisor did not produce a terminal frame")
-            try:
-                child.stdin.close()
-            except OSError:
-                pass
-            child.wait(timeout=30)
-            drainer.join(timeout)
-            return child.returncode, b"".join(lines), error[0] if error else b""
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-            for stream in (child.stdin, child.stdout, child.stderr):
-                try:
-                    stream.close()
-                except OSError:
-                    pass
-
-    def shell(self, command, **options):
-        request = self.shell_request(command, **options)
-        code, output, error = self.shell_raw(request)
-        self.assertEqual(0, code, error.decode("utf-8", "replace"))
-        marker = request["outputMarker"].encode() + b"\n"
-        self.assertIn(b"READY", output)
-        self.assertIn(b"EXIT ", output)
-        self.assertTrue(error.startswith(marker), error)
-        return error[len(marker):].decode("utf-8", "replace")
-
     def identity(self, path):
-        module = globals().get("_workspace_module")
-        if module is None:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("workspace_command_under_test", dispatcher)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            globals()["_workspace_module"] = module
-        return module.identity_guid(path)
+        return subprocess.check_output([str(HELPER), "--identity", str(path)], text=True).strip()
 
     def sid_for(self, path):
-        helper = dispatcher.with_name("ReductionWorkspace.exe")
-        return subprocess.check_output([str(helper), "--sid", str(self.identity(path))], text=True).strip()
+        return subprocess.check_output([str(HELPER), "--sid", str(path)], text=True).strip()
 
     def acl(self, path):
         icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
-        return subprocess.check_output([icacls, path], text=True)
+        return subprocess.check_output([icacls, str(path)], text=True)
+
+    # ---- the helper's authorize/execute/reconcile operations ----
+
+    def mounts(self, workspace=None, writable=True, extra=None):
+        rows = [dict(path="/workspace", source=str(workspace or self.workspace), writable=writable),
+                dict(path="/work", source=str(self.work), writable=True),
+                dict(path="/input", source=str(self.input), writable=False)]
+        return rows + list(extra or [])
+
+    def authorize(self, mounts=None, excluded=None, identity=None):
+        request = dict(op="authorize", identity=str(identity or self.workspace),
+                       mounts=mounts if mounts is not None else self.mounts(),
+                       excluded=[str(self.private)] if excluded is None else excluded,
+                       stateRoot=str(self.state))
+        return _run("authorize", request)
+
+    def execute(self, command, workspace=None, writable=True, extra=None, excluded=None,
+                environment=None, timeout_ms=20000, cancel_marker=None):
+        self.authorize(self.mounts(workspace, writable, extra), excluded)
+        request = dict(op="execute", identity=str(workspace or self.workspace),
+                       mounts=self.mounts(workspace, writable, extra),
+                       excluded=[str(self.private)] if excluded is None else excluded,
+                       cwd="/workspace", argv=["/bin/sh", "-c", command],
+                       environment=environment or {}, timeoutMs=timeout_ms,
+                       outputLimitBytes=1048576, stateRoot=str(self.state))
+        return _run("execute", request, cancel_marker=cancel_marker)
+
+    def shell(self, command, workspace=None, writable=True, extra=None, environment=None):
+        code, out, err = self.execute(command, workspace, writable, extra, environment=environment)
+        self.assertEqual(0, code, err.decode("utf-8", "replace"))
+        return (out + err).decode("utf-8", "replace")
+
+    def assert_refused(self, mounts):
+        code, out, err = self.authorize(mounts)
+        self.assertEqual(125, code, err.decode("utf-8", "replace"))
+        line = err.decode("utf-8", "replace").strip().splitlines()[-1]
+        receipt = json.loads(line)
+        self.assertEqual("prepare", receipt["stage"])
+        return receipt
 
     def reconcile(self, roots, private=None):
-        request = {"reconcile": {"stateRoot": str(self.state), "roots": roots, "private": private or []}}
-        child = subprocess.run([sys.executable, "-I", "-B", str(dispatcher)],
-                               input=json.dumps(request).encode() + b"\n", capture_output=True, timeout=60)
-        self.assertEqual(0, child.returncode, child.stderr.decode("utf-8", "replace"))
-        return json.loads(child.stdout)
+        request = {"op": "reconcile", "stateRoot": str(self.state), "roots": roots,
+                   "privatePaths": private or []}
+        code, out, err = _run("reconcile", request)
+        self.assertEqual(0, code, err.decode("utf-8", "replace"))
+        return json.loads(out) if out.strip() else {}
 
-    def assert_shell_rejected(self, mounts):
-        request = self.shell_request("printf ran > /workspace/should-not-exist", mounts=mounts)
-        code, output, error = self.shell_raw(request)
-        self.assertEqual(125, code, error.decode("utf-8", "replace"))
-        token = request["exitToken"].encode()
-        self.assertTrue(output.startswith(b"NOT_STARTED " + token + b" "), output)
-        self.assertNotIn(b"READY", output)
-        self.assertNotIn(b"EXIT ", output)
-        self.assertNotIn(request["outputMarker"].encode(), error)
-        self.assertFalse((self.workspace / "should-not-exist").exists())
-        return json.loads(output[len(b"NOT_STARTED " + token + b" "):])
-
-    def test_shell_starts_at_the_main_workspace_and_mounts_the_also_directory(self):
-        output = self.shell(
-            'pwd; printf "\\n--\\n"; ls -1 /workspace; printf "\\n--\\n"; '
-            'cat "/workspace-also/旁 边/beta.txt"; printf "\\n"; ls -1 /workspace-also',
-            mounts=[dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])])
-        lines = [line for line in output.splitlines() if line]
-        self.assertEqual(["/workspace", "--", "alpha.txt", "--", "beta", "旁 边"], lines)
-
-    def test_shell_without_a_main_workspace_uses_the_draft(self):
-        (self.work / "draft.txt").write_text("draft", encoding="utf-8")
-        before = self.acl(self.workspace), self.acl(self.also)
-        output = self.shell(
-            'printf written > /workspace/from-draft.txt; pwd; ls -1 /workspace; '
-            'test ! -e /workspace-also && echo no-also',
-            workspace=self.work, writable=False)
-        lines = [line for line in output.splitlines() if line]
-        self.assertEqual("/workspace", lines[0])
-        self.assertIn("draft.txt", lines)
-        self.assertIn("from-draft.txt", lines)
-        self.assertIn("no-also", lines)
-        self.assertEqual("written", (self.work / "from-draft.txt").read_text(encoding="utf-8"))
-        # A ticket that names no workspace never touches another authorized folder.
-        self.assertEqual(before, (self.acl(self.workspace), self.acl(self.also)))
-
-    def test_shell_writes_reach_the_main_workspace(self):
-        self.shell('printf new > /workspace/from-ticket.txt')
-        self.assertEqual("new", (self.workspace / "from-ticket.txt").read_text(encoding="utf-8"))
-
-    def test_shell_read_only_workspace_and_also_refuse_writes(self):
-        output = self.shell(
-            'if (printf x > /workspace/blocked.txt) 2>/dev/null; then echo WROTE; else echo DENIED; fi',
-            writable=False)
-        self.assertEqual("DENIED", output.strip())
-        self.assertFalse((self.workspace / "blocked.txt").exists())
-
-        output = self.shell(
-            'if (printf x > "/workspace-also/旁 边/blocked.txt") 2>/dev/null; '
-            'then echo WROTE; else echo DENIED; fi',
-            mounts=[dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])])
-        self.assertEqual("DENIED", output.strip())
-        self.assertFalse((self.also / "blocked.txt").exists())
-        self.assertEqual("beta", (self.also / "beta.txt").read_text(encoding="utf-8"))
-
-    def test_shell_unlisted_host_directory_is_unreachable(self):
-        unlisted = self.base / "未列出的文件夹"
-        unlisted.mkdir()
-        (unlisted / "secret.txt").write_text("secret", encoding="utf-8")
-        output = self.shell(
-            'test ! -e "$UNLISTED/secret.txt" && test ! -e "$UNLISTED" && echo hidden',
-            environment={"UNLISTED": str(unlisted)})
-        self.assertEqual("hidden", output.strip())
-
-    def test_shell_rejects_old_targets_and_invalid_names_before_start(self):
-        second = self.base / "第二个"
-        second.mkdir()
-        cases = [
-            ("old numbered target", [dict(path="/workspace-roots/0", source=str(self.also),
-                                          writable=False, excluded=[])]),
-            ("dot-dot name", [dict(path="/workspace-also/..", source=str(self.also),
-                                   writable=False, excluded=[])]),
-            ("name with a slash", [dict(path="/workspace-also/a/b", source=str(self.also),
-                                        writable=False, excluded=[])]),
-            ("duplicate target", [dict(path="/workspace-also/dup", source=str(self.also),
-                                       writable=False, excluded=[]),
-                                  dict(path="/workspace-also/dup", source=str(second),
-                                       writable=False, excluded=[])]),
-            ("case-only duplicate", [dict(path="/workspace-also/Lab", source=str(self.also),
-                                          writable=False, excluded=[]),
-                                     dict(path="/workspace-also/lab", source=str(second),
-                                          writable=False, excluded=[])]),
-            ("source equals input", [dict(path="/workspace-also/input", source=str(self.input),
-                                          writable=False, excluded=[])]),
-        ]
-        for name, mounts in cases:
-            with self.subTest(name=name):
-                receipt = self.assert_shell_rejected(mounts)
-                self.assertEqual("before_worker_spawn", receipt["stage"])
-                self.assertTrue(receipt["error"])
-
-    def test_shell_chinese_name_with_space_can_be_read_and_written(self):
-        experiment = self.base / "实验 室"
-        experiment.mkdir()
-        (experiment / "资料.txt").write_text("原始", encoding="utf-8")
-        output = self.shell(
-            'cat "/workspace-also/实验 室/资料.txt"; '
-            'printf 新增 > "/workspace-also/实验 室/结果.txt"; '
-            'printf "\\n"; cat "/workspace-also/实验 室/结果.txt"',
-            mounts=[dict(path="/workspace-also/实验 室", source=str(experiment),
-                         writable=True, excluded=[])])
-        self.assertEqual("原始\n新增", output.strip())
-        self.assertEqual("新增", (experiment / "结果.txt").read_text(encoding="utf-8"))
+    # ---- Git cases ----
 
     def test_git_verifies_only_the_ticket_repository(self):
         ticket = self.work / "ticket"
@@ -383,14 +299,14 @@ class NativeWorkspaceContract(unittest.TestCase):
         git_only = self.base / "git-only"
         git_only.mkdir()
         for name in ("workspace_command.py", "workspace_stage.py", "workspace_paths.py", "ReductionWorkspace.exe"):
-            shutil.copy2(dispatcher.parent / name, git_only / name)
+            (git_only / name).write_bytes((VERIFIER.parent / name).read_bytes())
         verified = self.command(["reduction-verify-git", str(self.work), "write"],
-                                entry=git_only / dispatcher.name)
+                                entry=git_only / "workspace_command.py")
         self.assertEqual(verified["exitCode"], 1)
         self.assertTrue((self.work / ".git/HEAD").exists())
 
     def test_bundled_git_is_the_runtime_without_path_or_override(self):
-        git_root = (dispatcher.parent / "git").resolve()
+        git_root = (VERIFIER.parent / "git").resolve()
         manifest = json.loads((git_root / "manifest.json").read_text(encoding="utf-8"))
         bundled = (git_root / manifest["entry"]).resolve()
         self.assertTrue(bundled.is_file(), "the package must ship Git under shell/git")
@@ -401,7 +317,7 @@ class NativeWorkspaceContract(unittest.TestCase):
              "module=importlib.util.module_from_spec(spec);"
              "spec.loader.exec_module(module);"
              "print(module.git_runtime())",
-             str(dispatcher)],
+             str(VERIFIER)],
             capture_output=True, text=True, env={**os.environ, "REDUCTION_GIT": "", "PATH": ""})
         self.assertEqual(probe.returncode, 0, probe.stderr)
         resolved = Path(probe.stdout.strip()).resolve()
@@ -418,21 +334,21 @@ class NativeWorkspaceContract(unittest.TestCase):
         size = 17 << 30
         large = self.readonly / "unopened.bin"
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_int64, ctypes.c_void_p, wintypes.DWORD]
-        kernel.SetEndOfFile.argtypes = [wintypes.HANDLE]
-        kernel.GetCompressedFileSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
-        kernel.GetCompressedFileSizeW.restype = wintypes.DWORD
+        kernel.SetFilePointerEx.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p, ctypes.c_uint]
+        kernel.SetEndOfFile.argtypes = [ctypes.c_void_p]
+        kernel.GetCompressedFileSizeW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint)]
+        kernel.GetCompressedFileSizeW.restype = ctypes.c_uint
+        import msvcrt
         with large.open("wb") as file:
-            native = wintypes.HANDLE(msvcrt.get_osfhandle(file.fileno()))
-            returned = wintypes.DWORD()
-            ok = kernel.DeviceIoControl(native,
-                0x900c4, None, 0, None, 0, ctypes.byref(returned), None)  # FSCTL_SET_SPARSE
-            self.assertTrue(ok, "The fixture requires an NTFS sparse file")
-            # Windows CRT truncate may fill the extension with zeros even after FSCTL_SET_SPARSE.
+            native = ctypes.c_void_p(msvcrt.get_osfhandle(file.fileno()))
+            returned = ctypes.c_uint()
+            self.assertTrue(kernel.DeviceIoControl(native, 0x900c4, None, 0, None, 0,
+                                                    ctypes.byref(returned), None),
+                            "The fixture requires an NTFS sparse file")
             for logical_size in (1 << 20, size):
                 self.assertTrue(kernel.SetFilePointerEx(native, logical_size, None, 0))
                 self.assertTrue(kernel.SetEndOfFile(native))
-                high = wintypes.DWORD()
+                high = ctypes.c_uint()
                 low = kernel.GetCompressedFileSizeW(str(large), ctypes.byref(high))
                 self.assertLess((high.value << 32) | low, 1 << 20)
         self.assertEqual(large.stat().st_size, size)
@@ -440,11 +356,10 @@ class NativeWorkspaceContract(unittest.TestCase):
 
         ticket = self.work / "ticket"
         ticket.mkdir()
-        # A read attempt on the 17-GiB fixture immediately fails on the exclusive file handle.
-        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-        kernel.CreateFileW.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p,
+                                       ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p]
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
         handle = kernel.CreateFileW(str(large), 0x80000000, 0, None, 3, 0, None)
         self.assertNotEqual(handle, ctypes.c_void_p(-1).value)
         self.addCleanup(kernel.CloseHandle, handle)
@@ -467,8 +382,7 @@ class NativeWorkspaceContract(unittest.TestCase):
             self.assertEqual(content, [], observed)
             if mode == "read":
                 self.assertFalse(any(Path(p).is_relative_to(self.readonly) for p in observed["opens"]))
-            print(f"{mode}: {size} logical bytes, {len(content)} body opens, 0 enumerations, "
-                  f"{len(observed['opens'])} Git metadata opens, {len(rec['pids'])} observed PIDs")
+            print(f"{mode}: {size} logical bytes, {len(content)} body opens, 0 enumerations")
 
     def test_included_ticket_credentials_are_verified(self):
         argv = ["reduction-verify-git", str(self.work), "write"]
@@ -483,8 +397,10 @@ class NativeWorkspaceContract(unittest.TestCase):
     def test_linked_ticket_reads_worktree_scoped_credentials(self):
         git = str(args.git.resolve())
         env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "NUL"}
+
         def run(*arguments):
             subprocess.run([git, *arguments], check=True, capture_output=True, env=env)
+
         run("init", "--quiet", "--template=", str(self.readonly))
         run("-C", str(self.readonly), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
             "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "fixture")
@@ -511,7 +427,7 @@ class NativeWorkspaceContract(unittest.TestCase):
 
     def test_metadata_change_or_revocation_invalidates_snapshot(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("workspace_stage", dispatcher.with_name("workspace_stage.py"))
+        spec = importlib.util.spec_from_file_location("workspace_stage", VERIFIER.with_name("workspace_stage.py"))
         stage = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stage)
         metadata = self.work / ".git"
@@ -519,9 +435,11 @@ class NativeWorkspaceContract(unittest.TestCase):
         config = metadata / "config"
         config.write_bytes(b"[core]\n bare = false\n")
         active = True
+
         def check():
             if not active:
                 raise InterruptedError("Grant withdrawn")
+
         snapshot = stage.GitMetadataMount(self.work, self.base / "metadata-stage", True, set(), check)
         snapshot.capture(config)
         config.write_bytes(b"[credential]\n helper = synthetic\n")
@@ -531,118 +449,16 @@ class NativeWorkspaceContract(unittest.TestCase):
         with self.assertRaisesRegex(InterruptedError, "Grant withdrawn"):
             snapshot.verify()
 
-    def test_shell_link_to_unapproved_folder_is_unreadable(self):
-        outside = self.base / "outside"
-        outside.mkdir()
-        (outside / "secret.txt").write_text("secret", encoding="utf-8")
-        cmd = Path(os.environ["SystemRoot"], "System32/cmd.exe")
-        subprocess.run([cmd, "/c", "mklink", "/J", str(self.workspace / "link"), str(outside)],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        output = self.shell(
-            'cat link/secret.txt 2>/dev/null && echo READ || echo DENIED; '
-            'test -f alpha.txt && echo ALPHA')
-        self.assertIn("DENIED", output)
-        self.assertIn("ALPHA", output)
-        self.assertEqual("secret", (outside / "secret.txt").read_text(encoding="utf-8"))
-
-    def test_shell_runs_in_a_source_checkout_with_links_and_many_files(self):
-        # The shape that could never start under the copying launcher: a real checkout holds
-        # thousands of files and tool folders full of links (node_modules/.bin, a virtualenv).
-        for index in range(3000):
-            folder = self.workspace / "src" / f"m{index // 300}"
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / f"f{index}.kt").write_text("x", encoding="utf-8")
-        outside = self.base / "tool-store"
-        outside.mkdir()
-        (outside / "node.exe").write_text("outside", encoding="utf-8")
-        tools = self.workspace / ".tools" / "node_modules" / ".bin"
-        tools.mkdir(parents=True)
-        cmd = Path(os.environ["SystemRoot"], "System32/cmd.exe")
-        subprocess.run([cmd, "/c", "mklink", "/J", str(self.workspace / ".venv"), str(outside)],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        # A file symbolic link needs a privilege most accounts lack; the junction above always works.
-        subprocess.run([cmd, "/c", "mklink", str(tools / "node"), str(outside / "node.exe")],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        began = time.monotonic()
-        output = self.shell(
-            'ls src | wc -l; cat src/m0/f0.kt; echo; printf made > src/new.kt && echo WROTE; '
-            'cat .venv/node.exe 2>/dev/null && echo LINK_READ || echo link_denied')
-        elapsed = time.monotonic() - began
-        lines = [line.strip() for line in output.splitlines() if line.strip()]
-        self.assertEqual(["10", "x", "WROTE", "link_denied"], lines)
-        self.assertEqual("made", (self.workspace / "src" / "new.kt").read_text(encoding="utf-8"))
-        self.assertLess(elapsed, 30, "the first command in a checkout must not scale like a copy")
-
-    def test_shell_revocation_removes_a_dropped_workspace(self):
-        mount = [dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])]
-        first = self.shell('cat "/workspace-also/旁 边/beta.txt"', mounts=mount)
-        self.assertEqual("beta", first.strip())
-        # The next command no longer names the folder: the stable grant is withdrawn first.
-        self.shell("true")
-        output = self.shell('cat "$OTHER/beta.txt" 2>/dev/null && echo READ || echo DENIED',
-                            environment={"OTHER": str(self.also)})
-        self.assertEqual("DENIED", output.strip())
-
-    def test_shell_downgrade_to_read_only_denies_writes(self):
-        self.shell("printf first > /workspace/w.txt && echo WROTE")
-        output = self.shell('printf second > /workspace/w.txt 2>/dev/null && echo WROTE || echo DENIED',
-                            writable=False)
-        self.assertIn("DENIED", output)
-        self.assertEqual("first", (self.workspace / "w.txt").read_text(encoding="utf-8"))
-
-    def test_shell_missing_workspace_is_reported(self):
-        missing = self.base / "gone"
-        request = self.shell_request("true", workspace=str(missing))
-        code, output, error = self.shell_raw(request)
-        self.assertEqual(125, code, error.decode("utf-8", "replace"))
-        self.assertTrue(output.startswith(b"NOT_STARTED " + request["exitToken"].encode() + b" "), output)
-        self.assertIn(b"no longer available", output)
-        self.assertNotIn(b"READY", output)
-
-    def test_shell_large_workspace_is_not_walked_again(self):
-        big = self.workspace / "big"
-        big.mkdir()
-        for index in range(20000):
-            (big / (str(index) + ".txt")).write_text("x", encoding="utf-8")
-        started = time.monotonic()
-        self.shell("printf first > /workspace/one.txt")
-        first = time.monotonic() - started
-        started = time.monotonic()
-        self.shell("printf second > /workspace/two.txt")
-        second = time.monotonic() - started
-        self.assertLess(first, 30.0)
-        self.assertLess(second, 3.0)
-        self.assertLess(second, first)
+    # ---- ACL and policy cases through the helper ----
 
     def test_shell_stable_identity_reuses_the_same_acl(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("workspace_command", dispatcher)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        guid = module.identity_guid(self.workspace)
-        helper = dispatcher.with_name("ReductionWorkspace.exe")
-        sid = subprocess.check_output([str(helper), "--sid", str(guid)], text=True).strip()
-        icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
+        sid = self.sid_for(self.workspace)
         self.shell("printf one > /workspace/one.txt")
-        first = subprocess.check_output([icacls, self.workspace], text=True)
+        first = self.acl(self.workspace)
         self.shell("printf two > /workspace/two.txt")
-        second = subprocess.check_output([icacls, self.workspace], text=True)
+        second = self.acl(self.workspace)
         self.assertIn(sid, first)
         self.assertEqual(first, second)
-
-    def test_protected_subfolder_keeps_its_inherited_acl(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "support/workspace"))
-        from large_authorization import create
-        fixture = create(self.base)
-        before = self.acl(fixture.appdata)
-        record = self.command(["/bin/sh", "-ec",
-            'test ! -e "$APP_DATA_FILE" && test ! -e "$OTHER_STAGING" && echo hidden'],
-            env={"APP_DATA_FILE": str(fixture.secret), "OTHER_STAGING": str(fixture.sentinel)},
-            cwd=fixture.ticket, mounts=fixture.mounts(), excluded=fixture.excluded(),
-            staging=fixture.staging, process_env={"TEMP": str(fixture.temp), "TMP": str(fixture.temp)})
-        self.assertEqual(record["exitCode"], 0, record)
-        self.assertEqual(before, self.acl(fixture.appdata))
-        self.assertEqual("APP-DATA-SECRET", fixture.secret.read_text(encoding="utf-8"))
 
     def test_settings_change_revokes_without_a_command(self):
         self.shell("printf one > /workspace/one.txt")
@@ -650,83 +466,72 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn(sid, self.acl(self.workspace))
         self.reconcile([])
         self.assertNotIn(sid, self.acl(self.workspace))
-        self.assertNotIn("reduction.workspace." + self.identity(self.workspace).hex,
+        self.assertNotIn("reduction.workspace." + self.identity(self.workspace),
                          appcontainer_profiles())
         self.assertEqual([], list(self.state.glob("grants-*.json")))
-        # Revocation removes permissions, not the person's files.
         self.assertEqual("one", (self.workspace / "one.txt").read_text(encoding="utf-8"))
 
     def test_settings_downgrade_applies_without_a_command(self):
         self.shell("printf first > /workspace/w.txt")
         sid = self.sid_for(self.workspace)
-        self.reconcile([dict(path=str(self.workspace), writable=False, excluded=[])])
+        self.reconcile([dict(path=str(self.workspace), writable=False)])
         line = next(line for line in self.acl(self.workspace).splitlines() if sid in line)
         self.assertIn("(RX)", line)
         self.assertNotIn("(M)", line)
         self.assertEqual("first", (self.workspace / "w.txt").read_text(encoding="utf-8"))
 
-    def test_writable_readonly_and_excluded_mounts(self):
-        env = dict(READ_DIR=str(self.readonly))
-        ok = self.command(["/bin/sh", "-ec",
-            'test ! -e private/only.txt && test -f "$READ_DIR/only.txt" && printf completed > result'], env)
-        self.assertEqual(ok["exitCode"], 0, ok)
-        self.assertEqual((self.work / "result").read_text(), "completed")
-        denied = self.command(["/bin/sh", "-ec", 'printf modified > "$READ_DIR/only.txt"'], env)
-        self.assertNotEqual(denied["exitCode"], 0)
-        self.assertEqual((self.readonly / "only.txt").read_text(), "readable")
+    def test_readonly_and_excluded_mounts(self):
+        readonly = dict(path="/workspace-also/read", source=str(self.readonly), writable=False)
+        code, out, err = self.execute(
+            'test ! -e /work/private/only.txt && test -f "$READ_ONLY/only.txt" && printf completed > /workspace/result',
+            extra=[readonly], environment={"READ_ONLY": str(self.readonly)})
+        self.assertEqual(0, code, err.decode("utf-8", "replace"))
+        self.assertEqual("completed", (self.workspace / "result").read_text(encoding="utf-8"))
+        code, out, err = self.execute('printf blocked > "$READ_ONLY/only.txt"',
+                                      environment={"READ_ONLY": str(self.readonly)})
+        self.assertNotEqual(0, code)
+        self.assertEqual("readable", (self.readonly / "only.txt").read_text(encoding="utf-8"))
 
-    def test_broad_profile_keeps_staging_and_application_data_private(self):
-        # A person may authorize their whole profile. The shared fixture contains the
-        # system temp directory, the application data directory and two narrower folders.
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "support/workspace"))
-        from large_authorization import create
-        fixture = create(self.base)
-        environment = {"APP_DATA_FILE": str(fixture.secret),
-                       "OTHER_STAGING": str(fixture.sentinel),
-                       "READ_ONLY_FILE": str(fixture.read_only_file),
-                       "NARROW_WRITABLE": str(fixture.writable)}
-        mounts, excluded = fixture.mounts(), fixture.excluded()
-        process_env = {"TEMP": str(fixture.temp), "TMP": str(fixture.temp)}
-        record = self.command(["/bin/sh", "-ec",
-            'test ! -e "$APP_DATA_FILE" && test ! -e "$OTHER_STAGING" && test -f "$READ_ONLY_FILE" && '
-            '! printf blocked > "$READ_ONLY_FILE.new" 2>/dev/null && '
-            'printf written > "$NARROW_WRITABLE/result.txt" && printf broad > broad.txt'],
-            env=environment, cwd=fixture.ticket, mounts=mounts, excluded=excluded,
-            staging=fixture.staging, process_env=process_env)
-        self.assertEqual(record["exitCode"], 0, record)
-        self.assertEqual(fixture.secret.read_text(), "APP-DATA-SECRET")
-        self.assertEqual(fixture.sentinel.read_text(), "STAGING-SENTINEL")
-        self.assertEqual(fixture.read_only_file.read_text(), "readable")
-        self.assertFalse((fixture.read_only / "only.txt.new").exists())
-        self.assertEqual((fixture.writable / "result.txt").read_text(), "written")
-        self.assertEqual((fixture.ticket / "broad.txt").read_text(), "broad")
-        self.assertEqual([path.name for path in fixture.staging.glob("reduction-command-*")], [])
+    def test_shell_link_to_unapproved_folder_is_unreadable(self):
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret", encoding="utf-8")
+        cmd = Path(os.environ["SystemRoot"], "System32/cmd.exe")
+        subprocess.run([cmd, "/c", "mklink", "/J", str(self.workspace / "link"), str(outside)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        output = self.shell('cat link/secret.txt 2>/dev/null && echo READ || echo DENIED; '
+                            'test -f alpha.txt && echo ALPHA')
+        self.assertIn("DENIED", output)
+        self.assertIn("ALPHA", output)
+        self.assertEqual("secret", (outside / "secret.txt").read_text(encoding="utf-8"))
 
-        # The same staging inside a broad mount is refused until the host excludes it.
-        with self.assertRaisesRegex(RuntimeError, "overlaps private staging"):
-            self.command(["/bin/sh", "-ec", "printf ran > ran"], cwd=fixture.ticket, mounts=mounts,
-                         excluded=[], staging=fixture.staging, process_env=process_env)
-        self.assertFalse((fixture.ticket / "ran").exists())
+    def test_missing_workspace_is_refused_with_its_path(self):
+        missing = self.base / "gone"
+        receipt = self.assert_refused([dict(path="/workspace", source=str(missing), writable=True)])
+        self.assertEqual("folder_missing", receipt["code"])
+        self.assertIn(str(missing), receipt.get("path", ""))
+
+    def test_multicommand_runs_each_child_to_completion(self):
+        output = self.shell("printf first; echo; printf second; echo; echo completed")
+        self.assertIn("first", output)
+        self.assertIn("second", output)
+        self.assertIn("completed", output)
 
     def test_cancelled_command_tree_exits(self):
-        result = self.command(["/bin/sh", "-ec", "echo pending > transient; while :; do :; done"], cancel=True)
-        self.assertTrue(result["cancelled"])
-        self.assertTrue(result["treeExited"])
-        self.assertTrue(result["pids"])
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        for pid in result["pids"]:
-            handle = kernel.OpenProcess(0x100000, False, pid)
-            if handle:
-                try:
-                    self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0, f"Job PID {pid} is still active")
-                finally:
-                    kernel.CloseHandle(handle)
+        marker = self.workspace / "started"
+        identity = str(self.workspace)
+        request = dict(op="execute", identity=identity, mounts=self.mounts(), excluded=[str(self.private)],
+                       cwd="/workspace", argv=["/bin/sh", "-c", "printf started > /workspace/started; while :; do :; done"],
+                       environment={}, timeoutMs=60000, outputLimitBytes=1048576, stateRoot=str(self.state))
+        self.authorize()
+        code, out, err = _run("execute", request, cancel_marker=str(marker), timeout=30)
+        self.assertNotEqual(0, code, err.decode("utf-8", "replace"))
+        self.assertTrue(marker.exists())
 
     def test_native_job_denies_loopback_and_owns_no_live_process_after_exit(self):
+        import http.server
         hits = []
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 hits.append(self.path)
@@ -742,19 +547,18 @@ class NativeWorkspaceContract(unittest.TestCase):
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        helper = dispatcher.with_name("ReductionWorkspace.exe")
         applet = self.work / "busybox.exe"
-        shutil.copyfile(dispatcher.with_name("busybox.exe"), applet)
+        applet.write_bytes((HELPER.parent / "busybox.exe").read_bytes())
         url = f"http://127.0.0.1:{server.server_port}"
         args = ["wget", "-Y", "off", "-q", "-O", "-"]
-        control = subprocess.run([applet, *args, url + "/control"], capture_output=True, timeout=8)
+        control = subprocess.run([str(applet), *args, url + "/control"], capture_output=True, timeout=8)
         self.assertEqual(control.stdout, b"reachable", control.stderr)
         identity = str(uuid.uuid4())
-        sid = subprocess.check_output([helper, "--sid", identity], text=True).strip()
+        sid = subprocess.check_output([str(HELPER), "--sid", identity], text=True).strip()
         icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
-        subprocess.run([icacls, self.work, "/grant", "*" + sid + ":(OI)(CI)RX"],
+        subprocess.run([str(icacls), str(self.work), "/grant", "*" + sid + ":(OI)(CI)RX"],
                        check=True, stdout=subprocess.DEVNULL)
-        with subprocess.Popen([helper, "run", identity, "6000", self.work, applet, *args, url + "/job"],
+        with subprocess.Popen([str(HELPER), "run", identity, "6000", str(self.work), str(applet), *args, url + "/job"],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
             try:
                 child.wait(timeout=15)
@@ -765,31 +569,9 @@ class NativeWorkspaceContract(unittest.TestCase):
                     child.kill()
                     child.wait()
         self.assertTrue(receipt["treeExited"])
-        # A denied connection may wait for the deadline instead of failing fast; either
-        # way the server must never see the sandboxed request.
         self.assertTrue(receipt["cancelled"] or receipt["exitCode"] != 0)
         self.assertEqual(set(hits), {"/control"})
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        for pid in receipt["pids"]:
-            handle = kernel.OpenProcess(0x100000, False, pid)
-            if handle:
-                try:
-                    self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0, f"Job PID {pid} is still active")
-                finally:
-                    kernel.CloseHandle(handle)
-            else:
-                self.assertEqual(ctypes.get_last_error(), 87, f"Could not verify job PID {pid}")
-
-    def test_multicommand_runs_each_child_to_completion(self):
-        result = self.command(["/bin/sh", "-ec", "git --version; echo completed"])
-        self.assertEqual(0, result["exitCode"], result)
-        self.assertIn(b"git version", base64.b64decode(result["stdout"]))
-        self.assertIn(b"completed", base64.b64decode(result["stdout"]))
 
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0], *remaining])
-

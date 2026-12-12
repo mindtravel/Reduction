@@ -61,30 +61,30 @@ stateDiagram-v2
 | WW01 | 真实文件夹的 ACL 出现该工作区身份的可继承条目；命令看到 `/workspace` 的内容等于硬盘上的内容；没有临时副本目录 |
 | WW02 | 命令的进程树在真实文件夹里运行；写入直接出现在硬盘上的同一路径 |
 | WW03 | 只读工作区的命令能读不能写；写入尝试失败，原文件字节不变 |
-| WW04 | 一次命令的退出回执带真实 PID 和 `treeExited=true`；工作区的权限保持，下一次命令不再遍历整个目录 |
-| WW05 | 取消时回执 `cancelled=true`、进程树退出、记录的 PID 全部不再存活；取消前已写出的字节保留（原地执行不回滚） |
+| WW04 | 助手进程退出就是进程树已退出（作业对象 `KillOnClose`）；工作区的权限保持，下一次命令不再遍历整个目录 |
+| WW05 | 宿主按 PID 结束助手，作业对象收掉整棵树；记录的 PID 全部不再存活；取消前已写出的字节保留（原地执行不回滚）；宿主先关 stdin 让助手自行收树释放盘符，做不到再强杀 |
 | WW06 | 第二次命令没有重新创建身份；根目录的 ACL 条目同一条；大目录的第二次启动时间不随目录大小增长 |
 | WW07 | 把同一个工作区改成只读后，设置变化的对账立即把 ACL 的可写条目变成读取和执行；随后写入失败 |
 | WW08 | 改回可写后，ACL 恢复修改权限；随后写入成功 |
 | WW09 | 删除该文件夹的授权后，设置变化的唤醒点立即撤销它的 ACL 和 profile，不需要下一条命令；再按真实路径读取会被拒绝 |
 | WW10 | 只读文件夹撤销后同样立即不再有该身份的任何权限和 profile |
 | WW11 | 文件夹不存在的授权请求得到拒绝，并写明“文件夹已不存在”；没有启动命令 |
-| WW12 | 已经授权过的文件夹被删除后再命令，得到 `NOT_STARTED` 和文件夹不存在的原话；没有 READY |
-| WW13 | 授权写入失败时，工单的 detail 带启动器写出的 `NOT_STARTED …` 或 stderr 原文，而不是 JSON 解析错误 |
-| WW14 | 同上；失败发生在命令启动前，已记录的进程为空或只有监督器自身 |
+| WW12 | 已经授权过的文件夹被删除后再命令，助手以保留退出码 125 退出，stderr 写一行 `{"stage":"prepare",…}` 并带原路径；没有命令进程 |
+| WW13 | 授权写入失败时，工单的 detail 带结构化准备失败的 `message` 和 `path`，而不是 JSON 解析错误 |
+| WW14 | 同上；失败发生在命令启动前，没有命令进程，助手自身的 PID 已退出 |
 | WW15 | 重新授权后 ACL 重新出现，命令恢复可执行 |
 | WW16 | 文件夹重新出现并再次授权后，命令照常启动 |
 | WW17 | 修复授权失败的原因后，下一次命令重新授权成功 |
 
 ## 实现约定
 
-- 权限的添加和撤销都在可信的 `workspace_command.py` 里完成；`ReductionWorkspace.exe` 只创建、复用或删除身份并运行受限进程，不碰宿主 ACL。
+- 权限的添加和撤销都在可信的 `ReductionWorkspace.exe`（C#）里完成。宿主只表达“身份、文件夹、读或写”，不读写授权清单；`workspace_command.py` 只保留 Git 稀疏元数据校验。
 - 每个身份在应用自己的状态目录里保存一份授权清单（工作区路径、根目录和可写标志）。设置变化和启动时由对账收口：`reconcile` 按当前授权撤销清单里不再出现的根、把降级的根改到新级别，并删除整个工作区都不再授权时的 profile。清单仍是唯一记录被加过条目的地方。
 - 撤销一个根时用递归方式清掉它下面已经物化的条目；只撤销根上的条目会留下子文件的旧权限。
 - 受保护目录不再做收回继承；含它的根按一级子项授权并跳过那一支，受保护目录保留原本的用户继承条目。
-- Git 校验仍保留稀疏元数据视图（`GitMetadataMount`）。原因：链接工作区的 `.git` 文件可能指向授权根之外的绝对 `gitdir`/`commondir`，只有把少量元数据复制到私有视图并改写成相对路径，才能在不读取项目正文的情况下验证凭据配置。工作区正文本身不再复制、比对或回写。
-- 失败原因从 `WorkspaceProcessRunner` 的 JSON 解析处修复：解析失败时把启动器写到 stdout 的 `NOT_STARTED` 回执和 stderr 原文一起放进 detail，不再让 `A JSONObject text must begin with '{'` 盖住真实原因。
+- Git 校验保留为单独的 `workspace_command.py` 模块（`GitMetadataMount`）：链接工作区的 `.git` 文件可能指向授权根之外的绝对 `gitdir`/`commondir`，只有把少量元数据复制到私有视图并改写成相对路径，才能在不读取项目正文的情况下验证凭据配置。工作区正文本身不再复制、比对或回写。
+- 助手在“还没运行命令就失败”时用保留退出码 125，并在 stderr 按字节写一行 `{"stage":"prepare","code","message","path"}`；宿主只在 stderr 末行是这条且 `stage=="prepare"` 时判“未启动”。命令自己的 125 不会混淆。
 
 ## 验收
 
-`dev/checks/platform/windows/native-workspace-command.py` 里的隔离测试覆盖大目录、链接、只读、未授权目录、撤销、降级、取消、文件夹不存在、受保护目录继承和稳定身份，并在整个套件前后核对 `reduction.workspace.*` profile 数量不增加。状态图由 `dev/checks/plugin/harness/superagent/windows-workspace.mjs` 读取并核对可达性；Windows 上的检查使用仓库固定的 Windows Python 和打包的 shell 目录实际运行。
+`dev/checks/platform/windows/native-workspace-command.py` 保留 ACL、Git 和策略用例（稳定身份、撤销、降级、只读、排除、链接、取消、回环隔离）；Shell 成功/非零/超时/取消/大目录和卡片回调由 `HostCommandContract.java` 覆盖，并在整个套件前后核对 `reduction.workspace.*` profile 数量不增加。状态图由 `dev/checks/plugin/harness/superagent/windows-workspace.mjs` 读取并核对可达性；Windows 上的检查使用仓库固定的 Windows Python 和打包的 shell 目录实际运行。

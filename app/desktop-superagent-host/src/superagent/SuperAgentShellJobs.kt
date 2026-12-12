@@ -89,11 +89,13 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
             } catch (failure: RuntimeException) {
                 finish(job, HarnessToolResult("Shell executor is unavailable", false, "executor_unavailable"))
             }
+            // The runner completes "started" when the helper process is launched; this is no
+            // longer a wait for a text "ready" signal from inside the sandbox.
             val started = try {
-                job.started.get(30_000, MILLISECONDS)
+                job.started.get(15_000, MILLISECONDS)
             } catch (failure: TimeoutException) {
                 requestStop(job)
-                throw ToolProblem("executor_unavailable", "Shell sandbox startup was not confirmed")
+                throw ToolProblem("executor_unavailable", "Shell process did not start")
             }
             turn.ensureActive()
             val foreground = when {

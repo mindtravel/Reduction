@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy;
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding;
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount;
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution;
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem;
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor;
@@ -40,8 +41,9 @@ import org.json.JSONObject;
  * fails in the app.
  *
  * Same cases on Windows and Linux: success and output, a non-zero exit code returned as-is,
- * the timeout, cancellation with the process tree gone, and a first command inside a
- * checkout-shaped folder that does not slow down with the number of files.
+ * the timeout, cancellation with the process tree gone, a first command inside a checkout-shaped
+ * folder that does not slow down with the number of files, the card callback through the CLI, and
+ * a command that never starts because its folder is gone.
  *
  * Usage: HostCommandContract --platform windows|linux --python <exe> --supervisor <file>
  *                            --root <writable temp dir> [--files N]
@@ -55,6 +57,7 @@ public final class HostCommandContract {
     private final File root;
     private final List<String> failures = new ArrayList<>();
     private volatile RecordingInputStream firstFrame;
+    private final java.util.concurrent.atomic.AtomicInteger cardCalls = new java.util.concurrent.atomic.AtomicInteger();
     private int passed;
 
     private HostCommandContract(boolean windows, String python, String supervisor, File root) {
@@ -79,7 +82,8 @@ public final class HostCommandContract {
             System.out.println("NOT-RUN: requested " + platform + " but this host is " + System.getProperty("os.name"));
             System.exit(3);
         }
-        if (!new File(python).isFile() || !new File(supervisor).isFile()) {
+        boolean needsPython = !platform.equals("windows");
+        if ((needsPython && !new File(python).isFile()) || !new File(supervisor).isFile()) {
             System.out.println("NOT-RUN: missing python or supervisor: " + python + " / " + supervisor);
             System.exit(3);
         }
@@ -94,6 +98,8 @@ public final class HostCommandContract {
         contract.runCase("timeout", contract::timeoutIsReportedAsTimeout);
         contract.runCase("cancel", contract::cancelWaitsForTheTreeToExit);
         contract.runCase("checkout", () -> contract.checkoutShapedFolderStartsAtOnce(files));
+        contract.runCase("card", contract::cardCallbackReachesTheHostDispatcher);
+        contract.runCase("prepare", contract::missingFolderIsRefusedBeforeTheCommand);
         for (String failure : contract.failures) {
             System.out.println("FAIL " + failure);
         }
@@ -244,6 +250,70 @@ public final class HostCommandContract {
                 + " ms, reused " + secondMillis + " ms");
     }
 
+    /** A command that calls the packaged reduction CLI must reach this host's card dispatcher. */
+    private void cardCallbackReachesTheHostDispatcher() throws Exception {
+        Room room = room("card");
+        int before = cardCalls.get();
+        ToolExecution result = run(room, "reduction card read SAMPLE", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("card", "the card command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("contract-card")) {
+            fail("card", "the CLI did not print the dispatcher's card: " + quote(output) + " full=" + result.getText());
+            return;
+        }
+        if (cardCalls.get() != before + 1) {
+            fail("card", "the host dispatcher ran " + (cardCalls.get() - before) + " times");
+            return;
+        }
+        pass("card");
+    }
+
+    /** A command whose folder disappeared must be refused before it runs, naming the path. */
+    private void missingFolderIsRefusedBeforeTheCommand() throws Exception {
+        Room room = room("prepare");
+        File missing = new File(room.base, "gone");
+        String workspace = missing.getPath();
+        WorkspaceShellMount gone = new WorkspaceShellMount(missing.toPath(), true, Collections.emptyList(), "gone");
+        Function0<List<String>> workspaces = () -> List.of("gone");
+        CancelSignal signal = new CancelSignal();
+        try {
+            shell(room, signal, workspaces, List.of(gone)).executeWithOutcome(new JSONObject()
+                    .put("command", "printf ran > /workspace/ran").put("timeoutSeconds", 20).toString());
+            fail("prepare", "the host ran a command in a folder that is gone");
+            return;
+        } catch (Throwable error) {
+            boolean refused = error instanceof ToolProblem
+                    && "executor_unavailable".equals(((ToolProblem) error).getCode());
+            if (!refused) {
+                fail("prepare", "expected a not-started refusal, got " + describe(error));
+                return;
+            }
+            if (!String.valueOf(error.getMessage()).contains(workspace)) {
+                fail("prepare", "the refusal did not name " + quote(workspace) + ": " + quote(error.getMessage()));
+                return;
+            }
+        } finally {
+            signal.cancel();
+        }
+        if (new File(missing, "ran").exists()) {
+            fail("prepare", "the refused command wrote its marker");
+            return;
+        }
+        pass("prepare");
+    }
+
+    private static void deleteTree(File file) throws IOException {
+        if (!file.exists()) return;
+        try (Stream<java.nio.file.Path> paths = Files.walk(file.toPath())) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try { Files.deleteIfExists(path); } catch (IOException error) { throw new RuntimeException(error); }
+            });
+        }
+    }
+
     private ToolExecution run(Room room, String command, int timeoutSeconds) throws Exception {
         CancelSignal signal = new CancelSignal();
         try {
@@ -255,14 +325,19 @@ public final class HostCommandContract {
     }
 
     private WorkspaceBash shell(Room room, CancelSignal signal) throws IOException {
+        return shell(room, signal, emptyWorkspaces(), Collections.<WorkspaceShellMount>emptyList());
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal, Function0<List<String>> workspaces,
+                                List<WorkspaceShellMount> shellMounts) throws IOException {
         File objects = new File(room.state, "objects");
         if (!objects.isDirectory() && !objects.mkdirs()) throw new IOException("cannot create " + objects);
-        WorkspaceFilePolicy policy = new Policy();
+        WorkspaceFilePolicy policy = new Policy(shellMounts);
         WorkspaceShellInputs inputs = new WorkspaceShellInputs(room.workspace, policy,
-                new TaskOriginals(objects, room.state), new JSONObject(), emptyWorkspaces());
+                new TaskOriginals(objects, room.state), new JSONObject(), workspaces);
         WorkspaceCommandSupervisor supervisor = this::startSupervisor;
         return new WorkspaceBash(new HostPlatform(), signal, noop(), List.of(room.workspace, room.state),
-                room.state, inputs, never(), noCards(), never(), null, room.work, noEnvironment(), null,
+                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, noEnvironment(), null,
                 room.state, supervisor, 35, 300);
     }
 
@@ -283,9 +358,6 @@ public final class HostCommandContract {
     private Process startSupervisor() {
         List<String> command = new ArrayList<>();
         if (windows) {
-            command.add(python);
-            command.add("-I");
-            command.add("-B");
             command.add(supervisor);
         } else {
             command.add("systemd-run");
@@ -389,12 +461,16 @@ public final class HostCommandContract {
         };
     }
 
-    private static WorkspaceCardCommand noCards() {
+    private static final String CONTRACT_CARD =
+            "{\"id\":\"contract-card\",\"name\":\"SAMPLE\",\"revision\":\"1\",\"lifecycleRevision\":\"1\"}";
+
+    /** The host dispatcher the CLI reaches through the one-time card channel. */
+    private WorkspaceCardCommand cardCommand() {
         return new WorkspaceCardCommand() {
             @Override public void beginNode() { }
             @Override public ToolExecution execute(JSONObject frame, DiagnosticSpan diagnostic) {
-                return new ToolExecution("card commands are not part of this check", false, null,
-                        ToolExecution.Status.FAILED, Collections.emptyList(), "unavailable", null);
+                cardCalls.incrementAndGet();
+                return new ToolExecution(CONTRACT_CARD, false, null, ToolExecution.Status.SUCCEEDED, Collections.emptyList(), null, null);
             }
         };
     }
@@ -487,6 +563,9 @@ public final class HostCommandContract {
 
     /** The ticket policy surface the Shell tool reads; this check has no cards or extra mounts. */
     private static final class Policy implements WorkspaceFilePolicy {
+        private final List<WorkspaceShellMount> mounts;
+        Policy() { this(Collections.emptyList()); }
+        Policy(List<WorkspaceShellMount> mounts) { this.mounts = mounts; }
         @Override public void requireBinding() { }
         @Override public File requireFile(File file) { return file; }
         @Override public File requireWritable(File file) { return file; }
@@ -495,7 +574,7 @@ public final class HostCommandContract {
             Function0<Unit> check = new Function0<>() {
                 @Override public Unit invoke() { return Unit.INSTANCE; }
             };
-            return new WorkspaceShellBinding(check, Collections.<WorkspaceShellMount>emptyList());
+            return new WorkspaceShellBinding(check, mounts);
         }
     }
 }

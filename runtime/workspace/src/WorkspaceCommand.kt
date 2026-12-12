@@ -34,9 +34,13 @@ data class WorkspaceCommandResult(
     val processTreeExited: Boolean,
     val supervisorPid: Long,
     val observedPids: List<Long>,
+    val timedOut: Boolean = false,
 )
 
 class WorkspaceCommandFailed(val result: WorkspaceCommandResult, message: String) : IllegalStateException(message)
+
+/** The helper refused before it ran the command (folder missing, identity/authorization failed). */
+class WorkspaceCommandRefused(val code: String, val path: String?, message: String) : IllegalStateException(message)
 class WorkspaceCommandCancelled(val result: WorkspaceCommandResult) :
     CancellationException("Workspace command cancelled after its process tree exited")
 
