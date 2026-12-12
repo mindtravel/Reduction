@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -73,7 +74,9 @@ class StreamingCaptureRoutingTest {
             // Chat and dictation both take the realtime chain; the ordinary microphone is untouched.
             for (purpose in listOf("Chat","Dictation")) {
                 val capture = id()
-                coordinator.command(command("Begin",capture).put("source","HostMicrophone").put("purpose",purpose))
+                val begin = coordinator.command(command("Begin",capture).put("source","HostMicrophone").put("purpose",purpose))
+                // The Windows pet reads this snapshot flag to hide "识别中…" and the tidy wording.
+                assertTrue(begin.getJSONObject("capture").getBoolean("streaming"))
                 coordinator.command(command("PrepareSend",capture))
                 coordinator.command(command("CommitSend",capture))
             }
@@ -85,7 +88,8 @@ class StreamingCaptureRoutingTest {
             streaming.on = false
             for (purpose in listOf("Chat","Dictation")) {
                 val capture = id()
-                coordinator.command(command("Begin",capture).put("source","HostMicrophone").put("purpose",purpose))
+                val begin = coordinator.command(command("Begin",capture).put("source","HostMicrophone").put("purpose",purpose))
+                assertFalse(begin.getJSONObject("capture").getBoolean("streaming"))
                 coordinator.command(command("PrepareSend",capture))
                 coordinator.command(command("CommitSend",capture))
             }
