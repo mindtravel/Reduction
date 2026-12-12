@@ -36,16 +36,17 @@ class WorkspaceNamedSources(
         require(offset >= 0) { "源码读取位置无效" }
         val name = nameOf(ref)
         if (name == null) return listing(offset)
-        return pages[name]?.page(ref, offset, directoryOnly)
-            ?: throw ToolProblem("permission", "工作区不存在或未授权：$name")
+        return pages[name]?.page(ref, offset, directoryOnly) ?: throw unknown(name)
     }
 
     fun <T> inspectPdf(ref: String, inspect: (PdfSource) -> T): T {
         checkActive()
         val name = nameOf(ref) ?: throw IllegalArgumentException("未知项目源码引用")
-        return pages[name]?.inspectPdf(ref, inspect)
-            ?: throw ToolProblem("permission", "工作区不存在或未授权：$name")
+        return pages[name]?.inspectPdf(ref, inspect) ?: throw unknown(name)
     }
+
+    private fun unknown(name: String) = ToolProblem("permission",
+        "工作区不存在或未授权：$name；请先读取 ${WorkspaceSourcePages.ROOT} 查看可用的工作区名")
 
     private fun nameOf(ref: String): String? {
         if (ref == WorkspaceSourcePages.ROOT) return null
