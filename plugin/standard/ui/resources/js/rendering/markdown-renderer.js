@@ -227,5 +227,19 @@
     }
   }
 
-  root.ReductionMarkdown = {render, clean};
+  // Top-level block boundaries as Marked already sees them: a blank line inside a fence,
+  // a list's continuation lines and an unclosed formula stay inside one token.
+  function blocks(source) {
+    const text = String(source ?? '');
+    if (!text || !root.marked?.Marked) return [];
+    try {
+      parser ??= createParser();
+      return parser.lexer(text).map(token => String(token.raw ?? ''));
+    } catch (error) {
+      root.console.warn('Markdown block scan failed', error);
+      return [text];
+    }
+  }
+
+  root.ReductionMarkdown = {render, clean, blocks};
 })(globalThis);
