@@ -5,6 +5,7 @@ const voiceServiceSelect = document.getElementById('voiceServiceSelect');
 const available = Boolean(voiceServiceSelect) && document.documentElement.classList.contains('desktop-client');
 
 let persistChoice = async () => true;
+let voiceEdited = () => false;
 
 if (available) {
   const status = document.getElementById('voiceServiceStatus');
@@ -58,7 +59,14 @@ if (available) {
       || voice.value.trim() !== (saved.doubaoVoice || '')
       || clearRequested || Boolean(key.value);
   }
+  /** True once the person touched this block; an untouched block never takes part in a save. */
+  function edited() {
+    if (!saved) return voiceServiceSelect.value !== 'separate' || Boolean(key.value) || Boolean(voice.value.trim()) || clearRequested;
+    return changed();
+  }
   async function persist() {
+    // Saving an unrelated setting must not depend on this service being readable.
+    if (!edited()) return true;
     if (!saved) { await read(); }
     if (!saved) throw Error('读取语音服务设置失败，未保存');
     if (!changed()) return true;
@@ -98,6 +106,12 @@ if (available) {
   // separate speech key and whether release shows "识别中". Read once at startup too.
   read();
   persistChoice = persist;
+  voiceEdited = edited;
+}
+
+/** True when the person changed this block; an untouched block takes no part in a save. */
+export function voiceServiceEdited() {
+  return voiceEdited();
 }
 
 /** Called by the settings page's single save action before the shared settings are written. */
