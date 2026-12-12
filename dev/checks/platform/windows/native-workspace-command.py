@@ -131,7 +131,7 @@ class NativeWorkspaceContract(unittest.TestCase):
         return dict(command=command, input=str(self.input), work=str(self.work), nativeWork=True,
                     privateTools=str(self.state), environment=environment or {},
                     outputMarker=str(uuid.uuid4()), exitToken=str(uuid.uuid4()), managedJob=True,
-                    private=[str(self.state)], timeoutSeconds=30,
+                    private=[str(self.state)], timeoutSeconds=30, stateRoot=str(self.state),
                     workspaceWritable=writable, excluded=[],
                     workspace=str(workspace or self.workspace), mounts=mounts or [])
 
@@ -448,10 +448,81 @@ class NativeWorkspaceContract(unittest.TestCase):
         snapshot.capture(config)
         config.write_bytes(b"[credential]\n helper = synthetic\n")
         with self.assertRaisesRegex(ValueError, "Concurrent Git metadata change"):
-            snapshot.changes()
+            snapshot.verify()
         active = False
         with self.assertRaisesRegex(InterruptedError, "Grant withdrawn"):
-            snapshot.changes()
+            snapshot.verify()
+
+    def test_shell_link_to_unapproved_folder_is_unreadable(self):
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret", encoding="utf-8")
+        cmd = Path(os.environ["SystemRoot"], "System32/cmd.exe")
+        subprocess.run([cmd, "/c", "mklink", "/J", str(self.workspace / "link"), str(outside)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        output = self.shell(
+            'cat link/secret.txt 2>/dev/null && echo READ || echo DENIED; '
+            'test -f alpha.txt && echo ALPHA')
+        self.assertIn("DENIED", output)
+        self.assertIn("ALPHA", output)
+        self.assertEqual("secret", (outside / "secret.txt").read_text(encoding="utf-8"))
+
+    def test_shell_revocation_removes_a_dropped_workspace(self):
+        mount = [dict(path="/workspace-also/旁 边", source=str(self.also), writable=False, excluded=[])]
+        first = self.shell('cat "/workspace-also/旁 边/beta.txt"', mounts=mount)
+        self.assertEqual("beta", first.strip())
+        # The next command no longer names the folder: the stable grant is withdrawn first.
+        self.shell("true")
+        output = self.shell('cat "$OTHER/beta.txt" 2>/dev/null && echo READ || echo DENIED',
+                            environment={"OTHER": str(self.also)})
+        self.assertEqual("DENIED", output.strip())
+
+    def test_shell_downgrade_to_read_only_denies_writes(self):
+        self.shell("printf first > /workspace/w.txt && echo WROTE")
+        output = self.shell('printf second > /workspace/w.txt 2>/dev/null && echo WROTE || echo DENIED',
+                            writable=False)
+        self.assertIn("DENIED", output)
+        self.assertEqual("first", (self.workspace / "w.txt").read_text(encoding="utf-8"))
+
+    def test_shell_missing_workspace_is_reported(self):
+        missing = self.base / "gone"
+        request = self.shell_request("true", workspace=str(missing))
+        code, output, error = self.shell_raw(request)
+        self.assertEqual(125, code, error.decode("utf-8", "replace"))
+        self.assertTrue(output.startswith(b"NOT_STARTED " + request["exitToken"].encode() + b" "), output)
+        self.assertIn(b"no longer available", output)
+        self.assertNotIn(b"READY", output)
+
+    def test_shell_large_workspace_is_not_walked_again(self):
+        big = self.workspace / "big"
+        big.mkdir()
+        for index in range(20000):
+            (big / (str(index) + ".txt")).write_text("x", encoding="utf-8")
+        started = time.monotonic()
+        self.shell("printf first > /workspace/one.txt")
+        first = time.monotonic() - started
+        started = time.monotonic()
+        self.shell("printf second > /workspace/two.txt")
+        second = time.monotonic() - started
+        self.assertLess(first, 30.0)
+        self.assertLess(second, 3.0)
+        self.assertLess(second, first)
+
+    def test_shell_stable_identity_reuses_the_same_acl(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("workspace_command", dispatcher)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        guid = module.identity_guid(self.workspace)
+        helper = dispatcher.with_name("ReductionWorkspace.exe")
+        sid = subprocess.check_output([str(helper), "--sid", str(guid)], text=True).strip()
+        icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
+        self.shell("printf one > /workspace/one.txt")
+        first = subprocess.check_output([icacls, self.workspace], text=True)
+        self.shell("printf two > /workspace/two.txt")
+        second = subprocess.check_output([icacls, self.workspace], text=True)
+        self.assertIn(sid, first)
+        self.assertEqual(first, second)
 
     def test_writable_readonly_and_excluded_mounts(self):
         env = dict(READ_DIR=str(self.readonly))
@@ -496,29 +567,22 @@ class NativeWorkspaceContract(unittest.TestCase):
                          excluded=[], staging=fixture.staging, process_env=process_env)
         self.assertFalse((fixture.ticket / "ran").exists())
 
-    def test_cancelled_work_is_not_published(self):
+    def test_cancelled_command_tree_exits(self):
         result = self.command(["/bin/sh", "-ec", "echo pending > transient; while :; do :; done"], cancel=True)
         self.assertTrue(result["cancelled"])
-        self.assertFalse((self.work / "transient").exists())
-
-    def test_interrupted_publication_restores_previous_file_bytes(self):
-        import importlib.util
-        module = importlib.util.spec_from_file_location("workspace_stage", dispatcher.with_name("workspace_stage.py"))
-        stage = importlib.util.module_from_spec(module)
-        module.loader.exec_module(stage)
-        first, second = self.work / "first.txt", self.work / "second.txt"
-        for item in (first, second):
-            item.write_bytes(b"original")
-        def check():
-            if first.read_bytes() == b"after":
-                raise InterruptedError("Grant revoked during publication")
-        snapshot = stage.Mount(self.work, self.base / "staged", True, {self.private}, check)
-        for item in (first, second):
-            (snapshot.stage / item.name).write_bytes(b"after")
-        with self.assertRaisesRegex(InterruptedError, "Grant revoked"):
-            stage.publish_all([(snapshot, *snapshot.changes())], self.base / "backups")
-        self.assertEqual(first.read_bytes(), b"original")
-        self.assertEqual(second.read_bytes(), b"original")
+        self.assertTrue(result["treeExited"])
+        self.assertTrue(result["pids"])
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        for pid in result["pids"]:
+            handle = kernel.OpenProcess(0x100000, False, pid)
+            if handle:
+                try:
+                    self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0, f"Job PID {pid} is still active")
+                finally:
+                    kernel.CloseHandle(handle)
 
     def test_native_job_denies_loopback_and_owns_no_live_process_after_exit(self):
         hits = []
@@ -560,9 +624,9 @@ class NativeWorkspaceContract(unittest.TestCase):
                     child.kill()
                     child.wait()
         self.assertTrue(receipt["treeExited"])
-        self.assertFalse(receipt["cancelled"])
-        self.assertNotEqual(receipt["exitCode"], 0)
-        self.assertTrue(hits)
+        # A denied connection may wait for the deadline instead of failing fast; either
+        # way the server must never see the sandboxed request.
+        self.assertTrue(receipt["cancelled"] or receipt["exitCode"] != 0)
         self.assertEqual(set(hits), {"/control"})
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.restype = ctypes.c_void_p
@@ -578,14 +642,11 @@ class NativeWorkspaceContract(unittest.TestCase):
             else:
                 self.assertEqual(ctypes.get_last_error(), 87, f"Could not verify job PID {pid}")
 
-    def test_multicommand_preserves_child_launch_diagnostic(self):
+    def test_multicommand_runs_each_child_to_completion(self):
         result = self.command(["/bin/sh", "-ec", "git --version; echo completed"])
-        if result["exitCode"] == 0:
-            self.assertIn(b"git version", base64.b64decode(result["stdout"]))
-            self.assertIn(b"completed", base64.b64decode(result["stdout"]))
-        else:
-            self.assertIn(b"unable to spawn shell", base64.b64decode(result["stderr"]))
-            self.assertNotIn(b"completed", base64.b64decode(result["stdout"]))
+        self.assertEqual(0, result["exitCode"], result)
+        self.assertIn(b"git version", base64.b64decode(result["stdout"]))
+        self.assertIn(b"completed", base64.b64decode(result["stdout"]))
 
 
 if __name__ == "__main__":

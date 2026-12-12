@@ -17,6 +17,7 @@ fun desktopCommandAccess(
     executionRoot: File,
     protectedPaths: List<File>,
     stagingRoot: File?,
+    identityRoot: File? = null,
     checkCurrent: () -> Unit,
 ): WorkspaceCommandAccess {
     val staging = stagingRoot?.canonicalFile
@@ -39,5 +40,6 @@ fun desktopCommandAccess(
     val excluded = holes.filterNot { hole ->
         mounts.any { it.directory.canonicalFile.toPath() == hole.toPath() }
     }
-    return WorkspaceCommandAccess(mounts, excluded, stagingRoot = staging, checkCurrent = checkCurrent)
+    return WorkspaceCommandAccess(mounts, excluded, stagingRoot = staging,
+        identityRoot = identityRoot?.canonicalFile, checkCurrent = checkCurrent)
 }

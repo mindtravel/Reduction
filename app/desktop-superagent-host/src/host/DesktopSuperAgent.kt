@@ -322,10 +322,9 @@ internal class DesktopSuperAgent(
                 platform = execution.platform,
                 commandRunner = workspaceCommandRunner(execution.platform),
                 protectedRoots = protectedRoots,
-                commandAccess = { runtime, _ ->
+                commandAccess = { runtime, request ->
                     checkBinding(binding)
-                    val saved = runtime.store.settings().executor
-                    val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
+                    val root = File(request.directory).canonicalFile
                     check(root.isDirectory)
                     val authorized = WorkspaceAccess.readAll(settings(), execution.platform::localPath)
                     val directoryAccess = authorized.singleOrNull { it.root == binding.root.canonicalPath }
@@ -335,7 +334,8 @@ internal class DesktopSuperAgent(
                     // The Windows launcher keeps its private staging under the application's own state
                     // directory, never in the system temp directory a broad authorization may mount.
                     desktopCommandAccess(workspaceMounts, root, protectedPaths,
-                        if (execution.platform.windows) File(data, "native-runtime/command-staging") else null) {
+                        if (execution.platform.windows) File(data, "native-runtime/command-staging") else null,
+                        identityRoot = File(directoryAccess.root)) {
                         checkBinding(binding)
                     }
                 },
