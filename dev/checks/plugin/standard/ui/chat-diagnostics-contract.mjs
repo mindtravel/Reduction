@@ -97,17 +97,17 @@ try {
   assert(shifted.before.length>0);assert.equal(shifted.after,shifted.before);assert(shifted.retained);
   evidence.checks.push('Appending one message and trimming the oldest row retain all other nodes and their reader selection');
 
-  const desktopRefresh=await page.evaluate(()=>{
+  const desktopReuse=await page.evaluate(()=>{
     document.documentElement.classList.add('desktop-client');
     const before=document.querySelector('#messages').firstElementChild;
     window.Native.onHistoryChanged();
-    const replaced=before!==document.querySelector('#messages').firstElementChild;
+    const retained=before===document.querySelector('#messages').firstElementChild;
     document.documentElement.classList.remove('desktop-client');
     window.Native.onHistoryChanged();
-    return replaced;
+    return retained&&before===document.querySelector('#messages').firstElementChild;
   });
-  assert(desktopRefresh,'Desktop reconnect/readback retains the existing full-refresh boundary');
-  evidence.checks.push('Phone row reuse does not extend across the desktop host boundary');
+  assert(desktopReuse,'Desktop reconnect/readback reuses unchanged message rows');
+  evidence.checks.push('Desktop reconnect reuses unchanged rows by identity instead of rebuilding the transcript');
 
   const retry=message('retry-1','需要重新确认的结果');
   await page.evaluate(entry=>{const f=window.diagnosticFixture;f.history=[entry];f.rejectRenders=true;window.Native.onHistoryChanged();},retry);

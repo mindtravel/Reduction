@@ -30,7 +30,7 @@ interface HostWindow {
   chrome?: {webview?: WebViewHost};
   webgazer?: any;
   webkitAudioContext?: typeof AudioContext;
-  ReductionMarkdown: {render(text: string, options?: {breaks?: boolean}): string};
+  ReductionMarkdown: {render(text: string, options?: {breaks?: boolean}): string; blocks(source: string): string[]};
   prepareUpdateInstall: (...args: any[]) => any;
   onAndroidBack: () => boolean;
 }

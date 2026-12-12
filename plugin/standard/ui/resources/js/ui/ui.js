@@ -681,6 +681,65 @@ export function renderAssistantContent(bubble, text) {
   }
 }
 
+// Each element is a block already drawn, in order: its boundary key and the nodes that belong to it.
+// scanStart is where the last block begins, so the next update lexes only that block and what followed.
+const assistantStreams = new WeakMap();
+
+function scanBlocks(source) {
+  const markdown = window.ReductionMarkdown;
+  const boundaries = typeof markdown?.blocks === 'function' ? markdown.blocks(source) : [source];
+  const items = [];
+  let offset = 0, lastStart = 0;
+  for (const boundary of boundaries) {
+    const raw = String(boundary ?? '');
+    if (raw.trim()) {
+      items.push({raw, key: raw.replace(/\s+$/, ''), nodes: null});
+      lastStart = offset;
+    }
+    offset += raw.length;
+  }
+  return {items, lastStart, total: offset};
+}
+
+/** Draws a reply in progress: settled blocks keep their nodes, only the changing last block is redrawn. */
+export function renderAssistantStream(bubble, text) {
+  if (!bubble) return;
+  const source = String(text ?? '');
+  let state = assistantStreams.get(bubble);
+  // A tool turn or a restored reply can replace the bubble behind this state; start over.
+  if (state && (state.scanStart > source.length || state.blocks.some(block => block.nodes.some(node => node.parentNode !== bubble)))) {
+    bubble.replaceChildren();
+    state = null;
+  }
+  if (!state) bubble.replaceChildren();
+  let base = state ? state.blocks.slice(0, -1) : [];
+  let scanStart = state ? state.scanStart : 0;
+  let suffix = source.slice(scanStart);
+  let scanned = scanBlocks(suffix);
+  if (scanned.total !== suffix.length) {
+    base = []; scanStart = 0; suffix = source; scanned = scanBlocks(suffix);
+    bubble.replaceChildren();
+  }
+  if (!scanned.items.length) return;
+  const sequence = [...base, ...scanned.items];
+  const drawn = state ? state.blocks : [];
+  let shared = 0;
+  while (shared < drawn.length && shared < sequence.length && drawn[shared].key === sequence[shared].key) {
+    sequence[shared].nodes = drawn[shared].nodes;
+    shared++;
+  }
+  for (let index = shared; index < drawn.length; index++) {
+    for (const node of drawn[index].nodes) node.remove();
+  }
+  for (let index = shared; index < sequence.length; index++) {
+    const holder = document.createElement('div');
+    renderAssistantContent(holder, sequence[index].raw);
+    sequence[index].nodes = [...holder.childNodes];
+    for (const node of sequence[index].nodes) bubble.append(node);
+  }
+  assistantStreams.set(bubble, {blocks: sequence, scanStart: scanStart + scanned.lastStart});
+}
+
 export function appendMessage(role, content) {
   const message = { role, content };
   state.messages.push(message);
@@ -782,23 +841,20 @@ export function removeMessage(message) {
 }
 
 export function renderAll() {
-  // Phone history belongs to the page's fixed personal store. Desktop reconnects
-  // can select another library, so they retain the full-refresh boundary.
-  const phone = !isDesktopClient();
+  // A message keeps its row while its stable id and rendered data stay the same; anything
+  // else (a new library, an edited message) is rebuilt.
   const available = new Map();
-  if (phone) {
-    for (const row of els.messages.children) {
-      const snapshot = renderedMessages.get(row);
-      if (snapshot === undefined) continue;
-      if (!available.has(snapshot)) available.set(snapshot, []);
-      available.get(snapshot).push(row);
-    }
+  for (const row of els.messages.children) {
+    const rendered = renderedMessages.get(row);
+    if (rendered === undefined) continue;
+    if (!available.has(rendered)) available.set(rendered, []);
+    available.get(rendered).push(row);
   }
   const entries = state.messages.map(message => {
     // Include identity, diagnostics and attachment/retry metadata, not just text.
-    const snapshot = JSON.stringify(message);
-    const row = available.get(snapshot)?.shift() || createMessageNode(message).row;
-    if (phone) renderedMessages.set(row, snapshot);
+    const key = JSON.stringify([message.id ?? null, message]);
+    const row = available.get(key)?.shift() || createMessageNode(message).row;
+    renderedMessages.set(row, key);
     for (const image of row.querySelectorAll('img')) {
       if (failedMessageImages.has(image)) {
         failedMessageImages.delete(image);

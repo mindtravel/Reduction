@@ -27,7 +27,7 @@ function renderAssistantBubble() {
   if (message.speech) {
     ui.renderAssistantSummary(bubble, message);
   } else {
-    ui.renderAssistantContent(bubble, message.content);
+    ui.renderAssistantStream(bubble, message.content);
   }
 }
 
@@ -290,7 +290,11 @@ export function handleDone(id, full) {
   const text = cleanLeadingNullToken(String(full || ''), false);
   if (state.assistantMsg) {
     state.assistantMsg.content = text;
-    if (state.assistantBubble && text) renderAssistantBubble();
+    // The settled reply is drawn once, exactly as a one-shot render would draw it.
+    if (state.assistantBubble && text) {
+      if (state.assistantMsg.speech) ui.renderAssistantSummary(state.assistantBubble, state.assistantMsg);
+      else ui.renderAssistantContent(state.assistantBubble, text);
+    }
   }
   closeReply();
   // Only host-persisted messages carry identities eligible for a render acknowledgement.
