@@ -223,10 +223,11 @@ function Invoke-HostCommandCheck {
         foreach ($name in @(Get-AppContainerWorkspaceProfiles | Where-Object { $before -notcontains $_ })) {
             $hex = $name.Substring($name.LastIndexOf('.') + 1)
             try {
-                $identity = [guid]::ParseExact($hex, 'N', $null)
+                $identity = [guid]::ParseExact($hex, 'N')
                 & $helper --delete $identity.ToString('D') | Out-Null
+                if ($LASTEXITCODE) { throw "the helper exited with $LASTEXITCODE" }
             } catch {
-                Write-Warning "Could not remove the AppContainer profile $name"
+                throw "WORKSPACEHOST01 could not remove the AppContainer profile $name`: $($_.Exception.Message)"
             }
         }
         $after = @(Get-AppContainerWorkspaceProfiles)
