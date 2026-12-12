@@ -8,6 +8,7 @@ import {createModelConflictView} from './model-settings-conflicts.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
 import './local-api-settings.js';
+import './voice-service-settings.js';
 import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
 

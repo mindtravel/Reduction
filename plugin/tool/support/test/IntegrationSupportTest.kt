@@ -4,6 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -133,6 +134,59 @@ class IntegrationSupportTest {
     @Test
     fun flagIsFalseWhenMissing() {
         assertFalse(JSONObject().flag("confirm"))
+    }
+
+    @Test
+    fun voiceServiceChoiceKeepsTheDoubaoCredentialSealedAndSurvivesSwitching() {
+        val directory = Files.createTempDirectory("voice-service").toFile()
+        try {
+            val target = File(directory, "integrations.json")
+            val seal = { value: String ->
+                "sealed-" + java.util.Base64.getEncoder().encodeToString(value.toByteArray())
+            }
+            val open = { value: String ->
+                String(java.util.Base64.getDecoder().decode(value.removePrefix("sealed-")))
+            }
+            val config = IntegrationConfig(target, seal, open)
+            val initial = config.voiceServiceSettings(JSONObject().put("action", "read"))
+            assertEquals("separate", initial.getString("service"))
+            assertEquals(0L, initial.getLong("revision"))
+            assertFalse(initial.getBoolean("doubaoCredentialSet"))
+
+            val doubao = config.voiceServiceSettings(JSONObject()
+                .put("action", "save").put("revision", 0).put("service", "doubao")
+                .put("doubaoVoice", "zh_female").put("credentialAction", "replace")
+                .put("credential", "doubao-secret"))
+            assertEquals("doubao", doubao.getString("service"))
+            assertTrue(doubao.getBoolean("doubaoCredentialSet"))
+            assertFalse(doubao.has("credential"))
+            assertFalse(doubao.has("doubaoCredential"))
+            assertEquals("doubao-secret", config.voiceService().doubaoCredential)
+            val raw = target.readText()
+            assertFalse(raw.contains("doubao-secret"))
+            assertTrue(raw.contains("sealed-"))
+            assertTrue(raw.contains(VoiceService.KEY))
+
+            val separate = config.voiceServiceSettings(JSONObject()
+                .put("action", "save").put("revision", 1).put("service", "separate")
+                .put("doubaoVoice", "").put("credentialAction", "keep"))
+            assertEquals("separate", separate.getString("service"))
+            assertTrue(separate.getBoolean("doubaoCredentialSet"))
+
+            val back = config.voiceServiceSettings(JSONObject()
+                .put("action", "save").put("revision", 2).put("service", "doubao")
+                .put("doubaoVoice", "zh_female").put("credentialAction", "keep"))
+            assertEquals("doubao", back.getString("service"))
+            assertEquals("doubao-secret", config.voiceService().doubaoCredential)
+
+            assertThrows(IllegalArgumentException::class.java) {
+                config.voiceServiceSettings(JSONObject()
+                    .put("action", "save").put("revision", 2).put("service", "separate")
+                    .put("credentialAction", "keep"))
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test

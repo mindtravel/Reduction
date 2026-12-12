@@ -1,5 +1,5 @@
 {
-  "current": 8,
+  "current": 9,
   "legacy": [1, 2],
   "versions": {
     "1": ["web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility"],
@@ -9,6 +9,7 @@
     "5": ["preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply", "card-directory", "card-directory-workspaces"],
     "6": ["preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply", "card-directory", "card-directory-workspaces", "dividers"],
     "7": ["preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply", "card-directory", "card-directory-workspaces", "dividers"],
-    "8": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "card-directory", "card-directory-workspaces", "shared-model-settings", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply"]
+    "8": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "card-directory", "card-directory-workspaces", "shared-model-settings", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply"],
+    "9": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "card-directory", "card-directory-workspaces", "shared-model-settings", "voice-service-choice", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply"]
   }
 }
