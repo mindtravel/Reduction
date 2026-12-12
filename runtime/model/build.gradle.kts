@@ -1,0 +1,25 @@
+plugins {
+    kotlin("jvm")
+    `java-library`
+}
+
+// What a model request is and how it is routed to a vendor plugin. The harness loop lives in
+// runtime/chat and runtime/lifecycle; model plugins depend on this module only.
+kotlin {
+    jvmToolchain(17)
+    compilerOptions.moduleName.set("runtime-model")
+    sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
+    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+}
+tasks.jar { archiveBaseName.set("runtime-model") }
+
+dependencies {
+    api(project(":runtime:api"))
+    api(project(":runtime:http"))
+    api(project(":runtime:loading"))
+    implementation(project(":logging:diagnostics"))
+    implementation(project(":logging:runtime-adapter"))
+    compileOnly("org.json:json:20240303")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

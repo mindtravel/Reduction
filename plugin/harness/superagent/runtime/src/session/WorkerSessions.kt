@@ -1,0 +1,56 @@
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.session
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import org.json.JSONObject
+import java.util.concurrent.CompletionStage
+
+/** Actual turn events, delivered on the workspace control executor. */
+interface NativeSessionListener {
+    fun running(sessionId: String) {}
+    fun inputsRead(sessionId: String, messageIds: List<String>) {}
+    fun personalInput(sessionId: String, at: String) {}
+    fun idle(sessionId: String, cancelled: Boolean) {}
+    fun error(sessionId: String, failure: Throwable) {}
+    fun output(sessionId: String, text: String) {}
+}
+
+/** Session services required by the ported Executor; no Ticket lifecycle decisions. */
+interface WorkerSessions {
+    fun ensure(info: SessionInfo): CompletionStage<Unit>
+    fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
+               authorize: () -> Unit = {}, accepted: () -> Unit = {}): CompletionStage<Unit>
+    fun holds(sessionId: String, requestId: String): CompletionStage<Boolean>
+    fun promptedId(requestId: String): String
+    fun removePending(sessionId: String, messageId: String): CompletionStage<Unit>
+    fun exists(sessionId: String): Boolean
+    fun running(sessionId: String): Boolean
+    fun cancel(sessionId: String, keepInbox: Boolean = true)
+    fun whenIdle(sessionId: String): CompletionStage<Unit>
+    fun lastAssistantText(sessionId: String): String
+    fun resume(sessionId: String): CompletionStage<Unit>
+    fun subscribe(listener: NativeSessionListener): AutoCloseable
+}
+
+/** Only these ports adapt the role model, tools, prompt and diagnostics to Reduction. */
+interface NativeSessionsHost {
+    fun openModel(info: SessionInfo): ModelSession
+    fun tools(info: SessionInfo, cancellation: CancelSignal): HarnessTools
+    fun systemPrompt(info: SessionInfo): String
+    fun checkActive(info: SessionInfo)
+    /** Model-facing failure detail. A native host may supply its existing credential-redacted summary. */
+    fun failureDetail(info: SessionInfo, failure: Throwable): String = failure.javaClass.simpleName
+    /** Read an independently committed tool receipt; null means the outcome remains unknown. Never re-execute. */
+    fun recoverToolResult(info: SessionInfo, intent: SessionToolIntent): HarnessToolResult? = null
+    /** Receives actual input/response/tool observations; credentials never enter these values. */
+    fun observe(info: SessionInfo, type: String, data: JSONObject) {}
+    fun modelRequest(info: SessionInfo, input: ModelInput) {}
+}
+
+data class SessionToolIntent(val executionId: String, val requestId: String, val call: ToolCall)

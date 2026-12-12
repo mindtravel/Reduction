@@ -1,0 +1,72 @@
+import { DEFAULT_SETTINGS } from './settings-defaults.js';
+
+export const LONG_PRESS_MS = 360;
+export const LEDGER_CARD = '/task-ledger';
+
+/**
+ * @typedef {Object} ChatMessage
+ * @property {string} [role]
+ * @property {string} [content]
+ * @property {boolean} [retryTaskAnswer]
+ * @property {any} [id]
+ */
+
+/**
+ * @typedef {Object} AppState
+ * @property {any} settings
+ * @property {ChatMessage[]} messages
+ * @property {boolean} loadingAttachments
+ * @property {string} page
+ * @property {Array<{id?: string, name?: string, label?: string, locked?: boolean}>} cards
+ * @property {string} cardName
+ * @property {boolean} busy
+ * @property {boolean} recording
+ * @property {boolean} speaking
+ * @property {boolean} micGranted
+ * @property {string} voice
+ * @property {any} recId
+ * @property {any} chatId
+ * @property {number} recStartedAt
+ * @property {any} recTimer
+ * @property {any} assistantMsg
+ * @property {any} assistantBubble
+ * @property {any} assistantTrace
+ * @property {boolean} textMode
+ * @property {any} longPressTimer
+ * @property {boolean} longPressTriggered
+ * @property {boolean} micPressed
+ * @property {any[]} [pictures]
+ */
+
+/** @type {AppState} */
+export const state = {
+  settings: { ...DEFAULT_SETTINGS },
+  messages: [],
+  loadingAttachments: false,
+  // Which of the two pages is showing: 'stream' or 'cards'.
+  page: 'stream',
+  // Memo cards: the directory, and the one that is open, if any.
+  cards: [],
+  cardName: '',
+  busy: false,
+  recording: false,
+  speaking: false,
+  micGranted: false,
+  // Hands-free state as reported by the app: IDLE, PREPARING, LISTENING, TURN_ACK or REPLYING.
+  voice: 'IDLE',
+  recId: null,
+  chatId: null,
+  recStartedAt: 0,
+  recTimer: null,
+  assistantMsg: null,
+  assistantBubble: null,
+  assistantTrace: null,
+  textMode: false,
+  longPressTimer: null,
+  longPressTriggered: false,
+  micPressed: false
+};
+
+export function uid() {
+  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}

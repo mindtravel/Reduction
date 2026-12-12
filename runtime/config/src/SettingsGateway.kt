@@ -1,0 +1,13 @@
+package com.mindtravel.reduction.runtime.config
+
+interface SettingsGateway {
+    fun load(): AppSettings
+
+    /** Native adapters pin this value before acquiring audio. Test gateways retain their legacy API. */
+    fun previewAudioHandle(legacyDraft: String): String = legacyDraft
+    fun audioHandle(service: String): String = if (service == "realtime") "" else load().apiKey
+
+}
+
+/** Native-only binding. Keep the credential out of logs, settings JSON and cached filenames. */
+class AudioServiceBinding(val handle: String, val endpoint: String, val credential: String, val legacy: Boolean)

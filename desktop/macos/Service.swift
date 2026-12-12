@@ -1,10 +1,24 @@
 import Foundation
 
 final class LocalService {
-    let url = URL(string: "http://127.0.0.1:8780/")!
+    private static let profile = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Reduction/Beta", isDirectory: true)
+    private static func directory(_ variable: String, child: String) -> URL {
+        if let path = ProcessInfo.processInfo.environment[variable], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return profile.appendingPathComponent(child, isDirectory: true)
+    }
+    private let dataDirectory = LocalService.directory("REDUCTION_DATA_DIR", child: "data")
+    private let configDirectory = LocalService.directory("REDUCTION_CONFIG_DIR", child: "config")
+    let url: URL
     let microphoneToken = UUID().uuidString
-    let logURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".local/share/reduction/macos.log")
+    var logURL: URL { dataDirectory.appendingPathComponent("macos.log") }
+
+    init() {
+        let port = ProcessInfo.processInfo.environment["REDUCTION_MAC_PORT"].flatMap(UInt16.init) ?? 8780
+        url = URL(string: "http://127.0.0.1:\(port)/")!
+    }
 
     private let child = Process()
     private let lifetime = Pipe()
@@ -16,6 +30,7 @@ final class LocalService {
         let files = FileManager.default
         let data = logURL.deletingLastPathComponent()
         let scratch = data.appendingPathComponent("macos-cache", isDirectory: true)
+        try files.createDirectory(at: configDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try files.createDirectory(at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if !files.fileExists(atPath: logURL.path) {
             guard files.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
@@ -27,19 +42,28 @@ final class LocalService {
 
         let resources = Bundle.main.resourceURL!
         let executable = Bundle.main.executableURL!.path
-        try executable.write(to: data.appendingPathComponent("macos-renderer"), atomically: true, encoding: .utf8)
         child.executableURL = resources.appendingPathComponent("runtime/bin/java")
         child.arguments = [
             "-Djava.io.tmpdir=\(scratch.path)", "-Djava.net.preferIPv4Stack=true",
             "-cp", resources.appendingPathComponent("service/*").path,
-            "com.mindtravel.reduction.desktop.MainKt", String(url.port!)
+            "com.mindtravel.reduction.app.desktophost.DesktopEntryKt", String(url.port!)
         ]
         var environment = ProcessInfo.processInfo.environment
         let home = files.homeDirectoryForCurrentUser
-        let userPaths = [home.appendingPathComponent(".local/bin").path, "/opt/homebrew/bin", "/usr/local/bin"]
+        let userPaths = [home.appendingPathComponent(".local/bin").path, home.appendingPathComponent(".docker/bin").path,
+                         home.appendingPathComponent(".opencode/bin").path,
+                         "/opt/homebrew/bin", "/usr/local/bin"]
         environment["PATH"] = (userPaths + [environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
         environment["REDUCTION_DESKTOP_PARENTED"] = "1"
-        environment["REDUCTION_MAC_AUDIO"] = executable
+        environment["REDUCTION_ROOT"] = resources.path
+        environment["REDUCTION_DATA_DIR"] = data.path
+        environment["REDUCTION_CONFIG_DIR"] = configDirectory.path
+        environment["REDUCTION_TOOLS_DIR"] = LocalService.directory("REDUCTION_TOOLS_DIR", child: "tools").path
+        environment["REDUCTION_MAC_EXECUTABLE"] = executable
+        environment["REDUCTION_NODE"] = resources.appendingPathComponent("node").path
+        environment["REDUCTION_PYTHON"] = resources.appendingPathComponent("python/bin/python3").path
+        environment["REDUCTION_CARD_PANDOC"] = resources.appendingPathComponent("python/lib/python3.12/site-packages/pypandoc/files/pandoc").path
+        environment["TMPDIR"] = scratch.path
         environment["REDUCTION_MAC_ARTICLE"] = executable
         environment["REDUCTION_MAC_MIC_TOKEN"] = microphoneToken
         child.environment = environment
@@ -87,18 +111,9 @@ final class LocalService {
         lifetime.fileHandleForWriting.closeFile()
     }
 
-    func pet(_ action: String? = nil, dictate: Bool = false, completion: @escaping (PetState?) -> Void) {
+    func pet(completion: @escaping (PetState?) -> Void) {
         let base = url.appendingPathComponent("pet")
-        var request = URLRequest(url: base, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
-        if let action {
-            var target = URLComponents(url: base.appendingPathComponent("talk"), resolvingAgainstBaseURL: false)!
-            target.queryItems = [URLQueryItem(name: "action", value: action)]
-            if dictate { target.queryItems?.append(URLQueryItem(name: "mode", value: "dictate")) }
-            request.url = target.url
-            request.httpMethod = "POST"
-            request.setValue("1", forHTTPHeaderField: "X-Reduction")
-            request.setValue(microphoneToken, forHTTPHeaderField: "X-Reduction-Microphone")
-        }
+        let request = URLRequest(url: base, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         URLSession.shared.dataTask(with: request) { data, response, _ in
             let state: PetState?
             if let data, (response as? HTTPURLResponse)?.statusCode == 200 {

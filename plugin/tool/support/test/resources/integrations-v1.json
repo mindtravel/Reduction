@@ -1,0 +1,8 @@
+{
+  "EMAIL_API_URL": "https://mail.example/send",
+  "integration-revision.v1.email": 3,
+  "local-api.v1.search": {
+    "endpoint": "https://api.example",
+    "revision": 2
+  }
+}

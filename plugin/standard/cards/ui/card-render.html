@@ -1,0 +1,50 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>*{box-sizing:border-box}html,body,main,iframe{margin:0;border:0;width:100%;height:100%;overflow:hidden;display:block}</style>
+<main></main><script src="vendor/purify.min.js"></script><script type="module">
+import {mountHtml} from './js/components/html/index.js';
+import {prepareStaticMedia} from './plugins/card/static-media.js';
+window.showOverlayCard = (name, source, presenting = false) => mountHtml(document.querySelector('main'), source, doc => {
+  if (presenting) {
+    window.turnCardPage = direction => {
+      const viewport = doc.scrollingElement;
+      const step = doc.documentElement.clientHeight;
+      if (!step) return;
+      const last = Math.ceil(viewport.scrollHeight / step) - 1;
+      const current = viewport.scrollTop >= viewport.scrollHeight - step - 1
+        ? last : Math.round(viewport.scrollTop / step);
+      const next = Math.max(0, Math.min(last, current + direction));
+      if (next === current) return;
+      viewport.scrollTop = next * step;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        doc.body.animate([{opacity: 0.35}, {opacity: 1}], 300);
+    };
+  }
+  doc.addEventListener('keydown', event => {
+    if (!presenting || event.target.isContentEditable || event.target.closest?.('input, textarea, select')) return;
+    const direction = { PageDown: 1, PageUp: -1 }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    window.turnCardPage(direction);
+  });
+  doc.addEventListener('click', event => {
+    if (event.target.closest('a')) event.preventDefault();
+  });
+}, name, {readCopy:null});
+window.drawCard = (name, source, page) => mountHtml(document.querySelector('main'), source, async doc => {
+  try {
+    prepareStaticMedia(doc);
+    await Promise.all([...doc.images].map(img => img.decode()));
+    await doc.fonts.ready;
+    const step = doc.documentElement.clientHeight;
+    const total = doc.scrollingElement.scrollHeight;
+    const pages = Math.ceil(total / step);
+    if (page < 1 || page > pages) throw Error('页码超出范围');
+    const offset = (page - 1) * step;
+    const remaining = total - offset;
+    if (remaining < step) doc.body.style.paddingBottom = (parseFloat(getComputedStyle(doc.body).paddingBottom) + step - remaining) + 'px';
+    doc.scrollingElement.scrollTop = offset;
+    await new Promise(resolve => setTimeout(resolve, 600));
+    window.cardState = {pages, height: Math.ceil(1200 * Math.min(step, remaining) / step)};
+  } catch (e) { window.cardState = {error: String(e)}; }
+}, name, {scrollTables:false, readCopy:null});
+</script>

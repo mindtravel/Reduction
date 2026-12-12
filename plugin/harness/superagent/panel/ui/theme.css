@@ -1,0 +1,16 @@
+/* Host display adaptation; the pinned upstream stylesheet is bundled unchanged. */
+html,body,#root {height:100%;margin:0;min-height:0}
+body {font-family:var(--panel-font,system-ui,sans-serif);font-size:15px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+body .dt-input {height:auto;min-height:40px;border:1px solid var(--panel-field-border);border-radius:6px;background:var(--panel-field-surface)}
+body .dt-input input {min-height:38px;color:var(--panel-field-ink);background:none}
+body .dt-input:has(input:focus-visible) {outline:2px solid var(--panel-field-focus);outline-offset:-2px}
+body .dt-select,body .dt-textarea {border:1px solid var(--panel-field-border);border-radius:6px;background-color:var(--panel-field-surface);background-image:none;color:var(--panel-field-ink);font-size:15px}
+body .dt-select {min-height:40px;height:auto;appearance:none;padding-inline-end:38px}
+body .dt-select:not([multiple]):not([size]),body .dt-select[size="1"]:not([multiple]) {background-image:linear-gradient(45deg,transparent 40%,var(--panel-field-arrow) 40% 60%,transparent 60%),linear-gradient(135deg,transparent 40%,var(--panel-field-arrow) 40% 60%,transparent 60%);background-size:6px 6px,6px 6px;background-position:right 18px center,right 13px center;background-repeat:no-repeat}
+body .dt-select:focus-visible,body .dt-textarea:focus-visible {outline:2px solid var(--panel-field-focus);outline-offset:-2px}
+body .dt-btn:focus-visible,body .dt-switch:focus-visible {outline-offset:-2px}
+body .dt-input:has(input:disabled),body .dt-select:disabled,body .dt-textarea:disabled {background-color:var(--panel-field-disabled-surface);color:var(--panel-field-disabled-ink);border-color:var(--panel-field-disabled-border)}
+body .dt-input input:disabled {color:var(--panel-field-disabled-ink)}
+body .dt-select:disabled {--panel-field-arrow:var(--panel-field-disabled-ink)}
+@media(hover:hover){body .dt-input:has(input:enabled):hover,body .dt-select:enabled:hover,body .dt-textarea:enabled:hover {background-color:var(--panel-field-hover)}}
+@media(forced-colors:active){body .dt-input,body .dt-select,body .dt-textarea {border-color:ButtonText;background:Canvas;color:CanvasText}body .dt-select:not([multiple]):not([size]),body .dt-select[size="1"]:not([multiple]) {appearance:auto;background-image:none}body .dt-input:has(input:focus-visible),body .dt-select:focus-visible,body .dt-textarea:focus-visible {outline-color:Highlight}}

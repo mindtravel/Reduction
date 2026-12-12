@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reduction normalized performance measurements",
+  "type": "object",
+  "required": [
+    "cases"
+  ],
+  "properties": {
+    "schema": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    },
+    "referenceCases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    },
+    "environment": {
+      "type": "object"
+    },
+    "reference": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": [
+        "id",
+        "producer",
+        "name",
+        "workload",
+        "correctness",
+        "metrics"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "P1",
+            "P2",
+            "P3",
+            "P4",
+            "P5",
+            "P6",
+            "P7",
+            "P8",
+            "P9",
+            "P10",
+            "P11",
+            "P12"
+          ]
+        },
+        "producer": {
+          "enum": [
+            "browser",
+            "native"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "facet": {
+          "type": "string"
+        },
+        "workload": {
+          "type": "object"
+        },
+        "correctness": {
+          "type": "object",
+          "required": [
+            "checks"
+          ],
+          "properties": {
+            "checks": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "passed"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "passed": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/metric"
+          }
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "required": [
+        "unit",
+        "observationStatus",
+        "sampleCount",
+        "evidence"
+      ],
+      "properties": {
+        "unit": {
+          "enum": [
+            "ms",
+            "ns",
+            "count",
+            "bytes",
+            "ratio"
+          ]
+        },
+        "observationStatus": {
+          "enum": [
+            "observed",
+            "missing",
+            "unsupported",
+            "failed",
+            "measured"
+          ]
+        },
+        "sampleCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "samples": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "observedValue": {
+          "type": "number",
+          "minimum": 0
+        },
+        "evidence": {
+          "type": "object",
+          "required": [
+            "probeActive"
+          ],
+          "properties": {
+            "probeActive": {
+              "const": true
+            },
+            "stimulusCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "positiveControlCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "nativeObservation": {
+              "type": "boolean"
+            },
+            "taskAttributed": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "samples"
+          ],
+          "not": {
+            "required": [
+              "observedValue"
+            ]
+          }
+        },
+        {
+          "required": [
+            "observedValue"
+          ],
+          "not": {
+            "required": [
+              "samples"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

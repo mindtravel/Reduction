@@ -1,0 +1,28 @@
+[Unit]
+Description=Reduction account login
+After=network.target
+
+[Service]
+Type=simple
+User=reduction-account
+Group=reduction-account
+StateDirectory=reduction-account
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/libexec/reduction-account/account serve --listen 127.0.0.1:18794 --db /var/lib/reduction-account/account.db --origin https://ai.7-sunday.com --trust-proxy --sync-config /etc/reduction-account/sync.json
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

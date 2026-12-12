@@ -1,0 +1,103 @@
+{
+  "schema": 2,
+  "results": {
+    "created": {
+      "kind": "success",
+      "actions": [
+        "create"
+      ]
+    },
+    "saved": {
+      "kind": "success",
+      "actions": [
+        "save"
+      ]
+    },
+    "saved-move-rejected": {
+      "kind": "success",
+      "actions": [
+        "save"
+      ],
+      "retainDraft": true
+    },
+    "moved": {
+      "kind": "success",
+      "actions": [
+        "move"
+      ]
+    },
+    "deleted": {
+      "kind": "success",
+      "actions": [
+        "delete"
+      ]
+    },
+    "restored": {
+      "kind": "success",
+      "actions": [
+        "restore"
+      ]
+    },
+    "version_conflict": {
+      "kind": "rejected"
+    },
+    "path_conflict": {
+      "kind": "rejected"
+    },
+    "scope_changed": {
+      "kind": "scope"
+    },
+    "operation_conflict": {
+      "kind": "rejected"
+    },
+    "not_found": {
+      "kind": "rejected"
+    },
+    "invalid": {
+      "kind": "rejected"
+    },
+    "limit": {
+      "kind": "rejected"
+    }
+  },
+  "parse": {
+    "syntax": "json",
+    "topLevel": "object",
+    "duplicateFields": "last",
+    "invalid": "unconfirmed"
+  },
+  "discriminator": "status",
+  "actions": [
+    "create",
+    "save",
+    "move",
+    "delete",
+    "restore"
+  ],
+  "additionalProperties": true,
+  "fields": {
+    "status": {
+      "type": "string",
+      "required": true
+    },
+    "cardId": {
+      "type": "string",
+      "requiredForKinds": [
+        "success"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "attachmentIds": {
+      "type": "array",
+      "items": "string"
+    },
+    "trashId": {
+      "type": "string"
+    }
+  }
+}

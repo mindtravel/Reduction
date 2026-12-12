@@ -1,0 +1,11 @@
+[
+  "/vendor/purify.min.js",
+  "/plugins/card/renderer.js",
+  "/plugins/card/components.js",
+  "/plugins/card/resource-address.js",
+  "/plugins/card/static-media.js",
+  "/plugins/card/styles.js",
+  "/plugins/card/chart-table.js",
+  "/plugins/card/text-tables.js",
+  "/js/features/cards/card-presentation.js"
+]

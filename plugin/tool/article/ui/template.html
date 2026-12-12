@@ -1,0 +1,59 @@
+<!doctype html>
+<!--
+  The template an article is set in. Three places, each written once below in double curly brackets, are
+  filled in when an article is rendered:
+    style  the stylesheet, article.css, put inline so that the page stands on its own
+    title  the article's title: its first "# " heading
+    body   the rest of the article, as HTML
+  The page is 540 CSS pixels wide and is drawn at twice that: a long picture 1080 pixels wide.
+  To give articles another look, change this file and article.css; nothing else knows how they look.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>{{title}}</title>
+<style>{{style}}</style>
+</head>
+<body>
+<article class="article">
+  <header class="article-head">
+    <h1 class="article-title">{{title}}</h1>
+    <div class="article-rule"></div>
+  </header>
+  <main class="article-body markdown">
+{{body}}
+  </main>
+  <footer class="article-foot"><span></span></footer>
+</article>
+<!-- The page says how long it is once everything in it has arrived: whoever draws it reads the height from here. -->
+<script>
+(function () {
+  function measure() {
+    if (location.hash === '#article-image') {
+      for (const formula of document.querySelectorAll('.katex-display > .katex')) {
+        const space = formula.parentElement.clientWidth;
+        if (!space || formula.scrollWidth <= space) continue;
+        // KaTeX groups an equation at valid line breaks. Keep those groups legible in the image.
+        formula.style.display = 'block';
+        formula.style.whiteSpace = 'normal';
+        formula.querySelector('.katex-html')?.style.setProperty('white-space', 'normal');
+        if (formula.scrollWidth > space) {
+          formula.style.fontSize = (parseFloat(getComputedStyle(formula).fontSize) * (space - 1) / formula.scrollWidth) + 'px';
+        }
+      }
+    }
+    document.documentElement.setAttribute('data-article-height', String(Math.ceil(document.documentElement.getBoundingClientRect().height)));
+  }
+  function ready() {
+    var waits = Array.prototype.map.call(document.images, function (image) {
+      return image.complete ? null : new Promise(function (done) { image.onload = image.onerror = done; });
+    });
+    if (document.fonts && document.fonts.ready) waits.push(document.fonts.ready);
+    Promise.all(waits).then(measure, measure);
+  }
+  if (document.readyState === 'complete') ready(); else window.addEventListener('load', ready);
+})();
+</script>
+</body>
+</html>

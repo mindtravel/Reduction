@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "port": 5038,
+  "usbBackend": "libusb",
+  "usbVendorIds": ["339B", "12D1", "18D1"]
+}

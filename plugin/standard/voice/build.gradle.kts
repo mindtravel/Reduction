@@ -1,0 +1,35 @@
+plugins {
+    kotlin("jvm")
+    `java-library`
+}
+
+kotlin {
+    jvmToolchain(17)
+    sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
+}
+sourceSets.main { resources.setSrcDirs(listOf("resources/android/raw", "resources/plugin")) }
+// Keep the cue-containing distribution artifact identity while the module follows its owner path.
+base { archivesName.set("media") }
+
+dependencies {
+    implementation(project(":logging:diagnostics"))
+    implementation(project(":logging:runtime-adapter"))
+    api(project(":runtime:config"))
+    api(project(":runtime:api"))
+    api(project(":runtime:http"))
+    api(project(":runtime:loading"))
+    implementation(project(":data"))
+    implementation(project(":logging:audit"))
+    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    compileOnly("org.json:json:20240303")
+}
+
+// Fixed tests remain colocated with the production module after the source-root move.
+kotlin { sourceSets.named("test") {
+    kotlin.setSrcDirs(listOf("test"))
+} }
+sourceSets.test { resources.srcDir("test/resources") }
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

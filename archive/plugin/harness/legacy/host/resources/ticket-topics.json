@@ -1,0 +1,10 @@
+{
+  "product": "产品与交互",
+  "agents": "Agent 与工单",
+  "release": "集成与发布",
+  "docs": "文档与创作",
+  "research": "调研与资料",
+  "planning": "需求与统筹",
+  "personal": "个人事务",
+  "unknown": "待归类"
+}

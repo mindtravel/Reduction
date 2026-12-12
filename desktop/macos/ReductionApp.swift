@@ -9,6 +9,28 @@ struct Reduction {
         switch CommandLine.arguments.dropFirst().first {
         case "--render-article":
             MacArticle.render(CommandLine.arguments.dropFirst(2))
+        case "--choose-folder":
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.prompt = "选择工作区"
+            if let initial = CommandLine.arguments.dropFirst(2).first, !initial.isEmpty {
+                panel.directoryURL = URL(fileURLWithPath: initial, isDirectory: true)
+            }
+            app.activate()
+            if panel.runModal() == .OK, let url = panel.url {
+                FileHandle.standardOutput.write(Data(url.path.utf8))
+            }
+        case "--copy-export":
+            guard CommandLine.arguments.count == 3 else { fail("需要指定导出文件") }
+            let url = URL(fileURLWithPath: CommandLine.arguments[2])
+            guard FileManager.default.isReadableFile(atPath: url.path) else { fail("无法读取导出文件") }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects([url as NSURL]) else { fail("未能复制导出文件") }
         case "--audio-play", "--audio-record":
             do {
                 if CommandLine.arguments[1] == "--audio-play" { try MacAudio.play() }
@@ -35,7 +57,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKNavigationDelegate
     private let service = LocalService()
     private let pet = DesktopPet()
     private let shortcuts = DesktopShortcuts()
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 720),
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 760),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     private var web: WKWebView?
     private var realtimeCall: RealtimeCall?
@@ -48,8 +70,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKNavigationDelegate
     private var ready = false
     private var lastLine: Int?
     private var pressed: DesktopShortcuts.Action?
-    private var recording: DesktopShortcuts.Action?
-    private var starting = false
+    private var capture: PetCapture?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.title = "Reduction"
@@ -293,7 +314,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKNavigationDelegate
             endVoice(cancel: false)
             return
         }
-        guard pressed == nil, recording == nil, !starting else { return }
+        guard pressed == nil, capture == nil else { return }
         guard ready else {
             showPanel()
             pet.showReply("请先在设置里填写 DeepSeek API Key。")
@@ -307,35 +328,24 @@ final class AppController: NSObject, NSApplicationDelegate, WKNavigationDelegate
                 self.pet.showReply("请在系统设置的「隐私与安全性 → 麦克风」允许 Reduction 录音。")
                 return
             }
-            self.starting = true
-            self.service.pet("start") { state in
-                self.starting = false
-                guard let state else {
-                    self.service.pet("cancel") { _ in }
-                    self.pet.showReply("未能启动录音，请重试。")
-                    return
-                }
-                self.updatePet(state)
-                guard state.state == "listening" else {
-                    self.pet.showReply(state.line)
-                    return
-                }
-                self.recording = action
-                if self.pressed == action {
-                    self.pet.showReply(action == .dictate ? "正在听，松开后整理文字并复制" : "正在听，松开发送")
-                } else {
-                    self.endVoice(cancel: true)
+            let capture = PetCapture(service: self.service)
+            self.capture = capture
+            Task { @MainActor in
+                defer { self.capture = nil }
+                do {
+                    try await capture.record(dictation: action == .dictate) {
+                        self.pet.showReply(action == .dictate ? "正在听，松开后整理文字并复制" : "正在听，松开发送")
+                    }
+                } catch {
+                    self.pressed = nil
+                    self.pet.showReply(error.localizedDescription)
                 }
             }
         }
     }
 
     private func endVoice(cancel: Bool) {
-        guard let action = recording else { return }
-        recording = nil
-        service.pet(cancel ? "cancel" : "stop", dictate: action == .dictate) { [weak self] state in
-            if let state { self?.updatePet(state) }
-        }
+        capture?.finish(cancel: cancel)
     }
 
     private func microphone(_ completion: @escaping (Bool) -> Void) {

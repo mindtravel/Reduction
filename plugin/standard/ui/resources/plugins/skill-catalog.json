@@ -1,0 +1,10 @@
+[
+  {
+    "id": "pen-annotation",
+    "name": "圈画批注",
+    "mark": "注",
+    "description": "让当前助手根据圈选图和提问作答，回复显示在圈旁和对话中。使用时也需启用「屏幕圈画输入」。",
+    "resource": "skill/pen-annotation",
+    "optIn": true
+  }
+]

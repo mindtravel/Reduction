@@ -1,0 +1,22 @@
+        <fieldset class="settings-group">
+          <legend>语音</legend>
+          <div class="settings-fields">
+            <label class="field"><span>语音 API Key</span><input id="apiKeyInput" type="password" autocomplete="off" /></label>
+            <label class="field">
+              <span>朗读音色</span>
+              <select id="voiceSelect">
+                <option value="stella">DS TTS · 女声 Stella</option>
+                <option value="tide">DS TTS · 男声 Tide</option>
+              </select>
+            </label>
+            <label class="switch-row"><span>自动朗读</span><input id="autoSpeakInput" type="checkbox" /></label>
+            <label data-platform="android" class="switch-row"><span>免按住（实验）</span><input id="wakeWordInput" type="checkbox" /></label>
+            <label data-platform="android" class="field"><span>英文唤醒词</span><input id="wakePhrase" maxlength="60" placeholder="Hi Reduction" /></label>
+            <label data-platform="android" class="switch-row">
+              <span>唤醒词打断（需耳机）</span>
+              <input id="bargeInInput" type="checkbox" />
+            </label>
+            <label data-platform="android" class="switch-row"><span>耳机麦克风（实验）</span><input id="headsetMicInput" type="checkbox" /></label>
+            <button type="button" class="secondary-btn" id="testTts">测试朗读</button>
+          </div>
+        </fieldset>

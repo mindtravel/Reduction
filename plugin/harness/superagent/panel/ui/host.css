@@ -1,0 +1,9 @@
+.superagent-panel-shell {box-sizing:border-box;width:min(1200px,calc(100vw - 24px));height:calc(100dvh - 24px);max-width:none;max-height:none;margin:auto;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);overflow:hidden}
+.superagent-panel-shell[open] {display:flex;flex-direction:column}
+.superagent-panel-shell::backdrop {background:rgba(0,0,0,.25)}
+.superagent-panel-title {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;flex:none;border-bottom:1px solid var(--border)}
+.superagent-panel-title h2 {margin:0;font:inherit;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.superagent-panel-title button {min-height:36px;height:auto;padding:6px 12px;font:inherit}
+.superagent-panel-title button:focus-visible {outline:2px solid var(--field-focus,var(--accent));outline-offset:-2px}
+.superagent-panel-frame {display:block;border:0;width:100%;flex:1;min-height:0;background:var(--bg)}
+@media(max-width:600px){.superagent-panel-shell {width:100vw;height:100dvh;border:0;border-radius:0}.superagent-panel-title {padding:6px 12px}}

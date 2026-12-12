@@ -1,0 +1,71 @@
+/**
+ * @mentra/miniapp — SDK for building MentraOS local miniapps.
+ *
+ * Public entry point. Consumers do:
+ *
+ *   import {MiniappSession} from "@mentra/miniapp"            // background JSContext
+ *   import {useColorScheme} from "@mentra/miniapp/react"      // UI WebView hooks
+ *   import {MiniappRequestType} from "@mentra/miniapp/protocol"
+ */
+export { MiniappSession, NotConnectedError } from "./session";
+export type { AuthUpdatePayload, ConnectAckPayload, DisplayCapabilities, GlassesCapabilities, HostFeatures, MiniappAuthState, MiniappRequestError, MiniappSessionOptions, MiniappVisibility, } from "./session";
+export type { AuthFetchOptions, AuthModule } from "./modules/auth";
+export { MiniappConfigurationError } from "./modules/configuration";
+export type { ConfigurationModule } from "./modules/configuration";
+export { makeRequestId, parseEnvelope, serializeEnvelope } from "./envelope";
+export type { MiniappEnvelope } from "./envelope";
+export { getMentraOSGlobals } from "./globals";
+export type { MentraOSGlobals, MiniappCapsuleMenuRect, MiniappColorScheme, MiniappSafeAreaInsets } from "./globals";
+export { MiniappErrorCode, MiniappRequestType, MiniappResponseType, MiniappStreamType } from "./protocol";
+export { CLOUD_STATUS_STREAM } from "./modules/cloud";
+export { MiniappValidationError, SUPPORTED_LANGUAGE_HINTS, SUPPORTED_TRANSCRIPTION_LANGUAGES, isTranscriptionLanguage, } from "./modules/languages";
+export type { LanguageHint, TranscriptionLanguage } from "./modules/languages";
+export type { CloudClientAudioTransport, CloudClientConnectionStatus, CloudClientStatus } from "./modules/cloud";
+export { HardwareType, HardwareRequirementLevel } from "./hardware";
+export type { HardwareRequirement } from "./hardware";
+export { createTransport } from "./transport/auto";
+export type { CreateTransportOptions } from "./transport/auto";
+export { PostMessageTransport } from "./transport/postmessage";
+export { LocalSocketTransport } from "./transport/local-socket";
+export type { LocalSocketTransportOptions } from "./transport/local-socket";
+export { MockTransport, isMockExplicitlyRequested } from "./transport/mock";
+export type { MockTransportOptions } from "./transport/mock";
+export type { Transport, TransportDisconnectHandler, TransportMessageHandler } from "./transport/types";
+export type { DisplayBreakMode, RenderBox, RenderElement, RenderOptions, RenderRectStyle, RenderResult, RenderTextStyle, RenderTextLayout, RenderTextLine, ViewType, } from "./modules/display";
+export type { AccelData, AudioChunkData, BatteryData, ButtonPressData, ConnectionData, HeadingData, HeadPositionData, LocationData, NotificationDismissedData, PhoneNotificationData, TouchData, TranscriptionData, TranslationData, UnsubscribeFn, VadData, WifiData, } from "./modules/events";
+export type { CalendarEvent, CalendarListOptions, CalendarListResult, PhoneWifiEnableResult } from "./modules/phone";
+export type { PlayAudioOptions, SpeakOptions, SpeakResult, SpeakerState, SpeakerStateEvent, SpeakerStreamOptions, SpeakerStreamSampleRate, SpeakerStreamWriteResult, } from "./modules/speaker";
+export { SpeakerStreamWriter, SPEAKER_STREAM_MAX_BUFFERED_MS, SPEAKER_WRITE_CHUNK_BYTES } from "./modules/speaker";
+export type { SpeechProcessing } from "./modules/speechProcessing";
+export type { CameraFovPreset, CameraFovRequest, CameraFovResult, CameraRoiPosition, PhotoTaken, SetCameraFovOptions, StartVideoRecordingOptions, StopVideoRecordingOptions, TakePhotoOptions, VideoRecordingStarted, } from "./modules/camera";
+export type { DashboardMode } from "./modules/dashboard";
+export type { CloudModule } from "./modules/cloud";
+export type { LedColor, LedControlOptions } from "./modules/led";
+export type { RestreamDestination, StartStreamOptions, StreamAudioConfig, StreamResolvedConfig, StreamResult, StreamLiveStats, StreamStatus, StreamStatusSource, StreamVideoConfig, StreamPreviewOptions, PreviewHandle, PreviewHandleState, PreviewHandleStatus, } from "./modules/stream";
+export { PreviewError } from "./modules/stream";
+export { PREVIEW_ERROR_CODES, PREVIEW_UI_CHANNEL, isPreviewErrorCode } from "./protocol";
+export type { PreviewErrorCode, PreviewSource, PreviewStatus } from "./protocol";
+export type { ShareOptions, ShareResult, DownloadOptions, DownloadResult, ScanQrOptions, ScanQrResult, } from "./modules/system";
+export type { MiniappInfo, MiniappActionInfo, MiniappCompatibility, ListMiniappsOptions, InstallMiniappCompatibility, InstallMiniappCompatibilityRequest, InstallMiniappRequest, InstallMiniappResult, InstallMiniappFailureReason, MiniappHardwareRequirement, } from "./modules/miniapps";
+export type { ActionContext, ActionHandler, InvokeOptions } from "./modules/actions";
+export type { DisplayManager } from "./modules/display";
+export type { MiniappsModule } from "./modules/miniapps";
+export type { ActionsModule } from "./modules/actions";
+export type { TelemetryModule, TelemetryProperties, TelemetryValue } from "./modules/telemetry";
+export type { GlassesModule } from "./modules/glasses";
+export type { HeadingModule } from "./modules/heading";
+export type { ImuModule } from "./modules/imu";
+export type { InputModule } from "./modules/input";
+export type { LocationModule } from "./modules/location";
+export type { MicModule } from "./modules/mic";
+export type { ComputedRoute, ComputedRouteStep, ComputeRouteOptions, ComputeRouteResult, LatLng, NavArrived, NavError, NavigationModule, NavManeuver, NavOffRoute, NavPermissionResult, NavPlaceDetails, NavPlaceSuggestion, NavRerouting, NavRoute, NavState, NavStep, NavUpdate, Pivot, PivotEvent, PivotOptions, RouteAvoidances, StartNavigationOptions, TravelMode, } from "./modules/navigation";
+export type { PermissionsModule, PermissionErrorEvent } from "./modules/permissions";
+export type { PhoneModule, PhoneNotificationsModule, PhoneCalendarModule } from "./modules/phone";
+export type { TranscriptionModule, TranscriptionConfig, TranscriptionModelStatus, TranscriptionOptions, } from "./modules/transcription";
+export type { TranslationModule } from "./modules/translation";
+export type { SpeakerModule } from "./modules/speaker";
+export type { MeetingModule, MeetingJoinOptions, MeetingCreateOptions, CreatedMeeting, MeetingConfiguration, MeetingIdentity, MeetingIdentityMode, MeetingGuestReason, MeetingState, MeetingEndReason, MeetingPhase, MeetingProvider, MeetingVideoSource, MeetingWhepVideoSource, MeetingSoftApVideoSource, MeetingParticipant, MeetingParticipantState, MeetingMediaSource, MeetingCapability, MeetingCapabilities, MeetingSoftApProgress, MeetingSoftApRecovery, MeetingSoftApStep, MeetingSoftApStepState, MeetingSoftApStepStatus, MeetingStillError, MeetingStillFailure, MeetingStillPhase, MeetingStillResult, } from "./modules/meeting";
+export { MEETING_HOST_UPDATE_MESSAGE, parseMeetingCapabilities, parseMeetingEndReason, parseMeetingMediaSource, parseMeetingParticipants, parseMeetingRecovery, parseMeetingSoftApProgress, validateMeetingVideoSource, } from "./modules/meeting";
+export type { PermissionType, PermissionRecord } from "./session";
+export type { WakeWordEvent } from "./modules/mic";
+//# sourceMappingURL=index.d.ts.map

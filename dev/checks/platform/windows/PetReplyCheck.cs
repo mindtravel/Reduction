@@ -1,0 +1,616 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Globalization;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
+using Microsoft.Web.WebView2.Wpf;
+
+class PetReplyCheck {
+  static string http = "http://example.test/open?q=one#section";
+  static string https = "https://example.test/path?q=two%20words#report";
+  static bool useSystemBrowser;
+  static FixtureDesktopGuard desktopGuard;
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+
+  // Only this test UI thread is hooked. Other applications and user windows are untouched.
+  sealed class FixtureDesktopGuard : IDisposable {
+    delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SetWindowsHookEx(int kind, HookProc callback, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int metric);
+    readonly HookProc callback;
+    readonly List<Window> windows = new List<Window>();
+    readonly Dictionary<IntPtr,string> observed = new Dictionary<IntPtr,string>();
+    readonly JavaScriptSerializer diagnostic = new JavaScriptSerializer();
+    readonly uint process = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+    IntPtr hook;
+    string violation;
+    int blocked;
+    public FixtureDesktopGuard() {
+      callback = delegate(int code, IntPtr wParam, IntPtr lParam) {
+        if (code == 5) { blocked++; return new IntPtr(1); } // HCBT_ACTIVATE
+        return CallNextHookEx(hook, code, wParam, lParam);
+      };
+      hook = SetWindowsHookEx(5, callback, IntPtr.Zero, GetCurrentThreadId()); // WH_CBT, thread-local
+      if (hook == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Cannot isolate fixture activation");
+    }
+    public void Watch(Window window) {
+      window.WindowStartupLocation = WindowStartupLocation.Manual;
+      window.ShowActivated = false; window.Left = -10000; window.Top = -10000;
+      windows.Add(window);
+      window.SourceInitialized += delegate { CheckWindow(window,"source-initialized"); };
+      window.LocationChanged += delegate { CheckWindow(window,"location-changed"); };
+      window.SizeChanged += delegate { CheckWindow(window,"size-changed"); };
+      window.IsVisibleChanged += delegate { CheckWindow(window,"visibility-changed"); };
+      window.Activated += delegate { violation = "A fixture window activated despite the test-thread veto";CheckWindow(window,"activated"); };
+    }
+    void CheckWindow(Window window,string eventName) {
+      IntPtr handle = new WindowInteropHelper(window).Handle; Bounds bounds=new Bounds();
+      bool hasBounds=handle!=IntPtr.Zero && GetWindowRect(handle,out bounds);
+      bool nativeVisible=handle!=IntPtr.Zero && IsWindowVisible(handle);
+      int left=GetSystemMetrics(76),top=GetSystemMetrics(77);
+      int right=left+GetSystemMetrics(78),bottom=top+GetSystemMetrics(79);
+      uint foregroundProcess;IntPtr foreground=GetForegroundWindow();
+      GetWindowThreadProcessId(foreground,out foregroundProcess);
+      bool intersects=hasBounds && bounds.Right>left && bounds.Left<right && bounds.Bottom>top && bounds.Top<bottom;
+      string details=diagnostic.Serialize(new {
+        kind="fixture-window",eventName=eventName,hwnd=handle.ToInt64(),title=window.Title,
+        hasBounds=hasBounds,rect=new {left=bounds.Left,top=bounds.Top,right=bounds.Right,bottom=bounds.Bottom},
+        nativeVisible=nativeVisible,wpfVisible=window.IsVisible,
+        wpfPlacement=new {left=window.Left,top=window.Top,width=window.Width,height=window.Height},
+        virtualBounds=new {left=left,top=top,right=right,bottom=bottom},intersectsDesktop=intersects,
+        foregroundHwnd=foreground.ToInt64(),foregroundPid=foregroundProcess,fixturePid=process
+      });
+      string previous;
+      if(eventName!="assert" || !observed.TryGetValue(handle,out previous) || previous!=details) {
+        Console.WriteLine("GUARD "+details);observed[handle]=details;
+      }
+      if (nativeVisible && intersects)
+        violation = violation ?? ("A fixture window entered the desktop: "+window.Title+"; event="+eventName+
+          "; nativeVisible="+nativeVisible+"; wpfVisible="+window.IsVisible);
+    }
+    public void AssertSafe() {
+      foreach(Window window in windows) CheckWindow(window,"assert");
+      uint foregroundProcess;
+      GetWindowThreadProcessId(GetForegroundWindow(),out foregroundProcess);
+      if(foregroundProcess==process)violation="The fixture process acquired the foreground";
+      if(violation!=null)throw new Exception(violation);
+    }
+    public void Report() { AssertSafe();Console.WriteLine("PASS fixture windows stayed offscreen and never owned foreground; test-thread activation vetoes="+blocked); }
+    public void Dispose() {
+      IntPtr active=hook;hook=IntPtr.Zero;
+      try {
+        if(active!=IntPtr.Zero && !UnhookWindowsHookEx(active))
+          throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),"Cannot release fixture activation hook");
+      } finally { GC.KeepAlive(callback); }
+    }
+  }
+
+  static void KeepOffscreen(Window window) {
+    if(desktopGuard==null)throw new Exception("Fixture activation guard must be installed before creating windows");
+    desktopGuard.Watch(window);
+  }
+
+  [STAThread] static int Main(string[] args) {
+    if (args.Length == 4) {
+      var plain = new Uri(args[2]); var secure = new Uri(args[3]);
+      if (!plain.IsLoopback || !secure.IsLoopback || plain.Scheme != "http" || secure.Scheme != "https")
+        throw new ArgumentException("System browser checks require dedicated HTTP and HTTPS loopback fixtures");
+      http = plain.AbsoluteUri; https = secure.AbsoluteUri; useSystemBrowser = true;
+    }
+    var app = new Application();
+    int result = 1;
+    app.Startup += async delegate {
+      try {
+        if(args.Length==3 && args[2]=="--geometry") VerifyGeometry(Assembly.LoadFrom(args[0]).GetType("ReplyBox",true));
+        else if(args.Length==3 && args[2]=="--question-cards") await VerifyQuestionCards(args[0],args[1]);
+        else if(args.Length==3 && args[2]=="--workspace-folder") await VerifyWorkspaceFolder(args[0],args[1]);
+        else await Verify(args[0], args[1]);
+        if(desktopGuard!=null)desktopGuard.Report();
+        result = 0;
+      }
+      catch (Exception e) { Console.Error.WriteLine(e); }
+      finally { app.Shutdown(); }
+    };
+    try {
+      if(!(args.Length==3 && args[2]=="--geometry"))desktopGuard=new FixtureDesktopGuard();
+      app.Run();
+    } finally {
+      if(desktopGuard!=null) { desktopGuard.Dispose();desktopGuard=null; }
+    }
+    return result;
+  }
+
+  // The isolated service supplies two same-name cards and declines the first answer before accepting a retry.
+  static async Task VerifyQuestionCards(string binary, string service) {
+    if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback question fixture is required");
+    const string title = @"计划 [甲]\稿_*";
+    const string wanted = "22222222-2222-4222-8222-222222222222";
+    const string link = @"[计划 \[甲\]\\稿\_\*](#card=" + wanted + ")";
+    var assembly = Assembly.LoadFrom(binary);
+    var rt = assembly.GetType("ReplyBox", true);
+    var pt = assembly.GetType("Pet", true);
+    var box = Activator.CreateInstance(rt, new object[] {service, Path.Combine(Path.GetTempPath(),"pet-answer-"+Guid.NewGuid().ToString("N"))});
+    var pet = Activator.CreateInstance(pt);
+    var win = (Window)rt.GetField("Window").GetValue(box);
+    KeepOffscreen(win);
+    pt.GetField("window", Fields).SetValue(pet,win);
+    pt.GetField("api", Fields).SetValue(pet,service.TrimEnd('/'));
+    var question = new Dictionary<string,object> {{"project","fixture"},{"order","order-1"},{"version","specific-question-version"}};
+    pt.GetField("displayedQuestion", Fields).SetValue(pet,question);
+    var load = (Action<Action<string>>)Delegate.CreateDelegate(typeof(Action<Action<string>>),pet,pt.GetMethod("ReadAnswerCardIndex",Fields));
+    rt.GetField("ReadAnswerCardIndex").SetValue(box,load);
+    rt.GetField("SubmitAnswer").SetValue(box, Delegate.CreateDelegate(typeof(Action<string,Action<bool>>),pet,pt.GetMethod("SubmitPetAnswer",Fields)));
+    var draft=(TextBox)rt.GetField("answer",Fields).GetValue(box);
+    var cite=(Button)rt.GetField("cite",Fields).GetValue(box);
+    var send=(Button)rt.GetField("send",Fields).GetValue(box);
+    Action<bool> say = reference => {
+      rt.GetMethod("Say").Invoke(box,new object[]{"问题",120d,new string[0]});
+      if(reference) rt.GetMethod("EnableAnswerCardReferences").Invoke(box,null);
+    };
+    Action<Button> click = button => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
+    Func<StackPanel> picker = () => {
+      var popup=(System.Windows.Controls.Primitives.Popup)rt.GetField("cardPicker",Fields).GetValue(box);
+      if(popup==null || !popup.IsOpen) throw new Exception("Card picker did not open");
+      return (StackPanel)((Border)popup.Child).Child;
+    };
+    Func<Task<StackPanel>> select = async () => {
+      click(cite);var panel=picker();var list=(ListBox)panel.Children[1];
+      await WaitFor(()=>Task.FromResult(list.Items.Count==2),"Question did not load the isolated card index");
+      var first=(ListBoxItem)list.Items[0];var second=(ListBoxItem)list.Items[1];
+      if(Object.Equals(first.Content,second.Content)) throw new Exception("Duplicate card names cannot be distinguished");
+      ((TextBox)panel.Children[0]).Text = wanted;
+      if(list.Items.Count!=1)throw new Exception("Search did not resolve the chosen card ID");
+      list.SelectedIndex=0;click((Button)panel.Children[3]);return panel;
+    };
+    try {
+      say(false);
+      if(cite.Visibility!=Visibility.Collapsed || draft.MaxLength!=0) throw new Exception("Unbound chat acquired question controls");
+      say(true);
+      draft.Text="前替换后";draft.Select(1,2);
+      await select();
+      string expected="前"+link+"后";
+      if(draft.Text!=expected || draft.CaretIndex!=1+link.Length || draft.SelectionLength!=0 || draft.MaxLength!=2000)
+        throw new Exception("Card insertion lost the selection, escaped title or stable destination");
+      click(send);
+      await WaitFor(()=>Task.FromResult(Object.Equals(send.Content,"重试")),"A failed answer did not become retryable");
+      if(draft.Text!=expected) throw new Exception("Answer failed and lost the linked draft");
+      click(send);
+      await WaitFor(()=>Task.FromResult(draft.Text.Length==0),"Successful answer did not clear submitted draft");
+      say(true);draft.Text=new string('x',1998);draft.Select(100,0);var over=await select();
+      if(draft.Text.Length!=1998 || !((TextBlock)over.Children[2]).Text.Contains("2000"))
+        throw new Exception("An oversized citation changed the answer draft");
+      Action<string> delayed=null;rt.GetField("ReadAnswerCardIndex").SetValue(box,new Action<Action<string>>(callback=>delayed=callback));
+      say(true);draft.Text="上一问题";click(cite);var previous=picker();
+      say(true);draft.Text="下一问题";delayed("[]");
+      if(draft.Text!="下一问题" || ((ListBox)previous.Children[1]).Items.Count!=0)
+        throw new Exception("An old card-index response changed a new question");
+      string opened=null;rt.GetField("OpenCard").SetValue(box,new Action<string>(id=>opened=id));
+      rt.GetMethod("Say").Invoke(box,new object[]{expected,120d,null});
+      int version=(int)rt.GetField("version",Fields).GetValue(box);
+      rt.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{"fallback:"+version});
+      var preview=(RichTextBox)rt.GetField("preview",Fields).GetValue(box);
+      var paragraph=(System.Windows.Documents.Paragraph)preview.Document.Blocks.FirstBlock;
+      foreach(var inline in paragraph.Inlines) if(inline is System.Windows.Documents.Hyperlink) {
+        var anchor=(System.Windows.Documents.Hyperlink)inline;
+        if(new System.Windows.Documents.TextRange(anchor.ContentStart,anchor.ContentEnd).Text!=title) throw new Exception("Fallback link label changed");
+        anchor.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent,anchor));
+      }
+      if(opened!=wanted)throw new Exception("Fallback did not open the cited stable ID");
+      Console.WriteLine("PASS WPF question-card citation, duplicates, selection, size bound, retry draft, stale response and fallback destination");
+    } finally {
+      ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).Dispose();win.Close();
+    }
+  }
+
+  static async Task VerifyWorkspaceFolder(string binary, string service) {
+    if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback workspace fixture is required");
+    var assembly = Assembly.LoadFrom(binary);
+    var petType = assembly.GetType("Pet", true);
+    var panelType = assembly.GetType("Panel", true);
+    var replyType = assembly.GetType("ReplyBox", true);
+    var profile = Path.Combine(Path.GetDirectoryName(binary), "webview");
+    var panel = Activator.CreateInstance(panelType);
+    var pet = Activator.CreateInstance(petType);
+    var reply = Activator.CreateInstance(replyType, new object[] {service, profile});
+    var replyWindow = (Window)replyType.GetField("Window").GetValue(reply);
+    KeepOffscreen(replyWindow);
+    var petWindow = new Window { Width = 80, Height = 80, ShowInTaskbar = false };
+    KeepOffscreen(petWindow);
+    var links = Activator.CreateInstance(assembly.GetType("PetBrowserLinks", true), new object[] {
+      reply, panel, new Action<Uri>(uri => { throw new Exception("Folder test dispatched a browser link"); })
+    });
+    petType.GetField("window", Fields).SetValue(pet, petWindow);
+    petType.GetField("box", Fields).SetValue(pet, reply);
+    petType.GetField("panel", Fields).SetValue(pet, panel);
+    petType.GetField("browserLinks", Fields).SetValue(pet, links);
+    try {
+      petWindow.Show();
+      panelType.GetMethod("Build", Fields).Invoke(panel, new object[] {service, profile});
+      var window = (Window)panelType.GetField("host", Fields).GetValue(panel);
+      var web = (WebView2)panelType.GetField("view", Fields).GetValue(panel);
+      KeepOffscreen(window);
+      // Exercise the full-panel branch and a real topmost HWND without moving it onto the user's monitor.
+      panelType.GetField("full", Fields).SetValue(panel, true);
+      window.Topmost = true;
+      window.Show();
+      const string button = "document.querySelector('.chief-folder')";
+      await WaitFor(async () => web.CoreWebView2 != null &&
+        await web.ExecuteScriptAsync("!!document.querySelector('#openTasks')") == "true", "Workspace UI did not initialize");
+      await web.ExecuteScriptAsync("document.querySelector('#openTasks').click()");
+      await WaitFor(async () => await web.ExecuteScriptAsync("!!" + button) == "true", "Bound workspace button did not render");
+      var hwnd = new WindowInteropHelper(window).Handle;
+      var serializer = new JavaScriptSerializer();
+      Func<string> state = () => IsWindowVisible(hwnd)
+        ? (bool)panelType.GetProperty("Full").GetValue(panel) ? "Full" : "Windowed"
+        : "Yielded";
+      Action<string> observe = id => Console.WriteLine("FOLDER_TRACE " + serializer.Serialize(new { @event = id, state = state() }));
+      if (state() != "Full") throw new Exception("The native full-panel fixture did not become visible");
+      await web.ExecuteScriptAsync("document.getElementById('textInput').value = 'unsent folder fixture'; document.body.dataset.folderWitness = 'retained'");
+      const string hit = "(()=>{const b=" + button + ";b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()";
+      await Click(web, hit);
+      await WaitFor(async () => await web.ExecuteScriptAsync(
+        "document.querySelector('.chief-notice')?.textContent === 'fixture folder unavailable'") == "true", "HTTP 400 did not show the folder error");
+      observe("WF02");
+      if (!window.IsVisible || !(bool)panelType.GetProperty("Full").GetValue(panel))
+        throw new Exception("Rejected folder request hid the full panel");
+
+      await Click(web, hit);
+      await WaitFor(() => Task.FromResult(!window.IsVisible && !IsWindowVisible(hwnd)),
+        "Successful folder request left the full panel visible");
+      observe("WF01");
+      if (!petWindow.IsVisible) throw new Exception("Folder handoff hid the pet used to return");
+      petType.GetMethod("TogglePanel", Fields).Invoke(pet, null);
+      if (!window.IsVisible || !(bool)panelType.GetProperty("Full").GetValue(panel) ||
+          !Object.ReferenceEquals(web, panelType.GetField("view", Fields).GetValue(panel)) ||
+          await web.ExecuteScriptAsync("document.getElementById('textInput').value === 'unsent folder fixture' && document.body.dataset.folderWitness === 'retained'") != "true")
+        throw new Exception("Returning from the folder did not restore the same panel and page");
+      observe("WF03");
+      Console.WriteLine("PASS workspace folder HTTP 400 kept panel; HTTP 200 yielded; pet restored the same WebView and DOM");
+    } finally {
+      panelType.GetMethod("Close").Invoke(panel, null);
+      ((WebView2)replyType.GetField("cardView", Fields).GetValue(reply)).Dispose();
+      replyWindow.Close();
+      petWindow.Close();
+    }
+  }
+
+  static async Task Verify(string binary, string service) {
+    if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback reply fixture is required");
+    var assembly = Assembly.LoadFrom(binary);
+    VerifyGlobalKeys(assembly.GetType("GlobalKeyLease", true));
+    var type = assembly.GetType("ReplyBox", true);
+    VerifyGeometry(type);
+    var profile = Path.Combine(Path.GetTempPath(), "reduction-reply-" + Guid.NewGuid());
+    var box = Activator.CreateInstance(type, new object[] {service, profile});
+    var view = (WebView2)type.GetField("cardView", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
+    var window = (Window)type.GetField("Window").GetValue(box);
+    var text = (TextBox)type.GetField("text", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
+    KeepOffscreen(window);
+    view.NavigationStarting += (s,e) => Console.WriteLine("Navigation {0}, cancelled {1}", e.Uri, e.Cancel);
+    view.NavigationCompleted += (s,e) => Console.WriteLine("Navigation completed: {0}", e.WebErrorStatus);
+    view.CoreWebView2InitializationCompleted += (s,e) => {
+      if (!e.IsSuccess) Console.Error.WriteLine(e.InitializationException);
+    };
+    if (window.ResizeMode != ResizeMode.NoResize || window.SizeToContent != SizeToContent.Manual)
+      throw new Exception("Reply geometry must be explicitly constrained");
+    var samples = new[] {
+      new[] {"用不了麦克风", "d.body.innerText.trim()==='用不了麦克风'"},
+      new[] {"Today's courses\n\n- **Deep Learning**, room 13-303\n- **Advanced Databases**, room 13-310", "d.querySelectorAll('li strong').length===2 && !d.body.innerText.includes('**')"},
+      new[] {"<!doctype html><html><body><table><tr><th>Room</th><td>13-310</td></tr></table></body></html>", "d.querySelector('td')?.textContent==='13-310'"}
+    };
+    try {
+      foreach(var sample in samples) {
+        type.GetMethod("Say").Invoke(box, new object[] {sample[0], 60d, null});
+        bool passed = false;
+        for(int i=0; i<160; i++) {
+          await Task.Delay(150);
+          if(view.CoreWebView2==null || !view.IsVisible) continue;
+          string test = "(()=>{const d=document.querySelector('iframe')?.contentDocument;return !!d && (" + sample[1] + ")})()";
+          if(await view.ExecuteScriptAsync(test)=="true" && view.ActualHeight>=24) { passed=true; break; }
+        }
+        if(!passed || text.Text!=sample[0]) throw new Exception("Reply render/source verification failed, page=" + view.Source);
+      }
+      var receive = type.GetMethod("ReceiveCard", BindingFlags.Instance | BindingFlags.NonPublic);
+      int version = (int)type.GetField("version", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
+      string opened = null;
+      type.GetField("OpenCard").SetValue(box, new Action<string>(name => opened = name));
+      var height = view.Height;
+      receive.Invoke(box, new object[] {"height:" + (version - 1) + ":250"});
+      receive.Invoke(box, new object[] {"card:" + (version - 1) + ":old"});
+      if (view.Height != height || opened != null) throw new Exception("Old reply changed the current view");
+      receive.Invoke(box, new object[] {"card:" + version + ":current:card"});
+      if (opened != "current:card") throw new Exception("Current CARD link was discarded");
+      type.GetMethod("Say").Invoke(box, new object[] {"Original source", 60d, new[] {"Continue"}});
+      receive.Invoke(box, new object[] {"fallback:" + (version + 1)});
+      receive.Invoke(box, new object[] {"height:" + (version + 1) + ":190"});
+      var options = (WrapPanel)type.GetField("options", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
+      if (view.IsVisible || !text.IsVisible || text.Text != "Original source" || options.Children.Count != 1)
+        throw new Exception("Fallback lost source or response options");
+      await VerifyThemeAndSize(type,box,view,window,text);
+      await VerifyExternal(assembly, box, view, service, profile);
+      Console.WriteLine("PASS themed CARD renders lists/tables; stale replies are ignored and fallback retains source and options");
+    } finally { view.Dispose(); window.Close(); }
+  }
+
+  const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+  static void VerifyGeometry(Type type) {
+    var choose=type.GetMethod("ChooseBounds",BindingFlags.Public|BindingFlags.Static);
+    var convert=type.GetMethod("FromPixels",BindingFlags.Public|BindingFlags.Static);
+    var areas=new[] {new Rect(0,0,1920,1040),new Rect(-1920,0,1920,1040),
+      new Rect(0,-1440,2560,1400),new Rect(-1280,-720,1280,680),
+      new Rect(0,0,640,480),new Rect(0,0,900,280),new Rect(0,0,480,640)};
+    int cases=0;
+    foreach(Rect work in areas) {
+      var positions=new[] {new Point(work.Left+8,work.Top+8),new Point(work.Right-208,work.Top+8),
+        new Point(work.Left+8,work.Bottom-208),new Point(work.Right-208,work.Bottom-208),
+        new Point(work.Left+(work.Width-200)/2,work.Top+(work.Height-200)/2)};
+      foreach(Point origin in positions) foreach(double dpi in new[] {1d,1.25d,1.5d,2d}) {
+        Rect pet=new Rect(origin.X,origin.Y,200,200);
+        var toDevice=new Matrix(dpi,0,0,dpi,0,0);var fromDevice=new Matrix(1/dpi,0,0,1/dpi,0,0);
+        Rect pixels=work;pixels.Transform(toDevice);
+        Rect actualWork=(Rect)convert.Invoke(null,new object[]{pixels,fromDevice});
+        pixels=pet;pixels.Transform(toDevice);
+        Rect actualPet=(Rect)convert.Invoke(null,new object[]{pixels,fromDevice});
+        var arguments=new object[]{actualPet,actualWork,new Size(400,360),12d};
+        Rect result=(Rect)choose.Invoke(null,arguments);
+        Rect margin=actualPet;margin.Inflate(11.9,11.9);
+        if(result.IsEmpty || !actualWork.Contains(result) || result.IntersectsWith(margin) || result.Width<160 || result.Height<64)
+          throw new Exception("RP12: reply outside work area or overlapping pet at DPI "+dpi+": "+result+" / "+actualPet+" / "+actualWork);
+        for(int repeat=0;repeat<5;repeat++)
+          if((Rect)choose.Invoke(null,arguments)!=result)throw new Exception("RP12: placement oscillated without new geometry");
+        cases++;
+      }
+    }
+    if(!((Rect)choose.Invoke(null,new object[]{new Rect(0,0,200,200),new Rect(0,0,200,200),new Size(400,360),12d})).IsEmpty)
+      throw new Exception("RP12: an impossible work area must not overlap the pet");
+    Console.WriteLine("PASS RP12: "+cases+" pure placement cases, four corners, side placement, negative monitors and 96/120/144/192 DPI; no windows moved");
+  }
+
+  static Color BrushColor(Brush brush) { return ((SolidColorBrush)brush).Color; }
+  static async Task VerifyThemeAndSize(Type type,object box,WebView2 web,Window window,TextBox text) {
+    var say=type.GetMethod("Say");var receive=type.GetMethod("ReceiveCard",Fields);
+    var apply=type.GetMethod("ApplySkin");var versionField=type.GetField("version",Fields);
+    var preview=(RichTextBox)type.GetField("preview",Fields).GetValue(box);
+    var draft=(TextBox)type.GetField("answer",Fields).GetValue(box);
+    var send=(Button)type.GetField("send",Fields).GetValue(box);
+    var cite=(Button)type.GetField("cite",Fields).GetValue(box);
+    var options=(WrapPanel)type.GetField("options",Fields).GetValue(box);
+    var card=(Border)window.Content;
+    const string words="Theme reply [card](#card=theme-id)\n\nSecond paragraph.";
+    say.Invoke(box,new object[]{words,60d,new[]{"Continue"}});
+    if(text.Visibility!=Visibility.Collapsed || web.Width<298 || window.Width<320 || window.Width>420)
+      throw new Exception("RP12: linked reply width was measured from a collapsed source");
+    await WaitFor(async()=>web.IsVisible && await web.ExecuteScriptAsync(
+      "!!document.querySelector('iframe')?.contentDocument?.querySelector('a')")=="true","Themed reply did not render");
+    window.UpdateLayout();
+    if(web.ActualWidth<298 || window.ActualWidth<320 || window.ActualWidth>420)
+      throw new Exception("RP12: actual CARD viewport became a narrow strip");
+    await web.ExecuteScriptAsync("(()=>{const f=document.querySelector('iframe'),d=f.contentDocument;window.replyWitness=f;const w=d.createTreeWalker(d.body,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const i=n.textContent.indexOf('Theme');if(i>=0){const r=d.createRange();r.setStart(n,i);r.setEnd(n,i+5);d.getSelection().removeAllRanges();d.getSelection().addRange(r);break;}}})()");
+    draft.Text="unfinished themed answer";draft.Select(3,4);text.Select(0,5);
+    int version=(int)versionField.GetValue(box);
+    string state=type.GetField("renderState",Fields).GetValue(box).ToString();
+    double width=window.Width;
+    var colors=new Dictionary<string,object>{{"surface","#F7F1E7"},{"ink","#352A24"},{"border","#BDAE9D"}};
+    apply.Invoke(box,new object[]{"handwritten_letter",colors});
+    await WaitFor(async()=>await web.ExecuteScriptAsync("document.documentElement.dataset.skin==='handwritten_letter'")=="true","Skin-only message was not applied");
+    var expectedSurface=(Color)ColorConverter.ConvertFromString((string)colors["surface"]);
+    var expectedInk=(Color)ColorConverter.ConvertFromString((string)colors["ink"]);
+    var expectedBorder=(Color)ColorConverter.ConvertFromString((string)colors["border"]);
+    foreach(Brush brush in new[]{window.Background,card.Background,text.Background,preview.Background,draft.Background,send.Background,cite.Background})
+      if(BrushColor(brush)!=expectedSurface)throw new Exception("RP07: a native surface did not use replyTheme");
+    foreach(Brush brush in new[]{text.Foreground,preview.Foreground,draft.Foreground,send.Foreground,cite.Foreground})
+      if(BrushColor(brush)!=expectedInk)throw new Exception("RP07: native ink did not use replyTheme");
+    if(BrushColor(card.BorderBrush)!=expectedBorder || web.DefaultBackgroundColor.R!=expectedSurface.R ||
+       web.DefaultBackgroundColor.G!=expectedSurface.G || web.DefaultBackgroundColor.B!=expectedSurface.B)
+      throw new Exception("RP07: border or WebView background did not use replyTheme");
+    if((int)versionField.GetValue(box)!=version || text.Text!=words || text.SelectionStart!=0 || text.SelectionLength!=5 ||
+       draft.Text!="unfinished themed answer" || draft.SelectionStart!=3 || draft.SelectionLength!=4 ||
+       type.GetField("renderState",Fields).GetValue(box).ToString()!=state || window.Width!=width)
+      throw new Exception("RP07: skin-only update reset reply identity, selection, draft or width");
+    if(await web.ExecuteScriptAsync("document.querySelector('iframe')===window.replyWitness && window.replyWitness.contentDocument.getSelection().toString()==='Theme'")!="true")
+      throw new Exception("RP07: skin-only update remounted CARD or discarded selection");
+    say.Invoke(box,new object[]{words,60d,new[]{"Continue"}});
+    version=(int)versionField.GetValue(box);
+    receive.Invoke(box,new object[]{"fallback:"+version});
+    draft.Text="fallback draft";text.Select(1,3);
+    colors=new Dictionary<string,object>{{"surface","#152431"},{"ink","#E9F1F7"},{"border","#53778A"}};
+    apply.Invoke(box,new object[]{"black_minimal",colors});
+    if(web.IsVisible || !preview.IsVisible || (int)versionField.GetValue(box)!=version || text.Text!=words ||
+       text.SelectionStart!=1 || text.SelectionLength!=3 || draft.Text!="fallback draft" || options.Children.Count!=1 ||
+       type.GetField("renderState",Fields).GetValue(box).ToString()!="Fallback")
+      throw new Exception("RP10: fallback theme update reset source, selection, options or state");
+    foreach(var block in preview.Document.Blocks) {
+      var paragraph=block as System.Windows.Documents.Paragraph;if(paragraph==null)continue;
+      foreach(var inline in paragraph.Inlines) {
+        var link=inline as System.Windows.Documents.Hyperlink;
+        if(link!=null && BrushColor(link.Foreground)!=(Color)ColorConverter.ConvertFromString((string)colors["ink"]))
+          throw new Exception("RP10: fallback link kept its old ink");
+      }
+    }
+    if(window.Left>-9000 || window.Top>-9000)throw new Exception("Native reply fixture escaped its offscreen position");
+    Console.WriteLine("PASS RP07/RP10/RP12: linked CARD stays readable; native surfaces/ink/border follow supplied theme; skin-only preserves version, iframe, selection and answer draft");
+  }
+
+  static async Task WaitFor(Func<Task<bool>> predicate, string label) {
+    for (int i = 0; i < 100; i++) {
+      if(desktopGuard!=null)desktopGuard.AssertSafe();
+      if (await predicate()) { if(desktopGuard!=null)desktopGuard.AssertSafe();return; }
+      await Task.Delay(80);
+    }
+    throw new Exception(label);
+  }
+
+  // WebView2 dispatches a trusted pointer click. A DOM .click() deliberately cannot open links in replies.
+  static async Task Click(WebView2 web, string browserExpression) {
+    if(desktopGuard!=null)desktopGuard.AssertSafe();
+    string location = await web.ExecuteScriptAsync(browserExpression);
+    double[] point = new JavaScriptSerializer().Deserialize<double[]>(location);
+    string position = String.Format(CultureInfo.InvariantCulture, "\"x\":{0},\"y\":{1}", point[0], point[1]);
+    foreach (var action in new[] {"mousePressed", "mouseReleased"})
+      await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+        "{\"type\":\"" + action + "\"," + position + ",\"button\":\"left\",\"clickCount\":1}");
+  }
+
+  static async Task ConfirmBrowser(string expected) {
+    if (!useSystemBrowser) return;
+    // The focused default browser reports the address even when it blocks the fixture's untrusted TLS certificate.
+    await WaitFor(() => Task.FromResult(BrowserShows(expected)), "The system browser address bar did not show " + expected);
+    Console.WriteLine("PASS system browser address: " + expected);
+  }
+
+  static bool BrowserShows(string expected) {
+    var automation = System.Windows.Automation.AutomationElement.RootElement;
+    var browsers = automation.FindAll(System.Windows.Automation.TreeScope.Children, System.Windows.Automation.Condition.TrueCondition);
+    foreach (System.Windows.Automation.AutomationElement window in browsers) {
+      try {
+        string process = System.Diagnostics.Process.GetProcessById(window.Current.ProcessId).ProcessName.ToLowerInvariant();
+        if (process != "chrome" && process != "msedge" && process != "firefox" && process != "brave") continue;
+        var edits = window.FindAll(System.Windows.Automation.TreeScope.Descendants,
+          new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Edit));
+        foreach (System.Windows.Automation.AutomationElement edit in edits) {
+          var id = edit.Current.AutomationId;
+          if (edit.Current.ClassName != "OmniboxViewViews" && id != "view_id_omnibox" && id != "urlbar-input" && id != "addressEditBox") continue;
+          object p;
+          if (!edit.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern,out p)) continue;
+          var value = ((System.Windows.Automation.ValuePattern)p).Current.Value;
+          var target = new Uri(expected);
+          if (value == target.AbsoluteUri || Uri.UnescapeDataString(value) == Uri.UnescapeDataString(target.AbsoluteUri) ||
+              Uri.UnescapeDataString(value) == Uri.UnescapeDataString(target.Authority + target.PathAndQuery + target.Fragment)) return true;
+        }
+      } catch (System.Windows.Automation.ElementNotAvailableException) { }
+      catch (ArgumentException) { }
+      catch (InvalidOperationException) { }
+    }
+    return false;
+  }
+
+  static async Task VerifyExternal(Assembly assembly, object box, WebView2 replyView, string service, string profile) {
+    var boxType = box.GetType();
+    var panelType = assembly.GetType("Panel", true);
+    var panel = Activator.CreateInstance(panelType);
+    panelType.GetField("Place").SetValue(panel, new Func<double, double, Point>((width,height) => new Point(-10000,-10000)));
+    panelType.GetMethod("Build", Fields).Invoke(panel,new object[]{service,profile});
+    var panelWindow=(Window)panelType.GetField("host",Fields).GetValue(panel);
+    if(panelWindow==null)throw new Exception("Could not build the isolated panel");
+    KeepOffscreen(panelWindow);
+    var replyWindow = (Window)boxType.GetField("Window").GetValue(box);
+    var petType = assembly.GetType("Pet", true);
+    var pet = Activator.CreateInstance(petType);
+    var petWindow = new Window {Left = -10000, Top = -10000, Width = 80, Height = 80, ShowInTaskbar = false, ShowActivated = false};
+    KeepOffscreen(petWindow);
+    petWindow.Show();
+    petType.GetField("window", Fields).SetValue(pet,petWindow);
+    petType.GetField("box", Fields).SetValue(pet,box);
+    petType.GetField("panel", Fields).SetValue(pet,panel);
+    var dispatched = new List<string>();
+    bool fail = false;
+    var linksType = assembly.GetType("PetBrowserLinks", true);
+    var links = Activator.CreateInstance(linksType, new object[] {box,panel,new Action<Uri>(uri => {
+      if (fail) throw new System.ComponentModel.Win32Exception("No default handler");
+      if (useSystemBrowser) linksType.GetMethod("Launch").Invoke(null,new object[]{uri});
+      dispatched.Add(uri.AbsoluteUri);
+    })});
+    petType.GetField("browserLinks", Fields).SetValue(pet,links);
+    string openedCard = null;
+    boxType.GetField("OpenCard").SetValue(box,new Action<string>(name => openedCard = name));
+    string original = "Original reply [HTTP](" + http + ") and [card](#card=notes)\n\n" + https + "\n\n"+
+      "`http://code.invalid`";
+    try {
+      boxType.GetMethod("Say").Invoke(box, new object[] {original, 60d, new[] {"Continue"}});
+      var draft = (TextBox)boxType.GetField("answer", Fields).GetValue(box);
+      draft.Text = "unfinished reply";
+      await WaitFor(async () => replyView.IsVisible && await replyView.ExecuteScriptAsync(
+        "document.querySelector('iframe')?.contentDocument?.querySelectorAll('a').length === 3") == "true", "Reply links failed to render");
+      await replyView.ExecuteScriptAsync("document.querySelector('iframe').contentDocument.body.dataset.witness='sameReply'");
+      // A wrapped inline link has separate painted line boxes. Its bounding-box center can hit the paragraph instead.
+      const string replyHit = "(()=>{const f=document.querySelector('iframe'),a=f.contentDocument.querySelector('a[href^=\"https:\"]'),r=Array.from(a.getClientRects()).find(box=>a.contains(f.contentDocument.elementFromPoint(box.left+box.width/2,box.top+box.height/2))),b=f.getBoundingClientRect();return [b.left+r.left+r.width/2,b.top+r.top+r.height/2]})()";
+      await Click(replyView, replyHit);
+      await WaitFor(() => Task.FromResult(dispatched.Count == 1 && !replyWindow.IsVisible), "External reply click did not collapse");
+      await ConfirmBrowser(https);
+      if (dispatched[0] != https || !petWindow.IsVisible || (bool)panelType.GetProperty("Open").GetValue(panel))
+        throw new Exception("Incorrect external destination or visible panel");
+      petType.GetMethod("TogglePanel", Fields).Invoke(pet,null);
+      if (!replyWindow.IsVisible || draft.Text != "unfinished reply" ||
+          await replyView.ExecuteScriptAsync("document.querySelector('iframe').contentDocument.body.dataset.witness") != "\"sameReply\"")
+        throw new Exception("Pet did not restore the same reply DOM and draft");
+
+      panelType.GetMethod("Show").Invoke(panel, new object[] {service,profile});
+      var panelView = (WebView2)panelType.GetField("view", Fields).GetValue(panel);
+      await WaitFor(async () => panelView.CoreWebView2 != null && await panelView.ExecuteScriptAsync("!!document.body") == "true", "Panel did not navigate");
+      await panelView.ExecuteScriptAsync("(()=>{let a=document.createElement('a');a.id='fixtureExternal';a.href='" + http +
+        "';a.target='_blank';a.textContent='Fixture link';a.style='position:fixed;left:30px;top:30px;z-index:2147483647;background:white;color:black;padding:10px';document.body.append(a);window.fixtureConversation='original message';})()");
+      const string panelHit = "(()=>{const r=document.getElementById('fixtureExternal').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()";
+      fail = true;
+      await Click(panelView, panelHit);
+      await Task.Delay(250);
+      if (!replyWindow.IsVisible || !(bool)panelType.GetProperty("Open").GetValue(panel)) throw new Exception("Browser launch failure hid chat");
+      fail = false;
+      await Click(panelView,panelHit);
+      await WaitFor(() => Task.FromResult(dispatched.Count == 2 && !replyWindow.IsVisible && !(bool)panelType.GetProperty("Open").GetValue(panel)),
+        "Panel external click did not collapse both windows");
+      await ConfirmBrowser(http);
+      if (dispatched[1] != http || !petWindow.IsVisible) throw new Exception("HTTP target or pet visibility changed");
+      petType.GetMethod("TogglePanel", Fields).Invoke(pet,null);
+      if (!replyWindow.IsVisible || !(bool)panelType.GetProperty("Open").GetValue(panel) ||
+          await panelView.ExecuteScriptAsync("window.fixtureConversation") != "\"original message\"")
+        throw new Exception("Panel lost original conversation on restore");
+      foreach (string blocked in new[] {"file:///C:/blocked","mailto:fixture@example.test","javascript:void(0)","relative.txt"})
+        linksType.GetMethod("Open").Invoke(links,new object[]{blocked});
+      if (dispatched.Count != 2 || !replyWindow.IsVisible) throw new Exception("Unsafe link dispatched");
+      var count = dispatched.Count;
+      boxType.GetMethod("Say").Invoke(box,new object[]{original,60d,null});
+      var version = boxType.GetField("version",Fields).GetValue(box);
+      boxType.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{"fallback:"+version});
+      var preview = (RichTextBox)boxType.GetField("preview",Fields).GetValue(box);
+      var para = (System.Windows.Documents.Paragraph)preview.Document.Blocks.FirstBlock;
+      var fallbackLinks = new List<System.Windows.Documents.Hyperlink>();
+      foreach (var inline in para.Inlines) if (inline is System.Windows.Documents.Hyperlink) fallbackLinks.Add((System.Windows.Documents.Hyperlink)inline);
+      if (fallbackLinks.Count != 3 || !preview.IsVisible) throw new Exception("Fallback did not retain URLs");
+      fallbackLinks[1].RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent,fallbackLinks[1]));
+      if (openedCard != "notes" || !replyWindow.IsVisible || dispatched.Count != count) throw new Exception("Fallback CARD link escaped the application");
+      if (!useSystemBrowser) {
+        fallbackLinks[0].RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent,fallbackLinks[0]));
+        if (dispatched.Count != count+1 || dispatched[count] != http || replyWindow.IsVisible) throw new Exception("Fallback HTTP link did not hand off");
+      }
+      Console.WriteLine("PASS trusted HTTP panel and HTTPS reply clicks delivered exact URIs; failure and other schemes kept chat visible; pet restored original windows, DOM and draft");
+    } finally { panelType.GetMethod("Close").Invoke(panel,null); petWindow.Close(); }
+  }
+
+  static void VerifyGlobalKeys(Type type) {
+    string name = @"Local\ReductionPetKeyFixture-" + Guid.NewGuid();
+    using (var first = (IDisposable)Activator.CreateInstance(type, new object[] {name})) {
+      var acquire = type.GetMethod("Acquire");
+      if (!(bool)acquire.Invoke(first, null)) throw new Exception("Primary lease refused");
+      Func<bool> compete = () => {
+        bool acquired = false;
+        var thread = new Thread(delegate() {
+          using (var other = (IDisposable)Activator.CreateInstance(type, new object[] {name}))
+            acquired = (bool)acquire.Invoke(other, null);
+        });
+        thread.Start();
+        if (!thread.Join(3000)) throw new Exception("Secondary lease blocked");
+        return acquired;
+      };
+      if (compete()) throw new Exception("Two instances acquired the global keys");
+      type.GetMethod("Release").Invoke(first, null);
+      if (!compete()) throw new Exception("Global keys were not released");
+    }
+    Console.WriteLine("PASS exclusive global hotkey lease and handoff");
+  }
+}

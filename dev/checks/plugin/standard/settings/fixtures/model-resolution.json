@@ -1,0 +1,629 @@
+[
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": null
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "check",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "check",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": {}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "desktop",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {"assistant": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "orchestrator",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {"assistant": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "worker",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {"assistant": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {"orchestrator": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "orchestrator",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "desktop",
+      "known": true,
+      "model": "paired-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "paired-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {"orchestrator": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "other",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "other",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "other",
+      "key": ""
+    },
+    "paired": {"roles": {"orchestrator": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "other",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "other",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "http://local.fixture/v1",
+      "model": "other",
+      "key": ""
+    },
+    "paired": {"roles": {"orchestrator": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "other",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    },
+    "expected": {
+      "route": "local",
+      "known": true,
+      "model": "other",
+      "localReady": true
+    },
+    "api": {
+      "baseUrl": "http://local.fixture/v1",
+      "model": "other",
+      "key": "fixture-key"
+    },
+    "paired": {"roles": {"orchestrator": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    },
+    "expected": {
+      "route": "local",
+      "known": true,
+      "model": "deepseek-flash",
+      "localReady": true
+    },
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": "preview-key"
+    },
+    "paired": null
+  },
+  {
+    "role": "orchestrator",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "deepseek-flash",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": null
+  },
+  {
+    "role": "worker",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "deepseek-flash",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": null
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "assistant-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "desktop",
+      "known": true,
+      "model": "assistant-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "assistant-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {
+      "orchestrator": {
+        "profile": "deepseek",
+        "model": "orchestrator-fixture"
+      },
+      "assistant": {
+        "profile": "deepseek",
+        "model": "assistant-fixture"
+      }
+    }}
+  },
+  {
+    "role": "orchestrator",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "orchestrator-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "desktop",
+      "known": true,
+      "model": "orchestrator-fixture",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "orchestrator-fixture",
+      "key": ""
+    },
+    "paired": {"roles": {
+      "orchestrator": {
+        "profile": "deepseek",
+        "model": "orchestrator-fixture"
+      },
+      "assistant": {
+        "profile": "deepseek",
+        "model": "assistant-fixture"
+      }
+    }}
+  },
+  {
+    "role": "worker",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "deepseek-flash",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": {"roles": {
+      "orchestrator": {
+        "profile": "deepseek",
+        "model": "orchestrator-fixture"
+      },
+      "assistant": {
+        "profile": "deepseek",
+        "model": "assistant-fixture"
+      }
+    }}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "",
+      "key": ""
+    },
+    "paired": null
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "keyless-fixture-model",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "keyless-fixture-model",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "http://model.invalid/v1",
+      "model": "keyless-fixture-model",
+      "key": ""
+    },
+    "paired": null
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "keyless-fixture-model",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "desktop",
+      "known": true,
+      "model": "keyless-fixture-model",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "",
+      "model": "keyless-fixture-model",
+      "key": ""
+    },
+    "paired": {"roles": {"assistant": {
+      "profile": "deepseek",
+      "model": "keyless-fixture-model"
+    }}}
+  },
+  {
+    "role": "orchestrator",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "deepseek-flash",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": {"roles": {"assistant": {
+      "profile": "deepseek",
+      "model": "keyless-fixture-model"
+    }}}
+  },
+  {
+    "role": "worker",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    },
+    "expected": {
+      "route": "none",
+      "known": true,
+      "model": "deepseek-flash",
+      "localReady": false
+    },
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": {"roles": {"assistant": {
+      "profile": "deepseek",
+      "model": "keyless-fixture-model"
+    }}}
+  }
+]

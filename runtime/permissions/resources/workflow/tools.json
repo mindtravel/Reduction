@@ -1,0 +1,27 @@
+{
+  "assistant": [
+    "delegate_task"
+  ],
+  "orchestrator": [
+    "web_search"
+  ],
+  "worker": [
+    "web_search",
+    "github_repository",
+    "calculator",
+    "arxiv_pdf",
+    "alphaxiv_discover"
+  ],
+  "windowsApiStaff": [
+    "zhihu_cli"
+  ],
+  "windowsCodexStaff": [
+    "zhihu_cli"
+  ],
+  "personal": [
+    "card",
+    "arxiv_pdf",
+    "alphaxiv_discover",
+    "organize_cards"
+  ]
+}

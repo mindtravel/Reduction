@@ -1,0 +1,89 @@
+[
+  {
+    "name": "com.mindtravel.reduction.checks.desktopwindows.host.DesktopPreviewDeepSeekTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 1,
+    "methods": [
+      "runtimeFollowsSavedAssistantConfigurationAfterEditingClearingAndReopening"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.app.desktophost.DesktopRealtimeCaptureTest",
+    "owner": ":app:desktop-host",
+    "tests": 1,
+    "methods": [
+      "aLeasedNativeRecordingStreamsBeforeCommitAndNeverEntersAsr"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.checks.desktopwindows.pairing.PhoneWorkspaceProtocolTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 10,
+    "methods": [
+      "actualSubmissionUsesStoredTextAndStableMessageIdentity",
+      "catalogBindsOriginalAndExposesOnlyTheNewRegisteredToolGroup",
+      "legacyProtocolDescriptorAndInjectedMetadataAreRejected",
+      "messageIdentityMayUseTheFullPersonalIdRangeWithoutUuidParsing",
+      "readDoesNotCreateAnOriginalAndDropsItsReplyAfterRevocation",
+      "resultReferencePassesThroughTheSealedToolCall",
+      "revocationDoesNotDeadlockAQueuedRuntimeOperation",
+      "typedAcksAreValidatedAndPassedToTheAuthenticatedReceiptStore",
+      "workspaceChangesInvalidateBothCatalogScopeAndAdoptionAuthorization",
+      "wrongLibraryConversationAndNonUserOriginalNeverEnterTheCore"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.checks.desktopwindows.integration.workflow.SuperAgentDesktopEntryTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 21,
+    "methods": [
+      "aSlowOldSettingsReadCannotOverwriteANewerWorkspaceAuthorization",
+      "aVoiceOriginalGetsAnAssistantSummaryAndPlaysItOnce",
+      "assistantOriginalWaitsForConfigurationThenCreatesARealFileAndReturnsToTheOriginalConversation",
+      "assistantQuestionUsesTheHarnessAndRejectsAQuestionFromAnOldWorkspaceScope",
+      "assistantRoutesAComplexTaskAndTwoNativeSubagentsReturnVerifiedResults",
+      "attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce",
+      "backendShutdownWaitsForActualModelExitBeforeReturningAndRejectsLateTools",
+      "changedOriginIsRejectedBeforeAnyTriggerOrNotificationIsRegistered",
+      "failedOwnerCloseCanRetryTheRetainedRuntimeWithoutRepeatingWork",
+      "failedRetirementCannotBeHiddenByOpeningAndReadingAReplacementBinding",
+      "harnessOwnerKeepsFailedCloseOwnedAndCreatesTheReplacementAfterConfirmedClose",
+      "harnessSwitchRejectsConcurrentRequestsUntilTheOldHarnessCloses",
+      "harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories",
+      "manualStopFencesTheStillRunningModelBeforeItsToolCanWrite",
+      "newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets",
+      "panelReturnsOriginalConflictAndReopensTheSameSettingsAfterScopeRotates",
+      "permissionChangeKeepsTheSameTasksSessionsSourceAndDeliveryHistory",
+      "releaseTrialResearchesOrcaInsideTheKnowledgeWorkspace",
+      "unavailableSummaryStillDeliversTheOriginalResult",
+      "unbindingAndRebindingChangesTheGenerationWhileOrdinaryReopenKeepsIt",
+      "workspaceAuthorizationCanBeReadDuringAPersonalLibraryTransaction"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.platform.windows.host.WindowsPlatformDiscoveryTest",
+    "owner": ":platform:windows",
+    "tests": 1,
+    "methods": [
+      "loadsOnlyWindowsProviders"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.checks.desktopwindows.host.WorkspaceResearchToolsTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 1,
+    "methods": [
+      "workerCanReadPublicRepositoriesWithoutShellAndHonorsRevocation"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.app.desktopsuperagent.WorkspaceStartupTest",
+    "owner": ":app:desktop-superagent-host",
+    "tests": 3,
+    "methods": [
+      "closedHostCannotReopenAWorkspace",
+      "headlessRecoveryRunsOnceEvenAfterPagePaint",
+      "startupReportsRecoveryFailureWithoutRestartingOnPagePaint"
+    ]
+  }
+]

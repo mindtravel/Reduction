@@ -1,0 +1,3 @@
+interface:
+  display_name: "Reduction 前端交互测试"
+  short_description: "Test Reduction UI behavior, visual design, accessibility and host integration."

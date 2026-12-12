@@ -1,0 +1,7 @@
+{
+  "name": "reduction-activity-view",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "node check.mjs", "build": "tsc -p ." },
+  "devDependencies": { "typescript": "5.9.3" }
+}

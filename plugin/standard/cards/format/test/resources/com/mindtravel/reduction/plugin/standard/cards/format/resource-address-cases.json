@@ -1,0 +1,245 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "media",
+      "address": "media:11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "legacy",
+      "address": "media:m0123456789ab.png",
+      "attachmentId": "m0123456789ab.png"
+    },
+    {
+      "id": "upper-media",
+      "address": "MEDIA:11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "encoded-media",
+      "address": "media:%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "path",
+      "address": "/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "relative",
+      "address": "card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "root-short",
+      "address": "/card-media/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "current-dir",
+      "address": "./card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "local-http",
+      "address": "http://localhost/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "scheme-host-case",
+      "address": "HtTp://LOCALHOST/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "local-https",
+      "address": "https://appassets.androidplatform.net/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "loopback",
+      "address": "http://127.0.0.1:8780/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "ipv6",
+      "address": "http://[::1]:8780/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "network-local",
+      "address": "//LOCALHOST/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "trim-control",
+      "address": "\u0000 \r\n/card-media/file/11111111111111111111111111111111\t \u001f",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "strip-tab-lf",
+      "address": "ht\ttp://loca\nlhost/card-me\rdia/fi\tle/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "encoded-path",
+      "address": "/%63ard-media/%66ile/%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31%31",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "encoded-host",
+      "address": "http://%6cocalhost/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "query-fragment",
+      "address": "/card-media/file/11111111111111111111111111111111?download=1#x",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "dot-path",
+      "address": "/other/../card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "backslash",
+      "address": "http:\\\\localhost\\card-media\\file\\11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "external-host",
+      "address": "https://example.test/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "host-suffix",
+      "address": "https://localhost.example.test/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "userinfo-foreign",
+      "address": "http://localhost@example.test/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "userinfo-local",
+      "address": "http://example.test@localhost/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "ftp",
+      "address": "ftp://localhost/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "data-url",
+      "address": "data:text/plain,media:11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "malformed-encoding",
+      "address": "/card-media/file/%GG11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "double-encoding",
+      "address": "/card-media/file/%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531%2531",
+      "attachmentId": null
+    },
+    {
+      "id": "trailing-path",
+      "address": "/card-media/file/11111111111111111111111111111111/other",
+      "attachmentId": null
+    },
+    {
+      "id": "leading-nbsp",
+      "address": " /card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "ordinary-text",
+      "address": "example media:11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "id-case",
+      "address": "media:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "attachmentId": null
+    },
+    {
+      "id": "media-query",
+      "address": "media:11111111111111111111111111111111?x",
+      "attachmentId": null
+    },
+    {
+      "id": "wrong-field-name",
+      "address": "/card-media-extra/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "same-scheme-single-slash",
+      "address": "http:/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "same-scheme-relative",
+      "address": "http:card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "other-scheme-single-slash",
+      "address": "https:/LOCALHOST/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "extra-slashes",
+      "address": "http:////localhost/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "short-loopback",
+      "address": "http://127.1/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "numeric-loopback",
+      "address": "http://2130706433/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "hex-loopback",
+      "address": "http://0x7f000001/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "octal-loopback",
+      "address": "http://0177.0.0.1/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "expanded-ipv6",
+      "address": "http://[0:0:0:0:0:0:0:1]/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "encoded-dot-segment",
+      "address": "/other/%2e%2e/card-media/file/11111111111111111111111111111111",
+      "attachmentId": "11111111111111111111111111111111"
+    },
+    {
+      "id": "external-numeric",
+      "address": "http://2130706434/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "out-of-range-port",
+      "address": "http://localhost:65536/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    },
+    {
+      "id": "same-scheme-not-authority",
+      "address": "http:localhost/card-media/file/11111111111111111111111111111111",
+      "attachmentId": null
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+html[data-card-live-theme="handwritten_letter"] {
+  --letter-panel: #fcf9f0;
+  --letter-fold: #cfaa98;
+  --letter-margin: #b97865;
+  --letter-note: #f2e8dc;
+  background: #e4d9c9;
+}
+html[data-card-live-theme="handwritten_letter"] body {
+  box-sizing: border-box;
+  min-block-size: 100vh;
+  max-inline-size: 49rem;
+  margin-inline: auto;
+  padding: clamp(18px, 4.8vw, 40px) clamp(16px, 4vw, 34px) 2.7rem clamp(32px, 5.6vw, 52px);
+  border-inline-start: 1px solid var(--letter-margin);
+  color: var(--card-ink);
+  background: var(--letter-panel);
+}
+html[data-card-live-theme="handwritten_letter"] body > h1:first-of-type {
+  margin-block: .2em .62em;
+  padding-block-end: .34em;
+  border-block-end: 3px double var(--letter-fold);
+  color: var(--card-ink);
+  font-size: clamp(1.7rem, 4.8vw, 2.25rem);
+  line-height: 1.25;
+}
+html[data-card-live-theme="handwritten_letter"] body > h1:first-of-type::before {
+  content: "";
+  display: block;
+  inline-size: min(2.7rem, 23%);
+  block-size: 3px;
+  margin-block-end: .43em;
+  background: var(--letter-margin);
+}
+html[data-card-live-theme="handwritten_letter"] :is(h2,h3) {
+  margin-block-end: .42em;
+  color: #694337;
+}
+html[data-card-live-theme="handwritten_letter"] details {
+  padding-inline-start: .72em;
+  border: 0;
+  border-inline-start: 1px solid var(--letter-fold);
+  border-block-end: 1px solid var(--letter-fold);
+  border-radius: 0;
+  background: transparent;
+}
+html[data-card-live-theme="handwritten_letter"] summary {
+  min-block-size: 24px;
+  width: fit-content;
+  color: var(--card-ink);
+}
+html[data-card-live-theme="handwritten_letter"] blockquote {
+  padding-inline-start: .8em;
+  border: 0;
+  border-inline-start: 2px solid var(--letter-margin);
+  border-radius: 0;
+  background: transparent;
+}
+html[data-card-live-theme="handwritten_letter"] blockquote[cite] { background: var(--letter-note); }
+html[data-card-live-theme="handwritten_letter"] th {
+  background: var(--letter-note);
+  border-block-end-color: var(--letter-fold);
+}
+html[data-card-live-theme="handwritten_letter"] .card-source-head { border-block-start: 2px solid var(--letter-fold); }
+
+/* Reserve a clear lane for the copy control on the right of the writing. */
+html[data-card-live-theme="handwritten_letter"] :is(h1,h2,h3,h4,h5,h6,p,details,blockquote):has(> .card-copy) {
+  padding-inline-end: 3.5rem;
+}
+html[data-card-live-theme="handwritten_letter"] .card-copy {
+  min-block-size: 24px;
+  color: var(--card-muted);
+  background: var(--letter-panel);
+  border-color: transparent;
+  border-radius: 4px;
+}
+html[data-card-live-theme="handwritten_letter"] .card-copy:is(:hover,:focus-visible) {
+  color: var(--card-ink);
+  border-color: var(--card-border);
+}
+@media (hover: none) {
+  html[data-card-live-theme="handwritten_letter"] .card-copy { opacity: 1; }
+}
+@media (min-width: 800px) {
+  html[data-card-live-theme="handwritten_letter"] body {
+    box-shadow: 3px 0 #dacbbb, 4px 0 #baa38c, 7px 0 #eadfd0, 8px 0 #c7b6a2;
+  }
+}

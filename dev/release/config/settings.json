@@ -1,0 +1,49 @@
+{
+  "assistantName": "",
+  "wakePhrase": "",
+  "apiKey": "",
+  "roleModels": {
+    "assistant": {
+      "plugin": "deepseek",
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "key": ""
+      }
+    },
+    "orchestrator": {
+      "plugin": "deepseek",
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "key": ""
+      }
+    },
+    "worker": {
+      "plugin": "deepseek",
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "key": ""
+      }
+    }
+  },
+  "voice": "stella",
+  "autoSpeak": true,
+  "pcHost": "",
+  "pcPort": 22,
+  "pcUser": "",
+  "webSearchEnabled": true,
+  "calculatorEnabled": true,
+  "wakeWordEnabled": false,
+  "bargeInEnabled": true,
+  "headsetMicEnabled": false,
+  "opencodeEnabled": false,
+  "opencodeWriteEnabled": false,
+  "opencodeSessionId": "",
+  "promptLibrary": {
+    "versions": [],
+    "assistantId": ""
+  },
+  "agentDirectories": []
+}

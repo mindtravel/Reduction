@@ -1,0 +1,23 @@
+# curl -sSL -o /dev/null -w '%{http_code} %{content_type} %{size_download}' <url>; 2026-11-21
+https://docs.mentraglass.com/llms.txt 200 text/plain; charset=utf-8 10049
+https://docs.mentraglass.com/app-devs/getting-started/overview.md 200 text/markdown; charset=utf-8 5608
+https://docs.mentraglass.com/app-devs/core-concepts/camera/photos.md 200 text/markdown; charset=utf-8 7275
+https://docs.mentraglass.com/app-devs/core-concepts/display/layouts.md 200 text/markdown; charset=utf-8 8889
+https://docs.mentraglass.com/app-devs/core-concepts/glasses.md 200 text/markdown; charset=utf-8 3408
+https://raw.githubusercontent.com/Mentra-Community/MentraOS/main/README.md 200 text/plain; charset=utf-8 7662
+https://raw.githubusercontent.com/Mentra-Community/MentraOS/b231569b73b28c8eae96bd37d06c897c71d114bf/images/glasses/even-realities-g2.png 200 image/png 252617
+https://raw.githubusercontent.com/Mentra-Community/MentraOS/b231569b73b28c8eae96bd37d06c897c71d114bf/images/glasses/even-realities-g1.png 200 image/png 54931
+https://raw.githubusercontent.com/Mentra-Community/MentraOS/b231569b73b28c8eae96bd37d06c897c71d114bf/images/glasses/vuzix-z100.png 200 image/png 18975
+https://raw.githubusercontent.com/Mentra-Community/MentraOS/b231569b73b28c8eae96bd37d06c897c71d114bf/images/glasses/mentra-live.png 200 image/png 40794
+https://registry.npmjs.org/@mentra%2Fminiapp 200 application/json 3911908
+
+# 补测（任务 122 返修）：以下四个地址原日志漏列，2026-11-21 用同一 curl 参数重跑
+https://docs.mentraglass.com/app-devs/getting-started/quickstart.md 200 text/markdown; charset=utf-8 6489
+https://docs.mentraglass.com/app-devs/core-concepts/session.md 200 text/markdown; charset=utf-8 8721
+https://docs.mentraglass.com/glasses-oems/engine.md 200 text/markdown; charset=utf-8 20476
+https://docs.mentraglass.com/bluetooth-sdk/overview.md 200 text/markdown; charset=utf-8 3933
+
+# git ls-remote --symref https://github.com/Mentra-Community/MentraOS.git HEAD refs/heads/main
+ref: refs/heads/dev	HEAD
+12683aa66a3c7dc39b4b0c4eaf73ad1d64bfb5dc	HEAD
+b231569b73b28c8eae96bd37d06c897c71d114bf	refs/heads/main

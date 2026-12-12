@@ -1,0 +1,3 @@
+com.mindtravel.reduction.plugin.tool.search.SearchPlugin
+com.mindtravel.reduction.plugin.tool.search.research.ArxivPlugin
+com.mindtravel.reduction.plugin.tool.search.research.AlphaXivPlugin

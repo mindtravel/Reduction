@@ -1,0 +1,497 @@
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.session
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessPolicy
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AgentDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionTarget
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** Native DSH session adapter: one serialized turn per session, real ModelLoop for inference. */
+class NativeSessions(
+    private val inbox: SessionInbox,
+    private val host: NativeSessionsHost,
+    private val control: Executor,
+    workers: ExecutorService? = null
+) : WorkerSessions, AutoCloseable {
+    private class PendingCleanup(val model:ModelSession,val signal:CancelSignal,val completion:CompletableFuture<Unit>,
+        val failure:Throwable?,val result:String?) { var retrying=false }
+    private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget) {
+        val lock = Any()
+        @Volatile var run: CompletableFuture<Unit>? = null
+        @Volatile var signal: CancelSignal? = null
+        @Volatile var idle: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+        var scheduled = false
+        var suspended = false
+        var cleanup:PendingCleanup?=null
+        @Volatile var lastText = ""
+    }
+    private val bindings = ConcurrentHashMap<String,Binding>()
+    private val listeners = CopyOnWriteArrayList<NativeSessionListener>()
+    private val stopping = AtomicBoolean()
+    private val shutdownResult = AtomicReference<CompletableFuture<Unit>?>()
+    private val controlThread = AtomicReference<Thread?>()
+    private val ownsWorkers = workers == null
+    private val workers = workers ?: Executors.newCachedThreadPool { task -> Thread(task, "superagent-model-session").apply { isDaemon = true } }
+    private val delivery = AgentDelivery(inbox) { target, _ ->
+        val binding = requireNotNull(bindings[target.info.id]) { "Session not active" }
+        synchronized(binding.lock) { binding.suspended = false; schedule(binding) }
+    }
+
+    override fun ensure(info: SessionInfo): CompletableFuture<Unit> = command {
+        checkOpen(); host.checkActive(info)
+        val target = delivery.ensure(info)
+        val binding = bindings.getOrPut(info.id) { Binding(info,target) }
+        binding.info = info
+        binding.lastText = inbox.messages(info.id,SessionBox.history).lastOrNull { it.message().optString("role") == "assistant" }
+            ?.message()?.optString("content") ?: ""
+    }
+    override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
+                        authorize: () -> Unit, accepted: () -> Unit): CompletableFuture<Unit> = command {
+        val binding = binding(sessionId)
+        synchronized(binding.lock) {
+            delivery.prompt(binding.target,requestId,text,mode,checkActive={ checkOpen();host.checkActive(binding.info) },
+                authorize=authorize,accepted=accepted)
+        }
+    }
+    /** Upstream notices use their name and payload hash, and never wake a turn. */
+    fun inject(sessionId: String, requestId: String, text: String, summary: String): CompletableFuture<Unit> = command {
+        val binding=binding(sessionId)
+        synchronized(binding.lock) { delivery.send(binding.target,requestId,text,DeliveryMode.Inject(summary),
+            checkActive={checkOpen();host.checkActive(binding.info)}) }
+    }
+    override fun holds(sessionId: String, requestId: String): CompletableFuture<Boolean> = command {
+        bindings[sessionId]?.let { delivery.holds(it.target,requestId) } ?: false
+    }
+    override fun promptedId(requestId: String) = delivery.promptedId(requestId)
+    override fun removePending(sessionId: String, messageId: String): CompletableFuture<Unit> = command {
+        val binding=binding(sessionId)
+        synchronized(binding.lock) { inbox.removePending(sessionId,messageId);Unit }
+    }
+    override fun exists(sessionId: String) = bindings.containsKey(sessionId)
+    /** Master-session recovery is based on persisted unfinished work, never merely nonempty history. */
+    fun needsResume(sessionId:String):Boolean {
+        if(inbox.session(sessionId)==null)return false
+        val state=inbox.state(sessionId,"turn-status")?.let(::JSONObject)?.optString("state")
+        return state in listOf("running","failed","interrupted") ||
+            inbox.messages(sessionId,SessionBox.nextTurn).isNotEmpty() || inbox.messages(sessionId,SessionBox.nextStep).isNotEmpty()
+    }
+    override fun running(sessionId: String) = bindings[sessionId]?.run?.isDone == false
+    override fun lastAssistantText(sessionId: String) = bindings[sessionId]?.lastText ?: ""
+    override fun subscribe(listener: NativeSessionListener): AutoCloseable { listeners.add(listener);return AutoCloseable { listeners.remove(listener) } }
+    override fun cancel(sessionId: String, keepInbox: Boolean) {
+        val binding=bindings[sessionId] ?: return
+        synchronized(binding.lock) {
+            binding.suspended=true
+            binding.signal?.cancel()
+            if(!keepInbox)inbox.clearPending(sessionId)
+        }
+    }
+    override fun whenIdle(sessionId: String): CompletableFuture<Unit> = command {
+        bindings[sessionId]?.idle ?: CompletableFuture.completedFuture(Unit)
+    }.thenCompose { it }
+    /** Release an ephemeral child session and retain its persisted history. */
+    fun release(sessionId: String): CompletableFuture<Unit> {
+        cancel(sessionId,keepInbox=false)
+        return command {
+            bindings[sessionId]?.also(::retryCleanup)
+        }.thenCompose { binding ->
+            if (binding == null) CompletableFuture.completedFuture(Unit)
+            else binding.idle.thenCompose {
+                command {
+                    if (bindings.remove(sessionId,binding)) delivery.dispose(binding.target)
+                    Unit
+                }
+            }
+        }
+    }
+    override fun resume(sessionId: String): CompletableFuture<Unit> = command {
+        val binding=binding(sessionId)
+        synchronized(binding.lock) { checkOpen();host.checkActive(binding.info);binding.suspended=false;schedule(binding,force=true) }
+    }
+    private fun binding(id: String) = bindings[id] ?: error("Session not found: $id")
+    private fun checkOpen() { check(!stopping.get()) { "Native sessions are stopping" } }
+    private fun hasPending(binding: Binding) = inbox.messages(binding.info.id,SessionBox.nextTurn).isNotEmpty() ||
+        inbox.messages(binding.info.id,SessionBox.nextStep).isNotEmpty()
+    /** Invoked under the session lock; work starts only after the current control command returns. */
+    private fun schedule(binding: Binding, force: Boolean=false) {
+        checkOpen()
+        if(binding.scheduled || binding.run!=null || binding.suspended)return
+        if(!force && !hasPending(binding))return
+        if(binding.idle.isDone)binding.idle=CompletableFuture()
+        binding.scheduled=true
+        try { control.execute { start(binding,force) } } catch(failure:Throwable) {
+            binding.scheduled=false;binding.idle.completeExceptionally(failure);throw failure
+        }
+    }
+    private fun start(binding: Binding, force: Boolean) {
+        val signal:CancelSignal;val completion:CompletableFuture<Unit>
+        synchronized(binding.lock) {
+            binding.scheduled=false
+            if(stopping.get() || binding.suspended || binding.run!=null || !force && !hasPending(binding)){
+                if(binding.run==null)binding.idle.complete(Unit)
+                return
+            }
+            signal=CancelSignal();completion=CompletableFuture();binding.signal=signal;binding.run=completion
+        }
+        try {
+            host.checkActive(binding.info)
+            inbox.atomic {
+                inbox.saveState(binding.info.id,"model-retry",null)
+                inbox.saveState(binding.info.id,"turn-status",JSONObject().put("state","running").toString())
+            }
+            listeners.forEach { it.running(binding.info.id) }
+            workers.execute { turn(binding,signal,completion) }
+        } catch(failure:Throwable) { finish(binding,signal,completion,failure,null) }
+    }
+    private fun turn(binding: Binding, signal: CancelSignal, completion: CompletableFuture<Unit>) {
+        var failure:Throwable?=null;var result:String?=null
+        var owned:ModelSession?=null
+        var cleanupFailure:Throwable?=null
+        try {
+            signal.ensureActive();host.checkActive(binding.info)
+            host.openModel(binding.info).also{owned=it}.let { model ->
+                inbox.state(binding.info.id,"model-continuation")?.let { raw ->
+                    val saved=JSONObject(raw)
+                    val owner=ModelBinding(saved.getString("provider"),saved.getString("model"),saved.getString("configuration"))
+                    if(owner==model.binding)model.importContinuation(ModelContinuation(owner,saved.getString("payload")))
+                }
+                val tools=host.tools(binding.info,signal)
+                val durableTools=object:HarnessTools {
+                    override fun declarations()=tools.declarations()
+                    override fun prepare(calls:List<ToolCall>)=tools.prepare(calls)
+                    override fun presentation(call:ToolCall)=tools.presentation(call)
+                    override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult {
+                        signal.ensureActive();host.checkActive(binding.info)
+                        val intent=JSONObject().put("executionId",executionId).put("requestId",requestId).put("call",call.toJson()).put("phase","started")
+                        synchronized(binding.lock) { inbox.saveState(binding.info.id,"tool-intent:${call.id}",intent.toString()) }
+                        host.observe(binding.info,"tool.started",JSONObject().put("executionId",executionId).put("requestId",requestId)
+                            .put("call",call.toJson()))
+                        val answer=tools.execute(call,executionId,requestId)
+                        // Keep actual tool evidence even when its side effect triggered cancellation.
+                        synchronized(binding.lock) { inbox.atomic {
+                            persist(binding,ChatMessage(Role.TOOL,answer.text,toolCallId=call.id,images=answer.pictures),
+                                "tool_result",executionId,call.id,requestId)
+                            inbox.saveState(binding.info.id,"tool-intent:${call.id}",intent.put("phase","returned").put("succeeded",answer.succeeded).toString())
+                        } }
+                        host.observe(binding.info,"tool.completed",JSONObject().put("executionId",executionId).put("callId",call.id)
+                            .put("succeeded",answer.succeeded).put("result",answer.text).put("errorCode",answer.errorCode))
+                        return answer
+                    }
+                }
+                var newTurn=true
+                var stepSources=JSONArray()
+                var cleanRoutingBatch=false
+                var routed=false
+                var batchSucceeded=true
+                val hooks=object:HarnessHooks {
+                    override fun beforeStep():List<ChatMessage> {
+                        signal.ensureActive();host.checkActive(binding.info)
+                        val read:List<SessionMessage>;val history:List<Pair<SessionMessage,ChatMessage>>
+                        synchronized(binding.lock) {
+                            if(newTurn)repairInterruptedCalls(binding)
+                            read=inbox.beginStep(binding.info.id,newTurn);newTurn=false
+                            history=projectHistory(inbox.messages(binding.info.id,SessionBox.history))
+                        }
+                        cleanRoutingBatch=cleanRoutingBatch && read.isEmpty() && history.lastOrNull()?.second?.role==Role.TOOL
+                        if(read.isNotEmpty())command { listeners.forEach { it.inputsRead(binding.info.id,read.map { m->m.id }) } }.join()
+                        signal.ensureActive()
+                        val system=ChatMessage(Role.SYSTEM,host.systemPrompt(binding.info))
+                        stepSources=JSONArray().put(DiagnosticMaterials.source(0,system,"session_system_prompt",binding.info.id))
+                        history.forEachIndexed { index,(stored,message)->
+                            val source=stored.source()
+                            stepSources.put(DiagnosticMaterials.source(index+1,message,source.optString("kind","session_history"),stored.id)
+                                .put("form",source.optString("form")))
+                        }
+                        return listOf(system)+history.map {it.second}
+                    }
+                    override fun diagnosticSourcesForStep(messages:List<ChatMessage>)=stepSources
+                    override fun messageAppended(message:ChatMessage,kind:String,id:String,callId:String?) {
+                        synchronized(binding.lock) { inbox.atomic {
+                            persist(binding,message,kind,id,callId)
+                            if(message.role==Role.ASSISTANT) {
+                                val state=model.exportContinuation()
+                                inbox.saveState(binding.info.id,"model-continuation",state?.let {
+                                    JSONObject().put("provider",it.binding.provider).put("model",it.binding.model)
+                                        .put("configuration",it.binding.configuration).put("payload",it.payload).toString()
+                                })
+                            }
+                        } }
+                    }
+                    override fun beforeToolExecution():Boolean { signal.ensureActive();host.checkActive(binding.info);return true }
+                    override fun onToolFinished(call:ToolCall,durationMs:Long,result:HarnessToolResult) {
+                        batchSucceeded=batchSucceeded && result.succeeded
+                        if(call.name=="orchestrator_route") {
+                            val committed=confirmedRouting(result)
+                            routed=routed || committed
+                            batchSucceeded=batchSucceeded && committed
+                        }
+                    }
+                    override fun afterToolBatch():ToolBatchControl {
+                        cleanRoutingBatch=routed && batchSucceeded
+                        routed=false
+                        batchSucceeded=true
+                        return ToolBatchControl()
+                    }
+                    override fun onFailed(message:String) { throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE,message) }
+                    override fun request(round:Int,attempt:Int,input:ModelInput) {
+                        inbox.saveState(binding.info.id,"model-retry",null)
+                        host.modelRequest(binding.info,input)
+                    }
+                    override fun onRetrying(attempt:Int,attempts:Int) {
+                        val state=JSONObject().put("kind","model_transport").put("provider",model.binding.provider)
+                            .put("attempt",attempt).put("maximumAttempts",attempts)
+                            .put("since",com.mindtravel.reduction.plugin.harness.superagent.core.instantTime(java.time.Instant.now()))
+                        inbox.saveState(binding.info.id,"model-retry",state.toString())
+                        host.observe(binding.info,"model.retry",state)
+                    }
+                    override fun event(type:String,round:Int,data:JSONObject) {
+                        host.observe(binding.info,type,JSONObject(data.toString()).put("round",round))
+                    }
+                }
+                result=ModelLoop(model,durableTools,hooks,policy=object:HarnessPolicy {
+                    override val propagateFailures=true
+                    override fun acceptEmptyCompletion()=binding.info.role==SessionRole.orchestrator && cleanRoutingBatch
+                })
+                    .run(ModelInput(emptyList(),emptyList(),cancellation=signal))
+            }
+        } catch(error:Throwable) { failure=unwrap(error) }
+        owned?.let { model->try{model.close()}catch(error:Throwable){cleanupFailure=unwrap(error)} }
+        try { control.execute {
+            val closingFailure=cleanupFailure
+            if(closingFailure==null)finish(binding,signal,completion,failure,result)
+            else {
+                val pending=PendingCleanup(requireNotNull(owned),signal,completion,failure,result)
+                synchronized(binding.lock) { binding.cleanup=pending;binding.suspended=true }
+                cleanupFailed(binding,closingFailure)
+            }
+        } }
+        catch(error:Throwable) { completion.completeExceptionally(error) }
+    }
+    /** Failure is observable, but it is not an acknowledgement that the resource exited. */
+    private fun cleanupFailed(binding:Binding,failure:Throwable) {
+        val error=ModelFailure(ModelFailureKind.CLEANUP_FAILED,"Model cleanup has not confirmed resource release",failure)
+        try { inbox.atomic {
+            inbox.saveState(binding.info.id,"turn-status",JSONObject().put("state","failed").put("cleanupPending",true).toString())
+            inbox.saveState(binding.info.id,"model-retry",null)
+            val detail=runCatching{host.failureDetail(binding.info,error)}.getOrElse{error.javaClass.simpleName}
+            inbox.saveState(binding.info.id,"last-error",JSONObject().put("type",error.javaClass.simpleName).put("message",detail.take(1000))
+                .put("at",com.mindtravel.reduction.plugin.harness.superagent.core.instantTime(java.time.Instant.now())).toString())
+        } } catch(recording:Throwable){error.addSuppressed(recording)}
+        for(listener in listeners)try{listener.error(binding.info.id,error)}catch(notification:Throwable){error.addSuppressed(notification)}
+        // Neither run nor idle is completed here. Every waiter retains the same physical barrier.
+        shutdownResult.get()?.completeExceptionally(error)
+    }
+    /** A new explicit shutdown attempt retries only retained cleanup, never the inference or tools. */
+    private fun retryCleanup(binding:Binding) {
+        val pending=synchronized(binding.lock) {
+            val value=binding.cleanup
+            if(value==null || value.retrying)return
+            value.retrying=true;value
+        }
+        try { workers.execute {
+            val failure=try{pending.model.close();null}catch(error:Throwable){unwrap(error)}
+            try { control.execute {
+                synchronized(binding.lock) {
+                    if(binding.cleanup!==pending)return@execute
+                    pending.retrying=false
+                    if(failure==null)binding.cleanup=null
+                }
+                if(failure!=null)cleanupFailed(binding,failure)
+                else finish(binding,pending.signal,pending.completion,pending.failure,pending.result)
+            } } catch(error:Throwable){shutdownResult.get()?.completeExceptionally(error)}
+        } } catch(error:Throwable) {
+            synchronized(binding.lock){pending.retrying=false}
+            cleanupFailed(binding,error)
+        }
+    }
+    /** Caller runs on workspace control after the model and tool scopes actually closed. */
+    private fun finish(binding:Binding,signal:CancelSignal,completion:CompletableFuture<Unit>,failure:Throwable?,result:String?) {
+        val cancelled=signal.isCancelled || failure is CancellationException
+        var notificationFailure:Throwable?=null
+        var terminalFailure=failure
+        synchronized(binding.lock) {
+            if(binding.run!==completion)return
+            binding.run=null;binding.signal=null
+            if(failure!=null || cancelled)binding.suspended=true
+            if(result!=null)binding.lastText=result
+        }
+        try {
+            try { inbox.atomic {
+                inbox.saveState(binding.info.id,"turn-status",JSONObject().put("state",
+                    if(cancelled)"interrupted" else if(failure!=null)"failed" else "completed").toString())
+                inbox.saveState(binding.info.id,"model-retry",null)
+                if(!cancelled && failure!=null) {
+                    val detail=runCatching{host.failureDetail(binding.info,failure)}.getOrElse{failure.javaClass.simpleName}
+                    inbox.saveState(binding.info.id,"last-error",JSONObject().put("type",failure.javaClass.simpleName)
+                        .put("message",detail.take(1000)).put("at",com.mindtravel.reduction.plugin.harness.superagent.core.instantTime(java.time.Instant.now())).toString())
+                } else if(!cancelled)inbox.saveState(binding.info.id,"last-error",null)
+            } }
+            catch(error:Throwable) {
+                terminalFailure=error
+                synchronized(binding.lock){binding.suspended=true}
+            }
+            val endedFailure=terminalFailure
+            if(endedFailure!=null && !cancelled)listeners.forEach { it.error(binding.info.id,endedFailure) }
+            if(result!=null && !cancelled && endedFailure==null)listeners.forEach { it.output(binding.info.id,result) }
+            listeners.forEach { it.idle(binding.info.id,cancelled) }
+        } catch(error:Throwable) { notificationFailure=error }
+        finally {
+            // whenIdle is physical quiescence, separate from the failure event.
+            if(notificationFailure==null)completion.complete(Unit) else completion.completeExceptionally(notificationFailure)
+        }
+        synchronized(binding.lock) {
+            if(!stopping.get() && !binding.suspended && terminalFailure==null)schedule(binding)
+            if(!binding.scheduled && binding.run==null){
+                if(notificationFailure==null)binding.idle.complete(Unit) else binding.idle.completeExceptionally(notificationFailure)
+            }
+        }
+    }
+    private fun persist(binding:Binding,message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null) {
+        synchronized(binding.lock) {
+            inbox.appendOnce(binding.info.id,"model:$kind:$id",SessionMessage(id,encodeMessage(message),
+                JSONObject().put("kind","native-session").put("event",kind).put("callId",callId).put("requestId",requestId)))
+        }
+    }
+    /** No automatic retry of a previously emitted tool call without its durable result. */
+    private fun repairInterruptedCalls(binding:Binding) {
+        val history=inbox.messages(binding.info.id,SessionBox.history).map { decodeMessage(it.message()) }
+        val pending=linkedMapOf<String,ToolCall>()
+        for(message in history) {
+            for(call in message.toolCalls)pending[call.id]=call
+            message.toolCallId?.let(pending::remove)
+        }
+        for(call in pending.values) {
+            val raw=inbox.state(binding.info.id,"tool-intent:${call.id}")?.let(::JSONObject)
+            val intent=raw?.let { SessionToolIntent(it.getString("executionId"),it.getString("requestId"),call) }
+            val recovered=intent?.let { host.recoverToolResult(binding.info,it) }
+            if(recovered!=null) {
+                inbox.atomic {
+                    persist(binding,ChatMessage(Role.TOOL,recovered.text,toolCallId=call.id,images=recovered.pictures),
+                        "tool_result",intent!!.executionId,call.id,intent.requestId)
+                    inbox.saveState(binding.info.id,"tool-intent:${call.id}",raw!!.put("phase","recovered").put("succeeded",recovered.succeeded).toString())
+                }
+                host.observe(binding.info,"tool.recovered",JSONObject().put("executionId",intent!!.executionId).put("call",call.toJson()))
+                continue
+            }
+            persist(binding,ChatMessage(Role.TOOL,
+                "Previous execution was interrupted before a durable result was confirmed. The outcome is unknown. Inspect actual state and receipts before deciding whether any further action is needed; do not automatically repeat this call.",toolCallId=call.id),
+                "tool_interrupted",call.id,call.id)
+            host.observe(binding.info,"tool.unconfirmed",JSONObject().put("call",call.toJson()))
+        }
+        val stored=inbox.messages(binding.info.id,SessionBox.history)
+        val pictures=stored.filter { it.source().optString("event")=="tool_result" && it.source().has("requestId") }
+            .groupBy { it.source().getString("requestId") }
+        for((request,rows) in pictures) {
+            if(stored.any { it.id=="$request/pictures" && it.source().optString("event")=="tool_picture_assembly" })continue
+            val images=rows.flatMap { decodeMessage(it.message()).images }.take(8)
+            if(images.isNotEmpty())persist(binding,ChatMessage(Role.USER,"［程序补充，不是用户说的话］已确认工具回执中的画面："+images.joinToString("、"){it.name},images=images),
+                "tool_picture_assembly","$request/pictures")
+        }
+    }
+    fun shutdown():CompletableFuture<Unit> {
+        val result=CompletableFuture<Unit>()
+        while(true) {
+            val previous=shutdownResult.get()
+            if(previous!=null && !previous.isCompletedExceptionally)return previous
+            if(shutdownResult.compareAndSet(previous,result))break
+        }
+        stopping.set(true)
+        bindings.values.forEach { cancel(it.info.id,true) }
+        command {
+            bindings.values.forEach(::retryCleanup)
+            bindings.values.map { it.idle }
+        }.thenCompose { active ->
+            CompletableFuture.allOf(*active.toTypedArray()).thenApply { Unit }
+        }.whenComplete { _,failure->if(failure==null)result.complete(Unit)else result.completeExceptionally(failure) }
+        return result
+    }
+    override fun close() {
+        val stopped=shutdown()
+        check(stopped.isDone || Thread.currentThread()!==controlThread.get()) { "Await session shutdown before closing on the control thread" }
+        stopped.join()
+        if(ownsWorkers){workers.shutdown();check(workers.awaitTermination(10,TimeUnit.SECONDS)){"Model session worker did not stop"}}
+        bindings.values.forEach { delivery.dispose(it.target) };bindings.clear()
+    }
+    private fun <T> command(action:()->T):CompletableFuture<T> {
+        val result=CompletableFuture<T>()
+        try { control.execute {
+            controlThread.compareAndSet(null,Thread.currentThread())
+            try {result.complete(action())}catch(error:Throwable){result.completeExceptionally(error)}
+        } }
+        catch(error:Throwable){result.completeExceptionally(error)}
+        return result
+    }
+    private fun unwrap(error:Throwable):Throwable=if(error is CompletionException && error.cause!=null)unwrap(error.cause!!)else error
+}
+
+private fun confirmedRouting(result:HarnessToolResult):Boolean {
+    if(!result.succeeded)return false
+    return runCatching {
+        val decisions=JSONObject(result.text).getJSONArray("results")
+        decisions.length()>0 && (0 until decisions.length()).all { index->
+            val row=decisions.getJSONObject(index)
+            !row.has("refused") && (row.has("decision") || row.optString("kind")=="attach" && row.has("ticket"))
+        }
+    }.getOrDefault(false)
+}
+
+/** Keep the stored chronology, but expose complete tool batches contiguously on provider wires. */
+private fun projectHistory(stored:List<SessionMessage>):List<Pair<SessionMessage,ChatMessage>> {
+    val result=mutableListOf<Pair<SessionMessage,ChatMessage>>()
+    val delayed=mutableListOf<Pair<SessionMessage,ChatMessage>>()
+    val pending=linkedSetOf<String>()
+    for(record in stored){
+        val message=decodeMessage(record.message());val item=record to message
+        if(pending.isNotEmpty()){
+            if(message.role==Role.TOOL && pending.remove(message.toolCallId)){
+                result.add(item)
+                if(pending.isEmpty()){result.addAll(delayed);delayed.clear()}
+            }else if(message.role in listOf(Role.USER,Role.SYSTEM))delayed.add(item)
+            else throw ModelFailure(ModelFailureKind.INVALID_INPUT,"Session history has an unresolved tool response before another model message")
+        }else{
+            result.add(item);pending.addAll(message.toolCalls.map {it.id})
+        }
+    }
+    check(pending.isEmpty() && delayed.isEmpty()){"Session history still has missing tool responses after recovery"}
+    return result
+}
+
+/** Stable native history format, including image bytes, distinct from provider wire encoding. */
+internal fun encodeMessage(message:ChatMessage):JSONObject = JSONObject().put("role",message.role.wire)
+    .put("content",message.content?:JSONObject.NULL).put("toolCalls",JSONArray(message.toolCalls.map { JSONObject().put("id",it.id).put("name",it.name).put("arguments",it.arguments) }))
+    .put("toolCallId",message.toolCallId?:JSONObject.NULL)
+    .put("images",JSONArray(message.images.map { JSONObject().put("name",it.name).put("mediaType",it.mediaType).put("base64",it.base64) }))
+internal fun decodeMessage(json:JSONObject):ChatMessage {
+    val calls=json.optJSONArray("toolCalls")?:JSONArray()
+    val images=json.optJSONArray("images")?:JSONArray()
+    return ChatMessage(Role.fromWire(json.getString("role")),if(json.isNull("content"))null else json.getString("content"),
+        (0 until calls.length()).map { calls.getJSONObject(it).let { c->ToolCall(c.getString("id"),c.getString("name"),c.getString("arguments")) } },
+        if(json.isNull("toolCallId"))null else json.getString("toolCallId"),
+        (0 until images.length()).map { images.getJSONObject(it).let { i->ChatImage(i.getString("name"),i.getString("mediaType"),i.getString("base64")) } })
+}

@@ -1,0 +1,42 @@
+{
+  "scope": "Independent Core production compilation, then application/policy/SQLite fixtures; model sessions, full executor and workspace composition run through Gradle.",
+  "directories": [
+    "plugin/harness/superagent/runtime/src/policy"
+  ],
+  "production": [
+    "plugin/harness/superagent/runtime/src/infra/Health.kt",
+    "plugin/harness/superagent/runtime/src/app/Effects.kt",
+    "plugin/harness/superagent/runtime/src/app/Outbox.kt",
+    "plugin/harness/superagent/runtime/src/app/Passes.kt",
+    "plugin/harness/superagent/runtime/src/app/Store.kt",
+    "plugin/harness/superagent/runtime/src/app/StoreRead.kt",
+    "plugin/harness/superagent/runtime/src/app/StoreSettings.kt",
+    "plugin/harness/superagent/runtime/src/app/SessionInbox.kt",
+    "plugin/harness/superagent/runtime/src/app/MasterAssessor.kt",
+    "plugin/harness/superagent/runtime/src/executor/WorkerSlots.kt",
+    "plugin/harness/superagent/runtime/src/host/assistant/AssistantIngress.kt",
+    "runtime/api/src/workflow/OriginalMessageVerifier.kt",
+    "runtime/api/src/workflow/WorkspaceSource.kt"
+  ],
+  "tests": [
+    "SuperAgentPersistentConformanceTest.kt",
+    "SuperAgentStoreTest.kt",
+    "SuperAgentEffectsTest.kt",
+    "SuperAgentOutboxTest.kt",
+    "SuperAgentHealthTest.kt",
+    "SuperAgentStoreReadTest.kt",
+    "SuperAgentPassesTest.kt",
+    "SuperAgentWorkerSlotsTest.kt",
+    "SuperAgentSessionInboxTest.kt",
+    "SuperAgentAssessorTest.kt",
+    "SuperAgentPolicyTest.kt",
+    "SuperAgentStoreSettingsTest.kt"
+  ],
+  "adapterTests": [
+    "dev/checks/integration/superagent-runtime/test/SuperAgentAssistantIngressTest.kt"
+  ],
+  "coreProduction": "plugin/harness/superagent/core/src",
+  "coreFixtures": "plugin/harness/superagent/core/testFixtures",
+  "coreTests": "plugin/harness/superagent/core/test",
+  "coreGolden": "plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json"
+}

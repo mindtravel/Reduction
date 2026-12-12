@@ -1,0 +1,236 @@
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import windows_checks
+from verify_windows_receipts import verify
+
+
+class WindowsCheckReceiptTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / "source"
+        for check in windows_checks.CHECKS:
+            for name in check.scripts:
+                path = self.source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name + "\n")
+        self.package = self.root / "candidate.zip"
+        self.write_package(self.package, "source-v1", b"first")
+        self.other = self.root / "other.zip"
+        self.write_package(self.other, "source-v1", b"second")
+        self.state = self.root / "state"
+        self.evidence = self.root / "evidence"
+        self.calls = []
+        self.active_package = self.package
+        self.failures = set()
+
+    def write_package(self, path, source_version, payload):
+        manifest = json.dumps(dict(schema=2, releaseId="1.0.0-" + "a" * 32,
+                                   sourceVersion=source_version, files={})).encode()
+        with ZipFile(path, "w") as archive:
+            archive.writestr("bundle/release-manifest.json", manifest)
+            archive.writestr("payload.bin", payload)
+        return path
+
+    def store(self):
+        return windows_checks.store_dir(self.state, windows_checks.package_identity(self.package)["packageSha256"])
+
+    def fake(self):
+        def execute(check, evidence, command, env, timeout):
+            self.calls.append(check.id)
+            if check.id in self.failures:
+                return 1, "".join("line %d\n" % number for number in range(50))
+            identity = windows_checks.package_identity(self.active_package)
+            digest = windows_checks.scripts_sha256(self.source, check.scripts)
+            target = evidence / "checks"
+            target.mkdir(parents=True, exist_ok=True)
+            record = dict(schema=1, check=check.id, **identity, scriptsSha256=digest,
+                          completedUtc="2026-12-04T00:00:00Z")
+            (target / (check.id + ".json")).write_text(json.dumps(record))
+            return 0, "PASS " + check.id
+        return execute
+
+    def run_checks(self, *, package=None, only=None, failed=False, report=None):
+        self.active_package = package or self.package
+        return windows_checks.run(self.active_package, self.source, state=self.state,
+                                  evidence=self.evidence, only=only, failed=failed,
+                                  powershell="powershell.exe", timeout=5, execute=self.fake(),
+                                  report=report)
+
+    def test_passed_check_is_not_run_again_for_the_same_package_and_scripts(self):
+        failures = self.run_checks()
+        self.assertEqual(failures, [])
+        self.assertEqual(self.calls, [check.id for check in windows_checks.CHECKS])
+        self.calls.clear()
+        self.assertEqual(self.run_checks(), [])
+        self.assertEqual(self.calls, [])
+
+    def test_changing_one_check_script_reruns_only_that_check(self):
+        self.run_checks()
+        self.calls.clear()
+        (self.source / "dev/checks/platform/windows/pet-capture.ps1").write_text("changed\n")
+        self.assertEqual(self.run_checks(), [])
+        self.assertEqual(self.calls, ["CAPTURE01"])
+
+    def test_a_different_package_sha_reruns_everything(self):
+        self.run_checks()
+        self.calls.clear()
+        self.assertEqual(self.run_checks(package=self.other), [])
+        self.assertEqual(self.calls, [check.id for check in windows_checks.CHECKS])
+
+    def test_one_failure_does_not_stop_the_others_and_lists_exactly_that_id(self):
+        self.failures.add("CAPTURE01")
+        failures = self.run_checks()
+        self.assertEqual(failures, ["CAPTURE01"])
+        self.assertEqual(self.calls, [check.id for check in windows_checks.CHECKS])
+        record = json.loads((self.store() / "CAPTURE01.failed.json").read_text())
+        self.assertEqual(len(record["output"]), windows_checks.FAILED_LINES)
+        self.assertEqual(record["output"][-1], "line 49")
+
+    def test_failure_keeps_bounded_report_files_beside_the_receipt(self):
+        def execute(check, evidence, command, env, timeout):
+            self.calls.append(check.id)
+            (evidence / "relay-lifecycle").mkdir(parents=True)
+            (evidence / "relay-lifecycle" / "report.json").write_text('{"status":"failed"}')
+            (evidence / "checks").mkdir(parents=True)
+            (evidence / "checks" / (check.id + ".json")).write_text("{}")
+            (evidence / "tmp" / "scratch.json").write_text("{}")
+            (evidence / "candidate-deadbeef").mkdir()
+            (evidence / "candidate-deadbeef" / "payload.json").write_text("{}")
+            (evidence / "reply.out.log").write_text("log\n")
+            (evidence / "oversized.json").write_text(
+                "x" * (windows_checks.FAILURE_REPORT_MAX_FILE_BYTES + 1))
+            return 1, "boom\n"
+
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            failures = windows_checks.run(self.package, self.source, state=self.state,
+                                          evidence=self.evidence, only=["RELAY01"],
+                                          powershell="powershell.exe", timeout=5, execute=execute)
+        self.assertEqual(failures, ["RELAY01"])
+        kept = self.store() / ("RELAY01" + windows_checks.FAILURE_EVIDENCE_SUFFIX)
+        self.assertTrue((kept / "relay-lifecycle/report.json").is_file())
+        self.assertTrue((kept / "checks/RELAY01.json").is_file())
+        self.assertTrue((kept / "reply.out.log").is_file())
+        self.assertFalse((kept / "tmp").exists())
+        self.assertFalse((kept / "candidate-deadbeef").exists())
+        self.assertFalse((kept / "oversized.json").exists())
+        self.assertLessEqual(sum(path.stat().st_size for path in kept.rglob("*") if path.is_file()),
+                             windows_checks.FAILURE_REPORT_MAX_TOTAL_BYTES)
+        record = json.loads((self.store() / "RELAY01.failed.json").read_text())
+        self.assertEqual(record["evidence"]["path"], str(kept))
+        self.assertIn(str(kept), record["output"][-1])
+        self.assertIn(str(kept), printed.getvalue())
+
+    def test_cli_exit_lists_exactly_the_failed_ids(self):
+        self.failures.add("SHELL01")
+        output = io.StringIO()
+        with patch.object(windows_checks, "_execute", self.fake()), contextlib.redirect_stdout(output):
+            code = windows_checks.main(["run", "--package", str(self.package), "--source", str(self.source),
+                                        "--state", str(self.state), "--evidence", str(self.evidence),
+                                        "--timeout", "5"])
+        self.assertEqual(code, 1)
+        self.assertEqual(output.getvalue().strip(), "FAILED SHELL01")
+
+    def test_failed_runs_only_the_ids_without_a_valid_receipt(self):
+        self.run_checks()
+        self.calls.clear()
+        (self.store() / "CARD01.json").unlink()
+        self.assertEqual(self.run_checks(failed=True), [])
+        self.assertEqual(self.calls, ["CARD01"])
+
+    def test_suite_receipts_satisfy_verify_and_missing_required_check_refuses(self):
+        self.run_checks()
+        self.assertTrue((self.store() / "INSTALL01.json").is_file())
+        receipts = windows_checks.suite_receipts(self.package, self.source, state=self.state,
+                                                evidence=self.evidence)
+        self.assertEqual(set(verify(receipts)), {"schema", "packageSha256", "manifestSha256",
+                                                 "sourceVersion", "releaseId", "checks", "runId",
+                                                 "commit", "repository"})
+        for suite in ("package", "interactive"):
+            self.assertEqual(json.loads((self.evidence / (suite + ".json")).read_text())["schema"], 1)
+        (self.store() / "RELAY01.json").unlink()
+        with self.assertRaisesRegex(ValueError, "RELAY01"):
+            windows_checks.suite_receipts(self.package, self.source, state=self.state)
+
+    def test_receipt_with_edited_package_sha_is_ignored(self):
+        self.run_checks()
+        path = self.store() / "CARD01.json"
+        record = json.loads(path.read_text())
+        record["packageSha256"] = "0" * 64
+        path.write_text(json.dumps(record))
+        self.assertEqual([check.id for check in windows_checks.plan(self.package, self.source, state=self.state)],
+                         ["CARD01"])
+        self.calls.clear()
+        self.assertEqual(self.run_checks(), [])
+        self.assertEqual(self.calls, ["CARD01"])
+
+    def test_report_names_the_reused_and_ran_checks(self):
+        self.run_checks()
+        reported = []
+        self.assertEqual(self.run_checks(report=lambda reused, ran: reported.append((reused, ran))), [])
+        self.assertEqual(reported, [([check.id for check in windows_checks.CHECKS], [])])
+
+    def test_failure_summary_names_each_failed_check_with_its_last_output_lines(self):
+        self.failures.update({"CAPTURE01", "INSTALL01"})
+        self.assertEqual(self.run_checks(), ["CAPTURE01", "INSTALL01"])
+        self.assertEqual(windows_checks.failure_summary(
+            self.package, ["CAPTURE01", "INSTALL01"], state=self.state),
+            ["CAPTURE01: line 47 / line 48 / line 49", "INSTALL01: line 47 / line 48 / line 49"])
+
+
+class WindowsDigestParityTest(unittest.TestCase):
+    """The two runners must hash the same script bytes from the one check list."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL",
+            "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
+        if not cls.ps.is_file() or shutil.which("wslpath") is None:
+            raise unittest.SkipTest("Digest parity requires Windows PowerShell through WSL")
+        cls.repo = Path(__file__).resolve().parents[2]
+        win_temp = subprocess.check_output([str(cls.ps), "-NoProfile", "-NonInteractive", "-Command",
+            "[IO.Path]::GetTempPath()"], text=True).strip()
+        posix_temp = subprocess.check_output(["wslpath", "-u", win_temp], text=True).strip()
+        cls.temp = TemporaryDirectory(prefix="rd-digest-", dir=posix_temp)
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.folder = Path(cls.temp.name)
+        # PowerShell cannot dot-source a \\wsl path reliably, so load the copy from the Windows drive.
+        for name in ("windows-contracts.ps1", "checks.json"):
+            shutil.copyfile(cls.repo / "dev/checks/platform/windows" / name, cls.folder / name)
+
+    @staticmethod
+    def native(path):
+        return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+
+    def test_every_check_digest_matches_the_python_runner(self):
+        command = (
+            ". '" + self.native(self.folder / "windows-contracts.ps1") + "' "
+            "-Package 'unused' -EvidenceDir 'unused';"
+            "$definitions = @(Get-WindowsCheckDefinitions);"
+            "$scripts = Get-WindowsCheckScripts '" + self.native(self.repo) + "';"
+            "foreach ($definition in $definitions) {"
+            "Write-Output ($definition.id + ' ' + (Get-ScriptsSha256 $scripts[$definition.id])) }")
+        result = subprocess.run(
+            [str(self.ps), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-Command", command],
+            check=True, capture_output=True, text=True, errors="replace")
+        actual = dict(line.split(" ", 1) for line in result.stdout.splitlines() if line.strip())
+        expected = {check.id: windows_checks.scripts_sha256(self.repo, check.scripts)
+                    for check in windows_checks.CHECKS}
+        self.assertEqual(actual, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

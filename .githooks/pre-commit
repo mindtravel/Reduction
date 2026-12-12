@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+LOCK="$(git -C "$ROOT" rev-parse --git-path reduction-release.lock 2>/dev/null || true)"
+if [ -z "$LOCK" ]; then
+    LOCK="$ROOT/.git/reduction-release.lock"
+elif [[ "$LOCK" != /* ]]; then
+    LOCK="$ROOT/$LOCK"
+fi
+if [ -e "$LOCK" ] && ! flock -n "$LOCK" -c true 2>/dev/null; then
+    printf 'release: a release is running; do not modify the tree\n' >&2
+    exit 1
+fi
+exit 0

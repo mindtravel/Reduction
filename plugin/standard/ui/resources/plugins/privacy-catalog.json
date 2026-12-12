@@ -1,0 +1,19 @@
+[
+  {
+    "id": "redact-private",
+    "projection": "remove-marked",
+    "name": "移除私密内容",
+    "mark": "隐",
+    "description": "公开导出前移除卡片标记的私密内容。",
+    "exclusiveGroup": "public-card",
+    "default": true
+  },
+  {
+    "id": "block-private",
+    "projection": "reject-marked",
+    "name": "有私密内容时停止导出",
+    "mark": "锁",
+    "description": "卡片含有隐私标记时停止公开导出。",
+    "exclusiveGroup": "public-card"
+  }
+]

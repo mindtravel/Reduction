@@ -1,0 +1,6 @@
+{
+  "personal": {
+    "profile": "personal",
+    "card": ["read", "edit", "deliver"]
+  }
+}

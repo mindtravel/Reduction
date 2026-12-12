@@ -1,0 +1,61 @@
+{
+  "errors": [],
+  "boundary": {
+    "parent": {
+      "error": "需要挂载目录内的相对路径"
+    },
+    "hidden": {
+      "error": "需要挂载目录内的相对路径"
+    },
+    "symlink": {
+      "error": "路径越界"
+    },
+    "binary": {
+      "error": "不是文本文件，未在页内打开"
+    }
+  },
+  "source": {
+    "openedOriginals": true,
+    "frame": {
+      "text": "const a = 1;\n\tif (a < 2 && a > 0) {\n\t\tconsole.log(\"<&>\", `x`);\n\t}\n",
+      "editable": "false",
+      "head": "hello.js · js复制",
+      "copy": true
+    },
+    "viewer": {
+      "locate": true,
+      "lockHidden": true,
+      "deleteHidden": true,
+      "copyHidden": true,
+      "exportHidden": true
+    },
+    "screenshot": "/home/mindtravel/Reduction/docs/prompt-versions/verify/samples/source-viewer.png"
+  },
+  "card": {
+    "block": {
+      "hasButton": true,
+      "text": "第一段  公开 私密备注 尾巴复制"
+    },
+    "copied": "第一段  公开  尾巴"
+  },
+  "calls": {
+    "source": [
+      [
+        "copyText",
+        "const a = 1;\n\tif (a < 2 && a > 0) {\n\t\tconsole.log(\"<&>\", `x`);\n\t}\n"
+      ],
+      [
+        "showCardSource",
+        "demo",
+        "hello.js"
+      ]
+    ],
+    "card": [
+      [
+        "copyText",
+        "第一段  公开  尾巴"
+      ]
+    ]
+  },
+  "ok": true
+}

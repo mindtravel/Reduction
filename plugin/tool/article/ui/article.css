@@ -1,0 +1,48 @@
+/* Article page dimensions and identity. Body typography comes from markdown.css. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #ffffff; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  max-width: 540px;
+  margin-inline: auto;
+  color: #282b31;
+  font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC",
+    "Microsoft YaHei", "WenQuanYi Micro Hei", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.75;
+}
+.article {
+  --type-leading-prose: 1.75;
+  --markdown-accent: #235bbc;
+  --markdown-border: #d8dee7;
+  --markdown-wash: #f3f6fa;
+  --markdown-code-surface: #f6f8fb;
+  padding: clamp(24px, 8vw, 44px) clamp(16px, 6vw, 32px) 36px;
+}
+.article-head { margin-block-end: clamp(20px, 5vw, 29px); }
+.article-head:has(.article-title:empty) { display: none; }
+.article-title {
+  margin: 0;
+  color: #182235;
+  font-size: clamp(24px, 5vw, 28px);
+  line-height: 1.35;
+  font-weight: 720;
+  overflow-wrap: anywhere;
+}
+.article-rule { width: 36px; height: 2px; margin-block-start: 14px; background: var(--markdown-accent); }
+.article-body p > img:only-child { display: block; margin-inline: auto; }
+.article-body figcaption { margin-block-start: .55em; color: #545e6e; font-size: .875em; text-align: center; }
+.attachment { margin-block: 0 .95em; padding: .58em .85em; border: 1px dashed var(--markdown-border); border-radius: .4em; color: #545e6e; font-size: .86em; }
+.article-foot { margin-block-start: 36px; text-align: center; }
+.article-foot span { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #c9d1d9; box-shadow: -16px 0 0 #c9d1d9, 16px 0 0 #c9d1d9; }
+aside[data-card-routine] { margin-block: 0 1.3em; padding: .65em .9em; background: var(--markdown-wash); color: #545e6e; border-radius: .4em; font-size: .86em; white-space: pre-line; overflow-wrap: anywhere; }
+
+@media (max-width: 539px) {
+  .article-body .text-table-scroll > table:not([width]) :is(th, td) { min-inline-size: 4em; }
+}
+
+@media (min-width: 540px) {
+  /* The exported long image captures one viewport and should include every column and code line. */
+  .article-body { --markdown-table-min: 0px; }
+  .article-body pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+}

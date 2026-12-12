@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name" translatable="false">Reduction</string>
+    <string name="scan_computer_pairing_prompt">请对准电脑屏幕上的配对二维码</string>
+    <string name="picture_take_photo">拍照</string>
+    <string name="picture_pick_image">从相册选图</string>
+</resources>

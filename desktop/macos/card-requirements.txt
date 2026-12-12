@@ -1,0 +1,6 @@
+pymupdf==1.28.2
+xlrd==2.0.2
+beautifulsoup4==4.13.4
+pillow==11.3.0
+pypandoc-binary==1.15
+psutil==7.1.3

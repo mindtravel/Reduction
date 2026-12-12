@@ -1,0 +1,46 @@
+.management-dialog {box-sizing:border-box;width:min(1100px,calc(100vw - 32px));height:min(900px,calc(100dvh - 32px));max-width:none;max-height:none;margin:auto;padding:0;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text)}
+.management-dialog::backdrop,.management-confirm::backdrop {background:rgba(0,0,0,.25)}
+.superagent-management {display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow-wrap:anywhere}
+.management-header {flex:none;padding:10px 20px;border-bottom:1px solid var(--border)}
+.management-header .management-status:empty {display:none}
+.management-title {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.management-title h2 {flex:1;min-width:0}
+.management-content {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 20px 20px}
+.management-content>.management-block {max-width:980px;margin-inline:auto}
+.management-confirm {width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:20px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)}
+.management-confirm button:focus-visible {outline:2px solid var(--field-focus,var(--accent));outline-offset:-2px}
+.superagent-management h2,.superagent-management h3 {margin:12px 0;font-size:1.05rem}
+.superagent-management p {margin:8px 0}
+.management-nav,.management-toolbar,.management-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.management-nav button[aria-current=page] {font-weight:700;border-color:var(--field-focus,var(--accent))}
+.superagent-management button {min-height:36px;height:auto;padding:6px 10px;max-width:100%;font:inherit;white-space:normal}
+.superagent-management button:focus-visible,.superagent-management summary:focus-visible {outline:2px solid var(--field-focus,var(--accent));outline-offset:-2px}
+.superagent-management button:disabled {cursor:not-allowed;opacity:.65}
+.superagent-management fieldset {min-width:0;border:0;padding:0;margin:0}
+.superagent-management legend {font-weight:600;padding:6px 0}
+.management-block {padding:10px 0 18px;border-bottom:1px solid var(--border);min-width:0}
+.management-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.management-model .management-grid {grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+.management-field {display:grid;align-content:start;gap:5px;min-width:0;margin:8px 0}
+.management-field>label {font-weight:600}
+.management-field :is(input:not([type=checkbox]),select,textarea) {display:block;width:100%;min-width:0;max-width:100%}
+.management-field input[type=checkbox] {justify-self:start;width:20px;height:20px}
+.management-field small,.management-note {color:var(--muted);font-size:.88em;line-height:1.55}
+.management-status {min-height:1.4em;white-space:pre-wrap}
+.management-error {color:var(--text);border-inline-start:3px solid var(--field-focus,var(--accent));padding-inline-start:8px}
+.management-row {display:flex;align-items:end;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding:8px 0}
+.management-row>.management-field {flex:1 1 150px;min-width:0}
+.management-rows {margin:12px 0!important}
+.management-rule {border:1px solid var(--border);border-radius:6px;padding:8px;margin:10px 0}
+.management-rule summary {cursor:pointer;min-height:30px}
+.management-editor {min-height:240px;resize:vertical}
+.management-preview {white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:12px 0}
+.management-preview-part {border-bottom:1px solid var(--border);padding:8px 0 16px}
+.management-diff ins {text-decoration:none;background:var(--field-highlight);color:var(--field-highlight-ink)}
+.management-diff del {color:var(--muted)}
+.management-history {list-style:none;padding:0}
+.management-history li {padding:10px 0;border-bottom:1px solid var(--border)}
+.management-version {font-variant-numeric:tabular-nums;white-space:pre-wrap}
+.management-readback {margin:8px 0;padding:8px;border:1px solid var(--border);border-radius:6px}
+.management-admission fieldset {border-bottom:1px solid var(--border);padding-bottom:8px}
+@media(max-width:600px){.management-dialog {width:calc(100vw - 16px);height:calc(100dvh - 16px);border-radius:8px}.management-header {padding:8px 12px}.management-content {padding:10px 12px 16px}.management-nav {gap:5px}.management-nav button {flex:1 1 auto}.management-row>.management-field {flex-basis:100%}}

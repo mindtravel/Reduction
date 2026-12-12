@@ -1,0 +1,27 @@
+# Import inside the existing site. Unmatched files retain the existing exact routes.
+@reductionPrivateDownloads {
+    path /Reduction/.release-* /Reduction/beta/.release-*
+    path_regexp reductionPrivateDownloads ^/Reduction/(beta/)?[.]release-
+}
+handle @reductionPrivateDownloads {
+    respond "Not found" 404
+}
+@reductionPublishedDownloads {
+    path_regexp reductionPublishedDownloads ^/Reduction/(beta/)?(downloads-contract[.]json|Reduction-v[0-9]+[.][0-9]+[.][0-9]+[.]apk|patch-[0-9]+-[0-9]+[.]bin|Reduction-Windows-x64-v[0-9]+[.][0-9]+[.][0-9]+[.]zip|release-[0-9]+[.][0-9]+[.][0-9]+[.]json)$
+    file {
+        root "{$REDUCTION_RELEASE_PUBLIC_ROOT:/var/www/Reduction.published}"
+        try_files {path}
+    }
+}
+handle @reductionPublishedDownloads {
+    @reductionDownloadRead method GET HEAD
+    handle @reductionDownloadRead {
+        header Cache-Control "no-cache"
+        root * "{$REDUCTION_RELEASE_PUBLIC_ROOT:/var/www/Reduction.published}"
+        file_server
+    }
+    handle {
+        header Allow "GET, HEAD"
+        respond "Method not allowed" 405
+    }
+}

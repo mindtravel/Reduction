@@ -1,0 +1,190 @@
+{
+  "commit": "8c32a9dc5d72c033816c6a8110b37f40cf94fba4",
+  "source": "src/infra/text.ts",
+  "sha256": "70c9edb98139e3091d5e63d2ccf31d308c045f0510087a87517fbb3635cdd9e7",
+  "node": "24.22.3",
+  "icu": "78.3",
+  "cldr": "48.0",
+  "rows": [
+    {
+      "id": "text-0",
+      "text": "",
+      "words": 0,
+      "imAccepted": true
+    },
+    {
+      "id": "text-1",
+      "text": "hello world",
+      "words": 2,
+      "imAccepted": true
+    },
+    {
+      "id": "text-2",
+      "text": "word\tline\nanother",
+      "words": 3,
+      "imAccepted": true
+    },
+    {
+      "id": "text-3",
+      "text": "这是一个中文分词测试。",
+      "words": 6,
+      "imAccepted": true
+    },
+    {
+      "id": "text-4",
+      "text": "我已修复这三个问题，并保留了原始数据。",
+      "words": 12,
+      "imAccepted": true
+    },
+    {
+      "id": "text-5",
+      "text": "修复 API 调用，17 + 25 = 42。",
+      "words": 7,
+      "imAccepted": true
+    },
+    {
+      "id": "text-6",
+      "text": "https://example.com/path?a=1&b=2",
+      "words": 7,
+      "imAccepted": true
+    },
+    {
+      "id": "text-7",
+      "text": "[检查结果](https://example.com/report)",
+      "words": 5,
+      "imAccepted": true
+    },
+    {
+      "id": "text-8",
+      "text": "don't user's O’Reilly",
+      "words": 3,
+      "imAccepted": true
+    },
+    {
+      "id": "text-9",
+      "text": "v1.2.3 foo_bar file-name.json",
+      "words": 4,
+      "imAccepted": true
+    },
+    {
+      "id": "text-10",
+      "text": "123 3.14 2026-12-01 1e-7",
+      "words": 7,
+      "imAccepted": true
+    },
+    {
+      "id": "text-11",
+      "text": "👨‍👩‍👧‍👦 🔬 🇨🇳 ... !!!",
+      "words": 0,
+      "imAccepted": true
+    },
+    {
+      "id": "text-12",
+      "text": "汉字　全角 空格 不换行﻿BOM",
+      "words": 6,
+      "imAccepted": true
+    },
+    {
+      "id": "text-13",
+      "text": "a b c de",
+      "words": 5,
+      "imAccepted": true
+    },
+    {
+      "id": "text-14",
+      "text": "これは日本語の文章です。カタカナABC",
+      "words": 8,
+      "imAccepted": true
+    },
+    {
+      "id": "text-15",
+      "text": "ภาษาไทยทดสอบการแบ่งคำ",
+      "words": 6,
+      "imAccepted": true
+    },
+    {
+      "id": "text-16",
+      "text": "한국어 문장 테스트",
+      "words": 3,
+      "imAccepted": true
+    },
+    {
+      "id": "text-17",
+      "text": "مرحبا بالعالم ٣٫١٤",
+      "words": 3,
+      "imAccepted": true
+    },
+    {
+      "id": "text-18",
+      "text": "नमस्ते दुनिया",
+      "words": 2,
+      "imAccepted": true
+    },
+    {
+      "id": "text-19",
+      "text": "café coöperate naïve é",
+      "words": 4,
+      "imAccepted": true
+    },
+    {
+      "id": "text-20",
+      "text": "a\u0000b",
+      "words": 2,
+      "imAccepted": true
+    },
+    {
+      "id": "text-21",
+      "text": "正文内的 `command --flag=value` 和路径 /tmp/a_b.py",
+      "words": 9,
+      "imAccepted": true
+    },
+    {
+      "id": "text-22",
+      "text": "输出 JSON：{\"status\":\"done\",\"count\":2}",
+      "words": 6,
+      "imAccepted": true
+    },
+    {
+      "id": "text-23",
+      "text": "研究生命起源；南京市长江大桥；重庆银行。",
+      "words": 9,
+      "imAccepted": true
+    },
+    {
+      "id": "text-24",
+      "text": "我已修复这三个问题，并保留了原始数据。 word word word word word word word word word word word word word word word word word",
+      "words": 29,
+      "imAccepted": true
+    },
+    {
+      "id": "text-25",
+      "text": "我已修复这三个问题，并保留了原始数据。 word word word word word word word word word word word word word word word word word word",
+      "words": 30,
+      "imAccepted": true
+    },
+    {
+      "id": "text-26",
+      "text": "我已修复这三个问题，并保留了原始数据。 word word word word word word word word word word word word word word word word word word word",
+      "words": 31,
+      "imAccepted": true
+    },
+    {
+      "id": "text-27",
+      "text": "我已修复这三个问题，并保留了原始数据。 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+      "words": 99,
+      "imAccepted": true
+    },
+    {
+      "id": "text-28",
+      "text": "我已修复这三个问题，并保留了原始数据。 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+      "words": 100,
+      "imAccepted": true
+    },
+    {
+      "id": "text-29",
+      "text": "我已修复这三个问题，并保留了原始数据。 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+      "words": 101,
+      "imAccepted": false
+    }
+  ]
+}
