@@ -227,7 +227,7 @@ class WorkspaceProcessRunner(
 
     /** The host answers the CLI's one-shot loopback request; the token is valid for this command only. */
     private fun startCardServer(channel: WorkspaceCardChannel): CardServer {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val server = HttpServer.create(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0)
         val executor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "workspace-card-http").apply { isDaemon = true }
         }
@@ -254,7 +254,7 @@ class WorkspaceProcessRunner(
     private class CardServer(private val server: HttpServer,
                              private val executor: java.util.concurrent.ExecutorService,
                              val token: String) : AutoCloseable {
-        val url get() = "http://127.0.0.1:${server.address.port}/card"
+        val url get() = "http://${server.address.address.hostAddress}:${server.address.port}/card"
         override fun close() {
             runCatching { server.stop(0) }
             executor.shutdownNow()
