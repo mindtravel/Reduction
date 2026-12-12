@@ -507,14 +507,14 @@ def verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs
     return source
 
 
-def verify_zip(archive, source, jar_hash, version):
+def verify_zip(archive, source, jar_hash, version, channel="internal"):
     with ZipFile(archive) as z:
         names = z.namelist()
         for name in ("bundle/release-manifest.json", "bundle/lib/desktop.jar", "bundle/release-id.txt"):
             require(names.count(name) == 1, f"Missing or duplicate Windows entry: {name}")
         meta = json.loads(z.read("bundle/release-manifest.json"))
         release = z.read("bundle/release-id.txt").decode().strip()
-        require(meta["schema"] == 2 and meta["sourceVersion"] == source and meta["channel"] == "internal"
+        require(meta["schema"] == 2 and meta["sourceVersion"] == source and meta["channel"] == channel
                 and meta["releaseId"] == release and re.fullmatch(re.escape(version) + r"-[a-f0-9]{32}", release)
                 and meta["files"]["lib/desktop.jar"] == jar_hash, "Windows package receipt differs")
         with z.open("bundle/lib/desktop.jar") as embedded:

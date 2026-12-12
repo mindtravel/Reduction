@@ -382,11 +382,47 @@ desktop_probe() {
     "
 }
 
+resolve_quick_windows() {
+    # Print the Windows ZIP of an unsealed quick candidate after checking its receipt.
+    python3 -B - "$STATE" "$1" "$2" "$3" <<'PY'
+import hashlib,json,sys
+from pathlib import Path
+state,candidate,channel,version=sys.argv[1:5]
+folder=Path(state)/"internal"/"quick"/candidate
+try: record=json.loads((folder/"candidate.json").read_bytes())
+except (OSError,ValueError): raise SystemExit(f"unknown quick candidate: {candidate}")
+if not (isinstance(record,dict) and record.get("candidate")==candidate and record.get("quick") is True):
+    raise SystemExit(f"not a quick candidate: {candidate}")
+if record.get("channel","internal")!=channel:
+    raise SystemExit(f"quick candidate packaged for {record.get('channel')}, not {channel}")
+if record.get("versionName")!=version:
+    raise SystemExit(f"quick candidate version differs: {record.get('versionName')}")
+windows=record.get("windows")
+if not isinstance(windows,dict) or not isinstance(windows.get("name"),str) or not isinstance(windows.get("sha256"),str):
+    raise SystemExit("quick candidate has no Windows package")
+package=folder/windows["name"]
+if not package.is_file() or package.is_symlink(): raise SystemExit(f"missing quick Windows ZIP: {package}")
+digest=hashlib.sha256()
+with package.open("rb") as stream:
+    for block in iter(lambda: stream.read(1024*1024), b""): digest.update(block)
+if digest.hexdigest()!=windows["sha256"]: raise SystemExit("quick Windows ZIP digest differs from its receipt")
+print(package)
+PY
+}
+
 install_desktop() {
-    local channel="$1" version="$2"
-    local zip temp installer install_name health sealed_release sealed_manifest release
-    zip="$STATE/$channel/$version/Reduction-Windows-x64-v$version.zip"
-    [ -f "$zip" ] || die "missing Windows ZIP: $zip"
+    local channel="$1" version="$2" source="${3:-sealed}"
+    local zip temp installer install_name health sealed_release sealed_manifest release install_release
+    if [ "$source" = sealed ]; then
+        zip="$STATE/$channel/$version/Reduction-Windows-x64-v$version.zip"
+        [ -f "$zip" ] || die "missing Windows ZIP: $zip"
+    else
+        # An unsealed candidate comes from the quick directory; everything below it
+        # still uses the same installer, health check and recovery as a sealed install.
+        zip="$(resolve_quick_windows "$source" "$channel" "$version")" ||
+            die "cannot use quick candidate $source for $channel"
+    fi
+    if [ "$source" = sealed ]; then
     python3 - "$(seal_path "$channel" "$version")" "$zip" "$channel" "$version" "$STATE" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
@@ -407,6 +443,7 @@ with open(sys.argv[2], "rb") as package:
     for block in iter(lambda: package.read(1024*1024), b""): digest.update(block)
 if digest.hexdigest()!=seal["windows"]: raise SystemExit("Windows ZIP digest differs from seal")
 PY
+    fi
     install_name="Reduction"
     [ "$channel" = stable ] || install_name="Reduction-$channel"
     # The seal pins the ZIP digest; read the release identity and manifest digest
@@ -446,8 +483,12 @@ if not sealed_manifest or manifest!=sealed_manifest: raise SystemExit(1)
 print(installed)
 PY
         )"; then
+            INSTALLED_RELEASE="$release"
             say "install: skipped ($release is installed and running)"
-            place_update_files "$channel" "$version" "$install_name"
+            if [ "$source" = sealed ]; then
+                place_update_files "$channel" "$version" "$install_name"
+                rm -f "$STATE/$channel/try.json"
+            fi
             return 0
         fi
     fi
@@ -481,7 +522,7 @@ PY
         die "desktop activation failed; recovery completed but target installation is not complete"
     fi
     health="$(desktop_probe "$install_name" 60)" || die "desktop backend health check failed"
-    python3 - "$version" "$health" <<'PY' || exit 1
+    install_release="$(python3 - "$version" "$health" <<'PY'
 import json,sys
 version=sys.argv[1]
 try: payload=json.loads(sys.argv[2])
@@ -494,8 +535,105 @@ if not installed.startswith(version+"-"):
 if running!=installed:
     raise SystemExit(f"running backend release {running or '<unknown>'} does not match "
                      f"installed release {installed}; expected version {version}")
+print(installed)
 PY
-    place_update_files "$channel" "$version" "$install_name"
+    )" || exit 1
+    INSTALLED_RELEASE="$install_release"
+    if [ "$source" = sealed ]; then
+        place_update_files "$channel" "$version" "$install_name"
+        rm -f "$STATE/$channel/try.json"
+    fi
+}
+
+write_try_receipt() {
+    local channel="$1" candidate="$2" version="$3" release="$4" outcome="$5" log="$6"
+    python3 -B - "$STATE/$channel/try.json" "$channel" "$candidate" "$version" "$release" "$outcome" "$log" <<'PY'
+import json,os,sys,tempfile
+from datetime import datetime,timezone
+from pathlib import Path
+path=Path(sys.argv[1])
+channel,candidate,version,release,outcome,log=sys.argv[2:8]
+payload={"schema":1,"channel":channel,"candidate":candidate,"version":version,
+         "quick":True,"sealed":False,"releaseId":release or None,
+         "gate":{"task":":verifyRelease","outcome":outcome},
+         "status":"installed-unsealed","at":datetime.now(timezone.utc).isoformat()}
+if log:
+    payload["gate"]["log"]=log
+path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+fd,name=tempfile.mkstemp(dir=str(path.parent))
+try:
+    with os.fdopen(fd,"w",encoding="utf-8") as stream:
+        json.dump(payload,stream,ensure_ascii=False);stream.write("\n")
+    os.chmod(name,0o600);os.replace(name,path)
+finally:
+    Path(name).unlink(missing_ok=True)
+PY
+}
+
+previous_sealed_version() {
+    python3 -B - "$STATE/$1" <<'PY'
+import json,sys
+from pathlib import Path
+rows=[]
+for seal in Path(sys.argv[1]).glob("*/seal.json"):
+    try: record=json.loads(seal.read_bytes())
+    except (OSError,ValueError): continue
+    if isinstance(record,dict) and isinstance(record.get("version"),str):
+        rows.append((seal.stat().st_mtime_ns,record["version"]))
+print(max(rows)[1] if rows else "")
+PY
+}
+
+try_candidate() {
+    local channel=beta quick_json candidate version="" outcome log reason previous doctor_log
+    say "try: quick desktop candidate -> $channel install -> gate"
+    mkdir -p "$STATE"
+    doctor_log="$STATE/ship-doctor.log"
+    if ! doctor "$channel" >"$doctor_log" 2>&1; then
+        reason="$(awk 'NF{line=$0} END{print line}' "$doctor_log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+        [ -n "$reason" ] || reason="doctor failed"
+        printf 'try: doctor failed: %s; fix it and rerun: bash %s try\n' \
+            "${reason:0:2000}" "$ROOT/dev/release/release.sh" >&2
+        exit 1
+    fi
+    say "doctor: ok"
+    if ! quick_json="$(bash "$ROOT/dev/release/channels.sh" quick --desktop-only --channel "$channel")"; then
+        die "try: quick build failed"
+    fi
+    candidate="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["candidate"])')" ||
+        die "try: quick build returned no candidate"
+    version="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["versionName"])')" ||
+        die "try: quick build returned no version"
+    say "try: quick candidate $candidate"
+    if ! bash "$ROOT/dev/release/channels.sh" quick-check "$channel" "$candidate"; then
+        die "try: quick candidate $candidate cannot be installed into $channel; nothing was installed"
+    fi
+    say "try: installing unsealed candidate $candidate"
+    install_desktop "$channel" "$version" "$candidate"
+    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" not-run ""
+    log="$STATE/ship-try-gate.log"
+    say "try: running the release gate after install"
+    if bash "$ROOT/dev/release/channels.sh" quick-gate "$candidate" >"$log" 2>&1; then
+        outcome=passed
+    else
+        outcome=failed
+    fi
+    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" "$outcome" "$log"
+    if [ "$outcome" = passed ]; then
+        say "try: gate passed; ${INSTALLED_RELEASE:-the unsealed candidate} remains installed"
+        return 0
+    fi
+    reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+    [ -n "$reason" ] || reason="release gate failed"
+    previous="$(previous_sealed_version "$channel" || true)"
+    if [ -n "$previous" ]; then
+        printf 'try: gate failed: %s; the unsealed install is kept; restore: bash %s install %s %s\n' \
+            "${reason:0:2000}" "$ROOT/dev/release/release.sh" "$channel" "$previous" >&2
+    else
+        printf 'try: gate failed: %s; the unsealed install is kept; no sealed %s version is available to restore\n' \
+            "${reason:0:2000}" "$channel" >&2
+    fi
+    exit 1
 }
 
 ship() {
@@ -619,7 +757,7 @@ check() {
 
 cmd=${1:-status}
 case "$cmd" in
-    check|internal|quick|ship|prepare|install) acquire_release_lock ;;
+    check|internal|quick|ship|try|prepare|install) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -659,6 +797,10 @@ case "$cmd" in
         channel="$2" version="$3"; validate_target "$channel" "$version"
         env_require "${ENV_RELEASE[@]}"
         with_build_lock ship "$channel" "$version" ;;
+    try)
+        [ "$#" -eq 1 ] || die "usage: release.sh try"
+        env_require "${ENV_RELEASE[@]}"
+        with_build_lock try_candidate ;;
     prepare)
         promotion_args "$@"
         env_require "${ENV_PREPARE[@]}"
@@ -693,5 +835,5 @@ case "$cmd" in
         else
             exec "${PYTHON:-python3}" -B "$ROOT/dev/release/stages.py" run "$stage_request" -- "$@"
         fi ;;
-    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|prepare|install|prune|stage|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|internal|quick|try|ship|prepare|install|prune|stage|background}" ;;
 esac

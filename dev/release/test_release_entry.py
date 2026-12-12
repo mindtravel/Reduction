@@ -100,10 +100,35 @@ elif kind=="channels":
         (state/"internal/latest.json").write_text(json.dumps(record))
         print(json.dumps(record)); raise SystemExit(0)
     if args[0]=="quick":
-        record={"candidate":os.environ.get("FIXTURE_CANDIDATE","a"*64),"quick":True,
+        channel="beta" if "--channel" in args and "beta" in args else "internal"
+        version=os.environ.get("FIXTURE_VERSION","1.2.3")
+        candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
+        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
+        folder=state/"internal"/"quick"/candidate
+        folder.mkdir(parents=True,exist_ok=True)
+        release=os.environ.get("FIXTURE_SEALED_RELEASE",version+"-"+"a"*32)
+        package=folder/("Reduction-Windows-x64-v"+version+".zip")
+        with zipfile.ZipFile(package,"w") as archive:
+            archive.writestr("install-package.ps1","fixture installer is never interpreted")
+            archive.writestr("bundle/release-id.txt",release)
+            archive.writestr("bundle/release-manifest.json",
+                             pathlib.Path(os.environ["FIXTURE_BUNDLE_MANIFEST"]).read_bytes())
+        source=b"fixture quick source"
+        (folder/"source.tar").write_bytes(source)
+        record={"candidate":candidate,"quick":True,"channel":channel,"versionName":version,
+                "versionCode":123,"desktopOnly":"--desktop-only" in args,
                 "gate":{"task":":verifyRelease","outcome":"not-run"},
-                "desktopOnly":"--desktop-only" in args}
+                "sourceTarSha256":hashlib.sha256(source).hexdigest(),
+                "windows":{"name":package.name,
+                           "sha256":hashlib.sha256(package.read_bytes()).hexdigest()},
+                "windowsReceiptSha256":hashlib.sha256(b"fixture receipt").hexdigest()}
+        (folder/"candidate.json").write_text(json.dumps(record))
+        (folder.parent/"latest.json").write_text(json.dumps(record))
         print(json.dumps(record)); raise SystemExit(0)
+    if args[0]=="quick-check":
+        raise SystemExit(int(os.environ.get("FIXTURE_COMPAT_EXIT","0")))
+    if args[0]=="quick-gate":
+        raise SystemExit(int(os.environ.get("FIXTURE_GATE_EXIT","0")))
     action,channel,version,flag,candidate,*extra=args
     assert flag=="--candidate"
     path=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"/channel/version/"seal.json"
@@ -460,6 +485,60 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("usage: release.sh quick", result.stderr)
 
+    def test_try_installs_the_quick_candidate_before_running_the_gate(self):
+        result = self.run_entry("try")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.observed()
+        quick = next(i for i, row in enumerate(calls) if row[:2] == ["channels", "quick"])
+        install = next(i for i, row in enumerate(calls)
+                       if row[0] == "powershell" and "-File" in row)
+        gate = next(i for i, row in enumerate(calls) if row[:2] == ["channels", "quick-gate"])
+        self.assertLess(quick, install)
+        self.assertLess(install, gate)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["gate"]["outcome"], "passed")
+        self.assertIs(receipt["sealed"], False)
+        self.assertIs(receipt["quick"], True)
+        self.assertEqual(receipt["candidate"], self.candidate)
+        self.assertEqual(receipt["releaseId"], self.release_id)
+        self.assertIn("gate passed", result.stdout)
+
+    def test_try_keeps_the_install_when_the_gate_fails(self):
+        self.install_fixture()
+        result = self.run_entry("try", FIXTURE_GATE_EXIT="1")
+        self.assertNotEqual(result.returncode, 0)
+        receipt = json.loads((self.state / "beta" / "try.json").read_text())
+        self.assertEqual(receipt["gate"]["outcome"], "failed")
+        self.assertTrue(self.machine_state.exists())
+        self.assertEqual([row for row in self.observed()
+                          if row[0] == "powershell" and "-Recover" in row], [])
+        self.assertIn(f"install beta {self.version}", result.stderr)
+        self.assertIn("kept", result.stderr)
+
+    def test_try_quick_install_places_no_phone_update_files(self):
+        result = self.run_entry("try")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.work / "windows-data").exists())
+        self.assertFalse(any(row[0] == "powershell" and any("DataDir" in str(arg) for arg in row)
+                             for row in self.observed()))
+
+    def test_try_stops_before_installing_when_beta_cannot_read_the_candidate(self):
+        result = self.run_entry("try", FIXTURE_COMPAT_EXIT="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot be installed", result.stderr)
+        self.assertFalse(any(row[0] == "powershell" and "-File" in row for row in self.observed()))
+        self.assertFalse(any(row[:2] == ["channels", "quick-gate"] for row in self.observed()))
+        self.assertFalse((self.state / "beta" / "try.json").exists())
+
+    def test_ship_never_runs_quick_or_a_try_gate(self):
+        result = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        actions = [row[:2] for row in self.observed() if row[0] == "channels"]
+        self.assertIn(["channels", "internal"], actions)
+        self.assertIn(["channels", "prepare"], actions)
+        self.assertNotIn(["channels", "quick"], actions)
+        self.assertFalse(any(row[:2] == ["channels", "quick-gate"] for row in self.observed()))
+
     def test_release_actions_refuse_while_the_tree_is_frozen(self):
         lock = self.root / ".git/reduction-release.lock"
         lock.parent.mkdir()
@@ -468,6 +547,7 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             for args in (("internal",),
                          ("prepare", "beta", self.version, "--candidate", self.candidate),
                          ("install", "beta", self.version),
+                         ("try",),
                          ("background", "internal")):
                 with self.subTest(args=args):
                     result = self.run_entry(*args)
