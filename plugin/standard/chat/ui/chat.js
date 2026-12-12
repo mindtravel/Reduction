@@ -98,31 +98,42 @@ function drawUserMessage(text, originMessageId) {
   return said;
 }
 
-/** Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin. */
+/** Lets the browser paint the bubble before a host call that may block until it answers. */
+function afterNextFrame() {
+  return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+/**
+ * Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin.
+ * The bubble is drawn and the composer released before the host call, so the user's own words never
+ * wait for a slow reply. Returns false when there is nothing to send, otherwise a Promise of acceptance.
+ */
 export function sendText(raw, voiceId) {
   const text = String(raw || '').trim();
   if (state.loadingAttachments) return false;
-  const going = state.pictures;
+  const going = [...state.pictures];
   if (!text && !going.length) return false;
   const picturesToShow = going.filter(attachment => attachment.url).map(attachment => attachment.url);
   // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
   const local = showLocalMessage(text, picturesToShow);
-  if (!going.length) {
-    const accepted = voiceId ? callBridge('submitVoice', voiceId, text, '[]') : callBridge('submitText', text);
-    if (accepted !== true) discardLocalMessage(local.message);
-    // A rejection from the host already reports the actual route or storage error.
-    if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
-    return accepted === true;
-  }
-  const payload = JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 })));
-  const sent = voiceId ? callBridge('submitVoice', voiceId, text, payload) : callBridge('submitPictures', text, payload);
-  if (sent !== true) {
-    discardLocalMessage(local.message);
-    if (sent !== false) ui.toast('消息发送失败');
-    return false;
-  }
-  pictures.clear();
-  return true;
+  const payload = going.length ? JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 }))) : null;
+  return afterNextFrame().then(() => {
+    if (!going.length) {
+      const accepted = voiceId ? callBridge('submitVoice', voiceId, text, '[]') : callBridge('submitText', text);
+      if (accepted !== true) discardLocalMessage(local.message);
+      // A rejection from the host already reports the actual route or storage error.
+      if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
+      return accepted === true;
+    }
+    const sent = voiceId ? callBridge('submitVoice', voiceId, text, payload) : callBridge('submitPictures', text, payload);
+    if (sent !== true) {
+      discardLocalMessage(local.message);
+      if (sent !== false) ui.toast('消息发送失败');
+      return false;
+    }
+    pictures.clear();
+    return true;
+  });
 }
 
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */

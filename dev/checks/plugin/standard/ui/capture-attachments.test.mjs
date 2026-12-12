@@ -8,7 +8,9 @@ function moduleSource(path, exports) {
     .replace(/^export /gm,'') + '\nglobalThis.api = {' + exports.join(',') + '};';
 }
 
-test('captured Page speech submits current image and Markdown attachments once and retains them on rejection',()=>{
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('captured Page speech submits current image and Markdown attachments once and retains them on rejection',async()=>{
   const markdown = '\uFEFF# 资料\r\n原始文字 <sample> 🐈';
   const original = [{name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID',url:'blob:fixture'}];
@@ -20,6 +22,8 @@ test('captured Page speech submits current image and Markdown attachments once a
     removeMessage(message){const index=state.messages.indexOf(message);if(index>=0)state.messages.splice(index,1);}};
   let local=0;
   const chatContext={state,ui,uid:()=>'local-'+(++local),assistantConfigured:()=>true,
+    requestAnimationFrame:callback=>{callback(0);return 1;},
+    setTimeout:callback=>{callback();return 0;},
     callBridge:(...args)=>{calls.push(args);return accepted;},
     pictures:{clear(){cleared++;state.pictures=[];}}};
   runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/chat/chat.js',['sendText']),chatContext);
@@ -28,12 +32,14 @@ test('captured Page speech submits current image and Markdown attachments once a
   voiceContext.api.handleCaptureText('other-capture','submission-id','spoken words');
   assert.equal(calls.length,0);
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  await tick();
   assert.equal(cleared,0);
   assert.equal(state.recId,'capture-id');
   assert.deepEqual(state.pictures,original);
   accepted=true;
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  await tick();
   assert.equal(calls.length,2);
   assert.deepEqual(calls[0],calls[1]);
   assert.deepEqual(calls[1].slice(0,3),['submitVoice','submission-id','spoken words']);

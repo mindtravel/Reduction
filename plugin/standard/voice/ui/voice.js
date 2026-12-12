@@ -168,10 +168,17 @@ export function handleDiscarded(id, outcome) {
   ui.setStatus(outcome === 'Cancelled' ? '已取消' : outcome === 'AlreadySubmitted' ? '识别中…' : '取消未确认，录音连接将自动回收');
 }
 
+let pendingSubmission = '';
 export function handleCaptureText(id, submission, text) {
-  if (id !== state.recId) return;
+  if (id !== state.recId || pendingSubmission === id) return;
   ui.hideRecordingBar();
-  if (chat.sendText(text, submission)) state.recId = '';
+  const sending = chat.sendText(text, submission);
+  if (!sending) return;
+  pendingSubmission = id;
+  sending.then(accepted => {
+    if (pendingSubmission === id) pendingSubmission = '';
+    if (accepted) state.recId = '';
+  });
 }
 
 export function handleRecordingStart(id) {

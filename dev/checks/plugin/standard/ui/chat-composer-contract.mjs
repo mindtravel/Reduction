@@ -116,15 +116,22 @@ async function submit(id, accepted, click, value) {
     const attempts = await page.evaluate(() => window.composerFixture.submissions.length);
     await page.evaluate(reject => { window.composerFixture.reject = reject; }, !accepted);
     if (click) await page.click('#sendBtn'); else await page.keyboard.press('Enter');
+    // The page draws the bubble first and calls the host on the next frame.
+    await page.waitForFunction(count => window.composerFixture.submissions.length > count, {timeout:15000}, attempts);
     const calls = await page.evaluate(() => window.composerFixture.submissions);
     assert.deepEqual(calls.slice(attempts), [value], pending + ': one submission');
     const after = await history();
     if (accepted) {
+      await page.waitForFunction(() => document.getElementById('textInput').value === '' &&
+        document.getElementById('sendBtn').disabled, {timeout:15000});
       assert.deepEqual(after.slice(0,-1), before, pending + ': prior messages');
       assert.equal(after.length, before.length + 1);
       assert.equal(after.at(-1).content, value); assert.equal(after.at(-1).role, 'user');
       assert(!before.some(line => line.id === after.at(-1).id));
-    } else { assert.deepEqual(after, before); await expectText(value); }
+    } else {
+      await page.waitForFunction(text => document.getElementById('textInput').value === text, {timeout:15000}, value);
+      assert.deepEqual(after, before); await expectText(value);
+    }
     if (after.length === before.length + 1) return 'Append';
   });
   if (accepted) await edge('E09', async () => {

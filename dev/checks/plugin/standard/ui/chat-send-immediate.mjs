@@ -4,23 +4,62 @@ import os from 'node:os';
 import path from 'node:path';
 import {openPreview} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
+const spec = new URL('../../../../../docs/plugin/standard/chat/chat-composer.md', import.meta.url);
+const sendLabels = {
+  S01: '发送，气泡先画到屏幕上',
+  S02: '宿主接受回执',
+  S03: '宿主拒绝，撤回气泡并恢复草稿'
+};
 const input = '#textInput';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==';
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function installHost({settings, autoBegin}) {
+function installHost({settings, autoBegin, blockMs}) {
   const ledger = 'fixture.sendHistory';
   if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
+  // A desktop bridge call is synchronous: the page cannot paint until it answers.
+  // Spin the same thread instead of scheduling a timer, so painting is really blocked.
+  const pause = ms => { const end = performance.now() + ms; while (performance.now() < end) { /* controlled synchronous host */ } };
   const host = window.sendFixture = {
     submissions: [],
     reject: false,
     autoBegin,
+    blockMs,
     queue: [],
     seq: 0,
+    frame: null,
     begin(id, text) { window.Native.onReplyBegin(id, text); },
     flush() { for (const item of this.queue.splice(0)) window.Native.onReplyBegin(item.id, item.text); },
-    finish(id) { window.Native.onChatDone(id, '收到'); }
+    finish(id) { window.Native.onChatDone(id, '收到'); },
+    // Observe the first frame after an action: proof the new bubble reached the screen.
+    observeFrame(started) {
+      requestAnimationFrame(() => {
+        const bubbles = document.querySelectorAll('.msg-row.user .bubble');
+        const bubble = bubbles[bubbles.length - 1];
+        const box = bubble?.getBoundingClientRect();
+        let hit = false;
+        if (box && box.width > 0 && box.height > 0) {
+          const x = Math.min(window.innerWidth - 1, Math.max(0, box.left + box.width / 2));
+          const y = Math.min(window.innerHeight - 1, Math.max(0, box.top + Math.min(box.height / 2, 12)));
+          const node = document.elementFromPoint(x, y);
+          hit = Boolean(node && (node === bubble || bubble.contains(node)));
+        }
+        host.frame = {
+          started,
+          frameAt: performance.now(),
+          delta: performance.now() - started,
+          input: document.getElementById('textInput')?.value ?? null,
+          rows: [...bubbles].map(node => node.textContent),
+          hit
+        };
+      });
+    }
   };
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey) host.observeFrame(performance.now());
+  }, true);
   function save(text, shown) {
     const lines = JSON.parse(localStorage.getItem(ledger));
     const id = 'turn-' + (++host.seq);
@@ -29,6 +68,7 @@ function installHost({settings, autoBegin}) {
     if (host.autoBegin) host.begin(id, shown); else host.queue.push({id, text: shown});
     return id;
   }
+  function block() { if (host.blockMs) pause(host.blockMs); }
   window.Android = {
     loadSettings: () => JSON.stringify(settings),
     listCards: () => '[]',
@@ -36,13 +76,28 @@ function installHost({settings, autoBegin}) {
     hasMicPermission: () => true,
     submitText(text) {
       host.submissions.push({kind: 'text', text});
+      block();
       if (host.reject) return false;
       save(text, text);
+      return true;
+    },
+    submitVoice(id, text, payload) {
+      host.submissions.push({kind: 'voice', id, text});
+      block();
+      if (host.reject) return false;
+      if (payload !== '[]') {
+        const files = JSON.parse(payload);
+        const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
+        save(text, [text.trim(), labels].filter(Boolean).join('\n'));
+      } else {
+        save(text, text);
+      }
       return true;
     },
     submitPictures(text, payload) {
       const files = JSON.parse(payload);
       host.submissions.push({kind: 'pictures', text, files});
+      block();
       if (host.reject) return false;
       const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
       save(text, [text.trim(), labels].filter(Boolean).join('\n'));
@@ -55,16 +110,23 @@ const destination = process.argv[2];
 assert(process.argv.length <= 3, 'Usage: node chat-send-immediate.mjs [evidence-directory]');
 const dir = destination ? path.resolve(destination) : await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-send-immediate-'));
 await fs.mkdir(dir, {recursive: true});
-const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/standard/chat/chat-composer.md', scenarios: [], covered: []};
-let preview, page, scene, pending;
+const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/standard/chat/chat-composer.md', section: '发送状态图', scenarios: [], covered: []};
+let preview, page, scene, pending, machine, trace;
+const traces = [];
 
 async function scenario(id, options) {
+  if (trace?.length) traces.push([...trace]);
   await page?.browserContext().close();
   scene = {id, steps: []}; report.scenarios.push(scene);
+  trace = [];
   pending = id;
   page = await preview.newPage();
   await page.setViewport({width: 1050, height: 780});
-  await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), autoBegin: options?.autoBegin !== false});
+  await page.evaluateOnNewDocument(installHost, {
+    settings: previewSettings(),
+    autoBegin: options?.autoBegin !== false,
+    blockMs: options?.blockMs ?? 0
+  });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
   await openInput();
   assert.deepEqual(page.previewErrors, [], id);
@@ -91,11 +153,38 @@ const rows = () => page.$$eval('.msg-row.user .bubble', nodes => nodes.map(node 
 const picturesInBubbles = () => page.$$eval('.msg-row.user .bubble-pictures img', nodes => nodes.length);
 const toast = () => page.$eval('#toast', el => ({text: el.textContent, hidden: el.classList.contains('hidden')}));
 const busy = () => page.evaluate(async () => (await import('/js/core/state.js')).state.busy);
+const frame = () => page.evaluate(() => window.sendFixture.frame);
+
+async function waitSubmissions(count) {
+  await page.waitForFunction(expected => window.sendFixture.submissions.length >= expected, {timeout: 15000}, count);
+}
 
 async function send(text, click = false) {
   await page.click(input);
   if (text) await replace(text);
+  await page.evaluate(() => { window.sendFixture.frame = null; });
   if (click) await page.click('#sendBtn'); else await page.keyboard.press('Enter');
+}
+
+async function waitFrame() {
+  await page.waitForFunction(() => Boolean(window.sendFixture.frame), {timeout: 15000});
+  return frame();
+}
+
+function observe(event, state) {
+  trace.push({event, state});
+  machine.verifyTrace(trace);
+  scene.steps.push({id: event, state});
+}
+
+function assertPainted(observation, text) {
+  assert(observation, pending + ': no paint observation');
+  scene.steps.push({step: 'paint timing', ...observation});
+  assert.ok(observation.delta < 100,
+    pending + ': message must be drawn within 100 ms of Enter, observed ' + observation.delta.toFixed(1) + ' ms');
+  assert.equal(observation.input, '', pending + ': input is cleared when the message is drawn');
+  assert.equal(observation.hit, true, pending + ': the drawn message is on screen');
+  if (text) assert(observation.rows.includes(text), pending + ': the drawn message has the typed text');
 }
 
 async function assertOne(text) {
@@ -104,11 +193,18 @@ async function assertOne(text) {
 }
 
 try {
+  const diagram = await readDocumentedMachine(spec, {section: '发送状态图', labels: sendLabels});
+  machine = diagram.machine;
   preview = await openPreview({sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
   report.browser = await preview.browser.version();
+  report.sourceAssets = process.env.REDUCTION_TEST_SOURCE_ASSETS === '1';
 
-  await scenario('message-appears-before-the-host-receipt', {autoBegin: false});
+  await scenario('message-appears-before-the-host-receipt', {autoBegin: false, blockMs: 2000});
   await send('先看见我的消息');
+  const painted = await waitFrame();
+  assertPainted(painted, '先看见我的消息');
+  observe('S01', 'Sending');
+  await waitSubmissions(1);
   assert.deepEqual(await submissions(), [{kind: 'text', text: '先看见我的消息'}], pending + ': one submission');
   await assertOne('先看见我的消息');
   assert.equal(await value(), '');
@@ -117,10 +213,17 @@ try {
   await page.evaluate(() => window.sendFixture.flush());
   await page.waitForSelector('.msg-row.assistant');
   await assertOne('先看见我的消息');
+  observe('S02', 'Accepted');
   scene.steps.push({step: 'delayed receipt reuses the bubble', rows: await rows()});
+  await page.click(input);
+  await page.keyboard.sendCharacter('下一句');
+  assert.equal(await value(), '下一句', pending + ': the composer takes the next message');
+  await replace('');
+  assert.deepEqual(page.previewErrors, []);
 
   await scenario('sending-while-a-reply-is-running');
   await send('第一轮');
+  await waitSubmissions(1);
   await page.waitForSelector('.msg-row.assistant');
   assert.equal(await busy(), true);
   await page.evaluate(() => { window.sendFixture.autoBegin = false; });
@@ -128,6 +231,7 @@ try {
   await page.keyboard.sendCharacter('等待回复时再发');
   assert.equal(await disabled(), false, pending + ': typing enables send while busy');
   await page.keyboard.press('Enter');
+  await waitSubmissions(2);
   assert.deepEqual(await submissions(), [
     {kind: 'text', text: '第一轮'},
     {kind: 'text', text: '等待回复时再发'}
@@ -135,37 +239,88 @@ try {
   assert.deepEqual(await rows(), ['第一轮', '等待回复时再发']);
   await page.evaluate(() => window.sendFixture.flush());
   await page.waitForSelector('.msg-row.assistant');
+  await delay(100);
   assert.deepEqual(await rows(), ['第一轮', '等待回复时再发'], pending + ': no duplicate after queued receipt');
   scene.steps.push({step: 'queued send shown and kept', rows: await rows()});
 
-  await scenario('rejected-send-leaves-no-message');
+  await scenario('rejected-send-leaves-no-message', {autoBegin: false, blockMs: 2000});
   await page.evaluate(() => { window.sendFixture.reject = true; });
   await send('会被拒绝');
+  const refused = await waitFrame();
+  assertPainted(refused, '会被拒绝');
+  observe('S01', 'Sending');
+  await waitSubmissions(1);
+  await page.waitForFunction(text => document.getElementById('textInput').value === text, {timeout: 15000}, '会被拒绝');
   assert.deepEqual(await submissions(), [{kind: 'text', text: '会被拒绝'}]);
   assert.deepEqual(await rows(), [], pending + ': no fake user message');
   assert.equal(await value(), '会被拒绝', pending + ': draft kept');
+  observe('S03', 'Ready');
   await page.evaluate(() => window.Native.onError('turn-rejected', '消息发送失败'));
   assert.deepEqual(await toast(), {text: '消息发送失败', hidden: false}, pending + ': host rejection is reported');
   scene.steps.push({step: 'refused without a fake message', value: await value()});
 
-  await scenario('empty-text-and-attachments', {autoBegin: false});
+  await scenario('double-enter-submits-once', {autoBegin: false, blockMs: 2000});
+  await page.click(input);
+  await replace('只发一次');
+  await page.evaluate(() => {
+    window.sendFixture.frame = null;
+    const box = document.getElementById('textInput');
+    for (let i = 0; i < 2; i++) {
+      box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
+    }
+  });
+  await waitSubmissions(1);
+  await delay(100);
+  assert.equal((await submissions()).length, 1, pending + ': two Enters submit once');
+  await assertOne('只发一次');
+  assert.equal(await value(), '');
+  scene.steps.push({step: 'two Enters, one bubble', rows: await rows()});
+
+  await scenario('voice-message-paints-before-host-receipt', {autoBegin: false, blockMs: 2000});
+  await page.evaluate(async () => { (await import('/js/core/state.js')).state.recId = 'voice-1'; });
+  const voiceFrame = await page.evaluate(() => new Promise(resolve => {
+    const fixture = window.sendFixture;
+    fixture.frame = null;
+    const started = performance.now();
+    fixture.observeFrame(started);
+    window.Native.onCaptureText('voice-1', 'submission-1', '口述的一句话');
+    requestAnimationFrame(() => resolve(fixture.frame));
+  }));
+  assertPainted(voiceFrame, '口述的一句话');
+  observe('S01', 'Sending');
+  await waitSubmissions(1);
+  assert.deepEqual(await submissions(), [{kind: 'voice', id: 'submission-1', text: '口述的一句话'}]);
+  await assertOne('口述的一句话');
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  observe('S02', 'Accepted');
+
+  await scenario('empty-text-and-attachments', {autoBegin: false, blockMs: 2000});
+  const beforeEmpty = await page.evaluate(() => window.sendFixture.submissions.length);
   await send('');
-  assert.deepEqual(await submissions(), [], pending + ': empty text is not submitted');
+  await delay(100);
+  assert.equal((await submissions()).length, beforeEmpty, pending + ': empty text is not submitted');
   assert.deepEqual(await rows(), []);
   assert.equal(await disabled(), true);
   await page.evaluate(async base64 => {
-    const pictures = await import('/js/features/chat/pictures.js');
+    const chatPictures = await import('/js/features/chat/pictures.js');
     const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
-    await pictures.add([new File([bytes], '截图.png', {type: 'image/png'})]);
+    await chatPictures.add([new File([bytes], '截图.png', {type: 'image/png'})]);
   }, png);
   await page.waitForFunction(async () => !(await import('/js/core/state.js')).state.loadingAttachments);
   assert.equal(await disabled(), false, pending + ': an attachment can be sent without text');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
   await page.keyboard.press('Enter');
+  const picturesFrame = await waitFrame();
+  assertPainted(picturesFrame, '');
+  observe('S01', 'Sending');
+  await waitSubmissions(beforeEmpty + 1);
   const calls = await submissions();
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].kind, 'pictures');
-  assert.equal(calls[0].text, '');
-  assert.deepEqual(calls[0].files.map(file => file.name), ['截图.png']);
+  assert.equal(calls.length, beforeEmpty + 1);
+  const pictureCall = calls.at(-1);
+  assert.equal(pictureCall.kind, 'pictures');
+  assert.equal(pictureCall.text, '');
+  assert.deepEqual(pictureCall.files.map(file => file.name), ['截图.png']);
   assert.deepEqual(await rows(), ['']);
   assert.equal(await picturesInBubbles(), 1, pending + ': picture shown before the receipt');
   assert.equal(await value(), '');
@@ -174,11 +329,13 @@ try {
   await page.waitForSelector('.msg-row.assistant');
   assert.deepEqual(await rows(), ['［附件：截图.png］'], pending + ': attachment labels replace the placeholder once');
   assert.equal(await picturesInBubbles(), 1);
+  observe('S02', 'Accepted');
   scene.steps.push({step: 'attachment-only send', rows: await rows(), pictures: await picturesInBubbles()});
 
   assert.deepEqual(page.previewErrors, []);
+  if (trace.length) traces.push([...trace]);
+  report.covered = machine.verifyCoverage(traces);
   report.status = 'passed';
-  report.covered = report.scenarios.map(item => item.id);
 } catch (error) {
   report.status = 'failed';
   report.operation = pending;

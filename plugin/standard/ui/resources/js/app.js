@@ -351,22 +351,29 @@ function moveHistory(direction) {
 }
 
 function clearTextInput() {
-  composerDrafts.accepted();
-  composerHistoryChanged = true;
   textInput.value = '';
   textInput.style.height = '';
   textInput.style.overflowY = 'hidden';
   ui.updateControls();
 }
 
-function sendFromInput() {
+async function sendFromInput() {
   const text = textInput.value;
-  if (chat.sendText(text)) {
+  const sending = chat.sendText(text);
+  if (!sending) return;
+  // Clear the box before the host call, which may block until it answers. The saved draft
+  // stays put until the host accepts, so a refusal can put the original words back.
+  clearTextInput();
+  if (await sending) {
+    composerDrafts.accepted();
+    composerHistoryChanged = true;
     clearTextInput();
-    // The send button becomes disabled. Keep keyboard input on the next message.
-    if (state.textMode && (document.activeElement === document.body || document.activeElement === ui.els.sendBtn)) {
-      textInput.focus({preventScroll: true});
-    }
+  } else {
+    showInInput(composerDrafts.text);
+  }
+  // The send button becomes disabled. Keep keyboard input on the next message.
+  if (state.textMode && (document.activeElement === document.body || document.activeElement === ui.els.sendBtn)) {
+    textInput.focus({preventScroll: true});
   }
 }
 
