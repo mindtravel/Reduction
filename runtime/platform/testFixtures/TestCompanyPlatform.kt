@@ -24,7 +24,6 @@ open class TestCompanyPlatform(
 ) : CompanyPlatform {
     override val configDir: File = File(root, "config").apply { mkdirs() }
     override fun localPath(path: String) = File(path)
-    override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
     override val cardProgramDirectory: File get() = File(root, "program")
     override val cardPageSlicer: CardPageSlicer = object : CardPageSlicer {
         override fun pageCount(file: File) = 1

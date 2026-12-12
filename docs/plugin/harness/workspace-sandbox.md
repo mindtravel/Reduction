@@ -93,7 +93,7 @@ Linux 这次仍保留 bwrap 的只读挂载模型：命令只能看到宿主交�
 - Windows：`--sid`、`grant`、`run-spec` 三个入口，Python 的 `identity_guid` 与 C# 的 `LegacyIdentityGuid` 的运行时用途；`ApplyAccess` 的“根降成不继承再逐项补”分支。
 - 宿主：`WorkspaceProcessRunner` 的 `if (windows)` 请求分叉、Linux 的每命令 `authorize` 帧、`WorkspaceBash` 与 `DesktopSuperAgent` 里的平台分叉。
 - Linux 监督器：`READY`/`EXIT`/`NOT_STARTED` 文字信号、`exitToken`、`outputMarker` 及其读取和超时回执分支。
-- 只测旧文字信号的用例（按[测试精简标准](../../../briefs/_test-idea.md)逐条说明意图由谁覆盖）。
+- 只测旧文字信号的用例（按测试精简标准逐条说明意图由谁覆盖）。
 
 ## 实现入口
 
@@ -104,3 +104,31 @@ Linux 这次仍保留 bwrap 的只读挂载模型：命令只能看到宿主交�
 | `LinuxWorkspaceSandbox` | 对账不做 ACL（bwrap 按挂载读写）；命令时把 `mounts` 交给 Python 监督器，成败只看退出码；卡片回调走一次性 Unix 套接字 |
 | `WorkspaceProcessRunner` / `WorkspaceBash` / `DesktopSuperAgent` | 只构造策略、调用接口、读结果；不再出现 `if (windows)` |
 | `WorkspaceAccess` / `DesktopCommandAccess` | 只产出授权根列表和受保护根列表 |
+
+## 验证记录（2026-12-13，Linux/WSL 本机）
+
+`:platform:windows:verifyHostCommandContract` 用同一份 Java 源码驱动真实 WSL 沙箱：
+
+```
+PASS success
+PASS nonzero
+PASS timeout
+PASS cancel
+PASS git
+NOT-RUN readOutside: this platform does not model this case
+NOT-RUN writeOutside: this platform does not model this case
+NOT-RUN readonly: this platform does not model this case
+NOT-RUN network: this platform does not model this case
+PASS checkout
+     checkout: 70000 files, registration 0 ms, first command 112 ms, reused 124 ms
+PASS card
+PASS prepare
+PASS newEntries
+NOT-RUN protected: this platform does not model this case
+NOT-RUN capability: this platform does not model this case
+PASS ticket
+NOT-RUN selfCheck: this platform does not model this case
+PASS all 10 host command cases on linux
+```
+
+`:dev:checks:integration:desktop-superagent:test` 94 条通过、1 条跳过（此前的 42 条失败全部恢复）；`ticket-workspace.py` 8 条通过。Windows 的 17 条见 [Windows 原地工作区](windows-workspace-sandbox.md)。

@@ -411,11 +411,13 @@ internal static class WorkspaceCommand {
     }
     static void BlockSid(string path, string sid) {
         var security = DirectoryAcl(path);
-        bool changed = false;
-        // Keep the current inherited rules as explicit ones, then stop further inheritance.
-        if (!security.AreAccessRulesProtected) { security.SetAccessRuleProtection(true, true); changed = true; }
-        if (RemoveExplicit(security, sid)) changed = true;
-        if (changed) SaveDirectoryAcl(path, security);
+        // Keep the current non-sandbox rules, stop inheritance of the writable root's SID, and
+        // make the deny explicit so the inherited allow cannot write through.
+        if (!security.AreAccessRulesProtected) security.SetAccessRuleProtection(true, true);
+        RemoveExplicit(security, sid);
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
+        SaveDirectoryAcl(path, security);
     }
 
     // ---- request shapes ----
@@ -653,15 +655,17 @@ internal static class WorkspaceCommand {
             Check(SetInformationJobObject(job, JobLimits, ref limits, Marshal.SizeOf(limits)), "Set job limits");
             var sa = new Sa { size = Marshal.SizeOf(typeof(Sa)), inherit = 1 };
             nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
-            Check(nul != Invalid, "Open self-check handles");
+            Check(nul != Invalid, "Open self-check stdin");
+            using (var stdout = new Capture(ref sa, Stream.Null))
+            using (var stderr = new Capture(ref sa, Stream.Null))
             using (var attributes = new Attributes(2)) {
                 attributes.Handles(JobList, job);
-                attributes.Handles(HandleList, nul, nul, nul);
+                attributes.Handles(HandleList, nul, stdout.writer, stderr.writer);
                 var startup = new StartupEx {
                     attributes = attributes.Address,
                     std = new Startup {
                         size = Marshal.SizeOf(typeof(StartupEx)), flags = 0x100,
-                        desktop = Marshal.StringToHGlobalUni("winsta0\\default"), input = nul, output = nul, error = nul
+                        desktop = Marshal.StringToHGlobalUni("winsta0\\default"), input = nul, output = stdout.writer, error = stderr.writer
                     }
                 };
                 try {
@@ -672,8 +676,7 @@ internal static class WorkspaceCommand {
                     if (startup.std.desktop != IntPtr.Zero) Marshal.FreeHGlobal(startup.std.desktop);
                 }
                 Close(ref child.thread);
-                var stopRequested = new ManualResetEvent(false);
-                WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { stopRequested.Set(); } });
+                stdout.Start(); stderr.Start();
                 bool finished = false;
                 var elapsed = Stopwatch.StartNew();
                 long hard = (long)Math.Max(timeoutMs, 1) + 30000;
@@ -681,12 +684,14 @@ internal static class WorkspaceCommand {
                     uint waited = WaitForSingleObject(child.process, 10);
                     if (waited == WaitObject) { finished = true; break; }
                     Check(waited == WaitTimeout, "Wait for self-check process");
-                    if (stopRequested.WaitOne(0) || elapsed.ElapsedMilliseconds >= hard) break;
+                    // Reconciliation has no cancel channel; only the hard deadline stops it.
+                    if (elapsed.ElapsedMilliseconds >= hard) break;
                 }
                 StopAndConfirm(job, finished ? PrepareExit : HelperTimeoutExit);
                 uint exitCode;
                 Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm self-check exit");
                 Check(GetExitCodeProcess(child.process, out exitCode), "Read self-check exit code");
+                stdout.Join(); stderr.Join();
                 return finished ? unchecked((int)exitCode) : HelperTimeoutExit;
             }
         } finally {
@@ -708,7 +713,6 @@ internal static class WorkspaceCommand {
         try {
             return String.Join(" | ", DirectoryAcl(path).GetAccessRules(true, true, typeof(SecurityIdentifier))
                 .Cast<FileSystemAccessRule>()
-                .Where(rule => String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase))
                 .Select(rule => rule.IdentityReference.Value + ":" + rule.FileSystemRights + ":" + rule.AccessControlType
                     + (rule.IsInherited ? ":inherited" : ":explicit")));
         } catch (Exception error) { return error.Message; }

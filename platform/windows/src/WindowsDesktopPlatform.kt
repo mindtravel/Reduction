@@ -9,7 +9,6 @@ import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
-import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
@@ -30,7 +29,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, DesktopExecution, AccountRuntime, BrowserRuntime, GitRuntime, DesktopPresentation {
+class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, DesktopExecution, AccountRuntime, BrowserRuntime, DesktopPresentation {
     override val paths: DesktopPaths get() = this
     override val files: DesktopFiles get() = this
     override val audio: DesktopAudio get() = this
@@ -38,10 +37,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     override val account: AccountRuntime get() = this
     override val accountSupported = true
     override val browser: BrowserRuntime get() = this
-    override val git: GitRuntime get() = this
     override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
-    override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
-        listOf("reduction-verify-git", root, if (writable) "write" else "read")
     override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = true

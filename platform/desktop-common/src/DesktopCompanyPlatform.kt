@@ -21,8 +21,6 @@ open class DesktopCompanyPlatform(
     override fun python(script: String, useConfiguredReader: Boolean) = desktop.execution.python(script, useConfiguredReader)
     override fun openFolder(folder: File) = desktop.files.openFolder(folder)
     override fun copyCardExport(file: File, usePublishedFile: Boolean) = desktop.files.copyCardExport(file, usePublishedFile)
-    override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
-        desktop.git.gitVerification(root, writable, config)
     override fun workspaceSandbox(): WorkspaceSandbox =
         sandboxes.create({ error("This platform does not provide a Linux workspace scope") }, configDir)
 }

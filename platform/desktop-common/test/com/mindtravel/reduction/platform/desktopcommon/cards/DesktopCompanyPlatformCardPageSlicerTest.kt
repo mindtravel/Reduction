@@ -10,7 +10,6 @@ import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
-import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
@@ -85,9 +84,6 @@ class DesktopCompanyPlatformCardPageSlicerTest {
             override fun browserCandidates() = emptyList<String>()
             override fun isHostBrowser(file: File) = false
             override fun openBrowser(uri: URI) = unused()
-        }
-        override val git: GitRuntime = object : GitRuntime {
-            override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
         }
         override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
         override val ui: DesktopPresentation = object : DesktopPresentation {

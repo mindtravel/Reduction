@@ -39,6 +39,7 @@ object SandboxWire {
 
     fun linux(policy: SandboxPolicy, argv: List<String>, card: SandboxCardServer?): JSONObject =
         JSONObject()
+            .put("op", "execute")
             .put("identity", (policy.writableRoots.firstOrNull() ?: policy.cwd).path)
             .put("mounts", JSONArray(policy.mounts.map { mount ->
                 JSONObject().put("path", mount.target).put("source", mount.source.path).put("writable", mount.writable)

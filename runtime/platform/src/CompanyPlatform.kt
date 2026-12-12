@@ -11,10 +11,6 @@ fun interface PlatformPaths {
 
 interface PlatformProcesses : PlatformPaths
 
-interface GitRuntime {
-    fun gitVerification(root: String, writable: Boolean, config: List<String>): List<String>
-}
-
 interface CardRuntime : PlatformPaths {
     val cardProgramDirectory: File
     val cardPageSlicer: CardPageSlicer
@@ -38,7 +34,7 @@ fun interface WorkspaceSandboxFactory {
     fun create(startLinuxScope: (String) -> Process, configDir: File): WorkspaceSandbox
 }
 
-interface CompanyPlatform : PlatformProcesses, CardRuntime, GitRuntime {
+interface CompanyPlatform : PlatformProcesses, CardRuntime {
     val windows: Boolean
     val configDir: File
     fun openFolder(folder: File)

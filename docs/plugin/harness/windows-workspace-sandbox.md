@@ -2,7 +2,9 @@
 
 你在设置里授权“实验室”以后，Windows 上的执行者直接在真实文件夹里运行命令。它不需要把整个磁盘搬进沙箱：命令以当前用户的受限令牌启动，读文件和联网就是你自己用户的权限；写文件要同时过“你本人”和“本次可写文件夹对应的能力 SID”两道检查。因此整个磁盘照常可读，只有获准写入的文件夹能改。
 
-授权文件夹的可写权限只在**授权时**加一次（保存设置或应用启动对账），不在每条命令里重复；取消授权或改成只读时立即撤销。命令启动只做一件事：按宿主给出的真实工作目录、读写文件夹列表、环境、时限启动受限进程，再用作业对象收掉整棵进程树。
+授权文件夹的可写权限只在**授权时**加一次（保存设置或应用启动对账），不在每条命令里重复；取消授权或改成只读时立即撤销。对账时每个可写根用同一个受限令牌真实创建、写入、删除一个临时文件，失败就让这个根登记失败。命令启动只做一件事：按宿主给出的真实工作目录、读写文件夹列表、环境、时限启动受限进程，再用作业对象收掉整棵进程树；命令路径上没有任何准备性读写。
+
+可写根本身始终保留一条可继承的 Modify 条目，所以根下新建的文件和目录自动继承；只有宿主交进来的、属于应用自己的受保护目录会在该子目录上断继承并加一条针对该 SID 的拒绝条目，用户文件夹原有的权限结构不动。
 
 ```mermaid
 flowchart LR
@@ -29,7 +31,7 @@ flowchart LR
 - `CreateRestrictedToken(WRITE_RESTRICTED)`，限制 SID 列表为：本次可写文件夹的 SID、令牌的登录 SID、Everyone。只限制写；读和网络保持当前用户的能力。
 - 新令牌的默认 DACL 给登录 SID 完全控制、给 OWNER RIGHTS 只读控制；启用 `SeChangeNotifyPrivilege`。这是官方 Windows 沙箱做法，避免受限令牌在启动时访问不了自己的进程/线程或桌面。
 - 用 `CreateProcessAsUserW`、作业对象（`KillOnClose`、活动进程上限）和显式 `winsta0\default` 启动命令。命令的 stdout/stderr 就是助手的管道，退出码就是命令的退出码；未启动命令用保留退出码 125 加一行结构化 stderr。
-- 只读工作区不把它的 SID 放进令牌；对它只做撤销，不加可写条目。嵌套在可写根里的只读根仍按更严的子根处理，父根用不带继承的条目，逐个子项授权并跳过该支。
+- 只读工作区不把它的 SID 放进令牌；对它只做撤销，不加可写条目。可写根不因含受保护子目录而降级成不继承。
 
 ## 状态
 
@@ -68,7 +70,7 @@ stateDiagram-v2
 | WW01 | 真实文件夹的 ACL 出现该路径能力 SID 的可继承修改条目；没有 AppContainer profile、临时目录树、junction 或盘符 |
 | WW02 | 命令在真实 `cwd` 里运行；写入直接出现在硬盘同一路径；`git status`、`git log`、`git diff`、`git add`、`git commit` 都成功 |
 | WW03 | 只读工作区的命令能读不能写；写入失败，原文件字节不变 |
-| WW04 | 助手退出即进程树已退出（作业对象 `KillOnClose`）；权限保持，下一条命令不重新授权 |
+| WW04 | 助手退出即进程树已退出（作业对象 `KillOnClose`）；权限保持，下一条命令不重新授权；退出码就是命令的退出码 |
 | WW05 | 宿主按 PID 结束助手，作业对象收掉整棵树；记录的 PID 全部不再存活；取消前已写出的字节保留 |
 | WW06 | 第二次命令没有重新加 SID 条目；大目录的第二次启动时间不随文件数增长 |
 | WW07 | 改成只读后，对账立即撤销该路径的可写条目；随后写入失败 |
@@ -77,7 +79,7 @@ stateDiagram-v2
 | WW10 | 只读文件夹撤销后同样不再有该路径的任何条目 |
 | WW11 | 文件夹不存在的授权请求在命令前得到拒绝，并写明“文件夹已不存在” |
 | WW12 | 已授权文件夹被删除后再命令，助手以 125 退出，stderr 写 `{"stage":"prepare",…}` 并带原路径；没有命令进程 |
-| WW13 | 对账写入失败时，宿主记录结构化失败原因，而不是假装授权成功 |
+| WW13 | 对账自检失败时，助手以 125 退出并写 `sandbox_write_denied`，带根路径、SID 和相关 ACL 条目；宿主记录失败原因，而不是假装授权成功 |
 | WW14 | 同上；失败发生在命令启动前，没有命令进程，助手 PID 已退出 |
 | WW15 | 重新授权后 ACL 重新出现，命令恢复可执行 |
 | WW16 | 文件夹重新出现并再次对账后，命令照常启动 |
@@ -86,12 +88,12 @@ stateDiagram-v2
 ## 实现约定
 
 - 权限的添加、撤销和稳定 SID 都在可信的 `ReductionWorkspace.exe`（C#）里完成。宿主只表达“文件夹、读或写、私有路径”，不读写授权清单。
-- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存路径和读写级别。应用启动和设置变化走同一个入口；清单里不再出现的路径被撤销，级别变化的路径被降级或恢复。
+- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存路径、读写级别和已通过写入自检的根。应用启动和设置变化走同一个入口；清单里不再出现的路径被撤销，级别变化的路径被降级或恢复。
 - 旧版本留下的 `grants-*.json` 与 `Reduction.Workspace.*` AppContainer profile 只在对账时按旧清单清理；清单外的东西不碰。
 - 授权条目用托管 ACL API 添加，因为能力 SID 不是本机账户，`icacls` 无法解析。撤销时删除显式条目，继承条目由系统随父项 DACL 更新。
 - 命令不再复制 busybox/git、不再建临时目录树、不再映射盘符；`PATH` 直接加入安装包里 `busybox.exe` 与 `git` 的真实目录。
 - 卡片回调：宿主为每条命令在 `127.0.0.1` 上开一次性 HTTP 端点（随机端口 + 一次性口令），把 URL 和口令放进受限命令的环境；`reduction` CLI 向它 POST 一次并打印宿主分派器的结果。网络已经可用，这比命名管道更简单，也便于两个平台以后共用同一协议。Linux 监督器本任务不改，仍走原有通道。
-- Git 校验保留为单独的 `workspace_command.py` 模块；它用助手的 `grant`、`--sid`、`run-spec` 在同一受限令牌模型下验证凭据，不再创建 AppContainer profile 或盘符映射。
+- Git 与 Shell 走同一个 `run`：目录校验只是普通 `git config`，没有第二个身份。助手不再提供 `--sid`、`grant`、`run-spec` 三个入口；同一路径永远只由 `SidFor(规范路径)` 得到一个 SID。
 - 助手在“还没运行命令就失败”时用保留退出码 125，并在 stderr 按字节写一行 `{"stage":"prepare","code","message","path"}`；宿主只在 stderr 末行是这条且 `stage=="prepare"` 时判“未启动”。命令自己的 125 不会混淆。
 
 ## 验证记录（2026-12-12，本机 Windows）
@@ -170,3 +172,41 @@ OK
 ```
 
 覆盖：对账登记与无命令撤销、只读读成功写失败、工作区外读成功写被拒、文件夹消失的结构化拒绝、多命令逐条完成、取消后进程树退出。旧 AppContainer profile、盘符、junction 和“未授权位置不可读”的用例随机制删除；Git 命令的成功、非零、超时、取消、大目录与卡片回调由 `HostCommandContract.java` 覆盖。
+
+## 验证记录（2026-12-13，本机 Windows，17 条）
+
+源码编译助手 + 安装包 java/资源，`HostCommandContract --platform windows --files 70000`：
+
+```
+     reconcile: 1899 ms
+PASS cancel
+     reconcile: 252 ms
+PASS git
+     reconcile: 240 ms
+PASS readOutside
+     reconcile: 268 ms
+PASS writeOutside
+     reconcile: 207 ms
+PASS readonly
+     reconcile: 251 ms
+PASS network
+     reconcile: 5779 ms
+PASS checkout
+     checkout: 70000 files, registration 5779 ms, first command 253 ms, reused 190 ms
+     reconcile: 256 ms
+PASS card
+PASS prepare
+     reconcile: 261 ms
+PASS newEntries
+     reconcile: 269 ms
+PASS protected
+     reconcile: 267 ms
+     reconcile: 268 ms
+PASS capability
+     reconcile: 272 ms
+PASS ticket
+PASS selfCheck
+PASS all 17 host command cases on windows
+```
+
+新增用例分别证明：可写根下新建文件/目录（`newEntries`）；含应用受保护目录的根下新建仍成功、受保护目录写被拒、原有非沙箱 ACL 条目不变（`protected`）；别的工具留下的 capability 条目不被删（`capability`）；`…\superagent-beta\work\<工单>` 形状可运行（`ticket`）；自检失败时 reconcile 以 125 + `sandbox_write_denied` 拒绝，带路径、SID、ACL 条目（`selfCheck`）。检查结束后由宿主删除临时目录和 ACL，删除失败会记为失败。
