@@ -70,19 +70,17 @@ class WorkspaceProcessRunner(
                      argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
                      timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
                      onStarted: (() -> Unit)?): WorkspaceCommandResult {
-        val named = mounts.map { mount ->
-            require(mount.source.isDirectory) { "Command mount must be a real directory" }
-            SandboxMount(mount.path, mount.source.canonicalFile, mount.writable)
-        }
+        val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable) }
         val writable = named.filter { it.writable }.map { it.source }
         require(writable.isNotEmpty()) { "命令没有可写工作目录" }
+        val scratchRoot = named.firstOrNull { it.target == "/work" && it.writable }?.source ?: writable.first()
         val policy = SandboxPolicy(
             cwd = File(cwd),
             writableRoots = writable,
             readOnlyRoots = named.filterNot { it.writable }.map { it.source },
             mounts = named,
             excluded = excluded.map { it.canonicalFile },
-            scratch = writable.first().resolve(".reduction-tmp"),
+            scratch = scratchRoot.resolve(".reduction-tmp"),
             environment = sandboxEnvironment(environment),
             timeoutMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis(timeout),
             cardBin = stateRoot?.let { File(it, "bin") },

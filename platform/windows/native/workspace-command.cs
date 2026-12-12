@@ -203,46 +203,6 @@ internal static class WorkspaceCommand {
         }
         public void Dispose() { Close(ref writer); input.Dispose(); }
     }
-    sealed class Collect : IDisposable {
-        internal IntPtr writer;
-        readonly FileStream input;
-        readonly MemoryStream kept = new MemoryStream();
-        readonly int maximum;
-        Thread drain;
-        Exception failure;
-        public bool truncated;
-        public Collect(ref Sa sa, int limit) {
-            maximum = limit;
-            IntPtr reader;
-            Check(CreatePipe(out reader, out writer, ref sa, 0), "CreatePipe");
-            var handle = new SafeFileHandle(reader, true);
-            try {
-                Check(SetHandleInformation(reader, 1, 0), "Protect pipe reader");
-                input = new FileStream(handle, FileAccess.Read);
-            } catch { handle.Dispose(); Close(ref writer); throw; }
-        }
-        public void Start() {
-            Close(ref writer);
-            drain = new Thread(delegate() {
-                try {
-                    var buffer = new byte[8192];
-                    int n;
-                    while ((n = input.Read(buffer, 0, buffer.Length)) > 0) {
-                        int keep = Math.Min(n, maximum - (int)kept.Length);
-                        kept.Write(buffer, 0, keep);
-                        truncated |= keep < n;
-                    }
-                } catch (Exception e) { failure = e; }
-            });
-            drain.IsBackground = true; drain.Start();
-        }
-        public string Result() {
-            if (!drain.Join(10000)) throw new IOException("Output pipe remained open after job exit");
-            if (failure != null) throw new IOException("Output collection failed", failure);
-            return Convert.ToBase64String(kept.ToArray());
-        }
-        public void Dispose() { Close(ref writer); input.Dispose(); }
-    }
     static void Observe(IntPtr job, IntPtr buf, int size, HashSet<int> pids) {
         Check(QueryInformationJobObject(job, JobProcessIds, buf, size, IntPtr.Zero), "Query job process list");
         int count = Marshal.ReadInt32(buf, 4);
@@ -429,29 +389,33 @@ internal static class WorkspaceCommand {
             p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
     }
     static void ApplyAccess(Dictionary<string,int> roots, HashSet<string> holes) {
+        // One writable root keeps one inheritable Modify entry; a read-only root keeps none.
+        // The root is never downgraded, so files and folders created below it inherit the SID.
         foreach (var root in roots.Keys.OrderBy(p => p.Split('\\').Length)) {
             if (!Directory.Exists(root)) continue;
-            int level = roots[root];
-            var inside = holes.Where(hole => !Within(root, hole) && Within(hole, root)).ToList();
-            var stricter = roots.Where(other => other.Key != root && Within(other.Key, root) && other.Value < level)
-                .Select(other => other.Key).ToList();
-            if (inside.Count == 0 && stricter.Count == 0) {
-                if (level >= 3) Grant(root, SidFor(root), true, true);
-                else Revoke(root, SidFor(root));
-                continue;
-            }
-            if (level >= 3) {
-                Grant(root, SidFor(root), true, false);
-                foreach (string child in Children(root)) {
-                    if (IsReparse(child)) continue;
-                    if (inside.Any(hole => Within(hole, child)) || stricter.Any(other => Within(other, child))) {
-                        if (!roots.ContainsKey(child)) Revoke(child, SidFor(root));
-                        continue;
-                    }
-                    if (IsDirectory(child)) Grant(child, SidFor(root), true, true);
-                }
-            } else Revoke(root, SidFor(root));
+            string sid = SidFor(root);
+            if (roots[root] >= 3) Grant(root, sid, true, true);
+            else Revoke(root, sid);
         }
+        // Shield only the application's own directories that sit inside a writable root: keep
+        // every existing rule, stop inheritance, and remove that root's SID. User folders keep
+        // whatever permission structure they already had.
+        foreach (string hole in holes.Where(Directory.Exists)
+                     .OrderByDescending(p => p.Split('\\').Length)) {
+            string owner = roots.Where(row => row.Value >= 3 && Within(hole, row.Key))
+                .OrderByDescending(row => row.Key.Split('\\').Length)
+                .Select(row => row.Key).FirstOrDefault();
+            if (owner == null || String.Equals(hole, owner, StringComparison.OrdinalIgnoreCase)) continue;
+            BlockSid(hole, SidFor(owner));
+        }
+    }
+    static void BlockSid(string path, string sid) {
+        var security = DirectoryAcl(path);
+        bool changed = false;
+        // Keep the current inherited rules as explicit ones, then stop further inheritance.
+        if (!security.AreAccessRulesProtected) { security.SetAccessRuleProtection(true, true); changed = true; }
+        if (RemoveExplicit(security, sid)) changed = true;
+        if (changed) SaveDirectoryAcl(path, security);
     }
 
     // ---- request shapes ----
@@ -473,7 +437,7 @@ internal static class WorkspaceCommand {
         public List<Root> roots { get; set; }
         public List<string> privatePaths { get; set; }
     }
-    private sealed class Manifest { public int schema { get; set; } public List<Root> roots { get; set; } public List<string> privatePaths { get; set; } }
+    private sealed class Manifest { public int schema { get; set; } public List<Root> roots { get; set; } public List<string> privatePaths { get; set; } public List<string> verified { get; set; } }
     private sealed class LegacyManifest { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
     sealed class PrepareException : Exception {
         public readonly string code, path;
@@ -675,7 +639,9 @@ internal static class WorkspaceCommand {
         }
     }
 
-    static object RunCapture(IntPtr token, string cwd, string[] argv, Dictionary<string,string> environment, int timeoutMs) {
+    // The reconcile self-check runs one real write under the root's restricted token and
+    // reads only its exit code; the command's own output stays untouched.
+    static int RunQuiet(IntPtr token, string cwd, string[] argv, Dictionary<string,string> environment, int timeoutMs) {
         var env = EnvironmentBlock(environment);
         string commandLine = String.Join(" ", argv.Select(Quote));
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
@@ -687,17 +653,15 @@ internal static class WorkspaceCommand {
             Check(SetInformationJobObject(job, JobLimits, ref limits, Marshal.SizeOf(limits)), "Set job limits");
             var sa = new Sa { size = Marshal.SizeOf(typeof(Sa)), inherit = 1 };
             nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
-            Check(nul != Invalid, "Open worker stdin");
-            using (var stdout = new Collect(ref sa, DefaultOutputLimit))
-            using (var stderr = new Collect(ref sa, DefaultOutputLimit))
+            Check(nul != Invalid, "Open self-check handles");
             using (var attributes = new Attributes(2)) {
                 attributes.Handles(JobList, job);
-                attributes.Handles(HandleList, nul, stdout.writer, stderr.writer);
+                attributes.Handles(HandleList, nul, nul, nul);
                 var startup = new StartupEx {
                     attributes = attributes.Address,
                     std = new Startup {
                         size = Marshal.SizeOf(typeof(StartupEx)), flags = 0x100,
-                        desktop = Marshal.StringToHGlobalUni("winsta0\\default"), input = nul, output = stdout.writer, error = stderr.writer
+                        desktop = Marshal.StringToHGlobalUni("winsta0\\default"), input = nul, output = nul, error = nul
                     }
                 };
                 try {
@@ -708,7 +672,6 @@ internal static class WorkspaceCommand {
                     if (startup.std.desktop != IntPtr.Zero) Marshal.FreeHGlobal(startup.std.desktop);
                 }
                 Close(ref child.thread);
-                stdout.Start(); stderr.Start();
                 var stopRequested = new ManualResetEvent(false);
                 WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { stopRequested.Set(); } });
                 bool finished = false;
@@ -717,48 +680,50 @@ internal static class WorkspaceCommand {
                 while (true) {
                     uint waited = WaitForSingleObject(child.process, 10);
                     if (waited == WaitObject) { finished = true; break; }
-                    Check(waited == WaitTimeout, "Wait for restricted process");
+                    Check(waited == WaitTimeout, "Wait for self-check process");
                     if (stopRequested.WaitOne(0) || elapsed.ElapsedMilliseconds >= hard) break;
                 }
                 StopAndConfirm(job, finished ? PrepareExit : HelperTimeoutExit);
                 uint exitCode;
-                Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm root process exit");
-                Check(GetExitCodeProcess(child.process, out exitCode), "Read worker exit code");
-                return new { pid = Process.GetCurrentProcess().Id, pids = new[] { child.pid },
-                    exitCode = unchecked((int)exitCode), cancelled = !finished, treeExited = true,
-                    stdout = stdout.Result(), stderr = stderr.Result(),
-                    stdoutTruncated = stdout.truncated, stderrTruncated = stderr.truncated };
+                Check(WaitForSingleObject(child.process, 5000) == WaitObject, "Confirm self-check exit");
+                Check(GetExitCodeProcess(child.process, out exitCode), "Read self-check exit code");
+                return finished ? unchecked((int)exitCode) : HelperTimeoutExit;
             }
         } finally {
             Close(ref job); Close(ref child.thread); Close(ref child.process); Close(ref nul);
             if (environmentPtr != IntPtr.Zero) Marshal.FreeHGlobal(environmentPtr);
         }
     }
-    static Dictionary<string,string> SpecEnvironment(Request request, string cwd) {
-        var env = FilteredEnvironment(request.environment);
+
+    static Dictionary<string,string> SelfCheckEnvironment(string cwd) {
+        var env = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         string windows = Path.GetDirectoryName(system);
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string busybox = Path.Combine(HERE, "busybox.exe");
-        env["PATH"] = (File.Exists(busybox) ? Path.GetDirectoryName(busybox) + ";" : "") + Path.GetDirectoryName(GitRuntime()) + ";" + system;
-        env["ComSpec"] = Path.Combine(system, "cmd.exe");
-        env["LOCALAPPDATA"] = local;
+        env["PATH"] = Path.GetDirectoryName(Busybox()) + ";" + system;
         env["SystemRoot"] = env["WINDIR"] = windows;
-        env["HOME"] = cwd;
-        env["TMP"] = env["TEMP"] = cwd;
+        env["HOME"] = env["TMP"] = env["TEMP"] = cwd;
         return env;
     }
-    static int RunSpec(string uid, string requestFile) {
-        var request = new JavaScriptSerializer().Deserialize<Request>(File.ReadAllText(FullLocal(requestFile), Encoding.UTF8));
-        if (request == null || String.IsNullOrEmpty(request.cwd) || request.argv == null || request.argv.Length == 0)
-            throw new PrepareException("invalid_request", "The private request is incomplete");
-        string cwd = FullLocal(request.cwd);
-        IntPtr token = CreateTokenForSids(new List<string> { SidForKey(uid) });
+    static string AclEvidence(string path, string sid) {
         try {
-            object result = RunCapture(token, cwd, request.argv, SpecEnvironment(request, cwd),
-                request.timeoutMs > 0 ? request.timeoutMs : 600000);
-            Console.WriteLine(new JavaScriptSerializer { MaxJsonLength = 2 << 20 }.Serialize(result));
-            return 0;
+            return String.Join(" | ", DirectoryAcl(path).GetAccessRules(true, true, typeof(SecurityIdentifier))
+                .Cast<FileSystemAccessRule>()
+                .Where(rule => String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase))
+                .Select(rule => rule.IdentityReference.Value + ":" + rule.FileSystemRights + ":" + rule.AccessControlType
+                    + (rule.IsInherited ? ":inherited" : ":explicit")));
+        } catch (Exception error) { return error.Message; }
+    }
+    static void VerifyWritableRoot(string root) {
+        string sid = SidFor(root);
+        if (!Directory.Exists(root)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + root, root);
+        IntPtr token = CreateTokenForSids(new List<string> { sid });
+        try {
+            string marker = Path.Combine(root, ".reduction-write-check-" + Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N"));
+            string script = "printf ok > \"" + marker.Replace("\\", "/") + "\" && rm -f \"" + marker.Replace("\\", "/") + "\"";
+            int code = RunQuiet(token, root, new[] { Busybox(), "sh", "-c", script }, SelfCheckEnvironment(root), 30000);
+            if (code != 0 || File.Exists(marker) || Directory.Exists(marker))
+                throw new PrepareException("sandbox_write_denied",
+                    "sandbox_write_denied root=" + root + " sid=" + sid + " acl=" + AclEvidence(root, sid), root);
         } finally { CloseHandle(token); }
     }
 
@@ -809,9 +774,9 @@ internal static class WorkspaceCommand {
         try { return new JavaScriptSerializer().Deserialize<Manifest>(File.ReadAllText(target, Encoding.UTF8)); }
         catch (Exception) { return null; }
     }
-    static void WriteManifest(string state, List<Root> roots, List<string> privatePaths) {
+    static void WriteManifest(string state, List<Root> roots, List<string> privatePaths, List<string> verified) {
         Directory.CreateDirectory(state);
-        var row = new Manifest { schema = 4, roots = roots, privatePaths = privatePaths };
+        var row = new Manifest { schema = 5, roots = roots, privatePaths = privatePaths, verified = verified };
         string target = ManifestPath(state);
         string temporary = target + "." + Process.GetCurrentProcess().Id + ".tmp";
         File.WriteAllText(temporary, new JavaScriptSerializer().Serialize(row), new UTF8Encoding(false));
@@ -893,7 +858,14 @@ internal static class WorkspaceCommand {
             foreach (var old in previous.roots)
                 if (old != null && !levels.ContainsKey(old.path)) Revoke(old.path, SidFor(old.path));
         ApplyAccess(levels, new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase));
-        WriteManifest(state, roots, privatePaths);
+        // Prove each writable root once, now that its grant exists: create, write and delete a
+        // real file under the same restricted token a command will get. Command paths never repeat it.
+        var verified = new List<string>();
+        foreach (var root in roots.Where(row => row.writable)) {
+            VerifyWritableRoot(root.path);
+            verified.Add(root.path);
+        }
+        WriteManifest(state, roots, privatePaths, verified);
         EnsureCardBin(state);
         return 0;
     }
@@ -947,17 +919,6 @@ internal static class WorkspaceCommand {
             if (args.Length > 0) {
                 if (args[0] == "card-cli") return CardCli(args);
                 if (args[0] == "card") return CardCli(new[] { "card-cli" }.Concat(args).ToArray());
-                if (args[0] == "--sid" && args.Length == 2) { Console.WriteLine(SidForKey(args[1])); return 0; }
-                if (args[0] == "grant" && args.Length >= 4) {
-                    string path = FullLocal(args[1]);
-                    if (!Directory.Exists(path)) return 3;
-                    Grant(path, args[2], args[3] == "M", args.Length < 5 || args[4] == "inherit");
-                    return 0;
-                }
-                if (args[0] == "run-spec" && args.Length == 3) {
-                    try { return RunSpec(args[1], args[2]); }
-                    catch (PrepareException error) { return FailPrepare(error); }
-                }
                 try {
                     if (args[0] == "reconcile") return Reconcile(ReadRequest());
                     if (args[0] == "execute") return Execute(ReadRequest());

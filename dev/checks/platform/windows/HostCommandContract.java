@@ -10,8 +10,15 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount;
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution;
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem;
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform;
+import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot;
+import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel;
+import com.mindtravel.reduction.runtime.workspace.SandboxCards;
+import com.mindtravel.reduction.runtime.workspace.SandboxPolicy;
+import com.mindtravel.reduction.runtime.workspace.SandboxResult;
+import com.mindtravel.reduction.runtime.workspace.SandboxWire;
+import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor;
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FilterInputStream;
@@ -218,7 +225,6 @@ public final class HostCommandContract {
     }
 
     private void gitCommandsRunInTheRealFolder() throws Exception {
-        if (!windows) { skip("git"); return; }
         Room room = room("git");
         authorize(room, true);
         ToolExecution result = run(room, "git init -q; printf 'one\n' > a.txt; git add a.txt; "
@@ -367,15 +373,19 @@ public final class HostCommandContract {
         authorize(room, true);
         long registerMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - registered);
         long began = System.nanoTime();
-        ToolExecution result = run(room, "ls src | wc -l; cat .venv/secret.txt", 60);
+        ToolExecution result = run(room, "ls src | wc -l; cat .venv/secret.txt 2>/dev/null || true", 60);
         long firstMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
         if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
             fail("checkout", "the first command failed: " + result.getText());
             return;
         }
         String output = new JSONObject(result.getText()).getString("output");
-        if (!output.contains("outside-secret")) {
+        if (windows && !output.contains("outside-secret")) {
             fail("checkout", "the real disk was not readable through a link: " + quote(output));
+            return;
+        }
+        if (!windows && !output.contains("140")) {
+            fail("checkout", "the big folder was not listed: " + quote(output));
             return;
         }
         began = System.nanoTime();
@@ -528,10 +538,10 @@ public final class HostCommandContract {
         WorkspaceFilePolicy policy = new Policy(shellMounts);
         WorkspaceShellInputs inputs = new WorkspaceShellInputs(room.workspace, policy,
                 new TaskOriginals(objects, room.state), new JSONObject(), workspaces);
-        WorkspaceCommandSupervisor supervisor = this::startSupervisor;
-        return new WorkspaceBash(new HostPlatform(), signal, noop(), List.of(room.workspace, room.state),
-                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, noEnvironment(), null,
-                room.state, supervisor, 35, 300);
+        WorkspaceSandbox sandbox = new HostPlatform().workspaceSandbox();
+        return new WorkspaceBash(sandbox, signal, noop(), List.of(room.workspace, room.state),
+                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, () -> java.util.Map.of("DSH_SUPERAGENT_DIR", room.work.getPath()), null,
+                room.state, 35, 300);
     }
 
     private void runCase(String name, Case body) {
@@ -681,12 +691,29 @@ public final class HostCommandContract {
         }
     }
 
+    /** Speaks the documented wire format over the real helper, on the current platform. */
+    private final class Sandbox implements WorkspaceSandbox {
+        private final SupervisedSandbox supervised = new SupervisedSandbox(
+            HostCommandContract.this::startSupervisor,
+            channel -> windows ? SandboxCards.INSTANCE.http(channel) : SandboxCards.INSTANCE.socket(channel),
+            (policy, argv, card) -> windows
+                ? SandboxWire.INSTANCE.windows(policy, argv, card)
+                : SandboxWire.INSTANCE.linux(policy, argv, card));
+        @Override public boolean getReadsRestricted() { return !windows; }
+        @Override public String commandDirectory(File hostDirectory) { return windows ? hostDirectory.getPath() : "/workspace"; }
+        @Override public void reconcile(List<AuthorizedRoot> authorized, List<? extends File> protectedRoots) { }
+        @Override public SandboxResult run(SandboxPolicy policy, List<String> argv, CancelSignal signal,
+                                           SandboxCardChannel channel, Function0<Unit> stillAuthorized) {
+            return supervised.run(policy, argv, signal, channel, stillAuthorized);
+        }
+    }
+
     /** Only the answers the Shell tool reads: the platform name and the fixed folder layout. */
     private final class HostPlatform implements CompanyPlatform {
         @Override public boolean getWindows() { return windows; }
         @Override public File getConfigDir() { return root; }
         @Override public void openFolder(File folder) { }
-        @Override public WorkspaceCommandSupervisor workspaceSupervisor() { return HostCommandContract.this::startSupervisor; }
+        @Override public WorkspaceSandbox workspaceSandbox() { return new Sandbox(); }
         @Override public File getCardProgramDirectory() { return root; }
         @Override public CardPageSlicer getCardPageSlicer() { return null; }
         @Override public Process python(String script, boolean configured) { throw new UnsupportedOperationException(); }

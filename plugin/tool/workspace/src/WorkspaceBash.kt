@@ -185,7 +185,8 @@ internal class WorkspaceBash(
         } catch (refused: WorkspaceCommandRefused) {
             fullOutput?.interrupted(refused.message.orEmpty()); fullOutput?.finish()
             trace?.failure("shell.launch.rejected", refused)
-            throw ToolProblem("executor_unavailable", refused.message ?: "受限 Bash 未启动")
+            val detail = refused.message.orEmpty() + (refused.path?.let { " ($it)" } ?: "")
+            throw ToolProblem("executor_unavailable", detail.ifBlank { "受限 Bash 未启动" })
         } catch (cancelled: WorkspaceCommandCancelled) {
             fullOutput?.interrupted("cancelled"); fullOutput?.finish()
             trace?.event("shell.exited", JSONObject().put("pid", cancelled.result.supervisorPid)
