@@ -2,55 +2,64 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
-// The JUnit contract (test/model/DoubaoRealtimeAudioTest.kt) drives the real adapter against a
-// loopback WebSocket server. This check binds those scenarios to the canonical DB edges and
-// proves every reachable edge is exercised. Like the GPT Realtime asset check, the traces here
-// are synthetic labels; behaviour evidence lives in the JUnit assertions.
+// The JUnit contract (test/model/DoubaoRealtimeTest.kt) drives the real streaming adapter against
+// a loopback WebSocket server. This check binds those scenarios to the canonical RTV edges and
+// proves every reachable edge is exercised. Behaviour evidence lives in the JUnit assertions.
 const documentUrl = new URL('../../../../../docs/plugin/standard/voice/doubao-realtime.md', import.meta.url);
 const labels = {
-  DB01:'连接并收到 session.created', DB02:'鉴权或网络失败', DB03:'开始上传录音',
-  DB04:'提交并取得听写文字', DB05:'取消录音', DB06:'送入要念的文字',
-  DB07:'念完', DB08:'被打断', DB09:'听写失败或超时', DB11:'合成失败或超时',
-  DB10:'关闭连接',
+  RTV01:'按下且密钥存在', RTV13:'缺密钥或密钥无效',
+  RTV02:'收到 session.created', RTV03:'送出第一段麦克风音频',
+  RTV04:'收到 partial（替换当前句暂定文字）', RTV05:'收到 completed（追加定稿，清空暂定）',
+  RTV06:'松手，发 session.close', RTV07:'收到尾句 completed 与 session.closed',
+  RTV08:'取消录音', RTV16:'取消已提交的录音', RTV09:'连接关闭，未交出任何文字',
+  RTV10:'鉴权或网络失败、连接超时', RTV12:'中途断线（已显示的暂定文字作废）',
+  RTV11:'定稿超时或服务端 error', RTV14:'连接关闭并提示原因', RTV15:'交付后回到未开始',
 };
-const documented = await readDocumentedMachine(documentUrl, {section:'状态', labels});
+const documented = await readDocumentedMachine(documentUrl, {section:'实时链路状态机', labels});
 const selection = await readDocumentedMachine(documentUrl,
-  {section:'语音服务选择', labels:{VS01:'选择豆包', VS02:'选择分开'}});
+  {section:'语音服务选择', labels:{VS01:'页面保存选择实时语音', VS02:'页面保存选择语音与朗读'}});
 
-const ASR_HAPPY = [
-  {event:'DB01', state:'Ready'}, {event:'DB03', state:'Hearing'}, {event:'DB04', state:'Ready'},
+const HAPPY = [
+  {event:'RTV01', state:'Connecting'}, {event:'RTV02', state:'Ready'},
+  {event:'RTV03', state:'Listening'}, {event:'RTV04', state:'Listening'},
+  {event:'RTV05', state:'Listening'}, {event:'RTV06', state:'Finalizing'},
+  {event:'RTV07', state:'Done'}, {event:'RTV15', state:'Idle'},
 ];
-const ASR_CANCELLED = [
-  {event:'DB01', state:'Ready'}, {event:'DB03', state:'Hearing'}, {event:'DB05', state:'Ready'},
+const CANCEL_LISTENING = [
+  {event:'RTV01', state:'Connecting'}, {event:'RTV02', state:'Ready'},
+  {event:'RTV03', state:'Listening'}, {event:'RTV08', state:'Cancelling'},
+  {event:'RTV09', state:'Idle'},
 ];
-const TTS_HAPPY = [
-  {event:'DB01', state:'Ready'}, {event:'DB06', state:'Speaking'}, {event:'DB07', state:'Ready'},
-];
-const TTS_INTERRUPTED = [
-  {event:'DB01', state:'Ready'}, {event:'DB06', state:'Speaking'}, {event:'DB08', state:'Ready'},
+const CANCEL_FINALIZING = [
+  {event:'RTV01', state:'Connecting'}, {event:'RTV02', state:'Ready'},
+  {event:'RTV03', state:'Listening'}, {event:'RTV06', state:'Finalizing'},
+  {event:'RTV16', state:'Cancelling'}, {event:'RTV09', state:'Idle'},
 ];
 
-test('canonical DB state graph covers every edge with observable evidence', () => {
-  assert.equal(Object.keys(labels).length, 11);
+test('canonical RTV graph covers every edge with observable evidence', () => {
   const covered = documented.machine.verifyCoverage([
-    ASR_HAPPY,
-    ASR_CANCELLED,
-    TTS_HAPPY,
-    TTS_INTERRUPTED,
-    [{event:'DB02', state:'Failed'}, {event:'DB10', state:'Idle'}],
-    [...ASR_HAPPY.slice(0, 2), {event:'DB09', state:'Failed'}, {event:'DB10', state:'Idle'}],
-    [...TTS_HAPPY.slice(0, 2), {event:'DB11', state:'Failed'}, {event:'DB10', state:'Idle'}],
+    HAPPY,
+    CANCEL_LISTENING,
+    CANCEL_FINALIZING,
+    [{event:'RTV13', state:'Failed'}, {event:'RTV14', state:'Idle'}],
+    [{event:'RTV01', state:'Connecting'}, {event:'RTV10', state:'Failed'}, {event:'RTV14', state:'Idle'}],
+    [...HAPPY.slice(0, 3), {event:'RTV12', state:'Failed'}, {event:'RTV14', state:'Idle'}],
+    [...HAPPY.slice(0, 4), {event:'RTV06', state:'Finalizing'}, {event:'RTV11', state:'Failed'},
+      {event:'RTV14', state:'Idle'}],
   ]);
   assert.deepEqual(new Set(covered), new Set(Object.keys(labels)));
-  assert.match(documented.location('DB05'), /doubao-realtime\.md:\d+ \[DB05\]/);
+  assert.match(documented.location('RTV06'), /doubao-realtime\.md:\d+ \[RTV06\]/);
 });
 
 test('each documented edge points at a stable line and correct state pair', () => {
   const expected = {
-    DB01:['Idle','Ready'], DB02:['Idle','Failed'], DB03:['Ready','Hearing'],
-    DB04:['Hearing','Ready'], DB05:['Hearing','Ready'], DB06:['Ready','Speaking'],
-    DB07:['Speaking','Ready'], DB08:['Speaking','Ready'], DB09:['Hearing','Failed'],
-    DB11:['Speaking','Failed'], DB10:['Failed','Idle'],
+    RTV01:['Idle','Connecting'], RTV02:['Connecting','Ready'], RTV03:['Ready','Listening'],
+    RTV04:['Listening','Listening'], RTV05:['Listening','Listening'],
+    RTV06:['Listening','Finalizing'], RTV07:['Finalizing','Done'],
+    RTV09:['Cancelling','Idle'], RTV10:['Connecting','Failed'], RTV11:['Finalizing','Failed'],
+    RTV16:['Finalizing','Cancelling'],
+    RTV12:['Listening','Failed'], RTV13:['Idle','Failed'], RTV14:['Failed','Idle'],
+    RTV15:['Done','Idle'],
   };
   for (const [id, [from, to]] of Object.entries(expected)) {
     const witness = documented.machine.coverage().witnesses.find(edge => edge.id === id);
@@ -58,19 +67,23 @@ test('each documented edge points at a stable line and correct state pair', () =
     assert.equal(witness.from, from, id);
     assert.equal(witness.to, to, id);
   }
+  const cancel = documented.machine.coverage().witnesses.find(edge => edge.id === 'RTV08');
+  assert.ok(cancel);
+  assert.equal(cancel.from, 'Listening');
+  assert.equal(cancel.to, 'Cancelling');
 });
 
 test('negative control: a misreported state is rejected at the offending edge', () => {
   assert.throws(() => documented.machine.verifyTrace([
-    {event:'DB01', state:'Ready'},
-    {event:'DB03', state:'Hearing'},
-    {event:'DB04', state:'Hearing'},
-  ]), /DB04.*expected Ready, observed "Hearing"/);
+    {event:'RTV01', state:'Connecting'},
+    {event:'RTV02', state:'Ready'},
+    {event:'RTV03', state:'Ready'},
+  ]), /RTV03.*expected Listening, observed "Ready"/);
 });
 
 test('the voice-service choice has both documented edges', () => {
   selection.machine.verifyCoverage([
-    [{event:'VS01', state:'Doubao'}, {event:'VS02', state:'Separate'}],
+    [{event:'VS01', state:'Realtime'}, {event:'VS02', state:'Separate'}],
   ]);
   assert.match(selection.location('VS02'), /doubao-realtime\.md:\d+ \[VS02\]/);
 });

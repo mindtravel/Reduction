@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.checks.application.feature.voice
 
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.StreamingSpeech
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
@@ -113,4 +114,54 @@ class ReplyStreamerTest {
             dir.deleteRecursively()
         }
     }
+    private class NoSynthesis : AudioGateway {
+        @Volatile var called = false
+        override fun transcribe(apiKey: String, wav: ByteArray): String = ""
+        override fun synthesize(apiKey: String, text: String, voice: String): ByteArray {
+            called = true
+            throw AssertionError("the whole-sentence synthesiser must not be used on the realtime chain")
+        }
+    }
+
+    @Test
+    fun theRealtimeChainSpeaksThroughTheStreamingProviderAndStopsAtTheSameSwitch() {
+        val dir = Files.createTempDirectory("streamer-realtime").toFile()
+        val synth = NoSynthesis()
+        val output = Output()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val spoken = Collections.synchronizedList(ArrayList<String>())
+        val finished = CountDownLatch(1)
+        val streaming = object : StreamingSpeech {
+            override suspend fun speak(text: String, emit: suspend (ByteArray) -> Boolean): Boolean {
+                spoken += text
+                return emit(ByteArray(480))
+            }
+            override fun finish() = finished.countDown()
+            override fun stop() = Unit
+        }
+        val streamer = ReplyStreamer(TtsSynthesizer(synth, TtsCache(dir)), output, scope,
+            streaming = streaming, streamingActive = { true })
+        val events = object : ReplyStreamer.Events {
+            override fun onStart() = Unit
+            override fun onDone() = Unit
+            override fun onError(message: String) = Unit
+        }
+        try {
+            streamer.start("key", "stella", events)
+            streamer.push("实时句子。")
+            streamer.finish()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (output.accepted.isEmpty() && System.nanoTime() < deadline) Thread.sleep(20)
+            assertTrue("a realtime piece reached the player", output.accepted.isNotEmpty())
+            assertEquals(480, output.accepted.single().second)
+            assertEquals(listOf("实时句子。"), spoken)
+            assertTrue("the streaming provider was closed", finished.await(3, TimeUnit.SECONDS))
+            assertFalse("the gateway was bypassed", synth.called)
+        } finally {
+            streamer.stop()
+            scope.cancel()
+            dir.deleteRecursively()
+        }
+    }
+
 }

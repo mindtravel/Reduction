@@ -1,121 +1,44 @@
-# 豆包实时语音：只当耳朵、嘴和眼睛
+# 实时语音：一条独立链路，一个开关换掉听、说和智能输入法
 
-你在语音设置里选「豆包」之后，按住说话、松手提交的操作和现在完全一样。区别只在两头：你说的话由豆包听写成文字，助手的回答由豆包念出来；你发图片时，豆包先把图看成一段文字。中间想问题、派工单、读写卡片的仍是现在的助手和执行者，模型设置、工单、多 Agent 一概不变。
+你在桌面设置里选「实时语音」，并按住的仍是原来那个按钮或 Ctrl+空格。区别是：
+
+- **听**：按下就开始把麦克风一小段一小段送给豆包，暂定文字随说随出；松手就得到最终文字，没有「识别中」之后的「整理中」，也不经过对话模型。
+- **说**：助手的回答一边生成一边送进豆包，声音边到边播；你让它停，它就停，之后到的声音不再播。
+- **智能输入法（Ctrl+空格）**：和对话里的听走同一条实时链路，松手把最终文字放进桌宠的输入框（再复制到剪贴板），不整理。
+
+切回「语音与朗读」，下一次听、说、Ctrl+空格 全部回到原来的整段录音 ASR 与整句 TTS。两条链路只在两端相同：输入是麦克风的声音，输出是一段文字或一段声音；中间的协议、连接、缓存、整理都不共享。不存在「听走实时、说走原来」的混合状态。
 
 ```mermaid
 flowchart LR
-  M["你说话"] ==> A["豆包：听写"] ==> T["文字"] ==> S["助手（原样）"]
-  S ==> R["回答文字"] ==> P["豆包：照着念"] ==> O["你听到"]
-  I["你发图片"] -.-> V["豆包：看图成文"] -.-> T
+  subgraph B["语音与朗读（原有，保持不变）"]
+    B1["按下录音（整段 WAV）"] ==> B2["AudioGateway：DeepSeek ASR"] ==> B3["整理（对话/输入法）"] ==> B4["文字或朗读"]
+    B4 ==> B5["分句 → TTS 合成 → 缓存 → 播放"]
+  end
+  subgraph R["实时语音（新）"]
+    R1["按下：麦克风 20 ms 一段送出"] ==> R2["豆包实时听写：partial / completed"] ==> R3["松手：定稿拼接"]
+    R4["回答文字逐句送入"] ==> R5["speech_text_buffer.commit"] ==> R6["音频块边到边播"]
+  end
+  S["设置 voice-service.v1"] -. 选「语音与朗读」 .-> B
+  S -. 选「实时语音」 .-> R
 ```
 
-状态：**桌面已接线（2026-12-12），手机和看图成文尚未实现**。下面的接口事实来自火山引擎文档、Mac 参考分支和 2026-12-11 的实测；带「待实测」的项仍要在真机上确认。
+## 从哪里接
 
-## 和 Mac 分支的区别
+实时链路**不经过** `AudioGateway`。上一轮把豆包塞进 `BoundAudioGateway` 的整段式实现在本轮删除：`BoundAudioGateway` 只服务原来的 ASR/TTS，`DoubaoRealtimeAudio` 里“整段 WAV 进、一次返回”的用法也删除，只保留协议编解码并改成流式会话（`DoubaoRealtime`）。
 
-[Mac 参考分支](https://github.com/accestfromim/Reduction/tree/ref/macos)（`desktop/macos/RealtimeConnection.swift`）做的是整通电话：豆包自己听、自己想、自己答，助手和工单被绕开。这里只借它的连接方式，不借它的形态。
+复用了现有流式语音通道里与“远端模型作答”无关的部分：
 
-| | Mac 分支 | 这里 |
-| --- | --- | --- |
-| 谁回答 | 豆包的模型 | 现在的助手，不变 |
-| 豆包做什么 | 听、想、说、看 | 只听写、照念、看图成文 |
-| 工单与卡片 | 没有 | 不变 |
-| 对话历史 | 豆包会话里 | 个人库，不变 |
+- 麦克风采集与 20 ms 分段：`ProcessCaptureRecording` 仍从原生进程读 640 字节（16 kHz、单声道、PCM16LE），`CaptureFrameInput` 把字节还原成采样点。实时听写直接消费同一份帧，不再造第二套采集。
+- `/capture/v2/*` 的 owner 租约、Begin/PrepareSend/CommitSend/Discard 回执，页面和桌宠都用同一套。新增的只是 `CaptureCoordinator` 在开关选实时时把 Chat/Dictation 路由到 `StreamingCapture`，而不是 `openHost()`。
+- `SpeechOutput`（原生扬声器或页面播放）、`SentenceSplitter`、`SpeechTextExtractor`、`SpeechController` 的 onTtsStart/onTtsDone/onTtsStop 事件都复用。
 
-## 接在哪里
-
-现在的普通语音只经过一个窄口 [`AudioGateway`](../../../../runtime/api/src/audio/AudioGateway.kt)：
-
-```kotlin
-fun transcribe(apiKey: String, wav: ByteArray): String
-fun synthesize(apiKey: String, text: String, voice: String): ByteArray
-```
-
-豆包作为这个接口的第二个实现接入，和 [`DeepSeekAudioApi`](../../../../plugin/standard/voice/src/model/DeepSeekAudioApi.kt) 并列，由 [`BoundAudioGateway`](../../../../plugin/standard/voice/src/model/BoundAudioGateway.kt) 按设置选择。对话、口播分句、播放、打断都在这个口子上游，不需要改。看图成文是同一个提供方上的第三个方法，由附件入口在提交前调用。
-
-不走 [GPT Realtime](gpt-realtime.md) 那条 `RealtimeVoiceSession` 路：那条路是让远端模型直接作答，与本设计的目的相反。
-
-## 豆包的三件事各用哪个事件
-
-连接：WebSocket 文本帧，每帧一个 JSON，按顶层 `type` 区分；请求头 `X-Api-Key`；音频用 Base64 放在 JSON 里。输入 16 kHz PCM，20 ms 一包按实时节奏发送；输出 24 kHz，取 `pcm_s16le`。
-
-| 事 | 做法 | 依据 |
-| --- | --- | --- |
-| 听写 | 连纯识别地址 `/api/v3/speech-to-text/realtime`；`session.create` 里 `type=transcription`，`audio.input.transcription.model=seed-asr-realtime-2.0`，不传 `turn_detection`；发 `input_audio_buffer.append`，松手时发 `input_audio_buffer.commit`；取 `conversation.item.input_audio_transcription.completed` 的 `transcript` | 实测 2026-12-11 |
-| 照念 | 连 `/api/v3/duplex/realtime/dialogue`（模型 `1.2.6.1`）；收到 `session.created` 后发 `input_audio_mute.commit`，再发 `speech_text_buffer.commit` 带 `text`；收 `response.output_audio.delta`，到 `response.done` 结束 | 实测 2026-12-11 |
-| 看图成文 | 连 `/api/v3/realtime`（模型 `1.3.0.0`），`session.create` 里声明 `extension.video`，发 `input_image_buffer.append`，再让它描述；取 `response.output_text.done` | Mac 分支；未实测 |
-| 打断 | 发 `response.cancel`，收 `response.canceled` | 实测 |
-
-听写和照念都有专用做法，**不需要靠提示词约束**。只有看图成文需要一句指令，它的初稿放在「提示词/草稿」由你定稿。
-
-### 实测结论（2026-12-11，用你的 Key）
-
-让它念“报销单由项目经理确认，超过五千元还要财务复核。”，再把这段语音送回去听写：
-
-| 项 | 结果 |
-| --- | --- |
-| 照念 | `speech_text_buffer.commit` 出声，4.2 秒音频，首包 0.31 秒。文档写的 `speech_text_buffer.replacement.*` 在没有进行中的回答时**不出声**（它只用来替换模型正在说的话） |
-| 照念是否逐字 | 是：纯识别听回来是“报销单由项目经理确认，超过5000元还要财务复核。” |
-| 纯识别听写 | 正确，提交后 0.84 秒出结果；它不会作答 |
-| 对话模型听写 | 提交后 0.54 秒出结果，但把“报销单”听成了“爆笑单”，并且已经开始自己作答（取消后没有音频漏出） |
-| 字段名 | 对话模型的听写文字在 `text`；纯识别在 `transcript`；音频块在 `delta` |
-| 上行保活 | 念稿时发 `input_audio_mute.commit` 即可，不必持续送静音帧 |
-
-所以听写走纯识别地址（更准，而且根本不会作答），照念走对话地址。两件事各开一条连接。
-
-## 状态
-
-```mermaid
-stateDiagram-v2
-  direction LR
-  state "未连接" as Idle
-  state "已就绪" as Ready
-  state "听写中" as Hearing
-  state "念稿中" as Speaking
-  state "已失败" as Failed
-  [*] --> Idle
-  Idle --> Ready: DB01 连接并收到 session.created
-  Idle --> Failed: DB02 鉴权或网络失败
-  Ready --> Hearing: DB03 开始上传录音
-  Hearing --> Ready: DB04 提交并取得听写文字
-  Hearing --> Ready: DB05 取消录音
-  Ready --> Speaking: DB06 送入要念的文字
-  Speaking --> Ready: DB07 念完
-  Speaking --> Ready: DB08 被打断
-  Hearing --> Failed: DB09 听写失败或超时
-  Speaking --> Failed: DB11 合成失败或超时
-  Failed --> Idle: DB10 关闭连接
-```
-
-| 边 | 能区分结果的证据 |
-| --- | --- |
-| DB01 | 夹具服务端收到一次 `session.create`，请求头带 `X-Api-Key`；网关返回就绪 |
-| DB02 | 服务端回 401 或 `error`；`transcribe`/`synthesize` 抛出带原因的失败，日志里没有密钥 |
-| DB03 | 服务端按顺序收到与录音字节一致的 `input_audio_buffer.append` |
-| DB04 | 收到一次 `input_audio_buffer.commit`；`transcribe` 返回的文字等于 `…transcription.completed` 的文字；纯识别地址不会作答，因此不发送 `response.cancel`，也没有任何音频被交给播放 |
-| DB05 | 没有 `commit`；`transcribe` 不返回文字；助手没有收到这一轮 |
-| DB06 | 服务端先收到 `input_audio_mute.commit`，再收到 `speech_text_buffer.commit`，其文本逐字等于助手的口播文字 |
-| DB07 | `synthesize` 在 `response.done` 之后返回，字节等于各 `response.output_audio.delta` 解码后的拼接（含 `response.output_audio.done` 之后、`response.done` 之前的块） |
-| DB08 | 服务端收到 `response.cancel`；之后到达的音频块没有进入播放 |
-| DB09 | 服务端回 `…transcription.failed` 或超时不答；调用方得到失败，界面显示普通语音同样的失败提示。合成失败走同一条失败处置，图中为避免重复编号记为 DB11 |
-| DB10 | 服务端收到 `session.close`；套接字和读线程都已结束 |
+不能复用的：`GptRealtimeSession` 的 `response.create`、工具调用、`conversation.item.truncate`、远端作答和 `RealtimeSpeaker` 的截断时钟；那条 OpenAI「整通电话」仍保留为独立选项（`#voiceModelPicker`、`/capture/v2/realtime/*`），与本开关无关。
 
 ## 设置
 
-桌面版「设置 → 高级设置 → 语音」里先选「语音服务」，两项互斥：
+`voice-service.v1` 仍是唯一的设置值，只有 `IntegrationConfig.voiceService()` 读它，只有 `/chief/voice-service-settings` 写它。界面不自己判断服务商。
 
-- 「语音与朗读」：显示「语音 API Key」「朗读音色」「语音识别地址」「语音朗读地址」。识别和朗读各用自己的地址与凭据。
-- 「实时语音」：只显示「豆包 API 密钥」和「音色」。听写和照念都走豆包，地址固定为火山引擎的实时地址。
-
-未选中的一组收起，不参与下一次录音或朗读；已经保存的值仍留在原处，切回来即可继续使用。当前生效的是哪一项，看下拉框即可。
-
-**这个事实只有一个主人。** 选择值保存在本机桌面配置 `integrations.json` 的 `voice-service.v1` 一项里，和豆包的密封密钥放在同一个文件；只有 `IntegrationConfig.voiceService()` 读它，只有 `/chief/voice-service-settings` 写它。界面只提交选择，不自己判断服务商。`Desktop` 用选择和豆包密钥、音色生成一个带作用域的句柄，`BoundAudioGateway` 在每次听写或朗读前重新读取：切换到豆包后，下一次调用立即走豆包；切回分开后，下一次调用立即回到原地址。
-
-豆包密钥与现有 ASR/TTS 凭据同样待遇：只存本机，保存时密封，不进日志、不进设置 JSON 明文、不进音频缓存文件名。缓存句柄同时包含密钥与音色的摘要，改密钥或音色会自然换一个新的缓存作用域。
-
-高级设置里原来的 `realtime`（OpenAI 整通电话）不是这一项：它保留为「OpenAI 实时语音连接（整通电话）」折叠项，并有自己的「语音对话模型」选择器，真实入口是桌面语音模型下拉框（`/capture/v2/realtime/models` 与 `/capture/v2/realtime/session`）。选豆包不会改动它。
-
-手机端不显示「语音服务」，仍走原来的 ASR/TTS 链路。
+**上一轮真实应用没有落盘的原因**：设置页有两个保存按钮——语音服务块自己的「保存语音服务」和页面顶部的「保存」。页面保存只读共享的语音 Key 和音色，不读 `#voiceServiceSelect` / `#doubaoApiKey`；用户点页面保存，语音服务块的值从未发出。夹具检查直接点的是「保存语音服务」并替换了路由，所以一直绿。本轮把语音服务并入页面唯一的保存动作，删除单独按钮；浏览器检查改为点页面保存并等待「语音服务已保存」，这条检查在并入失败时会超时。
 
 ### 语音服务选择
 
@@ -123,25 +46,101 @@ stateDiagram-v2
 stateDiagram-v2
   direction LR
   state "语音与朗读" as Separate
-  state "实时语音" as Doubao
+  state "实时语音" as Realtime
   [*] --> Separate
-  Separate --> Doubao: VS01 选择豆包
-  Doubao --> Separate: VS02 选择分开
+  Separate --> Realtime: VS01 页面保存选择实时语音
+  Realtime --> Separate: VS02 页面保存选择语音与朗读
 ```
 
 | 边 | 能区分结果的证据 |
 | --- | --- |
-| VS01 | 保存后读回 `service=doubao`；下一次听写和朗读各连一次豆包地址；分开组收起，已有地址与密钥仍在 |
-| VS02 | 保存后读回 `service=separate`；下一次听写和朗读回到原 ASR/TTS 地址；豆包密钥仍在，切回豆包仍可用 |
+| VS01 | 保存回执 revision+1；`integrations.json` 出现 `voice-service.v1` 且密钥是密封值；下一次听、说、Ctrl+空格 都只连豆包地址，原 ASR/TTS 地址零请求。 |
+| VS02 | 下一次三样都不连豆包地址；原 ASR/TTS 地址恢复；豆包密钥仍密封保存，切回来仍可用。 |
 
-## 实现顺序
+## 实时链路状态机
 
-1. 协议适配与夹具服务端：按上表事件做编解码，离线跑通 DB01–DB10。
-2. `AudioGateway` 的豆包实现和设置项；真实联网只在你的机器上验：听写准确度、念稿延迟、打断是否干净。
-3. 看图成文：先出指令草稿，定稿后接附件入口。
+这条链路一次只服务一次按键。缺密钥、连不上、超时都直接提示，不悄悄切回整段录音。图中「失败」只是状态，连接和采集资源的关闭仍要实际完成。
 
-## 待实测
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "未开始" as Idle
+  state "连接中" as Connecting
+  state "已就绪" as Ready
+  state "在听（有暂定文字）" as Listening
+  state "松手定稿中" as Finalizing
+  state "已交出最终文字" as Done
+  state "取消中" as Cancelling
+  state "失败" as Failed
+  [*] --> Idle
+  Idle --> Connecting: RTV01 按下且密钥存在
+  Idle --> Failed: RTV13 缺密钥或密钥无效
+  Connecting --> Ready: RTV02 收到 session.created
+  Ready --> Listening: RTV03 送出第一段麦克风音频
+  Listening --> Listening: RTV04 收到 partial（替换当前句暂定文字）
+  Listening --> Listening: RTV05 收到 completed（追加定稿，清空暂定）
+  Listening --> Finalizing: RTV06 松手，发 session.close
+  Finalizing --> Done: RTV07 收到尾句 completed 与 session.closed
+  Listening --> Cancelling: RTV08 取消录音
+  Finalizing --> Cancelling: RTV16 取消已提交的录音
+  Cancelling --> Idle: RTV09 连接关闭，未交出任何文字
+  Connecting --> Failed: RTV10 鉴权或网络失败、连接超时
+  Listening --> Failed: RTV12 中途断线（已显示的暂定文字作废）
+  Finalizing --> Failed: RTV11 定稿超时或服务端 error
+  Failed --> Idle: RTV14 连接关闭并提示原因
+  Done --> Idle: RTV15 交付后回到未开始
+```
 
-- 长段回答是否要分句送入，以及分句之间的停顿是否自然。
-- 看图成文整条路（模型 `1.3.0.0`）。
-- 真机麦克风下的听写准确度和你的听感。
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| RTV01 | `CaptureCoordinator` 把 Chat/Dictation 交给 `StreamingCapture`；原 `openHost()` 与 `AudioGateway.transcribe` 调用数为 0；日志无密钥。 |
+| RTV02 | 夹具收到一次 `session.create`，请求头带 `X-Api-Key`；`type=transcription`、`model=seed-asr-realtime-2.0`、`turn_detection.type=server_vad`；返回 `session.created`。 |
+| RTV03 | 夹具按顺序收到与麦克风字节一致的 `input_audio_buffer.append`，每包 20 ms 左右；首段在松手前已发出。 |
+| RTV04 | `partial_transcript` 是当前句的整段暂定文字；界面用新值**替换**上一版同一句，不追加。实测同一句前面的字会被改写（见验证记录）。 |
+| RTV05 | `completed.transcript` 追加进定稿列表；界面转去显示已定稿前缀加下一句暂定文字。 |
+| RTV06 | 夹具收到一次 `session.close`；不再上传音频。 |
+| RTV07 | 最终文字等于所有 `completed.transcript` 按顺序拼接，尾句由 `session.close` 强制定稿；对话与输入法都不发 `整理中`，对话模型请求数为 0。 |
+| RTV08 | 夹具收到 `session.close`；不产生 `completed` 交付；之后到的 partial 不再显示。 |
+| RTV16 | 已在定稿中取消：同样发 `session.close`，未交出的尾句作废。 |
+| RTV09 | 对话/剪贴板没有新文字；连接和读线程都已结束。 |
+| RTV10 | 401/403 或握手失败：提示 HTTP 状态与原因；没有回落 ASR；日志和异常里都没有密钥。 |
+| RTV11 | 定稿阶段超时或 `error`/`session.failed`：提示失败，不交出不完整文字。 |
+| RTV12 | 中途断线：已显示的暂定文字作废，不提交半句；提示“连接已断开”。 |
+| RTV13 | 密钥为空：按下即失败并提示配置豆包密钥；不建立 WebSocket，也不走 ASR。 |
+| RTV14 | 连接关闭；下一次按键重新开一条连接，不复用失败会话。 |
+
+**中途断线时已出的文字怎么办**：作废。只有收到 `session.closed` 的定稿才进入对话或剪贴板；暂定文字只是显示，断了就清掉并提示，不会把半句当最终结果。
+
+## 说的链路
+
+回答文字按 `SentenceSplitter` 的句/短句切开，**顺序**送入豆包的 `speech_text_buffer.commit`：前一句收到 `response.done` 再送下一句。实测同一条连接里并发送多句会互相打架（后送的文字没有声音），顺序送则音频连续。每个 `response.output_audio.delta` 解出来就交给现有 `SpeechOutput` 播放，不等整段。
+
+打断：`SpeechController.stop()` → `ReplyStreamer.stop()` 取消工作协程、发 `response.cancel` 并关闭播放；之后到达的音频块被丢弃，不进入播放。现有口播分句、Playback token、onTtsStart/Done/Stop 都复用；不需要的是整句合成缓存（实时链路不做缓存）和「合成完再播」的等待。
+
+## 第 0 步：真实接口验证记录（2026-12-12，官方 Key）
+
+密钥运行时从任务指定的文件读取，未打印、未写入仓库。音频用官方示例 `eng_ddc_itn.wav`（14.35 s，实为中文）和一节由豆包朗读生成、含口语词的 12.24 s 片段；以 16 kHz、20 ms 一包按实时节奏上传。请求头 `X-Api-Key`，地址 `wss://openspeech.bytedance.com/api/v3/speech-to-text/realtime`，模型 `seed-asr-realtime-2.0`。
+
+| 项 | 实测 |
+| --- | --- |
+| 中间结果事件 | `conversation.item.input_audio_transcription.partial`，字段 `partial_transcript`（不是 `transcript`）。内容是**当前这一句的整段暂定文字**，后续 partial 会整体替换。 |
+| 首字延迟 | 首包到首个 partial 约 **0.84–1.50 s**（`delay=high`，VAD 与服务端解码开销；不同片段在 0.9 s 上下）。 |
+| 前面的字是否会被改写 | 会。实测同一句里“再/在”被改过一次，标点也会在定稿时改变；最终 `completed` 可能与最后一条 partial 不同。 |
+| 句子定稿事件 | `conversation.item.input_audio_transcription.completed`，字段 `transcript`；与 `input_audio_buffer.committed`、`conversation.item.done` 顺序出现。 |
+| 断句由谁做 | 默认 `turn_detection.type=server_vad`，服务端发 `speech_started` / `speech_stopped` 自动分句（800 ms 静音）。可设为 `turn_detection: null` 关掉 VAD、由客户端 `input_audio_buffer.commit` 断句。我们选服务端 VAD，并在松手时发 `session.close` 强制定稿尾句。 |
+| 手动分句的坑 | 对 14.35 s、中间有长停顿的片段，只在最后发一次 `commit`，最终只得到第一句，尾段没进 `completed`；发 `session.close` 能强制提交尾句，但已丢的中段没有补回。因此不用“整段最后 commit 一次”。短句手动 commit 正常。 |
+| `enable_ddc`（语义顺滑） | 位置是 `extension.request.enable_ddc`。对含“嗯、那个、我们我们、这个这个”的片段：开 DDC 后第二句开头的“嗯，”被去掉，但第一句的“嗯，那个，”和“我们我们”“这个这个”仍在。**只能轻微去口语词，不能把整段话重写干净**；首字延迟没有明显增加（0.84 s 对 0.90 s，属噪声）。因为设计表要求“不整理”，本轮保持关闭。 |
+| `transcription.delay` | `low/medium/high`；实测同一片段在 `high` 首 partial 约 0.9 s，`medium` 约 0.86 s，`low` 约 1.2 s（受句首轻声影响，量级相同）。选默认 `high`，准确率优先。 |
+| 说：首包与并发 | 一次 `speech_text_buffer.commit` 送整句，首包约 **0.38–0.43 s**；同一条连接上若上一句 `response.done` 前再送下一句，后送的文字没有声音；改为逐句等 `response.done` 后，三句共 5.93 s 音频完整。 |
+| 真实一次整句 | 12.24 s 含口语词片段：首个 partial 在首包后约 0.90 s；最终 `completed` 为“嗯，那个，我们今天讨论一下报销单的流程。嗯，就是说超过5000元还要财务复核，我们我们就把这个这个时间定下来吧。”——可见不整理时的真实上限。 |
+
+## 不做什么
+
+- 不让豆包作答，不把它的回答接进对话模型或工具。
+- 不改「语音与朗读」链路的整段听写、整理、分句 TTS 行为。
+- 不动 Android；实时开关只在桌面出现。
+- 不引入新依赖。
+
+## 笔迹批注
+
+批注语音在实时语音设置下也走同一条豆包听写（整段录好后仍通过同一个 `DoubaoRealtime.listen` 送入、取定稿），不再走整段式 `BoundAudioGateway`；两种设置下都是“同一家服务、同一种听”，不会一半实时一半整段。
