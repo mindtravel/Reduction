@@ -44,4 +44,7 @@ class DoubaoSpeech(
         val current = synchronized(lock) { session.also { session = null } } ?: return
         current.cancel()
     }
+
+    /** The sentence currently on the wire, so a test can assert its reader really exits. */
+    internal fun currentSession(): DoubaoRealtime.Speak? = synchronized(lock) { session }
 }
