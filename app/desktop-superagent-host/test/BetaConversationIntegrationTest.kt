@@ -94,7 +94,8 @@ class BetaConversationIntegrationTest {
             val reply = StructuredReply.parse(callbacks.completed.single())
             assertEquals(StructuredReply("第一张卡可以合并。", "整理好了。", "第一张卡可以合并。"), reply)
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
-                "search_cards", "read_card", "submit_reply"), gateway.toolNames.single().toSet())
+                "search_cards", "read_card", "submit_reply", "read", "workspace_summary"),
+                gateway.toolNames.single().toSet())
             val history = runtime.inbox.messages(runtime.masterId, SessionBox.history)
                 .map { it.message() }
             assertTrue(history.any { it.optString("role") == "tool" && it.optString("content") == ModelText.text("tool/submit_reply/success") })

@@ -63,7 +63,7 @@ class ToolAuthorizationTest {
     }
 
     @Test fun theMainReadOnlyGroupsCannotReachTheWriteGroup() {
-        val main = grant("card.read", "workspace.read", "harness.main.read")
+        val main = TicketGrant(groups = TicketGrant.READ_ONLY_GROUPS)
         assertEquals(ToolDecision.Allowed, ToolAuthorization.decide(main, cardRead(), "read_card", setOf("card.read", "card.mutate")))
         val write = ToolAuthorization.decide(main, cardWrite(), "card", setOf("card.read", "card.mutate"))
         assertEquals(ToolDenial.GROUP_NOT_GRANTED, (write as ToolDecision.Denied).reason)

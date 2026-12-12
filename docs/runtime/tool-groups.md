@@ -1,6 +1,6 @@
 # 工具组与唯一的授权判断
 
-你装了一个搜索插件，执行者马上就能搜索；主会话是只读的，所以它拿不到写卡片那一组。插件说清楚自己提供哪些工具、各自读还是写，宿主把它们收成“组”；工单接受时只带组名，不再抄一份工具名单。真正放行前只问一个函数：“这份工单授权、这个工作区授权，对这个工具放不放行？”
+你装了一个搜索插件，执行者马上就能搜索；主会话是只读的，所以它拿不到写卡片那一组，但拿得到读工作区那一组。插件说清楚自己提供哪些工具、各自读还是写，宿主把它们收成“组”；工单接受时只带组名，不再抄一份工具名单。真正放行前只问一个函数：“这份工单授权、这个工作区授权，对这个工具放不放行？”
 
 这一页先讲人看到的操作，再讲组怎么起、判定怎么走、旧数据怎么读。代码只落在 `runtime/**`；插件、桌面宿主和 Android 的迁移在后续任务里按这里的接口接入。
 
@@ -47,7 +47,7 @@ stateDiagram-v2
 
 | 边 | 能区分结果的证据 |
 | --- | --- |
-| TG01 | `ToolGroup.of(...)` 的成员等于插件交出的工具名；`card.read` 与 `card.mutate` 是两个 id，harness 组带角色、MCP 组带服务器。 |
+| TG01 | `ToolGroup.of(...)` 的成员等于插件交出的工具名；`card.read` 与 `card.mutate` 是两个 id，harness 组带角色、MCP 组带服务器；`workspace.read` 的成员是 `read` 和 `workspace_summary`，`shell` 不在其中。 |
 | TG02 | `TicketGrant.toJson()` 带 `groups`，重新 `fromJson` 后 `groups` 逐项相同；工单不再写工具名单。 |
 | TG03 | `ToolAuthorization.decide(...)` 返回 `Allowed`，因为工单组匹配且工作区没有禁用。 |
 | TG04 | 同一个已授予组，只要 `WorkspaceGrant.denyTools` 含该工具，`decide` 就返回 `Denied(WORKSPACE_DENIED)`；工作区禁用压过组。 |
@@ -61,11 +61,25 @@ stateDiagram-v2
 ## 组的标识怎么起
 
 - **普通提供方：`<provider>.read` 或 `<provider>.mutate`。** 读风险进 `read`，写和不逆风险进 `mutate`。例如 `card.read`、`card.mutate`、`workspace.read`、`plugin.mutate`。
-- **同一提供方读写必须拆两组。** 主会话只带 `card.read`、`workspace.read`、`harness.main.read` 这类只读组，因此拿不到 `card.mutate`。`search_cards`/`read_card` 在 `card.read`，`card`/`card_files`/`organize_cards` 在 `card.mutate`。
+- **同一提供方读写必须拆两组。** 主会话只带 `harness.main.read`、`card.read`、`workspace.read` 这三个只读组，因此拿不到 `card.mutate` 和 `workspace.mutate`。`search_cards`/`read_card` 在 `card.read`，`card`/`card_files`/`organize_cards` 在 `card.mutate`；`read`/`workspace_summary` 在 `workspace.read`，`shell` 在 `workspace.mutate`。
 - **harness 组随角色自带：`harness.<角色>.read|mutate`。** 主会话和执行者各按自己的角色声明得到组，不另抄一份编排工具名单。执行者的组还包含引擎旁路加入的 `skill`（读取当前会话已注册的技能）；主会话没有它，工作区 `denyTools` 含 `skill` 时执行者既看不到也调不了。
 - **MCP 一台服务器一组：`mcp.<服务器>.read|mutate`。** 服务器名进入 id，两个服务器不会因为都叫 `mcp` 而混成一组。
 - **成员由注册方给出。** `ToolGroup.of(tools)` 直接取 `ChatTool.metadata` 的提供方和风险，成员就是这些工具自己的名字；组里不允许再出现第二份手写成员表。`ToolGroupCatalog` 一个组 id 只保留一份成员，重复注册不同成员会被拒绝。
 - **未知组一律拒绝。** 判定函数要求传入已注册的组 id 集合；工单或工具声明了一个没注册的组，不会因为“名字像是自己的”而放行。
+
+## 主会话读工作区
+
+主会话和执行者共用 `WorkspaceReadTool` 与 `WorkspaceSummaryTool`，也共用 `workspace.read` 组。区别只在范围：执行者按工单写着的工作区读写，主会话对**全部授权文件夹只读**。它没有 `shell`、`card`、`todo`，也没有 `workspace.mutate`；写和跑命令仍然只能派工。
+
+读工作区时按**工作区名**访问，不出现磁盘绝对路径。根引用仍是现有的 `workspace/source`：
+
+- 根引用 `workspace/source` 列出工作区名（每页 40 个，`nextOffset` 续读），每一项是目录，引用形如 `workspace/source/path/<工作区名>`。
+- 目录和文件沿用同一套引用形状：`workspace/source/path/<工作区名>/<相对路径>`；续读用返回的 `workspace/source/version/<摘要>/<工作区名>/…`。
+- 工作区名不存在或不在授权里时返回“工作区不存在或未授权”，不会退回去读别的目录。
+- 应用私有目录和密钥类文件名沿用 `WorkspaceSourcePages` 的排除：`.git`、`.ssh`、`.env`（样例除外）、`*.key`、`*.pem`、`*.sqlite3` 等既不出现在列表里，也不能按引用读到。
+- 授权里含盘根（`C:\`、`D:\` 这类）时，列目录只列一层、按页返回，不递归扫描；多个授权文件夹在根引用里按名字并列，互不遮挡。
+
+这条边没有新增状态：主会话的启动、派工和旁支状态不变，变的只是 `READ_ONLY_GROUPS` 里多了一个已注册的 `workspace.read`。
 
 ## 旧格式与降级
 
@@ -80,7 +94,7 @@ stateDiagram-v2
 
 `runtime/tool/test/registry/ToolAuthorizationTest.kt` 用实际的 `ToolGroup`、`TicketGrant` 和判定函数产生 TG01–TG08 的记录，写到 `runtime/tool/build/tool-groups-trace.json`，再由 [`dev/checks/runtime/tool/tool-groups.mjs`](../../dev/checks/runtime/tool/tool-groups.mjs) 从本页“授权判定”一节读取状态图，交给[通用状态机套件](../../dev/checks/support/model/README.md) 的 `verifyCoverage` 核对每条可达边，并故意改错一个观测值确认比较器会拒绝。
 
-`runtime/loading/test/tool/ToolGroupTest.kt` 核对组 id、读写拆分、harness 角色、MCP 服务器和成员只来自注册；`runtime/permissions/test/TicketGrantTest.kt` 核对旧格式、未知键和组序列化。
+`runtime/loading/test/tool/ToolGroupTest.kt` 核对组 id、读写拆分、harness 角色、MCP 服务器和成员只来自注册；`runtime/permissions/test/TicketGrantTest.kt` 核对旧格式、未知键和组序列化。`app/desktop-superagent-host/test/BetaDispatchIntegrationTest.kt` 从真实的 beta 主会话请求核对：`read`/`workspace_summary` 出现在工具清单里，能按工作区名读到文件，写组仍以 `GROUP_NOT_GRANTED` 拒绝，未授权文件夹和私有文件读不到，盘根列目录分页返回。
 
 ## 后续迁移
 
