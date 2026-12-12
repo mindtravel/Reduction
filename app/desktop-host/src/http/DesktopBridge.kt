@@ -186,6 +186,7 @@ internal class DesktopBridge(
             }
         }
         "resolveCardLink" -> cards.resolveLink(args.getString(0))
+        "deleteCardFolder" -> cards.deleteFolderRequest(args.getString(0))
         "listTrashedCards" -> cards.trashListJson()
         "attachCardFile", "attachTextFile" -> { cards.attachFile(args.getString(0),args.getString(1),Base64.getDecoder().decode(args.getString(2))); true }
         "stageCardAttachment" -> cards.stageAttachment(args.getString(0), args.getString(1), Base64.getDecoder().decode(args.getString(2)))

@@ -117,6 +117,56 @@ export function chooseCardDestination(card, path, cards, moved, notify) {
   dialog.showModal();
 }
 
+const FOLDER_DELETE_PREFIX = 'reduction.card.folderDelete:';
+
+/** The stored request for a folder delete whose receipt never arrived, if there is one. */
+export function pendingFolderDelete(folder) {
+  try {
+    const raw = localStorage.getItem(FOLDER_DELETE_PREFIX + folder);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+const folderDeleteReasons = {
+  locked: '文件夹里有程序写入的卡片（如「计划」），不能删除',
+  editing: '正在编辑这个文件夹里的卡片，请先保存或离开再删除',
+  outside_scope: '只能删除授权目录下的文件夹',
+  operation_conflict: '这次删除用了不同的文件夹，请重新操作',
+  invalid: '文件夹名称无效',
+  not_found: '文件夹已不存在',
+};
+
+/**
+ * Deletes a whole folder through the one host transaction. A saved request with the same folder
+ * is retried with its original operation ID, so a lost receipt never deletes anything twice.
+ */
+export function deleteFolderWithReceipt(folder, editing, notify) {
+  const scope = currentCardWriteScope();
+  if (!scope) { notify('个人库暂未就绪，本次操作尚未提交'); return { status: 'unavailable' }; }
+  let pending = pendingFolderDelete(folder);
+  if (pending && pending.scope !== scope) pending = null;
+  const request = pending ?? { folder, operationId: crypto.randomUUID(), scope, editing: editing || undefined };
+  if (!pending) {
+    try { localStorage.setItem(FOLDER_DELETE_PREFIX + folder, JSON.stringify(request)); }
+    catch { notify('无法在本机保存提交记录，请重试'); return { status: 'storage_error' }; }
+  }
+  let result;
+  try { result = JSON.parse(callBridge('deleteCardFolder', JSON.stringify(request))); }
+  catch { result = null; }
+  if (!result || typeof result.status !== 'string') {
+    notify('操作结果待核对，可在文件夹菜单重试');
+    return { status: 'pending' };
+  }
+  if (result.status === 'scope_changed') {
+    notify('个人库已变化，请返回原来的库核对操作结果');
+    return { status: 'scope_changed' };
+  }
+  localStorage.removeItem(FOLDER_DELETE_PREFIX + folder);
+  if (result.status === 'deleted-folder') return { status: result.status, count: Number(result.count) || 0 };
+  notify(folderDeleteReasons[result.status] || '删除失败，请重试');
+  return { status: result.status };
+}
+
 export function openCardTrash(refresh, notify) {
   const dialog = sheet('回收站');
   const pending = document.createElement('div');

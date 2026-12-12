@@ -131,6 +131,9 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
         transaction { moveCard(id, toFolder, toTitle, expectedRevision, operationId) }
     fun trashCard(id: CardId, expectedRevision: String, operationId: String) =
         transaction { trashCard(id, expectedRevision, operationId) }
+    fun trashFolder(folder: String, operationId: String,
+                    request: org.json.JSONArray = org.json.JSONArray(listOf("delete-folder", folder))) =
+        transaction { trashFolder(folder, operationId, request) }
     fun restoreCard(trashId: String, operationId: String, toFolder: String? = null, toTitle: String? = null) =
         transaction { restoreCard(trashId, operationId, toFolder, toTitle) }
 

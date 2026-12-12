@@ -93,6 +93,7 @@ const contractScripts = {
   'chat-composer': '../plugin/standard/ui/chat-composer-contract.mjs',
   'card-directory': '../plugin/standard/ui/card-directory-folding.mjs',
   'card-directory-workspaces': '../plugin/standard/ui/card-directory-workspaces.mjs',
+  'card-folder-delete': '../plugin/standard/ui/card-folder-delete.mjs',
   'shared-model-settings': '../plugin/standard/settings/shared-model-settings-ui.mjs',
   'voice-service-choice': '../plugin/standard/voice/voice-service-choice-ui.mjs',
   'mika-settings': './application/plugin-tools/mika-settings-contract.mjs',

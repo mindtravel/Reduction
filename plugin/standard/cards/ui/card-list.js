@@ -1,4 +1,5 @@
 import { firstLevelFolderNames, decorateFolderRow } from '../../ui/folder-row-decorations.js';
+import { LONG_PRESS_MS } from '../../core/state.js';
 
 /** The cards as a tree of folders: each folder holds its own cards and the folders inside it. */
 function folderTree(cards, mounts, extraFolders) {
@@ -145,6 +146,44 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
       }
     });
   }
+  // Right-click, touch long press or the menu key opens the folder's only action.
+  function bindFolderMenu(head, path, workspace) {
+    let timer = null, origin = null, suppressClick = false;
+    const cancel = () => { clearTimeout(timer); timer = null; origin = null; };
+    head.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      actions.folderMenu(head, path, workspace, event.clientX, event.clientY);
+    });
+    head.addEventListener('keydown', event => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+      event.preventDefault();
+      const box = head.getBoundingClientRect();
+      actions.folderMenu(head, path, workspace, box.left, box.bottom);
+    });
+    head.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'mouse' || event.button !== 0) return;
+      origin = {x:event.clientX, y:event.clientY};
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!origin) return;
+        suppressClick = true;
+        origin = null;
+        actions.folderMenu(head, path, workspace, event.clientX, event.clientY);
+        setTimeout(() => { suppressClick = false; }, 600);
+      }, LONG_PRESS_MS);
+    });
+    head.addEventListener('pointermove', event => {
+      if (origin && (Math.abs(event.clientX - origin.x) > 10 || Math.abs(event.clientY - origin.y) > 10)) cancel();
+    });
+    head.addEventListener('pointerup', cancel);
+    head.addEventListener('pointercancel', cancel);
+    head.addEventListener('click', event => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
   function draw(parent,folder,depth) {
     if(folder.mount) source(parent,folder.path,'','原件',depth,'mount');
     for(const {card,leaf} of folder.cards) {
@@ -169,6 +208,7 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
         count.textContent = String(inner.count);
         head.append(count);
       }
+      if (actions.folderMenu) bindFolderMenu(head, inner.path, decorated);
     }
   }
   const fragment = document.createDocumentFragment();

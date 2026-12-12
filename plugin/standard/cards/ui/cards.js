@@ -86,7 +86,7 @@ function syncMemoView() {
   catch { state.memo = null; }
 }
 
-import { chooseCardDestination, deleteCardWithReceipt, openCardTrash } from './card-lifecycle.js';
+import { chooseCardDestination, deleteCardWithReceipt, openCardTrash, deleteFolderWithReceipt, pendingFolderDelete } from './card-lifecycle.js';
 
 function cardPath(id = state.cardName) {
   return state.cards.find(card => card.id === id)?.name || '';
@@ -323,11 +323,107 @@ function renderList() {
   catch { openedSources=new Set(); }
   renderCardList(ui.els.cardList, state.cards, state.cardShortcuts,
     opened, { openDocument: reference => openDocument(reference, { saveDraft: true, activatePage: false }),
-      readDirectory: readSourceDirectory, openedSources, rememberFolders() {
+      readDirectory: readSourceDirectory, openedSources, folderMenu: openFolderMenu,
+      rememberFolders() {
       localStorage.setItem(OPEN_KEY,JSON.stringify([...opened]));
       localStorage.setItem(SOURCE_OPEN_KEY,JSON.stringify([...openedSources]));
     } });
   ui.refreshCardLibrarySync();
+}
+
+const FOLDER_MENU_CLASS = 'card-folder-actions';
+
+function closeFolderMenu() {
+  document.querySelector('.' + FOLDER_MENU_CLASS)?.remove();
+}
+
+/** The folder row's only action: delete the folder (desktop right-click, touch long press or menu key). */
+function openFolderMenu(anchor, folder, workspace, x, y) {
+  closeFolderMenu();
+  const menu = document.createElement('dialog');
+  menu.className = FOLDER_MENU_CLASS;
+  menu.setAttribute('aria-label', '文件夹操作');
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.textContent = pendingFolderDelete(folder) ? '重试删除文件夹' : '删除文件夹';
+  item.onclick = () => { menu.close(); requestDeleteFolder(folder, workspace); };
+  menu.append(item);
+  menu.addEventListener('close', () => menu.remove(), {once:true});
+  menu.onclick = event => { if (event.target === menu) menu.close(); };
+  document.body.append(menu);
+  const width = Math.min(260, innerWidth - 8);
+  menu.style.left = Math.max(4, Math.min(x, innerWidth - width - 4)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, innerHeight - 60)) + 'px';
+  menu.showModal();
+  item.focus({ preventScroll: true });
+}
+
+function cardsUnderFolder(folder) {
+  return state.cards.filter(card => card.name === folder || card.name.startsWith(folder + '/'));
+}
+
+function requestDeleteFolder(folder, workspace) {
+  const cards = cardsUnderFolder(folder);
+  if (!cards.length) { ui.toast('这个文件夹里没有卡片'); return; }
+  // The open editor reports its unsaved card; the host rejects the whole delete if it is inside.
+  const editingPath = editing() && hasUnsavedCardDraft() ? cardPath(state.cardName) : '';
+  confirmDeleteFolder(folder, cards.length, workspace, editingPath);
+}
+
+function forgetDeletedFolder(folder) {
+  const opened = openFolders();
+  let changed = false;
+  for (const path of [...opened]) {
+    if (path === folder || path.startsWith(folder + '/')) { opened.delete(path); changed = true; }
+  }
+  if (changed) localStorage.setItem(OPEN_KEY, JSON.stringify([...opened]));
+}
+
+function confirmDeleteFolder(folder, count, workspace, editingPath) {
+  const name = folder.split('/').pop();
+  const dialog = document.createElement('dialog');
+  dialog.className = 'card-lifecycle-dialog';
+  dialog.setAttribute('aria-label', '删除文件夹');
+  const heading = document.createElement('h2');
+  heading.textContent = '删除文件夹';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'text-btn';
+  close.textContent = '关闭';
+  close.onclick = () => dialog.close();
+  const header = document.createElement('header');
+  header.append(heading, close);
+  const text = document.createElement('p');
+  text.textContent = '删除「' + name + '」及其中 ' + count + ' 张卡片？可在回收站恢复。';
+  dialog.append(header, text);
+  if (workspace) {
+    const note = document.createElement('p');
+    note.textContent = '不影响磁盘上的工作区文件夹和它的授权。';
+    dialog.append(note);
+  }
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.className = 'text-btn';
+  confirm.textContent = '删除';
+  confirm.onclick = () => {
+    const result = deleteFolderWithReceipt(folder, editingPath, ui.toast);
+    if (result.status !== 'deleted-folder') { dialog.close(); return; }
+    forgetDeletedFolder(folder);
+    const openInside = state.cardName &&
+      (cardPath(state.cardName) === folder || cardPath(state.cardName).startsWith(folder + '/'));
+    if (openInside) {
+      delete state.cardTexts[state.cardName];
+      enter(CARD_PAGE_EVENTS.close);
+    }
+    dialog.close();
+    loadCards();
+    ui.toast('已将「' + name + '」及其中 ' + result.count + ' 张卡片移入回收站');
+  };
+  dialog.append(confirm);
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+  confirm.focus({ preventScroll: true });
 }
 
 const locateSourceButton = document.getElementById('cardLocate');
