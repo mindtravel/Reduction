@@ -294,9 +294,9 @@ export function handleDone(id, full) {
   }
   closeReply();
   // Only host-persisted messages carry identities eligible for a render acknowledgement.
-  const persisted = loadHistory();
+  // The history owner already took the app's copy in onHistoryChanged; the page keeps it here.
+  const persisted = state.messages;
   if (persisted.some(message => message.role === 'assistant' && message.content === text && message.diagnostic)) {
-    state.messages = persisted;
     ui.renderAll();
   }
   if (!state.speaking) ui.setStatus('');

@@ -139,6 +139,12 @@ for (const [id, script] of [
     }
   });
 }
+await stage('card-render-performance', async (evidence, log) => {
+  await runNode(['dev/checks/plugin/standard/ui/card-render-performance-contract.mjs', evidence], log);
+  const result = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));
+  assert.equal(result.status, 'passed');
+  assert.equal(result.scenarios.length, 4, 'Missing card redraw observations');
+});
 await stage('pet-reply', async (evidence, log) => {
   await runNode(['dev/checks/platform/windows/pet-reply-theme.mjs', evidence], log);
   const proof = path.join(evidence, 'verification.json');

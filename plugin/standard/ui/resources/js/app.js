@@ -158,8 +158,8 @@ window.Native = bindNativeEvents({
   // The conversation took in lines from the user's other device: drawn again, unless a reply is being written.
   onHistoryChanged() {
     composerHistoryChanged = true;
-    if (state.busy) return;
     state.messages = loadHistory();
+    if (state.busy) return;
     refreshComposerHistory(state.messages);
     ui.renderAll();
   },

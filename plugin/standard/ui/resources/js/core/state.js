@@ -47,6 +47,13 @@ export const state = {
   // Memo cards: the directory, and the one that is open, if any.
   cards: [],
   cardName: '',
+  // Facts the card page reads on every redraw. A user action or a host push writes them here;
+  // drawing a page reads them and never asks the host again.
+  cardTexts: {},
+  cardShortcuts: [],
+  cardExportFormats: [],
+  floatingCard: '',
+  memo: null,
   busy: false,
   recording: false,
   speaking: false,
