@@ -42,8 +42,10 @@ test('the first screen leaves formula, PDF, pairing and camera libraries unloade
     await page.evaluateOnNewDocument(installHost, {settings:previewSettings()});
     const started = performance.now();
     await page.goto(preview.origin + '/', {waitUntil:'load'});
-    await page.waitForSelector('#splash', {hidden:true, timeout:15000});
+    // The opening animation is part of the design; the page's own work is what happens under it.
     await page.waitForFunction(() => !!window.ReductionChatStream, {timeout:15000});
+    const readyMs = Math.round(performance.now() - started);
+    await page.waitForSelector('#splash', {hidden:true, timeout:15000});
     if (!await page.$eval('#textInput', element => element.checkVisibility())) await page.click('#micBtn');
     await page.waitForSelector('#textInput', {visible:true});
     const elapsedMs = Math.round(performance.now() - started);
@@ -55,7 +57,7 @@ test('the first screen leaves formula, PDF, pairing and camera libraries unloade
         .reduce((sum, entry) => sum + (entry.transferSize || 0), 0);
     });
     const hits = local.filter(url => deferred.some(pattern => pattern.test(url)));
-    t.diagnostic('first screen ' + JSON.stringify({requests:local.length, bytes, elapsedMs, deferred:hits}));
+    t.diagnostic('first screen ' + JSON.stringify({requests:local.length, bytes, readyMs, afterAnimationMs:elapsedMs, deferred:hits}));
     assert.deepEqual(page.previewErrors, [], 'the first screen reported page errors');
     assert.deepEqual(hits, [], 'the first screen fetched a library only later screens use');
   } finally {
