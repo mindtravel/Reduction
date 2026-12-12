@@ -59,6 +59,7 @@ export const bridgeMethods = {
   cardEditorSnapshot: ['string', 'string'],
   submitCardWrite: ['string', 'string'],
   resolveCardLink: ['string', 'string'],
+  deleteCardFolder: ['string', 'string'],
   listTrashedCards: ['string'],
   attachCardFile: ['boolean', 'string', 'string', 'string'],
   stageCardAttachment: ['string', 'string', 'string', 'string'],

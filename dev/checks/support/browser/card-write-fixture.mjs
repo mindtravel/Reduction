@@ -151,6 +151,40 @@ export function installPreviewCardWrites() {
     listTrashedCards: () => JSON.stringify(Object.entries(state.trash).map(([trashId, {card, deletedAt}]) => ({
       id:card.id, trashId, path:card.path, deletedAt,
     }))),
+    deleteCardFolder: raw => {
+      let request;
+      try { request = JSON.parse(raw); } catch { return JSON.stringify({status:'invalid'}); }
+      if (!request || !/^[0-9a-f-]{36}$/.test(request.operationId ?? '')) return JSON.stringify({status:'invalid'});
+      if (request.scope !== scope) return JSON.stringify({status:'scope_changed'});
+      const previous = state.receipts[request.operationId];
+      if (previous) return previous.raw === raw ? previous.reply : JSON.stringify({status:'operation_conflict'});
+      const mode = window.__folderDelete?.mode ?? '';
+      if (mode === 'fail') throw new Error('folder delete receipt lost');
+      const folder = typeof request.folder === 'string' ? cleanName(request.folder) : null;
+      if (!folder) return JSON.stringify({status:'invalid'});
+      const entries = catalog().filter(({card}) => card.path === folder || card.path.startsWith(folder + '/'));
+      let reply;
+      if (mode === 'locked') reply = JSON.stringify({status:'locked', folder});
+      else if (request.editing && entries.some(({card}) => card.path === request.editing))
+        reply = JSON.stringify({status:'editing', folder, path:request.editing});
+      else if (entries.some(({card}) => card.locked === true || program(card.id) || program(card.path)))
+        reply = JSON.stringify({status:'locked', folder});
+      else {
+        const trashIds = [];
+        for (const {key, card} of entries) {
+          const trashId = crypto.randomUUID();
+          state.trash[trashId] = {card, deletedAt:Date.now()};
+          delete state.cards[key];
+          trashIds.push(trashId);
+        }
+        reply = JSON.stringify({status:'deleted-folder', folder, count:trashIds.length, trashIds});
+      }
+      state.receipts[request.operationId] = {raw, reply};
+      localStorage.setItem(key, JSON.stringify({...state,
+        cards:Object.fromEntries(catalog().filter(({card}) => card.locked !== true).map(({key, card}) => [key, card])),
+      }));
+      return reply;
+    },
     submitCardWrite: raw => {
       let request;
       try { request = JSON.parse(raw); } catch { return JSON.stringify(receipt('invalid')); }

@@ -255,4 +255,72 @@ class CardRepositoryTest {
         assertTrue(cards.mediaFile(fresh) != null)
     }
 
+    @Test
+    fun deletingAFolderTrashesEverythingBelowItInOneRetryableReceipt() {
+        val cards = cards()
+        assertTrue(cards.save("旧项目", "还是文件夹本身的一张卡"))
+        assertTrue(cards.save("旧项目/需求", "需求正文"))
+        assertTrue(cards.save("旧项目/资料/术语", "术语正文"))
+        assertTrue(cards.save("工作区/x", "不能误删"))
+        val operation = java.util.UUID.randomUUID().toString()
+
+        val receipt = cards.deleteFolder("旧项目", operation)
+        assertEquals("deleted-folder", receipt.getString("status"))
+        assertEquals("旧项目", receipt.getString("folder"))
+        assertEquals(3, receipt.getInt("count"))
+        assertNull(cards.read("旧项目"))
+        assertNull(cards.read("旧项目/需求"))
+        assertNull(cards.read("旧项目/资料/术语"))
+        assertEquals("不能误删", cards.read("工作区/x"))
+        assertTrue(cards.list().none { it.name.startsWith("旧项目") })
+
+        // The same operation ID returns the original receipt; the trash is not filled twice.
+        assertEquals(receipt.toString(), cards.deleteFolder("旧项目", operation).toString())
+        assertEquals(3, org.json.JSONArray(cards.trashListJson()).length())
+
+        // Restoring one card brings its folder back; the rest can still be restored.
+        val restored = org.json.JSONArray(cards.trashListJson()).let { list ->
+            (0 until list.length()).map { list.getJSONObject(it) }
+                .single { it.getString("path") == "旧项目/需求" }
+        }
+        assertTrue(cards.restoreFromTrash(restored.getString("trashId")))
+        assertEquals("需求正文", cards.read("旧项目/需求"))
+        assertTrue(cards.list().any { it.name == "旧项目/需求" })
+        assertEquals(2, org.json.JSONArray(cards.trashListJson()).length())
+    }
+
+    @Test
+    fun folderDeletionRejectsLockedEditingOrOutOfScopeWithoutDeletingAnything() {
+        val cards = cards()
+        assertTrue(cards.save("项目/保留", "保留正文"))
+        assertTrue(cards.writeProgramCard("项目/计划", "程序写入", "待办"))
+
+        val locked = cards.deleteFolder("项目", java.util.UUID.randomUUID().toString())
+        assertEquals("locked", locked.getString("status"))
+        assertEquals("程序写入", cards.read("项目/计划"))
+        assertEquals("保留正文", cards.read("项目/保留"))
+
+        assertTrue(cards.save("编辑/a", "未保存的是界面草稿，这里只报告打开的路径"))
+        val editing = cards.deleteFolder("编辑", java.util.UUID.randomUUID().toString(), editing = "编辑/a")
+        assertEquals("editing", editing.getString("status"))
+        assertEquals("未保存的是界面草稿，这里只报告打开的路径", cards.read("编辑/a"))
+
+        val outside = cards.deleteFolder("项目", java.util.UUID.randomUUID().toString(), writePrefix = "别的目录")
+        assertEquals("outside_scope", outside.getString("status"))
+        assertEquals("保留正文", cards.read("项目/保留"))
+        assertEquals("程序写入", cards.read("项目/计划"))
+        assertTrue(org.json.JSONArray(cards.trashListJson()).isEmpty())
+    }
+
+    @Test
+    fun folderPrefixMatchingStopsAtTheDirectoryBoundary() {
+        val cards = cards()
+        assertTrue(cards.save("工作/一", "一"))
+        assertTrue(cards.save("工作区/二", "二"))
+        val receipt = cards.deleteFolder("工作", java.util.UUID.randomUUID().toString())
+        assertEquals(1, receipt.getInt("count"))
+        assertNull(cards.read("工作/一"))
+        assertEquals("二", cards.read("工作区/二"))
+    }
+
 }

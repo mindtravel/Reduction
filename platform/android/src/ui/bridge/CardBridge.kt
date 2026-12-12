@@ -68,6 +68,7 @@ class CardBridge(
         }
     }
     fun resolveCardLink(reference: String): String = cards.resolveLink(reference)
+    fun deleteCardFolder(request: String): String = cards.deleteFolderRequest(request)
     fun listTrashedCards(): String = cards.trashListJson()
 
     /** The user has read the card through and locks it as a prompt, or takes the lock off again. */

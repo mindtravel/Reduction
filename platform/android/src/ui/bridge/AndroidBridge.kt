@@ -182,6 +182,9 @@ class AndroidBridge(
     fun resolveCardLink(reference: String): String = cards.resolveCardLink(reference)
 
     @JavascriptInterface
+    fun deleteCardFolder(request: String): String = cards.deleteCardFolder(request)
+
+    @JavascriptInterface
     fun listTrashedCards(): String = cards.listTrashedCards()
 
     @JavascriptInterface

@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
+import com.mindtravel.reduction.runtime.api.card.CardNames
 import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 
@@ -357,6 +358,53 @@ class CardRepository(
         } ?: return false
         notifyChanges(listOf(receipt.cardId.value))
         return true
+    }
+
+    /**
+     * Moves every card under [folder] to the trash in one write transaction and one receipt.
+     * A repeated [operationId] returns the original receipt instead of deleting again.
+     */
+    @JvmOverloads fun deleteFolder(folder: String, operationId: String, writePrefix: String? = null,
+                                   editing: String? = null): JSONObject {
+        val path = cleanName(folder) ?: return folderDeleteResult("invalid")
+        val prefix = writePrefix?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty)
+        val editingPath = editing?.let(::cleanName)
+        val request = JSONArray(listOf("delete-folder", path, prefix ?: JSONObject.NULL, editingPath ?: JSONObject.NULL))
+        val result = store.writeTransaction {
+            trashFolder(path, operationId, request) {
+                when {
+                    prefix != null && !CardNames.isWithin(path, prefix) ->
+                        folderDeleteResult("outside_scope").put("folder", path)
+                    editingPath != null && CardNames.isWithin(editingPath, path) ->
+                        folderDeleteResult("editing").put("folder", path).put("path", editingPath)
+                    else -> list().firstOrNull { isProgramCard(it.id) && CardNames.isWithin(it.name, path) }
+                        ?.let { folderDeleteResult("locked").put("folder", path).put("name", it.name) }
+                }
+            }
+        }
+        if (result.optString("status") == "deleted-folder") {
+            val ids = result.getJSONArray("cardIds")
+            notifyChanges((0 until ids.length()).map { ids.getString(it) })
+        }
+        return result
+    }
+
+    private fun folderDeleteResult(status: String) = JSONObject().put("status", status)
+
+    /** The bridge entry: parse the folder request, check the current library, then delete the folder. */
+    fun deleteFolderRequest(raw: String): String {
+        val request = runCatching { JSONObject(raw) }.getOrNull()
+            ?: return folderDeleteResult("invalid").toString()
+        val folder = request.optString("folder").takeIf(String::isNotEmpty)
+            ?: return folderDeleteResult("invalid").toString()
+        val operationId = request.optString("operationId")
+        val uuid = runCatching { UUID.fromString(operationId) }.getOrNull()
+        if (uuid == null || uuid.toString() != operationId) return folderDeleteResult("invalid").toString()
+        val scope = request.optString("scope").takeIf(String::isNotEmpty)
+        if (scope != null && scope != cardWriteScope()) return folderDeleteResult("scope_changed").toString()
+        val writePrefix = request.optString("writePrefix").takeIf(String::isNotEmpty)
+        val editing = request.optString("editing").takeIf(String::isNotEmpty)
+        return deleteFolder(folder, operationId, writePrefix, editing).toString()
     }
 
     fun trashListJson(): String = JSONArray(store.transaction { trashIndex() }.map {

@@ -59,9 +59,8 @@ class WorkspaceCardPolicy(
 
     private fun withinWritePrefix(path: String): Boolean {
         val prefix = this.writePrefix ?: return true
-        val folder = path.trim().trimEnd('/')
         // A name prefix is not a folder boundary: "工作" must not admit "工作区/x".
-        return folder == prefix || folder.startsWith("$prefix/")
+        return CardNames.isWithin(path.trim().trimEnd('/'), prefix)
     }
 
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card)
