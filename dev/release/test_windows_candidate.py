@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import windows_candidate as windows
 import windows_checks
@@ -159,8 +159,8 @@ class WindowsCandidateTest(unittest.TestCase):
             manifest = json.dumps(dict(schema=2, releaseId=release_id, sourceVersion=source_version,
                                        channel="internal", files={"lib/desktop.jar": windows.sha(self.jar)})).encode()
             with ZipFile(path, "w") as archive:
-                archive.writestr("bundle/release-manifest.json", manifest)
-                archive.writestr("install-package.ps1", self.zip_installer)
+                archive.writestr(ZipInfo("bundle/release-manifest.json"), manifest)
+                archive.writestr(ZipInfo("install-package.ps1"), self.zip_installer)
                 archive.write(self.jar, "bundle/lib/desktop.jar")
 
         def build(command, **kwargs):

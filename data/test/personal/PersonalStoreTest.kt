@@ -8,7 +8,6 @@ import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMemo
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalPreferences
-import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.Record
 import com.mindtravel.reduction.data.storage.library.SharingPolicy
@@ -165,10 +164,10 @@ class PersonalStoreTest {
                 }
             }
             assertTrue(halfway.await(5, TimeUnit.SECONDS))
-            val read = pool.submit<PersonalSnapshot> { reader.snapshot() }
+            assertEquals(emptySet<CardId>(), reader.snapshot().cards.keys)
             finish.countDown()
             write.get(5, TimeUnit.SECONDS)
-            assertEquals(setOf(first.id, second.id), read.get(5, TimeUnit.SECONDS).cards.keys)
+            assertEquals(setOf(first.id, second.id), reader.snapshot().cards.keys)
         } finally {
             finish.countDown()
             pool.shutdownNow()
