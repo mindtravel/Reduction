@@ -186,9 +186,25 @@ class Desktop(
         val handle = personalStore.libraryId.value + "/" + id + "/" + epoch
         return com.mindtravel.reduction.runtime.config.AudioServiceBinding(handle,connection.endpoint,key,legacy)
     }
+    private fun doubaoAudioBinding(): com.mindtravel.reduction.runtime.config.DoubaoAudioBinding? {
+        val voice = integrationConfig.voiceService()
+        if (!voice.usesDoubao || voice.doubaoCredential.isBlank()) return null
+        val epoch = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((voice.doubaoCredential + "\u0000" + voice.doubaoVoice).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return com.mindtravel.reduction.runtime.config.DoubaoAudioBinding(
+            handle = personalStore.libraryId.value + "/doubao/" + epoch,
+            credential = voice.doubaoCredential,
+            voice = voice.doubaoVoice,
+            transcriptionEndpoint = com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtimeAudio.DEFAULT_TRANSCRIPTION_ENDPOINT,
+            dialogueEndpoint = com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtimeAudio.DEFAULT_DIALOGUE_ENDPOINT
+        )
+    }
     private val voiceSettings = object : com.mindtravel.reduction.runtime.config.SettingsGateway {
         override fun load()=settings.load()
-        override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
+        override fun audioHandle(service:String)=
+            if (integrationConfig.voiceService().usesDoubao) doubaoAudioBinding()?.handle.orEmpty()
+            else audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
     private val modelHttp = ModelHttp(
@@ -196,7 +212,8 @@ class Desktop(
         log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
-        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)
+        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(
+            ::audioBinding, voiceSettings::audioHandle, modelHttp, ::doubaoAudioBinding)
     private fun modelGateway() = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
         com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
             com.mindtravel.reduction.runtime.model.ModelTransports(), modelHttp

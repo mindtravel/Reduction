@@ -104,6 +104,8 @@ function installHost({settings,desktop,activity,language}) {
   const nativeFetch=fetch.bind(window);window.fetch=(input,init)=>{
    const p=new URL(typeof input==='string'?input:input.url,location.href).pathname;
    if(['/chief/questions','/chief/topics','/chief/directory'].includes(p))return Promise.resolve(new Response('[]',{headers:{'Content-Type':'application/json'}}));
+   if(p==='/chief/voice-service-settings')return Promise.resolve(Response.json({ok:true,service:'separate',revision:0,doubaoVoice:'',doubaoCredentialSet:false}));
+   if(p==='/chief/local-api-settings')return Promise.resolve(Response.json({ok:true,id:'asr',endpoint:'https://asr.example',credentialSet:false,revision:0}));
    if(p==='/task-harness' && init?.method==='POST' && Object.keys(JSON.parse(init.body)).length===0) return Promise.resolve(Response.json({kind:'superagent',active:'superagent',providers:[{id:'superagent',label:'SuperAgent'},{id:'legacy',label:'旧版 Chief'}]}));
    if(p==='/account-client')return Promise.resolve(new Response('{"status":"signed-out"}',{headers:{'Content-Type':'application/json'}}));
    return nativeFetch(input,init);

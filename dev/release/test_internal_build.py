@@ -25,21 +25,11 @@ from source_archive import inventory, unpack_source, write_ci_inputs, write_sour
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGMUibrDwMDAxMDAwMDAAAAO2gFO12e/OwAAAABJRU5ErkJggg==")
 
 
-def quick_ui_fixture(schema=3):
-    historical = ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility")
-    matrices = {
-        1: historical,
-        2: (*historical, "chat-composer"),
-        3: ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "question-inbox",
-            "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply"),
-    }
-    matrices[4] = (*matrices[3], "card-directory")
-    matrices[5] = (*matrices[4], "card-directory-workspaces")
-    matrices[6] = (*matrices[5], "dividers")
-    matrices[7] = tuple(name for name in matrices[6] if name != "question-inbox")
-    matrices[8] = (*matrices[7], "card-render-performance")
+def quick_ui_fixture(schema=None):
+    manifest = builder.quick_stage_manifest()
+    schema = manifest["current"] if schema is None else schema
     return {"schema": schema, "mode": "quick", "status": "passed",
-            "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
+            "stages": [{"id": name, "status": "passed"} for name in manifest["versions"][str(schema)]]}
 
 
 def http_frontend_fixture(jar_sha, assets):
@@ -115,118 +105,53 @@ class FrontendReportTest(unittest.TestCase):
         for scenario in frontend_fixture(self.jar_sha)["scenarios"]:
             (self.evidence / scenario["screenshots"][0]).write_bytes(PNG)
 
-    def test_quick_report_requires_the_complete_passing_matrix(self):
-        passing = quick_ui_fixture()
+    @unittest.skipUnless(shutil.which("node"), "requires Node")
+    def test_pipeline_and_verifier_share_the_one_stage_list(self):
+        manifest = builder.quick_stage_manifest()
+        current = str(manifest["current"])
+        extended = json.loads(json.dumps(manifest))
+        extended["versions"][current] = [*manifest["versions"][current], "added-check"]
+        shared = self.root / "ui-stages.json"
+        shared.write_text(json.dumps(extended))
+        pipeline = Path(builder.__file__).resolve().parents[2] / "dev/checks/integration/ui-pipeline.mjs"
+        listed = subprocess.check_output(
+            ["node", str(pipeline), "--list", "--manifest", str(shared)], text=True).split()
+        self.assertEqual(listed, extended["versions"][current])
+
+        passing = {"schema": manifest["current"], "mode": "quick", "status": "passed",
+                   "stages": [{"id": name, "status": "passed"} for name in listed]}
         self.report.write_text(json.dumps(passing))
-        self.assertEqual(builder.verify_quick_report(self.evidence), builder.sha(self.report))
+        self.assertEqual(builder.sha(self.report),
+                         builder.verify_quick_report(self.evidence, manifest_path=shared))
         stages = passing["stages"]
+        # A report that leaves out the added check is as wrong as one with an extra, duplicate or failed check.
         for override in [
-            {"schema": True}, {"mode": "full"}, {"status": "running"}, {"status": "failed"},
-            {"stages": stages[1:]}, {"stages": stages + stages[:1]},
-            {"stages": stages[:-1] + stages[:1]}, {"stages": stages[:-1] + [{"id":"unknown","status":"passed"}]},
-            {"stages": stages[:-1] + [{**stages[-1], "status":"failed"}]}
+            {"stages": [row for row in stages if row["id"] != "added-check"]},
+            {"stages": stages[1:]},
+            {"stages": stages + stages[-1:]},
+            {"stages": stages[:-1] + [{"id": "unknown", "status": "passed"}]},
+            {"stages": stages[:-1] + [{**stages[-1], "status": "failed"}]},
+            {"schema": True}, {"schema": "3"}, {"schema": 3.0}, {"schema": 0}, {"schema": None},
+            {"schema": 3}, {"mode": "full"}, {"status": "running"}, {"status": "failed"},
         ]:
             with self.subTest(override=override):
                 self.report.write_text(json.dumps({**passing, **override}))
                 with self.assertRaises(ValueError):
-                    builder.verify_quick_report(self.evidence)
+                    builder.verify_quick_report(self.evidence, manifest_path=shared)
+        # Order is not part of the contract; membership and uniqueness are.
+        self.report.write_text(json.dumps({**passing, "stages": list(reversed(stages))}))
+        self.assertEqual(builder.sha(self.report),
+                         builder.verify_quick_report(self.evidence, manifest_path=shared))
+
+    def test_quick_report_must_be_a_regular_file(self):
+        passing = quick_ui_fixture()
         real = self.root / "old-report.json"
         real.write_text(json.dumps(passing))
+        self.report.write_text(json.dumps(passing))
         self.report.unlink()
         self.report.symlink_to(real)
         with self.assertRaisesRegex(ValueError, "Missing or linked quick UI report"):
             builder.verify_quick_report(self.evidence)
-
-    def test_sealed_quick_reports_use_only_their_original_schema_matrices(self):
-        for schema in (1, 2):
-            with self.subTest(schema=schema):
-                report = quick_ui_fixture(schema)
-                raw = json.dumps(report, indent=2).encode()
-                self.report.write_bytes(raw)
-                self.assertEqual(builder.verify_quick_report(self.evidence, allow_legacy=True), builder.sha(self.report))
-                self.assertEqual(raw, self.report.read_bytes())  # Reading an archive never rewrites its report.
-                with self.assertRaises(ValueError):
-                    builder.verify_quick_report(self.evidence)
-                stages = report["stages"]
-                for change in [
-                    {"stages": stages[1:]},
-                    {"stages": stages + stages[:1]},
-                    {"stages": stages[:-1] + stages[:1]},
-                    {"stages": stages[:-1] + [{"id": "unknown", "status": "passed"}]},
-                    {"stages": stages[:-1] + [{**stages[-1], "status": "failed"}]},
-                    {"stages": stages + [{"id": "shared-model-settings", "status": "passed"}]},
-                ]:
-                    with self.subTest(change=change):
-                        self.report.write_text(json.dumps({**report, **change}))
-                        with self.assertRaises(ValueError):
-                            builder.verify_quick_report(self.evidence, allow_legacy=True)
-        self.report.write_text(json.dumps(quick_ui_fixture()))
-        with self.assertRaises(ValueError):
-            builder.verify_quick_report(self.evidence, allow_legacy=True)
-
-    def test_schema_seven_is_schema_six_without_the_question_inbox(self):
-        # The question inbox left with the two-layer chain. A report may not keep that stage under
-        # the new number, nor drop it under the old one.
-        current = quick_ui_fixture(7)
-        self.assertNotIn("question-inbox", [row["id"] for row in current["stages"]])
-        self.report.write_text(json.dumps(current))
-        self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
-        self.report.write_text(json.dumps({**quick_ui_fixture(6), "schema": 7}))
-        with self.assertRaisesRegex(ValueError, "all required passing stages"):
-            builder.verify_quick_report(self.evidence)
-        self.report.write_text(json.dumps({**current, "schema": 6}))
-        with self.assertRaisesRegex(ValueError, "all required passing stages"):
-            builder.verify_quick_report(self.evidence)
-
-    def test_each_later_schema_requires_exactly_the_stage_it_added(self):
-        # A report cannot claim a newer schema while leaving out the stage that schema introduced,
-        # nor carry that stage under an older schema number.
-        for schema, added in ((4, "card-directory"), (5, "card-directory-workspaces"), (6, "dividers"),
-                              (8, "card-render-performance")):
-            with self.subTest(schema=schema):
-                complete = quick_ui_fixture(schema)
-                self.report.write_text(json.dumps(complete))
-                self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
-                missing = {**complete, "stages": [row for row in complete["stages"] if row["id"] != added]}
-                self.report.write_text(json.dumps(missing))
-                with self.assertRaisesRegex(ValueError, "all required passing stages"):
-                    builder.verify_quick_report(self.evidence)
-                self.report.write_text(json.dumps({**complete, "schema": schema - 1}))
-                with self.assertRaisesRegex(ValueError, "all required passing stages"):
-                    builder.verify_quick_report(self.evidence)
-
-    def test_current_schema_requires_every_current_stage_and_rejects_a_retired_or_downgraded_matrix(self):
-        current = quick_ui_fixture()
-        for stage in current["stages"]:
-            for mutation in ("missing", "failed", "duplicate"):
-                with self.subTest(stage=stage["id"], mutation=mutation):
-                    report = json.loads(json.dumps(current))
-                    if mutation == "missing":
-                        report["stages"] = [row for row in report["stages"] if row["id"] != stage["id"]]
-                    elif mutation == "failed":
-                        next(row for row in report["stages"] if row["id"] == stage["id"])["status"] = "failed"
-                    else:
-                        report["stages"].append(stage)
-                    self.report.write_text(json.dumps(report))
-                    with self.assertRaises(ValueError):
-                        builder.verify_quick_report(self.evidence)
-        for schema in (1, 2):
-            report = {**quick_ui_fixture(schema), "schema": 3}
-            self.report.write_text(json.dumps(report))
-            with self.assertRaises(ValueError):
-                builder.verify_quick_report(self.evidence)
-        report = json.loads(json.dumps(current))
-        next(row for row in report["stages"] if row["id"] == "shared-model-settings")["id"] = "remote-chief-settings"
-        self.report.write_text(json.dumps(report))
-        with self.assertRaises(ValueError):
-            builder.verify_quick_report(self.evidence)
-        for invalid in (True, "3", 3.0, 0, 4, None):
-            self.report.write_text(json.dumps({**current, "schema": invalid}))
-            with self.assertRaises(ValueError):
-                builder.verify_quick_report(self.evidence)
-        # Historical producers did not promise a stage order; strict membership and uniqueness remain sufficient.
-        self.report.write_text(json.dumps({**current, "stages": list(reversed(current["stages"]))}))
-        self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
 
     def sealed_quick_fixture(self, candidate_schema, report_schema):
         identity = hashlib.sha256(f"sealed-{candidate_schema}-{report_schema}".encode()).hexdigest()

@@ -93,6 +93,23 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
 
     fun localApi(id: String): LocalApiConnection = LocalApiConnection.read(id, fileValues(), openCredential)
 
+    /** The one reader of the desktop's speech-provider choice. */
+    fun voiceService(): VoiceService = VoiceService.read(fileValues(), openCredential)
+
+    @Synchronized fun voiceServiceSettings(input: JSONObject): JSONObject {
+        val values = integrationFile.read(file)
+        val before = VoiceService.read(values, openCredential)
+        if (input.getString("action") == "read") return before.status()
+        require(input.getString("action") == "save")
+        val revision = input.opt("revision")
+        require((revision is Int || revision is Long) && (revision as Number).toLong() == before.revision) {
+            "配置已改变，请重新读取"
+        }
+        before.update(input, values, sealCredential)
+        integrationFile.save(file, values)
+        return VoiceService.read(fileValues(), openCredential).status()
+    }
+
     @Synchronized fun localApiSettings(input: JSONObject): JSONObject {
         val values = integrationFile.read(file)
         val id = input.getString("id")

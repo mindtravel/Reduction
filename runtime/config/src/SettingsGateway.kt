@@ -11,3 +11,12 @@ interface SettingsGateway {
 
 /** Native-only binding. Keep the credential out of logs, settings JSON and cached filenames. */
 class AudioServiceBinding(val handle: String, val endpoint: String, val credential: String, val legacy: Boolean)
+
+/** Desktop-only Doubao binding; [handle] changes with the credential and voice so caches cannot cross them. */
+class DoubaoAudioBinding(
+    val handle: String,
+    val credential: String,
+    val voice: String,
+    val transcriptionEndpoint: String,
+    val dialogueEndpoint: String
+)

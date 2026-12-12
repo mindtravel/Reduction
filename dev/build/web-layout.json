@@ -412,6 +412,10 @@
       "source": "plugin/standard/settings/ui/local-api-settings.js"
     },
     {
+      "url": "js/features/settings/voice-service-settings.js",
+      "source": "plugin/standard/settings/ui/voice-service-settings.js"
+    },
+    {
       "url": "js/features/settings/settings.js",
       "source": "plugin/standard/settings/ui/settings.js"
     },

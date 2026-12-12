@@ -14,6 +14,8 @@ const labels = {
   DB10:'关闭连接',
 };
 const documented = await readDocumentedMachine(documentUrl, {section:'状态', labels});
+const selection = await readDocumentedMachine(documentUrl,
+  {section:'语音服务选择', labels:{VS01:'选择豆包', VS02:'选择分开'}});
 
 const ASR_HAPPY = [
   {event:'DB01', state:'Ready'}, {event:'DB03', state:'Hearing'}, {event:'DB04', state:'Ready'},
@@ -64,4 +66,11 @@ test('negative control: a misreported state is rejected at the offending edge', 
     {event:'DB03', state:'Hearing'},
     {event:'DB04', state:'Hearing'},
   ]), /DB04.*expected Ready, observed "Hearing"/);
+});
+
+test('the voice-service choice has both documented edges', () => {
+  selection.machine.verifyCoverage([
+    [{event:'VS01', state:'Doubao'}, {event:'VS02', state:'Separate'}],
+  ]);
+  assert.match(selection.location('VS02'), /doubao-realtime\.md:\d+ \[VS02\]/);
 });
