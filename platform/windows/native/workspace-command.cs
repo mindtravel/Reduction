@@ -53,6 +53,7 @@ internal static class WorkspaceCommand {
     }
     [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
     [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string displayName, string description, IntPtr capabilities, uint count, out IntPtr sid);
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeleteAppContainerProfile(string name);
     [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr sa, string name);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int info, ref Limits value, int size);
@@ -281,6 +282,17 @@ internal static class WorkspaceCommand {
             if (args[0] == "--sid" && args.Length == 2) {
                 sid = EnsureProfile(profile);
                 Console.WriteLine(new SecurityIdentifier(sid).Value);
+            }
+            else if (args[0] == "--derive" && args.Length == 2) {
+                // Read-only lookup for reconciliation; never creates or changes the profile.
+                Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile, out sid));
+                Console.WriteLine(new SecurityIdentifier(sid).Value);
+            }
+            else if (args[0] == "--delete" && args.Length == 2) {
+                int deleted = DeleteAppContainerProfile(profile);
+                // Deleting an already absent profile is the desired end state.
+                if (deleted != 0 && deleted != unchecked((int)0x80070002) && deleted != unchecked((int)0x80070490))
+                    Marshal.ThrowExceptionForHR(deleted);
             }
             else if (args[0] == "run" || args[0] == "run-spec") {
                 Dictionary<string,string> environment = null;

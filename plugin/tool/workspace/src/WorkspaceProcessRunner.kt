@@ -48,6 +48,7 @@ class WorkspaceProcessRunner(
             .put("excluded",JSONArray(excluded.map{it.toString()})).put("timeoutMs",timeout)
             .put("identity", (access.identityRoot ?: cwd.toFile()).canonicalPath)
             .apply { access.stagingRoot?.let { put("stagingRoot", it.canonicalPath) } }
+            .apply { access.stateRoot?.let { put("stateRoot", it.canonicalPath) } }
         access.checkCurrent();signal.ensureActive()
         val process = supervisor.start()
         val output=Capture(process.inputStream,2*1024*1024);val diagnostic=Capture(process.errorStream,64*1024)

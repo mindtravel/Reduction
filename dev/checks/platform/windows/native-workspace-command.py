@@ -26,6 +26,53 @@ args, remaining = parser.parse_known_args()
 dispatcher = args.shell.resolve() / "workspace_command.py"
 os.environ["REDUCTION_GIT"] = str(args.git.resolve())
 
+_PROFILE_PREFIX = "reduction.workspace."
+_PROFILES_BEFORE = None
+
+
+def appcontainer_profiles():
+    """The AppContainer profile names this user currently owns, lower-cased by Windows."""
+    try:
+        import winreg
+    except ImportError:
+        return set()
+    storage = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Storage"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, storage) as key:
+            names = set()
+            index = 0
+            while True:
+                try:
+                    names.add(winreg.EnumKey(key, index))
+                except OSError:
+                    break
+                index += 1
+    except OSError:
+        return set()
+    return {name for name in names if name.lower().startswith(_PROFILE_PREFIX)}
+
+
+def setUpModule():
+    global _PROFILES_BEFORE
+    _PROFILES_BEFORE = appcontainer_profiles()
+
+
+def tearDownModule():
+    created = appcontainer_profiles() - _PROFILES_BEFORE
+    helper = dispatcher.with_name("ReductionWorkspace.exe")
+    for name in created:
+        guid = name.rsplit(".", 1)[-1]
+        try:
+            identity = uuid.UUID(hex=guid)
+        except ValueError:
+            continue
+        subprocess.run([str(helper), "--delete", str(identity)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    remaining = appcontainer_profiles()
+    if remaining != _PROFILES_BEFORE:
+        raise AssertionError("AppContainer profiles leaked: before=%d after=%d"
+                             % (len(_PROFILES_BEFORE), len(remaining)))
+
 if args.trace:
     # Count real broker content opens and directory enumerations. The Git executable, PID and Job are real.
     sys.path.insert(0, str(dispatcher.parent))
@@ -109,7 +156,10 @@ class NativeWorkspaceContract(unittest.TestCase):
                         break
                     time.sleep(0.05)
                 else:
-                    self.fail("The native command never reached its AppContainer job")
+                    child.kill()
+                    child.wait()
+                    self.fail("The native command never reached its AppContainer job: "
+                              + child.stderr.read().decode("utf-8", "replace"))
                 child.stdin.close()
             child.wait(timeout=20)
             out, err = child.stdout.read(), child.stderr.read()
@@ -186,6 +236,31 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertTrue(error.startswith(marker), error)
         return error[len(marker):].decode("utf-8", "replace")
 
+    def identity(self, path):
+        module = globals().get("_workspace_module")
+        if module is None:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("workspace_command_under_test", dispatcher)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            globals()["_workspace_module"] = module
+        return module.identity_guid(path)
+
+    def sid_for(self, path):
+        helper = dispatcher.with_name("ReductionWorkspace.exe")
+        return subprocess.check_output([str(helper), "--sid", str(self.identity(path))], text=True).strip()
+
+    def acl(self, path):
+        icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
+        return subprocess.check_output([icacls, path], text=True)
+
+    def reconcile(self, roots, private=None):
+        request = {"reconcile": {"stateRoot": str(self.state), "roots": roots, "private": private or []}}
+        child = subprocess.run([sys.executable, "-I", "-B", str(dispatcher)],
+                               input=json.dumps(request).encode() + b"\n", capture_output=True, timeout=60)
+        self.assertEqual(0, child.returncode, child.stderr.decode("utf-8", "replace"))
+        return json.loads(child.stdout)
+
     def assert_shell_rejected(self, mounts):
         request = self.shell_request("printf ran > /workspace/should-not-exist", mounts=mounts)
         code, output, error = self.shell_raw(request)
@@ -208,6 +283,7 @@ class NativeWorkspaceContract(unittest.TestCase):
 
     def test_shell_without_a_main_workspace_uses_the_draft(self):
         (self.work / "draft.txt").write_text("draft", encoding="utf-8")
+        before = self.acl(self.workspace), self.acl(self.also)
         output = self.shell(
             'printf written > /workspace/from-draft.txt; pwd; ls -1 /workspace; '
             'test ! -e /workspace-also && echo no-also',
@@ -218,6 +294,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn("from-draft.txt", lines)
         self.assertIn("no-also", lines)
         self.assertEqual("written", (self.work / "from-draft.txt").read_text(encoding="utf-8"))
+        # A ticket that names no workspace never touches another authorized folder.
+        self.assertEqual(before, (self.acl(self.workspace), self.acl(self.also)))
 
     def test_shell_writes_reach_the_main_workspace(self):
         self.shell('printf new > /workspace/from-ticket.txt')
@@ -523,6 +601,41 @@ class NativeWorkspaceContract(unittest.TestCase):
         second = subprocess.check_output([icacls, self.workspace], text=True)
         self.assertIn(sid, first)
         self.assertEqual(first, second)
+
+    def test_protected_subfolder_keeps_its_inherited_acl(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "support/workspace"))
+        from large_authorization import create
+        fixture = create(self.base)
+        before = self.acl(fixture.appdata)
+        record = self.command(["/bin/sh", "-ec",
+            'test ! -e "$APP_DATA_FILE" && test ! -e "$OTHER_STAGING" && echo hidden'],
+            env={"APP_DATA_FILE": str(fixture.secret), "OTHER_STAGING": str(fixture.sentinel)},
+            cwd=fixture.ticket, mounts=fixture.mounts(), excluded=fixture.excluded(),
+            staging=fixture.staging, process_env={"TEMP": str(fixture.temp), "TMP": str(fixture.temp)})
+        self.assertEqual(record["exitCode"], 0, record)
+        self.assertEqual(before, self.acl(fixture.appdata))
+        self.assertEqual("APP-DATA-SECRET", fixture.secret.read_text(encoding="utf-8"))
+
+    def test_settings_change_revokes_without_a_command(self):
+        self.shell("printf one > /workspace/one.txt")
+        sid = self.sid_for(self.workspace)
+        self.assertIn(sid, self.acl(self.workspace))
+        self.reconcile([])
+        self.assertNotIn(sid, self.acl(self.workspace))
+        self.assertNotIn("reduction.workspace." + self.identity(self.workspace).hex,
+                         appcontainer_profiles())
+        self.assertEqual([], list(self.state.glob("grants-*.json")))
+        # Revocation removes permissions, not the person's files.
+        self.assertEqual("one", (self.workspace / "one.txt").read_text(encoding="utf-8"))
+
+    def test_settings_downgrade_applies_without_a_command(self):
+        self.shell("printf first > /workspace/w.txt")
+        sid = self.sid_for(self.workspace)
+        self.reconcile([dict(path=str(self.workspace), writable=False, excluded=[])])
+        line = next(line for line in self.acl(self.workspace).splitlines() if sid in line)
+        self.assertIn("(RX)", line)
+        self.assertNotIn("(M)", line)
+        self.assertEqual("first", (self.workspace / "w.txt").read_text(encoding="utf-8"))
 
     def test_writable_readonly_and_excluded_mounts(self):
         env = dict(READ_DIR=str(self.readonly))

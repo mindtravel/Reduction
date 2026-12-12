@@ -285,6 +285,8 @@ def frame(data):
     """The one parser for both host frames: argv commands and the ticket Shell."""
     if not isinstance(data, dict):
         raise ValueError("Invalid workspace frame")
+    if "reconcile" in data:
+        return "reconcile"
     if "exitToken" in data or "outputMarker" in data:
         token = data.get("exitToken")
         if not isinstance(token, str) or not SHELL_TOKEN.fullmatch(token):
@@ -333,38 +335,37 @@ def manifest_path(state, key):
     return state / ("grants-" + digest + ".json")
 
 
-def load_manifest(state, key):
+def read_manifest(target):
     try:
-        value = json.loads(manifest_path(state, key).read_text(encoding="utf-8"))
+        value = json.loads(target.read_text(encoding="utf-8"))
         if isinstance(value, dict) and isinstance(value.get("grants"), dict):
-            return {Path(path): int(level) for path, level in value["grants"].items()}
+            return value
     except (OSError, ValueError, TypeError):
         pass
-    return {}
+    return None
+
+
+def load_manifest(state, key):
+    value = read_manifest(manifest_path(state, key))
+    if value is None:
+        return {}
+    try:
+        return {Path(path): int(level) for path, level in value["grants"].items()}
+    except (TypeError, ValueError):
+        return {}
+
+
+def write_manifest(target, workspace, grants):
+    payload = json.dumps({"schema": 3, "workspace": str(workspace) if workspace is not None else None,
+                          "grants": {str(path): level for path, level in grants.items()}},
+                         ensure_ascii=False)
+    temporary = target.with_name(target.name + "." + str(os.getpid()) + ".tmp")
+    temporary.write_text(payload, encoding="utf-8")
+    os.replace(temporary, target)
 
 
 def save_manifest(state, key, grants):
-    target = manifest_path(state, key)
-    target.write_text(json.dumps({"schema": 3, "grants": {str(path): level for path, level in grants.items()}},
-                                 ensure_ascii=False), encoding="utf-8")
-
-
-class TreeError(ValueError):
-    pass
-
-
-CURRENT_USER = None
-
-
-def current_user():
-    global CURRENT_USER
-    if CURRENT_USER is None:
-        output = subprocess.check_output([SYSTEM / "whoami.exe", "/user", "/fo", "csv", "/nh"],
-                                         stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
-        CURRENT_USER = output.decode("utf-8", "replace").strip().strip('"').split('","')[-1].strip('"')
-        if not CURRENT_USER.startswith("S-1-"):
-            raise RuntimeError("Could not read the current user identity")
-    return CURRENT_USER
+    write_manifest(manifest_path(state, key), key, grants)
 
 
 def explicit_aces(path, sid):
@@ -382,12 +383,25 @@ def explicit_aces(path, sid):
     return found
 
 
-def grant_directory(path, sid, writable):
-    mask = "(OI)(CI)" + ("M" if writable else "RX")
-    wanted = {"OI", "CI", "M" if writable else "RX"}
+def grant_entry(path, sid, writable):
+    """Add one inheritable grant on a directory, or one exact grant on a file."""
+    inherit = path.is_dir()
+    wanted = ({"OI", "CI"} if inherit else set()) | {"M" if writable else "RX"}
     if wanted in explicit_aces(path, sid):
         return False
+    mask = ("(OI)(CI)" if inherit else "") + ("M" if writable else "RX")
     acl(path, "/grant:r", "*" + sid + ":" + mask)
+    return True
+
+
+def grant_local(path, sid, writable):
+    """Grant one object without letting the entry reach its children."""
+    wanted = {"M" if writable else "RX"}
+    if wanted in explicit_aces(path, sid):
+        return False
+    # Removing the explicit ACE also withdraws the copies descendants inherited from it.
+    acl(path, "/remove:g", "*" + sid)
+    acl(path, "/grant:r", "*" + sid + (":M" if writable else ":RX"))
     return True
 
 
@@ -400,33 +414,133 @@ def revoke(path, sid, recursive=False):
         pass
 
 
-def protect(path, sid, level=None):
-    """Keep a protected folder for the person and the application, never the sandbox.
-
-    Breaking inheritance is the only way on this host to take back an inherited
-    AppContainer grant; denying the identity is not enforced by the access check.
-    """
-    acl(path, "/inheritance:r")
-    acl(path, "/grant:r", "*" + current_user() + ":(OI)(CI)F")
-    if level is not None:
-        acl(path, "/grant:r", "*" + sid + ":(OI)(CI)" + ("M" if level >= 3 else "RX"))
+def children(path):
+    try:
+        with os.scandir(path) as entries:
+            return [Path(entry.path) for entry in entries]
+    except OSError:
+        return []
 
 
 def apply_access(roots, holes, sid):
-    """Grant each root, then take the inherited grant back out of every protected folder."""
+    """Grant each root without taking the inherited ACL away from a protected folder.
+
+    A root with no protected or stricter descendant receives one inheritable ACE. When
+    the root contains a protected folder, or a read-only workspace inside a writable
+    one, the root only receives a non-inheriting grant and every first-level child is
+    granted on its own; the branch that leads to the protected path is skipped. The
+    protected folder keeps the ACL it inherited from the person's own tree, and the
+    sandbox never receives an entry on it.
+    """
     for root in sorted(roots, key=lambda path: len(path.parts)):
-        level = roots[root]
-        changed = grant_directory(root, sid, level >= 3)
-        if not changed:
+        if not exists(root):
             continue
+        level = roots[root]
+        writable = level >= 3
         inside = [hole for hole in holes if hole != root and within(hole, root)]
         stricter = [other for other, child_level in roots.items()
                     if other != root and within(other, root) and child_level < level]
-        for hole in inside:
-            if hole not in roots:
-                protect(hole, sid)
-        for child in stricter:
-            protect(child, sid)
+        if not inside and not stricter:
+            grant_entry(root, sid, writable)
+            continue
+        grant_local(root, sid, writable)
+        for child in children(root):
+            if any(within(hole, child) for hole in inside) or any(within(other, child) for other in stricter):
+                # A nested authorized workspace is granted at its own root below.
+                if child not in roots:
+                    revoke(child, sid, recursive=True)
+                continue
+            grant_entry(child, sid, writable)
+
+
+def derive_sid(helper, identity):
+    try:
+        sid = subprocess.check_output([helper, "--derive", identity], text=True,
+                                      stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                      creationflags=NO_WINDOW).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return sid if re.fullmatch(r"S-1-15-2-(?:\d+-){6}\d+", sid) else None
+
+
+def delete_profile(helper, identity):
+    result = subprocess.run([helper, "--delete", identity], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=NO_WINDOW)
+    return result.returncode == 0
+
+
+def reconcile(data):
+    """Withdraw grants and profiles that the current settings no longer authorize.
+
+    The manifests written by the command paths stay the only record of which folders
+    received an entry. Each one is checked against the current authorization; a folder
+    outside it is revoked, a downgraded folder is re-applied at its new level, and an
+    identity whose workspace is gone loses its AppContainer profile.
+    """
+    if type(data) is not dict or type(data.get("stateRoot")) is not str:
+        raise ValueError("Invalid Windows workspace reconciliation")
+    state = local(data["stateRoot"])
+    state.mkdir(parents=True, exist_ok=True)
+    roots, holes = {}, set()
+    entries = data.get("roots", [])
+    if type(entries) is not list:
+        raise ValueError("Invalid Windows workspace reconciliation")
+    for entry in entries:
+        if type(entry) is not dict or type(entry.get("path")) is not str or type(entry.get("writable")) is not bool:
+            raise ValueError("Invalid Windows workspace reconciliation")
+        path = local(entry["path"])
+        roots[path] = 3 if entry["writable"] else 2
+        excluded = entry.get("excluded", [])
+        if type(excluded) is not list or any(type(raw) is not str for raw in excluded):
+            raise ValueError("Invalid Windows workspace reconciliation")
+        holes.update(local(raw) for raw in excluded)
+    private = data.get("private", [])
+    if type(private) is not list or any(type(raw) is not str for raw in private):
+        raise ValueError("Invalid Windows workspace reconciliation")
+    holes.update(local(raw) for raw in private)
+    helper = HERE / "ReductionWorkspace.exe"
+    revoked = 0
+    for target in sorted(state.glob("grants-*.json")):
+        value = read_manifest(target)
+        if value is None:
+            continue
+        try:
+            identity = uuid.UUID(hex=target.name[len("grants-"):-len(".json")])
+        except ValueError:
+            continue
+        try:
+            grants = {Path(path): int(level) for path, level in value["grants"].items()}
+        except (TypeError, ValueError):
+            continue
+        try:
+            workspace = local(value["workspace"]) if type(value.get("workspace")) is str else None
+        except ValueError:
+            workspace = None
+        if workspace is None:
+            workspace = next((path for path in grants if identity_guid(path) == identity), None)
+        sid = derive_sid(helper, str(identity))
+        if sid is None:
+            continue
+        remaining = {}
+        for path, level in grants.items():
+            if path not in roots:
+                revoke(path, sid, recursive=True)
+                revoked += 1
+            else:
+                remaining[path] = roots[path]
+        if workspace is None or workspace not in roots:
+            for path in remaining:
+                revoke(path, sid, recursive=True)
+                revoked += 1
+            if delete_profile(helper, str(identity)):
+                target.unlink(missing_ok=True)
+            else:
+                write_manifest(target, workspace, {})
+            continue
+        apply_access(remaining, holes, sid)
+        write_manifest(target, workspace, remaining)
+    return {"reconciled": revoked}
 
 
 def safe_directory(path, label):
@@ -643,6 +757,8 @@ def run_shell(data):
 
 def run(data):
     mode = frame(data)
+    if mode == "reconcile":
+        return reconcile(data["reconcile"])
     if mode == "shell":
         run_shell(data)
         return None
@@ -696,7 +812,19 @@ def run(data):
     for root in roots:
         safe_directory(root, "Workspace folder")
     levels = {root: 3 if writable else 2 for root, writable in roots.items()}
-    apply_access(levels, holes, sid)
+    # Git verification copies sparse metadata into the private tree and never lets the
+    # sandbox open a host folder, so it must not touch or enumerate the person's folders.
+    state = None
+    previous = {}
+    if not verifying:
+        state = private_state(data) if (data.get("stateRoot") or data.get("stagingRoot")) else None
+        previous = load_manifest(state, identity) if state is not None else {}
+        apply_access(levels, holes, sid)
+        if state is not None:
+            for path in previous:
+                if path not in levels:
+                    revoke(path, sid, recursive=True)
+            save_manifest(state, identity, levels)
     with tempfile.TemporaryDirectory(prefix="reduction-command-", dir=parent) as folder:
         base = Path(folder).resolve()
         tree = base / "tree"
