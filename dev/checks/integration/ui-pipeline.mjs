@@ -161,6 +161,14 @@ const runners = {
     assert.equal(result.status, 'passed');
     assert.equal(result.scenarios.length, 4, 'Missing card redraw observations');
   },
+  'optional-model-setup': (_, log) =>
+    runNode(['dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs'], log),
+  'chat-diagnostics': async (evidence, log) => {
+    await runNode(['dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs', evidence], log);
+    const result = JSON.parse(await fs.readFile(path.join(evidence, 'chat-diagnostics.json'), 'utf8'));
+    assert.equal(result.passed, true);
+    assert(result.checks.length > 0, 'Missing chat diagnostics observations');
+  },
   'pet-reply': async (evidence, log) => {
     await runNode(['dev/checks/platform/windows/pet-reply-theme.mjs', evidence], log);
     const proof = path.join(evidence, 'verification.json');

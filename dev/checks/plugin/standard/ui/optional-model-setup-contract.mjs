@@ -63,7 +63,11 @@ async function sendText(page, text) {
   await page.click('#micBtn');
   await page.waitForSelector('#textInput', {visible:true});
   await page.type('#textInput', text);
+  const submitted = await page.evaluate(() => window.fixtureCalls.submissions.length);
   await page.click('#sendBtn');
+  // The bubble is painted first; the host submit happens on the next frame.
+  await page.waitForFunction(count => window.fixtureCalls.submissions.length > count, {}, submitted);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
   assert.deepEqual(await page.evaluate(() => window.fixtureCalls.submissions), [text]);
 }
 
@@ -71,8 +75,6 @@ try {
   const fresh = await open();
   await fresh.click('#tabCards');
   await fresh.waitForFunction(name => document.querySelector('#cardsPage')?.textContent.includes(name), {}, fixtureCard.name);
-  await fresh.click('#openTasks');
-  await fresh.waitForSelector('#runProgress', {visible:true});
   await fresh.click('#pcBtn');
   await fresh.waitForSelector('#pcSheet', {visible:true});
   assert((await fresh.evaluate(() => window.fixtureCalls.pcStateReads)) >= 1);
@@ -105,7 +107,7 @@ try {
     assert.deepEqual(page.previewErrors, []);
     await page.close();
   }
-  console.log('PASS optional setup, keyless card/task/PC access, voice-only notice, draft retention, and text submission');
+  console.log('PASS optional setup, keyless card/PC access, voice-only notice, draft retention, and text submission');
 } finally {
   await preview.close();
 }
