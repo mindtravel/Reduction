@@ -10,6 +10,12 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 const digest=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const message=(id,content)=>({id,at:1,role:'assistant',content,diagnostic:{conversationId:'conversation-1',originMessageId:'origin-1',contentDigest:digest(content)}});
 const saved=message('saved-1','已经保存 **诊断结果**');
+async function waitForPersistedDraft(page,text) {
+  await page.waitForFunction(expected=>{
+    try{return JSON.parse(localStorage.getItem('reduction.chatComposer.v2'))?.payload?.draft===expected;}
+    catch{return false;}
+  },{},text);
+}
 const seed=[saved,{id:'optimistic',at:2,role:'assistant',content:'临时输出'},
   {...message('wrong-hash','原始正文'),content:'已经变化'}];
 function installHost({seed,settings}) {
@@ -214,14 +220,18 @@ try {
   await page.evaluate(()=>{window.diagnosticFixture.rejectDrafts=true;});
   let crashText='renderer-crash-draft-sentinel-6943';
   await page.$eval('#textInput',(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},crashText);
+  await waitForPersistedDraft(page,crashText);
   evidence.outboxTrace.push({event:'DR05',state:'Pending'});
   const unconfirmed=await page.evaluate(()=>JSON.parse(localStorage.getItem('reduction.chatComposer.v2')).diagnostic.pending.at(-1));
+  assert.equal(unconfirmed.event,'saved');
   crashText+=' continued while offline';
   await page.$eval('#textInput',(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},crashText);
+  await waitForPersistedDraft(page,crashText);
   const beforeCrash=await page.evaluate(()=>JSON.parse(localStorage.getItem('reduction.chatComposer.v2')));
-  assert(beforeCrash.diagnostic.pending.some(row=>row.eventId===unconfirmed.eventId));
+  // While the earlier save is still unconfirmed, the next save keeps one pending delivery for the latest draft.
+  const pending=[...beforeCrash.diagnostic.pending].filter(row=>row.draftId===unconfirmed.draftId&&row.event==='saved').at(-1);
+  assert(pending);assert.notEqual(pending.eventId,unconfirmed.eventId);
   evidence.outboxTrace.push({event:'DR06',state:'Pending'});
-  const pending=beforeCrash.diagnostic.pending.at(-1);
   assert.equal(pending.sha256,digest(JSON.stringify(beforeCrash.payload)));
   assert(!JSON.stringify(beforeCrash.diagnostic.pending).includes(crashText));
   const context=page.browserContext(),session=await page.createCDPSession();
@@ -243,9 +253,13 @@ try {
   assert.equal(await page.$eval('#textInput',input=>input.value),crashText);
   evidence.checks.push('An actual renderer crash after rejected delivery preserves draft plus pending metadata and replays the same immutable event');
   await page.$eval('#textInput',input=>{input.value+=' next';input.dispatchEvent(new Event('input',{bubbles:true}));});
+  await waitForPersistedDraft(page,crashText+' next');
   const compacted=await page.evaluate(()=>JSON.parse(localStorage.getItem('reduction.chatComposer.v2')));
   assert(!compacted.diagnostic.pending.some(row=>row.eventId===pending.eventId));
   assert(!compacted.diagnostic.pending.some(row=>row.eventId===unconfirmed.eventId));
+  const compactedPending=[...compacted.diagnostic.pending].filter(row=>row.draftId===unconfirmed.draftId&&row.event==='saved');
+  assert.equal(compactedPending.length,1);
+  assert.equal(compactedPending[0].sha256,digest(JSON.stringify(compacted.payload)));
   evidence.outboxTrace.push({event:'DR05',state:'Pending'});
   evidence.checks.push('Only host-confirmed metadata is compacted during the next atomic business save');
   assert.deepEqual(page.previewErrors,[]);
