@@ -603,6 +603,27 @@
 
   .recording-bar .text-btn + .text-btn:not(select) { margin-left: 8px; }
 
+  /* The realtime chain's words, in the place the user is already looking. Finalized sentences
+     stay in the normal colour; only the sentence still being heard is muted. */
+  .voice-partial {
+    margin: 0 2px 9px;
+    padding: 9px 12px;
+    border-radius: 14px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: var(--type-size-body);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 6em;
+    overflow-y: auto;
+  }
+
+  .voice-partial.hidden { display: none; }
+
+  .voice-partial-tentative { color: var(--muted); }
+
   .composer-hint:empty { display: none; }
 
   .composer-hint {

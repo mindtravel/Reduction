@@ -59,8 +59,8 @@ window.Native = bindNativeEvents({
     voice.applyVoiceState(name);
   },
 
-  onVoicePartial(text) {
-    voice.showPartial(text);
+  onVoicePartial(finalized, tentative) {
+    voice.showPartial(finalized, tentative);
   },
 
   onVoiceError(message) {

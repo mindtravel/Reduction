@@ -112,6 +112,7 @@ async function runContract(id, dir, log) {
       ['send-immediate', 'chat-send-immediate.mjs'],
       ['resilience', 'chat-resilience-contract.mjs'],
       ['input-performance', 'chat-input-performance-contract.mjs'],
+      ['realtime-partial', 'realtime-partial-ui.mjs'],
     ]) {
       // Wall-clock budgets do not belong in the quick release gate; the full UI
       // pipeline and the dedicated performance contracts still measure them.
