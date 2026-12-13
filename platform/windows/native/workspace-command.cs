@@ -770,6 +770,20 @@ internal static class WorkspaceCommand {
         return PrepareExit;
     }
 
+    // A reconcile that proves some roots unwritable still tells the sandbox exactly which ones,
+    // so it can refuse every later command that names one of them before any process starts.
+    static void WriteDenied(List<PrepareException> denied) {
+        var rows = new List<object>();
+        foreach (var failure in denied)
+            rows.Add(new Dictionary<string,object> { { "path", failure.path }, { "message", failure.Message } });
+        var row = new Dictionary<string,object> {
+            { "stage", "prepare" }, { "code", "sandbox_write_denied" },
+            { "message", denied[0].Message }, { "denied", rows }
+        };
+        if (!String.IsNullOrEmpty(denied[0].path)) row["path"] = denied[0].path;
+        WriteStderr(new JavaScriptSerializer().Serialize(row));
+    }
+
     // ---- settings reconciliation and legacy cleanup ----
 
     static string ManifestPath(string state) { return Path.Combine(state, "grants.json"); }
@@ -864,13 +878,23 @@ internal static class WorkspaceCommand {
         ApplyAccess(levels, new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase));
         // Prove each writable root once, now that its grant exists: create, write and delete a
         // real file under the same restricted token a command will get. Command paths never repeat it.
+        // One failing root must not hide the others: verify every root, then report the failures.
         var verified = new List<string>();
+        var denied = new List<PrepareException>();
         foreach (var root in roots.Where(row => row.writable)) {
-            VerifyWritableRoot(root.path);
-            verified.Add(root.path);
+            try {
+                VerifyWritableRoot(root.path);
+                verified.Add(root.path);
+            } catch (PrepareException failure) {
+                denied.Add(failure);
+            }
         }
         WriteManifest(state, roots, privatePaths, verified);
         EnsureCardBin(state);
+        if (denied.Count > 0) {
+            WriteDenied(denied);
+            return PrepareExit;
+        }
         return 0;
     }
 

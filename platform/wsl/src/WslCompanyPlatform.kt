@@ -16,6 +16,8 @@ class WslCompanyPlatform(
     override fun startLinuxWorkspaceScope(bootstrap: String): Process =
         wsl.execution.launchLinuxWorkspaceScope(bootstrap)
 
-    override fun workspaceSandbox(): WorkspaceSandbox =
+    private val workspaceSandbox by lazy {
         sandboxes.create(::startLinuxWorkspaceScope, configDir)
+    }
+    override fun workspaceSandbox(): WorkspaceSandbox = workspaceSandbox
 }

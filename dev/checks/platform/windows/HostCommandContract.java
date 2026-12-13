@@ -19,6 +19,7 @@ import com.mindtravel.reduction.runtime.workspace.SandboxWire;
 import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
+import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandbox;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FilterInputStream;
@@ -34,6 +35,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import kotlin.Unit;
@@ -69,6 +71,7 @@ public final class HostCommandContract {
     private final List<File> createdRooms = new ArrayList<>();
     private volatile RecordingInputStream firstFrame;
     private final java.util.concurrent.atomic.AtomicInteger cardCalls = new java.util.concurrent.atomic.AtomicInteger();
+    private final AtomicInteger supervisorStarts = new AtomicInteger();
     private int passed;
 
     private HostCommandContract(boolean windows, String python, String supervisor, File root) {
@@ -121,6 +124,7 @@ public final class HostCommandContract {
         contract.runCase("capability", contract::existingCapabilityEntrySurvives);
         contract.runCase("ticket", contract::ticketShapedPathRuns);
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
+        contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
         contract.cleanup();
         for (String failure : contract.failures) {
             System.out.println("FAIL " + failure);
@@ -602,6 +606,69 @@ public final class HostCommandContract {
         pass("selfCheck");
     }
 
+    /** A root whose registration write check failed is refused on run, before any process starts. */
+    private void deniedRootRefusesBeforeCommand() throws Exception {
+        if (!windows) { skip("deniedRoot"); return; }
+        Room room = room("denied-root");
+        addAce(room.workspace, "S-1-1-0", "Write", "Deny");
+        try {
+            boolean rejected = false;
+            try {
+                reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)));
+            } catch (Exception expected) {
+                rejected = true;
+            }
+            if (!rejected) {
+                fail("deniedRoot", "reconcile accepted a root whose write check fails");
+                return;
+            }
+            int starts = supervisorStarts.get();
+            File blocked = new File(room.workspace, "ran.txt");
+            try {
+                runIn(room, room.workspace, "printf ran > " + shellPath(blocked), 20);
+                fail("deniedRoot", "the host ran a command in a root whose registration failed");
+                return;
+            } catch (Throwable error) {
+                boolean refused = error instanceof ToolProblem
+                        && "executor_unavailable".equals(((ToolProblem) error).getCode());
+                String message = String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT);
+                if (!refused || !message.contains(room.workspace.getCanonicalPath().toLowerCase(Locale.ROOT))) {
+                    fail("deniedRoot", "the refusal did not carry the root path: " + describe(error));
+                    return;
+                }
+            }
+            if (blocked.exists()) {
+                fail("deniedRoot", "the refused command wrote its marker");
+                return;
+            }
+            if (supervisorStarts.get() != starts) {
+                fail("deniedRoot", "a sandbox process started for the denied root");
+                return;
+            }
+            File ok = new File(room.work, "ok.txt");
+            ToolExecution result = runIn(room, room.work, "printf ok > " + shellPath(ok), 20);
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED || !ok.isFile()
+                    || supervisorStarts.get() != starts + 1) {
+                fail("deniedRoot", "a healthy root did not run after its sibling failed: " + result.getText());
+                return;
+            }
+        } finally {
+            runCatching(() -> removeAce(room.workspace, "S-1-1-0"));
+        }
+        pass("deniedRoot");
+    }
+
+    private ToolExecution runIn(Room room, File draft, String command, int timeoutSeconds) throws Exception {
+        CancelSignal signal = new CancelSignal();
+        try {
+            return shell(room, signal, draft, emptyWorkspaces(), Collections.<WorkspaceShellMount>emptyList())
+                    .executeWithOutcome(new JSONObject().put("command", command)
+                            .put("timeoutSeconds", timeoutSeconds).toString());
+        } finally {
+            signal.cancel();
+        }
+    }
+
     private static String sidFor(File path) throws Exception {
         byte[] hash = MessageDigest.getInstance("SHA-256")
                 .digest(path.getCanonicalPath().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
@@ -683,8 +750,9 @@ public final class HostCommandContract {
     private void reconcile(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
         if (!windows) return;
         long began = System.nanoTime();
-        Reconciled result = reconcileResult(room, roots, privatePaths);
-        if (result.exit != 0) throw new IllegalStateException("workspace reconciliation failed: " + result.stderr);
+        List<AuthorizedRoot> authorized = new ArrayList<>();
+        for (RootSpec root : roots) authorized.add(new AuthorizedRoot(root.path, root.writable));
+        sandbox(room).reconcile(authorized, privatePaths);
         System.out.println("     reconcile: " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) + " ms");
     }
 
@@ -746,20 +814,38 @@ public final class HostCommandContract {
     }
 
     private WorkspaceBash shell(Room room, CancelSignal signal) throws IOException {
-        return shell(room, signal, emptyWorkspaces(), Collections.<WorkspaceShellMount>emptyList());
+        return shell(room, signal, room.workspace, emptyWorkspaces(), Collections.<WorkspaceShellMount>emptyList());
     }
 
     private WorkspaceBash shell(Room room, CancelSignal signal, Function0<List<String>> workspaces,
                                 List<WorkspaceShellMount> shellMounts) throws IOException {
+        return shell(room, signal, room.workspace, workspaces, shellMounts);
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal, File draft, Function0<List<String>> workspaces,
+                                List<WorkspaceShellMount> shellMounts) throws IOException {
         File objects = new File(room.state, "objects");
         if (!objects.isDirectory() && !objects.mkdirs()) throw new IOException("cannot create " + objects);
         WorkspaceFilePolicy policy = new Policy(shellMounts);
-        WorkspaceShellInputs inputs = new WorkspaceShellInputs(room.workspace, policy,
+        WorkspaceShellInputs inputs = new WorkspaceShellInputs(draft, policy,
                 new TaskOriginals(objects, room.state), new JSONObject(), workspaces);
-        WorkspaceSandbox sandbox = new HostPlatform().workspaceSandbox();
+        WorkspaceSandbox sandbox = sandbox(room);
         return new WorkspaceBash(sandbox, signal, noop(), List.of(room.workspace, room.state),
                 room.state, inputs, () -> true, cardCommand(), never(), null, room.work, () -> java.util.Map.of("DSH_SUPERAGENT_DIR", room.work.getPath()), null,
                 room.state, 35, 300);
+    }
+
+    /** The one sandbox instance a room reconciles and runs through, so its denial state is shared. */
+    private WorkspaceSandbox sandbox(Room room) {
+        if (room.sandbox != null) return room.sandbox;
+        if (windows) {
+            room.sandbox = new WindowsWorkspaceSandbox(new Function0<Process>() {
+                @Override public Process invoke() { return startSupervisor(); }
+            }, room.base);
+        } else {
+            room.sandbox = new Sandbox();
+        }
+        return room.sandbox;
     }
 
     private void runCase(String name, Case body) {
@@ -777,6 +863,7 @@ public final class HostCommandContract {
     }
 
     private Process startSupervisor() {
+        supervisorStarts.incrementAndGet();
         List<String> command = new ArrayList<>();
         if (windows) {
             command.add(supervisor);
@@ -902,11 +989,12 @@ public final class HostCommandContract {
         final File workspace;
         final File state;
         final File work;
+        WorkspaceSandbox sandbox;
         Room(File base) { this(base, new File(base, "workspace")); }
         Room(File base, File workspace) {
             this.base = base;
             this.workspace = workspace;
-            this.state = new File(base, "state");
+            this.state = new File(base, "native-workspace");
             this.work = new File(base, "work");
         }
     }
@@ -930,10 +1018,12 @@ public final class HostCommandContract {
 
     /** Only the answers the Shell tool reads: the platform name and the fixed folder layout. */
     private final class HostPlatform implements CompanyPlatform {
+        private final WorkspaceSandbox sandbox;
+        HostPlatform(WorkspaceSandbox sandbox) { this.sandbox = sandbox; }
         @Override public boolean getWindows() { return windows; }
         @Override public File getConfigDir() { return root; }
         @Override public void openFolder(File folder) { }
-        @Override public WorkspaceSandbox workspaceSandbox() { return new Sandbox(); }
+        @Override public WorkspaceSandbox workspaceSandbox() { return sandbox; }
         @Override public File getCardProgramDirectory() { return root; }
         @Override public CardPageSlicer getCardPageSlicer() { return null; }
         @Override public Process python(String script, boolean configured) { throw new UnsupportedOperationException(); }

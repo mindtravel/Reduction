@@ -21,6 +21,10 @@ open class DesktopCompanyPlatform(
     override fun python(script: String, useConfiguredReader: Boolean) = desktop.execution.python(script, useConfiguredReader)
     override fun openFolder(folder: File) = desktop.files.openFolder(folder)
     override fun copyCardExport(file: File, usePublishedFile: Boolean) = desktop.files.copyCardExport(file, usePublishedFile)
-    override fun workspaceSandbox(): WorkspaceSandbox =
+    // One sandbox per launched platform: reconcile's write-check result lives in it, and every
+    // command must see the same instance so that result is the single copy of the fact.
+    private val workspaceSandbox by lazy {
         sandboxes.create({ error("This platform does not provide a Linux workspace scope") }, configDir)
+    }
+    override fun workspaceSandbox(): WorkspaceSandbox = workspaceSandbox
 }
