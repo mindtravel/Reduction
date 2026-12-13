@@ -27,8 +27,6 @@ object CardPrivacy {
 
     /** Markdown code and escaped literals are inert; source spans retain the authored offsets. */
     fun inspectMarkdown(source: String): Analysis = inspectHtml(markdownMask(source))
-    fun validateMarkdown(source: String) { inspectMarkdown(source) }
-    fun hasPrivateMarkdown(source: String): Boolean = inspectMarkdown(source).hasPrivate
     @JvmOverloads fun projectMarkdown(source: String, rejectMarked: Boolean = false): String =
         project(source, inspectMarkdown(source), rejectMarked)
 
@@ -323,4 +321,3 @@ object CardPrivacy {
     private val restrictedParents = setOf("table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "option", "optgroup", "ul", "ol", "dl")
     private val voidTags = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
 }
-

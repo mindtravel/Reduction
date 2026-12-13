@@ -102,7 +102,6 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.text.Collator
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -159,8 +158,9 @@ internal class DesktopSuperAgent(
     private val pendingWorkspaces = ConcurrentHashMap<String, List<String>>()
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
+    private val workspaceAccessLock = Any()
     /** The authorization snapshot the native launcher already reconciled; null means it has not run. */
-    private val reconciledWorkspaceAccess = AtomicReference<String?>()
+    private var reconciledWorkspaceAccess: String? = null
 
     private fun settings() = beta.effectiveSettings(authority.savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = authority.savedSettings()) =
@@ -539,7 +539,7 @@ internal class DesktopSuperAgent(
         }
     }
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
-    private fun reconcileWorkspaceAccess(snapshot: AppSettings) {
+    private fun reconcileWorkspaceAccess(snapshot: AppSettings) = synchronized<Unit>(workspaceAccessLock) {
         // Every ticket's draft is a folder under this one root. Register exactly it, once, so a
         // command never pays for authorization and the application's own databases beside it
         // (sessions, orchestrator, delivery) stay outside what a worker may write.
@@ -551,14 +551,17 @@ internal class DesktopSuperAgent(
         val signature = authorized.joinToString("\u0000") {
             it.root + "|" + it.writable + "|" + it.excluded.joinToString(",")
         }
-        if (reconciledWorkspaceAccess.get() == signature) return
+        if (reconciledWorkspaceAccess == signature) return@synchronized
+        // A failed reconciliation may have changed the helper's denied roots.
+        // Returning to the last successful configuration must run the check again.
+        reconciledWorkspaceAccess = null
         val protectedPaths = beta.protectedRoots(data, config)
             .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
                 authorized.map { AuthorizedRoot(File(it.root), it.writable) }, protectedPaths)
         }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
-            .onSuccess { reconciledWorkspaceAccess.set(signature) }
+            .onSuccess { reconciledWorkspaceAccess = signature }
     }
     private fun restart(registered: DesktopWorkspaceBinding) {
         val retiring = runCatching {

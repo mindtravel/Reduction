@@ -14,7 +14,3 @@ export function assistantDisplayName() {
 export function userDisplayName() {
   return configured(state.settings.pcUser) || UNNAMED_USER;
 }
-
-export function messageAuthor(message) {
-  return message && message.role === 'user' ? userDisplayName() : assistantDisplayName();
-}

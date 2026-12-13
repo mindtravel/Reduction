@@ -343,7 +343,8 @@ async function checkSettingsUi() {
   await until('English settings', () => phone('document.getElementById("settingsTitle").textContent.trim() === "Settings"'));
   assert.deepEqual(await roleLabels(), ['Assistant · Chat and dispatch', 'Worker · Does the work']);
   assert.equal(await phone('document.getElementById("assistantName").value'), '中文 fixture');
-  assert.equal(await phone('document.getElementById("petLongPress").value'), 'show-tools');
+  assert.equal(await phone('document.getElementById("petLongPress").value'),
+    (await phone('JSON.parse(Android.getPetLongPressSettings())')).selected);
   assert.deepEqual(await phone('Array.from(document.getElementById("petLongPress").options, option => option.value)'),
     (await phone('JSON.parse(Android.getPetLongPressSettings())')).options.map(option=>option.id));
   await phone(`(() => {

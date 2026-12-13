@@ -478,9 +478,13 @@ try {
     assert(facts.counts.every(count => count.folder === null), 'no folder row carries a count');
     scenarioE.push({event: 'FD01', state: 'Decorated'});
 
+    assert(await pageE.$eval('#runProgress', node => node.classList.contains('hidden')),
+      'The global task view must stay closed until requested');
+    await capture(pageE, 'all-tasks-closed');
     await pageE.click('#allTasksRow .directory-label');
     await pageE.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'tasks');
     await pageE.waitForSelector('#runRows [data-native-ticket]', {visible: true});
+    await capture(pageE, 'all-tasks-open');
     const management = await pageE.$eval('#runRows', el => ({
       text: el.innerText, heading: el.querySelector('h2')?.textContent || ''}));
     assert(management.text.includes('核对目录任务'));

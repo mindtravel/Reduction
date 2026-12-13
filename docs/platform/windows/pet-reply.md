@@ -78,3 +78,22 @@ stateDiagram-v2
 浏览器回归使用 mock WebView 消息桥、真实 `mountHtml` 和安装皮肤全包，读取实际样式、iframe 身份、选区、滚动、请求次数与点击回执。原生回归使用可注入的桌宠边界和工作区，在隔离窗口中读取实际测量结果，不依赖已折叠控件的缓存尺寸；另用挂起的 `/pet?after` 夹具验证松手或退出时请求被中止、没有遗留等待线程。验收不安装、启动或重启用户正在使用的桌宠，也不读取或写入用户私人卡库。
 
 [浏览器回归入口](../../../dev/checks/platform/windows/pet-reply-theme.mjs)直接在内存中装配当前资源，不覆盖共享生成目录。运行 `node dev/checks/platform/windows/pet-reply-theme.mjs <验收输出目录>`，得到逐皮肤截图、状态边和实际消息记录；可用 `CHROME_PATH` 指定隔离浏览器。
+
+## 气泡内阅读卡片
+
+点回答中的卡片名，就地展开只读正文。返回时保留原回答的选区和阅读位置。编辑仍交给主面板。宿主未提供预览、卡片已失效或读取失败时，沿用原有的卡片跳转。只接受当前回复中可信的点击，迟到的结果不能覆盖新回答。
+
+```mermaid
+stateDiagram-v2
+    state "阅读回复" as reply
+    state "读取卡片" as loading
+    state "阅读卡片" as card
+    [*] --> reply
+    reply --> loading: RC01 点击卡片
+    loading --> card: RC02 身份匹配并完成渲染
+    loading --> reply: RC03 无法预览转交宿主
+    card --> reply: RC04 返回原回复
+    loading --> reply: RC05 新回复取代旧请求
+```
+
+以真实点击、卡片 ID、原 iframe 身份、滚动位置、宿主回执及迟到响应后的正文为证据。切换皮肤不重新读取卡片。

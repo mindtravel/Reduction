@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.standard.voice.realtime
 
 import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.RealtimePlaybackClock
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import kotlinx.coroutines.CompletableDeferred
@@ -428,7 +429,7 @@ class GptRealtimeSessionContractTest {
         override fun cancel() { running = false }
     }
 
-    private class FakeOutput : SpeechOutput, GptRealtimeSession.PlaybackClock {
+    private class FakeOutput : SpeechOutput, RealtimePlaybackClock {
         var starts = 0
         var stops = 0
         var finishes = 0

@@ -59,20 +59,6 @@ object WorkerExecutionReceipt {
     private val IMAGE_MARK = Regex("\\n=====IMAGE (SKIPPED )?([A-Za-z0-9._-]+)(?: (image/[a-z]+))?=====\\n")
     const val MAX_IMAGES = 4
 
-    /** Withhold an unterminated stdout line while the executor can still append bytes. */
-    fun eventFrames(bytes: ByteArray, terminal: Boolean): String = buildString {
-        var start = 0
-        var seq = 1
-        for (end in bytes.indices) {
-            if (bytes[end] == 10.toByte()) {
-                appendLine("EVENT64 ${seq++} " + Base64.getEncoder().encodeToString(bytes.copyOfRange(start, end)))
-                start = end + 1
-            }
-        }
-        if (terminal && start < bytes.size)
-            appendLine("EVENT64 $seq " + Base64.getEncoder().encodeToString(bytes.copyOfRange(start, bytes.size)))
-    }
-
     /** Reads launcher controls and numbered executor frames. */
     fun parse(output: String, capturedReceipt: Boolean = false): Progress {
         // Pictures come last, each under a line of its own; what is before them is as it always was.

@@ -35,8 +35,7 @@ export function refreshLibraryState(connection) {
   }
   const library = status?.state ?? callBridge('pcLibraryState');
   const current = callBridge('pcState');
-  const accountState = accountConnectionStatus.has(connection) || accountConnectionStatus.has(current);
-  let transport = detail?.state ?? (accountState ? current ?? connection : current ?? connection);
+  let transport = detail?.state ?? current ?? connection;
   if (!document.documentElement.classList.contains('desktop-client') && ['connected','account-connected'].includes(transport) &&
       (!Number.isFinite(detail?.checkedAt) || !(detail.validForMs > 0))) transport = 'checking';
   const labels = {
@@ -51,6 +50,8 @@ export function refreshLibraryState(connection) {
   const verified = transport === 'connected' && Number.isFinite(detail?.checkedAt) ?
     ' · ' + new Date(detail.checkedAt).toLocaleTimeString() : '';
   if (label) ui.setPcStatus(route + label + verified, transport === 'connected' ? 'ok' : undefined);
+  const summary = document.getElementById('computerState');
+  if (summary) summary.textContent = label || '查看连接';
   ui.setPcConnection(transport, detail);
   const showProgress = !transport || !['disconnected','stopped','account-disconnected'].includes(transport);
   ui.setPcLibraryState(library && !showProgress ? 'waiting' : library, showProgress ? status : null);

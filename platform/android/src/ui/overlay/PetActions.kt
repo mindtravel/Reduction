@@ -49,6 +49,26 @@ internal class PetActions(private val context: Context, private val windows: Win
 
     fun minimumRecordingY(area: Rect): Int = area.top + recordingHeight + dp(8)
 
+    fun showHold(anchor: WindowManager.LayoutParams, area: Rect) {
+        close()
+        val group = newBar()
+        val width = minOf(dp(240), area.width())
+        group.addView(newLabel("松开发送 · 上滑取消 · 横滑附图"), width, recordingHeight)
+        attach(group, anchor, area, width, recordingHeight, width / 2)
+    }
+
+    fun highlight(intent: HoldIntent) {
+        val label = bar?.getChildAt(0) as? TextView ?: return
+        val next = when (intent) {
+            HoldIntent.SEND -> "松开发送 · 上滑取消 · 横滑附图"
+            HoldIntent.CANCEL -> "松手取消"
+            HoldIntent.SCREEN -> "松手后授权截屏并发送"
+        }
+        if (label.text == next) return
+        label.text = next
+        label.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
     fun showRecording(anchor: WindowManager.LayoutParams, area: Rect, cancel: () -> Unit) {
         close()
         val group = newBar()

@@ -36,14 +36,3 @@ interface DiagnosticCapture {
     fun interrupted(reason: String)
     fun finish(): JSONObject
 }
-
-/** Publication and inspection required by a transactional diagnostic outbox. */
-interface DiagnosticRecorder {
-    fun context(traceId: String = UUID.randomUUID().toString(), component: String,
-                businessRefs: JSONObject = JSONObject(), parentSpanId: String? = null,
-                links: JSONArray = JSONArray(), spanId: String = UUID.randomUUID().toString()): DiagnosticSpan
-    fun publish(prepared: JSONObject): JSONObject?
-    fun readTrace(traceId: String): JSONArray
-    fun readEvidence(reference: JSONObject): ByteArray
-    fun hasStoredTrace(traceId: String): Boolean
-}

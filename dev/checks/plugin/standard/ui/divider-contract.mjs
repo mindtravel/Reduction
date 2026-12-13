@@ -179,16 +179,47 @@ async function runScenario(preview, view, skin) {
       localStorage.setItem('reduction.skin', skin);
       window.Android = {
         loadSettings: () => JSON.stringify(settings),
+        resolveModelProfile: (_,raw) => {
+          const draft = JSON.parse(raw);
+          return JSON.stringify({version:1, plugin:draft.plugin, localReady:true, known:true,
+            route:'local', model:draft[draft.plugin]?.model || ''});
+        },
         publicCardPrivacy: () => 'redact-private',
         mikaPhoneSettings: () => JSON.stringify({ enabled: false, configured: false, baseUrl: 'http://127.0.0.1:8765' })
       };
     }, { skin, settings: previewSettings() });
     await page.goto(preview.origin + '/?capture=1&skin=' + skin, { waitUntil: 'load' });
     await page.waitForSelector('#splash', { hidden: true });
-    if (!view.touch) await page.addStyleTag({ content: desktopCss });
+    if (!view.touch) {
+      await page.addStyleTag({ content: desktopCss });
+      await page.evaluate(async () => {
+        document.documentElement.classList.add('desktop-client');
+        const real = window.fetch;
+        window.fetch = (url, options) => {
+          if (url !== '/chief/phone-assistant-settings') return real(url, options);
+          if (JSON.parse(options.body).action !== 'status') throw Error('Unexpected change');
+          return Promise.resolve(Response.json({peer:'fixture', paired:true}));
+        };
+        const assistant = await import('/js/features/settings/desktop-phone-assistant.js');
+        assistant.start();
+      });
+    }
     await page.evaluate(() => document.fonts.ready);
     await page.click('#settingsBtn');
     await page.waitForSelector('#settingsSheet', { visible: true });
+    if (!view.touch) {
+      await page.waitForFunction(() => document.getElementById('phoneState').textContent === '已授权一台手机');
+    }
+    const logo = await page.$eval('.logo-art', node => {
+      const style = getComputedStyle(node);
+      return {border:style.borderWidth, shadow:style.boxShadow, width:node.offsetWidth};
+    });
+    assert.equal(logo.border, '0px');
+    assert.equal(logo.shadow, 'none');
+    assert(logo.width >= 24);
+    const row = view.touch ? '#settingsPc' : '#desktopPhoneAssistant';
+    assert(await page.$eval(row, button => button.offsetWidth > 0 && !!button.querySelector('svg')));
+    await page.screenshot({path:path.join(dir,scenario.id+'.png')});
     const found = await inspect(page, { desktop: !view.touch });
     const slant = parseFloat(found.tokens.slant);
     const borderColor = await page.evaluate(() => {
@@ -206,9 +237,8 @@ async function runScenario(preview, view, skin) {
     assert.equal(found.tokens.color, found.tokens.border, 'divider colour comes from the skin border');
     assert.equal(found.select?.style, 'solid', 'form controls keep their solid border');
     assert.notEqual(found.select?.color, 'rgba(0, 0, 0, 0)', 'form controls are not dividers');
-    assertLine('settings header', { ...found.settingsHeader,
-      background: found.settingsHeader.background }, 'h', state);
-    assert.equal(found.settingsHeader.border, 'rgba(0, 0, 0, 0)', 'settings header has no straight border');
+    assert.equal(found.settingsHeader.borderWidth, '0px', 'settings use whitespace under the title');
+    assert.equal(found.settingsHeader.transform, 'none', 'no decorative rule under the title');
     assertLine('composer', found.composer, 'h', state);
     assert(found.composer.borderWidth === '0px' || found.composer.border === 'rgba(0, 0, 0, 0)', 'composer has no straight border');
     if (view.touch) {
@@ -219,12 +249,10 @@ async function runScenario(preview, view, skin) {
       assert.equal(found.actions.borderWidth, '0px', 'corner icon cluster has no straight border');
     }
     const groupDividers = found.groupLegends.filter(group => group.divider);
-    assert(groupDividers.length > 0, 'visible settings groups keep their shared boundary line');
+    assert(groupDividers.length > 0, 'visible settings groups must be measured');
     for (const group of groupDividers) {
-      assert.equal(group.borderWidth, '1px', 'settings group line keeps its box');
-      assert.equal(group.border, 'rgba(0, 0, 0, 0)', 'settings groups have no straight border');
-      assert.match(group.backgroundImage, /^linear-gradient\(0\.4deg,/, 'settings group uses the shared slant');
-      assert(group.backgroundImage.includes(state.borderColor), 'settings group line uses the skin border colour');
+      assert.equal(group.borderWidth, '0px', 'settings groups use whitespace');
+      assert.equal(group.backgroundImage, 'none', 'settings groups have no painted rule');
     }
     if (!view.touch) {
       assertLine('pane splitter', found.split, 'v', state);

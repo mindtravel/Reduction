@@ -75,6 +75,29 @@ document.addEventListener('DOMContentLoaded', () => {
     el.append(dot,String(value));
     return el;
   }
+  function taskMetrics(counts, allowQuestions) {
+    const metrics = make('span', undefined, 'directory-task-counts');
+    for (const [key, label, color] of taskStates) {
+      const value = folderCount(counts?.[key]) ? counts[key] : 0;
+      const count = taskCount(key, label, color, value, 'directory-task-count');
+      if (allowQuestions && key === 'waiting' && value > 0) {
+        const entry = make('button', undefined, count.className + ' waiting-entry');
+        entry.type = 'button';
+        entry.dataset.taskCount = key;
+        entry.setAttribute('aria-label', '等你回答 ' + value + ' 个问题');
+        entry.append(...count.childNodes);
+        entry.onclick = event => {
+          event.stopPropagation();
+          openWaitingQuestions();
+        };
+        metrics.append(entry);
+      } else {
+        metrics.append(count);
+      }
+    }
+    return metrics;
+  }
+
   function renderAllTasks(row) {
     allTasks=row || null;
     if(!allTasksRow)return;
@@ -85,21 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
     allTasksRow.setAttribute('aria-label',name);
     allTasksRow.append(make('span',name,'directory-label'));
     const meta=make('span',undefined,'directory-workspace-meta');
-    const metrics=make('span',undefined,'directory-task-counts');
-    for(const [key,label,color] of taskStates){
-      const value=folderCount(row.taskCounts?.[key])?row.taskCounts[key]:0;
-      const count=taskCount(key,label,color,value,'directory-task-count');
-      if(key==='waiting' && value>0){
-        const entry=make('button',undefined,count.className+' waiting-entry');
-        entry.type='button';
-        entry.dataset.taskCount=key;
-        entry.setAttribute('aria-label','等你回答 '+value+' 个问题');
-        entry.append(...count.childNodes);
-        entry.onclick=event=>{event.stopPropagation();openWaitingQuestions();};
-        metrics.append(entry);
-      } else metrics.append(count);
-    }
-    meta.append(metrics);
+    meta.append(taskMetrics(row.taskCounts, true));
     const manage=make('button','管理','directory-manage');manage.type='button';
     manage.onclick=event=>{event.stopPropagation();openFolderManagement(row,manage);};
     meta.append(manage);
@@ -119,12 +128,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const meta=make('span',undefined,'directory-workspace-meta');
     meta.append(make('small',!available?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
     if(!workspace.folderOnly && hasFourCounts(workspace.taskCounts)){
-      const metrics=make('span',undefined,'directory-task-counts');
-      for(const [key,label,color] of taskStates){
-        const value=folderCount(workspace.taskCounts[key])?workspace.taskCounts[key]:0;
-        metrics.append(taskCount(key,label,color,value,'directory-task-count'));
-      }
-      meta.append(metrics);
+      meta.append(taskMetrics(workspace.taskCounts, false));
     }else if(!workspace.folderOnly && workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));
     if(available){
       const folder=make('button',undefined,'directory-folder-button');

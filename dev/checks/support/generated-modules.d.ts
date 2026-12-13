@@ -5,6 +5,7 @@
 declare module '*/features/chat/pictures.js';
 declare module '*/features/agents/activity.js';
 declare module '*/features/cards/cards.js';
+declare module '*/features/cards/html-fields.js';
 declare module '*/features/chat/chat.js';
 declare module '*/features/pc/pc.js';
 declare module '*/features/settings/settings.js';

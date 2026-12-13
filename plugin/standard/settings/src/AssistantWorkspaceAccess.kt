@@ -12,8 +12,6 @@ data class AssistantWorkspaceAccess(
     val write: Boolean,
     override val bindings: List<Pair<AgentDirectory, String>>
 ) : com.mindtravel.reduction.runtime.permissions.AssistantWorkspaceBindings {
-    fun applyTo(settings: AppSettings) = settings.copy(agentDirectories = bindings.map { it.first })
-
     fun version() = JSONArray(listOf(read, write, JSONArray(bindings.map { (directory, scope) ->
         JSONArray(listOf(directory.projectId, scope, directory.writable))
     })))

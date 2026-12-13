@@ -192,9 +192,6 @@ class ModelHttp(
             }
     }
 
-    private fun sameOrigin(current: HttpUrl, target: HttpUrl): Boolean =
-        current.scheme == target.scheme && current.host == target.host && current.port == target.port
-
     private fun parseObject(text: String): JSONObject =
         try {
             JSONObject(text)

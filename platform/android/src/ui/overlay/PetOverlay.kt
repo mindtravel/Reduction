@@ -64,7 +64,9 @@ class PetOverlay internal constructor(
 
     private var input: LinearLayout? = null
 
-    private var talkingId: String? = null
+    private var talk: PetTalk? = null
+    private val talkingId get() = talk?.id
+    private val holding get() = talk?.holding == true
     private var releaseMicrophone: (() -> Unit)? = null
     private var recordingOwned = false
     private var recordingVisible = false
@@ -75,7 +77,9 @@ class PetOverlay internal constructor(
 
     private val actions = PetActions(context, windows)
     private var inApp = false
-    private var capturing = false
+    private var captureToken: String? = null
+    private var caption: NativeEvent.AsrResult? = null
+    private val capturing get() = captureToken != null
     private var flight: ValueAnimator? = null
     private var edgeFlight: ValueAnimator? = null
     private var touching = false
@@ -181,6 +185,7 @@ class PetOverlay internal constructor(
         windowOrigin = null
         if (touching) {
             touching = false
+            if (holding) cancelTalk()
             actions.clearTarget()
         }
         if (talkingId != null) {
@@ -299,31 +304,45 @@ class PetOverlay internal constructor(
         animation.start()
     }
 
-    fun finishCapture() {
-        capturing = false
+    private fun requestScreen(voice: NativeEvent.AsrResult? = null) {
+        if (capturing) return
+        val token = java.util.UUID.randomUUID().toString()
+        captureToken = token
+        caption = voice
+        closeInput()
+        runCatching {
+            host.requestCapture(token)
+            hidePet()
+        }.onFailure {
+            finishCapture(token)
+            toast("无法打开系统截屏授权")
+        }
+    }
+
+    fun finishCapture(token: String?) {
+        if (token == null || token != captureToken) return
+        caption = null
+        captureToken = null
         sync()
+    }
+
+    internal fun deliverScreen(token: String?, send: (NativeEvent.AsrResult?) -> Boolean): Boolean {
+        if (token == null || token != captureToken) return false
+        val voice = caption
+        finishCapture(token)
+        return send(voice)
     }
 
     private fun choose(action: PetAction) {
         actions.close()
         when (action) {
             PetAction.RECORD -> beginTalk()
-            PetAction.STOP -> {
-                setRecordingVisible(false)
-                endTalk()
-            }
+            PetAction.STOP -> endTalk(HoldIntent.SEND)
             PetAction.CANCEL -> {
                 cancelTalk()
                 toast("已取消录音")
             }
-            PetAction.CAPTURE -> {
-                capturing = true
-                closeInput()
-                runCatching {
-                    host.requestCapture()
-                    hidePet()
-                }.onFailure { finishCapture(); toast("无法打开系统截屏授权") }
-            }
+            PetAction.CAPTURE -> requestScreen()
         }
     }
 
@@ -386,8 +405,29 @@ class PetOverlay internal constructor(
                 layout.y = previousY
             }
         }
+        if (holding) {
+            actions.showHold(layout, area)
+            return
+        }
         actions.showRecording(layout, area) {
             if (recordingVisible) choose(PetAction.CANCEL)
+        }
+    }
+
+    private fun clearTalk() {
+        talk = null
+        actions.close()
+        releaseTalkMicrophone()
+        setRecordingVisible(false)
+    }
+
+    private fun finishTalk(result: NativeEvent.AsrResult) {
+        val destination = talk?.destinationFor(result.id) ?: return
+        clearTalk()
+        when {
+            !result.ok || result.text.isBlank() -> toast(result.text.ifBlank { "没有识别到内容" })
+            destination == HoldIntent.SCREEN -> requestScreen(result)
+            !host.sendVoice(result.id, result.text) -> toast("发送失败")
         }
     }
 
@@ -397,30 +437,17 @@ class PetOverlay internal constructor(
                 setRecordingVisible(true)
                 showRecordingActions()
             }
-            is NativeEvent.RecordingLimit -> if (event.id == talkingId) { actions.close(); setRecordingVisible(false) }
-            is NativeEvent.AsrResult -> {
-                if (event.id != talkingId) return
+            is NativeEvent.RecordingLimit -> if (event.id == talkingId && !holding) {
                 actions.close()
-                releaseTalkMicrophone()
-                talkingId = null
                 setRecordingVisible(false)
-                if (event.ok && event.text.isNotBlank()) {
-                    if (!host.sendVoice(event.id, event.text)) toast("发送失败")
-                } else toast(event.text.ifBlank { "没有识别到内容" })
             }
-            is NativeEvent.Error -> {
-                if (event.id != talkingId) return
-                actions.close()
-                releaseTalkMicrophone()
-                talkingId = null
-                setRecordingVisible(false)
+            is NativeEvent.AsrResult -> finishTalk(event)
+            is NativeEvent.Error -> if (event.id == talkingId) {
+                clearTalk()
                 toast(event.message.ifBlank { "语音失败" })
             }
-            is NativeEvent.MicPermission -> if (!event.granted && talkingId != null) {
-                actions.close()
-                releaseTalkMicrophone()
-                talkingId = null
-                setRecordingVisible(false)
+            is NativeEvent.MicPermission -> if (!event.granted && talk != null) {
+                clearTalk()
                 toast("请先在应用里允许麦克风权限")
             }
             is NativeEvent.VoiceState -> if (talkingId == null) pet?.setVoiceState(event.name)
@@ -519,6 +546,10 @@ class PetOverlay internal constructor(
                         pulledMenu = true
                         handlePress(PetGesture.EDGE_PULL)
                     }
+                    if (holding) {
+                        actions.highlight(holdIntent(dx, dy, dp(60)))
+                        return@setOnTouchListener true
+                    }
                     if (longPressed) {
                         actions.follow(event.rawX, event.rawY, event.eventTime)
                         return@setOnTouchListener true
@@ -548,7 +579,16 @@ class PetOverlay internal constructor(
                 MotionEvent.ACTION_UP -> {
                     touching = false
                     main.removeCallbacks(longPress)
-                    if (longPressed) {
+                    if (holding) {
+                        longPressed = false
+                        val intent = holdIntent(event.rawX - downX, event.rawY - downY, dp(60))
+                        if (!recordingVisible || intent == HoldIntent.CANCEL) {
+                            choose(PetAction.CANCEL)
+                        } else {
+                            actions.close()
+                            endTalk(intent)
+                        }
+                    } else if (longPressed) {
                         longPressed = false
                         val selection = actions.release(event.rawX, event.rawY, event.eventTime)
                         if (selection != null) choose(selection)
@@ -572,6 +612,7 @@ class PetOverlay internal constructor(
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                     touching = false
                     main.removeCallbacks(longPress)
+                    if (holding) cancelTalk()
                     if (longPressed) actions.close()
                     stopSession = null
                     if (dragging) {
@@ -640,6 +681,7 @@ class PetOverlay internal constructor(
         when (gestureAction(gesture)) {
             PetGestureAction.TOGGLE_INPUT -> toggleInput()
             PetGestureAction.OPEN_CARD -> openCardWindow()
+            PetGestureAction.HOLD_TALK -> beginTalk(hold = true)
             PetGestureAction.SHOW_TOOLS -> {
                 val view = pet ?: return
                 val layout = petParams ?: return
@@ -780,7 +822,7 @@ class PetOverlay internal constructor(
         }
     }
 
-    private fun beginTalk() {
+    private fun beginTalk(hold: Boolean = false) {
         if (talkingId != null) return
         closeInput()
         val reason = when (host.microphoneAccess()) {
@@ -793,8 +835,8 @@ class PetOverlay internal constructor(
             toast(reason)
             return
         }
-        val id = "pet-${System.currentTimeMillis()}"
-        talkingId = id
+        val id = "pet-" + java.util.UUID.randomUUID()
+        talk = PetTalk(id, hold)
         val timeout=Runnable { interruptTalk(id) }
         launchTimeout=timeout
         main.postDelayed(timeout,7000)
@@ -832,18 +874,18 @@ class PetOverlay internal constructor(
         release?.invoke()
     }
 
-    private fun endTalk() {
-        val id = talkingId ?: return
-        host.stopAndTranscribe(id)
+    private fun endTalk(intent: HoldIntent) {
+        val session = talk ?: return
+        if (!session.stop(intent)) return
+        setRecordingVisible(false)
+        host.stopAndTranscribe(session.id)
     }
 
     private fun cancelTalk() {
-        if(talkingId==null)return
-        talkingId=null
-        actions.close()
-        setRecordingVisible(false)
-        if(recordingOwned)host.cancelRecording()
-        releaseTalkMicrophone()
+        val session = talk ?: return
+        session.stop(HoldIntent.CANCEL)
+        clearTalk()
+        host.cancelRecording(session.id)
         scheduleParking()
     }
 
@@ -864,7 +906,6 @@ class PetOverlay internal constructor(
 
     private class PetView(context: Context, initialSkin: PetAppearance, private val reposition: () -> Unit) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val ring = Paint(Paint.ANTI_ALIAS_FLAG)
         private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
         private val logo = requireNotNull(context.getDrawable(com.mindtravel.reduction.R.drawable.ic_launcher_foreground)).mutate()
         private var talking = false
@@ -1009,18 +1050,6 @@ class PetOverlay internal constructor(
                 halo.alpha = (142 + 86 * pulse).toInt()
                 canvas.drawCircle(cx, cy, radius, halo)
             }
-            val ringAlpha = when {
-                thinking -> 150
-                talking -> 255
-                else -> (90f + sin(angle) * 5f).toInt()
-            }
-
-            ring.style = Paint.Style.STROKE
-            ring.strokeWidth = dp(1.4f)
-            ring.color = if (talking || thinking) skin.ink else skin.border
-            ring.alpha = ringAlpha.coerceIn(0, 255)
-            if (!skin.paper || recordingGlow) canvas.drawCircle(cx, cy, radius - dp(1.4f), ring)
-
             val saved = canvas.save()
             if (skin.paper) {
                 canvas.scale(PAPER_SCALE, PAPER_SCALE, cx, cy)
@@ -1038,12 +1067,6 @@ class PetOverlay internal constructor(
                 logo.draw(canvas)
             }
             canvas.restoreToCount(saved)
-            if (skin.paper && recordingGlow) {
-                // The sheet corners can cover the soft glow. Keep its rim above the paper.
-                ring.strokeWidth = dp(2.8f)
-                ring.color = Color.argb(235, 62, 203, 130)
-                canvas.drawCircle(cx, cy, radius - dp(3.5f), ring)
-            }
         }
 
         private fun dp(value: Float): Float = value * resources.displayMetrics.density

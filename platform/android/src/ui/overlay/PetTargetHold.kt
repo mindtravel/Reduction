@@ -33,3 +33,26 @@ internal class PetTargetHold(private val drift: Float, private val delayMs: Long
         action = null
     }
 }
+
+internal enum class HoldIntent { SEND, CANCEL, SCREEN }
+
+internal fun holdIntent(dx: Float, dy: Float, threshold: Int): HoldIntent = when {
+    dy <= -threshold -> HoldIntent.CANCEL
+    kotlin.math.abs(dx) >= threshold -> HoldIntent.SCREEN
+    else -> HoldIntent.SEND
+}
+
+/** Only an explicit stop authorizes a transcript for this session. */
+internal class PetTalk(val id: String, private val hold: Boolean) {
+    private var destination: HoldIntent? = null
+    val holding get() = hold && destination == null
+
+    fun stop(choice: HoldIntent): Boolean {
+        if (destination != null) return false
+        destination = choice
+        return choice != HoldIntent.CANCEL
+    }
+
+    fun destinationFor(resultId: String): HoldIntent? =
+        destination?.takeIf { id == resultId && it != HoldIntent.CANCEL }
+}

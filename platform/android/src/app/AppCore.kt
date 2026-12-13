@@ -383,8 +383,9 @@ class AppCore private constructor(context: Context) {
         val host = object : PetHost {
             override fun openPinnedCard(): PetCardAccess = cardOverlay.revealFromPet()
 
-            override fun requestCapture() {
+            override fun requestCapture(token: String) {
                 context.startActivity(Intent(context, PetCaptureActivity::class.java)
+                    .putExtra(PetCaptureActivity.TOKEN, token)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
 
@@ -405,7 +406,7 @@ class AppCore private constructor(context: Context) {
                 recording.startGrantedRecording(id, captureEnded)
 
             override fun stopAndTranscribe(id: String) = recording.stopAndTranscribe(id)
-            override fun cancelRecording() = recording.cancelRecording()
+            override fun cancelRecording(id: String) = recording.cancelRecording(id)
             override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]")
             override fun sendText(text: String) = conversation.submit(text)
         }

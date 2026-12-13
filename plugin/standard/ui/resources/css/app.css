@@ -197,9 +197,7 @@
     height: 100%;
     display: grid;
     place-items: center;
-    border: 1px solid var(--logo-border, var(--field-border));
-    border-radius: var(--logo-radius, 50%);
-    background: var(--logo-surface, var(--field-surface)) var(--logo-image, none) center / contain no-repeat;
+    background: transparent var(--logo-image, none) center / contain no-repeat;
   }
   .glyph { fill: var(--text); }
   .logo-art .glyph {
@@ -732,14 +730,13 @@
     flex: none;
     gap: 4px;
     padding-block: 6px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 0;
   }
   #settingsSheet .sheet-title { flex: 1; }
   #settingsSheet .sheet-header .icon-btn { width: 44px; min-height: 44px; }
   #settingsSheet .sheet-body { min-height: 0; padding-top: 0; overflow-y: auto; overscroll-behavior: contain; }
   .settings-group { min-width: 0; border: 0; margin: 0; padding: 0 0 12px; }
   .settings-group legend { width: 100%; padding: 11px 0 7px; font-size: 14px; font-weight: 650; color: var(--text); }
-  .settings-group + .settings-group legend { border-top: 1px solid var(--border); }
   .settings-fields {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
@@ -774,7 +771,7 @@
     forced-color-adjust: none;
   }
   .settings-wide { grid-column: 1 / -1; }
-  .settings-more { border-top: 1px solid var(--border); }
+  .settings-more { padding-block: 8px; }
   #settingsSheet summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
   .settings-more > summary { font-weight: 650; }
   .plugin-config > .settings-fields { padding-bottom: 10px; }
@@ -1521,7 +1518,6 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 .chief-row .run-dot {width:7px;height:7px}
 .chief-space {display:flex;align-items:center;border-bottom:1px solid var(--border)}
 .chief-space>.chief-row {flex:1;min-width:0;border:0;padding-block:4px}
-.chief-folder {display:grid;place-items:center;width:34px;height:36px;flex:none;color:var(--muted);border:0;background:transparent;cursor:pointer;border-radius:6px}
 @media (min-width:600px) {
   .desktop-client .agent-directory {grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto}
 }
@@ -1542,9 +1538,8 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 .add-action-card::before {
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Crect x='2.5' y='4' width='19' height='16' rx='2'/%3E%3Cpath d='M7 9h10M7 13h6'/%3E%3C/svg%3E") center/contain no-repeat;
 }
-.chief-folder::before,.directory-folder-icon::before,.directory-folder-button::before {content:"";width:18px;height:18px;background:currentColor}
-.chief-folder::before,.directory-folder-icon::before,.directory-folder-button::before,.add-action-folder::before {mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M3 7V5.5A1.5 1.5 0 0 1 4.5 4H10l2 3h7.5A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5Z'/%3E%3C/svg%3E") center/contain no-repeat}
-.chief-folder:hover,.chief-folder:focus-visible {color:var(--text);background:var(--panel-2)}
+.directory-folder-icon::before,.directory-folder-button::before {content:"";width:18px;height:18px;background:currentColor}
+.directory-folder-icon::before,.directory-folder-button::before,.add-action-folder::before {mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M3 7V5.5A1.5 1.5 0 0 1 4.5 4H10l2 3h7.5A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5Z'/%3E%3C/svg%3E") center/contain no-repeat}
 
 
 
@@ -1590,28 +1585,13 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 }
 .dock-header::after { inset-block-end: 3px; }
 
-#settingsSheet .sheet-header {
-  position: relative;
-  border-bottom: 1px solid transparent;
-}
-#settingsSheet .sheet-header::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
-  block-size: var(--divider-weight);
-  background: var(--divider-color);
-  transform: rotate(var(--divider-slant));
-  transform-origin: center;
-  pointer-events: none;
-}
 
-:is(.settings-more, .card-library-actions,
+:is(.card-library-actions,
     .card-suggestions-dialog section, .run-item) {
   position: relative;
   border-top: 1px solid transparent;
 }
-:is(.settings-more, .card-library-actions,
+:is(.card-library-actions,
     .card-suggestions-dialog section, .run-item)::before {
   content: "";
   position: absolute;
@@ -1622,11 +1602,6 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
   transform: rotate(var(--divider-slant));
   transform-origin: center;
   pointer-events: none;
-}
-.settings-group + .settings-group legend {
-  border-top: 1px solid transparent;
-  background-image: var(--divider-h-top-inset);
-  background-repeat: no-repeat;
 }
 .run-item { border-bottom: 1px solid transparent; }
 .run-item:first-child::before { content: none; }

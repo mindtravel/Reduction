@@ -673,12 +673,6 @@ class CardRepository(
         /** Pictures a model can be handed as they are. A drawing is not one: it is lines to be drawn, not a picture of them. */
         val RASTER_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif")
 
-        /** The media type a picture of this kind is served and embedded as. */
-        fun pictureType(kind: String): String = when (kind) {
-            "jpg" -> "image/jpeg"
-            "svg" -> "image/svg+xml"
-            else -> "image/$kind"
-        }
         const val MAX_PDF_PAGES = 200
         private const val MAX_PAGE_BYTES = 4 * 1024 * 1024
         private val PAGE_NAME = Regex("^(?:m[0-9a-f]{12}\\.pdf|[0-9a-f]{32})\\.p(\\d{1,3})\\.jpg$")

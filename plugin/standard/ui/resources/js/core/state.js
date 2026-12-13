@@ -18,6 +18,11 @@ export const LEDGER_CARD = '/task-ledger';
  * @property {string} page
  * @property {Array<{id?: string, name?: string, label?: string, locked?: boolean}>} cards
  * @property {string} cardName
+ * @property {Record<string, string>} cardTexts
+ * @property {Array<{folder: string, label: string}>} cardShortcuts
+ * @property {Array<{format: string, label: string}>} cardExportFormats
+ * @property {string} floatingCard
+ * @property {object | null} memo
  * @property {boolean} busy
  * @property {boolean} recording
  * @property {boolean} speaking

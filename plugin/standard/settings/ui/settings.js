@@ -48,7 +48,10 @@ function markSettings(next,message='') {
   field('saveSettings').disabled=['Reading','Saving','Unavailable'].includes(next);
   field('reloadModelSettings').disabled=['Reading','Saving'].includes(next);
   const discard=field('discardSettingsDraft');
-  if(discard)discard.disabled=!['Editing','Conflict','Unavailable'].includes(next)||conflicts.busy;
+  if (discard) {
+    discard.hidden = !['Editing', 'Conflict', 'Unavailable'].includes(next);
+    discard.disabled = discard.hidden || conflicts.busy;
+  }
 }
 function formDirty(){return savedForm!==undefined&&settingsFormSnapshot()!==savedForm;}
 function roleDirty(role){return !!openedSettings&&JSON.stringify(roleModels[role])!==JSON.stringify(openedSettings.roleModels[role]);}

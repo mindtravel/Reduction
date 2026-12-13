@@ -28,8 +28,3 @@ interface WorkspaceCardCatalog {
         authorizeCard: (JSONObject) -> Unit = policy::authorizeArguments
     )
 }
-
-/** Normalizes a planned delivery against the current identities in the bound card library. */
-fun interface WorkspaceCardPlan {
-    fun normalizePlanSubject(item: JSONObject): Boolean
-}

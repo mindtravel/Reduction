@@ -302,16 +302,6 @@ def stored_internal_candidate(state, candidate_id):
     return (quick, record) if record is not None else (sealed, None)
 
 
-def require_not_quick_candidate(candidate_id):
-    """A quick candidate skipped the release gate; only ship can produce a promotable one."""
-    if not isinstance(candidate_id, str):
-        return
-    record = read(Path(STATE) / "internal" / "quick" / candidate_id / "candidate.json")
-    require(not (isinstance(record, dict) and record.get("quick")),
-            "Refusing to promote a quick candidate built without the release gate; "
-            "run release.sh ship CHANNEL VERSION to build a sealed candidate")
-
-
 def check_quick_install(channel, candidate_id):
     """Refuse a quick install that the channel's fallback could not read (CH04)."""
     from quick_build import quick_root, verify_quick_stored

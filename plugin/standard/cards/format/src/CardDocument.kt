@@ -25,12 +25,6 @@ object CardDocument {
         return wrap(renderer.render(parser.parse(source)))
     }
 
-    /** Stored cards are already CARD HTML. Markdown is only accepted through the explicit import path. */
-    fun fromStored(source: String): String {
-        require(document.containsMatchIn(source)) { "旧 CARD 正文未迁移，请先运行 CARD 迁移" }
-        return source
-    }
-
     /**
      * One-time stored-card migration. Markdown bodies become complete HTML and legacy
      * `media:` references gain the stable asset identity and the legacy mirror is removed;

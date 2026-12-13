@@ -77,7 +77,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/task-management/README.md` | A | Sealed historical test name recorded as evidence; renaming it would falsify the record. |
 | `dev/checks/integration/workspace-tool-wire.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/integration/workspace-tool-wire.test.mjs` | B | wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/PetReplyCheck.cs` | B | served web-bundle filename/selector kept for installed clients. |
+| `dev/checks/plugin/standard/ui/divider-contract.mjs` | B | Desktop phone assistant status endpoint in the UI fixture. |
 | `dev/checks/platform/windows/camera-debug.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/card-cli.cjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/card-delivery-links.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -106,7 +106,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/windows-microphones-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/windows-settings-upgrade.ps1` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/windows-workspace-upgrade.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/workspace-attempt-history.cjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/platform/windows/workspace-dag.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored result id prefix; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-delivery-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-dot-budget.cjs` | B | HTTP path shared with deployed desktop/phone clients. |

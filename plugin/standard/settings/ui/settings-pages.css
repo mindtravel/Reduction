@@ -1,6 +1,6 @@
 .settings-page-tabs {display:flex;align-items:center;gap:1.2em;padding:0 20px .4em;}
 .settings-page-tabs button {border:0;background:transparent;color:var(--muted);padding:.35em 0;font:inherit;cursor:pointer;}
-.settings-page-tabs button[aria-selected=true] {color:var(--text);text-decoration:underline;text-underline-offset:.35em;}
+.settings-page-tabs button[aria-selected=true] {color:var(--text);font-weight:650;}
 .settings-page[hidden],.settings-page [hidden] {display:none;}
 .settings-page h2 {font-size:1.05em;margin:1.1em 0 .5em;}
 .settings-page h3 {font-size:1em;margin:.8em 0 .2em;}
@@ -201,4 +201,38 @@ html.desktop-client #phoneInvitationForm { display:none; }
   position:absolute; width:26px; height:26px; transform:translate(-50%,-50%);
   border-radius:50%; border:2px solid #75ffab; box-shadow:0 0 10px #75ffab40;
   pointer-events:none;
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.device-row:hover { background: var(--panel-2); }
+.device-row svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.device-row span {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: .86em;
+}
+.device-row::after {
+  content: "›";
+  color: var(--muted);
 }

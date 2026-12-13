@@ -354,7 +354,6 @@ if (!cardsShown.streamFirst || !cardsShown.onCards || cardsShown.before.join() !
 // Original PNG and text files wait in the strip; sending keeps their bytes and the image preview.
 const sentPicture = await page.evaluate(async () => {
   const pictures = await import('./js/features/chat/pictures.js');
-  document.getElementById('tabChat') && document.getElementById('tabChat').click();
   const canvas = document.createElement('canvas');
   canvas.width = 3200; canvas.height = 1600;
   const ctx = canvas.getContext('2d'); ctx.fillStyle = '#c33'; ctx.fillRect(0, 0, 3200, 1600);

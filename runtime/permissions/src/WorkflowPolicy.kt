@@ -42,8 +42,6 @@ object WorkflowPolicy {
 
     fun cardGrant(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant =
         (installed ?: defaults).workspaces.forProject(project, default)
-
-    fun personalProject(project: String) = workspace(project).personal
 }
 
 /** A config file is an optional override: a missing or unusable file never stops startup. */

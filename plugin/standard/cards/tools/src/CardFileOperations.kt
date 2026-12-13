@@ -58,10 +58,6 @@ open class CardFileOperations(
 
     fun pending(name: String, saved: String): Boolean = drafts[name]?.let { it.first == saved && it.second != saved } == true
 
-    fun clearDraft(reference: String, base: String, text: String) {
-        draftId(reference)?.let { drafts.remove(it,base to text) }
-    }
-
     fun clearCommittedDraft(cardId: String, revision: String, text: String) {
         val draft = drafts[cardId] ?: return
         if (draft.second == text && cards.resolve(cardId)?.lifecycleRevision() == revision) {

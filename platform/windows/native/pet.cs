@@ -595,9 +595,6 @@ class ReplyBox {
   readonly WrapPanel options = new WrapPanel();
   readonly Button send = new Button();
   bool sending;
-  readonly Button cite = new Button();
-  System.Windows.Controls.Primitives.Popup cardPicker;
-  public Action<Action<string>> ReadAnswerCardIndex;
   public Action<string> OpenCard;
   public Action<string> OpenExternal;
   readonly ContextMenu actions = new ContextMenu();
@@ -616,9 +613,9 @@ class ReplyBox {
     Window.Width = 400; Window.Height = 64; Window.MaxWidth = 520;
 
     card.Background = Brushes.Black;
-    card.BorderBrush = border; card.BorderThickness = new Thickness(1);
+    card.BorderThickness = new Thickness(0);
     card.CornerRadius = new CornerRadius(ReplyCornerRadius);
-    card.Padding = new Thickness(10, 6, 10, 6);
+    card.Padding = new Thickness(11, 7, 11, 7);
     DockPanel rows = new DockPanel();
     MenuItem copy = new MenuItem { Header = "复制全文" };
     copy.Click += delegate { Copy(); };
@@ -641,9 +638,6 @@ class ReplyBox {
     DockPanel inputRow = new DockPanel();
     Style(send, "发送"); send.Focusable = true;
     DockPanel.SetDock(send, Dock.Right); inputRow.Children.Add(send);
-    Style(cite, "引用卡片"); cite.Focusable = true; cite.Visibility = Visibility.Collapsed;
-    cite.Click += delegate { PickAnswerCard(); };
-    DockPanel.SetDock(cite, Dock.Right); inputRow.Children.Add(cite);
     answer.Background = Brushes.Black; answer.Foreground = Brushes.White; answer.CaretBrush = Brushes.White;
     answer.BorderBrush = Brushes.DimGray; answer.MinWidth = 135; answer.Padding = new Thickness(5, 2, 5, 2);
     answer.ToolTip = "输入自己的回答";
@@ -727,7 +721,6 @@ class ReplyBox {
       surface = new SolidColorBrush(nextSurface); ink = new SolidColorBrush(nextInk); border = new SolidColorBrush(nextBorder);
     }
     Window.Background = surface; PaintNative(card); PaintNative(actions);
-    if (cardPicker != null) PaintNative(cardPicker.Child);
     Color background = ((SolidColorBrush)surface).Color;
     cardView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(background.A, background.R, background.G, background.B);
     if (cardReady && cardView.CoreWebView2 != null && renderState != RenderState.Hidden) {
@@ -890,6 +883,10 @@ class ReplyBox {
     if (parts.Length < 2 || !int.TryParse(parts[1], out received) || received != version) return;
     if (parts[0] == "fallback" && parts.Length == 2) { RenderFallback(); return; }
     if (parts.Length != 3 || (renderState != RenderState.Text && renderState != RenderState.Card)) return;
+    if (parts[0] == "reading" && renderState == RenderState.Card) {
+      kept = true;
+      return;
+    }
     if (parts[0] == "edited" && renderState == RenderState.Card) {
       try {
         string edited = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2]));
@@ -919,99 +916,18 @@ class ReplyBox {
   void SendCard() {
     if (!cardReady || fallback || renderState != RenderState.Text) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin}));
-  }
-
-  public void EnableAnswerCardReferences() {
-    answer.MaxLength = 2000;
-    cite.Visibility = Visibility.Visible;
-    Place();
-  }
-
-  void CloseCardPicker() {
-    if (cardPicker != null) cardPicker.IsOpen = false;
-    cardPicker = null;
-  }
-
-  void PickAnswerCard() {
-    if (sending || ReadAnswerCardIndex == null || cite.Visibility != Visibility.Visible) return;
-    CloseCardPicker();
-    int questionVersion = version, start = answer.SelectionStart, replaced = answer.SelectionLength;
-    var search = new ReductionTextField { Margin = new Thickness(4) };
-    System.Windows.Automation.AutomationProperties.SetName(search, "搜索卡片");
-    var list = new ListBox { MaxHeight = 180, MinHeight = 40 };
-    System.Windows.Automation.AutomationProperties.SetName(list, "可引用的卡片");
-    var status = new TextBlock { Text = "正在读取卡片…", Margin = new Thickness(4) };
-    var pick = new Button { Content = "插入引用", IsEnabled = false, Margin = new Thickness(4) };
-    var content = new StackPanel { Width = 280, Background = surface };
-    content.Children.Add(search); content.Children.Add(list); content.Children.Add(status); content.Children.Add(pick);
-    var popup = new System.Windows.Controls.Primitives.Popup {
-      Child = new Border { Child = content, Background = surface, BorderBrush = border, BorderThickness = new Thickness(1) },
-      PlacementTarget = cite, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, StaysOpen = false
-    };
-    cardPicker = popup;
-    PaintNative(popup.Child);
-    Action insert = delegate {
-      var card = list.SelectedItem as ListBoxItem;
-      if (card == null || version != questionVersion || !popup.IsOpen || sending) return;
-      var row = (KeyValuePair<string,string>)card.Tag;
-      string title = System.Text.RegularExpressions.Regex.Replace(row.Value, @"[\\\[\]*_~\x60<>&!]", @"\$0");
-      string link = "[" + title + "](#card=" + Uri.EscapeDataString(row.Key).Replace("(", "%28").Replace(")", "%29") + ")";
-      if (answer.Text.Length - replaced + link.Length > answer.MaxLength) {
-        status.Text = "回答最多 2000 字，放不下这条引用。"; return;
-      }
-      popup.IsOpen = false;
-      answer.Focus(); answer.Select(start, replaced); answer.SelectedText = link;
-      answer.Select(start + link.Length, 0);
-    };
-    pick.Click += delegate { insert(); };
-    list.SelectionChanged += delegate { pick.IsEnabled = list.SelectedItem != null; };
-    list.MouseDoubleClick += delegate { insert(); };
-    content.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
-      if (e.Key == Key.Escape) { e.Handled = true; popup.IsOpen = false; answer.Focus(); }
-      else if (e.Key == Key.Enter) { e.Handled = true; insert(); }
-    };
-    popup.IsOpen = true; search.Focus();
-    ReadAnswerCardIndex(delegate(string json) {
-      if (!popup.IsOpen || version != questionVersion) return;
-      try {
-        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-        var rows = serializer.Deserialize<List<Dictionary<string,object>>>(json);
-        var cards = new List<KeyValuePair<string,string>>();
-        var counts = new Dictionary<string,int>();
-        foreach (var row in rows) {
-          object id, name;
-          if (!row.TryGetValue("id", out id) || !row.TryGetValue("name", out name) ||
-              String.IsNullOrWhiteSpace(id as string) || String.IsNullOrWhiteSpace(name as string)) continue;
-          string title = (string)name;
-          cards.Add(new KeyValuePair<string,string>((string)id, title));
-          int count; counts.TryGetValue(title, out count); counts[title] = count + 1;
-        }
-        Action filter = delegate {
-          list.Items.Clear();
-          foreach (var card in cards) {
-            if (card.Value.IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) < 0 &&
-                card.Key.IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            string label = counts[card.Value] > 1 ? card.Value + " · " + card.Key : card.Value;
-            list.Items.Add(new ListBoxItem { Content = label, Tag = card, ToolTip = label, Background = surface, Foreground = ink });
-          }
-          status.Text = list.Items.Count == 0 ? "没有匹配的卡片" : "";
-        };
-        search.TextChanged += delegate { filter(); }; filter();
-      } catch (Exception) { status.Text = "未能读取卡片，请重新打开重试。"; }
-    });
+    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true}));
   }
 
   void SendAnswer(string value) {
     value = value.Trim();
     if (sending || value.Length == 0 || SubmitAnswer == null || (answer.MaxLength > 0 && value.Length > answer.MaxLength)) return;
-    CloseCardPicker();
-    sending = true; kept = true; cite.IsEnabled = send.IsEnabled = options.IsEnabled = answer.IsEnabled = false;
+    sending = true; kept = true; send.IsEnabled = options.IsEnabled = answer.IsEnabled = false;
     answer.Text = value; send.Content = "发送中";
     int submittedVersion = version;
     SubmitAnswer(value, delegate(bool ok) {
       if (version != submittedVersion) return;
-      sending = false; cite.IsEnabled = send.IsEnabled = options.IsEnabled = answer.IsEnabled = true;
+      sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true;
       send.Content = ok ? "发送" : "重试";
       if (ok) { answer.Clear(); options.Children.Clear(); replies.Visibility = replyScroll.Visibility = Visibility.Collapsed; kept = false; Place(); }
       else { kept = true; answer.Focus(); }
@@ -1022,8 +938,8 @@ class ReplyBox {
   /// in a box that keeps its size: nothing is rendered again, swapped or made smaller while they change.
   public void Hear(string words) {
     if (!live) {
-      CloseCardPicker(); renderTimeout.Stop();
-      cite.Visibility = Visibility.Collapsed; answer.MaxLength = 0;
+      answer.MaxLength = 0;
+      renderTimeout.Stop();
       version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
       sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
       replies.Visibility = replyScroll.Visibility = Visibility.Collapsed;
@@ -1038,9 +954,11 @@ class ReplyBox {
     text.ScrollToEnd();
   }
 
+  public void LimitAnswer() { answer.MaxLength = 2000; }
+
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
-    CloseCardPicker(); live = false;
-    cite.Visibility = Visibility.Collapsed; cite.IsEnabled = true; answer.MaxLength = 0;
+    live = false;
+    answer.MaxLength = 0;
     version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
     cardView.Visibility = Visibility.Collapsed;
@@ -1070,7 +988,7 @@ class ReplyBox {
   }
 
   public void Hide() {
-    CloseCardPicker(); renderTimeout.Stop(); renderState = RenderState.Hidden; version++;
+    renderTimeout.Stop(); renderState = RenderState.Hidden; version++;
     kept = live = false;
     Window.Hide();
   }
@@ -1083,7 +1001,7 @@ class ReplyBox {
 
   /// Called now and then: the box goes when its time is up and nobody is at it.
   public void Tick(bool hold) {
-    if (!Window.IsVisible || hold || kept || sending || (cardPicker != null && cardPicker.IsOpen) || answer.Text.Length > 0 || Window.IsMouseOver || Window.IsActive) return;
+    if (!Window.IsVisible || hold || kept || sending || answer.Text.Length > 0 || Window.IsMouseOver || Window.IsActive) return;
     if (DateTime.Now > until) Hide();
   }
 
@@ -2182,7 +2100,6 @@ class Pet {
     box = new ReplyBox(url, panelData);
     box.ApplySkin(replySkin, replyTheme);
     browserLinks = new PetBrowserLinks(box, panel, PetBrowserLinks.Launch);
-    box.ReadAnswerCardIndex = ReadAnswerCardIndex;
     box.SubmitAnswer = SubmitPetAnswer;
     box.OpenCard = delegate(string name) { OpenPanel(); panel.ReviewCard(name); };
     box.Anchor = delegate { return new Point(window.Left + window.Width / 2, window.Top + 118); };
@@ -2458,7 +2375,7 @@ class Pet {
         displayedQuestion = reference as Dictionary<string,object>;
         object choices; now.TryGetValue("choices", out choices);
         box.Say(line, 120, choices as System.Collections.IEnumerable ?? new string[0]);
-        if (displayedQuestion != null) box.EnableAnswerCardReferences();
+        if (displayedQuestion != null) box.LimitAnswer();
       } else Say(line, 0);
     }
   }
@@ -2477,13 +2394,6 @@ class Pet {
         object result; done(response != null && response.TryGetValue("result",out result) && Object.Equals(result,true));
       },serializer.Serialize(new string[] { value }));
     }
-  }
-
-  void ReadAnswerCardIndex(Action<string> done) {
-    Ask("/bridge/listCards", "POST", delegate(Dictionary<string,object> response) {
-      object result;
-      done(response != null && response.TryGetValue("result", out result) ? result as string : null);
-    });
   }
 
   Dictionary<string,object> displayedQuestion;

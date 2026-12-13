@@ -21,6 +21,8 @@ const labels={
 };
 const {machine}=await readDocumentedMachine(new URL('../../../../docs/platform/windows/pet-reply.md',import.meta.url),
   {section:'回复渲染状态机',labels});
+const {machine:reader}=await readDocumentedMachine(new URL('../../../../docs/platform/windows/pet-reply.md',import.meta.url),
+  {section:'气泡内阅读卡片',labels:{RC01:'点击卡片',RC02:'身份匹配并完成渲染',RC03:'无法预览转交宿主',RC04:'返回原回复',RC05:'新回复取代旧请求'}});
 const collected=await collectWebAssets();
 const skinFiles=skinAssets();
 const catalog=JSON.parse(skinFiles['skin-catalog.json']);
@@ -38,6 +40,8 @@ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'t
   '.css':'text/css','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff',
   '.ttf':'font/ttf','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.wasm':'application/wasm'};
 function documentFor(words){
+  if(words==='NOTES'||words==='NEXT') return '<!doctype html><html><body><p>周末的路线整理好了。先去湖边散步，傍晚再到山顶看日落。</p>'+
+    '<p>沿途的休息点和返程时间都记在 <a href="#card=walk">西湖散步路线</a> 里了。</p></body></html>';
   assert(['FIRST','SLOW','NEWER','FAIL','RECOVER'].includes(words));
   return '<!doctype html><html><body><h1>桌宠回复</h1><p>SELECT_MARKER '+words+' 这是可选择的回复正文。</p>'+
     '<p><a href="#card=fixture-card-id">查看卡片</a> · <a href="https://example.invalid/pet-reply">查看来源</a></p>'+
@@ -45,10 +49,21 @@ function documentFor(words){
     Array.from({length:38},(_,i)=>'<p>第 '+i+' 条 '+words+'：长回复在内容区域内滚动，皮肤切换保留阅读位置。</p>').join('')+
     '<table><tr><th>项目</th><th>数值</th></tr><tr><td>样本</td><td>42</td></tr></table></body></html>';
 }
+let responseMode='ok',finishLate;
 const server=http.createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://127.0.0.1');
     if(url.pathname==='/favicon.ico')return res.writeHead(204).end();
+    if(url.pathname==='/bridge/cardEditorSnapshot'){
+      assert.equal(req.method,'POST');assert.equal(req.headers['x-reduction'],'1');
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()),['walk']);
+      const result=()=>JSON.stringify({cardId:responseMode==='bad'?'other':'walk',path:'旅行/西湖散步路线',
+        content:'<!doctype html><html><body><p><strong>15:30　曲院风荷</strong></p><p>从北门进入，沿湖往西走，在水杉林旁的长椅休息。</p><p><strong>17:00　宝石山</strong></p><p>从岳庙附近上山。日落后沿原路下山，坐地铁返程。</p></body></html>'});
+      const reply=()=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({result:result()}));
+      if(responseMode==='late')finishLate=reply;else reply();
+      return;
+    }
     if(url.pathname==='/bridge/importCard'){
       assert.equal(req.method,'POST');assert.equal(req.headers['x-reduction'],'1');
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -258,13 +273,45 @@ try{
   assert(narrow.scroll>narrow.visible);await record('RP12','shown');
   await page.screenshot({path:path.join(out,'narrow.png')});
   assert.deepEqual(imported,['FIRST','SLOW','NEWER','FAIL','RECOVER']);
+  const trace=[];
+  async function observed(event,state){
+    await page.waitForFunction(value=>document.documentElement.dataset.reader===value,{timeout:5000},state);
+    trace.push({event,state:await page.$eval('html',e=>e.dataset.reader)});
+  }
+  await page.setViewport({width:378,height:268,deviceScaleFactor:2});
+  await send({version:6,words:'NOTES',skin:'white_minimal',previewCards:true});
+  await release('NOTES');await shown(6,'西湖');
+  const original=await (await page.$('main iframe')).contentFrame();
+  const clickCard=()=>original.click('a[href="#card=walk"]');
+  await page.screenshot({path:path.join(out,'reply.png')});
+  responseMode='late';await clickCard();await observed('RC01','loading');
+  await releasePreview();await observed('RC02','card');await settle();
+  const opened=await (await page.$('#readerContent iframe')).contentFrame();
+  assert(await opened.evaluate(()=>document.body.textContent.includes('宝石山')&&!document.body.isContentEditable));
+  await page.screenshot({path:path.join(out,'card.png')});
+  await page.click('#readerBack');await observed('RC04','reply');
+  assert.equal(await (await page.$('main iframe')).contentFrame(),original);
+  responseMode='late';await clickCard();await observed('RC01','loading');
+  const previous=await page.evaluate(()=>window.__petMessages.length);
+  responseMode='bad';await releasePreview();await observed('RC03','reply');
+  assert((await page.evaluate(i=>window.__petMessages.slice(i),previous)).includes('card:6:walk'));
+  responseMode='late';await clickCard();await observed('RC01','loading');
+  await send({version:7,words:'NEXT',previewCards:true});await release('NEXT');await shown(7,'西湖');
+  await releasePreview();await settle();await observed('RC05','reply');
+  assert.equal(await page.$('#readerContent iframe'),null);
+  reader.verifyTrace(trace);reader.verifyCoverage([trace]);
+  async function releasePreview(){
+    const deadline=Date.now()+4000;
+    while(!finishLate){assert(Date.now()<deadline);await new Promise(resolve=>setTimeout(resolve,10));}
+    const done=finishLate;finishLate=null;done();
+  }
   assert.deepEqual(httpErrors,[]);assert.deepEqual(browserErrors,[]);
   machine.verifyTrace(events);const coverage=machine.verifyCoverage([events]);
   const currentHashes=Object.fromEntries(await Promise.all(inputs.map(async name=>[name,
     createHash('sha256').update(await readFile(path.join(root,name))).digest('hex')])));
   assert.deepEqual(currentHashes,sourceHashes,'Pet reply inputs changed during verification');
   const report={schema:1,status:'passed',contract:'windows-pet-reply',sourceHashes,skinCount:skinObservations.length,
-    skins:skinObservations,imports:imported,events,coverage,narrow,messages:await page.evaluate(()=>window.__petMessages),
+    skins:skinObservations,imports:imported,events,trace,coverage,narrow,messages:await page.evaluate(()=>window.__petMessages),
     scope:'Actual mountHtml and all installed skin assets; native DIP placement and overlap are checked separately by PetReplyCheck.'};
   await writeFile(path.join(out,'verification.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify({status:'passed',skins:skinObservations.length,imports:imported.length,edges:Object.keys(labels),output:out}));
@@ -274,6 +321,7 @@ try{
     sourceHashes,skins:skinObservations,imports:imported,httpErrors,browserErrors,events},null,2));
   throw error;
 }finally{
+  finishLate?.();
   for(const complete of pending.values())complete();
   pending.clear();
   if(browser)await browser.close();

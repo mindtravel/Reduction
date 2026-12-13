@@ -19,6 +19,22 @@
           <label class="field"><span>助手名称</span><input id="assistantName" maxlength="40" placeholder="Reduction" /></label>
         </div>
       </fieldset>
+      <fieldset class="settings-group">
+        <legend>设备</legend>
+        <div class="settings-actions">
+          <button type="button" class="device-row" data-platform="android" id="settingsPc">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3M8 21h8"/></svg>
+            电脑连接
+            <span id="computerState">查看连接</span>
+          </button>
+          <button type="button" class="device-row" data-platform="desktop" id="desktopPhoneAssistant">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 19h2"/></svg>
+            手机委派授权
+            <span id="phoneState">查看授权</span>
+          </button>
+          <button type="button" id="settingsUpdate" class="secondary-btn hidden">检查更新</button>
+        </div>
+      </fieldset>
       <fieldset class="settings-group" id="accountSettings" hidden>
         <legend>Reduction 账户</legend>
         <p id="accountStatus" role="status"></p>
@@ -34,12 +50,12 @@
       </fieldset>
       <fieldset class="settings-group">
         <legend>模型</legend>
-        <p class="settings-help">两个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。</p>
+        <p class="settings-help">模型配置与密钥随个人库加密同步。</p>
         <p id="modelSettingsMessage" class="settings-help" role="status" aria-live="polite"></p>
         <button type="button" id="reloadModelSettings" class="secondary-btn">重新读取设置</button>
         <button type="button" id="discardSettingsDraft" class="secondary-btn" disabled>放弃本页修改</button>
         <div class="settings-models">
-          <details class="plugin-config" data-model-role="assistant" open>
+          <details class="plugin-config" data-model-role="assistant">
             <summary><strong>助手 · 对话和派活</strong><span class="plugin-status"></span></summary>
             <div class="settings-fields">
               <label class="field settings-wide"><span>服务</span><select id="assistantProfile"></select></label>
@@ -62,14 +78,6 @@
             </div>
           </details>
           <small class="settings-help">API 兼容 Chat Completions。按服务商要求填写版本路径（如 /v1）。</small>
-        </div>
-      </fieldset>
-      <fieldset class="settings-group">
-        <legend>设备</legend>
-        <div class="settings-actions">
-          <button type="button" class="secondary-btn" data-platform="android" id="settingsPc">电脑连接</button>
-          <button type="button" class="secondary-btn" data-platform="desktop" id="desktopPhoneAssistant">手机委派授权</button>
-          <button type="button" id="settingsUpdate" class="secondary-btn hidden">检查更新</button>
         </div>
       </fieldset>
       <details id="advancedSettings" class="settings-more">

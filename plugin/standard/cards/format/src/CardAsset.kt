@@ -71,9 +71,6 @@ data class CardAsset(
             if (pinnedAt != null) put("pinnedAt", pinnedAt)
         }
 
-    /** The storage identity used by the existing PersonalStore attachment mechanism. */
-    fun attachmentStoreId(): String? = storeId
-
     fun availability(resolver: CardAssetWorkspace?): CardAssetWorkspaceResolution {
         if (state == State.MISSING) return CardAssetWorkspaceResolution.Missing
         if (kind == Kind.ATTACHMENT) return CardAssetWorkspaceResolution.Available("media:$storeId")

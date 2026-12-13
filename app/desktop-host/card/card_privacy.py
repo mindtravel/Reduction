@@ -39,20 +39,12 @@ def inspect_html(source):
     return _inspect(source)
 
 
-def validate_html(source):
-    return inspect_html(source)
-
-
 def has_private_html(source):
     return inspect_html(source)["hasPrivate"]
 
 
 def project_html(source, reject_marked=False):
     return _inspect(source, reject_marked=reject_marked)["public"]
-
-
-def inspect_markdown(source):
-    return _inspect(source, format="markdown")
 
 
 def inspect_public_source(source, format="html"):

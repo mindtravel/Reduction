@@ -6,6 +6,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PetTargetHoldTest {
+    @Test fun onlyReleaseCanAuthorizeTheMatchingTranscript() {
+        val talk = PetTalk("one", hold = true)
+        assertTrue(talk.holding)
+        assertNull(talk.destinationFor("one"))
+        assertTrue(talk.stop(HoldIntent.SCREEN))
+        assertFalse(talk.holding)
+        assertFalse(talk.stop(HoldIntent.SEND))
+        assertNull(talk.destinationFor("old"))
+        assertTrue(talk.destinationFor("one") == HoldIntent.SCREEN)
+    }
+
+    @Test fun cancellationCannotBeReversedByALateRelease() {
+        val talk = PetTalk("one", hold = true)
+        assertFalse(talk.stop(HoldIntent.CANCEL))
+        assertFalse(talk.stop(HoldIntent.SEND))
+        assertNull(talk.destinationFor("one"))
+    }
+
+    @Test fun menuRecordingWaitsForAnExplicitStop() {
+        val talk = PetTalk("menu", hold = false)
+        assertFalse(talk.holding)
+        assertNull(talk.destinationFor("menu"))
+        assertTrue(talk.stop(HoldIntent.SEND))
+        assertTrue(talk.destinationFor("menu") == HoldIntent.SEND)
+    }
+
+    @Test fun releaseIntentUsesTheLastPointerPosition() {
+        assertTrue(holdIntent(0f, 0f, 60) == HoldIntent.SEND)
+        assertTrue(holdIntent(-60f, 0f, 60) == HoldIntent.SCREEN)
+        assertTrue(holdIntent(60f, 0f, 60) == HoldIntent.SCREEN)
+        assertTrue(holdIntent(-80f, -60f, 60) == HoldIntent.CANCEL)
+        assertTrue(holdIntent(-59f, -59f, 60) == HoldIntent.SEND)
+    }
+
     @Test fun aBriefPassCanNeverConfirmEitherAction() {
         for (action in listOf(PetAction.RECORD, PetAction.CAPTURE)) {
             val hold = PetTargetHold(8f)

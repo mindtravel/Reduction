@@ -44,7 +44,7 @@ import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
 class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
-                            private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
+                            private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT) {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -221,30 +221,6 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
     }
 
     fun currentPath(id: String): String? = cardById(id)?.path
-
-    override fun normalizePlanSubject(item: JSONObject): Boolean {
-        val raw = item.getString("subject")
-        val boundId = item.optString("subjectCardId").takeIf(String::isNotEmpty)
-        val trash = item.optString("trashId")
-        if (item.optString("action") == "card.restore" && trash.isNotEmpty()) {
-            val info = cards.cardTransaction { restoreSource(trash) }
-            require(raw in setOf(trash, info.cardId.value, info.path)) { "恢复计划的源卡与删除回执不一致" }
-            require(boundId == null || boundId == info.cardId.value) { "恢复计划的卡片 ID 与删除回执不一致" }
-            item.put("subject",info.path).put("subjectCardId",info.cardId.value)
-            return false
-        }
-        val row = cards.cardTransaction {
-            if (boundId != null) return@cardTransaction requireNotNull(card(CardId(boundId))) { "目标卡片已不存在" }
-            card(CardId(raw)) ?: findByTitle(raw.substringAfterLast('/')).filter { it.path == raw }.let { matches ->
-                require(matches.size <= 1) { "计划中的卡名不唯一，请指定卡片 ID" }
-                matches.singleOrNull()
-            }
-        } ?: return false
-        policy.requireRead(row.path)
-        item.put("subject",row.path)
-        item.put("subjectCardId",row.id.value)
-        return true
-    }
 
     fun authorize(args: JSONObject, operationId: String) {
         val op = cardOperation(args) ?: JSONObject().put("source",true)

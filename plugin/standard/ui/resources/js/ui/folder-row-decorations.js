@@ -24,10 +24,6 @@ export function registerFolderRowExtension(extension) {
   notifyFolderRowsChanged();
 }
 
-export function folderRowExtensions() {
-  return extensions.slice();
-}
-
 /** First-level folder names an extension asks to show even when no card path reaches them. */
 export function firstLevelFolderNames() {
   const names = [];

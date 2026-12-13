@@ -140,7 +140,7 @@ class PetReplyCheck {
     return result;
   }
 
-  // The isolated service supplies two same-name cards and declines the first answer before accepting a retry.
+  // The isolated service declines the first answer before accepting a retry.
   static async Task VerifyQuestionCards(string binary, string service) {
     if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback question fixture is required");
     const string wanted = "22222222-2222-4222-8222-222222222222";
@@ -156,53 +156,26 @@ class PetReplyCheck {
     pt.GetField("api", Fields).SetValue(pet,service.TrimEnd('/'));
     var question = new Dictionary<string,object> {{"project","fixture"},{"order","order-1"},{"version","specific-question-version"}};
     pt.GetField("displayedQuestion", Fields).SetValue(pet,question);
-    var load = (Action<Action<string>>)Delegate.CreateDelegate(typeof(Action<Action<string>>),pet,pt.GetMethod("ReadAnswerCardIndex",Fields));
-    rt.GetField("ReadAnswerCardIndex").SetValue(box,load);
     rt.GetField("SubmitAnswer").SetValue(box, Delegate.CreateDelegate(typeof(Action<string,Action<bool>>),pet,pt.GetMethod("SubmitPetAnswer",Fields)));
     var draft=(TextBox)rt.GetField("answer",Fields).GetValue(box);
-    var cite=(Button)rt.GetField("cite",Fields).GetValue(box);
     var send=(Button)rt.GetField("send",Fields).GetValue(box);
     Action<bool> say = reference => {
       rt.GetMethod("Say").Invoke(box,new object[]{"问题",120d,new string[0]});
-      if(reference) rt.GetMethod("EnableAnswerCardReferences").Invoke(box,null);
+      if(reference) rt.GetMethod("LimitAnswer").Invoke(box,null);
     };
     Action<Button> click = button => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
-    Func<StackPanel> picker = () => {
-      var popup=(System.Windows.Controls.Primitives.Popup)rt.GetField("cardPicker",Fields).GetValue(box);
-      if(popup==null || !popup.IsOpen) throw new Exception("Card picker did not open");
-      return (StackPanel)((Border)popup.Child).Child;
-    };
-    Func<Task<StackPanel>> select = async () => {
-      click(cite);var panel=picker();var list=(ListBox)panel.Children[1];
-      await WaitFor(()=>Task.FromResult(list.Items.Count==2),"Question did not load the isolated card index");
-      var first=(ListBoxItem)list.Items[0];var second=(ListBoxItem)list.Items[1];
-      if(Object.Equals(first.Content,second.Content)) throw new Exception("Duplicate card names cannot be distinguished");
-      ((TextBox)panel.Children[0]).Text = wanted;
-      if(list.Items.Count!=1)throw new Exception("Search did not resolve the chosen card ID");
-      list.SelectedIndex=0;click((Button)panel.Children[3]);return panel;
-    };
     try {
       say(false);
-      if(cite.Visibility!=Visibility.Collapsed || draft.MaxLength!=0) throw new Exception("Unbound chat acquired question controls");
+      if (draft.MaxLength != 0) throw new Exception("Unbound chat acquired a length limit");
       say(true);
-      draft.Text="前替换后";draft.Select(1,2);
-      await select();
-      string expected="前"+link+"后";
-      if(draft.Text!=expected || draft.CaretIndex!=1+link.Length || draft.SelectionLength!=0 || draft.MaxLength!=2000)
-        throw new Exception("Card insertion lost the selection, escaped title or stable destination");
+      if (draft.MaxLength != 2000) throw new Exception("Missing answer length limit");
+      string expected = "前" + link + "后";
+      draft.Text = expected;
       click(send);
       await WaitFor(()=>Task.FromResult(Object.Equals(send.Content,"重试")),"A failed answer did not become retryable");
       if(draft.Text!=expected) throw new Exception("Answer failed and lost the linked draft");
       click(send);
       await WaitFor(()=>Task.FromResult(draft.Text.Length==0),"Successful answer did not clear submitted draft");
-      say(true);draft.Text=new string('x',1998);draft.Select(100,0);var over=await select();
-      if(draft.Text.Length!=1998 || !((TextBlock)over.Children[2]).Text.Contains("2000"))
-        throw new Exception("An oversized citation changed the answer draft");
-      Action<string> delayed=null;rt.GetField("ReadAnswerCardIndex").SetValue(box,new Action<Action<string>>(callback=>delayed=callback));
-      say(true);draft.Text="上一问题";click(cite);var previous=picker();
-      say(true);draft.Text="下一问题";delayed("[]");
-      if(draft.Text!="下一问题" || ((ListBox)previous.Children[1]).Items.Count!=0)
-        throw new Exception("An old card-index response changed a new question");
       rt.GetMethod("Say").Invoke(box,new object[]{expected,120d,null});
       int version=(int)rt.GetField("version",Fields).GetValue(box);
       rt.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{"fallback:"+version});
@@ -210,7 +183,7 @@ class PetReplyCheck {
          ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).IsVisible ||
          !((TextBox)rt.GetField("text",Fields).GetValue(box)).IsVisible)
         throw new Exception("A failed render did not fall back to the shared native text layer");
-      Console.WriteLine("PASS WPF question-card citation, duplicates, selection, size bound, retry draft, stale response and native fallback layer");
+      Console.WriteLine("PASS WPF linked answer, size bound, retry draft and native fallback layer");
     } finally {
       ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).Dispose();win.Close();
     }
@@ -247,11 +220,11 @@ class PetReplyCheck {
       panelType.GetField("full", Fields).SetValue(panel, true);
       window.Topmost = true;
       window.Show();
-      const string button = "document.querySelector('.chief-folder')";
+      const string button = "document.querySelector('.directory-folder-button')";
       await WaitFor(async () => web.CoreWebView2 != null &&
-        await web.ExecuteScriptAsync("!!document.querySelector('#openTasks')") == "true", "Workspace UI did not initialize");
-      await web.ExecuteScriptAsync("document.querySelector('#openTasks').click()");
-      await WaitFor(async () => await web.ExecuteScriptAsync("!!" + button) == "true", "Bound workspace button did not render");
+        await web.ExecuteScriptAsync("!!document.querySelector('#tabCards')") == "true", "Card directory did not initialize");
+      await web.ExecuteScriptAsync("document.querySelector('#tabCards').click()");
+      await WaitFor(async () => await web.ExecuteScriptAsync("!!" + button) == "true", "Bound folder button did not render");
       var hwnd = new WindowInteropHelper(window).Handle;
       var serializer = new JavaScriptSerializer();
       Func<string> state = () => IsWindowVisible(hwnd)
@@ -263,7 +236,7 @@ class PetReplyCheck {
       const string hit = "(()=>{const b=" + button + ";b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()";
       await Click(web, hit);
       await WaitFor(async () => await web.ExecuteScriptAsync(
-        "document.querySelector('.chief-notice')?.textContent === 'fixture folder unavailable'") == "true", "HTTP 400 did not show the folder error");
+        "document.querySelector('#toast')?.textContent === 'fixture folder unavailable'") == "true", "HTTP 400 did not show the folder error");
       observe("WF02");
       if (!window.IsVisible || !(bool)panelType.GetProperty("Full").GetValue(panel))
         throw new Exception("Rejected folder request hid the full panel");

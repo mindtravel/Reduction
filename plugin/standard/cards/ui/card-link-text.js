@@ -1,16 +1,9 @@
-const labelPunctuation = /[\\[\]*_~\x60<>&!]/g;
 const escapedPunctuation = /\\([!-/:-@\[-`{-~])/g;
 
 // A card target is navigation, not text. Canonical `[name](#card=id)` links keep their
 // name; a bare `#card=id` token has no name and disappears. This runs on rendered text
 // only: a person's literal `[#card=…]`, code and fenced code are never touched.
 const bareTarget = /(?<![\][])[ \t]*[（(]?[ \t]*(?<!\[)(?<!\]\()#card=[^\s()（）<>"，。；;、\[\]]+[ \t]*[）)]?/g;
-
-export function cardLinkMarkdown(label, id) {
-  const target = encodeURIComponent(id).replace(/[!'()*]/g, char =>
-    '%' + char.charCodeAt(0).toString(16).toUpperCase());
-  return '[' + label.replace(labelPunctuation, '\\$&') + '](#card=' + target + ')';
-}
 
 // User-authored text stays literal. Only an inline link to a local card becomes a DOM anchor.
 

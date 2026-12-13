@@ -22,6 +22,31 @@ export function start() {
   const entry = document.getElementById('desktopPhoneAssistant');
   if (!entry) return;
 
+  const summary = entry.querySelector('#phoneState');
+  const sheet = entry.closest('#settingsSheet');
+  let revision = 0;
+
+  function describe(result) {
+    if (typeof result.paired !== 'boolean') throw Error('授权状态未知');
+    if (result.paired) return '已授权一台手机';
+    return result.peer ? '已配对，未授权' : '未配对';
+  }
+
+  // The host reports a pairing identity and a grant, never presence or sync progress.
+  if (sheet && summary) {
+    new MutationObserver(async () => {
+      const token = ++revision;
+      if (sheet.classList.contains('hidden') || dialog.open) return;
+      summary.textContent = '读取中…';
+      try {
+        const result = await authorization('status');
+        if (token === revision) summary.textContent = describe(result);
+      } catch {
+        if (token === revision) summary.textContent = '状态未知';
+      }
+    }).observe(sheet, {attributes:true, attributeFilter:['class']});
+  }
+
   const dialog = element('dialog', '');
   dialog.id = 'desktopPhoneAssistantDialog';
   dialog.className = 'chief-review';
@@ -72,12 +97,17 @@ export function start() {
     try {
       const result = await authorization(action, peer);
       if (!dialog.open) return;
+      const description = describe(result);
+      if (summary) summary.textContent = description;
       peer = result.peer || '';
       paired = result.paired;
       refreshInvitation(result.invitationPending);
       status.textContent = paired ? '已授权一台手机' : peer ? '手机已配对，尚未授权 Assistant' : '请先配对手机的个人库';
     } catch (error) {
-      if (dialog.open) status.textContent = error.message;
+      if (dialog.open) {
+        if (summary) summary.textContent = '状态未知';
+        status.textContent = error.message;
+      }
     } finally {
       busy = false;
       render();
@@ -86,6 +116,7 @@ export function start() {
 
   entry.addEventListener('click', () => {
     if (dialog.open) return;
+    revision++;
     status.textContent = '正在读取授权状态';
     render();
     dialog.showModal();

@@ -685,13 +685,12 @@ class Desktop(
                 is NativeEvent.TtsDone, is NativeEvent.TtsStopped, is NativeEvent.TtsError -> petSpeaking = false
                 is NativeEvent.ChatAborted -> { petSpeaking = false }
                 is NativeEvent.ChatDone -> {
-                    petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
+                    petSays(event.full.ifBlank { conversation.speechForReply(event.id).orEmpty() })
                 }
                 is NativeEvent.ChatError -> {
                     petSpeaking = false
                     petSays(event.message)
                 }
-                is NativeEvent.ToolStarted -> petSays(event.summary + "…")
                 else -> Unit
             }
         }
