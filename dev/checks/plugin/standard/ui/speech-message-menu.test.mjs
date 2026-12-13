@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 import {openPreview} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 
@@ -25,6 +27,12 @@ async function fixture(t, entry, componentOnly = false) {
     Object.defineProperty(navigator, 'clipboard', {configurable:true,
       value:{writeText:async text => { f.copied.push(text); }}});
   }, {settings:previewSettings({autoSpeak:false}), history:componentOnly ? [] : [entry]});
+  if (entry.id === 'workspace-result-links') {
+    await page.evaluateOnNewDocument(() => {
+      window.__cards = {'工程/改名后': {id:'verified-id', purpose:'', text:'<p>原卡内容</p>'}};
+    });
+    await page.evaluateOnNewDocument(installPreviewCardWrites);
+  }
   await page.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
   await page.waitForFunction(() => Boolean(window.ReductionChatStream)).catch(error => {
     throw new Error('Speech UI startup failed: ' + page.previewErrors.join('; '), {cause:error});
@@ -141,4 +149,54 @@ test('speech-regression: summary-only refresh updates the menu while preserving 
   }, message({speech:updated, spoken:updated}));
   await f.action('read'); await f.action('copy');
   assert.deepEqual(await f.observations(), {spoken:[updated],copied:[response]});
+});
+
+test('verified delivery cards open from a collapsed summary after reload', async t => {
+  const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/harness/agent-company/superagent-conversation-delivery.md', import.meta.url),
+    {section:'工单摘要中的卡片入口', labels:{LK01:'本轮读到已核实卡片', LK02:'无可用卡片', LK03:'重载对话', LK04:'点击卡名', LK05:'卡片已删除'}});
+  const {page} = await fixture(t, message({id:'workspace-result-links', spoken,
+    speech:summary+'\n\n[工程/原名](#card=verified-id)\n\n[另一张](#card=missing-id)'}));
+  const link = '.assistant-speech a[href="#card=verified-id"]';
+  await page.waitForSelector(link, {visible:true});
+  assert.equal(await page.$eval('.bubble-expand', el => el.getAttribute('aria-expanded')), 'false', diagram.location('LK01'));
+  await page.reload({waitUntil:'load'});
+  await page.waitForSelector('#splash', {hidden:true});
+  await page.waitForSelector(link, {visible:true});
+  await page.click('.assistant-speech a[href="#card=missing-id"]');
+  await page.waitForFunction(() => document.body.innerText.includes('这张卡片已删除或链接无法定位'));
+  await page.click(link);
+  await page.waitForSelector('#cardBody', {visible:true});
+  await page.waitForFunction(() => [...document.querySelectorAll('#cardBody iframe')].some(frame =>
+    frame.contentDocument?.body?.innerText.includes('原卡内容')));
+  const plain = await fixture(t, message({speech:summary, spoken}));
+  assert.equal(await plain.page.$('.assistant-speech a.card-link'), null, diagram.location('LK02'));
+  diagram.machine.verifyCoverage([[{event:'LK01',state:'Linked'}, {event:'LK03',state:'Linked'},
+    {event:'LK05',state:'Linked'}, {event:'LK04',state:'Open'}], [{event:'LK02',state:'Plain'}]]);
+});
+
+test('pet opens only the saved reply, including after switching pages', async t => {
+  const diagram = await readDocumentedMachine(new URL('../../../../../docs/platform/windows/pet-reply.md', import.meta.url),
+    {section:'从摘要打开原回复', labels:{PR01:'显示已保存的摘要',PR02:'按消息标识展开',PR03:'消息已移除',PR04:'再次定位',PR05:'无额外正文'}});
+  const {page} = await fixture(t, message({speech:summary, spoken}));
+  const open = id => page.evaluate(id => window.dispatchEvent(new CustomEvent('reduction-open-reply',{detail:id})), id);
+  await page.evaluate(() => {
+    const history = window.speechMenuFixture.history;
+    history.unshift({...history[0],id:'other',content:'另一条正文'});
+    history.push({...history[0],id:'short',content:history[0].speech});
+    document.getElementById('tabCards').click();
+  });
+  for (const edge of ['PR02','PR04']) {
+    await open('speech-menu-result');
+    await page.waitForSelector('.assistant-detail:not(.hidden)', {visible:true});
+    assert.deepEqual(await page.$$eval('.assistant-detail:not(.hidden)', nodes => nodes.map(n=>n.id)),
+      ['assistant-detail-speech-menu-result'], diagram.location(edge));
+  }
+  assert.equal(await page.$$eval('.bubble-expand',nodes=>nodes.length),2,diagram.location('PR05'));
+  await page.evaluate(()=>window.speechMenuFixture.history.splice(1,1));
+  await open('speech-menu-result');
+  await page.waitForFunction(()=>document.body.innerText.includes('这条回复已不在当前对话中'));
+  assert.equal(await page.$('#assistant-detail-other:not(.hidden)'),null,diagram.location('PR03'));
+  const preview={event:'PR01',state:'Preview'};
+  diagram.machine.verifyCoverage([[preview,{event:'PR02',state:'Open'},{event:'PR04',state:'Open'}],
+    [preview,{event:'PR03',state:'Missing'}],[{event:'PR05',state:'Plain'}]]);
 });

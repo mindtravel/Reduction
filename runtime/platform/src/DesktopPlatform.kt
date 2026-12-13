@@ -39,6 +39,7 @@ interface DesktopFiles {
     fun openFolder(folder: File)
     fun reveal(file: File)
     fun chooseFolder(initial: String, ownerWindow: Long?): String?
+    fun confirmPrivateJpg(path: String): Boolean = false
     fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean
 }
 

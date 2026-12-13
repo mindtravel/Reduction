@@ -130,6 +130,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     override fun microphones(directory: File): MicrophoneInput = WindowsMicrophones(directory)
     override val supportsRealtimeVoice = true
 
+    override fun confirmPrivateJpg(path: String) = confirmWindowsPrivateJpg(path, powershell)
     override fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean = copyWindowsExport(file, usePublishedFile, powershell)
     override fun chooseFolder(initial: String, ownerWindow: Long?): String? = WindowsFolderPicker.choose(initial, ownerWindow, ::localPath, powershell)
 

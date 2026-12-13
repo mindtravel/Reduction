@@ -27,7 +27,10 @@ import time
 MEMORY_LIMIT = 2 << 30
 MAX_PIDS = 32
 SYSTEM_ROOTS = ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64")
-SHELL_ROOTS = SYSTEM_ROOTS + ("/usr/share/tesseract-ocr", "/usr/share/poppler")
+# Programs share the host's system installation, including their data and font configuration.
+SHELL_ROOTS = SYSTEM_ROOTS + ("/usr/local/bin", "/usr/local/lib", "/usr/local/share", "/usr/share",
+                              "/etc/fonts", "/etc/paperspecs", "/etc/texmf", "/var/lib/texmf", "/var/cache/fontconfig")
+SHELL_PATH = "/usr/local/bin:/usr/bin:/bin"
 RESERVED_TARGETS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev", "/sys", "/run")
 REFUSED_EXIT = 125
 HARD_GRACE_MS = 15_000
@@ -150,7 +153,7 @@ def adopt_orphans():
 
 def base_args(path=None):
     if path is None:
-        path = "/usr/bin:/bin"
+        path = SHELL_PATH
     bwrap = host_tool("REDUCTION_BWRAP", "bwrap", "/usr/bin/bwrap")
     return [bwrap,
             "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns",
@@ -164,7 +167,7 @@ def add_system(args, roots=SHELL_ROOTS):
         real = os.path.realpath(path)
         if os.path.islink(path):
             args.extend(("--symlink", os.readlink(path), path))
-        elif os.path.isdir(real):
+        elif os.path.exists(real):
             args.extend(("--ro-bind", real, path))
 
 
@@ -182,7 +185,7 @@ def blocked_args(args, environment, descriptors):
         args.extend(("--dir", "/run/blocked", "--perms", "0555", "--ro-bind-data", str(shim), "/run/blocked-command"))
         for name in sorted(set(blocked)):
             args.extend(("--symlink", "../blocked-command", "/run/blocked/" + name))
-        args.extend(("--setenv", "PATH", "/run/blocked:" + environment.get("PATH", "/usr/bin:/bin")))
+        args.extend(("--setenv", "PATH", "/run/blocked:" + environment.get("PATH", SHELL_PATH)))
 
 
 def verify_scope():
@@ -347,7 +350,7 @@ def prepare(data):
         fd = input_file("reduction-cli", cli)
         descriptors.append(fd)
         args.extend(("--dir", "/run/bin", "--perms", "0555", "--ro-bind-data", str(fd), "/run/bin/reduction"))
-        environment["PATH"] = "/run/bin:" + environment.get("PATH", "/usr/bin:/bin")
+        environment["PATH"] = "/run/bin:" + environment.get("PATH", SHELL_PATH)
     request_callback(data, args, environment)
     for key, value in environment.items():
         args.extend(("--setenv", key, value))

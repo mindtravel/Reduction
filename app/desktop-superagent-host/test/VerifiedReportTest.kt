@@ -39,7 +39,7 @@ class VerifiedReportTest {
         val folder: File = temporary.newFolder()
         val draft: File = temporary.newFolder()
         val engine = Engine()
-        val tools = VerifiedReportTools(engine, ReportDeliverables({ WorkspaceAccess(folder.path, writable, emptyList()) }, draft, cards::contains))
+        val tools = VerifiedReportTools(engine, ReportDeliverables({ WorkspaceAccess(folder.path, writable, emptyList()) }, draft, { name -> name.takeIf(cards::contains) }))
         fun report(state: String, vararg items: Pair<String, String>, declare: Boolean = true): HarnessToolResult {
             val arguments = JSONObject().put("state", state).put("summary", "做完了")
             if (declare) arguments.put("deliverables", JSONArray(items.map { JSONObject().put("kind", it.first).put("name", it.second) }))
@@ -106,7 +106,7 @@ class VerifiedReportTest {
         val bytes = ByteArray(3 * 1024 * 1024) { index -> (index * 31).toByte() }
         File(f.draft, "大文件.bin").writeBytes(bytes)
         val verified = ReportDeliverables({ WorkspaceAccess(f.folder.path, false, emptyList()) }, f.draft,
-            { false }).verify(JSONArray(listOf(JSONObject().put("kind", "attachment").put("name", "大文件.bin"))))
+            { null }).verify(JSONArray(listOf(JSONObject().put("kind", "attachment").put("name", "大文件.bin"))))
         assertEquals("大文件.bin", verified.single().name)
         assertEquals(bytes.size.toLong(), verified.single().size)
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

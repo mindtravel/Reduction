@@ -204,7 +204,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     originals = source,
                     repository = repository,
                     toolFactory = factory,
-                    cardExists = { false },
+                    cardId = { null },
                 ),
                 diagnostics = WorkspaceHostDiagnostics(
                     span = { info -> log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
@@ -227,7 +227,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     enableSubagents = enableSubagents,
                 ),
                 tools = WorkspaceHostTools(
-                    orchestration = { _, _, _ -> emptyTools },
+                    orchestration = { _, _, _, _ -> emptyTools },
                 ),
             )
         }
@@ -249,6 +249,34 @@ class DesktopSuperAgentWorkspaceHostTest {
             return SessionInfo("worker-ticket",execution.path,"Sample",SessionRole.worker)
         }
         override fun close() { manager.shutdown().get(10,TimeUnit.SECONDS);io.shutdownNow();assertTrue(io.awaitTermination(5,TimeUnit.SECONDS)) }
+    }
+
+    @Test fun backgroundFinanceReportReachesAnIsolatedCard() = Fixture().use { h ->
+        h.enableJobs = true
+        val runtime = h.open()
+        val info = h.worker(runtime)
+        val tools = h.openedHost.modelHost(runtime).tools(info, CancelSignal())
+        fun call(id: String, name: String, args: JSONObject): String {
+            val result = tools.execute(ToolCall(id, name, args.toString()), id, "finance-test")
+            assertTrue(result.text, result.succeeded)
+            return result.text
+        }
+        val script = """printf '%s\n' 50000 -12500 -2300 > ledger
+            |total=0
+            |while read amount; do total=$((total + amount)); done < ledger
+            |printf 'balance=%s' "${'$'}total" > report
+            |cat report""".trimMargin()
+        val job = JSONObject(call("finance", "shell", JSONObject().put("command", script).put("run_in_background", true)))
+        val view = JSONObject(call("collect", "job_output", JSONObject().put("job_id", job.getString("job_id")).put("wait", true)))
+        assertEquals(view.toString(), "completed", view.getString("status"))
+        val result = view.getJSONObject("result")
+        assertEquals(0, result.getInt("exit"))
+        val report = result.getString("output")
+        assertEquals("balance=35200", report)
+        assertEquals(report, File(info.directory, "report").readText())
+        val card = "Finance/Report"
+        call("save-report", "card", JSONObject().put("card", card).put("do", JSONObject().put("create", "<p>$report</p>")))
+        assertTrue(h.cards.document(card)!!.contains(report))
     }
 
     @Test fun nativeShellJobRejectsOtherOwnersAndStopsItsLinuxProcessTree() = Fixture().use { h ->

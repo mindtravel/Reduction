@@ -40,8 +40,15 @@ internal data class BenchmarkCase(
      * The old chain has no such list; the checks read its rewritten briefs instead.
      */
     val workerRules: List<String> = emptyList(),
+    val requiredFiles: List<String> = emptyList(),
     val note: String = "",
 ) {
+    fun missingFiles(root: File) = requiredFiles.filterNot { name ->
+        val file = File(root, name)
+        java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            file.canRead() && file.length() > 0
+    }
+
     fun matches(selector: String): Boolean = id == selector || id.startsWith(selector) || id.substringBefore('-') == selector
 }
 
@@ -100,6 +107,11 @@ internal object BenchmarkCases {
                 confirmationTurn = confirmationTurn,
                 liveTurnBudgetSeconds = row.optLong("liveTurnBudgetSeconds", 20),
                 workerRules = workerRules,
+                requiredFiles = if (!row.has("requiredFiles")) emptyList() else row.getJSONArray("requiredFiles").let { files ->
+                    List(files.length()) { files.getString(it).also { name ->
+                        require(name.matches(Regex("[A-Za-z0-9_-]+[.][A-Za-z0-9]+"))) { "Expected a root file name" }
+                    } }
+                },
                 note = row.optString("note"),
             )
         }

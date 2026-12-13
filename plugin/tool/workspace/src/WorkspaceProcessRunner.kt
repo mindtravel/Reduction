@@ -63,14 +63,14 @@ class WorkspaceProcessRunner(
             timeoutMillis = timeout,
             cardBin = access.stateRoot?.let { File(it, "bin") },
         )
-        return complete(kind, cwd.toString(), policy, argv, signal, null, access.checkCurrent, null)
+        return complete(kind, cwd.toString(), policy, argv, signal, null, access.checkCurrent)
     }
 
     /** Run a Shell command in [cwd] with the named mounts the command sees. */
     fun executeShell(kind: String, mounts: List<WorkspaceMountRequest>, excluded: List<File>, cwd: String,
                      argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
                      timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
-                     onStarted: (() -> Unit)?): WorkspaceCommandResult {
+                     onStarted: ((Long) -> Unit)?): WorkspaceCommandResult {
         val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable) }
         val writable = named.filter { it.writable }.map { it.source }
         require(writable.isNotEmpty()) { "命令没有可写工作目录" }
@@ -84,16 +84,15 @@ class WorkspaceProcessRunner(
             scratch = scratchRoot.resolve(".reduction-tmp"),
             environment = sandboxEnvironment(environment),
             timeoutMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis(timeout),
+            onSupervisorStarted = onStarted,
             cardBin = stateRoot?.let { File(it, "bin") },
         )
         val cards = channel?.let { SandboxCardChannel(it.token, it.cli, it.dispatch) }
-        return complete(kind, cwd, policy, argv, signal, cards, checkCurrent, onStarted)
+        return complete(kind, cwd, policy, argv, signal, cards, checkCurrent)
     }
 
     private fun complete(kind: String, directory: String, policy: SandboxPolicy, argv: List<String>,
-                         signal: CancelSignal, channel: SandboxCardChannel?, checkCurrent: () -> Unit,
-                         onStarted: (() -> Unit)?): WorkspaceCommandResult {
-        onStarted?.invoke()
+                         signal: CancelSignal, channel: SandboxCardChannel?, checkCurrent: () -> Unit): WorkspaceCommandResult {
         val result = try {
             sandbox.run(policy, argv, signal, channel, checkCurrent)
         } catch (failure: SandboxGuardFailure) {

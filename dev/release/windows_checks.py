@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from zipfile import ZipFile
 
 from release_protocol import sha256_bytes
+from requirements import windows_environment
 from verify_windows_receipts import REQUIRED, load_check_definitions
 import stages
 
@@ -282,14 +283,8 @@ def _run_one(check, *, source, staged_package, contract, powershell, java_home, 
     if java_home:
         command.extend(["-JavaHome", _windows_path(java_home)])
     child_env = dict(os.environ if env is None else env)
-    # WSL forwards a variable to a Windows process only when WSLENV names it.
-    child_env["TEMP"] = child_env["TMP"] = _windows_path(scratch)
-    if os.name != "nt":
-        names = [name for name in child_env.get("WSLENV", "").split(":") if name]
-        for name in ("TEMP/w", "TMP/w"):
-            if not any(entry.split("/")[0] == name.split("/")[0] for entry in names):
-                names.append(name)
-        child_env["WSLENV"] = ":".join(names)
+    scratch_path = _windows_path(scratch)
+    child_env.update(windows_environment(child_env, TEMP=scratch_path, TMP=scratch_path))
     try:
         code, output = execute(check, check_dir, command, child_env, timeout)
     except subprocess.TimeoutExpired as error:

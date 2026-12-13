@@ -62,8 +62,8 @@ class WorkspaceHostStorage(
     val repository: WorkspaceRepository,
     /** Builds the native tools a session may call; may register business tools (side effect). */
     val toolFactory: ToolFactory,
-    /** Whether a card of that name exists; a pure read. */
-    val cardExists: (String) -> Boolean,
+    /** Stable ID of the unique card at the full path. */
+    val cardId: (String) -> String?,
 )
 
 /** Diagnostic spans and observations a workspace records. */
@@ -105,7 +105,7 @@ class WorkspaceHostExecution(
 /** Tools a harness adds to, or narrows from, what the engine offers a session. */
 class WorkspaceHostTools(
     /** Builds the engine's orchestration tools for a session; pure construction. */
-    val orchestration: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
+    val orchestration: (WorkspaceRuntime, SessionInfo, CancelSignal, ((Ticket, String) -> Unit)?) -> HarnessTools,
     /** Narrows or decorates the offered tools; pure construction. */
     val wrap: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
 )

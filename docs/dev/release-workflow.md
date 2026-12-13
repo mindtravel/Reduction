@@ -14,6 +14,12 @@ bash dev/release/release.sh ship CHANNEL VERSION
 
 它依次执行 `doctor`、`internal`、`prepare`、`install`，到本机安装和手机文件放置成功就结束。`internal` 生成的候选摘要自动传给 `prepare`，不需要手写 `--candidate`。某个阶段的回执已经存在且与当前输入一致时，命令跳过该阶段并用一行说明。失败时只输出一行：阶段、原因和恢复命令；修复后重跑同一条 `ship` 就从失败阶段继续。`install` 失败时不会改动更新目录里的清单。`ship` 不会询问任何问题。
 
+## 从 Windows 启动构建
+
+在仓库根目录的 PowerShell 运行 `wsl.exe -e bash dev/release/release.sh try` 即可试装本机 Beta。只核对环境用 `wsl.exe -e bash dev/release/release.sh doctor beta`。进入 WSL 后使用下文的 Bash 命令即可。
+
+从 PowerShell 7 或编辑器启动 WSL 时，Windows PowerShell 5.1 可能继承不兼容的模块路径。发布入口、隔离构建和独立验收通过同一个环境函数清空传入 Windows 子进程的 `PSModulePath`，由目标 PowerShell 加载自己的模块，保留其他转发项。不改用户和系统环境。预检在解析脚本前用 `Get-FileHash` 实算 SHA-256，缺少命令时直接报告，不等到 Windows 打包后才发现。
+
 ## 先装本机、再跑门禁（试装）
 
 有时你更想先用上这次改动的桌面版，再等完整门禁的结论。运行：

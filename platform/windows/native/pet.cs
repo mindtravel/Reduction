@@ -4,11 +4,11 @@
 //   the screen behind it is really bent round it, by the graphics card
 //   the keys it answers to are listed in keys.txt beside it, one "action = key" a line, read again whenever
 //       the file is saved; as it comes:
-//   hold the space bar and speak, let go to send   (anywhere on the computer; its own microphone)
-//   hold Ctrl and the space bar and speak: what was said, put in order and stripped of the spoken filler, is
+//   hold Ctrl+Space and speak, let go to send   (anywhere on the computer; its own microphone)
+//   hold Ctrl+Shift+Space and speak: what was said, put in order and stripped of the spoken filler, is
 //       put on the clipboard, to be pasted where it is wanted (dictation; nothing is sent to the conversation,
 //       and nothing is typed anywhere)
-//   Ctrl+Shift+Space opens or closes the panel; Esc puts away whichever of its windows is in front
+//   Ctrl+Alt+Space opens or closes the panel; Esc puts away whichever of its windows is in front
 //   what it says appears in a box above it that can be edited, copied with one click, and resized
 //   click it to open or close the panel            (cards, history, settings): a card beside the pet, with no
 //       title bar or frame, that goes where the pet goes. The page in it is drawn by WebView2, the web
@@ -367,9 +367,9 @@ class Keys {
 #
 # talk 和 dictate 是按住才算：轻敲一下，这个键还是它原来的作用。
 
-talk = Space
-dictate = Ctrl+Space
-panel = Ctrl+Shift+Space
+talk = Ctrl+Space
+dictate = Ctrl+Shift+Space
+panel = Ctrl+Alt+Space
 full = F11
 close = Esc
 quiet =
@@ -582,8 +582,8 @@ class ReplyBox {
   readonly Microsoft.Web.WebView2.Wpf.WebView2 cardView = new Microsoft.Web.WebView2.Wpf.WebView2();
   readonly Uri cardPage;
   // Two layers: the native text (also the placeholder while the page renders) and the rendered page.
-  // Text is also where words still being heard live; Editing is the user changing that text by hand.
-  enum RenderState { Hidden, Text, Card, Editing }
+  // Only Text can be promoted to Card. Speech stays in the native editor through finalization.
+  enum RenderState { Hidden, Text, Card, Editing, Listening, Transcript }
   readonly DispatcherTimer renderTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
   RenderState renderState;
   bool fallback;                                                 // the page gave up on this reply; late heights are ignored
@@ -596,11 +596,14 @@ class ReplyBox {
   readonly Button send = new Button();
   bool sending;
   public Action<string> OpenCard;
+  public Action<string> OpenReply;
+  readonly Button expand = new Button();
+  string detailId;
   public Action<string> OpenExternal;
   readonly ContextMenu actions = new ContextMenu();
   DateTime until = DateTime.MinValue;
   bool kept, setting;
-  bool live; double liveFloor;                                   // words still being heard, and the height they keep
+  double liveFloor;                                   // words still being heard, and the height they keep
   public Func<Point> Anchor;                                      // the point its bottom edge is centred on
   public Func<Rect> PetBounds;                                    // pet and work area share screen DIP coordinates
   public Func<Rect> WorkArea;
@@ -617,6 +620,15 @@ class ReplyBox {
     card.CornerRadius = new CornerRadius(ReplyCornerRadius);
     card.Padding = new Thickness(11, 7, 11, 7);
     DockPanel rows = new DockPanel();
+    Style(expand, "展开");
+    expand.HorizontalAlignment = HorizontalAlignment.Left;
+    expand.Visibility = Visibility.Collapsed;
+    expand.Focusable = true;
+    DockPanel.SetDock(expand, Dock.Bottom);
+    rows.Children.Add(expand);
+    expand.Click += delegate {
+      if (Shown && detailId != null && OpenReply != null) { OpenReply(detailId); Hide(); }
+    };
     MenuItem copy = new MenuItem { Header = "复制全文" };
     copy.Click += delegate { Copy(); };
     MenuItem edit = new MenuItem { Header = "编辑原文" };
@@ -799,7 +811,7 @@ class ReplyBox {
         FontWeight = text.FontWeight, Padding = text.Padding };
       measure.Measure(new Size(inner, Double.PositiveInfinity));
       double bodyHeight = renderState == RenderState.Card ? renderedHeight : Math.Max(24, Math.Ceiling(measure.DesiredSize.Height));
-      if (live) {
+      if (renderState == RenderState.Listening || renderState == RenderState.Transcript) {
         // Three lines are there from the first word; more text makes it taller, a rewrite never shorter.
         if (liveFloor <= 0) {
           measure.Text = "国\n国\n国"; measure.Measure(new Size(inner, Double.PositiveInfinity));
@@ -811,6 +823,9 @@ class ReplyBox {
       if (replies.Visibility == Visibility.Visible) {
         replies.Measure(new Size(inner, Double.PositiveInfinity));
         answerHeight = Math.Min(120, Math.Ceiling(replies.DesiredSize.Height));
+      } else if (expand.Visibility == Visibility.Visible) {
+        expand.Measure(new Size(inner, Double.PositiveInfinity));
+        answerHeight = Math.Ceiling(expand.DesiredSize.Height);
       }
       // The reply may grow with its text, but not take the whole desktop: past this point the
       // reply viewport scrolls and the pet keeps room to stay visible beside it.
@@ -914,7 +929,7 @@ class ReplyBox {
   }
 
   void SendCard() {
-    if (!cardReady || live || fallback || renderState != RenderState.Text) return;
+    if (!cardReady || fallback || renderState != RenderState.Text) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
     cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true}));
   }
@@ -935,9 +950,11 @@ class ReplyBox {
   }
 
   void BeginText(bool listening, bool withChoices) {
+    detailId = null;
+    expand.Visibility = Visibility.Collapsed;
     renderTimeout.Stop();
-    version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
-    live = listening; liveFloor = 0; kept = false;
+    version++; renderState = listening ? RenderState.Listening : RenderState.Text; fallback = false; renderedHeight = 0;
+    liveFloor = 0; kept = false;
     answer.MaxLength = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
     replies.Visibility = replyScroll.Visibility = withChoices ? Visibility.Visible : Visibility.Collapsed;
@@ -954,11 +971,16 @@ class ReplyBox {
 
   /// Shows words that are still being heard. They change several times a second, so they stay plain text
   /// in a box that keeps its size: nothing is rendered again, swapped or made smaller while they change.
-  public void Hear(string words) {
-    if (!live) BeginText(true, false);
-    else if (text.Text == words) return;
-    setting = true; text.Text = words; setting = false;
-    until = DateTime.Now.AddSeconds(600);
+  public void Hear(string words) { Speech(words, false, 600); }
+  public void FinishSpeech(string words, double seconds) { Speech(words, true, seconds); }
+
+  void Speech(string words, bool final, double seconds) {
+    if (renderState != RenderState.Listening) BeginText(true, false);
+    if (final) renderState = RenderState.Transcript;
+    until = DateTime.Now.AddSeconds(seconds);
+    if (text.Text != words) {
+      setting = true; text.Text = words; setting = false;
+    }
     if (!LayoutReply()) return;
     if (!Window.IsVisible) { Window.Show(); Place(); }
     text.ScrollToEnd();
@@ -967,7 +989,13 @@ class ReplyBox {
   public void LimitAnswer() { answer.MaxLength = 2000; }
 
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
+    ShowReply(words, seconds, choices, null);
+  }
+
+  public void ShowReply(string words, double seconds, System.Collections.IEnumerable choices, string messageId) {
     BeginText(false, choices != null);
+    detailId = messageId;
+    if (detailId != null) expand.Visibility = Visibility.Visible;
     if (choices != null) foreach (object item in choices) {
       string value = item as string;
       if (String.IsNullOrWhiteSpace(value)) continue;
@@ -992,7 +1020,7 @@ class ReplyBox {
 
   public void Hide() {
     renderTimeout.Stop(); renderState = RenderState.Hidden; version++;
-    kept = live = false;
+    kept = false;
     Window.Hide();
     DismissPage();
   }
@@ -1179,10 +1207,14 @@ class Panel {
   DispatcherTimer navigationRetry;
   string gazeTestToken; // Empty for an older panel using untagged full-screen requests.
   bool wasFullBeforeGazeTest;
-  string reviewCard;
+  string pendingReview;
+  public void ReviewReply(string id) {
+    pendingReview = "reply:" + id;
+    TellPage();
+  }
 
   public void ReviewCard(string name) {
-    reviewCard = name;
+    pendingReview = "review:" + name;
     TellPage();
   }
 
@@ -1443,9 +1475,9 @@ class Panel {
     try {
       if (view == null || view.CoreWebView2 == null) return;
       view.CoreWebView2.PostWebMessageAsString(full ? "full" : "card");
-      if (pageReady && reviewCard != null) {
-        view.CoreWebView2.PostWebMessageAsString("review:" + reviewCard);
-        reviewCard = null;
+      if (pageReady && pendingReview != null) {
+        view.CoreWebView2.PostWebMessageAsString(pendingReview);
+        pendingReview = null;
       }
     } catch { }
   }
@@ -2107,6 +2139,7 @@ class Pet {
     box.ApplySkin(replySkin, replyTheme);
     browserLinks = new PetBrowserLinks(box, panel, PetBrowserLinks.Launch);
     box.SubmitAnswer = SubmitPetAnswer;
+    box.OpenReply = delegate(string id) { OpenPanel(); panel.ReviewReply(id); };
     box.OpenCard = delegate(string name) { OpenPanel(); panel.ReviewCard(name); };
     box.Anchor = delegate { return new Point(window.Left + window.Width / 2, window.Top + 118); };
     box.PetBounds = delegate {
@@ -2375,7 +2408,13 @@ class Pet {
       // A tentative line belongs only to the held key; it is never shown as a finished reply.
       if ((string)kind == "partial") return;
       string line = (string)now["line"];
-      if ((string)kind == "dictation") Dictate(line);
+      if ((string)kind == "dictation" || (string)kind == "transcript") {
+        bool copy = (string)kind == "dictation";
+        if (PrepareBubble(line)) {
+          box.FinishSpeech(line, copy ? 60 : ReplySeconds(line));
+          if (copy) box.Copy();
+        }
+      }
       else if ((string)kind == "question") {
         OpenPet();
         object reference; now.TryGetValue("questionRef",out reference);
@@ -2383,8 +2422,10 @@ class Pet {
         object choices; now.TryGetValue("choices", out choices);
         box.Say(line, 120, choices as System.Collections.IEnumerable ?? new string[0]);
         if (displayedQuestion != null) box.LimitAnswer();
-      } else if (!String.IsNullOrEmpty(line)) {
-        Say(line, 0);
+      } else if (PrepareBubble(line)) {
+        object detail;
+        now.TryGetValue("detailId", out detail);
+        box.ShowReply(line, ReplySeconds(line), null, detail as string);
         bubbleLine = id;
       }
     }
@@ -2410,34 +2451,23 @@ class Pet {
 
   Dictionary<string,object> displayedQuestion;
 
+  static double ReplySeconds(string text) { return Math.Min(40, Math.Max(4, text.Length * 0.25)); }
+
+  bool PrepareBubble(string text) {
+    if (lifetime != PetLifetime.Running || string.IsNullOrEmpty(text)) return false;
+    OpenPet();
+    displayedQuestion = null;
+    bubbleLine = null;
+    readingLine = false;
+    return true;
+  }
+
   void Say(string text, double seconds) {
-    if (lifetime != PetLifetime.Running) return;
-    if (string.IsNullOrEmpty(text)) return;
-    OpenPet();
-    bool reply = seconds <= 0;
-    if (reply) seconds = Math.Min(40, Math.Max(4, text.Length * 0.25));
-    displayedQuestion = null;
-    bubbleLine = null;
-    readingLine = false;
-    box.Say(text, seconds);
+    if (PrepareBubble(text)) box.Say(text, seconds <= 0 ? ReplySeconds(text) : seconds);
   }
 
-  /// Words while the key is held: the listening notice, then each tentative line, in one box that keeps still.
   void Hear(string text) {
-    if (lifetime != PetLifetime.Running) return;
-    if (string.IsNullOrEmpty(text)) return;
-    OpenPet();
-    displayedQuestion = null;
-    bubbleLine = null;
-    readingLine = false;
-    box.Hear(text);
-  }
-
-  /// A dictation, put in order: put on the clipboard for the user to paste where it is wanted, and left in
-  /// the box to be changed first. Nothing is typed: where the cursor happens to be is not where it is meant.
-  void Dictate(string text) {
-    Say(text, 60);
-    box.Copy();
+    if (PrepareBubble(text)) box.Hear(text);
   }
 
   /// A held key waits on one request instead of asking on a timer: the host answers with the next line

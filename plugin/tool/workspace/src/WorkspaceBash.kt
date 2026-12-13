@@ -181,7 +181,10 @@ internal class WorkspaceBash(
             runner.executeShell("shell", mounts, excluded.toList(), sandbox.commandDirectory(access.root.toFile()),
                 listOf("/bin/sh", "-c", command), variables, cancellation, timeout.toLong(), stateDirectory, channel,
                 checkCurrent = { access.check(); cancellation.ensureActive() },
-                onStarted = { processStarted?.invoke() })
+                onStarted = { pid ->
+                    processStarted?.invoke()
+                    trace?.event("shell.started", JSONObject().put("pid", pid).put("scope", "supervisor"))
+                })
         } catch (refused: WorkspaceCommandRefused) {
             fullOutput?.interrupted(refused.message.orEmpty()); fullOutput?.finish()
             trace?.failure("shell.launch.rejected", refused)

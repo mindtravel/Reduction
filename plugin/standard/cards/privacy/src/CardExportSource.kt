@@ -85,9 +85,34 @@ fun CardExportSource.publicExportSnapshot(
     title: (String) -> String = { reference },
     draft: (String, String) -> String = { _, saved -> saved },
     staged: (List<AttachmentRef>, String) -> List<AttachmentRef> = { _, _ -> emptyList() }
+): PublicExportSnapshot = projectedSnapshot(reference, project, title, draft, staged, false, ::requireShareable)
+
+/** A desktop confirmation belongs to exactly this projection. Never persist it on the source. */
+fun CardExportSource.confirmPrivateJpgSnapshot(
+    reference: String,
+    project: (String) -> String,
+    draft: (String, String) -> String,
+    staged: (List<AttachmentRef>, String) -> List<AttachmentRef>,
+    checkBinding: (String) -> Unit,
+    confirm: () -> Boolean
+): PublicExportSnapshot? {
+    val snapshot = projectedSnapshot(reference, project, { "card" }, draft, staged, true, checkBinding)
+    if (!confirm()) return null
+    snapshot.requireCurrent()
+    return snapshot
+}
+
+private fun CardExportSource.projectedSnapshot(
+    reference: String,
+    project: (String) -> String,
+    title: (String) -> String,
+    draft: (String, String) -> String,
+    staged: (List<AttachmentRef>, String) -> List<AttachmentRef>,
+    anonymous: Boolean,
+    checkBinding: (String) -> Unit
 ): PublicExportSnapshot {
     val id = exportId(reference)
-    requireShareable(id)
+    checkBinding(id)
     val saved = requireNotNull(document(id)) { "卡片不存在" }
     val text = draft(id, saved)
     val refs = listAttachments(id).toList()
@@ -98,12 +123,12 @@ fun CardExportSource.publicExportSnapshot(
         originalHashes = originalHashes)
     val body = publicBody()
     val stagedRefs = staged(refs, body).toList()
-    val redacted = body != text
+    val redacted = anonymous || body != text
     return PublicExportSnapshot(this, if (redacted) "card" else title(id), body,
         (refs + stagedRefs).attachmentsForExport(body, redacted), stagedRefs.toSet()) {
         check(publicBody() == body) { "公开导出的隐私规则已变化，请重试" }
         check(document(id) == saved && draft(id, saved) == text &&
             listAttachments(id) == refs && staged(refs, text) == authoredStaged && staged(refs, body) == stagedRefs) { "卡片或附件已变化，请重新导出" }
-        requireShareable(id)
+        checkBinding(id)
     }
 }

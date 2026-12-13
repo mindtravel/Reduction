@@ -15,6 +15,7 @@ import shutil
 import subprocess
 
 from android_transport import require, sha
+from requirements import windows_environment
 
 # The same assets the browser journey fetched. index.html is served with the
 # desktop bridge, stylesheet and icon injected by the host.
@@ -106,6 +107,7 @@ def run(source, distribution, evidence, java, *, env=None, timing=None, log_path
     evidence.mkdir(parents=True, exist_ok=True)
     manifest, jar_sha = write_manifest(source, distribution, evidence)
     child_env = dict(os.environ if env is None else env)
+    child_env.update(windows_environment(child_env))
     # A packaged host must never see a credential from the build shell.
     child_env["DEEPSEEK_API_KEY"] = ""
     args = command(source, distribution, evidence, java, env=child_env,

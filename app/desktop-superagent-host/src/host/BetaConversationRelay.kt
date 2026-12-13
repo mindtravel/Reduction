@@ -9,6 +9,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.Worker
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.card.CardLinks
+import com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import org.json.JSONObject
@@ -57,6 +59,8 @@ internal class BetaConversationRelay(
     private val flushing = AtomicBoolean()
     private var masterId: String? = null
     private var inbox: SessionInbox? = null
+    private var reportCards: (String) -> Map<String, String> = { emptyMap() }
+    private val inputs = linkedSetOf<String>()
     private var sessions: WorkerSessions? = null
     private var subscription: AutoCloseable? = null
     private val turns = ArrayDeque<Turn>()
@@ -85,12 +89,17 @@ internal class BetaConversationRelay(
     }
 
     private val listener = object : NativeSessionListener {
+        override fun inputsRead(sessionId: String, messageIds: List<String>) {
+            synchronized(lock) { if (sessionId == masterId) inputs.addAll(messageIds) }
+        }
+
         override fun output(sessionId: String, text: String) {
             if (sessionId != masterId) return
             val turn = synchronized(lock) { turns.removeFirstOrNull() }
             // The host's sentence stands in for the master's words in the same reply shape, so a
             // live turn accepts it exactly as a standing reply does.
-            val content = takeCause()?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
+            val content = takeCause()?.let { JSONObject().put("summary", it).put("spoken", it).toString() }
+                ?: withReportCards(text)
             if (turn != null) { turn.claim(content); return }
             standing(sessionId, content)
         }
@@ -104,6 +113,7 @@ internal class BetaConversationRelay(
 
         override fun idle(sessionId: String, cancelled: Boolean) {
             if (sessionId != masterId) return
+            synchronized(lock) { inputs.clear() }
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
             turn.fail(
@@ -112,14 +122,33 @@ internal class BetaConversationRelay(
         }
     }
 
+    private fun withReportCards(text: String): String {
+        val (ids, resolve) = synchronized(lock) { inputs.toList() to reportCards }
+        val cards = ids.flatMap { id -> runCatching { resolve(id) }.getOrNull().orEmpty().entries }
+        if (cards.isEmpty()) return text
+        val reply = StructuredReply.parse(text) ?: return text
+        val included = CardLinkMarkdown.targets(reply.summary).toMutableSet()
+        val summary = buildString {
+            append(reply.summary)
+            for ((id, name) in cards) {
+                val href = CardLinks.href(id)
+                if (included.add(href)) append("\n\n").append(CardLinks.label(name, href))
+            }
+        }
+        return reply.copy(summary = summary).toJson().toString()
+    }
+
     /** Idempotent, and rebinds when a restarted runtime brings a new session owner. */
-    fun attach(masterId: String, sessions: WorkerSessions, inbox: SessionInbox?, lifetime: CancelSignal? = null) {
+    fun attach(masterId: String, sessions: WorkerSessions, inbox: SessionInbox?, lifetime: CancelSignal? = null,
+               reportCards: (String) -> Map<String, String> = { emptyMap() }) {
         var previous: AutoCloseable? = null
         synchronized(lock) {
             if (this.masterId == masterId && this.sessions === sessions) return
             previous = subscription
             this.masterId = masterId
             this.inbox = inbox
+            this.reportCards = reportCards
+            inputs.clear()
             this.sessions = sessions
             subscription = sessions.subscribe(listener)
         }
@@ -136,6 +165,8 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
+            reportCards = { emptyMap() }
+            inputs.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }
@@ -268,6 +299,8 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
+            reportCards = { emptyMap() }
+            inputs.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }

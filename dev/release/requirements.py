@@ -137,6 +137,19 @@ def _derive(values, sources):
             sources["REDUCTION_WINDOWS_TEMP"] = "derived"
 
 
+def windows_environment(env, **forward):
+    """Overrides for Windows children. WSL otherwise restores the calling pwsh module path."""
+    if env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP"):
+        # An explicit empty value lets Windows PowerShell resolve its own built-in modules.
+        forward["PSModulePath"] = ""
+    if os.name != "nt" and forward:
+        replaced = {key.casefold() for key in forward}
+        names = [item for item in env.get("WSLENV", "").split(":")
+                 if item and item.partition("/")[0].casefold() not in replaced]
+        forward["WSLENV"] = ":".join(names + [key + "/w" for key in forward])
+    return forward
+
+
 def load_requirements(root):
     root = Path(root)
     values = {}
@@ -180,6 +193,8 @@ def main(argv=None):
         for name in sorted(requirements.values):
             if requirements.values[name]:
                 print(f"export {name}={shlex.quote(requirements.values[name])}")
+        for name, value in windows_environment(os.environ).items():
+            print(f"export {name}={shlex.quote(value)}")
         print(f"REQUIREMENTS_VALUE_COUNT={requirements.value_count}")
         print(f"REQUIREMENTS_LOCAL_COUNT={requirements.local_count}")
     else:

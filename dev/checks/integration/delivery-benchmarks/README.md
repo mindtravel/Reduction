@@ -9,10 +9,26 @@
 | `03-kaoyan-english-essays` | 大 | 单句提示词，原文保留错字 |
 | `04-official-files-card` | 大 | 工作区快照（482 个文件），单句提示词 |
 | `05-talk-then-card` | 小 | 七轮对话、一张种子卡片 |
+| `06-sandbox-totals` | 小 | CSV 分类汇总，含退款、源码、测试与交付卡 |
+| `07-sandbox-ranges` | 小 | JSON 整数区间合并，含源码、测试与交付卡 |
 
 - **小迭代**：只跑 `01`。
 - **大迭代**：`01`–`04` 全跑。
 - **对话用例**：单独跑 `05`，见下节。
+
+## 沙箱代码交付（06、07）
+
+在已配置模型验收凭据和隔离模板的环境中，从仓库根目录运行。无需启动预览。基准从交付快照核对 requiredFiles 中的根目录文件，缺失、链接、不可读或零字节都会使本次交付失败。原有用例保持原判定。
+
+```sh
+. dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=06,07 --console=plain
+```
+
+另用 Linux 或 WSL 的 bubblewrap、prlimit 和 Python 3 复核。把 RUN 设为上一步输出的本次运行目录，包含两个用例子目录。只挂载每项任务要求的两个文件及只读系统工具，隔离网络并清空凭据环境。先重跑交付测试，再从外部逐组比较 10 组独立输入。缺少隔离工具时直接失败。此步骤单独报告，不在宿主直接执行生成代码。
+
+```sh
+python3 dev/checks/integration/delivery-benchmarks/verify_code.py "$RUN"
+```
 
 ## 对话用例（`05-talk-then-card`）
 

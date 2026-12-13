@@ -36,6 +36,7 @@ data class SandboxPolicy(
     val timeoutMillis: Long,
     /** The packaged card CLI directory the command's PATH needs; null when cards are off. */
     val cardBin: File? = null,
+    val onSupervisorStarted: ((Long) -> Unit)? = null,
 )
 
 /**

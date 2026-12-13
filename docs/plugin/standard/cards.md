@@ -124,3 +124,35 @@ flowchart LR
 ## 交付边界
 
 交付一张卡片时，以工单留存的冻结正文、附件摘要和回执为准。源卡之后可以改名、移动或删除，旧交付仍按原回执核对。公开导出和文章预览使用同一个公开投影，导出落盘前复核共享权限及隐私配置。
+
+## Windows 私密卡片导出 JPG
+
+在桌面卡片页选择 JPG，整卡私密时系统先显示卡名并征求本次确认。取消或关闭都不会写文件或改剪贴板。确认后仍过滤隐私标记，未标记的个人信息可能出现在图片里。图片使用匿名文件名，不附带未引用的原件。下一次导出要重新确认，卡片分享设置保持原样。
+
+```mermaid
+stateDiagram-v2
+  state "已选择导出" as Selected
+  state "等待系统确认" as Confirm
+  state "准备公开画面" as Render
+  state "已保存文件" as Saved
+  state "已复制" as Copied
+  state "未导出" as Refused
+  state "仅有文件" as FileOnly
+  [*] --> Selected
+  Selected --> Confirm: EJ01 私密卡选择 JPG
+  Selected --> Render: EJ02 可分享的卡片
+  Selected --> Refused: EJ03 其他私密导出
+  Confirm --> Refused: EJ04 取消或关闭
+  Confirm --> Render: EJ05 确认一次
+  Render --> Refused: EJ06 内容变化或渲染失败
+  Render --> Saved: EJ07 复核后发布
+  Saved --> Copied: EJ08 写入图片与文件
+  Saved --> FileOnly: EJ09 剪贴板失败
+  Refused --> [*]
+  Copied --> [*]
+  FileOnly --> [*]
+```
+
+桌面按钮曾经拼装一条 `card_files` 工具调用，结果工具的分享策略直接决定了用户能否导出。桌面通过 `CardFileOperations.exportFromDesktop` 直接调用内部方法。工具入口在同一个类中解析参数，调用公开导出方法。工具只能请求公开文件，桌面可以请求系统确认。两者共用公开投影、暂存渲染、复核发布和剪贴板交付。只有工具入口需要把文件路径编码成 JSON。Windows 端负责系统弹窗、写入与回读，若文件已落盘但剪贴板回读不符，界面显示文件路径。
+
+原先 EJ01 在获取公开快照时直接拒绝，页面只收到通用错误。仅桌面页面的 JPG 请求允许通过系统对话框确认。确认绑定当前库、卡片 ID、修订和公开画面，提交时再核对。工具调用、其他格式和手机保持原分享策略。禁止把前端布尔值作为授权。隔离用例核对取消、重复导出、隐私标记、版本变化、文件和剪贴板，自动化在内存里读回 Windows 数据对象的位图和文件列表，实际导出时再回读系统剪贴板。用 `node dev/checks/platform/windows/card-export-receipts.mjs <exports.log>` 对照状态图核验 CARD01 的导出日志。

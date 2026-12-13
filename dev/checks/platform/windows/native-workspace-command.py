@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -132,6 +133,99 @@ class NativeWorkspaceContract(unittest.TestCase):
 
     # ---- restricted-token grant and command cases through the helper ----
 
+    def protected_child(self):
+        # Simulate a protected system file inside a read-only drive, entirely in the fixture.
+        child = self.readonly / "protected.txt"
+        child.write_bytes(b"original")
+        # Generic read also asks for READ_CONTROL. Keep the original handle for verification.
+        original = child.open("rb")
+        self.addCleanup(original.close)
+        acl = Path(os.environ["SystemRoot"], "System32/icacls.exe")
+        subprocess.run([acl, str(child), "/deny", "*S-1-3-4:(RC)"], check=True,
+                       stdout=subprocess.DEVNULL)
+        self.assertNotEqual(0, subprocess.run([acl, str(child)], capture_output=True).returncode)
+        return original
+
+    def test_readonly_root_with_unreadable_child_does_not_block_registration(self):
+        original = self.protected_child()
+        roots = [{"path": str(self.readonly), "writable": False},
+                 {"path": str(self.workspace), "writable": True},
+                 {"path": str(self.work), "writable": True}]
+        self.reconcile(roots)
+        manifest = json.loads((self.state / "grants.json").read_text(encoding="utf-8"))
+        self.assertIn(str(self.workspace), manifest["verified"], "windows-workspace-sandbox.md WW01")
+        self.shell("printf saved > proof.txt")
+        self.reconcile(roots[2:])
+        code, _, _ = self.execute("printf changed > proof.txt")
+        self.assertNotEqual(0, code, "windows-workspace-sandbox.md WW09")
+        self.assertEqual(b"saved", (self.workspace / "proof.txt").read_bytes())
+        self.assertEqual(b"original", original.read())
+
+    def test_readonly_drive_with_project_and_ticket_survives_restart_and_revocation(self):
+        original = self.protected_child()
+        project = self.readonly / "项目 A"
+        project.mkdir()
+        draft = self.work / "ticket-1"
+        draft.mkdir()
+        roots = [{"path": str(self.readonly), "writable": False},
+                 {"path": str(project), "writable": True},
+                 {"path": str(self.work), "writable": True, "draftParent": True}]
+        self.reconcile(roots)
+        registration = {"op": "register-draft", "stateRoot": str(self.state), "cwd": str(draft)}
+        code, _, err = _run("register-draft", registration)
+        self.assertEqual(0, code, err)
+        self.reconcile(roots)  # Fresh helper reopens the persisted grants.
+        self.work = draft
+        access = dict(cwd=project, writable=[str(project), str(draft)])
+        self.shell('printf saved > result && printf draft > "' + draft.as_posix() + '/note"', **access)
+        self.assertEqual(b"draft", (draft / "note").read_bytes())
+        self.assertNotEqual(0, self.execute("printf leaked > ../outside", **access)[0])
+        self.assertFalse((self.readonly / "outside").exists())
+        self.reconcile([roots[0]])
+        self.assertEqual(125, _run("register-draft", registration)[0])
+        self.assertNotEqual(0, self.execute("printf changed > result", **access)[0])
+        self.assertEqual(b"saved", (project / "result").read_bytes())
+        self.assertEqual(b"original", original.read())
+
+    def test_readonly_child_becomes_writable_only_after_explicit_change(self):
+        child = self.workspace / "reference"
+        child.mkdir()
+        note = child / "note"
+        note.write_bytes(b"baseline")
+        roots = [{"path": str(self.workspace), "writable": True},
+                 {"path": str(self.work), "writable": True},
+                 {"path": str(child), "writable": False}]
+        self.reconcile(roots)
+        self.shell("printf ok > own")
+        self.assertNotEqual(0, self.execute("printf leaked > reference/note")[0])
+        self.assertEqual(b"baseline", note.read_bytes())
+        self.reconcile(roots[:2])
+        self.shell("printf changed > reference/note")
+        self.assertEqual(b"changed", note.read_bytes())
+        self.reconcile(roots)
+        self.assertNotEqual(0, self.execute("printf leaked > reference/note")[0])
+        self.assertEqual(b"changed", note.read_bytes())
+
+    def test_repeat_reconcile_keeps_existing_grant_without_acl_rewrite(self):
+        # Watch only security changes. The registration probe may create/delete its own file.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        watch = kernel.FindFirstChangeNotificationW
+        watch.argtypes = (ctypes.c_wchar_p, ctypes.c_int, ctypes.c_uint)
+        watch.restype = ctypes.c_void_p
+        handle = watch(str(self.base), False, 0x100)  # FILE_NOTIFY_CHANGE_SECURITY
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        notification = ctypes.c_void_p(handle)
+        self.addCleanup(kernel.FindCloseChangeNotification, notification)
+        roots = [{"path": str(self.workspace), "writable": True}]
+        self.reconcile(roots)
+        self.assertEqual(0, kernel.WaitForSingleObject(notification, 2000), "WW01 no ACL change")
+        self.assertTrue(kernel.FindNextChangeNotification(notification))
+        self.reconcile(roots)
+        self.assertEqual(258, kernel.WaitForSingleObject(notification, 200),
+                         "windows-workspace-sandbox.md WW06: repeated grant rewrote the ACL")
+        self.assertIn(self.sid_for(self.workspace), self.acl(self.workspace))
+
     def test_reconcile_registers_and_revokes_without_a_command(self):
         sid = self.sid_for(self.workspace)
         self.reconcile([{"path": str(self.workspace), "writable": True},
@@ -200,6 +294,23 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn("DENIED", output)
         self.assertFalse((self.workspace / "blocked.txt").exists())
         self.assertEqual("work", (self.work / "ok.txt").read_text(encoding="utf-8"))
+
+    def test_host_path_and_packaged_document_conversion(self):
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        tools = self.base / "host tools"
+        tools.mkdir()
+        shutil.copyfile(Path(os.environ["SystemRoot"], "System32/whoami.exe"), tools / "host-probe.exe")
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"PATH": str(tools), "HOST_PRIVATE_VALUE": "must-stay-out"}):
+            expected = subprocess.check_output([tools / "host-probe.exe"]).strip()
+            code, out, err = self.execute('test -z "$HOST_PRIVATE_VALUE" && host-probe.exe')
+            self.assertEqual(0, code, "windows-workspace-sandbox.md WP01 " + repr(err))
+            self.assertEqual(expected, out.strip())
+            self.shell("printf '# Report' | pandoc -f markdown -t html -o result.html")
+            self.assertIn(">Report</h1>", (self.workspace / "result.html").read_text(), "WP02")
+            self.assertNotEqual(0, self.execute('printf x > "' + (tools / "fail").as_posix() + '"')[0])
+            self.assertFalse((tools / "fail").exists(), "WP03")
 
     def test_outside_read_is_allowed_and_outside_write_is_denied(self):
         self.reconcile([{"path": str(self.workspace), "writable": True},

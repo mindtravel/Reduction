@@ -265,6 +265,7 @@ class PetReplyCheck {
     if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback reply fixture is required");
     var assembly = Assembly.LoadFrom(binary);
     VerifyGlobalKeys(assembly.GetType("GlobalKeyLease", true));
+    VerifyVoiceKeys(assembly.GetType("Keys", true));
     var type = assembly.GetType("ReplyBox", true);
     VerifyGeometry(type);
     var profile = Path.Combine(Path.GetTempPath(), "reduction-reply-" + Guid.NewGuid());
@@ -313,6 +314,15 @@ class PetReplyCheck {
       var options = (WrapPanel)type.GetField("options", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
       if (view.IsVisible || !text.IsVisible || text.Text != "Original source" || options.Children.Count != 1)
         throw new Exception("Fallback lost source or response options");
+      string target = null;
+      type.GetField("OpenReply").SetValue(box,new Action<string>(id => target=id));
+      var expand = (Button)type.GetField("expand",Fields).GetValue(box);
+      type.GetMethod("ShowReply").Invoke(box,new object[]{"摘要 [报告](#card=verified)",60d,null,"saved-id"});
+      if (!expand.IsVisible || text.Text != "摘要 [报告](#card=verified)") throw new Exception("pet-reply.md PR01");
+      expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if (target != "saved-id" || window.IsVisible) throw new Exception("pet-reply.md PR02");
+      type.GetMethod("Say").Invoke(box,new object[]{"短回复",60d,null});
+      if (expand.IsVisible) throw new Exception("pet-reply.md PR05");
       VerifyLiveWords(type,box,view,window,text);
       await VerifyThemeAndSize(type,box,view,window,text);
       await VerifyExternal(assembly, box, view, service, profile);
@@ -337,7 +347,9 @@ class PetReplyCheck {
   // Words still being heard change several times a second: the box keeps its size and place through them.
   static void VerifyLiveWords(Type type,object box,WebView2 web,Window window,TextBox text) {
     var hear=type.GetMethod("Hear");var versionField=type.GetField("version",Fields);
+    Action<string> observe = edge => Console.WriteLine("VOICE " + edge + " " + type.GetField("renderState",Fields).GetValue(box));
     hear.Invoke(box,new object[]{"在听…松开发送"});
+    observe("VT01");
     int version=(int)versionField.GetValue(box);
     double width=window.Width,height=window.Height,left=window.Left,top=window.Top;
     if(height<60)throw new Exception("Live words: the listening box must open with room for three lines, height "+height);
@@ -354,9 +366,28 @@ class PetReplyCheck {
     if(grown<=height||window.Width!=width)throw new Exception("Live words: longer words make the box taller only");
     hear.Invoke(box,new object[]{"改短了"});
     if(window.Height!=grown)throw new Exception("Live words: a rewrite must not make the box smaller");
-    type.GetMethod("Say").Invoke(box,new object[]{"Done",60d,null});
-    if((int)versionField.GetValue(box)==version)throw new Exception("Live words: the final words are a new reply");
-    Console.WriteLine("PASS live words keep the reply box's size and place; it only grows, and the final words replace it");
+    observe("VT02");
+    left=window.Left; top=window.Top;
+    var finish=type.GetMethod("FinishSpeech");
+    if(finish==null)throw new Exception("pet-reply.md VT03: missing native finalization, Say replaces the transcript");
+    finish.Invoke(box,new object[]{"改短了。",60d});
+    Action<string> check = edge => {
+      if(!text.IsVisible || web.Visibility!=Visibility.Collapsed || text.Text!="改短了。" ||
+         (int)versionField.GetValue(box)!=version || window.Width!=width || window.Height!=grown ||
+         window.Left!=left || window.Top!=top || !Object.ReferenceEquals(Window.GetWindow(text),window))
+        throw new Exception("pet-reply.md "+edge+": expected original native transcript and bounds, got "+window.Width+"x"+window.Height+" web="+web.Visibility+" text="+text.Text);
+      observe(edge);
+    };
+    check("VT03");
+    var receive=type.GetMethod("ReceiveCard",Fields);
+    receive.Invoke(box,new object[]{"height:"+version+":24"});
+    receive.Invoke(box,new object[]{"fallback:"+version});
+    check("VT04");
+    hear.Invoke(box,new object[]{"下一段"});
+    if((int)versionField.GetValue(box)==version || text.Text!="下一段" || window.Height!=height)
+      throw new Exception("pet-reply.md VT05: next utterance inherited the previous size or version");
+    observe("VT05");
+    Console.WriteLine("PASS native speech keeps its text control and bounds through finalization");
   }
   static void VerifyGeometry(Type type) {
     var choose=type.GetMethod("ChooseBounds",BindingFlags.Public|BindingFlags.Static);
@@ -650,6 +681,24 @@ class PetReplyCheck {
       if (request.Length > 4096) break;
     }
     return request.ToString();
+  }
+
+  static void VerifyVoiceKeys(Type keys) {
+    var errors = new List<string>();
+    var bindings = (System.Collections.IEnumerable)keys.GetMethod("Parse").Invoke(null,
+        new object[] { keys.GetField("Default").GetRawConstantValue(), errors });
+    var actions = new Dictionary<string, int>();
+    foreach (object binding in bindings) {
+      var t = binding.GetType();
+      if ((int)t.GetField("Key").GetValue(binding) != 32) continue;
+      var action = (string)t.GetField("Action").GetValue(binding);
+      if ((bool)t.GetField("Hold").GetValue(binding) != (action != "panel"))
+        throw new Exception("Unexpected hold mode for " + action);
+      actions.Add(action, (int)t.GetField("Mods").GetValue(binding));
+    }
+    if (errors.Count != 0 || actions.Count != 3 || actions["talk"] != 1 || actions["dictate"] != 5 || actions["panel"] != 3)
+      throw new Exception("Invalid default Space shortcuts");
+    Console.WriteLine("PASS talk, dictate and panel shortcuts");
   }
 
   static void VerifyGlobalKeys(Type type) {

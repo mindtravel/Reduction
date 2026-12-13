@@ -9,5 +9,5 @@ interface CardFileAccess {
     fun tool(settings: WorkspaceDirectoryGrants, commit: CardCommit? = null): ChatTool
     fun preview(name: String, source: String, page: Int, author: Boolean): Pair<ChatImage, Int>
     fun exportedPage(file: File, page: Int): Pair<ChatImage, Int>
-    fun exportToClipboard(settings: WorkspaceDirectoryGrants, card: String, format: String, commit: CardCommit?): Pair<String, Boolean>
+    fun exportToClipboard(card: String, format: String, commit: CardCommit?): Pair<String, Boolean>
 }

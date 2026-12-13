@@ -51,7 +51,7 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
         val trace: (String, JSONObject) -> Unit
     ) {
         val signal = CancelSignal()
-        val started = CompletableFuture<Boolean>()
+        @Volatile var started = false
         val outcome = CompletableFuture<HarnessToolResult>()
         val published = CompletableFuture<Boolean>()
         val ended = CompletableFuture<String>()
@@ -82,32 +82,22 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
             check(jobs.putIfAbsent(id, job) == null) { "Shell job was already dispatched" }
         }
         runCatching { job.trace("shell.job.dispatched", JSONObject()) }
-        val handle = turn.onCancel { requestStop(job) }
+        val waiting = job.outcome.copy()
+        val handle = turn.onCancel { waiting.cancel(false); requestStop(job) }
         try {
             try {
                 io.execute { runJob(job, run) }
             } catch (failure: RuntimeException) {
                 finish(job, HarnessToolResult("Shell executor is unavailable", false, "executor_unavailable"))
             }
-            // The runner completes "started" when the helper process is launched; this is no
-            // longer a wait for a text "ready" signal from inside the sandbox.
-            val started = try {
-                job.started.get(15_000, MILLISECONDS)
-            } catch (failure: TimeoutException) {
-                requestStop(job)
-                throw ToolProblem("executor_unavailable", "Shell process did not start")
-            }
-            turn.ensureActive()
-            val foreground = when {
-                !started -> job.outcome.join()
-                foregroundMs == 0L -> null
-                else -> try {
-                    job.outcome.get(foregroundMs, MILLISECONDS)
-                } catch (_: TimeoutException) { null }
-            }
+            // One foreground budget includes queueing, authorization and input preparation.
+            // A slow start stays owned by the registry until a terminal receipt arrives.
+            val foreground = if (foregroundMs == 0L) null else try {
+                waiting.get(foregroundMs, MILLISECONDS)
+            } catch (_: TimeoutException) { null }
             turn.ensureActive()
             val result = foreground ?: HarnessToolResult(
-                JSONObject().put("job_id", id).put("status", "running").toString(), true)
+                JSONObject().put("job_id", id).put("status", "running").put("phase", phase(job)).toString(), true)
             record(result)
             synchronized(monitor) { job.visible = foreground == null }
             job.published.complete(foreground == null)
@@ -124,7 +114,7 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
     private fun runJob(job: Job, run: (CancelSignal, () -> Unit) -> HarnessToolResult) {
         val outcome = try {
             job.signal.ensureActive()
-            run(job.signal) { job.started.complete(true) }
+            run(job.signal) { job.started = true }
         } catch (cancelled: com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled) {
             // A stopped command keeps what it already wrote, like the foreground Shell does.
             val result = cancelled.result
@@ -149,7 +139,6 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
                 .put("outputPrefix", (result?.optString("output") ?: outcome.text).take(4096)))
         }
         job.outcome.complete(outcome)
-        job.started.complete(false)
         job.published.thenAccept { visible ->
             val status = when {
                 outcome.errorCode == "stop_unconfirmed" -> "stopping"
@@ -289,8 +278,11 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
         return view(job, status, result)
     }
 
+    private fun phase(job: Job) = if (job.started) "started" else "preparing"
+
     private fun view(job: Job, status: String, result: HarnessToolResult?) =
         JSONObject().put("job_id", job.id).put("status", status).put("label", job.label)
+            .putOpt("phase", if (status == "running") phase(job) else null)
             .putOpt("result", result?.let {
                 runCatching { JSONObject(it.text) }.getOrElse { _ -> JSONObject().put("output", it.text) }
                     .putOpt("error", it.errorCode)

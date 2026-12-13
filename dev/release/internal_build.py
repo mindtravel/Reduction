@@ -21,6 +21,7 @@ from android_transport import require, sha
 import build_once
 import dependency_preparation
 import installed_http_check
+from requirements import windows_environment
 from verify_frontend_report import verify as verify_frontend_report
 from source_layout import source_path, source_layout, recorded_layout, version_file
 import source_archive
@@ -155,6 +156,7 @@ def build_environment(work, internal):
             "REDUCTION_WINDOWS_JAVA", "REDUCTION_WINDOWS_JAVA_HOME", "REDUCTION_TEST_CADDY",
             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     env = {k: os.environ[k] for k in keys if k in os.environ}
+    env.update(windows_environment(env))
     env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),
                REDUCTION_ROOT=str(work / "source"), ANDROID_USER_HOME=str(internal / ".android-user"),
                XDG_CONFIG_HOME=str(work / "xdg-config"), XDG_DATA_HOME=str(work / "xdg-data"))

@@ -355,7 +355,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 require(format == "png" || !op.has("page")) { "page 只用于 PNG 导出" }
                 val page = op.optInt("page",1)
                 require(page > 0) { "page 从 1 开始" }
-                val (path, copied) = files.exportToClipboard(settings, name, format, commit)
+                val (path, copied) = files.exportToClipboard(name, format, commit)
                 check(copied) { "文件已导出到 $path，剪贴板写入失败" }
                 if (format != "png") path else {
                     val (picture,count) = files.exportedPage(File(path),page)

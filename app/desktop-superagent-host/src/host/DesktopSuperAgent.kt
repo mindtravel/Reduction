@@ -10,6 +10,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
 import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
@@ -226,6 +227,26 @@ internal class DesktopSuperAgent(
 
     override fun scope(project: String): String =
         if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
+    /** Only a consumed, host-issued report can supply a link. Never resolve a replacement by title. */
+    private fun reportCards(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): Map<String, String> {
+        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return emptyMap()
+        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyMap()
+        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyMap()
+        checkBinding(binding)
+        val current = cardGrant(binding.project)
+        val granted = ticketGrant(binding, ticket)
+        val cards = storage.personalCards.list().associateBy { it.id }
+        return buildMap {
+            for (index in 0 until items.length()) {
+                val item = items.getJSONObject(index)
+                if (item.optString("kind") != ReportDeliverables.CARD) continue
+                val id = item.optString("cardId").takeIf { it.isNotBlank() } ?: continue
+                val card = cards[id] ?: continue
+                if (current.permits("read", card.name) && granted.permitsCard("read", card.name)) put(id, card.name)
+            }
+        }
+    }
+
     private fun checkBinding(expected: DesktopWorkspaceBinding) {
         check(!closed.get() && binding(expected.project) == expected) { "工作区、卡库或授权已变化" }
     }
@@ -285,7 +306,9 @@ internal class DesktopSuperAgent(
                 onOpen = { runtime ->
                     val context = Context(runtime, host)
                     check(contexts.putIfAbsent(runtime, context) == null)
-                    conversations.standing.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
+                    conversations.standing.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime) { messageId ->
+                        reportCards(runtime, binding, messageId)
+                    }
                 },
                 prompt = { runtime, info ->
                     composedSessionPrompt(info.role) { contexts.getValue(runtime).services.systemPrompt(info) }
@@ -296,7 +319,7 @@ internal class DesktopSuperAgent(
                 originals = storage.originals,
                 repository = repository,
                 toolFactory = factory,
-                cardExists = { name -> cards.findCards(name).any { it.name == name } },
+                cardId = { name -> cards.findCards(name).singleOrNull { it.name == name }?.id },
             ),
             diagnostics = WorkspaceHostDiagnostics(
                 span = { diagnostic(it) },
@@ -349,7 +372,7 @@ internal class DesktopSuperAgent(
                 enableSubagents = true,
             ),
             tools = WorkspaceHostTools(
-                orchestration = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
+                orchestration = { runtime, info, signal, onReady -> contexts.getValue(runtime).services.tools(info, signal, onReady) },
                 wrap = { info, offered ->
                     val master = betaHarnessTools(info, offered)
                     if (info.role == SessionRole.orchestrator)

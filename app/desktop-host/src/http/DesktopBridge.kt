@@ -5,6 +5,7 @@ import com.mindtravel.reduction.app.desktophost.desktopDisplayVersion
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardExportResult
 
 
 
@@ -135,12 +136,17 @@ internal class DesktopBridge(
             Unit
         }
         "cardExportFormats" -> CardExportRoutes.menu(CardExportRoutes.Host.WINDOWS).toString()
-        "exportCard" -> {
-            val format = args.getString(1)
-            val (path, copied) = cardFiles.exportToClipboard(settings.load(), args.getString(0), format)
-            if (copied) {
-                "已复制到剪贴板：" + path
-            } else "剪贴板写入失败，文件已导出到 " + path
+        "exportCard" -> try {
+            when (val result = cardFiles.exportFromDesktop(args.getString(0), args.getString(1),
+                DesktopRuntime.platform.files::confirmPrivateJpg)) {
+                CardExportResult.Cancelled -> "已取消导出，剪贴板未更改"
+                CardExportResult.Private -> "整卡私密，仅支持确认后导出脱敏 JPG"
+                is CardExportResult.Saved -> if (result.copied) "已复制到剪贴板：" + result.file.path
+                    else "剪贴板写入失败，文件已导出到 " + result.file.path
+            }
+        } catch (failure: Exception) {
+            Logs.add("card export failed: ${failure.javaClass.simpleName}")
+            "导出未完成，请检查卡片内容和隐私设置后重试"
         }
         "revealCardPath" -> revealCardPath(args.getString(0))
         "cardSourceShortcuts" -> cardSources.shortcuts()

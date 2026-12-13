@@ -70,9 +70,9 @@ internal class WorkspaceToolBindings(
     private val ticket: (WorkspaceRuntime, SessionInfo) -> Ticket?,
     private val executionFile: (String) -> File,
     private val environmentVariables: (WorkspaceRuntime, Ticket?) -> Map<String,String>,
-    private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
+    private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal, ((Ticket, String) -> Unit)?) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
-    private val cardExists: (String) -> Boolean = { false },
+    private val cardId: (String) -> String?,
     /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
     /** The ticket's workspace names; empty means the ticket named none. */
@@ -116,19 +116,21 @@ internal class WorkspaceToolBindings(
             check(current==null || liveTicket(current) && latestAssignment(current)?.id==assignment) { "Assignment ended or was replaced" }
         }
         fun active() { cancel.ensureActive(); assignmentActive() }
-        // The verified items belong to the report the engine just committed; keep them beside it.
-        fun saveVerified(items:List<ReportDeliverables.Verified>) {
-            val current=ticket(runtime,info) ?: return
-            runtime.store.atomic {
-                val stored=runtime.store.tickets.get(current.id) ?: return@atomic
-                val report=com.mindtravel.reduction.plugin.harness.superagent.core.latestReport(stored) ?: return@atomic
-                if (report.state!="ready") return@atomic
-                runtime.store.set(ReportDeliverables.storeKey(stored.id,report.at),ReportDeliverables.encode(items))
+        val core = if (child == null) VerifiedReportTools(orchestrationTools(runtime, info, cancel, null),
+            ReportDeliverables(workspace, if (main) null else executionFile(info.directory)) { name ->
+                if (roleGrants().permits("read", name) && grants().permits("read", name)) cardId(name) else null
+            }) { items ->
+            orchestrationTools(runtime, info, cancel) { stored, relayId ->
+                val report = requireNotNull(com.mindtravel.reduction.plugin.harness.superagent.core.latestReport(stored))
+                val key = ReportDeliverables.storeKey(stored.id, report.at)
+                runtime.store.set(key, ReportDeliverables.encode(items))
+                if (items.any { it.cardId != null }) {
+                    val messageId = runtime.sessions.promptedId(relayId)
+                    runtime.store.set(ReportDeliverables.relayKey(messageId), JSONObject()
+                        .put("ticket", stored.id).put("report", key))
+                }
             }
-        }
-        // Finishing work names what it hands over; the host accepts the report only when each item is really there.
-        val core=if(child==null)VerifiedReportTools(orchestrationTools(runtime,info,cancel),
-            ReportDeliverables(workspace, if (main) null else executionFile(info.directory), cardExists), ::saveVerified) else object:HarnessTools {
+        } else object:HarnessTools {
             override fun declarations()=emptyList<ToolSpec>()
             override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult = error("Subagents have no orchestration tools")
         }

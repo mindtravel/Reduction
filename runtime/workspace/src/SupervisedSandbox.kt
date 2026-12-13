@@ -38,6 +38,7 @@ class SupervisedSandbox(
     ): SandboxResult {
         signal.ensureActive()
         stillAuthorized()
+        signal.ensureActive()
         val cards = channel?.let { serveCards?.invoke(it) }
         val process = try {
             startProcess()
@@ -52,6 +53,8 @@ class SupervisedSandbox(
         var timedOut = false
         var guardFailure: Throwable? = null
         try {
+            policy.onSupervisorStarted?.invoke(process.pid())
+            signal.ensureActive()
             val payload = encode(policy, argv, cards)
             try {
                 process.outputStream.write((payload.toString() + "\n").toByteArray(UTF_8))

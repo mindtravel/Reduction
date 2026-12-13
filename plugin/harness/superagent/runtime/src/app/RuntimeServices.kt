@@ -189,9 +189,9 @@ class RuntimeServices(private val runtime: WorkspaceRuntime, private val host: R
     }
 
     /** Adds the native skill adapter to the unchanged upstream orchestration tool set. */
-    fun tools(info: SessionInfo, cancellation: CancelSignal): HarnessTools {
+    fun tools(info: SessionInfo, cancellation: CancelSignal, onReady: ((Ticket, String) -> Unit)? = null): HarnessTools {
         val bound = runtime.command { scope(info) }.join()
-        val core = OrchestrationTools(runtime, info, bound.assignmentId, cancellation, services(cancellation))
+        val core = OrchestrationTools(runtime, info, bound.assignmentId, cancellation, services(cancellation), onReady)
         return object : HarnessTools {
             override fun declarations(): List<ToolSpec> {
                 val skills = runtime.command { check(bound, cancellation); prompts.skills(promptVersion(info.id).config).map { SUPERAGENT_SKILL_PREFIX + it.first } }.join()

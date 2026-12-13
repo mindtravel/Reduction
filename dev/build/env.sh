@@ -8,6 +8,10 @@ elif [ -f "$ROOT/local.env" ]; then
 fi
 # The repo-local interpreter is the normal path. It also makes `python3` in
 # Gradle/Exec and release helpers point at the same version as CI.
+if ! command -v uv >/dev/null && [ -x "${HOME:-}/.local/bin/uv" ]; then
+  # wsl.exe -e bash skips the login profile that normally exposes uv.
+  export PATH="$PATH:$HOME/.local/bin"
+fi
 if [ -x "$ROOT/.venv/bin/python3" ]; then
   PYTHON="$ROOT/.venv/bin/python3"
 elif [ -z "${PYTHON:-}" ]; then

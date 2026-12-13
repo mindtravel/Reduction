@@ -183,7 +183,8 @@ private fun runCase(
         for (event in digest.interesting.take(4000)) run.trace(JSONObject(event.toString()).put("source", "diagnostics"))
         run.copyWorkspace(chain.workspace, 0L)
         // A snapshot's own files are inputs, not reports the assistant wrote during the run.
-        val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"), snapshotFiles)
+        val deliveredRoot = File(run.dir, "delivery/workspace")
+        val workspaceReports = readWorkspaceReports(deliveredRoot, snapshotFiles)
         // What the completion message says was handed over must be there for this run's reader too.
         // The chat shows a short caption of a long report; the list of what was handed over is in the
         // full saved message, so it is read from there.
@@ -191,7 +192,8 @@ private fun runCase(
         val missing = declared.filterNot { (kind, name) ->
             if (kind == "卡片") cards.any { it.title == name || "${it.folder}/${it.title}".trim('/') == name }
             else chain.workspace.let { File(it, name).isFile }
-        }.map { (kind, name) -> "$kind「$name」" }
+        }.map { (kind, name) -> "$kind「$name」" } +
+            case.missingFiles(deliveredRoot).map { "文件「$it」" }
         // The work must have finished as completed, and the user must hold the result itself: a
         // completion message that only points somewhere needs the file or card it points at.
         val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"

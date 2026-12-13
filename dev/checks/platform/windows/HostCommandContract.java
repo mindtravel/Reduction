@@ -82,7 +82,7 @@ public final class HostCommandContract {
         this.root = root;
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         String platform = value(args, "--platform", "");
         String python = value(args, "--python", "");
         String supervisor = value(args, "--supervisor", "");
@@ -107,7 +107,9 @@ public final class HostCommandContract {
             System.out.println("NOT-RUN: cannot create the scratch root " + root);
             System.exit(3);
         }
-        HostCommandContract contract = new HostCommandContract(platform.equals("windows"), python, supervisor, rootDirectory);
+        // Windows TEMP can be an 8.3 alias. Use the real fixture root for both the grants and the tool.
+        HostCommandContract contract = new HostCommandContract(platform.equals("windows"), python, supervisor,
+                rootDirectory.toPath().toRealPath().toFile());
         if (contract.windows) new WindowsDesktopPlatform().prepareSockets();
         contract.runCase("success", contract::successAndOutput);
         contract.runCase("nonzero", contract::nonZeroExitCodeIsReturned);
@@ -592,10 +594,15 @@ public final class HostCommandContract {
                     new AuthorizedRoot(room.work, true)), List.of());
             sandbox.registerDraft(ticket);
         }
-        ToolExecution result = run(room, "printf ticket-ok > marker; cat marker", 20);
+        ToolExecution result = run(room, "printf ticket-ok > marker; cat marker; "
+                + "printf '%s\\n' 50000 -12500 -2300 > ledger; total=0; "
+                + "while read amount; do total=$((total + amount)); done < ledger; "
+                + "printf 'balance=%s' \"$total\" > report; cat report", 20);
         if (result.getStatus() != ToolExecution.Status.SUCCEEDED
                 || !new JSONObject(result.getText()).getString("output").contains("ticket-ok")
-                || !new File(ticket, "marker").isFile()) {
+                || !new File(ticket, "marker").isFile()
+                || !new JSONObject(result.getText()).getString("output").endsWith("balance=35200")
+                || !"balance=35200".equals(Files.readString(new File(ticket, "report").toPath()))) {
             fail("ticket", "the ticket-shaped folder did not run: " + result.getText());
             return;
         }

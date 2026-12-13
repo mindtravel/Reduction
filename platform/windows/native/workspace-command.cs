@@ -338,41 +338,37 @@ internal static class WorkspaceCommand {
         if (Directory.Exists(path)) {
             var security = DirectoryAcl(path);
             if (RemoveExplicit(security, sid)) SaveDirectoryAcl(path, security);
-            foreach (string child in Children(path)) {
-                if (IsReparse(child)) continue;
-                if (Directory.Exists(child)) {
-                    var childSecurity = DirectoryAcl(child);
-                    if (RemoveExplicit(childSecurity, sid)) SaveDirectoryAcl(child, childSecurity);
-                } else if (File.Exists(child)) {
-                    var fileSecurity = FileAcl(child);
-                    if (RemoveExplicit(fileSecurity, sid)) SaveFileAcl(child, fileSecurity);
-                }
-            }
         } else if (File.Exists(path)) {
             var security = FileAcl(path);
             if (RemoveExplicit(security, sid)) SaveFileAcl(path, security);
         }
     }
-    static bool HasGrant(string path, string sid, bool writable, bool inherit) {
-        if (!Directory.Exists(path)) return false;
-        var rights = writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute;
-        var inheritance = inherit ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
-        foreach (FileSystemAccessRule rule in DirectoryAcl(path).GetAccessRules(true, false, typeof(SecurityIdentifier))) {
-            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
-            if (rule.AccessControlType != AccessControlType.Allow) continue;
-            if (rule.FileSystemRights != rights || rule.InheritanceFlags != inheritance || rule.PropagationFlags != PropagationFlags.None) continue;
-            return true;
-        }
-        return false;
+    // Only legacy AppContainer grants could have explicit entries on immediate children.
+    // Current grants are inherited from the root. Reading a drive's children here can
+    // abort unrelated registrations on protected system files.
+    static void RevokeLegacy(string path, string sid) {
+        Revoke(path, sid);
+        if (!Directory.Exists(path)) return;
+        foreach (string child in Children(path))
+            if (!IsReparse(child)) Revoke(child, sid);
     }
-    static void Grant(string path, string sid, bool writable, bool inherit) {
-        if (HasGrant(path, sid, writable, inherit)) return;
+    // Compare the exact rule the framework will persist. An Allow rule for Modify also
+    // carries Synchronize. Rewriting an unchanged inheritable rule walks the entire tree.
+    static void EnsureRule(string path, string sid, AccessControlType access, bool protect = false) {
         var security = DirectoryAcl(path);
-        RemoveExplicit(security, sid);
-        var rights = writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute;
-        var inheritance = inherit ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
-        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), rights, inheritance,
-            PropagationFlags.None, AccessControlType.Allow));
+        var desired = new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, access);
+        bool detach = protect && !security.AreAccessRulesProtected;
+        if (detach) security.SetAccessRuleProtection(true, true);
+        var existing = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>().Where(rule => rule.IdentityReference.Equals(desired.IdentityReference)).ToList();
+        if (!detach && existing.Count == 1) {
+            var rule = existing[0];
+            if (rule.AccessControlType == desired.AccessControlType && rule.FileSystemRights == desired.FileSystemRights &&
+                rule.InheritanceFlags == desired.InheritanceFlags && rule.PropagationFlags == desired.PropagationFlags) return;
+        }
+        foreach (var rule in existing) security.RemoveAccessRuleSpecific(rule);
+        security.AddAccessRule(desired);
         SaveDirectoryAcl(path, security);
     }
     static List<string> Children(string path) {
@@ -394,7 +390,7 @@ internal static class WorkspaceCommand {
         foreach (var root in roots.Keys.OrderBy(p => p.Split('\\').Length)) {
             if (!Directory.Exists(root)) continue;
             string sid = SidFor(root);
-            if (roots[root] >= 3) Grant(root, sid, true, true);
+            if (roots[root] >= 3) EnsureRule(root, sid, AccessControlType.Allow);
             else Revoke(root, sid);
         }
         // Shield only the application's own directories that sit inside a writable root: keep
@@ -406,7 +402,7 @@ internal static class WorkspaceCommand {
                 .OrderByDescending(row => row.Key.Split('\\').Length)
                 .Select(row => row.Key).FirstOrDefault();
             if (owner == null || String.Equals(hole, owner, StringComparison.OrdinalIgnoreCase)) continue;
-            BlockSid(hole, SidFor(owner));
+            EnsureRule(hole, SidFor(owner), AccessControlType.Deny, protect: true);
         }
         // A folder the person registered as read-only inside a writable root would otherwise be
         // writable through the parent's inherited SID. Keep every inherited rule as it is and add
@@ -430,24 +426,10 @@ internal static class WorkspaceCommand {
                 RemoveBlock(old.path, old.sid);
             }
         }
-        foreach (var block in desired) BlockWrite(block.path, block.sid);
+        foreach (var block in desired) EnsureRule(block.path, block.sid, AccessControlType.Deny);
         return desired;
     }
     static string Key(string path, string sid) { return (path ?? "") + "|" + (sid ?? ""); }
-    static void BlockWrite(string path, string sid) {
-        var security = DirectoryAcl(path);
-        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) {
-            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
-            if (rule.AccessControlType != AccessControlType.Deny) continue;
-            if (rule.FileSystemRights != FileSystemRights.Modify) continue;
-            if (rule.InheritanceFlags != (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit)) continue;
-            if (rule.PropagationFlags != PropagationFlags.None) continue;
-            return;
-        }
-        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
-        SaveDirectoryAcl(path, security);
-    }
     static void RemoveBlock(string path, string sid) {
         if (!Directory.Exists(path)) return;
         var security = DirectoryAcl(path);
@@ -460,17 +442,6 @@ internal static class WorkspaceCommand {
         }
         if (removed) SaveDirectoryAcl(path, security);
     }
-    static void BlockSid(string path, string sid) {
-        var security = DirectoryAcl(path);
-        // Keep the current non-sandbox rules, stop inheritance of the writable root's SID, and
-        // make the deny explicit so the inherited allow cannot write through.
-        if (!security.AreAccessRulesProtected) security.SetAccessRuleProtection(true, true);
-        RemoveExplicit(security, sid);
-        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
-        SaveDirectoryAcl(path, security);
-    }
-
     // ---- request shapes ----
 
     private sealed class Root {
@@ -611,14 +582,28 @@ internal static class WorkspaceCommand {
         string windows = Path.GetDirectoryName(system);
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var path = new List<string> { Path.GetDirectoryName(Busybox()), Path.GetDirectoryName(GitRuntime()) };
+        var path = new List<string>();
         if (!String.IsNullOrEmpty(request.bin)) path.Add(FullLocal(request.bin));
+        string configured;
+        env.TryGetValue("PATH", out configured);
+        // Preserve program lookup without inheriting credentials, profile scripts or a relative search root.
+        foreach (string source in new[] { configured, Environment.GetEnvironmentVariable("PATH") }) {
+            if (String.IsNullOrEmpty(source)) continue;
+            foreach (string entry in source.Split(';')) {
+                string dir = entry.Trim().Trim('"');
+                if (dir.Length >= 3 && Char.IsLetter(dir[0]) && dir[1] == ':' && (dir[2] == '\\' || dir[2] == '/'))
+                    path.Add(dir);
+            }
+        }
         path.Add(system);
-        string powershell = Path.Combine(windows, "System32\\WindowsPowerShell\\v1.0");
-        if (Directory.Exists(powershell)) path.Add(powershell);
-        string inherited;
-        if (env.TryGetValue("PATH", out inherited) && !String.IsNullOrEmpty(inherited)) path.Add(inherited);
-        env["PATH"] = String.Join(";", path);
+        path.Add(Path.Combine(system, "WindowsPowerShell", "v1.0"));
+        path.Add(Path.GetDirectoryName(Busybox()));
+        path.Add(Path.GetDirectoryName(GitRuntime()));
+        string bundle = Directory.GetParent(HERE.TrimEnd(Path.DirectorySeparatorChar)).FullName;
+        string runtime = Path.Combine(bundle, "card-runtime");
+        if (Directory.Exists(runtime))
+            path.AddRange(Directory.GetDirectories(runtime).Where(dir => File.Exists(Path.Combine(dir, Path.GetFileName(dir) + ".exe"))));
+        env["PATH"] = String.Join(";", path.Distinct(StringComparer.OrdinalIgnoreCase));
         env["ComSpec"] = Path.Combine(system, "cmd.exe");
         env["HOSTNAME"] = "workspace";
         env["LOCALAPPDATA"] = local;
@@ -897,7 +882,7 @@ internal static class WorkspaceCommand {
                 IntPtr sid;
                 if (DeriveAppContainerSidFromAppContainerName(profile, out sid) == 0) {
                     string value = new SecurityIdentifier(sid).Value;
-                    if (row.grants != null) foreach (string path in row.grants.Keys) Revoke(path, value);
+                    if (row.grants != null) foreach (string path in row.grants.Keys) RevokeLegacy(path, value);
                     FreeSid(sid);
                 }
                 int deleted = DeleteAppContainerProfile(profile);
@@ -943,7 +928,7 @@ internal static class WorkspaceCommand {
             manifest.drafts.Add(path);
             WriteManifest(state, manifest);
         }
-        Grant(path, sid, true, true);
+        EnsureRule(path, sid, AccessControlType.Allow);
         try { VerifyWritableRoot(path); }
         catch { Revoke(path, sid); throw; }
         return 0;

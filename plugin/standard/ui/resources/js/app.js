@@ -234,6 +234,13 @@ const textInput = ui.els.textInput;
 initializeChatDiagnostics();
 const composerDrafts = new ComposerDrafts(localStorage, recordDraftObservation, chatPageInstanceId, {recover:true, defer:true});
 if(composerDrafts.warning)ui.toast(composerDrafts.warning);
+window.addEventListener('reduction-open-reply', event => {
+  const id = /** @type {CustomEvent} */ (event).detail;
+  if (!id || typeof id !== 'string') return;
+  if (!state.busy) window.Native?.onHistoryChanged();
+  if (!ui.revealReply(id)) ui.toast(state.busy ? '请等当前回复完成后再展开' : '这条回复已不在当前对话中');
+});
+
 window.addEventListener('reduction-desktop-reconnected',()=>composerDrafts.flushNow());
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')composerDrafts.flushDiagnostics();

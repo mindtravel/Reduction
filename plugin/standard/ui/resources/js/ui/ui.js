@@ -873,6 +873,19 @@ export function removeMessage(message) {
   renderAll();
 }
 
+export function revealReply(id) {
+  const index = state.messages.findIndex(message => message.role === 'assistant' && message.id === id);
+  const row = els.messages.children[index];
+  if (!row) return false;
+  showPage('stream');
+  const toggle = row.querySelector('.bubble-expand[aria-expanded="false"]');
+  if (toggle instanceof HTMLButtonElement) toggle.click();
+  if (bottomScrollFrame) cancelAnimationFrame(bottomScrollFrame);
+  bottomScrollFrame = 0;
+  requestAnimationFrame(() => row.scrollIntoView({block:'start', behavior:'instant'}));
+  return true;
+}
+
 export function renderAll() {
   // A message keeps its row while its stable id and rendered data stay the same; anything
   // else (a new library, an edited message) is rebuilt.

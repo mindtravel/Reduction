@@ -99,6 +99,11 @@ class TicketWorkspaceSandbox(unittest.TestCase):
                          + "\nstderr=" + stderr.decode("utf-8", "replace"))
         return stdout.decode("utf-8")
 
+    @unittest.skipUnless(shutil.which("pandoc") and shutil.which("xelatex"), "Requires the host document toolchain")
+    def test_host_document_toolchain(self):
+        self.shell("printf '# Report' | pandoc -f markdown --pdf-engine=xelatex -o report.pdf")
+        self.assertTrue((self.workspace / "report.pdf").read_bytes().startswith(b"%PDF-"), "WP03")
+
     def assert_rejected(self, extra):
         frame = self.frame("printf ran > /workspace/should-not-exist", extra=extra)
         code, stdout, stderr = run(frame)

@@ -231,8 +231,14 @@ class Conversation(
     @Synchronized
     fun isBusy(): Boolean = activeOrigins.isNotEmpty() || chat.isBusy()
 
-    /** The spoken sentence for a reply while the pet needs to show what was heard. */
-    @Synchronized fun speechForReply(replyId: String): String? = speechFor[replyId]
+    /** Publish the saved visual summary. Playback and history have distinct identities. */
+    @Volatile var onReplyPreview: (playbackId: String, summary: String, detailId: String?) -> Unit = { _, _, _ -> }
+
+    private fun preview(line: ContextLine, playbackId: String = line.id) {
+        val summary = line.speech?.takeIf(String::isNotBlank) ?: line.content
+        val detailId = line.id.takeIf { line.content.isNotEmpty() && line.content != summary }
+        runCatching { onReplyPreview(playbackId, summary, detailId) }
+    }
 
     private fun reply(id: String, settings: AppSettings, entries: List<ContextLine>, shown: String, skill: TurnSkill? = null): Boolean {
         val turn = generation
@@ -671,7 +677,10 @@ class Conversation(
         workspaceDeliveryReceipts += lineId
         lines.add(next, updated[next])
         runCatching { emitter.onHistoryChanged() }
-        if (announce) runCatching { onWorkspaceDelivery(lineId, reportCaption ?: content) }
+        if (announce) {
+            preview(updated[next])
+            runCatching { onWorkspaceDelivery(lineId, reportCaption ?: content) }
+        }
         runCatching { onChange() }
         return true
     }
@@ -704,6 +713,7 @@ class Conversation(
         workspaceDeliveryReceipts += lineId
         lines.add(updated.last())
         runCatching { emitter.onHistoryChanged() }
+        preview(updated.last())
         runCatching { onWorkspaceDelivery(lineId, heard) }
         runCatching { onChange() }
         return true
@@ -778,6 +788,7 @@ class Conversation(
             lines.removeAt(next)
             return false
         }
+        preview(lines[next], session)
         journal?.message(session, "assistant", lineId, reply)
         return true
     }

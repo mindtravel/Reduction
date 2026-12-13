@@ -17,7 +17,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceC
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -25,7 +25,7 @@ import java.nio.file.Files
 import java.util.UUID
 
 /**
- * The user edits formal prompt cards from the card page, while an agent may only add a new draft.
+ * Organizing cards does not grant permission to rewrite prompt content.
  * Both directions keep the ordinary card IDs, revisions and program-card guards.
  */
 class PromptCardAccessTest {
@@ -103,26 +103,46 @@ class PromptCardAccessTest {
         assertEquals("draft", cards.read(id))
     }
 
-    @Test fun anAgentCannotMoveAFormalPromptCard() {
-        val cards = cards()
-        assertTrue(cards.save(formal, "prompt"))
-        val failure = runCatching { move(cards, formal, "提示词/工作流/moved") }.exceptionOrNull()
-        assertNotNull("agent move of a formal prompt card was not refused", failure)
-        assertTrue(failure!!.message.orEmpty().contains("请把建议另存到提示词/草稿"))
-        assertEquals(formal, cards.pathOf(cards.idOf(formal).value))
-    }
-
-    @Test fun anAgentCannotRenameAFormalPromptCard() {
+    @Test fun moveChecksTheGrantAndRevisionRegardlessOfPromptPath() {
         val cards = cards()
         assertTrue(cards.save(formal, "prompt"))
         val id = cards.idOf(formal).value
-        val revision = cards.lifecycleRevision(id)
-        val op = JSONObject().put("action", "card.move").put("to", "提示词/工作流/renamed").put("revision", revision)
-        val request = requireNotNull(ManagedCardRequest.parse(JSONObject().put("card", id).put("do", op), op))
-        val failure = runCatching { agentOperations(cards).execute(request, UUID.randomUUID().toString()) }.exceptionOrNull()
-        assertNotNull("agent rename of a formal prompt card was not refused", failure)
-        assertTrue(failure!!.message.orEmpty().contains("请把建议另存到提示词/草稿"))
-        assertEquals(formal, cards.pathOf(id))
+        val stale = cards.lifecycleRevision(id)
+        move(cards, formal, "归档/旧版")
+        assertEquals("CL01", "归档/旧版", cards.pathOf(id))
+        move(cards, id, draft)
+        assertEquals("CL01", draft, cards.pathOf(id))
+        val op = JSONObject().put("action", "card.delete").put("revision", stale)
+        val request = requireNotNull(ManagedCardRequest.parse(JSONObject().put("card", id), op))
+        assertTrue("CL04", runCatching { agentOperations(cards).execute(request, UUID.randomUUID().toString()) }.isFailure)
+        assertEquals(draft, cards.pathOf(id))
+        assertEquals("prompt", cards.read(id))
+    }
+
+    @Test fun deleteReplayAndRestorePreservePromptCardIdentity() {
+        for (path in listOf(formal, draft, "提示词/自建/示例")) {
+            val cards = cards()
+            assertTrue(cards.save(path, "original"))
+            val id = cards.idOf(path).value
+            val tool = agentOperations(cards)
+            fun execute(op: JSONObject, key: String = UUID.randomUUID().toString()): JSONObject {
+                val args = JSONObject().put("do", op)
+                if (op.getString("action") != "card.restore") args.put("card", id)
+                tool.authorize(args, key)
+                return JSONObject(tool.execute(requireNotNull(ManagedCardRequest.parse(args, op)), key).text)
+            }
+            val key = UUID.randomUUID().toString()
+            val delete = JSONObject().put("action", "card.delete").put("revision", cards.lifecycleRevision(id))
+            val trash = execute(delete, key).getString("trashId")
+            assertNull("CL02", cards.read(id))
+            assertEquals(trash, execute(delete, key).getString("trashId"))
+            fun restore(receipt: String) = execute(JSONObject().put("action", "card.restore").put("trashId", receipt))
+            assertTrue("CL05", runCatching { restore("unknown") }.isFailure)
+            assertNull(cards.read(id))
+            restore(trash)
+            assertEquals("CL03", path, cards.pathOf(id))
+            assertEquals("original", cards.read(id))
+        }
     }
 
     @Test fun programCardsStayReadOnlyForEveryEntryPoint() {

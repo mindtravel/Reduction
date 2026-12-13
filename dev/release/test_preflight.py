@@ -2,11 +2,36 @@
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
+import shutil
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
 import preflight
+
+
+class WindowsEnvironmentTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "release shell needs Bash")
+    def test_shell_export_preserves_other_flags_and_resets_conflicting_modules(self):
+        script = Path(preflight.__file__).with_name("requirements.py")
+        env = dict(os.environ, WSL_DISTRO_NAME="Ubuntu", PSModulePath="pwsh7",
+                   WSLENV="TEMP/w:psmodulepath/up:KEEP/l:PSModulePath/w")
+        output = subprocess.check_output(["bash", "-ec",
+            'eval "$("$1" "$2" --export)"; printf "%s|%s" "$WSLENV" "$PSModulePath"',
+            "fixture", sys.executable, str(script)], env=env, text=True)
+        self.assertEqual(output, "TEMP/w:KEEP/l:PSModulePath/w|")
+
+    def test_doctor_reports_hash_failure_before_packaging(self):
+        failures = []
+        result = subprocess.CompletedProcess([], 1, "", "missing Get-FileHash")
+        with patch.dict(os.environ, REDUCTION_WINDOWS_POWERSHELL="", REDUCTION_POWERSHELL=str(Path(__file__).resolve())), \
+                patch("preflight.shutil.which", return_value=None), \
+                patch("preflight.subprocess.run", return_value=result) as run:
+            preflight.check_powershell(failures)
+        self.assertIn("Get-FileHash -Algorithm SHA256", run.call_args.args[0][-1])
+        self.assertIn("Get-FileHash", failures[0])
 
 
 class SigningPreflightTest(unittest.TestCase):

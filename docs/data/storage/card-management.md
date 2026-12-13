@@ -243,7 +243,23 @@ Android 和桌面桥接、PaperHelper、工作区工具及整理写回都调用 
 
 - 双端同步交换卡片状态、删除标记和允许共享的原件。操作回执和回收快照由各库实例保存。接收端已有原卡时沿用现有规则生成自己的回收快照。按旧路径进入历史链接时继续使用已登记的 ID，写入操作按明确选定的 ID 和修订提交。 [双端同步约定](../../overview/engineering-contracts.md#个人库双端同步与桌面工作区)
 - 附件挂载的变化与卡片引用一起提交。回收、版本档案和交付引用各自保留所需原件。已交付版本按宿主保存的 ID、冻结正文及摘要读取，源卡改名或删除后仍按原回执核对。作者预览和公开投影沿用各自的范围。 [交付约定](../../overview/engineering-contracts.md#orchestrator-交付已有卡片) · [版本档案](../../../plugin/standard/cards/src/history/CardVersionStore.kt)
-- 工作区沿用已登记的读、编辑、交付权限，导入核对源文件归属，移动核对源卡和目标路径。宿主在提案应用和副作用提交时重新检查授权、锁定与程序卡保护。正式提示词仍由用户确认，其身份保护依照提示词绑定设计实施。 [工作区卡片授权](../../../plugin/standard/cards/tools/src/workspace/WorkspaceCardPolicy.kt) · [提示词身份计划](../../overview/architecture.md#提示词身份修复计划)
+- 工作区沿用已登记的读、编辑、交付权限，导入核对源文件归属，移动核对源卡和目标路径。宿主在提案应用和副作用提交时重新检查授权、锁定与程序卡保护。整卡移动、改名、回收和恢复统一使用这些检查，源或目标位于「提示词」目录时也一样。提示词正文的新建与编辑规则独立执行。移动或删除正在按名称读取的卡片可能改变下一次请求所用的提示词。 [工作区卡片授权](../../../plugin/standard/cards/tools/src/workspace/WorkspaceCardPolicy.kt) · [提示词身份计划](../../overview/architecture.md#提示词身份修复计划)
+
+### 工作区整理卡片
+
+整理「提示词/草稿」时，按卡片 ID 或完整路径选中原卡。移动后沿用原 ID 和正文，删除后用本次回收凭据恢复。原先在 CL01、CL02 就会因目录名称被拒绝。
+
+```mermaid
+stateDiagram-v2
+    [*] --> Present
+    Present --> Present: CL01 移动或改名后回读新路径
+    Present --> Trashed: CL02 删除后取得回收凭据
+    Trashed --> Present: CL03 凭据恢复原卡
+    Present --> Present: CL04 修订冲突或越权，原卡不变
+    Trashed --> Trashed: CL05 凭据无效或越权，保持回收
+```
+
+核对工具回执、卡片 ID、路径和正文。重复提交同一操作只返回原回执。测试使用隔离卡库。
 
 ### 写入限制在目录前缀内
 

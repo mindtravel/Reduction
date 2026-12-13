@@ -216,8 +216,6 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         val destination = request.to ?: target.path
         policy.requireEdit(destination)
         if (cards.isProgramCard(target.id.value) || cards.isProgramCard(destination)) throw ToolProblem("permission","程序卡只读")
-        WorkflowPromptCards.requireEditable(target.path, writer)
-        WorkflowPromptCards.requireEditable(destination, writer)
     }
 
     fun currentPath(id: String): String? = cardById(id)?.path

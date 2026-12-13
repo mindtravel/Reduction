@@ -76,6 +76,8 @@
         const message = event.data;
         if (typeof message === 'string' && message.startsWith('review:')) {
           native('onOpenCard', message.slice('review:'.length));
+        } else if (typeof message === 'string' && message.startsWith('reply:')) {
+          window.dispatchEvent(new CustomEvent('reduction-open-reply', {detail:message.slice('reply:'.length)}));
         } else if (message === 'full' || message === 'card') {
           draw(message === 'full');
         }

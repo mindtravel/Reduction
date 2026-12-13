@@ -512,14 +512,14 @@ class Desktop(
 
     // ── the pet: the small figure on the desktop that stands for all this ────
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)
-    private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?)
+    private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?, val detailId: String? = null)
     private var petLine = PetLine(0L, "", "say", null)
     @Volatile private var petReview: Pair<String, String>? = null
     private val petWait = Object()
 
-    /** [kind] is "say" for something to read, "dictation" for text the pet is to put on the clipboard. */
-    private fun petSays(line: String, kind: String = "say", replyId: String? = null) = synchronized(petWait) {
-        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId)
+    /** [kind] distinguishes replies from speech ("partial", "transcript", or "dictation" for clipboard output). */
+    private fun petSays(line: String, kind: String = "say", replyId: String? = null, detailId: String? = null) = synchronized(petWait) {
+        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId)
         petWait.notifyAll()
     }
 
@@ -550,6 +550,7 @@ class Desktop(
             else -> "idle"
         })
         .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
+        .putOpt("detailId", line.detailId)
         .put("readingLine", playback != null && playback == line.replyId)
         .apply {
             installedSkins?.petAppearance(skin)?.let { palette ->
@@ -568,7 +569,7 @@ class Desktop(
         val submission = java.util.UUID.randomUUID().toString()
         if (owner == CaptureOwner.Pet) {
             if (purpose == CapturePurpose.Dictation) petSays(text, kind = "dictation")
-            else { petSays("“$text”"); conversation.submitVoice(submission, text, "[]") }
+            else { petSays(text, kind = "transcript"); conversation.submitVoice(submission, text, "[]") }
         } else page.onCaptureText(captureId, submission, text)
     }
 
@@ -604,7 +605,7 @@ class Desktop(
                     petSays(written.getOrNull()?.takeIf { it.isNotBlank() } ?: text, kind = "dictation")
                 }
                 else -> {
-                    if (pet) petSays("“$text”")
+                    if (pet) petSays(text, kind = "transcript")
                     // Page delivery uses its composer snapshot, including pending attachments.
                     // The same submission ID crosses into the persisted conversation for deduplication.
                     if (pet) conversation.submitVoice(id, text, "[]")
@@ -674,9 +675,6 @@ class Desktop(
                     val name = event.name
                     petReview = java.util.UUID.randomUUID().toString() to name
                 }
-                is NativeEvent.ChatDone -> {
-                    petSays(event.full.ifBlank { conversation.speechForReply(event.id).orEmpty() }, replyId = event.id)
-                }
                 is NativeEvent.ChatError -> {
                     petSays(event.message)
                 }
@@ -691,9 +689,11 @@ class Desktop(
         conversation.onWorkspaceDeliveryReady = {
             workspacesOwner.currentOrNull()?.wake()
         }
+        conversation.onReplyPreview = { playbackId, summary, detailId ->
+            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId)
+        }
         conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {
-                petSays(text, replyId = id)
                 speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
             }
         }

@@ -1264,6 +1264,54 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    @Test fun verifiedCardsFollowTheActualReportIntoTheVisibleSummary() {
+        fixture("result-links").use { h ->
+            val previews = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
+            h.conversation.onReplyPreview = { _, text, id -> previews.add(text to id) }
+            val names = listOf("工程/给 Codex 的修复方案", "工程/验证清单")
+            val ids = names.map(h::createCard)
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "报告".repeat(400))
+                .put("deliverables", JSONArray(names.map { JSONObject().put("kind", "card").put("name", it) }))
+            h.submit("给我方案和清单")
+            h.await("dispatch answer") { h.assistantRows().isNotEmpty() }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val line = h.resultRows().single()
+            h.await("PR01 pet-reply.md") { previews.contains(line.getString("speech") to line.getString("id")) }
+            assertEquals("LK01 superagent-conversation-delivery.md",
+                "第一张卡可以合并。" + names.zip(ids).joinToString("") { (name, id) -> "\n\n[$name](#card=$id)" },
+                line.getString("speech"))
+            assertEquals("整理完成。", line.getString("spoken"))
+            assertEquals("整理完成：第一张卡可以合并。", line.getString("content"))
+            assertFalse(h.assistantRows().first().getString("speech").contains("#card="))
+            h.gateway.scriptedTurn = { MasterTurn(summary = "不用派工。", spoken = "不用派工。") }
+            h.submit("下一句只要简单回答")
+            h.await("LK02 next answer") { h.assistantRows().size == 3 }
+            assertEquals("不用派工。", h.assistantRows().last().getString("speech"))
+            h.await("PR05 pet-reply.md") { previews.lastOrNull() == ("不用派工。" to null) }
+            h.gateway.scriptedTurn = { MasterTurn(summary = "短摘要", spoken = "读音", full = "不同的长正文") }
+            h.submit("给我详细版本")
+            h.await("PR01 ordinary reply") {
+                h.assistantRows().size == 4 && previews.lastOrNull() == ("短摘要" to h.assistantRows().last().getString("id"))
+            }
+        }
+    }
+
+    @Test fun verifiedCardsAlreadyLinkedInSummaryAppearOnce() {
+        fixture("result-linked").use { h ->
+            val name = "工程/方案"
+            val id = h.createCard(name)
+            h.gateway.echoWorkerSummary = true
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "[方案](#card=$id)")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.submit("交付方案")
+            h.await("dispatch answer") { h.assistantRows().isNotEmpty() }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            assertEquals(1, h.resultRows().single().getString("speech").split("#card=$id").size - 1)
+        }
+    }
+
     @Test fun workerResultBecomesOneAssistantLineWithSpeech() {
         fixture("result").use { h ->
             h.submit("帮我整理卡片")

@@ -22,6 +22,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
 import com.mindtravel.reduction.plugin.harness.superagent.core.Reason
 import com.mindtravel.reduction.plugin.harness.superagent.core.ReplyRequest
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
 import com.mindtravel.reduction.plugin.harness.superagent.core.WorkerReport
@@ -47,7 +48,9 @@ class OrchestrationTools(
     private val session: SessionInfo,
     private val assignmentId: String?,
     private val cancellation: CancelSignal,
-    private val services: OrchestrationServices
+    private val services: OrchestrationServices,
+    /** Persist host evidence in the report transaction, before the relay can be read. */
+    private val onReady: ((Ticket, String) -> Unit)? = null
 ) : HarnessTools {
     private val definitions = OrchestrationSchemas.definitions(session.role == SessionRole.worker, services.githubLogin).associateBy { it.spec.name }
 
@@ -211,6 +214,7 @@ class OrchestrationTools(
                 // swallow the relay of a later ready report on the same ticket.
                 val retried = updated.assignments.any { it.id == reported && it.endedReason == "autoRetry" }
                 val relay = if (retried) null else reportRelay(updated, report)
+                if (relay?.ready == true) onReady?.invoke(updated, relay.id)
                 if (relay != null) runtime.relay(relay)
                 val receipt=JSONObject().put("reported", true).put("notification", if (relay == null) "internal_only" else "orchestrator")
                     .also { result -> updated.attention?.let { result.put("attention", it.toJson()) } }

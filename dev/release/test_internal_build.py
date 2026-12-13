@@ -78,6 +78,14 @@ def frontend_fixture(jar_sha, schema=1):
 
 
 class InternalBuildEnvironmentTest(unittest.TestCase):
+    def test_wsl_build_resets_only_the_windows_module_path(self):
+        with patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu", "PSModulePath": "pwsh7",
+                                    "WSLENV": "PRIVATE/w:PSModulePath/p", "PRIVATE": "secret"}, clear=True):
+            env = builder.build_environment(Path("/candidate/work"), Path("/candidate"))
+        self.assertEqual(env["WSLENV"], "PSModulePath/w")
+        self.assertEqual(env["PSModulePath"], "")
+        self.assertNotIn("PRIVATE", env)
+
     def test_workspace_scope_can_find_user_bus_without_inheriting_credentials(self):
         with patch.dict(os.environ, {
             "XDG_RUNTIME_DIR": "/run/user/1000",
