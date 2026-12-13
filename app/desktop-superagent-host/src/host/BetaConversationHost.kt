@@ -6,8 +6,9 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
 import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCardState
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
@@ -47,13 +48,10 @@ internal fun betaMasterPrompt(): String = ModelText.text("harness/superagent-bet
 internal fun betaUserTrigger(runtime: WorkspaceRuntime, origin: DispatchOrigin, text: String): Trigger {
     val reference = AssistantMessageRef(requireNotNull(origin.libraryId) { "Original library identity is missing" },
         requireNotNull(origin.conversationId) { "Original conversation identity is missing" }, origin.messageId)
-    val threads = linkedSetOf(AssistantIngress.thread(reference))
-    for (ticket in betaLiveTickets(runtime, reference)) {
-        runtime.store.triggers.get(ticket.origin.triggerId)?.threads?.firstOrNull()?.let(threads::add)
-    }
     val workspace = runtime.config.workspace
     return Trigger(
-        id = AssistantIngress.triggerId(reference), source = AssistantIngress.SOURCE, threads = threads.toList(),
+        id = AssistantIngress.triggerId(reference), source = AssistantIngress.SOURCE,
+        threads = listOf(AssistantIngress.thread(reference)),
         actor = ActorRef(AssistantIngress.SOURCE, "person"), human = true, addressed = "direct",
         at = instantTime(Instant.ofEpochMilli(origin.at)), text = text,
         // No channel: a beta ticket must never post through the old assistant result/ack channel.
@@ -76,22 +74,20 @@ internal fun betaAttachmentNames(trigger: Trigger): List<String> =
         (item as? Map<*, *>)?.get("name") as? String
     }
 
-/** Tickets a follow-up reaches: live ones dispatched from this same conversation. */
-internal fun betaLiveTickets(runtime: WorkspaceRuntime, reference: AssistantMessageRef): List<Ticket> =
-    runtime.store.tickets.list().filter { ticket ->
-        ticket.ended == null && runtime.store.triggers.get(ticket.origin.triggerId)?.let { trigger ->
-            trigger.source == AssistantIngress.SOURCE &&
-                trigger.meta["libraryId"] == reference.libraryId &&
-                trigger.meta["conversationId"] == reference.conversationId
-        } == true
-    }
+/** Every unfinished ticket's stable facts, so the master decides new work versus a follow-up itself. */
+internal fun betaOpenTickets(runtime: WorkspaceRuntime): List<Ticket> =
+    runtime.store.tickets.list().filter(::liveTicket).sortedBy { it.createdAt }
 
-/** One card-shaped prompt: the message, where the engine delivered it, and the workspaces it may name. */
-internal fun betaPrompt(trigger: Trigger, delivered: List<Ticket>, workspaces: List<JSONObject> = emptyList()): String {
+private fun ticketFact(ticket: Ticket): JSONObject =
+    JSONObject().put("ticket_id", ticket.id).put("title", ticket.title)
+        .put("state", ticketCardState(ticket)).put("started_at", ticket.createdAt)
+
+/** One card-shaped prompt: the message, the open tickets it may attach to, and the workspaces it may name. */
+internal fun betaPrompt(trigger: Trigger, openTickets: List<Ticket>, workspaces: List<JSONObject> = emptyList()): String {
     val value = triggerMessage(trigger).put("kind", "message")
     val attachments = betaAttachmentNames(trigger)
     if (attachments.isNotEmpty()) value.put("attachments", JSONArray(attachments))
-    if (delivered.isNotEmpty()) value.put("delivered_to", JSONArray(delivered.map(::ticketCard)))
+    value.put("open_tickets", JSONArray(openTickets.map(::ticketFact)))
     value.put("workspaces", JSONArray(workspaces))
     return jsonText(value)
 }

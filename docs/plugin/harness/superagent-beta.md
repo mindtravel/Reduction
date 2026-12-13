@@ -149,20 +149,63 @@ Super-agent 因此在你面前只做三件事：听你说、读、派活。活�
 | `orchestrator_settings_save`、`orchestrator_policy_sync`、`orchestrator_prompts_save` | 设置和提示词由程序配置、由你定稿 |
 | `orchestrator_ticket_retry` | 重试就是重新派一张工单 |
 
-`orchestrator_ticket_note` 保留：它管的是 Super-agent 自己发现的情况（比如一张卡已经改名、另一张工单查到了什么），一句话直接送进正在干的工单。人自己后面说的话走下面的“工单的灵活修改”，不需要它。
+`orchestrator_ticket_note` 保留：它管的是 Super-agent 自己发现的情况（比如一张卡已经改名、另一张工单查到了什么），一句话直接送进正在干的工单。人自己后面说的话由主会话用 `orchestrator_route` 决定去向，见下面的“一条消息只由主会话决定去向”，不需要它。
 
 执行者保留 `orchestrator_report`，以及 `orchestrator_ack`、`orchestrator_trigger_handback`、`orchestrator_thread_unrelated`。后三样正是执行者处理人后续消息的方式，见下一节。
 
-## 工单的灵活修改
+## 一条消息只由主会话决定去向
 
-你在工单干活期间又说了一句话，不需要等它做完再派一张新单。这是原始 SuperAgent 就有的机制，不用新工具：
+你发一句话，宿主只把它记成自己的事件（一条 trigger，只带它自己的线程），**不把它送进任何正在跑的工单**。主会话这一轮同时拿到两样事实：你的原话和这条 trigger，以及当前所有未结束工单的清单。它用 `orchestrator_route` 四选一：新开一张工单、追加到它指定的某张工单、停止某张工单，或者自己回答。新开的工单和正在跑的工单同时运行；追加的消息作为一条输入进入被指定的工单，执行者在下一个步骤看到。
 
-1. **工单建好时就订阅了它来源的那条对话。** `Tickets.create` 对每个来源事件的话题都调 `subscribe`（`core/src/Tickets.kt:27`），所以从对话里派出的工单天然跟着这条对话。
-2. **你后面说的话直接进执行者。** 宿主把你的话作为一条事件交进引擎；`Intake.receive` 对订阅了这条对话的活工单逐张投递输入（`core/src/Intake.kt:19-34`），执行者在下一个步骤就看到，不用等这一轮结束。
-3. **Super-agent 会收到“已经送达”的通知。** 引擎为这种事件产出 `follow_up` 通知（`runtime/src/app/RuntimeMessages.kt:95-107`），告诉它这句话已经到了哪几张工单，所以它不会再派一张重复的单。它只在这两种情况下动手：你要停，或者这句话不属于那张工单（执行者会交回，见第 4 条）。
-4. **执行者自己判断这句话是不是它的。** 属于就做（`orchestrator_ack`），超出范围就交回（`orchestrator_trigger_handback`），不是关于它的就不理（`orchestrator_thread_unrelated`）。
+原来的做法是：宿主把同一对话里所有未结束工单的线程也贴到新消息上，引擎于是把消息直接送进这些工单；主会话再想 `orchestrator_route` 时，引擎以 `workerDecides` 拒绝它。**这条“消息自动送达同一对话的活工单”的边已删除。** 消息只带自己的线程。
 
-所以“改口”落地的样子是：你说“不要整理全部了，只整理学习卡”，正在干的执行者在下一步看到这句话，按最新意思继续，Super-agent 收到通知，不再派新单。
+每次交给主会话的请求里，未结束工单是一份事实清单，字段形状固定为：
+
+```json
+{
+  "open_tickets": [
+    {"ticket_id": "…", "title": "…", "state": "working", "started_at": "2026-12-13T…"}
+  ]
+}
+```
+
+`open_tickets` 只列 `ended` 为空的工单，按起始时间排列。它是每轮的数据，不是提示词文件；主会话据此判断这条消息是新事还是某张工单的后续。
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "消息已落盘" as Stored
+  state "主会话判断" as Deciding
+  state "新工单在跑" as Accepted
+  state "已追加到指定工单" as Attached
+  state "指定工单已停止" as Stopped
+  state "已直接回答" as Answered
+  [*] --> Stored: MR01 你说一句话，宿主先存消息和它自己的 trigger
+  Stored --> Deciding: MR02 只带自己的线程交给主会话，并附上 open_tickets
+  Deciding --> Accepted: MR03 accept 成功，新工单与在跑的工单并行
+  Deciding --> Attached: MR04 attach 成功，指定工单增加这一条输入
+  Deciding --> Stopped: MR05 stop 成功，指定工单以 human 结束
+  Deciding --> Answered: MR06 不派单，submit_reply 直接回答
+  Deciding --> Stored: MR07 这一轮判断失败，消息仍留在历史
+  Accepted --> [*]
+  Attached --> [*]
+  Stopped --> [*]
+  Answered --> [*]
+```
+
+| 边 | 成功去向 | 失败去向 | 能区分结果的证据 |
+| --- | --- | --- | --- |
+| MR01 | 用户消息和一条只带自身线程的 trigger 落盘 | 存储失败，本轮不提交，用户看到可读失败 | 个人库多一条用户消息；引擎库多一条同编号 trigger |
+| MR02 | 主会话请求带 `trigger_id` 和 `open_tickets`，此刻没有任何工单增加输入 | 主会话这一轮超时或出错：给用户可读失败，消息仍在 | 模型请求体的 `trigger_id`、`open_tickets`；工单 `inputs` 未变 |
+| MR03 | 新工单存在并在跑，其他工单的输入和状态不变 | `orchestrator_route` 返回 refused（例如未授权工作区），不建工单 | 工单数加一、新工单有进行中的 assignment；refused 原文在工具结果里 |
+| MR04 | 指定工单的 `inputs` 增加这条 trigger，执行者下一步读到 | 指定工单不存在或已被停止：refused，不增加输入 | 目标工单 `inputs` 多一条、其他工单不变；refused 原文 |
+| MR05 | 指定工单以 `ended.by=human` 结束 | 工单不存在或已结束：refused，状态不变 | 工单 `ended` 字段；refused 原文 |
+| MR06 | 对话里多一条助手消息，工单不变 | 提交失败：可读失败，消息仍留在历史 | 助手消息入库；工单数与输入不变 |
+| MR07 | 下一句仍能正常处理 | 本轮以失败结束 | 用户的失败提示；下一轮的新 trigger |
+
+执行者收到追加进来的消息后，仍可自己判断：属于就做，超出范围就交回（`orchestrator_trigger_handback`），不是关于它的就不理（`orchestrator_thread_unrelated`）。宿主不对用户文本做正则或关键词猜测归属；归属只来自主会话的 `orchestrator_route`。
+
+所以“改口”落地的样子是：你说“不要整理全部了，只整理学习卡”，主会话把这句话 attach 到正在整理的那张工单，执行者在下一步看到；如果你说的是另一件新事，主会话新开一张工单，它和原来那张同时跑。
 
 
 
