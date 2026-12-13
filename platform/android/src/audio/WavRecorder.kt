@@ -7,11 +7,13 @@ import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.runtime.api.audio.WavCapture
 import java.io.ByteArrayOutputStream
 
-class WavRecorder(private val capture: PcmInput) : WavCapture {
+class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 * 1024 * 1024) : WavCapture {
     private val pcm = ByteArrayOutputStream()
 
     @Volatile
     private var recording = false
+    private var generation = 0L
+    private var overflow = false
 
     private var peak = 0
     @Volatile private var completedAudio: ByteArray? = null
@@ -20,20 +22,39 @@ class WavRecorder(private val capture: PcmInput) : WavCapture {
 
     override fun startRecording(onFailure: (String) -> Unit): Boolean {
         if (recording) return true
-        synchronized(pcm) { pcm.reset(); peak = 0 }
+        val take = synchronized(pcm) {
+            pcm.reset()
+            peak = 0
+            overflow = false
+            ++generation
+        }
         completedAudio = null
         recording = true
 
         val started = capture.start(
             route = PcmInput.Route.BUILT_IN,
             onFrame = { frame ->
-                if (recording) {
-                    synchronized(pcm) { writeShortArray(pcm, frame) }
+                val exceeded = synchronized(pcm) {
+                    if (!recording || generation != take || overflow) return@synchronized false
+                    if (frame.size <= (maxBytes - pcm.size()) / 2) {
+                        writeShortArray(pcm, frame)
+                        false
+                    } else {
+                        overflow = true
+                        pcm.reset()
+                        peak = 0
+                        true
+                    }
                 }
+                // The session owner checks the take before cancelling its microphone.
+                if (exceeded) onFailure("录音超过内存上限，已停止，请分段录制")
             },
             onFailure = { message ->
-                recording = false
-                completedAudio = synchronized(pcm) { pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav) }
+                synchronized(pcm) {
+                    if (!recording || generation != take || overflow) return@start
+                    recording = false
+                    completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
+                }
                 Logs.add("Record error: $message")
                 onFailure(message)
             }
@@ -46,15 +67,14 @@ class WavRecorder(private val capture: PcmInput) : WavCapture {
         if (!recording && !capture.isRunning()) return null
         recording = false
         capture.stop()
-        val data = synchronized(pcm) {
+        return synchronized(pcm) {
             logSignal("stopped")
             completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
-            val captured = if (peak > 0) pcm.toByteArray() else null
+            val captured = completedAudio.takeIf { peak > 0 }
             pcm.reset()
             peak = 0
             captured
         }
-        return data?.let(WavEncoder::pcm16ToWav)
     }
 
     override fun cancelRecording() {

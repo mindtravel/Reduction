@@ -79,6 +79,7 @@ class PushToTalkSession(
     private fun captureFailed(take: Take, message: String) {
         if (current !== take || take.finishing) return
         current = null
+        if (wavRecorder.isRecording()) wavRecorder.cancelRecording()
         take.diagnostics.failed(message,wavRecorder.resourceReleased() == true)
         wavRecorder.capturedAudio()?.let(take.diagnostics::audio)
         take.captureEnded()

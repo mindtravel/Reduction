@@ -26,8 +26,6 @@ class PetMicrophoneService : Service() {
 
     private var active: String? = null
     private var latestStart = 0
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private val deadline = Runnable { active?.let(overlay::interruptTalk) }
     private val overlay get() = AppCore.get(this).petOverlay
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,14 +55,14 @@ class PetMicrophoneService : Service() {
                 .setAction(CANCEL).setData(Uri.fromParts("reduction-recording",id,null)).putExtra(SESSION,id),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val notice = Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("桌宠正在录音").setContentText("点桌宠停止，点上方「取消录音」丢弃")
+                .setContentTitle("桌宠正在录音").setContentText("点「取消」丢弃本段录音")
                 .setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"取消",cancel).build()
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTICE,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTICE,notice)
             active=id
             val started=overlay.startForegroundTalk(id) { release(id) }
             callback?.send(if(started) Activity.RESULT_OK else Activity.RESULT_CANCELED,null)
-            if(started) main.postDelayed(deadline,65000) else release(id)
+            if (!started) release(id)
         } catch(e:RuntimeException) {
             Logs.add("Pet microphone start failed: "+e.javaClass.simpleName)
             callback?.send(Activity.RESULT_CANCELED,null)
@@ -78,13 +76,11 @@ class PetMicrophoneService : Service() {
     private fun release(id:String) {
         if(active!=id)return
         active=null
-        main.removeCallbacks(deadline)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(latestStart)
     }
     override fun onDestroy() {
         val id=active
-        main.removeCallbacks(deadline)
         active=null
         if(id!=null)overlay.interruptTalk(id)
         super.onDestroy()

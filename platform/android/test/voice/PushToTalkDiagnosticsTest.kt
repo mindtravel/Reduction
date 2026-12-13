@@ -2,6 +2,8 @@ package com.mindtravel.reduction.platform.android.voice
 
 import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.platform.android.audio.WavRecorder
 import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
 import com.mindtravel.reduction.runtime.api.audio.WavCapture
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
@@ -78,6 +80,49 @@ class PushToTalkDiagnosticsTest {
             assertEquals(1,transcriptions)
             assertEquals(1,published.filterIsInstance<NativeEvent.AsrResult>().count { it.ok })
         } finally { session.dispose();scope.cancel() }
+    }
+
+    @Test fun pcmLimitCancelsTheSameTakeWithoutSubmittingPartialAudio() {
+        var active = false
+        lateinit var feed: (ShortArray) -> Unit
+        val input = object : PcmInput {
+            override fun access(route: PcmInput.Route) = MicrophoneAccess.AVAILABLE
+            override fun isRunning() = active
+            override fun start(route: PcmInput.Route,
+                               onFrame: (ShortArray) -> Unit, onFailure: (String) -> Unit): Boolean {
+                feed = onFrame
+                active = true
+                return true
+            }
+            override fun requestStop() { active = false }
+            override fun stop() = requestStop()
+            override fun cancel() = requestStop()
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val events = mutableListOf<NativeEvent>()
+        val recorder = WavRecorder(input, maxBytes = 2048)
+        val session = PushToTalkSession(settings(), audio { error("PV14 cannot transcribe") }, recorder,
+            { _, _, _, _ -> }, TestEventSink(events), scope, diagnosticLog = { null })
+        try {
+            assertTrue(session.start("bounded"))
+            feed(ShortArray(1024) { 1 })
+            assertTrue(active)
+            val stale = feed
+            feed(shortArrayOf(2))
+            session.stopAndTranscribe("bounded")
+            assertFalse("pet-voice.md PV14 microphone must be released", active)
+            assertFalse(session.isActive())
+            assertNull(recorder.capturedAudio())
+            assertEquals("bounded", events.filterIsInstance<NativeEvent.Error>().single().id)
+            assertTrue(session.start("next"))
+            stale(ShortArray(1025))
+            session.cancel("bounded")
+            assertTrue(active)
+            assertTrue(events.none { it is NativeEvent.AsrResult })
+        } finally {
+            session.dispose()
+            scope.cancel()
+        }
     }
 
     @Test fun releasingAfterASystemInterruptionTranscribesAndSubmitsNothing() {

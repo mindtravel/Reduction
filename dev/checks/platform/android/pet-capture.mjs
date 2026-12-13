@@ -125,6 +125,12 @@ export async function checkPetCapture(phone,adb,until,pkg) {
       'Early release should not open a capture consent dialog or reach the local fixture model');
     await chooseCapture(true);
     await until('system capture consent',consentShowing,20);
+    adb('shell','input','keyevent','KEYCODE_BACK');
+    await until('PV10 dismissed consent restores pet', () => overlay(68*.38,68), 15);
+    assert(!consentShowing() && !captureServiceActive() && requests === 0 && !failure,
+      'pet-voice.md PV10 rejected consent must not submit or retain the foreground service');
+    await chooseCapture(true);
+    await until('system capture consent after rejection',consentShowing,20);
     const single=dialog().find(n=>/single app|one app/i.test(n.text));
     if(single){
       tap(single);

@@ -25,13 +25,14 @@ class PetCaptureActivity : ComponentActivity() {
     private var handedOff = false
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val permission = result.data
-        if (result.resultCode == RESULT_OK && permission != null) {
+        val token = intent.getStringExtra(TOKEN)
+        if (result.resultCode == RESULT_OK && permission != null && AppCore.get(this).petOverlay.hasCapture(token)) {
             closingWindow = WeakReference(window.decorView)
             handedOff = runCatching {
                 startForegroundService(Intent(this, PetCaptureService::class.java)
-                    .putExtra(TOKEN, intent.getStringExtra(TOKEN))
+                    .putExtra(TOKEN, token)
                     .putExtra(PetCaptureService.CONSENT, permission))
-            }.isSuccess
+            }.getOrNull() != null
         }
         finishAndRemoveTask()
         @Suppress("DEPRECATION")
