@@ -62,10 +62,8 @@ class DesktopWorkspaces(
         return database
     }
 
-    fun taskCounts(binding: DesktopWorkspaceBinding) = workspaceTaskCounts(ticketDatabase(binding))
-
-    /** The same read-only cache view, unpaged, behind the 等你 entry's list. */
-    fun waitingTasks(binding: DesktopWorkspaceBinding) = workspaceWaitingTickets(ticketDatabase(binding))
+    /** The four counts and the 等你 list from one read-only transaction. */
+    fun taskFacts(binding: DesktopWorkspaceBinding) = workspaceTaskFacts(ticketDatabase(binding))
 
     fun runtime(workspace:AssistantWorkspaceRef):CompletableFuture<WorkspaceRuntime> {
         val entry=try {

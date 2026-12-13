@@ -154,11 +154,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   if(desktop)registerFolderAdder(()=>window.dispatchEvent(new Event('new-workspace')));
   async function refreshFolderRows(){
-    if(!desktop)return;
+    if(!desktop)return null;
     const seq=++folderRowsRevision;
     try{
       const rows=await api('directory');
-      if(seq!==folderRowsRevision)return;
+      if(seq!==folderRowsRevision)return null;
       const next=new Map();
       let nextAllTasks=null;
       for(const row of Array.isArray(rows)?rows:[]){
@@ -182,7 +182,8 @@ document.addEventListener('DOMContentLoaded', () => {
       folderRows=next;
       renderAllTasks(nextAllTasks);
       notifyFolderRowsChanged();
-    }catch(_){/* keep the rows drawn before when the host cannot answer */}
+      return nextAllTasks;
+    }catch(_){return null;/* keep the rows drawn before when the host cannot answer */}
   }
   const display=s=>s.allTasks?(s.name || '全部任务'):(s.id || '历史未归属');
   const showError=e=>notice.textContent=e.message;
@@ -293,15 +294,15 @@ document.addEventListener('DOMContentLoaded', () => {
   async function refreshWaiting() {
     if(screen!=='waiting' || !space)return;
     if(document.hidden || !panel.getClientRects().length)return;
-    const binding=space;
-    const keyForRequest='waiting:'+JSON.stringify([binding.id,binding.scope]);
-    if(fetching===keyForRequest)return;
-    fetching=keyForRequest;
+    if(fetching==='waiting')return;
+    fetching='waiting';
     const seq=++revision;
     try {
-      const data=await api('tasks',workspaceArgs(binding,{query:'waiting'}));
-      if(seq!==revision || screen!=='waiting')return;
-      const next=data && Array.isArray(data.waiting)?data:{waiting:[]};
+      // One directory read returns the row's number and this list from the same snapshot.
+      const row=await refreshFolderRows();
+      if(seq!==revision || screen!=='waiting' || !row)return;
+      space=row;
+      const next={waiting:Array.isArray(row.waiting)?row.waiting:[]};
       // The same questions as before are left as they are drawn: the box being typed in, with an
       // input method's unfinished word in it, is not replaced every few seconds.
       const same=content.querySelector('[data-waiting-ticket],.waiting-empty') &&
@@ -317,9 +318,8 @@ document.addEventListener('DOMContentLoaded', () => {
         waitingFocus=null;
       }
       notice.textContent='';
-      refreshFolderRows();
       for(const entry of waitingEntries.values())
-        if(Number(entry.chars)>String(entry.question || '').length)loadWaitingQuestion(entry,binding);
+        if(Number(entry.chars)>String(entry.question || '').length)loadWaitingQuestion(entry,space);
     }catch(e){
       if(seq===revision)showError(e);
     }finally{
@@ -399,6 +399,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.addEventListener('reduction-tasks-changed', () => {
     if (document.hidden) return;
+    if (screen === 'waiting') { refreshWaiting(); return; }
     refreshFolderRows();
     last='';
     refresh();

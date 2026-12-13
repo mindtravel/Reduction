@@ -577,12 +577,6 @@ internal class DesktopSuperAgent(
 
     private fun panelRuntimeLock(project: String) =
         panelRuntimeLocks.computeIfAbsent(project) { ReentrantReadWriteLock(true) }
-    override fun attentionQuestions(): List<JSONObject> = emptyList()
-    override fun answerAttention(args: JSONObject, origin: String, authority: WorkspaceAuthorization?): JSONObject =
-        error("这个 Harness 没有待答问题")
-    override fun pending(source: String): JSONArray = JSONArray()
-    override fun acknowledge(source: String, id: String, receipt: JSONObject?): Boolean = false
-
     override fun read(project: String, query: String?, offset: Long): JSONObject {
         require(offset >= 0)
         // A folder row under a hidden global runtime has no tasks of its own. The task list and
@@ -593,15 +587,6 @@ internal class DesktopSuperAgent(
             .put("tickets", JSONArray()).put("tickets_total", 0)
             .put("waiting", JSONArray()).put("waiting_total", 0)
             .put("offset", offset).put("has_more", false)
-        if (query == "waiting") {
-            // The 等你 list is the count's source: the same read-only cache scan, before any
-            // engine starts. Long questions still come from the existing ticket page.
-            val registered = binding(project)
-            val waiting = manager.waitingTasks(registered)
-            checkBinding(registered)
-            return JSONObject().put("protocol", "superagent-workspace-v1")
-                .put("waiting", waiting).put("waiting_total", waiting.length())
-        }
         val registered = binding(project)
         val reference = registered.workspace
         val value = manager.read(reference, query).join().put("protocol", "superagent-workspace-v1")
@@ -635,14 +620,14 @@ internal class DesktopSuperAgent(
         return value.put("workspaceIdentity",reference.bindingId).put("workspaceBinding",registered.authorizationId)
     }
     /**
-     * Counts come from the ticket store behind the workspace, not from a UI cache. They are read
-     * before any engine starts, so the read-only database scan in [DesktopWorkspaces] stays the
-     * source; it now sits behind this harness-neutral interface.
+     * Counts and the waiting list come from one read-only transaction behind the workspace, not
+     * from a UI cache, before any engine starts.
      */
-    private fun registeredTaskCounts(registered: DesktopWorkspaceBinding): JSONObject =
-        manager.taskCounts(registered).also { checkBinding(registered) }
+    private fun registeredTaskFacts(registered: DesktopWorkspaceBinding): JSONObject =
+        manager.taskFacts(registered).also { checkBinding(registered) }
     override fun taskCounts(project: String): JSONObject =
-        if (folderOnly(project)) JSONObject() else registeredTaskCounts(binding(project))
+        if (folderOnly(project)) JSONObject()
+        else registeredTaskFacts(binding(project)).getJSONObject("taskCounts")
     override fun taskDetails(project: String, query: String?, offset: Long): JSONObject = read(project, query, offset)
 
     /**
@@ -660,7 +645,7 @@ internal class DesktopSuperAgent(
         fun row(project: String, name: String, directory: AgentDirectory?, allTasks: Boolean,
                 folderOnly: Boolean): JSONObject {
             val registered = if (folderOnly) null else runCatching { binding(project) }.getOrNull()
-            val counts = registered?.let { runCatching { registeredTaskCounts(it) }.getOrNull() }
+            val facts = registered?.let { runCatching { registeredTaskFacts(it) }.getOrNull() }
             val available = directory?.let {
                 runCatching { execution.platform.localPath(it.path).isDirectory }.getOrDefault(false)
             } ?: false
@@ -668,7 +653,8 @@ internal class DesktopSuperAgent(
                 .put("scope", registered?.authorizationId.orEmpty())
                 .put("writable", directory?.writable ?: false)
                 .put("available", available || registered != null)
-                .put("taskCounts", counts ?: JSONObject.NULL)
+                .put("taskCounts", facts?.getJSONObject("taskCounts") ?: JSONObject.NULL)
+                .apply { if (allTasks) put("waiting", facts?.getJSONArray("waiting") ?: JSONArray()) }
                 .apply { if (allTasks) put("allTasks", true) }
                 .apply { if (folderOnly) put("folderOnly", true) }
         }

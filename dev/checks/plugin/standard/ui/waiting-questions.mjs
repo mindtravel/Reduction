@@ -28,7 +28,7 @@ const envelope = rows => ({protocol: 'superagent-workspace-v1', workspaces: rows
 const directoryFor = waiting => envelope([
   {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
   {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
-    allTasks: true, taskCounts: counts(0, 1, waiting, 0)},
+    allTasks: true, taskCounts: counts(0, 1, waiting.length, 0), waiting},
 ]);
 const shortQuestion = '先整理哪一类卡片？';
 const longQuestion = '周会放在上午还是下午？请按上个月的排期、参会人的空闲时间和会议室的可用来给出理由。'.repeat(6);
@@ -52,7 +52,9 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
   const copy = value => structuredClone(value);
   const syncWaitingCount = () => {
     const row = state.directory?.workspaces?.find(item => item.project === 'beta');
-    if (row?.taskCounts) row.taskCounts.waiting = state.waiting.length;
+    if (!row) return;
+    row.waiting = copy(state.waiting);
+    if (row.taskCounts) row.taskCounts.waiting = state.waiting.length;
   };
   const respond = (action, args = {}) => {
     state.calls.push({action, args: copy(args)});
@@ -60,11 +62,8 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
     if (action === 'open-folder') { state.opened.push(copy(args)); return {ok: true}; }
     if (action === 'panel') return {workspaceId: String(args.workspaceId ?? ''),
       workspaceBinding: String(args.workspaceBinding ?? ''), status: 200, body: '{}'};
-    if (action === 'questions') return [];
     if (action === 'topics') return {};
     if (action === 'tasks') {
-      if (args.query === 'waiting') return copy({protocol: 'superagent-workspace-v1',
-        waiting: state.waiting, waiting_total: state.waiting.length});
       if (args.query) return copy(state.longPages[args.query] ||
         {protocol: 'superagent-workspace-v1', text: '', next_query: null});
       return copy({protocol: 'superagent-workspace-v1', tickets: state.tickets,
@@ -211,10 +210,10 @@ async function waitUntil(page, predicate, value) {
 }
 async function refreshWaiting(page) {
   const before = await page.evaluate(() => window.workspaceFixture.snapshot().calls
-    .filter(call => call.action === 'tasks' && call.args.query === 'waiting').length);
+    .filter(call => call.action === 'directory').length);
   await page.evaluate(() => window.dispatchEvent(new Event('reduction-tasks-changed')));
   await waitUntil(page, before => window.workspaceFixture.snapshot().calls
-    .filter(call => call.action === 'tasks' && call.args.query === 'waiting').length > before, before);
+    .filter(call => call.action === 'directory').length > before, before);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
 }
 function configureWaiting(page, waiting, tickets) {
@@ -227,7 +226,7 @@ try {
   preview = await openPreview({sourceAssets});
 
   const scenarioA = [];
-  const pageA = await openDirectory({directory: directoryFor(2), waiting: waitingPair()});
+  const pageA = await openDirectory({directory: directoryFor(waitingPair()), waiting: waitingPair()});
   try {
     const initialRow = await pageA.$eval(waitingRow, element => ({
       tag: element.tagName, label: element.getAttribute('aria-label'), text: element.textContent.trim(),
@@ -357,7 +356,7 @@ try {
   const scenarioB = [];
   const rejectedQuestion = {ticket_id: 'd1', title: '整理学习计划', question: '先做数学还是英语？',
     chars: '先做数学还是英语？'.length, read: 'ticket/d1/attention'};
-  const pageB = await openDirectory({directory: directoryFor(1), waiting: [rejectedQuestion]});
+  const pageB = await openDirectory({directory: directoryFor([rejectedQuestion]), waiting: [rejectedQuestion]});
   try {
     await pageB.focus(waitingRow);
     await pageB.keyboard.press('Enter');
@@ -397,7 +396,7 @@ try {
 
   // The count stays a plain, unclickable number at zero, and the three official skins keep the
   // shared form-control surface for the answer box.
-  const zeroPage = await openDirectory({directory: directoryFor(0), waiting: []});
+  const zeroPage = await openDirectory({directory: directoryFor([]), waiting: []});
   try {
     const zero = await zeroPage.$eval(waitingRow, element => ({
       tag: element.tagName, label: element.getAttribute('aria-label'), tabIndex: element.tabIndex,
@@ -410,7 +409,7 @@ try {
   } finally { await zeroPage.browserContext().close(); }
 
   for (const skin of ['white_minimal', 'black_minimal', 'handwritten_letter']) {
-    const page = await openDirectory({directory: directoryFor(1), waiting: [rejectedQuestion], skin});
+    const page = await openDirectory({directory: directoryFor([rejectedQuestion]), waiting: [rejectedQuestion], skin});
     try {
       await page.click(waitingRow);
       await page.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'waiting');

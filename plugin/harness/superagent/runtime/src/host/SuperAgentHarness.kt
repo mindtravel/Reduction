@@ -23,7 +23,6 @@ class SuperAgentHarness<R : SuperAgentWorkspaceHost>(createRuntime: () -> R) : T
         error("这个 Harness 不接收助手提问")
     override fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization?): JSONObject =
         error("这个 Harness 没有待答问题")
-    override fun answerSource(version: String): String? = null
     override fun deliverQueuedAnswers() = Unit
 
     override fun pending(source: String) = JSONArray()
