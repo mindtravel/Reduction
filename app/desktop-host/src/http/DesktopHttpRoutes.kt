@@ -60,7 +60,7 @@ internal class DesktopHttpRoutes(
     private val accountProvider: () -> AccountHandler,
     private val sync: SealedPersonalExchange,
     private val page: PageLink,
-    private val petState: () -> String,
+    private val petState: (Long?) -> String,
     private val resources: DesktopHttpResources,
     private val assistantAuthorization: String,
     private val annotationReaders: Semaphore,
@@ -131,7 +131,11 @@ internal class DesktopHttpRoutes(
         }
         if ((path == "/update/manifest" || path == "/update/file") && updateRoutes.handle(exchange, listenerPort)) return
         if (exchange.requestMethod == "GET" && path == "/events") return page.serve(exchange)
-        if (exchange.requestMethod == "GET" && path == "/pet") return replyJson(exchange, 200, petState())
+        if (exchange.requestMethod == "GET" && path == "/pet") {
+            val after = exchange.requestURI.rawQuery.orEmpty().split('&')
+                .firstOrNull { it.startsWith("after=") }?.removePrefix("after=")?.toLongOrNull()
+            return replyJson(exchange, 200, petState(after))
+        }
         if (exchange.requestMethod == "GET" && path == "/runtime-identity.json") {
             val identity = DesktopRuntime.platform.ui.packageIdentity() ?: return replyJson(exchange, 404, "{}")
             exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
@@ -459,7 +463,7 @@ internal class DesktopHttpRoutes(
             path == "/pet/interrupt" -> {
                 val saved = conversation.interrupt()
                 speech.stop(notify = true)
-                if (saved) replyJson(exchange, 200, petState())
+                if (saved) replyJson(exchange, 200, petState(null))
                 else replyJson(exchange, 503, """{"error":"处理已中断，取消状态未能保存，请重试"}""")
             }
             path == "/personal/join" -> {
