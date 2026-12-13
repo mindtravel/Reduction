@@ -106,6 +106,13 @@ async function partial(finalized, tentative) {
     {finalized, tentative});
 }
 
+// Where the page's parts are: none of them may move while the words change.
+const frame = () => page.evaluate(() => {
+  const box = element => { const r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+  return {partial: box(document.getElementById('voicePartial')), messages: box(document.getElementById('messages')),
+    bar: box(document.getElementById('recordingBar')), mic: box(document.getElementById('micBtn'))};
+});
+
 async function state() {
   return (await card()).hidden ? 'Idle' : 'Listening';
 }
@@ -137,6 +144,11 @@ try {
   assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
   await start();
   await page.evaluate(() => { window.realtimeFixture.bridgeCalls = 0; });
+  // The area is open, at its full size, before the first word is heard.
+  const opened = await card();
+  assert.deepEqual([opened.visible, opened.finalized, opened.tentative], [true, '', ''], pending + ': open before the first word');
+  const still = await frame();
+  assert(still.partial[3] > 60, pending + ': the area has room for three lines: ' + JSON.stringify(still));
   const samples = [];
   for (const [index, tentative] of ['我们', '我们讨论', '我们讨论报销'].entries()) {
     await partial('', tentative);
@@ -145,6 +157,7 @@ try {
     assert.equal(observed.visible, true);
     assert.deepEqual([observed.finalized, observed.tentative], ['', tentative], pending + ': replaces, not appends');
     samples.push(observed.tentative);
+    assert.deepEqual(await frame(), still, pending + ': nothing moves when words arrive');
     await noRecognisingText('while the sentence grows');
     // The first tentative line is the moment the composer starts showing words.
     if (index === 0) observe('V01', await state()); else observe('V02', await state());
@@ -199,7 +212,14 @@ try {
   await partial('我们讨论报销单。', '下一');
   const next = await card();
   assert.deepEqual([next.finalized, next.tentative], ['我们讨论报销单。', '下一']);
+  assert.deepEqual(await frame(), still, pending + ': nothing moves when a sentence settles');
+  // Longer than the area, then rewritten shorter: it scrolls inside to the newest words, same size.
+  await partial('我们讨论报销单。', '下一句很长'.repeat(120));
+  assert.deepEqual(await frame(), still, pending + ': nothing moves when the text outgrows the area');
+  assert.equal(await page.$eval('#voicePartial', el => el.scrollHeight > el.clientHeight &&
+    el.scrollHeight - el.clientHeight - el.scrollTop < 2), true, pending + ': the newest words stay in view');
   await partial('我们讨论报销单。', '下一句');
+  assert.deepEqual(await frame(), still, pending + ': nothing moves when a sentence is rewritten shorter');
   const rewritten = await card();
   assert.deepEqual([rewritten.finalized, rewritten.tentative], ['我们讨论报销单。', '下一句'],
     pending + ': the current sentence is replaced whole');

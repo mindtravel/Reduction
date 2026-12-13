@@ -616,11 +616,16 @@
     line-height: 1.45;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    max-height: 6em;
     overflow-y: auto;
+    /* Three lines from the moment listening starts, and always three: words arriving, a sentence
+       being rewritten or settled never move the page around it. Longer text scrolls inside. */
+    height: calc(3 * 1.45em + 20px);
+    scrollbar-gutter: stable;
+    overflow-anchor: none;
   }
 
   .voice-partial.hidden { display: none; }
+  .voice-partial.waiting::before { content: "在听…"; color: var(--muted); }
 
   .voice-partial-tentative { color: var(--muted); }
 

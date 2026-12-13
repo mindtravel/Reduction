@@ -572,11 +572,17 @@ function setPartialText(element, text) {
   }
 }
 
-/** Shows the finalized prefix and the sentence still being heard, in separate style but one line. */
+/**
+ * Shows the finalized prefix and the sentence still being heard, in separate style but one line.
+ * The area is opened once, empty, when listening starts and keeps one size until it is cleared:
+ * words arriving, a sentence being rewritten or settled never move the rest of the page.
+ */
 export function showVoicePartial(finalized, tentative) {
   setPartialText(els.voicePartialFinal, finalized);
   setPartialText(els.voicePartialTentative, tentative);
-  els.voicePartial.classList.toggle('hidden', !finalized && !tentative);
+  els.voicePartial.classList.toggle('waiting', !finalized && !tentative);
+  els.voicePartial.classList.remove('hidden');
+  els.voicePartial.scrollTop = els.voicePartial.scrollHeight;
 }
 
 export function clearVoicePartial() {

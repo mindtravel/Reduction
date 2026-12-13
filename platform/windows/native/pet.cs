@@ -603,6 +603,7 @@ class ReplyBox {
   readonly ContextMenu actions = new ContextMenu();
   DateTime until = DateTime.MinValue;
   bool kept, setting;
+  bool live; double liveFloor;                                   // words still being heard, and the height they keep
   public Func<Point> Anchor;                                      // the point its bottom edge is centred on
   public Func<Rect> PetBounds;                                    // pet and work area share screen DIP coordinates
   public Func<Rect> WorkArea;
@@ -811,6 +812,14 @@ class ReplyBox {
         FontWeight = text.FontWeight, Padding = text.Padding };
       measure.Measure(new Size(inner, Double.PositiveInfinity));
       double bodyHeight = renderState == RenderState.Rendered ? renderedHeight : Math.Max(24, Math.Ceiling(measure.DesiredSize.Height));
+      if (live) {
+        // Three lines are there from the first word; more text makes it taller, a rewrite never shorter.
+        if (liveFloor <= 0) {
+          measure.Text = "国\n国\n国"; measure.Measure(new Size(inner, Double.PositiveInfinity));
+          liveFloor = Math.Ceiling(measure.DesiredSize.Height);
+        }
+        liveFloor = bodyHeight = Math.Max(bodyHeight, liveFloor);
+      }
       double answerHeight = 0;
       if (replies.Visibility == Visibility.Visible) {
         replies.Measure(new Size(inner, Double.PositiveInfinity));
@@ -1052,8 +1061,28 @@ class ReplyBox {
     });
   }
 
+  /// Shows words that are still being heard. They change several times a second, so they stay plain text
+  /// in a box that keeps its size: nothing is rendered again, swapped or made smaller while they change.
+  public void Hear(string words) {
+    if (!live) {
+      CloseCardPicker(); renderTimeout.Stop();
+      cite.Visibility = Visibility.Collapsed; answer.MaxLength = 0;
+      version++; renderState = RenderState.Fallback; renderedHeight = 0;
+      sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
+      replies.Visibility = replyScroll.Visibility = Visibility.Collapsed;
+      options.Children.Clear(); answer.Clear();
+      cardView.Visibility = preview.Visibility = Visibility.Collapsed; text.Visibility = Visibility.Visible;
+      live = true; liveFloor = 0; kept = false;
+    } else if (text.Text == words) return;
+    setting = true; text.Text = words; setting = false;
+    until = DateTime.Now.AddSeconds(600);
+    if (!LayoutReply()) return;
+    if (!Window.IsVisible) { Window.Show(); Place(); }
+    text.ScrollToEnd();
+  }
+
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
-    CloseCardPicker();
+    CloseCardPicker(); live = false;
     cite.Visibility = Visibility.Collapsed; cite.IsEnabled = true; answer.MaxLength = 0;
     version++; renderState = RenderState.Pending; renderedHeight = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
@@ -1085,7 +1114,7 @@ class ReplyBox {
 
   public void Hide() {
     CloseCardPicker(); renderTimeout.Stop(); renderState = RenderState.Hidden; version++;
-    kept = false;
+    kept = live = false;
     Window.Hide();
   }
 
@@ -2130,7 +2159,7 @@ class Pet {
     Build();
     capture = new PetCaptureClient(api, delegate(Action action) {
       if (!window.Dispatcher.HasShutdownStarted) window.Dispatcher.BeginInvoke(action);
-    }, delegate(string message) { Say(message, capture.Listening ? 600 : 8); });
+    }, delegate(string message) { if (capture.Listening) Hear(message); else Say(message, 8); });
     annotation = new PetAnnotation(new PenAnnotationServer(api), delegate(System.Drawing.Rectangle areaToCapture) {
       bool wasVisible = window.IsVisible;
       if (wasVisible) window.Hide();
@@ -2174,6 +2203,9 @@ class Pet {
 
     poll.Interval = TimeSpan.FromMilliseconds(350);
     poll.Tick += delegate {
+      // While the key is held the words are asked for more often, so they arrive as they are spoken.
+      TimeSpan pace = TimeSpan.FromMilliseconds(capture != null && capture.Listening ? 120 : 350);
+      if (poll.Interval != pace) poll.Interval = pace;
       box.Tick(state == "listening"); ReadKeys(true); ReadGestures(true);
       UpdateParking();
       if (!waitingForPet) {
@@ -2431,7 +2463,7 @@ class Pet {
       lineId = partialId;
       object partialLine;
       if (now.TryGetValue("line", out partialLine) && partialLine is string && !String.IsNullOrEmpty((string)partialLine))
-        Say((string)partialLine, 600);
+        Hear((string)partialLine);
       return;
     }
     if (!connected) { state = "asleep"; return; }
@@ -2499,6 +2531,15 @@ class Pet {
     if (reply) seconds = Math.Min(40, Math.Max(4, text.Length * 0.25));
     displayedQuestion = null;
     box.Say(text, seconds);
+  }
+
+  /// Words while the key is held: the listening notice, then each tentative line, in one box that keeps still.
+  void Hear(string text) {
+    if (lifetime != PetLifetime.Running) return;
+    if (string.IsNullOrEmpty(text)) return;
+    OpenPet();
+    displayedQuestion = null;
+    box.Hear(text);
   }
 
   /// A dictation, put in order: put on the clipboard for the user to paste where it is wanted, and left in

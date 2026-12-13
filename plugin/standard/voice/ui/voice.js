@@ -19,6 +19,7 @@ export function applyVoiceState(name) {
     ui.showVoiceMode();
     ui.showRecordingBar(LISTENING_HINT);
     ui.setRecordingTime('听');
+    if (name === 'LISTENING' && previous !== 'LISTENING' && showsPartialInComposer()) ui.showVoicePartial('', '');
   } else if (previous === 'PREPARING' || previous === 'LISTENING') {
     ui.hideRecordingBar();
     ui.clearVoicePartial();
@@ -148,6 +149,7 @@ export function startRecording() {
   ui.clearVoicePartial();
   ui.showRecordingBar('松开发送');
   ui.setRecordingTime('00:00');
+  if (showsPartialInComposer()) ui.showVoicePartial('', '');
   clearInterval(state.recTimer);
   state.recTimer = setInterval(formatElapsed, 200);
   ui.setStatus('正在录音…');

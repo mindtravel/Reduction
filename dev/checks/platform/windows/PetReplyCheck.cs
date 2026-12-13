@@ -118,6 +118,7 @@ class PetReplyCheck {
     app.Startup += async delegate {
       try {
         if(args.Length==3 && args[2]=="--geometry") VerifyGeometry(Assembly.LoadFrom(args[0]).GetType("ReplyBox",true));
+        else if(args.Length==3 && args[2]=="--live-words") VerifyLiveWordsAlone(args[0],args[1]);
         else if(args.Length==3 && args[2]=="--question-cards") await VerifyQuestionCards(args[0],args[1]);
         else if(args.Length==3 && args[2]=="--workspace-folder") await VerifyWorkspaceFolder(args[0],args[1]);
         else await Verify(args[0], args[1]);
@@ -342,6 +343,7 @@ class PetReplyCheck {
       var options = (WrapPanel)type.GetField("options", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
       if (view.IsVisible || !text.IsVisible || text.Text != "Original source" || options.Children.Count != 1)
         throw new Exception("Fallback lost source or response options");
+      VerifyLiveWords(type,box,view,window,text);
       await VerifyThemeAndSize(type,box,view,window,text);
       await VerifyExternal(assembly, box, view, service, profile);
       Console.WriteLine("PASS themed CARD renders lists/tables; stale replies are ignored and fallback retains source and options");
@@ -349,6 +351,42 @@ class PetReplyCheck {
   }
 
   const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+
+  // The same check without a service: live words never ask the page for anything.
+  static void VerifyLiveWordsAlone(string binary,string service) {
+    var type=Assembly.LoadFrom(binary).GetType("ReplyBox",true);
+    var box=Activator.CreateInstance(type,new object[]{service,Path.Combine(Path.GetTempPath(),"reduction-reply-"+Guid.NewGuid())});
+    var window=(Window)type.GetField("Window").GetValue(box);
+    var view=(WebView2)type.GetField("cardView",Fields).GetValue(box);
+    KeepOffscreen(window);
+    try { VerifyLiveWords(type,box,view,window,(TextBox)type.GetField("text",Fields).GetValue(box)); }
+    finally { view.Dispose(); window.Close(); }
+  }
+
+  // Words still being heard change several times a second: the box keeps its size and place through them.
+  static void VerifyLiveWords(Type type,object box,WebView2 web,Window window,TextBox text) {
+    var hear=type.GetMethod("Hear");var versionField=type.GetField("version",Fields);
+    hear.Invoke(box,new object[]{"在听…松开发送"});
+    int version=(int)versionField.GetValue(box);
+    double width=window.Width,height=window.Height,left=window.Left,top=window.Top;
+    if(height<60)throw new Exception("Live words: the listening box must open with room for three lines, height "+height);
+    foreach(string words in new[]{"我们","我们讨论","我们讨论报销单。下一","我们讨论报销单。下一句","我们讨论报销。"}) {
+      hear.Invoke(box,new object[]{words});
+      if(window.Width!=width||window.Height!=height||window.Left!=left||window.Top!=top)
+        throw new Exception("Live words: the box moved or changed size at \""+words+"\": "+window.Width+"x"+window.Height+" from "+width+"x"+height);
+      if(text.Text!=words||!text.IsVisible||web.IsVisible||(int)versionField.GetValue(box)!=version)
+        throw new Exception("Live words: live words must stay plain text in the same reply at \""+words+"\"");
+    }
+    string longer=String.Join("",System.Linq.Enumerable.Repeat("这一句说得很长很长。",40));
+    hear.Invoke(box,new object[]{longer});
+    double grown=window.Height;
+    if(grown<=height||window.Width!=width)throw new Exception("Live words: longer words make the box taller only");
+    hear.Invoke(box,new object[]{"改短了"});
+    if(window.Height!=grown)throw new Exception("Live words: a rewrite must not make the box smaller");
+    type.GetMethod("Say").Invoke(box,new object[]{"Done",60d,null});
+    if((int)versionField.GetValue(box)==version)throw new Exception("Live words: the final words are a new reply");
+    Console.WriteLine("PASS live words keep the reply box's size and place; it only grows, and the final words replace it");
+  }
   static void VerifyGeometry(Type type) {
     var choose=type.GetMethod("ChooseBounds",BindingFlags.Public|BindingFlags.Static);
     var convert=type.GetMethod("FromPixels",BindingFlags.Public|BindingFlags.Static);
