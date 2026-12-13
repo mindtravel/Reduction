@@ -1,6 +1,7 @@
 import { cardPaneActive, showPage, showTextMode, toast } from './js/ui/ui.js';
 import { createWorkspaceClient } from './js/core/workspace-client.js';
-import { renderSuperAgentWorkspace } from './superagent-workspace.js';
+import { renderSuperAgentWorkspace, renderWaitingQuestions } from './superagent-workspace.js';
+import { sendText } from './js/features/chat/chat.js';
 import { workspaceMentions } from './workspace-mentions.js';
 import { registerFolderRowExtension, notifyFolderRowsChanged, registerFolderAdder } from './js/ui/folder-row-decorations.js';
 
@@ -44,6 +45,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let screen='tasks',space,offset=0,revision=0,timer,last='';
   let nativeQuery=null;
   let folderTaskView=false,folderTasksReturnFocus=null;
+  let waitingData=null,waitingFocus=null;
+  let waitingEntries=new Map();
+  const waitingDrafts=new Map(), waitingStatus=new Map(), waitingFull=new Map();
   const { api, workspaceArgs } = createWorkspaceClient(desktop);
   let folderRows=new Map(), folderRowsRevision=0;
   let allTasks=null;
@@ -84,7 +88,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const metrics=make('span',undefined,'directory-task-counts');
     for(const [key,label,color] of taskStates){
       const value=folderCount(row.taskCounts?.[key])?row.taskCounts[key]:0;
-      metrics.append(taskCount(key,label,color,value,'directory-task-count'));
+      const count=taskCount(key,label,color,value,'directory-task-count');
+      if(key==='waiting' && value>0){
+        const entry=make('button',undefined,count.className+' waiting-entry');
+        entry.type='button';
+        entry.dataset.taskCount=key;
+        entry.setAttribute('aria-label','等你回答 '+value+' 个问题');
+        entry.append(...count.childNodes);
+        entry.onclick=event=>{event.stopPropagation();openWaitingQuestions();};
+        metrics.append(entry);
+      } else metrics.append(count);
     }
     meta.append(metrics);
     const manage=make('button','管理','directory-manage');manage.type='button';
@@ -196,6 +209,123 @@ document.addEventListener('DOMContentLoaded', () => {
     go('tasks');
     returnFocus?.focus({preventScroll:true});
   }
+
+  // The 等你 entry opens the same task panel as a waiting-question list. It is one form per
+  // waiting ticket; sending is the ordinary conversation send, not a new host answer route.
+  function openWaitingQuestions(focusTicket,returnFocus) {
+    if(!allTasks)return;
+    folderTaskView=true;
+    if(returnFocus)folderTasksReturnFocus=returnFocus;
+    else if(!folderTasksReturnFocus)folderTasksReturnFocus=document.activeElement;
+    space=allTasks;offset=0;nativeQuery=null;waitingFocus=focusTicket || null;
+    panel.classList.remove('hidden');
+    if(!cardPaneActive())showPage('cards');
+    place();
+    list.classList.add('folder-tasks-open');
+    go('waiting');
+    panel.scrollTop=0;
+    panel.focus({preventScroll:true});
+  }
+  function waitingItem(id) {
+    return [...content.querySelectorAll('[data-waiting-ticket]')]
+      .find(item=>item.dataset.waitingTicket===id) || null;
+  }
+  function updateWaitingQuestion(id,text) {
+    const question=[...content.querySelectorAll('[data-waiting-question]')]
+      .find(element=>element.dataset.waitingQuestion===id);
+    if(question)question.textContent=text;
+  }
+  async function loadWaitingQuestion(entry,binding) {
+    const cache=String(entry.ticket_id)+'@'+entry.chars;
+    if(waitingFull.has(cache)){updateWaitingQuestion(entry.ticket_id,waitingFull.get(cache));return;}
+    let query=entry.read || 'ticket/'+entry.ticket_id+'/attention';
+    let text='',pages=0;
+    try {
+      while(query && pages++<50){
+        const data=await api('tasks',workspaceArgs(binding,{query}));
+        if(!data || typeof data.text!=='string')return;
+        text+=data.text;query=data.next_query || null;
+      }
+      waitingFull.set(cache,text);
+      updateWaitingQuestion(entry.ticket_id,text);
+    }catch(_){/* keep the host's preview when the full text cannot be read */}
+  }
+  function renderWaiting() {
+    const active=document.activeElement, holder=active?.closest?.('[data-waiting-ticket]');
+    const focus=holder?{id:holder.dataset.waitingTicket,button:active.tagName==='BUTTON',
+      start:active.selectionStart,end:active.selectionEnd}:null;
+    renderWaitingQuestions(content,waitingData,{
+      draftOf:id=>waitingDrafts.get(id) || '',
+      statusOf:id=>waitingStatus.get(id) || null,
+      onDraft:(id,text)=>{
+        waitingDrafts.set(id,text);
+        const item=waitingItem(id),send=item?.querySelector('.waiting-send');
+        if(send)send.disabled=!text.trim() || ['sending','sent'].includes(waitingStatus.get(id)?.status);
+      },
+      onSend:id=>sendWaitingAnswer(id),
+      onBack:()=>{last='';go('tasks');}
+    });
+    if(focus){
+      const item=waitingItem(focus.id);
+      const target=focus.button?item?.querySelector('.waiting-send'):item?.querySelector('.waiting-answer');
+      if(target && !target.disabled){
+        target.focus({preventScroll:true});
+        if(!focus.button && focus.start!=null)target.setSelectionRange(focus.start,focus.end);
+      }
+    }
+  }
+  async function sendWaitingAnswer(id) {
+    const entry=waitingEntries.get(id),text=(waitingDrafts.get(id) || '').trim();
+    const status=waitingStatus.get(id)?.status;
+    if(!entry || !text || status==='sending' || status==='sent')return;
+    waitingStatus.set(id,{status:'sending'});
+    renderWaiting();
+    let accepted=false;
+    try {
+      accepted=await sendText('回答「'+(entry.title || '任务')+'」的问题：'+text);
+    }catch(_){accepted=false;}
+    if(accepted===true){
+      waitingDrafts.delete(id);
+      waitingStatus.set(id,{status:'sent'});
+    }else waitingStatus.set(id,{status:'failed',reason:'发送失败，请重试'});
+    if(screen==='waiting')renderWaiting();
+  }
+  async function refreshWaiting() {
+    if(screen!=='waiting' || !space)return;
+    if(document.hidden || !panel.getClientRects().length)return;
+    const binding=space;
+    const keyForRequest='waiting:'+JSON.stringify([binding.id,binding.scope]);
+    if(fetching===keyForRequest)return;
+    fetching=keyForRequest;
+    const seq=++revision;
+    try {
+      const data=await api('tasks',workspaceArgs(binding,{query:'waiting'}));
+      if(seq!==revision || screen!=='waiting')return;
+      const next=data && Array.isArray(data.waiting)?data:{waiting:[]};
+      // The same questions as before are left as they are drawn: the box being typed in, with an
+      // input method's unfinished word in it, is not replaced every few seconds.
+      const same=content.querySelector('[data-waiting-ticket],.waiting-empty') &&
+        JSON.stringify(next.waiting)===JSON.stringify(waitingData?.waiting);
+      waitingData=next;
+      waitingEntries=new Map(waitingData.waiting.map(entry=>[String(entry.ticket_id),entry]));
+      for(const id of [...waitingDrafts.keys()])if(!waitingEntries.has(id))waitingDrafts.delete(id);
+      for(const id of [...waitingStatus.keys()])if(!waitingEntries.has(id))waitingStatus.delete(id);
+      if(!same)renderWaiting();
+      if(waitingFocus){
+        const input=waitingItem(waitingFocus)?.querySelector('.waiting-answer');
+        if(input){input.focus({preventScroll:true});input.scrollIntoView({block:'nearest'});}
+        waitingFocus=null;
+      }
+      notice.textContent='';
+      refreshFolderRows();
+      for(const entry of waitingEntries.values())
+        if(Number(entry.chars)>String(entry.question || '').length)loadWaitingQuestion(entry,binding);
+    }catch(e){
+      if(seq===revision)showError(e);
+    }finally{
+      if(seq===revision)fetching='';
+    }
+  }
   window.addEventListener('workspace-bindings-saved',()=>{
     refreshFolderRows();
   });
@@ -205,11 +335,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }).observe(panel);
   function go(next) {
     content.classList.remove('native-workspace');
-    panel.classList.toggle('ledger-full',next==='tasks' && space?.protocol==='superagent-workspace-v1');
-    if(next==='tasks')nativeQuery=null;
+    panel.classList.toggle('ledger-full',(next==='tasks'||next==='waiting') && space?.protocol==='superagent-workspace-v1');
+    if(next==='tasks'||next==='waiting')nativeQuery=null;
     screen=next;revision++;fetching='';last='';content.replaceChildren();actions.replaceChildren();crumbs.replaceChildren();notice.textContent='';
     page.removeAttribute('aria-busy');
-    if(next==='tasks')header.append(actions);
+    if(next==='tasks'||next==='waiting')header.append(actions);
     header.hidden=false;panel.scrollTop=0;
     crumbs.append(button('任务',()=>closeFolderTasks(),'text-btn chief-crumb-home'));
     if(next!=='tasks' || space){
@@ -224,20 +354,21 @@ document.addEventListener('DOMContentLoaded', () => {
       crumbs.append(separator(),workspace);
       if(next==='tasks')workspace.setAttribute('aria-current','page');
       else {
-        const current=make('span','任务详情','chief-crumb-current');
+        const current=make('span',next==='waiting'?'待回答的问题':'任务详情','chief-crumb-current');
         current.setAttribute('aria-current','page');
         crumbs.append(separator(),current);
       }
     }
     title.hidden=false;
     page.dataset.screen=next;
-    title.textContent=desktop?display(space)+' · 任务':'工作区任务';
+    title.textContent=desktop?(display(space)+(next==='waiting'?' · 待回答的问题':' · 任务')):'工作区任务';
     if(next==='tasks' && space?.protocol==='superagent-workspace-v1')actions.append(button('刷新',refresh,'text-btn'));
-    if(desktop && folderTaskView && next==='tasks')actions.prepend(button('关闭',closeFolderTasks,'text-btn'));
-    refresh();
+    if(desktop && folderTaskView && (next==='tasks'||next==='waiting'))actions.prepend(button('关闭',closeFolderTasks,'text-btn'));
+    if(next==='waiting')refreshWaiting();else refresh();
   }
   let fetching='';
   async function refresh(){
+    if(screen==='waiting')return refreshWaiting();
     if(screen!=='tasks' || !space)return;
     if(document.hidden || !panel.getClientRects().length)return;
     const binding=space;
@@ -256,6 +387,7 @@ document.addEventListener('DOMContentLoaded', () => {
           change:async(action,id)=>{await api(action,workspaceArgs(binding,{id}));last='';return refresh();},
           page:next=>{offset=next;nativeQuery=null;last='';return refresh();},
           back:()=>{nativeQuery=null;last='';return refresh();},
+          waiting:ticket=>openWaitingQuestions(ticket),
           fail:showError
         });
       }

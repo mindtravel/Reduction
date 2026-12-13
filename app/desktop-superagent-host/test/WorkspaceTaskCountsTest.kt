@@ -90,4 +90,42 @@ class WorkspaceTaskCountsTest {
         assertEquals(0, counts.getInt("interrupted"))
         assertEquals(1, counts.getInt("inProgress"))
     }
+
+    @Test fun unopenedWorkspaceHasNoWaitingList() {
+        val database = File(folder.root, "unopened/orchestrator.sqlite")
+        assertEquals(0, workspaceWaitingTickets(database).length())
+        assertEquals(0, workspaceTaskCounts(database).getInt("waiting"))
+        assertFalse(database.parentFile.exists())
+    }
+
+    @Test fun waitingListMatchesTheWaitingCountAndSkipsEndedTickets() {
+        val database = database("waiting.sqlite")
+        database.insertTickets(listOf(
+            """{"id":"t1","title":"第一件","attention":{"question":"问题一"},"assignments":[{"state":"pending"}]}""",
+            """{"id":"t2","title":"第二件","attention":{"question":"问题二"},"assignments":[{"state":"pending"}]}""",
+            """{"id":"t3","title":"已结束","attention":{"question":"不该出现"},"ended":{"outcome":"completed"}}""",
+            """{"id":"t4","title":"没有提问","assignments":[{"state":"pending"}]}"""
+        ))
+        val counts = workspaceTaskCounts(database)
+        val waiting = workspaceWaitingTickets(database)
+        assertEquals(counts.getInt("waiting"), waiting.length())
+        assertEquals(2, waiting.length())
+        assertEquals(listOf("t1", "t2"), (0 until waiting.length()).map { waiting.getJSONObject(it).getString("ticket_id") })
+        assertEquals("第一件", waiting.getJSONObject(0).getString("title"))
+        assertEquals("问题一", waiting.getJSONObject(0).getString("question"))
+        assertEquals("ticket/t1/attention", waiting.getJSONObject(0).getString("read"))
+    }
+
+    @Test fun longQuestionKeepsItsFullLengthForTheExistingAttentionPage() {
+        val database = database("long-question.sqlite")
+        val question = "长".repeat(240)
+        database.insertTickets(listOf(
+            """{"id":"long","title":"长问题","attention":{"question":"$question"},"assignments":[{"state":"pending"}]}"""
+        ))
+        val waiting = workspaceWaitingTickets(database)
+        assertEquals(1, waiting.length())
+        assertEquals(question.length, waiting.getJSONObject(0).getInt("chars"))
+        assertTrue(waiting.getJSONObject(0).getString("question").length <= 160)
+        assertEquals("ticket/long/attention", waiting.getJSONObject(0).getString("read"))
+    }
 }
