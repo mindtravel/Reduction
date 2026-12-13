@@ -722,8 +722,14 @@ internal static class WorkspaceCommand {
         if (!Directory.Exists(root)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + root, root);
         IntPtr token = CreateTokenForSids(new List<string> { sid });
         try {
-            string marker = Path.Combine(root, ".reduction-write-check-" + Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N"));
-            string script = "printf ok > \"" + marker.Replace("\\", "/") + "\" && rm -f \"" + marker.Replace("\\", "/") + "\"";
+            // The check runs inside the root, so it names its marker relative to it: a deep root plus a
+            // long absolute name would pass the 260-character path limit and read as a denied write.
+            string name = ".rwc-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string marker = Path.Combine(root, name);
+            if (marker.Length >= 248)
+                throw new PrepareException("path_too_long",
+                    "The folder path is too long for a command to create files in it (" + marker.Length + " characters): " + root, root);
+            string script = "printf ok > " + name + " && rm -f " + name;
             int code = RunQuiet(token, root, new[] { Busybox(), "sh", "-c", script }, SelfCheckEnvironment(root), 30000);
             if (code != 0 || File.Exists(marker) || Directory.Exists(marker))
                 throw new PrepareException("sandbox_write_denied",
