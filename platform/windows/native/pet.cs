@@ -623,6 +623,7 @@ class ReplyBox {
     copy.Click += delegate { Copy(); };
     MenuItem edit = new MenuItem { Header = "编辑原文" };
     edit.Click += delegate {
+      if (cardView.Visibility == Visibility.Visible) { cardView.Focus(); return; }
       renderTimeout.Stop(); renderState = RenderState.Editing;
       cardView.Visibility = preview.Visibility = Visibility.Collapsed;
       text.Visibility = Visibility.Visible; kept = true; Place(); text.Focus();
@@ -815,6 +816,10 @@ class ReplyBox {
         replies.Measure(new Size(inner, Double.PositiveInfinity));
         answerHeight = Math.Min(120, Math.Ceiling(replies.DesiredSize.Height));
       }
+      // The reply may grow with its text, but not take the whole desktop: past this point the
+      // reply viewport scrolls and the pet keeps room to stay visible beside it.
+      double bodyLimit = Math.Max(120, (area.Height - 16) * .65 - answerHeight);
+      bodyHeight = Math.Min(bodyHeight, bodyLimit);
       Size wanted = new Size(wide, bodyHeight + answerHeight + 14);
       bool positioned = PetBounds != null || Anchor != null;
       Rect bounds;
@@ -881,6 +886,14 @@ class ReplyBox {
     if (parts.Length < 2 || !int.TryParse(parts[1], out received) || received != version) return;
     if (parts[0] == "fallback" && parts.Length == 2) { RenderFallback(); return; }
     if (parts.Length != 3 || (renderState != RenderState.Pending && renderState != RenderState.Rendered)) return;
+    if (parts[0] == "edited" && renderState == RenderState.Rendered) {
+      try {
+        string edited = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2]));
+        setting = true; text.Text = edited; setting = false;
+        kept = true;
+      } catch { setting = false; }
+      return;
+    }
     if (parts[0] == "external" && renderState == RenderState.Rendered && Shown) {
       if (OpenExternal != null) OpenExternal(parts[2]);
       return;

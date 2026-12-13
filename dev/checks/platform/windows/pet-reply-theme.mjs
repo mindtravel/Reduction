@@ -230,6 +230,14 @@ try{
   assert.equal(await page.$eval('html',root=>root.dataset.skin),catalog.fallback,'Legacy words packet lost confirmed skin');
   const frame=await (await page.$('main iframe')).contentFrame();
   assert(frame);
+  assert.equal(await frame.evaluate(()=>document.body.isContentEditable),true,'Reply CARD is not editable');
+  const beforeEdit=await page.evaluate(()=>window.__petMessages.filter(value=>value.startsWith('edited:5:')).length);
+  await frame.evaluate(()=>{
+    const paragraph=document.querySelector('p');
+    paragraph.textContent += ' EDITED';
+    paragraph.dispatchEvent(new InputEvent('input',{bubbles:true}));
+  });
+  await page.waitForFunction(before=>window.__petMessages.filter(value=>value.startsWith('edited:5:')).length>before,{},beforeEdit);
   const beforeClicks=await page.evaluate(()=>window.__petMessages.length);
   await frame.evaluate(()=>document.querySelector('a[href^="https:"]').click());
   assert.equal((await page.evaluate(()=>window.__petMessages.length)),beforeClicks,'Synthetic click escaped to native host');
