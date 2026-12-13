@@ -22,7 +22,7 @@ import java.io.File
  * receives the one neutral task harness the rest of the desktop talks to.
  */
 interface DesktopHarnessPlugin : HarnessPlugin {
-    fun create(context: PluginContext): DesktopTaskHarness
+    fun create(context: PluginContext): TaskHarness
 }
 
 /**

@@ -23,7 +23,7 @@ import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig

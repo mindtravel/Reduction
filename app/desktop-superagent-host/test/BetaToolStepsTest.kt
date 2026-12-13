@@ -193,7 +193,6 @@ class BetaToolStepsTest {
                     DiagnosticLog(File(data, "diagnostics"), "beta-tool-steps", freeSpace = { Long.MAX_VALUE }), {}),
                 execution = DesktopHostExecution(platform(user)),
             )
-            val harness = desktopSuperAgentHarness { owner }
             val engine = host.engine(turnTimeoutMs) {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)

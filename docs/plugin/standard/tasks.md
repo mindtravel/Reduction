@@ -59,20 +59,21 @@ stateDiagram-v2
 
 ## 文件夹任务事实
 
-文件夹那一行不直接认识某一个 harness。它只问“这个文件夹现在有几个成功、进行中、等你、中断”，管理视图只问“这个文件夹的任务明细是什么”。换 harness 时值会不一样，但界面拿到的形状和读法不变。
+文件夹那一行不直接认识某一个 harness。它只问“这个文件夹现在有几个成功、进行中、等你、中断”。换 harness 时值会不一样，但界面拿到的形状和读法不变。
+
+`taskCounts(project)` 是唯一的 `TaskHarness` 上的一个方法：
 
 ```kotlin
-interface FolderTaskFacts {
+interface TaskHarness {
+    // …手机协议与管理入口…
     fun taskCounts(project: String): JSONObject
-    fun taskDetails(project: String, query: String? = null, offset: Long = 0): JSONObject
 }
 ```
 
 - `taskCounts` 返回 `succeeded`、`inProgress`、`waiting`、`interrupted` 四个非负整数；它就是 `workspaces()` 每一行里的 `taskCounts`，界面照旧读取这个字段。
-- `taskDetails` 包装 harness 已有的 `read(project, query, offset)`，管理视图用它读标题、进度、步骤和历史。
+- 原来的 `taskDetails` 只是转调 `read(project, query, offset)`，没有产品调用方，已删除；需要任务明细时直接走 harness 的 `read`。
 - 这个接口不另造任务协议：`panel` 和 `taskView` 是管理操作，不属于“文件夹的任务事实”，仍走原来的入口。
-- 当前 `superagent` harness 由宿主实现这个接口。四个数在引擎启动前也要能显示，此时没有 Store 可读，所以实现保留对工单库的只读 SQL；SQL 留在 harness 实现里，界面只认接口。
-- `superagent-beta` 将来实现同一个接口，界面不用改。旧 `superagent` 与 beta 各实现一份，任一时刻只有一个 harness 提供当前任务事实。
+- 当前 harness 由宿主实现 `taskCounts`。四个数在引擎启动前也要能显示，此时没有 Store 可读，所以实现保留对工单库的只读 SQL；SQL 留在 harness 实现里，界面只认接口。
 
 ## 工作区管理
 

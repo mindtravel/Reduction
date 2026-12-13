@@ -42,8 +42,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostSt
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostTools
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
-import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
@@ -51,6 +50,7 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
@@ -132,7 +132,8 @@ internal class DesktopSuperAgent(
     private val diagnostics: DesktopHostDiagnostics,
     private val execution: DesktopHostExecution,
     private val tools: DesktopHostTools = DesktopHostTools(),
-) : SuperAgentWorkspaceHost, FolderTaskFacts {
+    private val conversationHost: BetaConversationHost? = null,
+) : TaskHarness {
     private val data = storage.data
     private val config = storage.config
     private val beta = DesktopBetaWorkspace(data)
@@ -628,7 +629,28 @@ internal class DesktopSuperAgent(
     override fun taskCounts(project: String): JSONObject =
         if (folderOnly(project)) JSONObject()
         else registeredTaskFacts(binding(project)).getJSONObject("taskCounts")
-    override fun taskDetails(project: String, query: String?, offset: Long): JSONObject = read(project, query, offset)
+
+    override fun questions(): JSONArray = JSONArray()
+    override fun ask(project: String, turn: String, prompt: String, choices: List<String>, subjectContext: String): JSONObject =
+        error("这个 Harness 不接收助手提问")
+    override fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization?): JSONObject =
+        error("这个 Harness 没有待答问题")
+    override fun deliverQueuedAnswers() = Unit
+    override fun pending(source: String) = JSONArray()
+    override fun acknowledge(source: String, id: String, receipt: JSONObject?) = false
+    override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
+                               target: String, notify: Boolean, authority: WorkspaceAuthorization?) =
+        AssistantToolsBinding(emptyList()) { it }
+
+    override fun conversation(): ChatEngine? {
+        val host = conversationHost ?: return null
+        return host.engine {
+            val runtime = runtimeFor(DesktopBetaWorkspace.ID)
+            host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
+            BetaConversationRuntime(runtime.masterId, runtime.sessions, runtime,
+                conversationProblem(runtime), workspaces = masterWorkspaces())
+        }
+    }
 
     /**
      * The person's folders, separate from the runtimes this harness keeps open. A hidden global

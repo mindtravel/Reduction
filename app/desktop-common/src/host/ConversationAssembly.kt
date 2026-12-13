@@ -13,6 +13,8 @@ import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
@@ -20,6 +22,8 @@ import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 import java.io.File
@@ -58,10 +62,10 @@ class ConversationAssembly(
     private val harnessId = if (harnessId == "superagent") "superagent-beta" else harnessId
     private val workspace = DesktopBetaWorkspace(data)
 
-    @Volatile private var current: DesktopTaskHarness? = null
+    @Volatile private var current: TaskHarness? = null
 
     /** The harness most recently opened; [open] must have run. */
-    val harness: DesktopTaskHarness
+    val harness: TaskHarness
         get() = requireNotNull(current) { "任务 Harness 尚未装配" }
 
     /** The assistant's grant snapshot, resolved from the live harness scopes. */
@@ -71,7 +75,7 @@ class ConversationAssembly(
         AssistantWorkspaceAccess.resolve(workspace.effectiveSettings(snapshot)) { harness.scope(it) }
 
     /** Builds the selected plugin and the task harness from the harness services. */
-    fun open(): DesktopTaskHarness {
+    fun open(): TaskHarness {
         val values = services({ conversation }, { history })
         val context = PluginContext(CancelSignal(), mapOf(DesktopHarnessServices::class.java to values))
         val plugin = pluginHost.create(PluginKind.HARNESS, harnessId, context) as DesktopHarnessPlugin
@@ -86,9 +90,14 @@ class ConversationAssembly(
             AssistantTurnCapabilities(extensions = extensions(), cardsThroughWorkspace = cardsThroughWorkspace)
         }
 
+    /** Routes each turn to the engine of the harness open at that moment; falls back to the host session. */
+    private val fallbackChat = ChatSession(gateway)
     val chat: ChatController = ChatController(
         settingsRepository = settings,
-        chatEngine = HarnessChatEngine({ current }, ChatSession(gateway)),
+        chatEngine = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
+                (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
+        },
         capabilities = capabilities(),
         consultation = consultation,
         nativeWorkspaces = true,
