@@ -4,20 +4,16 @@ import path from 'node:path';
 import http from 'node:http';
 import puppeteer from 'puppeteer-core';
 import {repositoryRoot} from '../../../support/repository.cjs';
-import {skinAssets} from '../../../../build/build-skins.mjs';
-import {documentCatalog} from '../../../../build/build-document-catalog.mjs';
+import {currentAssets} from '../../../support/browser/read-asset.mjs';
 
-const root=repositoryRoot(import.meta.url), assets=path.join(root,'build/generated/webAssets');
+const root=repositoryRoot(import.meta.url), assets=await currentAssets();
 const output=path.resolve(process.argv[2] || path.join(root,'dev/checks/plugin/standard/ui/screenshots/computer-readiness'));
 fs.mkdirSync(output,{recursive:true});
-const generated={...skinAssets(),...documentCatalog()};
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.png':'image/png'};
 const server=http.createServer((req,res)=>{
   const key=decodeURIComponent(new URL(req.url,'http://fixture').pathname).replace(/^\//,'') || 'index.html';
-  const file=path.resolve(assets,key);
-  if(!file.startsWith(assets+path.sep)){res.writeHead(403).end();return;}
-  let bytes=Object.hasOwn(generated,key)?generated[key]:fs.existsSync(file)&&fs.statSync(file).isFile()?fs.readFileSync(file):null;
-  if(bytes===null){res.writeHead(404).end();return;}
+  let bytes=assets.get(key);
+  if(!bytes){res.writeHead(404).end();return;}
   if(key==='index.html')bytes=bytes.toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
   res.setHeader('Content-Type',mime[path.extname(key)] || 'application/octet-stream');res.end(bytes);
 });

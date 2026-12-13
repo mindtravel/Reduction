@@ -1,7 +1,8 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DEFAULT_SETTINGS } from '../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+const { DEFAULT_SETTINGS } = await importSource('js/core/settings-defaults.js');
 import { openPreview } from '../../../support/browser/browser-fixture.mjs';
 
 const fixtureCard = {id:'optional-model-card', name:'Keyless fixture card', purpose:'', label:'',

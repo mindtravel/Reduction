@@ -446,7 +446,7 @@ val releaseGateChecks = ":plugin:standard:cards:format:prepareCardBrowserDepende
 val verifyReleaseQuickUi by tasks.registering(Exec::class) {
     group = "verification"
     description = "Run the release quick UI regression."
-    dependsOn(assembleWebAssets, releaseGateChecks)
+    dependsOn(releaseGateChecks)
     workingDir(rootProject.projectDir)
     inputs.file(releaseGate)
     inputs.file(stageManifestFile)

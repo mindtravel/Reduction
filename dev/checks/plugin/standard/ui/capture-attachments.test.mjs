@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
+import { currentAssets } from '../../../support/browser/read-asset.mjs';
 
-function moduleSource(path, exports) {
-  return readFileSync(new URL(path,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'')
+async function moduleSource(url, exports) {
+  return (await currentAssets()).get(url).toString('utf8').replace(/^import .*;\r?\n/gm,'')
     .replace(/^export /gm,'') + '\nglobalThis.api = {' + exports.join(',') + '};';
 }
 
@@ -24,11 +24,11 @@ test('captured Page speech submits current image and Markdown attachments once a
   const chatContext={state,ui,uid:()=>'local-'+(++local),assistantConfigured:()=>true,
     requestAnimationFrame:callback=>{callback(0);return 1;},
     setTimeout:callback=>{callback();return 0;},
-    callBridge:(...args)=>{calls.push(args);return accepted;},
+    callBridgeAsync:(...args)=>{calls.push(args);return Promise.resolve(accepted);},
     pictures:{clear(){cleared++;state.pictures=[];}}};
-  runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/chat/chat.js',['sendText']),chatContext);
+  runInNewContext(await moduleSource('js/features/chat/chat.js',['sendText']),chatContext);
   const voiceContext={state,ui,chat:chatContext.api};
-  runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/voice/voice.js',['handleCaptureText']),voiceContext);
+  runInNewContext(await moduleSource('js/features/voice/voice.js',['handleCaptureText']),voiceContext);
   voiceContext.api.handleCaptureText('other-capture','submission-id','spoken words');
   assert.equal(calls.length,0);
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');

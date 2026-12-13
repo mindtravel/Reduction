@@ -1,7 +1,8 @@
+import {importSource} from '../../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as source from '../../../../../../plugin/standard/tasks/ui/activity/activity-entries.ts';
-import * as shipped from '../../../../../../build/generated/webAssets/js/features/agents/activity-entries.js';
+const shipped = await importSource('js/features/agents/activity-entries.js');
 
 for (const [name, { activityEntries, detailKey, statusClass }] of [['source', source], ['shipped asset', shipped]]) {
   describe(name, () => {

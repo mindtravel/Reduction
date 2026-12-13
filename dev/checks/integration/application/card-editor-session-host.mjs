@@ -1,9 +1,10 @@
+import {importSource} from '../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {CardWriteQueue} from '../../../../build/generated/webAssets/js/features/cards/card-write-queue.js';
-import {CardEditorSession,editorBase} from '../../../../build/generated/webAssets/js/features/cards/editor-session.js';
+const {CardWriteQueue} = await importSource('js/features/cards/card-write-queue.js');
+const {CardEditorSession,editorBase} = await importSource('js/features/cards/editor-session.js');
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
 
 const [url,output,storageFile]=process.argv.slice(2);

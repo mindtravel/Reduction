@@ -1,6 +1,7 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
-import { forgetCardWrite, pendingCardWrite, runCardWrite } from '../../../../../build/generated/webAssets/js/features/cards/card-write.js';
+const { forgetCardWrite, pendingCardWrite, runCardWrite } = await importSource('js/features/cards/card-write.js');
 
 const scope = '1'.repeat(64);
 const create = {action:'create', path:'阅读笔记', content:'原来的正文'};

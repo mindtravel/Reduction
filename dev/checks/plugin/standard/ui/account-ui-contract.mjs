@@ -1,5 +1,6 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
-import { DEFAULT_SETTINGS } from '../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+const { DEFAULT_SETTINGS } = await importSource('js/core/settings-defaults.js');
 import { openPreview } from '../../../support/browser/browser-fixture.mjs';
 
 const preview = await openPreview();
@@ -72,6 +73,7 @@ async function open(desktop, accountAvailable = true, scannerAvailable = true) {
       window.fetch=(url,opts)=> {
         if (url==='/chief/questions'||url==='/chief/directory') return Promise.resolve(new Response('[]',{status:200}));
         if (url==='/chief/topics') return Promise.resolve(new Response('{"fixture":"Fixture"}',{status:200}));
+        if (url==='/chief/voice-service-settings') return Promise.resolve(new Response(JSON.stringify({ok:true,revision:1,service:'separate',doubaoCredentialSet:false,doubaoVoice:''}),{status:200}));
         if (url==='/task-harness') return Promise.resolve(new Response('{}',{status:200}));
         if(url!=='/account-client') return fetchOriginal(url,opts);
         if(opts.method!=='POST'||opts.credentials!=='omit'||opts.headers['X-Reduction']!=='1') throw Error('Account request boundary');

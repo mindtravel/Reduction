@@ -1,14 +1,21 @@
+import {importSource} from '../../../../support/browser/source-modules.mjs';
 import {repositoryRoot} from '../../../../support/repository.cjs';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from '../../../../../build/activity-view/node_modules/typescript/lib/typescript.js';
+import { createRequire } from 'node:module';
+const ts = createRequire(new URL('../../../../package.json', import.meta.url))('typescript');
 import { isDocumentHandler } from '../../../../../build/build-document-catalog.mjs';
-import { androidOnlyMethods, bridgeMethods, desktopOnlyMethods } from '../../../../../../build/generated/webAssets/js/core/bridge-contract.js';
+const { androidOnlyMethods, bridgeMethods, desktopOnlyMethods } = await importSource('js/core/bridge-contract.js');
 
 const root = repositoryRoot(import.meta.url);
-const webAssets = join(root, 'build/generated/webAssets');
+const webAssets = process.argv[2];
+if (!webAssets) throw new Error('Pass the generated web assets directory: node check-bridge.mjs <directory>');
+const layout = JSON.parse(readFileSync(join(root, 'dev/build/web-layout.json'), 'utf8'));
+const newestSource = Math.max(...layout.assets.map(asset => statSync(join(root, asset.source)).mtimeMs));
+if (statSync(join(webAssets, 'js/core/bridge.d.ts')).mtimeMs < newestSource)
+  throw new Error('Generated web assets are older than their sources. Rebuild :assembleWebAssets before checking them.');
 const javascript = join(webAssets, 'js');
 const read = name => readFileSync(join(root, name), 'utf8');
 const kotlinFields = { String: 'string', Int: 'int', Boolean: 'boolean', Unit: 'void' };

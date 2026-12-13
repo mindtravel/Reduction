@@ -23,7 +23,13 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const assets = path.resolve(process.env.REDUCTION_WEB_ASSETS || path.join(here, '../../../build/generated/webAssets'));
+const repo = path.resolve(here, '../../..');
+const layout = JSON.parse(fs.readFileSync(path.join(repo, 'dev/build/web-layout.json'), 'utf8'));
+const sources = new Map(layout.assets.map(row => [row.url, row.source]));
+const assets = process.env.REDUCTION_WEB_ASSETS ? path.resolve(process.env.REDUCTION_WEB_ASSETS) : null;
+const assetPath = name => assets ? path.join(assets, name) : path.join(repo, sources.get(name) ?? (() => {
+  throw Error('Unknown article asset: ' + name);
+})());
 const args = process.argv.slice(2);
 const take = (flag) => { const at = args.indexOf(flag); return at < 0 ? '' : args.splice(at, 2)[1]; };
 const out = take('-o'), mediaDir = take('--media'), htmlOut = take('--html'), templateFile = take('--template'), styleFile = take('--style');
@@ -40,9 +46,9 @@ if (format?.pipeline !== 'visual' || format.view !== 'static' || format.mime !==
   throw Error('文章出图需要静态 PNG 路由');
 }
 const target = path.resolve(out || source.replace(/\.[^.]*$/, '') + '.' + format.id);
-const asset = (name) => fs.readFileSync(path.join(assets, name), 'utf-8');
+const asset = (name) => fs.readFileSync(assetPath(name), 'utf-8');
 let text = fs.readFileSync(source, 'utf-8');
-const markdown = createRequire(import.meta.url)(path.join(assets, 'vendor/marked.umd.js'));
+const markdown = createRequire(import.meta.url)(assetPath('vendor/marked.umd.js'));
 const sourceIsHtml = /\.html?$/i.test(source) || /^\s*<(?:!doctype\s+html\b|(?:html|head|body)(?=[\s>]))/i.test(text);
 text = projectStandalone(text, {format: sourceIsHtml ? 'html' : 'markdown', marked: markdown});
 
@@ -50,7 +56,7 @@ text = projectStandalone(text, {format: sourceIsHtml ? 'html' : 'markdown', mark
 const script = (code) => code.replace(/<\/script/gi, '<\\/script');
 const carried = (value) => Buffer.from(value, 'utf-8').toString('base64');
 const katexStyle = asset('vendor/katex/katex.min.css').replace(/url\(([^)]+)\)/g, (_, file) =>
-  file.endsWith('.woff2') ? 'url(data:font/woff2;base64,' + fs.readFileSync(path.join(assets, 'vendor/katex', file)).toString('base64') + ')' : 'url(data:,)');
+  file.endsWith('.woff2') ? 'url(data:font/woff2;base64,' + fs.readFileSync(assetPath('vendor/katex/' + file)).toString('base64') + ')' : 'url(data:,)');
 const media = Object.create(null);
 const missing = [];
 // An unpacked CARD supplies its own attachment inventory, paths, MIME types and digests.
@@ -64,7 +70,7 @@ if (refs.length !== attachments.size) throw Error('CARD 附件清单有重复 ID
 const isDocument = /^\s*<(?:!doctype\s+html\b|(?:html|body|head)(?=[\s>]))/i.test(text);
 function attachmentIds() {
   if (!text.includes('data-asset') && !text.includes('media:') && !text.includes('&')) return [];
-  const html = isDocument ? text : createRequire(import.meta.url)(path.join(assets, 'vendor/marked.umd.js')).parse(text);
+  const html = isDocument ? text : createRequire(import.meta.url)(assetPath('vendor/marked.umd.js')).parse(text);
   // A portable runtime can install Python beside its Node directory.
   const windows = process.platform === 'win32';
   const pythonName = windows ? 'python.exe' : 'bin/python3';

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {currentAssets} from '../../../../../../dev/checks/support/browser/read-asset.mjs';
 
-const assets = fileURLToPath(new URL('../../../../../../build/generated/webAssets/', import.meta.url));
+const assets = await currentAssets();
 const require = createRequire(new URL('../../../../../../dev/checks/package.json', import.meta.url));
 const origin = 'http://card.test';
 const editorModules = new Set([
@@ -56,7 +55,7 @@ export async function withCardPage(run, {browser, editor = false, reader = false
             !(reader && /^vendor\/katex\/fonts\/[\w.-]+\.woff2$/.test(file))) {
             throw Error('Unexpected host dependency: ' + url.pathname);
           }
-          await request.respond({contentType:file.endsWith('.woff2') ? 'font/woff2' : (file.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8', body:await readFile(path.join(assets, file))});
+          await request.respond({contentType:file.endsWith('.woff2') ? 'font/woff2' : (file.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8', body:assets.get(file)});
         } catch (error) {
           errors.push(error.message);
           await request.abort().catch(() => {});

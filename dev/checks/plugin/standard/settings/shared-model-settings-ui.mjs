@@ -1,3 +1,4 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -6,7 +7,8 @@ import path from 'node:path';
 import {openPreview,previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {sharedSettingsFixture} from '../../../support/browser/settings-fixture.mjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
-import {MODEL_PLUGIN_CATALOG} from '../../../../../build/generated/webAssets/js/core/settings-template.js';
+import {currentAssets} from '../../../support/browser/read-asset.mjs';
+const {MODEL_PLUGIN_CATALOG} = await importSource('js/core/settings-template.js');
 
 const fixturePath=new URL('./fixtures/shared-model-settings-native.json',import.meta.url);
 const fixtureBytes=await readFile(fixturePath);
@@ -407,8 +409,9 @@ try{
   assert.equal(await page.evaluate(()=>window.sharedSettingsHost.realMedia),0);
   assert.equal(await page.evaluate(()=>window.sharedSettingsHost.unexpectedRemote),0);
  }
+ const assets=await currentAssets();
  for(const file of ['index.html','js/features/settings/settings.js','js/features/settings/settings-store.js','js/features/settings/model-settings-conflicts.js','js/core/host-payload.js','js/core/bridge-contract.js']){
-  const bytes=await readFile(new URL('../../../../../build/generated/webAssets/'+file,import.meta.url));
+  const bytes=assets.get(file);
   report.assets[file]=createHash('sha256').update(bytes).digest('hex');
  }
  report.status='passed';

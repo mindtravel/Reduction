@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import test from 'node:test';
+import {currentAssets} from '../../../support/browser/read-asset.mjs';
 
-const assets = new URL('../../../../../build/generated/webAssets/', import.meta.url);
+const assets = await currentAssets();
 const require = createRequire(new URL('../../../package.json', import.meta.url));
 const origin = 'http://phone-invitation-audit.invalid';
 const modulePath = '/js/features/settings/desktop-phone-assistant.js';
 const modules = new Set([modulePath, '/js/features/settings/desktop-phone-invitation.js',
   '/js/features/settings/pairing-qr.js', '/vendor/qrcode-generator/qrcode.mjs']);
-const entry = readFileSync(new URL('index.html', assets), 'utf8')
+const entry = assets.get('index.html').toString('utf8')
   .match(/<button\b[^>]*\bid="desktopPhoneAssistant"[^>]*>[\s\S]*?<\/button>/)?.[0];
 
 test('Windows 手机连接码在授权窗口关闭后仍可作废', async t => {
@@ -43,7 +44,7 @@ test('Windows 手机连接码在授权窗口关闭后仍可作废', async t => {
         return await request.respond({status:200, contentType:'text/html; charset=utf-8', body});
       }
       if (modules.has(pathname)) {
-        const body = readFileSync(new URL(pathname.slice(1), assets));
+        const body = assets.get(pathname.slice(1));
         return await request.respond({status:200, contentType:'text/javascript; charset=utf-8', body});
       }
       if (pathname === '/favicon.ico') return await request.respond({status:204});

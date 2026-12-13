@@ -1,4 +1,5 @@
 import {repositoryRoot} from '../../support/repository.cjs';
+import {currentAssets} from '../../support/browser/read-asset.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -8,16 +9,15 @@ import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const workspace = repositoryRoot(import.meta.url);
-const repo = process.env.REDUCTION_TEST_REPO || workspace;
-const roots = [process.env.REDUCTION_TEST_CAMERA_UI, process.env.REDUCTION_TEST_CAMERA_PANEL, repo, workspace].filter(Boolean);
+const repo = process.env.REDUCTION_TEST_REPO || repositoryRoot(import.meta.url);
 const require = createRequire(join(repo, 'dev/checks/package.json'));
 const puppeteer = require('puppeteer-core');
 const executablePath = [process.env.REDUCTION_TEST_BROWSER, process.env.CHROME_PATH, process.env.CHROME,
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium']
   .find(path => path && existsSync(path));
 assert(executablePath, 'Set CHROME_PATH to a Chromium executable.');
-const catalog = JSON.parse(readFileSync(join(repo, 'build/generated/webAssets/plugins/device-catalog.json'), 'utf8'));
+const assets = await currentAssets();
+const catalog = JSON.parse(assets.get('plugins/device-catalog.json').toString('utf8'));
 let selectedProvider = null;
 
 const pageFixture = `<!doctype html><html lang="zh-CN" class="desktop-client">
@@ -56,12 +56,15 @@ const server = createServer(async (request, response) => {
   if ((!stylesheet && !/^\/(?:js|gaze|plugins\/card)\/[\w./-]+\.js$/.test(pathname)) || pathname.includes('..')) {
     return response.writeHead(404).end();
   }
-  const assetRoot = pathname.startsWith('/gaze/') || pathname === '/desktop.css'
-    ? 'app/desktop-host/resources' : 'build/generated/webAssets';
-  const source = roots.map(root => join(root, assetRoot, pathname)).find(path => existsSync(path));
-  if (!source) return response.writeHead(404).end();
-  response.writeHead(200, {'Content-Type':stylesheet ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8'})
-    .end(readFileSync(source));
+  const type = stylesheet ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8';
+  if (pathname.startsWith('/gaze/') || pathname === '/desktop.css') {
+    const source = join(repo, 'app/desktop-host/resources', pathname);
+    if (!existsSync(source)) return response.writeHead(404).end();
+    return response.writeHead(200, {'Content-Type':type}).end(readFileSync(source));
+  }
+  const bytes = assets.get(pathname.replace(/^\/+/, ''));
+  if (!bytes) return response.writeHead(404).end();
+  response.writeHead(200, {'Content-Type':type}).end(bytes);
 });
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');

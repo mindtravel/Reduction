@@ -1,9 +1,10 @@
+import {importSource} from '../../../../support/browser/source-modules.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test, beforeEach, afterEach } from 'node:test';
-import { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot } from '../../../../../../build/generated/webAssets/js/core/host-payload.js';
-import { bindNativeEvents, events } from '../../../../../../build/generated/webAssets/js/core/native-events.js';
-import { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } from '../../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+const { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot } = await importSource('js/core/host-payload.js');
+const { bindNativeEvents, events } = await importSource('js/core/native-events.js');
+const { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } = await importSource('js/core/settings-defaults.js');
 
 import {modelResolutionCases, installModelResolutionFixture} from '../../settings/model-resolution-fixture.mjs';
 import {openPreview} from '../../../../support/browser/browser-fixture.mjs';

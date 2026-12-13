@@ -1,7 +1,8 @@
+import {importSource} from '../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { verifySettingsAppearance } from './settings-appearance-ui.mjs';
-import { MODEL_PLUGIN_CATALOG } from '../../../../build/generated/webAssets/js/core/settings-template.js';
+const { MODEL_PLUGIN_CATALOG } = await importSource('js/core/settings-template.js');
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const providerIds = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles).map(profile => profile.id), 'custom'];

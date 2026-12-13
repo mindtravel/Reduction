@@ -3,9 +3,10 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {sourceVmFile} from '../../support/browser/source-modules.mjs';
 
 const source=readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js',import.meta.url),'utf8');
-const filename=fileURLToPath(new URL('../../../../build/generated/webAssets/desktop.js',import.meta.url));
+const filename=sourceVmFile('desktop.js');
 const settled=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
 async function player({rejectFirst=false}={}) {
   const posts=[],nodes=[],timers=[];let socket,attempts=0;

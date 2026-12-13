@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
 import {withCardPage} from '../../../plugin/standard/cards/format/test/js/browser-test.mjs';
+import {currentAssets} from '../support/browser/read-asset.mjs';
 import {readDocumentedMachine} from '../support/model/documented-machine.mjs';
 
 const endpoint = process.argv[2];
 assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d+\/copy$/);
-const assets = new URL('../../../build/generated/webAssets/',import.meta.url);
+const assets = await currentAssets();
 const result = await withCardPage(async page => {
   for (const script of ['vendor/marked.umd.js','vendor/katex/katex.min.js','js/rendering/markdown-renderer.js'])
-    await page.addScriptTag({path:fileURLToPath(new URL(script,assets))});
+    await page.addScriptTag({content:assets.get(script).toString('utf8')});
   return page.evaluate(async endpoint => {
     const calls=[],copies=[];
     window.Android={publicCardCopy(raw) {

@@ -1,7 +1,8 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import {beforeEach, afterEach, test} from 'node:test';
 import {modelResolutionCases, installModelResolutionFixture} from './model-resolution-fixture.mjs';
-import {modelResolution} from '../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+const {modelResolution} = await importSource('js/core/settings-defaults.js');
 
 beforeEach(() => { globalThis.document = {documentElement:{classList:{contains:()=>false}}}; });
 afterEach(() => { delete globalThis.window; delete globalThis.document; });

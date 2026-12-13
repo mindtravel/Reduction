@@ -43,6 +43,7 @@ async function post(route,input){
   const json=await res.json();assert.equal(res.status,200,JSON.stringify(json));return json;
 }
 async function start(){
+  const {currentAssets}=await import('../../support/browser/read-asset.mjs');
   const runs=samples.map(([number,taskTitle,outcome,result,extra])=>({number,id:'fixture-'+number,task:'Goal of '+number,taskTitle,
     projectId:project,folder,folderName:'Bound',phase:'observed',startedAt:number*10,endedAt:number*10+5,
     write:false,outcome,result,...extra}));
@@ -82,7 +83,7 @@ async function start(){
   assert(!JSON.stringify(listing).includes('UNRELATED-MARKER'));
   const code=await fetch(origin+'/workspace-chief.js');
   evidence.servedJsSha256=hash(Buffer.from(await code.arrayBuffer()));
-  evidence.checkoutJsSha256=hash(fs.readFileSync(path.join(repo,'build/generated/webAssets/workspace-chief.js')));
+  evidence.checkoutJsSha256=hash((await currentAssets()).get('workspace-chief.js'));
 }
 async function exercise(width){
   const page=await browser.newPage({viewport:{width,height:850}}),reads=[];
