@@ -116,6 +116,10 @@
       "source": "plugin/standard/cards/ui/core/card-media.js"
     },
     {
+      "url": "js/ui/device-status.js",
+      "source": "plugin/standard/ui/resources/js/ui/device-status.js"
+    },
+    {
       "url": "js/core/host-payload.js",
       "source": "plugin/standard/ui/resources/js/core/host-payload.js"
     },

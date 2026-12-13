@@ -1,4 +1,5 @@
 import { desktopInvitation } from './desktop-phone-invitation.js';
+import { deviceStatus } from '../../ui/device-status.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -22,7 +23,7 @@ export function start() {
   const entry = document.getElementById('desktopPhoneAssistant');
   if (!entry) return;
 
-  const summary = entry.querySelector('#phoneState');
+  const showAuthorization = deviceStatus(entry);
   const sheet = entry.closest('#settingsSheet');
   let revision = 0;
 
@@ -33,16 +34,16 @@ export function start() {
   }
 
   // The host reports a pairing identity and a grant, never presence or sync progress.
-  if (sheet && summary) {
+  if (sheet) {
     new MutationObserver(async () => {
       const token = ++revision;
       if (sheet.classList.contains('hidden') || dialog.open) return;
-      summary.textContent = '读取中…';
+      showAuthorization('读取中…');
       try {
         const result = await authorization('status');
-        if (token === revision) summary.textContent = describe(result);
+        if (token === revision) showAuthorization(describe(result));
       } catch {
-        if (token === revision) summary.textContent = '状态未知';
+        if (token === revision) showAuthorization('状态未知');
       }
     }).observe(sheet, {attributes:true, attributeFilter:['class']});
   }
@@ -98,14 +99,14 @@ export function start() {
       const result = await authorization(action, peer);
       if (!dialog.open) return;
       const description = describe(result);
-      if (summary) summary.textContent = description;
+      showAuthorization(description);
       peer = result.peer || '';
       paired = result.paired;
       refreshInvitation(result.invitationPending);
       status.textContent = paired ? '已授权一台手机' : peer ? '手机已配对，尚未授权 Assistant' : '请先配对手机的个人库';
     } catch (error) {
       if (dialog.open) {
-        if (summary) summary.textContent = '状态未知';
+        showAuthorization('状态未知');
         status.textContent = error.message;
       }
     } finally {

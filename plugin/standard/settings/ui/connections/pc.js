@@ -5,6 +5,9 @@ import { androidInvitation } from '../settings/phone-invitation.js';
 import { saveSettings } from '../settings/settings-store.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
+import { deviceStatus } from '../../ui/device-status.js';
+
+const showConnection = deviceStatus(document.getElementById('settingsPc'));
 
 let pcRequestId = null;
 let fromSettings = false;
@@ -21,10 +24,6 @@ if (!document.documentElement.classList.contains('desktop-client')) {
   androidInvitation(createWorkspaceClient(false).api);
 }
 
-function refreshPcConnection() {
-  refreshLibraryState();
-}
-
 export function refreshLibraryState(connection) {
   let detail;
   try { detail = JSON.parse(callBridge('pcConnectionStatus')); } catch (_) {}
@@ -35,9 +34,7 @@ export function refreshLibraryState(connection) {
   }
   const library = status?.state ?? callBridge('pcLibraryState');
   const current = callBridge('pcState');
-  let transport = detail?.state ?? current ?? connection;
-  if (!document.documentElement.classList.contains('desktop-client') && ['connected','account-connected'].includes(transport) &&
-      (!Number.isFinite(detail?.checkedAt) || !(detail.validForMs > 0))) transport = 'checking';
+  const transport = ui.setPcConnection(detail?.state ?? current ?? connection, detail);
   const labels = {
     connected: '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
     'pairing-required': '请配对个人库', 'authorization-required': '请在电脑授权这台手机',
@@ -50,9 +47,7 @@ export function refreshLibraryState(connection) {
   const verified = transport === 'connected' && Number.isFinite(detail?.checkedAt) ?
     ' · ' + new Date(detail.checkedAt).toLocaleTimeString() : '';
   if (label) ui.setPcStatus(route + label + verified, transport === 'connected' ? 'ok' : undefined);
-  const summary = document.getElementById('computerState');
-  if (summary) summary.textContent = label || '查看连接';
-  ui.setPcConnection(transport, detail);
+  showConnection(label || '查看连接');
   const showProgress = !transport || !['disconnected','stopped','account-disconnected'].includes(transport);
   ui.setPcLibraryState(library && !showProgress ? 'waiting' : library, showProgress ? status : null);
   return transport;
@@ -78,11 +73,11 @@ export function openPc() {
   ui.openSheet(ui.els.pcSheet, ui.els.pcBackdrop);
   ui.els.pcSheet.scrollTop = 0;
   ui.els.pcSheet.dispatchEvent(new Event('reduction-pc-open'));
-  refreshPcConnection();
+  refreshLibraryState();
   clearTimeout(pcStatusTimer);
   const onOpen = pcRequestId;
   for (const delay of [1500, 4000, 8000]) {
-    setTimeout(() => { if (onOpen === pcRequestId) refreshPcConnection(); }, delay);
+    setTimeout(() => { if (onOpen === pcRequestId) refreshLibraryState(); }, delay);
   }
 }
 

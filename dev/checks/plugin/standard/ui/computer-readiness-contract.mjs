@@ -5,6 +5,7 @@ import http from 'node:http';
 import puppeteer from 'puppeteer-core';
 import {repositoryRoot} from '../../../support/repository.cjs';
 import {currentAssets} from '../../../support/browser/read-asset.mjs';
+import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 
 const root=repositoryRoot(import.meta.url), assets=await currentAssets();
 const output=path.resolve(process.argv[2] || path.join(root,'dev/checks/plugin/standard/ui/screenshots/computer-readiness'));
@@ -55,6 +56,9 @@ try{
       return {returned,label:document.getElementById('pcPillText').textContent,online:document.getElementById('pcPill').classList.contains('online'),calls:window.readiness.calls};
     },{detail,raw,event});
     assert.equal(observed.returned,expected,id);assert.equal(observed.online,online,id);assert.equal(observed.calls,0,id);
+    const summary = await page.$eval('#settingsPc [data-device-status]', el => el.textContent);
+    if (expected === 'checking') assert.equal(summary, '正在检查电脑服务…', id);
+    if (expected === 'connected') assert.equal(summary, '电脑服务已验证', id);
     report.cases.push({id,...observed});
   }
   await check('native-unavailable-overrides-old-connected-event',{...fresh,state:'unavailable',validForMs:0},'connected','connected','unavailable');
@@ -97,13 +101,13 @@ try{
   });
   assert.equal(visible.calls,0);assert.equal(visible.online,false);assert.equal(visible.label,'已停止');
   report.cases.push({id:'visibility-never-connects-and-respects-stop',...visible});
-  const opened = await page.evaluate(async()=>{
+  const opened = await page.evaluate(async settings=>{
     const {state}=await import('/js/core/state.js');
-    state.settings={...state.settings,pcHost:'fixture.invalid',pcPort:22,pcUser:'fixture'};
+    state.settings=settings;
     window.pcReadiness.openPc();
     await new Promise(resolve=>setTimeout(resolve,150));
     return {calls:window.readiness.calls,label:document.getElementById('pcPillText').textContent};
-  });
+  }, previewSettings({pcHost:'fixture.invalid',pcPort:22,pcUser:'fixture'}));
   assert.equal(opened.calls,0,'Opening the connection sheet must not override Stop or a newer user action');
   assert.equal(opened.label,'已停止');
   report.cases.push({id:'opening-status-sheet-does-not-reconnect',...opened});
@@ -115,7 +119,7 @@ try{
     window.Android.loadSettings=()=>JSON.stringify(window.readiness.savedSettings);
     window.Android.saveSettings=raw=>{
       window.readiness.savedSettings=JSON.parse(raw).settings;
-      return true;
+      return JSON.stringify({version:1,ok:true,settings:window.readiness.savedSettings});
     };
     window.Android.pcInfo=id=>{window.readiness.infoRequests.push(id)};
     document.getElementById('pcTest').addEventListener('click',window.pcReadiness.testPc);

@@ -8,7 +8,7 @@ const assets = await currentAssets();
 const require = createRequire(new URL('../../../package.json', import.meta.url));
 const origin = 'http://phone-invitation-audit.invalid';
 const modulePath = '/js/features/settings/desktop-phone-assistant.js';
-const modules = new Set([modulePath, '/js/features/settings/desktop-phone-invitation.js',
+const modules = new Set([modulePath, '/js/ui/device-status.js', '/js/features/settings/desktop-phone-invitation.js',
   '/js/features/settings/pairing-qr.js', '/vendor/qrcode-generator/qrcode.mjs']);
 const entry = assets.get('index.html').toString('utf8')
   .match(/<button\b[^>]*\bid="desktopPhoneAssistant"[^>]*>[\s\S]*?<\/button>/)?.[0];

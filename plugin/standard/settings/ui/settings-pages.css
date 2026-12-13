@@ -1,6 +1,6 @@
 .settings-page-tabs {display:flex;align-items:center;gap:1.2em;padding:0 20px .4em;}
 .settings-page-tabs button {border:0;background:transparent;color:var(--muted);padding:.35em 0;font:inherit;cursor:pointer;}
-.settings-page-tabs button[aria-selected=true] {color:var(--text);font-weight:650;}
+.settings-page-tabs button[aria-selected=true] {color:var(--text);text-decoration:underline;text-underline-offset:.35em;}
 .settings-page[hidden],.settings-page [hidden] {display:none;}
 .settings-page h2 {font-size:1.05em;margin:1.1em 0 .5em;}
 .settings-page h3 {font-size:1em;margin:.8em 0 .2em;}
