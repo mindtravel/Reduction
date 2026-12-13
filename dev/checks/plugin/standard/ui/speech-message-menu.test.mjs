@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, {after} from 'node:test';
 import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 import {openPreview} from '../../../support/browser/browser-fixture.mjs';
@@ -10,11 +10,14 @@ const spoken = '结论已确认，等你决定要不要继续。';
 const response = '\r\n# 完整正文\r\n\r\n    indented code\r\n\r\n公式 $x^2$ 与 [资料](https://example.invalid/source)。\r\n';
 const message = (extra = {}) => ({id:'speech-menu-result', role:'assistant', at:1, content:response, ...extra});
 
+// One browser per suite, one isolated browser context per conversation.
+let browserFixture;
+after(async () => { await browserFixture?.close(); });
+
 async function fixture(t, entry, componentOnly = false) {
-  const preview = await openPreview();
-  t.after(() => preview.close());
+  const preview = browserFixture ??= await openPreview();
   const page = await preview.newPage();
-  page.setDefaultTimeout(5000);
+  t.after(() => page.browserContext().close());
   await page.setViewport({width:1050,height:900});
   await page.evaluateOnNewDocument(({settings, history}) => {
     const f = window.speechMenuFixture = {history, spoken:[], copied:[]};
@@ -34,6 +37,8 @@ async function fixture(t, entry, componentOnly = false) {
     await page.evaluateOnNewDocument(installPreviewCardWrites);
   }
   await page.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
+  // The interaction deadline starts after cold navigation, as in the stream fixture.
+  page.setDefaultTimeout(5000);
   await page.waitForFunction(() => Boolean(window.ReductionChatStream)).catch(error => {
     throw new Error('Speech UI startup failed: ' + page.previewErrors.join('; '), {cause:error});
   });
