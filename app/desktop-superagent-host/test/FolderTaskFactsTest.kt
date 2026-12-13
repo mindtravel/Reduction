@@ -114,15 +114,18 @@ class FolderTaskFactsTest {
         }
     }
 
-    @Test fun waitingListIsTheSameSourceAsTheFolderCount() {
+    @Test fun waitingListAndCountComeFromTheSameDirectoryResponse() {
         Fixture().use { fixture ->
             fixture.ticketDatabase().createTicketDatabase(listOf(
                 """{"id":"a","title":"A","attention":{"question":"QA"},"assignments":[{"state":"pending"}]}""",
                 """{"id":"b","title":"B","attention":{"question":"QB"},"assignments":[{"state":"pending"}]}""",
                 """{"id":"c","title":"C","attention":{"question":"ended"},"ended":{"outcome":"completed"}}"""
             ))
-            val waiting = fixture.owner.read("beta", "waiting", 0).getJSONArray("waiting")
-            assertEquals(fixture.owner.taskCounts("beta").getInt("waiting"), waiting.length())
+            val row = fixture.owner.workspaces().getJSONArray("workspaces")
+                .let { rows -> (0 until rows.length()).map { rows.getJSONObject(it) } }
+                .single { it.getString("project") == "beta" }
+            val waiting = row.getJSONArray("waiting")
+            assertEquals(row.getJSONObject("taskCounts").getInt("waiting"), waiting.length())
             assertEquals(2, waiting.length())
             assertEquals(setOf("a", "b"), (0 until waiting.length()).map { waiting.getJSONObject(it).getString("ticket_id") }.toSet())
             assertAgreesWithWorkspaces(fixture.owner)

@@ -47,7 +47,6 @@ function installHost({settings, cards, directory, activity, tasks, taskDetail}) 
     if (action === 'open-folder') { state.opened.push(copy(args)); return {ok: true}; }
     if (action === 'panel') return {workspaceId: String(args.workspaceId ?? ''),
       workspaceBinding: String(args.workspaceBinding ?? ''), status: 200, body: '{}'};
-    if (action === 'questions') return [];
     if (action === 'topics') return {};
     if (action === 'tasks') {
       if (args.query) return copy({protocol: 'superagent-workspace-v1', text: '这个任务的执行结果正文。', next_query: null, ...state.result});

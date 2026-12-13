@@ -19,7 +19,6 @@ interface TaskHarness : AutoCloseable {
     fun questions(): JSONArray
     fun ask(project: String, turn: String, prompt: String, choices: List<String>, subjectContext: String = ""): JSONObject
     fun answer(args: JSONObject, origin: String, authority: WorkspaceAuthorization? = null): JSONObject
-    fun answerSource(version: String): String?
     fun deliverQueuedAnswers()
 
     fun pending(source: String): JSONArray

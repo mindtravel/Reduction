@@ -36,9 +36,9 @@ class WorkspaceTaskCountsTest {
 
     @Test fun unopenedWorkspaceHasZeroTasksWithoutCreatingItsDatabase() {
         val database = File(folder.root, "unopened/orchestrator.sqlite")
-        val counts = workspaceTaskCounts(database)
-        assertFalse(workspaceHasOpenAttention(database))
-        assertEquals(listOf(0, 0, 0, 0), allCounts(counts))
+        val facts = workspaceTaskFacts(database)
+        assertEquals(listOf(0, 0, 0, 0), allCounts(facts.getJSONObject("taskCounts")))
+        assertEquals(0, facts.getJSONArray("waiting").length())
         assertFalse(database.parentFile.exists())
     }
 
@@ -47,9 +47,9 @@ class WorkspaceTaskCountsTest {
         DriverManager.getConnection("jdbc:sqlite:" + database.absolutePath).use { connection ->
             connection.createStatement().use { it.execute("CREATE TABLE other(value TEXT NOT NULL)") }
         }
-        val counts = workspaceTaskCounts(database)
-        assertFalse(workspaceHasOpenAttention(database))
-        assertEquals(listOf(0, 0, 0, 0), allCounts(counts))
+        val facts = workspaceTaskFacts(database)
+        assertEquals(listOf(0, 0, 0, 0), allCounts(facts.getJSONObject("taskCounts")))
+        assertEquals(0, facts.getJSONArray("waiting").length())
     }
 
     @Test fun separatesWaitingFromInterruptedUsingTheSameOpenAttentionAsTheInbox() {
@@ -62,10 +62,10 @@ class WorkspaceTaskCountsTest {
             """{"ended":{"outcome":"dropped"}}""",
             """{"ended":{"outcome":"completed"},"assignments":[{"report":{"state":"failed"}}]}""",
             """{"ended":{"outcome":"merged"}}""",
-            """{"attention":{"question":"Which file?"},"assignments":[{"report":{"state":"blocked"}}]}""",
+            """{"id":"w1","attention":{"question":"Which file?"},"assignments":[{"report":{"state":"blocked"}}]}""",
             """{"ended":{"outcome":"dropped"},"attention":{"question":"stale"}}""",
             """{"ended":{"outcome":"completed"},"attention":{"question":"stale"}}""",
-            """{"attention":{"question":"asked"},"assignments":[{"state":"running"}]}""",
+            """{"id":"w2","attention":{"question":"asked"},"assignments":[{"state":"running"}]}""",
             """{"attention":null,"assignments":[{"report":{"state":"blocked"}}]}""",
             """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running"}]}""",
             """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running","report":null}]}""",
@@ -73,12 +73,13 @@ class WorkspaceTaskCountsTest {
             """{"ended":{"at":"2026-01-01T00:00:00Z","by":"human","outcome":"stopped"}}"""
         ))
         repeat(74) { database.insertTickets(listOf("""{"assignments":[{"state":"pending"}]}""")) }
-        val counts = workspaceTaskCounts(database)
-        assertTrue(workspaceHasOpenAttention(database))
+        val facts = workspaceTaskFacts(database)
+        val counts = facts.getJSONObject("taskCounts")
         assertEquals(3, counts.getInt("succeeded"))
         assertEquals(79, counts.getInt("inProgress"))
         assertEquals(2, counts.getInt("waiting"))
         assertEquals(6, counts.getInt("interrupted"))
+        assertEquals(counts.getInt("waiting"), facts.getJSONArray("waiting").length())
     }
 
     @Test fun fourthAssignmentRunningWithoutReportIgnoresTheEarlierFailures() {
@@ -86,15 +87,16 @@ class WorkspaceTaskCountsTest {
         database.insertTickets(listOf(
             """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running"}]}"""
         ))
-        val counts = workspaceTaskCounts(database)
+        val counts = workspaceTaskFacts(database).getJSONObject("taskCounts")
         assertEquals(0, counts.getInt("interrupted"))
         assertEquals(1, counts.getInt("inProgress"))
     }
 
     @Test fun unopenedWorkspaceHasNoWaitingList() {
         val database = File(folder.root, "unopened/orchestrator.sqlite")
-        assertEquals(0, workspaceWaitingTickets(database).length())
-        assertEquals(0, workspaceTaskCounts(database).getInt("waiting"))
+        val facts = workspaceTaskFacts(database)
+        assertEquals(0, facts.getJSONArray("waiting").length())
+        assertEquals(0, facts.getJSONObject("taskCounts").getInt("waiting"))
         assertFalse(database.parentFile.exists())
     }
 
@@ -106,8 +108,9 @@ class WorkspaceTaskCountsTest {
             """{"id":"t3","title":"已结束","attention":{"question":"不该出现"},"ended":{"outcome":"completed"}}""",
             """{"id":"t4","title":"没有提问","assignments":[{"state":"pending"}]}"""
         ))
-        val counts = workspaceTaskCounts(database)
-        val waiting = workspaceWaitingTickets(database)
+        val facts = workspaceTaskFacts(database)
+        val counts = facts.getJSONObject("taskCounts")
+        val waiting = facts.getJSONArray("waiting")
         assertEquals(counts.getInt("waiting"), waiting.length())
         assertEquals(2, waiting.length())
         assertEquals(listOf("t1", "t2"), (0 until waiting.length()).map { waiting.getJSONObject(it).getString("ticket_id") })
@@ -122,7 +125,7 @@ class WorkspaceTaskCountsTest {
         database.insertTickets(listOf(
             """{"id":"long","title":"长问题","attention":{"question":"$question"},"assignments":[{"state":"pending"}]}"""
         ))
-        val waiting = workspaceWaitingTickets(database)
+        val waiting = workspaceTaskFacts(database).getJSONArray("waiting")
         assertEquals(1, waiting.length())
         assertEquals(question.length, waiting.getJSONObject(0).getInt("chars"))
         assertTrue(waiting.getJSONObject(0).getString("question").length <= 160)
