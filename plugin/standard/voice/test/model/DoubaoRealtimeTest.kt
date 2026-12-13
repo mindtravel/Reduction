@@ -45,7 +45,7 @@ class DoubaoRealtimeTest {
     @Test
     fun rt01rt04rt06rt09PartialsReplaceAndFinishJoinsTheCompletedSentences() {
         val appends = AtomicInteger()
-        val partials = CopyOnWriteArrayList<String>()
+        val partials = CopyOnWriteArrayList<Pair<String, String>>()
         val startedAt = java.util.concurrent.atomic.AtomicLong(0)
         val firstPartialAt = java.util.concurrent.atomic.AtomicLong(0)
         DoubaoFixtureServer { event, client ->
@@ -64,9 +64,9 @@ class DoubaoRealtimeTest {
             }
         }.use { server ->
             val api = api(server)
-            val listen = api.listen(SECRET) {
+            val listen = api.listen(SECRET) { finalized, tentative ->
                 if (firstPartialAt.get() == 0L) firstPartialAt.set(System.nanoTime())
-                partials += it
+                partials += finalized to tentative
             }
             startedAt.set(System.nanoTime())
             repeat(3) { listen.send(frame()) }
@@ -81,8 +81,12 @@ class DoubaoRealtimeTest {
             assertEquals("server_vad", input.getJSONObject("turn_detection").getString("type"))
             // RT06: every microphone packet is forwarded in order.
             assertEquals(3, server.events("input_audio_buffer.append").size)
-            // RT04: partials are the current sentence's whole tentative text, so it is replaced.
-            assertEquals(listOf("你", "你好", "你好呀", "你好呀。", "你好呀。再见。"), partials)
+            // RT04: the tentative sentence replaces the previous version, with no finalized prefix yet.
+            assertEquals(listOf(
+                "" to "你", "" to "你好", "" to "你好呀",
+                // RT05: completion moves the sentence into the prefix and clears the tentative sentence.
+                "你好呀。" to "", "你好呀。再见。" to ""
+            ), partials)
             // RT09: the final text is exactly the completed sentences joined.
             assertEquals("你好呀。再见。", text)
             // The first tentative text is surfaced while the user is still speaking: the fixture
@@ -90,6 +94,41 @@ class DoubaoRealtimeTest {
             assertTrue("a partial must have been surfaced", firstPartialAt.get() > 0)
             assertTrue("first partial must arrive within the fixture bound",
                 TimeUnit.NANOSECONDS.toMillis(firstPartialAt.get() - startedAt.get()) < 500)
+            assertTrue(server.awaitConnectionClosed())
+        }
+    }
+
+    @Test
+    fun rt17ACompletedSentenceIsHeldWhileTheNextSentenceIsRewritten() {
+        val appends = AtomicInteger()
+        val partials = CopyOnWriteArrayList<Pair<String, String>>()
+        DoubaoFixtureServer { event, client ->
+            when (event.optString("type")) {
+                "session.create" -> client.send(event("session.created"))
+                "input_audio_buffer.append" -> when (appends.incrementAndGet()) {
+                    1 -> client.send(partial("item_1", "我们讨论"))
+                    2 -> client.send(partial("item_1", "我们讨论报销"))
+                    3 -> client.send(completed("item_1", "我们讨论报销单。"))
+                    4 -> client.send(partial("item_2", "下一"))
+                    5 -> client.send(partial("item_2", "下一句"))
+                }
+                "session.close" -> {
+                    client.send(completed("item_2", "下一句。"))
+                    client.send(event("session.closed"))
+                }
+            }
+        }.use { server ->
+            val listen = api(server).listen(SECRET) { finalized, tentative -> partials += finalized to tentative }
+            repeat(5) { listen.send(frame()) }
+            assertEquals("我们讨论报销单。下一句。", listen.finish())
+            assertEquals(listOf(
+                "" to "我们讨论",
+                "" to "我们讨论报销",
+                "我们讨论报销单。" to "",
+                "我们讨论报销单。" to "下一",
+                "我们讨论报销单。" to "下一句",
+                "我们讨论报销单。下一句。" to ""
+            ), partials)
             assertTrue(server.awaitConnectionClosed())
         }
     }
@@ -108,13 +147,13 @@ class DoubaoRealtimeTest {
             }
         }.use { server ->
             val api = api(server)
-            val partials = CopyOnWriteArrayList<String>()
-            val listen = api.listen(SECRET) { partials += it }
+            val partials = CopyOnWriteArrayList<Pair<String, String>>()
+            val listen = api.listen(SECRET) { finalized, tentative -> partials += finalized to tentative }
             listen.send(frame())
             assertTrue(reached.await(2, TimeUnit.SECONDS))
             listen.cancel()
             assertTrue(server.awaitSessionClose())
-            assertTrue(partials.none { it.contains("Finished") })
+            assertTrue(partials.none { it.second.contains("Finished") })
             assertTrue(server.events("conversation.item.input_audio_transcription.completed").isEmpty())
             assertTrue(server.awaitConnectionClosed())
         }
@@ -130,7 +169,7 @@ class DoubaoRealtimeTest {
             }
         }.use { server ->
             val api = api(server)
-            val listen = api.listen(SECRET) {}
+            val listen = api.listen(SECRET) { _, _ -> }
             listen.send(frame())
             val error = assertThrows(ApiException::class.java) { listen.finish() }
             assertTrue(error.message.orEmpty().contains("bad key"))
@@ -147,7 +186,7 @@ class DoubaoRealtimeTest {
             rejectBody = """{"error":{"message":"[resource_id=seed-asr-realtime-2.0] invalid $SECRET"}}"""
         ).use { server ->
             val error = assertThrows(ApiException::class.java) {
-                api(server).listen(SECRET) {}
+                api(server).listen(SECRET) { _, _ -> }
             }
             val message = error.message.orEmpty()
             assertTrue(message, message.contains("403"))
@@ -364,7 +403,7 @@ class DoubaoRealtimeTest {
                 // session.close: deliberately no final reply.
             }
         }.use { server ->
-            val listen = api(server).listen(SECRET) {}
+            val listen = api(server).listen(SECRET) { _, _ -> }
             listen.send(frame())
             val started = System.nanoTime()
             val error = runCatching { listen.finish() }.exceptionOrNull()
@@ -389,16 +428,16 @@ class DoubaoRealtimeTest {
                 }
             }
         }.use { server ->
-            val partials = CopyOnWriteArrayList<String>()
-            val listen = api(server).listen(SECRET) {
-                partials += it
+            val partials = CopyOnWriteArrayList<Pair<String, String>>()
+            val listen = api(server).listen(SECRET) { finalized, tentative ->
+                partials += finalized to tentative
                 partialShown.countDown()
             }
             listen.send(frame())
             assertTrue("the tentative text is shown before the drop", partialShown.await(3, TimeUnit.SECONDS))
             val error = runCatching { listen.finish() }.exceptionOrNull()
             assertTrue("an unfinished utterance must not be handed over: $error", error is ApiException)
-            assertTrue(partials.none { it.contains("半句完成") })
+            assertTrue(partials.none { it.second.contains("半句完成") })
             assertTrue(listen.awaitReaderStopped())
             assertTrue(server.awaitConnectionClosed())
         }
@@ -420,8 +459,8 @@ class DoubaoRealtimeTest {
                 }
             }
         }.use { server ->
-            val partials = CopyOnWriteArrayList<String>()
-            val listen = api(server).listen(SECRET) { partials += it }
+            val partials = CopyOnWriteArrayList<Pair<String, String>>()
+            val listen = api(server).listen(SECRET) { finalized, tentative -> partials += finalized to tentative }
             listen.send(frame())
             val result = AtomicReference<Any?>()
             val executor = Executors.newSingleThreadExecutor()
@@ -439,7 +478,7 @@ class DoubaoRealtimeTest {
                 assertTrue("a release cancelled mid-finalization must not hand out text: $outcome",
                     outcome is ApiException)
                 assertTrue((outcome as ApiException).message.orEmpty().contains("已取消"))
-                assertTrue(partials.none { it.contains("半句完成") })
+                assertTrue(partials.none { it.second.contains("半句完成") })
                 assertTrue(listen.awaitReaderStopped())
                 assertTrue(server.awaitConnectionClosed())
             } finally {

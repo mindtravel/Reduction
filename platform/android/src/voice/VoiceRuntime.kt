@@ -178,11 +178,11 @@ class VoiceRuntime(
             private fun current() = state.turn == turn && state.phase == VoiceState.LISTENING
 
             override fun onSpeechStart() {
-                if (current()) emitter.onVoicePartial("")
+                if (current()) emitter.onVoicePartial("", "")
             }
 
             override fun onPartial(text: String) {
-                if (current()) emitter.onVoicePartial(text)
+                if (current()) emitter.onVoicePartial("", text)
             }
 
             override fun onAlive() {

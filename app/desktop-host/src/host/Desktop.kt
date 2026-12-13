@@ -241,7 +241,10 @@ class Desktop(
             recording = { frames -> device.openCapture(microphones?.captureInput(), frames) },
             active = { integrationConfig.voiceService().usesDoubao },
             credential = { integrationConfig.voiceService().doubaoCredential },
-            partial = { owner, text -> if (owner == CaptureOwner.Page) page.onVoicePartial(text) else petSays(text) },
+            partial = { owner, finalized, tentative ->
+                if (owner == CaptureOwner.Page) page.onVoicePartial(finalized, tentative)
+                else petSays(finalized + tentative, kind = "partial")
+            },
             final = { owner, purpose, captureId, text -> deliverStreamingText(owner, purpose, captureId, text) },
             error = { owner, captureId, message ->
                 if (owner == CaptureOwner.Page) page.onAsrResult(captureId, false, message) else petSays(message)
@@ -437,7 +440,7 @@ class Desktop(
             if (service.usesDoubao) {
                 check(service.doubaoCredential.isNotBlank()) { "实时语音需要配置豆包 API 密钥" }
                 val pcm = com.mindtravel.reduction.data.files.media.WavPcm.parse(audio)
-                val listen = doubaoRealtime.listen(service.doubaoCredential) {}
+                val listen = doubaoRealtime.listen(service.doubaoCredential) { _, _ -> }
                 try {
                     var offset = 0
                     while (offset < pcm.data.size) {
