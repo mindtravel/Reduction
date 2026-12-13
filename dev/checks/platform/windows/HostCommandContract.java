@@ -57,7 +57,7 @@ import org.json.JSONObject;
  * folder that does not slow down with the number of files, the card callback through the CLI, and
  * a command that never starts because its folder is gone.
  *
- * Usage: HostCommandContract --platform windows|linux --python <exe> --supervisor <file>
+ * Usage: HostCommandContract --platform windows|linux [--python <exe>] --supervisor <file>
  *                            --root <writable temp dir> [--files N]
  * Exit 0: every case passed. Exit 1: a case failed. Exit 3: this host cannot run the suite.
  */
@@ -87,8 +87,8 @@ public final class HostCommandContract {
         String supervisor = value(args, "--supervisor", "");
         String root = value(args, "--root", "");
         int files = Integer.parseInt(value(args, "--files", Integer.toString(CHECKOUT_FILES)));
-        if (platform.isEmpty() || python.isEmpty() || supervisor.isEmpty() || root.isEmpty()) {
-            System.out.println("NOT-RUN: HostCommandContract needs --platform --python --supervisor --root");
+        if (platform.isEmpty() || supervisor.isEmpty() || root.isEmpty()) {
+            System.out.println("NOT-RUN: HostCommandContract needs --platform --supervisor --root");
             System.exit(3);
         }
         boolean current = platform.equals("windows") == System.getProperty("os.name").toLowerCase().contains("win");

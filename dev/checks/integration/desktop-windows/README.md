@@ -9,15 +9,15 @@ mkdir -p build/reports
 
 将 `dev/checks/integration/desktop-windows/build/windows-native-tests` 完整复制到 Windows 可读目录。`latest.json` 指向以 SHA-256 命名的不可变清单；要重复运行同一候选，可直接指定其中的 `manifest.json`。清单记录 Git commit、dirty 状态、生产和测试来源摘要、有序类路径及每个 JAR 的哈希。
 
-在 Windows 使用 Python 3.9 或更新版本执行。示例变量分别提供候选目录、证据目录、对应源码工作树、Java 17 或更新版本、Git、原生工作区 Python 和已解压的 Windows 发布包。发布包目录包含 `release-manifest.json`、`lib` 和 `shell`。
+在 Windows 使用 Python 3.9 或更新版本执行。示例变量分别提供候选目录、证据目录、对应源码工作树、Java 17 或更新版本、Git 和已解压的 Windows 发布包。发布包目录包含 `release-manifest.json`、`lib` 和 `shell`。
 
 ```powershell
 & $Python dev/checks/integration/desktop-windows/native_windows.py run `
   --manifest (Join-Path $Candidate latest.json) --results $Evidence --checkout $Checkout `
-  --java $Java --git $Git --workspace-python $WorkspacePython --package $ReleaseBundle
+  --java $Java --git $Git --package $ReleaseBundle
 ```
 
-若只验证 Gradle 分发产物，可用 `--supervisor <workspace_command.py>` 代替 `--package`。运行器会核对两个 Python helper 的源码摘要，并记录原生助手和外部工具的实际哈希。提供发布包时，还会比对版本、发布清单和整个生产库目录。
+若只验证 Gradle 分发产物，可用 `--supervisor <ReductionWorkspace.exe>` 代替 `--package`。运行器会记录原生助手和外部工具的实际哈希。提供发布包时，还会比对版本、发布清单和整个生产库目录。
 
 复测原 45 项时，在准备命令加 `-PnativeTestScope=baseline`，在运行命令加 `--lane baseline`。日志核对全部 45 个原用例的身份、失败数和跳过数，也检查缺类与重叠文件锁异常。运行回执记录分发目录、测试类目录和清单摘要。
 
@@ -37,7 +37,7 @@ python3 dev/checks/integration/desktop-windows/native_windows.py retain \
   --output "$RUN_DIR/windows-native-tests.zip" --build-log "$GRADLE_LOG"
 ```
 
-在 Windows 解压测试材料，传入归档内的 `latest.json` 和同一阶段实际构建的发布 ZIP。`--package` 支持直接读取 ZIP，会核对真实生产 JAR 字节；未单独指定 `--supervisor` 时，仅取出发布清单校验过的四个工作区原生助手。`--temp-root` 可以指定短的本地临时根，以便 SQLite 和嵌套工作区在 Windows 的路径长度限制内运行。每轮在根下另建独立临时目录，证据仍写入 `--results`。
+在 Windows 解压测试材料，传入归档内的 `latest.json` 和同一阶段实际构建的发布 ZIP。`--package` 支持直接读取 ZIP，会核对真实生产 JAR 字节；未单独指定 `--supervisor` 时，仅取出发布清单校验过的两个工作区原生文件。`--temp-root` 可以指定短的本地临时根，以便 SQLite 和嵌套工作区在 Windows 的路径长度限制内运行。每轮在根下另建独立临时目录，证据仍写入 `--results`。
 
 归档同时保存构建日志和 SHA-256、测试清单 SHA、来源身份以及全部可移植 classpath。把 `run.json`、`cases.json`、原生日志与该归档一同留存，即可对照 releaseId、sourceVersion、发布 ZIP 和原生测试清单。
 

@@ -198,14 +198,12 @@ async function startChild(lib) {
   const bundle = install?.Library && path.dirname(install.Library);
   const shell = cfg.workspaceShell ?? (env.REDUCTION_WORKSPACE_SUPERVISOR
     ? path.dirname(env.REDUCTION_WORKSPACE_SUPERVISOR) : bundle && path.join(bundle,'shell'));
-  const python = env.REDUCTION_WORKSPACE_PYTHON ?? (bundle && path.join(bundle,'card-runtime','python','python.exe'));
-  if (!python || !shell || !path.isAbsolute(shell)) throw Error('Preview requires installed Windows Python and an absolute workspace shell directory');
-  for (const file of [python,...['workspace_command.py','workspace_stage.py','workspace_paths.py','ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))]) {
+  if (!shell || !path.isAbsolute(shell)) throw Error('Preview requires an absolute workspace shell directory');
+  for (const file of ['ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))) {
     if (!(await optional(file, p=>f.stat(p)))?.isFile()) throw Error('Missing preview workspace component: '+file);
   }
-  env.REDUCTION_WORKSPACE_PYTHON=python;
   if (install?.Git) env.REDUCTION_GIT ??= install.Git;
-  env.REDUCTION_WORKSPACE_SUPERVISOR=path.join(shell,'workspace_command.py');
+  env.REDUCTION_WORKSPACE_SUPERVISOR=path.join(shell,'ReductionWorkspace.exe');
   const socketDir=path.join(process.env.USERPROFILE,'.rd-sock');
   await f.mkdir(socketDir,{recursive:true});
   const cp=[liveDir,path.join(repo,'app/desktop-host/resources'),path.join(repo,'build/generated/skins/internal'),path.join(lib,'*')].join(path.delimiter);

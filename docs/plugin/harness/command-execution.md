@@ -4,7 +4,7 @@
 
 你在对话里说“把实验室的清单整理一下”。执行者不是在你电脑上随便开一个 shell：宿主要先确认这段命令属于哪个文件夹、能读还是能写，然后在一个只能看到这些文件夹的沙箱里跑。命令的每一行输出都由宿主从管道读走，命令结束时的退出码就是成败；没有 `READY`、`EXIT`、`NOT_STARTED` 这种“文字信号”。
 
-2026-12-12 的事故就是文字信号造成的。Windows 上命令其实跑成功了，应用却判失败：`workspace_command.py` 用 `print("READY")` 写标准输出，Windows 文本模式写成了 `READY\r\n`；宿主 `WorkspaceBash.frame()` 读到 `\n` 为止，拿 `READY\r` 和 `"READY"` 比较，永远不相等。同一行的 stderr 是按字节写的，没有这个问题。于是同一套逻辑在 Windows 和 Linux 悄悄分叉。
+2026-12-12 的事故就是文字信号造成的。Windows 上命令其实跑成功了，应用却判失败：旧的 Python 助手用 `print("READY")` 写标准输出，Windows 文本模式写成了 `READY\r\n`；宿主 `WorkspaceBash.frame()` 读到 `\n` 为止，拿 `READY\r` 和 `"READY"` 比较，永远不相等。同一行的 stderr 是按字节写的，没有这个问题。于是同一套逻辑在 Windows 和 Linux 悄悄分叉。
 
 本文是第 1 步的约定：先写清目标形态、状态机和验收检查，之后再删旧实现。本文不删除也不改写现有实现。
 

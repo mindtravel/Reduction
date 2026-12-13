@@ -97,7 +97,7 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.input = self.state / ".shell-input-1"
         self.input.mkdir()
 
-    # ---- Git verification through the retained Python module ----
+    # ---- Stable capability identity of a real path ----
 
     def sid_for(self, path):
         digest = hashlib.sha256(str(Path(path).resolve()).lower().encode("utf-8")).digest()
