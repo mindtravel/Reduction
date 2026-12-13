@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
-import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
@@ -46,10 +46,11 @@ internal class BetaConversationRuntime(
  * Sends a chat turn straight into the one master session and returns what it submitted as its
  * terminal answer. The whole answer arrives at once; this engine does not stream tokens.
  *
- * Before the prompt it records the user message as one engine trigger, delivered to the message's
- * own thread and to the origin threads of live tickets dispatched from the same conversation.
- * No evaluation pass is requested: a message that reached no ticket is removed from the thread's
- * pending list in the same command.
+ * Before the prompt it records the user message as one engine trigger carrying only its own
+ * thread, so the engine never hands the message to a running ticket on its own. The prompt lists
+ * the open tickets as facts; only the master's orchestrator_route decides their fate. No
+ * evaluation pass is requested: the stored trigger is removed from the thread's pending list in
+ * the same command.
  */
 internal class BetaConversationEngine(
     private val relay: BetaConversationRelay? = null,
@@ -95,27 +96,21 @@ internal class BetaConversationEngine(
         else runWithLocalListener(runtime, request, prompt, images, callbacks)
     }
 
-    /** One quiet engine command: receive, and keep a message that reached no ticket out of eval. */
+    /** One quiet engine command: receive, keep the trigger out of eval, and read the open tickets. */
     private fun receive(runtime: BetaConversationRuntime, workspace: WorkspaceRuntime,
-                        origin: DispatchOrigin, text: String): Pair<Trigger, List<com.mindtravel.reduction.plugin.harness.superagent.core.Ticket>> {
+                        origin: DispatchOrigin, text: String): Pair<Trigger, List<Ticket>> {
         return workspace.command {
             workspace.quietly {
                 val trigger = betaUserTrigger(workspace, origin, text)
                 workspace.engine.receive(trigger)
                 val stored = workspace.store.triggers.get(trigger.id) ?: trigger
-                val disposition = workspace.store.triggers.disposition(stored.id)
-                if (disposition?.fanout.isNullOrEmpty()) {
-                    val key = threadKey(stored.threads.first())
-                    workspace.store.atomic {
-                        workspace.store.threads.get(key)?.let { thread ->
-                            if (thread.pending.remove(stored.id)) workspace.store.threads.save(thread)
-                        }
+                val key = threadKey(stored.threads.first())
+                workspace.store.atomic {
+                    workspace.store.threads.get(key)?.let { thread ->
+                        if (thread.pending.remove(stored.id)) workspace.store.threads.save(thread)
                     }
                 }
-                val delivered = disposition?.fanout.orEmpty().mapNotNull { id ->
-                    workspace.store.tickets.get(id)?.takeIf(::liveTicket)
-                }
-                stored to delivered
+                stored to betaOpenTickets(workspace)
             }
         }.get()
     }
