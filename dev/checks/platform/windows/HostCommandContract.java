@@ -582,7 +582,14 @@ public final class HostCommandContract {
         Room room = new Room(base, ticket);
         if (!room.state.mkdirs() && !room.state.isDirectory()) throw new IOException("cannot create " + room.state);
         if (!room.work.mkdirs() && !room.work.isDirectory()) throw new IOException("cannot create " + room.work);
-        authorize(room, true);
+        if (windows) {
+            // Match DesktopSuperAgent: the startup grant names the parent. Only the verified
+            // ticket directory gets a worker SID, and the command never receives the parent SID.
+            WindowsWorkspaceSandbox sandbox = (WindowsWorkspaceSandbox) sandbox(room);
+            sandbox.reconcile(List.of(new AuthorizedRoot(ticket.getParentFile(), true, true),
+                    new AuthorizedRoot(room.work, true)), List.of());
+            sandbox.registerDraft(ticket);
+        }
         ToolExecution result = run(room, "printf ticket-ok > marker; cat marker", 20);
         if (result.getStatus() != ToolExecution.Status.SUCCEEDED
                 || !new JSONObject(result.getText()).getString("output").contains("ticket-ok")
@@ -837,8 +844,13 @@ public final class HostCommandContract {
     }
     private static String tool(String... command) throws Exception {
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        // PowerShell can wait for EOF on redirected stdin even with an explicit -Command.
+        process.getOutputStream().close();
+        var deadline = process.onExit().orTimeout(60, TimeUnit.SECONDS);
+        deadline.exceptionally(error -> process.destroyForcibly());
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (!process.waitFor(60, TimeUnit.SECONDS)) { process.destroyForcibly(); process.waitFor(); throw new IOException("tool timed out: " + String.join(" ", command)); }
+        process.waitFor();
+        if (deadline.isCompletedExceptionally()) throw new IOException("tool timed out: " + String.join(" ", command));
         return output;
     }
     private static List<String> nonCapabilityAcl(File path, Room room) throws Exception {

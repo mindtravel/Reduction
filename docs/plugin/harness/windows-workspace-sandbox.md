@@ -22,7 +22,7 @@ flowchart LR
 | 宿主（`DesktopSuperAgent.refresh` 的现有 reconcile 入口） | 保存设置和应用启动时交出授权的文件夹、可写标志和私有路径；取消授权时触发同一入口 |
 | `ReductionWorkspace.exe` | 由真实路径确定稳定能力 SID；对账时加/删 ACL；每条命令按宿主给出的 `cwd`、`argv`、环境、时限和本次可写文件夹列表创建受限令牌、启动进程、收作业树 |
 | 宿主 `WorkspaceProcessRunner` / `WorkspaceBash` | 传真实 `cwd`、本次可写文件夹列表、环境、时限；读输出、判退出码、取消/超时；不再每命令授权 |
-| 应用工作根 | 工单草稿所在的 `native-runtime/superagent-workspaces` 在启动对账时登记一次，命令不再为草稿目录单独授权 |
+| 应用工作根 | 启动时登记 `native-runtime/superagent-beta/work`。准备或恢复工单时单独登记其直属草稿目录，普通命令只携带该工单的 SID |
 
 能力 SID 由规范化后的真实路径确定（SHA-256 后编码成 `S-1-5-21-…`），同一路径每次得到同一个 SID；不创建 AppContainer profile，也不按命令派生新身份。
 
@@ -84,6 +84,29 @@ stateDiagram-v2
 | WW15 | 重新授权后 ACL 重新出现，命令恢复可执行 |
 | WW16 | 文件夹重新出现并再次对账后，命令照常启动 |
 | WW17 | 修复失败原因后，下一次对账成功 |
+
+## 工单草稿目录
+
+两张工单同时运行时，第一张可以在自己的目录写文件，不能修改第二张的草稿。旧版只给父目录授权，工单拿着子目录的 SID 写文件时返回 `Permission denied`。WD01 要求在工单目录创建后、校验命令启动前，由宿主用已绑定的工单路径发起登记。助手核对父目录已通过自检，并用子目录自己的 SID 做写入自检。普通命令不会重新登记。
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "已创建草稿" as Created
+  state "登记成功" as Ready
+  state "登记被拒" as Refused
+  state "已撤权" as Revoked
+  [*] --> Created
+  Created --> Ready: WD01 登记独立草稿
+  Created --> Refused: WD02 父目录未获授权
+  Ready --> Ready: WD03 写自己的草稿
+  Ready --> Ready: WD04 拒绝写相邻工单
+  Ready --> Revoked: WD05 撤销父目录
+  Refused --> [*]
+  Revoked --> [*]
+```
+
+WD01 读回子目录的独立 ACL。WD02 确认普通可写文件夹不能充当草稿根，助手以 125 退出，子目录没有独立授权。WD03、WD04 分别核对命令退出码和落盘字节。WD05 再读 ACL 并验证撤权后无法继续写入，重建同名目录也无法恢复授权。运行 `native-workspace-command.py --shell <外壳目录> --trace <回执文件>` 后，用 `node dev/checks/platform/windows/workspace-draft.mjs <回执文件>` 校验状态图。
 
 ## 实现约定
 

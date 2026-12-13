@@ -143,6 +143,53 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual("one", (self.workspace / "one.txt").read_text(encoding="utf-8"))
         self.assertEqual([], json.loads((self.state / "grants.json").read_text(encoding="utf-8"))["roots"])
 
+    def test_ticket_draft_registration_and_revocation(self):
+        draft = self.work / "ticket-a"
+        other = self.work / "ticket-b"
+        draft.mkdir()
+        other.mkdir()
+        sid = self.sid_for(draft)
+
+        def register(path):
+            return _run("register-draft", {"op": "register-draft", "stateRoot": str(self.state),
+                                           "cwd": str(path)})
+
+        traces = [[], []]
+        def observe(index, event, state, expected):
+            traces[index].append({"event": event, "state": state})
+            self.assertEqual(expected, state, "windows-workspace-sandbox.md " + event)
+
+        self.reconcile([{"path": str(self.work), "writable": True}])
+        code, _, err = register(draft)
+        observe(0, "WD02", "Refused" if code == 125 and sid not in self.acl(draft)
+                and json.loads(err)["code"] == "draft_not_authorized" else "Created", "Refused")
+        roots = [{"path": str(self.work), "writable": True, "draftParent": True}]
+        self.reconcile(roots)
+        code, _, _ = register(draft)
+        observe(1, "WD01", "Ready" if code == 0 and sid in self.acl(draft) else "Created", "Ready")
+        self.assertEqual(0, register(other)[0])
+        self.reconcile(roots)
+        self.assertIn(sid, self.acl(draft))
+        self.assertEqual(0, register(draft)[0])
+        # The shell receives only this ticket's SID, never the parent's.
+        self.work = draft
+        def write(relative):
+            return self.execute("printf ok > " + relative, cwd=draft, writable=[str(draft)])[0]
+
+        observe(1, "WD03", "Ready" if write("own") == 0 and (draft / "own").read_bytes() == b"ok"
+                else "Refused", "Ready")
+        observe(1, "WD04", "Ready" if write("../ticket-b/foreign") == 1
+                and not (other / "foreign").exists() else "Leaked", "Ready")
+        self.reconcile([])
+        other.rmdir()
+        other.mkdir()
+        self.assertEqual(125, register(other)[0], "windows-workspace-sandbox.md WD05")
+        self.assertNotIn(self.sid_for(other), self.acl(other))
+        observe(1, "WD05", "Revoked" if sid not in self.acl(draft) and write("late") == 1
+                and not (draft / "late").exists() else "Ready", "Revoked")
+        if args.trace:
+            args.trace.write_text(json.dumps(traces), encoding="utf-8")
+
     def test_readonly_workspace_reads_but_does_not_write(self):
         self.reconcile([{"path": str(self.workspace), "writable": False},
                         {"path": str(self.work), "writable": True}])
