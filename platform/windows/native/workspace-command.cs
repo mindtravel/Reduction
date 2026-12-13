@@ -388,7 +388,7 @@ internal static class WorkspaceCommand {
         return String.Equals(p, r, StringComparison.OrdinalIgnoreCase) ||
             p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
     }
-    static void ApplyAccess(Dictionary<string,int> roots, HashSet<string> holes) {
+    static List<Block> ApplyAccess(Dictionary<string,int> roots, HashSet<string> holes, List<Block> previousBlocks) {
         // One writable root keeps one inheritable Modify entry; a read-only root keeps none.
         // The root is never downgraded, so files and folders created below it inherit the SID.
         foreach (var root in roots.Keys.OrderBy(p => p.Split('\\').Length)) {
@@ -408,6 +408,57 @@ internal static class WorkspaceCommand {
             if (owner == null || String.Equals(hole, owner, StringComparison.OrdinalIgnoreCase)) continue;
             BlockSid(hole, SidFor(owner));
         }
+        // A folder the person registered as read-only inside a writable root would otherwise be
+        // writable through the parent's inherited SID. Keep every inherited rule as it is and add
+        // one explicit write deny for each writable ancestor's SID; reads are unaffected because
+        // the token is write-restricted. Removing the read-only registration removes the deny.
+        var desired = new List<Block>();
+        foreach (var root in roots.Keys.OrderBy(p => p.Split('\\').Length)) {
+            if (roots[root] >= 3 || !Directory.Exists(root)) continue;
+            foreach (var ancestor in roots
+                         .Where(row => row.Value >= 3 && !String.Equals(row.Key, root, StringComparison.OrdinalIgnoreCase)
+                                       && Within(root, row.Key))
+                         .OrderBy(row => row.Key.Split('\\').Length)) {
+                desired.Add(new Block { path = root, sid = SidFor(ancestor.Key) });
+            }
+        }
+        var keep = new HashSet<string>(desired.Select(block => Key(block.path, block.sid)), StringComparer.OrdinalIgnoreCase);
+        if (previousBlocks != null) {
+            foreach (var old in previousBlocks) {
+                if (old == null || String.IsNullOrEmpty(old.path) || String.IsNullOrEmpty(old.sid)) continue;
+                if (keep.Contains(Key(old.path, old.sid))) continue;
+                RemoveBlock(old.path, old.sid);
+            }
+        }
+        foreach (var block in desired) BlockWrite(block.path, block.sid);
+        return desired;
+    }
+    static string Key(string path, string sid) { return (path ?? "") + "|" + (sid ?? ""); }
+    static void BlockWrite(string path, string sid) {
+        var security = DirectoryAcl(path);
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) {
+            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
+            if (rule.AccessControlType != AccessControlType.Deny) continue;
+            if (rule.FileSystemRights != FileSystemRights.Modify) continue;
+            if (rule.InheritanceFlags != (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit)) continue;
+            if (rule.PropagationFlags != PropagationFlags.None) continue;
+            return;
+        }
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Modify,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny));
+        SaveDirectoryAcl(path, security);
+    }
+    static void RemoveBlock(string path, string sid) {
+        if (!Directory.Exists(path)) return;
+        var security = DirectoryAcl(path);
+        bool removed = false;
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) {
+            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
+            if (rule.AccessControlType != AccessControlType.Deny) continue;
+            security.RemoveAccessRuleSpecific(rule);
+            removed = true;
+        }
+        if (removed) SaveDirectoryAcl(path, security);
     }
     static void BlockSid(string path, string sid) {
         var security = DirectoryAcl(path);
@@ -423,6 +474,7 @@ internal static class WorkspaceCommand {
     // ---- request shapes ----
 
     private sealed class Root { public string path { get; set; } public bool writable { get; set; } }
+    private sealed class Block { public string path { get; set; } public string sid { get; set; } }
     private sealed class Callback { public string url { get; set; } public string token { get; set; } }
     private sealed class Request {
         public string op { get; set; }
@@ -439,7 +491,7 @@ internal static class WorkspaceCommand {
         public List<Root> roots { get; set; }
         public List<string> privatePaths { get; set; }
     }
-    private sealed class Manifest { public int schema { get; set; } public List<Root> roots { get; set; } public List<string> privatePaths { get; set; } public List<string> verified { get; set; } }
+    private sealed class Manifest { public int schema { get; set; } public List<Root> roots { get; set; } public List<string> privatePaths { get; set; } public List<string> verified { get; set; } public List<Block> blocks { get; set; } }
     private sealed class LegacyManifest { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
     sealed class PrepareException : Exception {
         public readonly string code, path;
@@ -775,6 +827,19 @@ internal static class WorkspaceCommand {
         WriteStderr(new JavaScriptSerializer().Serialize(row));
         return PrepareExit;
     }
+    // A reconcile that proves some roots unwritable still tells the sandbox exactly which ones,
+    // so it can refuse every later command that names one of them before any process starts.
+    static void WriteDenied(List<PrepareException> denied) {
+        var rows = new List<object>();
+        foreach (var failure in denied)
+            rows.Add(new Dictionary<string,object> { { "path", failure.path }, { "message", failure.Message } });
+        var row = new Dictionary<string,object> {
+            { "stage", "prepare" }, { "code", "sandbox_write_denied" },
+            { "message", denied[0].Message }, { "denied", rows }
+        };
+        if (!String.IsNullOrEmpty(denied[0].path)) row["path"] = denied[0].path;
+        WriteStderr(new JavaScriptSerializer().Serialize(row));
+    }
 
     // ---- settings reconciliation and legacy cleanup ----
 
@@ -784,9 +849,9 @@ internal static class WorkspaceCommand {
         try { return new JavaScriptSerializer().Deserialize<Manifest>(File.ReadAllText(target, Encoding.UTF8)); }
         catch (Exception) { return null; }
     }
-    static void WriteManifest(string state, List<Root> roots, List<string> privatePaths, List<string> verified) {
+    static void WriteManifest(string state, List<Root> roots, List<string> privatePaths, List<string> verified, List<Block> blocks) {
         Directory.CreateDirectory(state);
-        var row = new Manifest { schema = 5, roots = roots, privatePaths = privatePaths, verified = verified };
+        var row = new Manifest { schema = 6, roots = roots, privatePaths = privatePaths, verified = verified, blocks = blocks };
         string target = ManifestPath(state);
         string temporary = target + "." + Process.GetCurrentProcess().Id + ".tmp";
         File.WriteAllText(temporary, new JavaScriptSerializer().Serialize(row), new UTF8Encoding(false));
@@ -867,16 +932,27 @@ internal static class WorkspaceCommand {
         if (previous != null && previous.roots != null)
             foreach (var old in previous.roots)
                 if (old != null && !levels.ContainsKey(old.path)) Revoke(old.path, SidFor(old.path));
-        ApplyAccess(levels, new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase));
+        var blocks = ApplyAccess(levels, new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase),
+            previous != null ? previous.blocks : null);
         // Prove each writable root once, now that its grant exists: create, write and delete a
         // real file under the same restricted token a command will get. Command paths never repeat it.
+        // One failing root must not hide the others: verify every root, then report the failures.
         var verified = new List<string>();
+        var denied = new List<PrepareException>();
         foreach (var root in roots.Where(row => row.writable)) {
-            VerifyWritableRoot(root.path);
-            verified.Add(root.path);
+            try {
+                VerifyWritableRoot(root.path);
+                verified.Add(root.path);
+            } catch (PrepareException failure) {
+                denied.Add(failure);
+            }
         }
-        WriteManifest(state, roots, privatePaths, verified);
+        WriteManifest(state, roots, privatePaths, verified, blocks);
         EnsureCardBin(state);
+        if (denied.Count > 0) {
+            WriteDenied(denied);
+            return PrepareExit;
+        }
         return 0;
     }
 

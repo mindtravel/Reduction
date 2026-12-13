@@ -59,7 +59,10 @@ object SandboxWire {
     /** A host path inside [mounts], named the way the sandbox sees it; null when it is not mounted. */
     private fun sandboxExclusion(file: File, mounts: List<SandboxMount>): String? {
         val path = file.toPath()
+        // A nested authorized root is itself a mount, but the outer writable mount must still
+        // hide it: skip the mount whose source is the excluded path and use its outer mount.
         val mount = mounts.filter { path.startsWith(it.source.toPath()) }
+            .filter { it.source.toPath() != path }
             .maxByOrNull { it.source.path.length } ?: return null
         val relative = mount.source.toPath().relativize(path)
         if (relative.toString().isEmpty()) return null
