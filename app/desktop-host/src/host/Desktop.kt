@@ -518,16 +518,37 @@ class Desktop(
 
     @Volatile private var petKind = "say"
     @Volatile private var petReview: Pair<String, String>? = null
+    private val petWait = Object()
 
     /** [kind] is "say" for something to read, "dictation" for text the pet is to put on the clipboard. */
     @Synchronized private fun petSays(line: String, kind: String = "say") {
         petLine = line.trim()
         petKind = kind
         petLineId++
+        synchronized(petWait) { petWait.notifyAll() }
     }
 
-    /** What the pet should look like now, and the last thing worth a speech bubble. */
-    @Synchronized private fun petState(): String {
+    /**
+     * What the pet should look like now, and the last thing worth a speech bubble. With [after] the
+     * caller is waiting for a line newer than that: answer at once if there is one, otherwise when one
+     * arrives or after about 25 seconds.
+     */
+    private fun petState(after: Long? = null): String {
+        if (after != null) {
+            val deadline = System.currentTimeMillis() + 25_000L
+            synchronized(petWait) {
+                while (petLineId == after) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    petWait.wait(left)
+                }
+            }
+        }
+        return petSnapshot()
+    }
+
+    /** One line with its own id and kind: read together, so a new line arriving meanwhile cannot mix in. */
+    @Synchronized private fun petSnapshot(): String {
         val skin = currentPetSkin
         return JSONObject().put("choices", JSONArray())
         .put("state", when {

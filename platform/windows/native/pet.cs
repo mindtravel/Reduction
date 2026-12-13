@@ -572,7 +572,6 @@ class ReplyBox {
   [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
   public readonly Window Window = new Window();
   readonly TextBox text = new ReductionTextField();
-  readonly RichTextBox preview = new RichTextBox();
   readonly Border card = new Border();
   readonly ScrollViewer replyScroll = new ScrollViewer();
   Brush surface = Brushes.Black, ink = Brushes.White, border = Brushes.DimGray;
@@ -582,9 +581,12 @@ class ReplyBox {
 
   readonly Microsoft.Web.WebView2.Wpf.WebView2 cardView = new Microsoft.Web.WebView2.Wpf.WebView2();
   readonly Uri cardPage;
-  enum RenderState { Hidden, Pending, Rendered, Fallback, Editing }
+  // Two layers: the native text (also the placeholder while the page renders) and the rendered page.
+  // Text is also where words still being heard live; Editing is the user changing that text by hand.
+  enum RenderState { Hidden, Text, Card, Editing }
   readonly DispatcherTimer renderTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
   RenderState renderState;
+  bool fallback;                                                 // the page gave up on this reply; late heights are ignored
   bool cardReady, cardLoadFailed;
   int version;
   public Action<string, Action<bool>> SubmitAnswer;
@@ -598,8 +600,6 @@ class ReplyBox {
   public Action<Action<string>> ReadAnswerCardIndex;
   public Action<string> OpenCard;
   public Action<string> OpenExternal;
-  static readonly System.Text.RegularExpressions.Regex spans = new System.Text.RegularExpressions.Regex(
-    @"(`+)[\s\S]*?\1|!\[[^\]\r\n]*\]\([^\r\n)]*\)|(?<!!)\[(?<label>(?:\\[^\r\n]|[^\]\\\r\n])+)\]\((?<target>#card=[^()\s]+|(?i:https?://)(?:[^\s()<>]|\([^\s()<>]*\))+)\)|(?<bare>(?i:https?://)[^\s<>""'`，。！？；、]+)");
   readonly ContextMenu actions = new ContextMenu();
   DateTime until = DateTime.MinValue;
   bool kept, setting;
@@ -626,7 +626,7 @@ class ReplyBox {
     edit.Click += delegate {
       if (cardView.Visibility == Visibility.Visible) { cardView.Focus(); return; }
       renderTimeout.Stop(); renderState = RenderState.Editing;
-      cardView.Visibility = preview.Visibility = Visibility.Collapsed;
+      cardView.Visibility = Visibility.Collapsed;
       text.Visibility = Visibility.Visible; kept = true; Place(); text.Focus();
     };
     MenuItem close = new MenuItem { Header = "关闭" };
@@ -664,13 +664,7 @@ class ReplyBox {
     text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
     // Edited by hand, it is the user's now: it stays until closed.
     text.TextChanged += delegate { if (!setting) { kept = true; Place(); } };
-    preview.Background = text.Background; preview.Foreground = text.Foreground;
-    preview.BorderThickness = new Thickness(0); preview.FontFamily = text.FontFamily;
-    preview.FontSize = text.FontSize; preview.MaxWidth = text.MaxWidth;
-    preview.IsReadOnly = true; preview.IsDocumentEnabled = true;
-    preview.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-    preview.Visibility = Visibility.Collapsed;
-    Grid content = new Grid(); content.Children.Add(text); content.Children.Add(preview);
+    Grid content = new Grid(); content.Children.Add(text);
     cardView.DefaultBackgroundColor = System.Drawing.Color.Black;
     cardView.CreationProperties = new Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties {
       UserDataFolder = profile, AdditionalBrowserArguments = PetConnectionDefaults.ProxyBypass
@@ -811,7 +805,7 @@ class ReplyBox {
         FontFamily = text.FontFamily, FontSize = text.FontSize, FontStyle = text.FontStyle,
         FontWeight = text.FontWeight, Padding = text.Padding };
       measure.Measure(new Size(inner, Double.PositiveInfinity));
-      double bodyHeight = renderState == RenderState.Rendered ? renderedHeight : Math.Max(24, Math.Ceiling(measure.DesiredSize.Height));
+      double bodyHeight = renderState == RenderState.Card ? renderedHeight : Math.Max(24, Math.Ceiling(measure.DesiredSize.Height));
       if (live) {
         // Three lines are there from the first word; more text makes it taller, a rewrite never shorter.
         if (liveFloor <= 0) {
@@ -842,8 +836,8 @@ class ReplyBox {
       inner = Math.Max(1, bounds.Width - 22);
       answerHeight = Math.Min(answerHeight, Math.Max(0, (bounds.Height - 14) * .45));
       double viewport = Math.Max(1, bounds.Height - 14 - answerHeight);
-      text.Width = preview.Width = cardView.Width = inner;
-      text.MaxHeight = preview.MaxHeight = cardView.Height = viewport;
+      text.Width = cardView.Width = inner;
+      text.MaxHeight = cardView.Height = viewport;
       replyScroll.MaxHeight = answerHeight;
       if (Math.Abs(Window.Width - bounds.Width) > .1) Window.Width = bounds.Width;
       if (Math.Abs(Window.Height - bounds.Height) > .1) Window.Height = bounds.Height;
@@ -881,10 +875,11 @@ class ReplyBox {
   public bool IsFront { get { return Window.IsActive; } }
 
   void RenderFallback() {
-    if (renderState != RenderState.Pending) return;
+    if (renderState != RenderState.Text) return;
     renderTimeout.Stop();
-    renderState = RenderState.Fallback;
+    fallback = true;
     cardView.Visibility = Visibility.Collapsed;
+    text.Visibility = Visibility.Visible;
     Place();
   }
 
@@ -894,8 +889,8 @@ class ReplyBox {
     int received;
     if (parts.Length < 2 || !int.TryParse(parts[1], out received) || received != version) return;
     if (parts[0] == "fallback" && parts.Length == 2) { RenderFallback(); return; }
-    if (parts.Length != 3 || (renderState != RenderState.Pending && renderState != RenderState.Rendered)) return;
-    if (parts[0] == "edited" && renderState == RenderState.Rendered) {
+    if (parts.Length != 3 || (renderState != RenderState.Text && renderState != RenderState.Card)) return;
+    if (parts[0] == "edited" && renderState == RenderState.Card) {
       try {
         string edited = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2]));
         setting = true; text.Text = edited; setting = false;
@@ -903,66 +898,28 @@ class ReplyBox {
       } catch { setting = false; }
       return;
     }
-    if (parts[0] == "external" && renderState == RenderState.Rendered && Shown) {
+    if (parts[0] == "external" && renderState == RenderState.Card && Shown) {
       if (OpenExternal != null) OpenExternal(parts[2]);
       return;
     }
-    if (parts[0] == "card" && renderState == RenderState.Rendered && Shown && parts[2].Length > 0) {
+    if (parts[0] == "card" && renderState == RenderState.Card && Shown && parts[2].Length > 0) {
       if (OpenCard != null) OpenCard(parts[2]);
       return;
     }
     int height;
-    if (parts[0] != "height" || !int.TryParse(parts[2], out height) || height <= 0) return;
+    if (fallback || parts[0] != "height" || !int.TryParse(parts[2], out height) || height <= 0) return;
     renderTimeout.Stop();
-    renderState = RenderState.Rendered;
+    renderState = RenderState.Card;
     renderedHeight = Math.Max(24, height) + 2;
-    preview.Visibility = text.Visibility = Visibility.Collapsed;
+    text.Visibility = Visibility.Collapsed;
     cardView.Visibility = Visibility.Visible;
     Place();
   }
 
   void SendCard() {
-    if (!cardReady || renderState != RenderState.Pending) return;
+    if (!cardReady || fallback || renderState != RenderState.Text) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
     cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin}));
-  }
-
-  /// Shows [words] for [seconds]; while the mouse is on it, or it is being worked in, it stays.
-  void ShowLinks(string words) {
-    var paragraph = new System.Windows.Documents.Paragraph();
-    int offset = 0;
-    foreach (System.Text.RegularExpressions.Match match in spans.Matches(words)) {
-      bool bare = match.Groups["bare"].Success;
-      if (!bare && !match.Groups["target"].Success) continue;
-      string target = bare ? match.Value.TrimEnd('.', ',', ';', ':', '!', '?') : match.Groups["target"].Value;
-      if (bare) {
-        int balance = 0;
-        foreach (char c in target) { if (c == '(') balance++; if (c == ')') balance--; }
-        while (balance < 0 && target.EndsWith(")", StringComparison.Ordinal)) { target = target.Substring(0, target.Length - 1); balance++; }
-      }
-      bool cardLink = target.StartsWith("#card=", StringComparison.Ordinal);
-      string name = cardLink ? Uri.UnescapeDataString(target.Substring(6)) : null;
-      if (cardLink && String.IsNullOrWhiteSpace(name)) continue;
-      paragraph.Inlines.Add(new System.Windows.Documents.Run(words.Substring(offset, match.Index - offset)));
-      var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(bare ? target : System.Text.RegularExpressions.Regex.Replace(match.Groups["label"].Value, @"\\([\\\[\]*_~\x60<>&!])", "$1")));
-      link.Foreground = ink; link.ToolTip = cardLink ? name : target;
-      link.Click += delegate {
-        if (cardLink) { if (OpenCard != null) OpenCard(name); }
-        else if (OpenExternal != null) OpenExternal(target);
-      };
-      paragraph.Inlines.Add(link);
-      offset = match.Index + (bare ? target.Length : match.Length);
-    }
-    preview.Document.Blocks.Clear();
-    bool linked = offset > 0;
-    if (linked) {
-      paragraph.Inlines.Add(new System.Windows.Documents.Run(words.Substring(offset)));
-      paragraph.Margin = new Thickness(0); preview.Document.PagePadding = new Thickness(0);
-      preview.Document.Blocks.Add(paragraph);
-    }
-    preview.Visibility = linked ? Visibility.Visible : Visibility.Collapsed;
-    text.Visibility = linked ? Visibility.Collapsed : Visibility.Visible;
-    if (linked) preview.ScrollToHome();
   }
 
   public void EnableAnswerCardReferences() {
@@ -1067,11 +1024,11 @@ class ReplyBox {
     if (!live) {
       CloseCardPicker(); renderTimeout.Stop();
       cite.Visibility = Visibility.Collapsed; answer.MaxLength = 0;
-      version++; renderState = RenderState.Fallback; renderedHeight = 0;
+      version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
       sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
       replies.Visibility = replyScroll.Visibility = Visibility.Collapsed;
       options.Children.Clear(); answer.Clear();
-      cardView.Visibility = preview.Visibility = Visibility.Collapsed; text.Visibility = Visibility.Visible;
+      cardView.Visibility = Visibility.Collapsed; text.Visibility = Visibility.Visible;
       live = true; liveFloor = 0; kept = false;
     } else if (text.Text == words) return;
     setting = true; text.Text = words; setting = false;
@@ -1084,7 +1041,7 @@ class ReplyBox {
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
     CloseCardPicker(); live = false;
     cite.Visibility = Visibility.Collapsed; cite.IsEnabled = true; answer.MaxLength = 0;
-    version++; renderState = RenderState.Pending; renderedHeight = 0;
+    version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
     cardView.Visibility = Visibility.Collapsed;
     replies.Visibility = replyScroll.Visibility = choices == null ? Visibility.Collapsed : Visibility.Visible;
@@ -1098,7 +1055,7 @@ class ReplyBox {
       options.Children.Add(choice);
     }
     setting = true; text.Text = words; setting = false;
-    ShowLinks(words);
+    text.Visibility = Visibility.Visible;
     text.ScrollToHome(); kept = false;
     until = DateTime.Now.AddSeconds(seconds);
     // Keep the plain-text fallback visible until the rendered document reports its size.
@@ -1792,7 +1749,8 @@ class Pet {
 
   string url, api, placeFile, panelData;
   long lineId = -1;
-  bool waitingForPet; PetCaptureClient capture;
+  long petWaitSeen = -1;                                         // newest line the held request has already been given
+  bool waitingForPet; HttpWebRequest petWait; int petWaitGeneration; PetCaptureClient capture;
   PetAnnotation annotation;
   M6RawPen m6Pen;
   readonly DispatcherTimer m6Poll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
@@ -1853,6 +1811,7 @@ class Pet {
     hiddenToTray = true;
     StopM6();
     wantPanel = false;
+    CancelPetWait();
     if (capture != null) capture.Finish(false);
     if (annotation != null) annotation.Close();
     UpdateGlobalKeys(false);
@@ -1880,6 +1839,7 @@ class Pet {
     if (lifetime == PetLifetime.Stopping) return;
     lifetime = PetLifetime.Stopping;
     StopM6();
+    CancelPetWait();
     poll.Stop(); UpdateGlobalKeys(false);
     if (globalKeys != null) { globalKeys.Dispose(); globalKeys = null; }
     panel.Close();
@@ -2203,14 +2163,17 @@ class Pet {
 
     poll.Interval = TimeSpan.FromMilliseconds(350);
     poll.Tick += delegate {
-      // While the key is held the words are asked for more often, so they arrive as they are spoken.
-      TimeSpan pace = TimeSpan.FromMilliseconds(capture != null && capture.Listening ? 120 : 350);
-      if (poll.Interval != pace) poll.Interval = pace;
       box.Tick(state == "listening"); ReadKeys(true); ReadGestures(true);
       UpdateParking();
-      if (!waitingForPet) {
-        waitingForPet = true;
-        Ask("/pet", "GET", delegate(Dictionary<string, object> answer) { waitingForPet = false; Heard(answer); });
+      if (capture != null && capture.Listening) {
+        // While the key is held one request stays open until the host has another line.
+        if (!waitingForPet) StartPetWait();
+      } else {
+        if (waitingForPet) CancelPetWait();
+        if (!waitingForPet) {
+          waitingForPet = true;
+          Ask("/pet", "GET", delegate(Dictionary<string, object> answer) { waitingForPet = false; Heard(answer); });
+        }
       }
     };
     poll.Start();
@@ -2266,7 +2229,7 @@ class Pet {
     asked.IsBackground = true; asked.Start();
 
     keys.Held = delegate(string action) { if (!annotation.Active) { OpenPet(); capture.Begin(action == "dictate"); } };
-    keys.LetGo = delegate { capture.Finish(true); };
+    keys.LetGo = delegate { capture.Finish(true); CancelPetWait(); };
     spaceFile = System.IO.Path.Combine(home, "pet-space.txt");
     try { keys.HoldsEnabled = File.ReadAllText(spaceFile).Trim() != "off"; } catch { }
     keys.CanInterrupt = delegate { return !annotation.Active && (state == "speaking" || state == "thinking"); };
@@ -2484,8 +2447,10 @@ class Pet {
     if (lineId < 0) lineId = id;                                   // nothing old is repeated when the pet starts
     else if (id != lineId) {
       lineId = id;
-      string line = (string)now["line"];
       object kind; now.TryGetValue("kind", out kind);
+      // A tentative line belongs only to the held key; it is never shown as a finished reply.
+      if ((string)kind == "partial") return;
+      string line = (string)now["line"];
       if ((string)kind == "dictation") Dictate(line);
       else if ((string)kind == "question") {
         OpenPet();
@@ -2547,6 +2512,51 @@ class Pet {
   void Dictate(string text) {
     Say(text, 60);
     box.Copy();
+  }
+
+  /// A held key waits on one request instead of asking on a timer: the host answers with the next line
+  /// (or after about 25 seconds), then the next request starts at once.
+  void StartPetWait() {
+    int generation = ++petWaitGeneration;
+    waitingForPet = true;
+    long after = Math.Max(lineId, petWaitSeen);
+    HttpWebRequest request;
+    try {
+      request = (HttpWebRequest)WebRequest.Create(api + "/pet?after=" + (after < 0 ? 0 : after));
+    } catch { waitingForPet = false; return; }
+    request.Proxy = null; request.Method = "GET";
+    request.Timeout = request.ReadWriteTimeout = 30000;
+    petWait = request;
+    ThreadPool.QueueUserWorkItem(delegate {
+      Dictionary<string, object> answer = null;
+      try {
+        using (WebResponse response = request.GetResponse())
+        using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) {
+          answer = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+        }
+      } catch { }
+      finally { if (Object.ReferenceEquals(petWait, request)) petWait = null; }
+      if (window.Dispatcher.HasShutdownStarted) return;
+      window.Dispatcher.BeginInvoke(new Action(delegate {
+        if (generation != petWaitGeneration) return;
+        object seen;
+        if (answer != null && answer.TryGetValue("lineId", out seen)) {
+          long id = Convert.ToInt64(seen);
+          if (id > petWaitSeen) petWaitSeen = id;
+        }
+        waitingForPet = false;
+        Heard(answer);
+        if (lifetime == PetLifetime.Running && capture != null && capture.Listening) StartPetWait();
+      }));
+    });
+  }
+
+  /// Ends the request that is waiting: letting go, losing the service or quitting leaves no thread behind.
+  void CancelPetWait() {
+    petWaitGeneration++;
+    waitingForPet = false;
+    HttpWebRequest request = petWait; petWait = null;
+    if (request != null) { try { request.Abort(); } catch { } }
   }
 
   /// Asks the service off the window's thread, and hands the answer (null when there is none) back on it.

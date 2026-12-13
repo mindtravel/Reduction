@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Reflection;
 using System.Globalization;
 using System.Web.Script.Serialization;
@@ -140,7 +143,6 @@ class PetReplyCheck {
   // The isolated service supplies two same-name cards and declines the first answer before accepting a retry.
   static async Task VerifyQuestionCards(string binary, string service) {
     if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback question fixture is required");
-    const string title = @"计划 [甲]\稿_*";
     const string wanted = "22222222-2222-4222-8222-222222222222";
     const string link = @"[计划 \[甲\]\\稿\_\*](#card=" + wanted + ")";
     var assembly = Assembly.LoadFrom(binary);
@@ -201,19 +203,14 @@ class PetReplyCheck {
       say(true);draft.Text="下一问题";delayed("[]");
       if(draft.Text!="下一问题" || ((ListBox)previous.Children[1]).Items.Count!=0)
         throw new Exception("An old card-index response changed a new question");
-      string opened=null;rt.GetField("OpenCard").SetValue(box,new Action<string>(id=>opened=id));
       rt.GetMethod("Say").Invoke(box,new object[]{expected,120d,null});
       int version=(int)rt.GetField("version",Fields).GetValue(box);
       rt.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{"fallback:"+version});
-      var preview=(RichTextBox)rt.GetField("preview",Fields).GetValue(box);
-      var paragraph=(System.Windows.Documents.Paragraph)preview.Document.Blocks.FirstBlock;
-      foreach(var inline in paragraph.Inlines) if(inline is System.Windows.Documents.Hyperlink) {
-        var anchor=(System.Windows.Documents.Hyperlink)inline;
-        if(new System.Windows.Documents.TextRange(anchor.ContentStart,anchor.ContentEnd).Text!=title) throw new Exception("Fallback link label changed");
-        anchor.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent,anchor));
-      }
-      if(opened!=wanted)throw new Exception("Fallback did not open the cited stable ID");
-      Console.WriteLine("PASS WPF question-card citation, duplicates, selection, size bound, retry draft, stale response and fallback destination");
+      if(rt.GetField("renderState",Fields).GetValue(box).ToString()!="Text" ||
+         ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).IsVisible ||
+         !((TextBox)rt.GetField("text",Fields).GetValue(box)).IsVisible)
+        throw new Exception("A failed render did not fall back to the shared native text layer");
+      Console.WriteLine("PASS WPF question-card citation, duplicates, selection, size bound, retry draft, stale response and native fallback layer");
     } finally {
       ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).Dispose();win.Close();
     }
@@ -346,6 +343,7 @@ class PetReplyCheck {
       VerifyLiveWords(type,box,view,window,text);
       await VerifyThemeAndSize(type,box,view,window,text);
       await VerifyExternal(assembly, box, view, service, profile);
+      await VerifyPetWait(assembly);
       Console.WriteLine("PASS themed CARD renders lists/tables; stale replies are ignored and fallback retains source and options");
     } finally { view.Dispose(); window.Close(); }
   }
@@ -424,7 +422,6 @@ class PetReplyCheck {
   static async Task VerifyThemeAndSize(Type type,object box,WebView2 web,Window window,TextBox text) {
     var say=type.GetMethod("Say");var receive=type.GetMethod("ReceiveCard",Fields);
     var apply=type.GetMethod("ApplySkin");var versionField=type.GetField("version",Fields);
-    var preview=(RichTextBox)type.GetField("preview",Fields).GetValue(box);
     var draft=(TextBox)type.GetField("answer",Fields).GetValue(box);
     var send=(Button)type.GetField("send",Fields).GetValue(box);
     var cite=(Button)type.GetField("cite",Fields).GetValue(box);
@@ -432,8 +429,8 @@ class PetReplyCheck {
     var card=(Border)window.Content;
     const string words="Theme reply [card](#card=theme-id)\n\nSecond paragraph.";
     say.Invoke(box,new object[]{words,60d,new[]{"Continue"}});
-    if(text.Visibility!=Visibility.Collapsed || web.Width<298 || window.Width<320 || window.Width>420)
-      throw new Exception("RP12: linked reply width was measured from a collapsed source");
+    if(text.Visibility!=Visibility.Visible || web.Width<298 || window.Width<320 || window.Width>420)
+      throw new Exception("RP12: linked reply kept its native placeholder at a readable width");
     await WaitFor(async()=>web.IsVisible && await web.ExecuteScriptAsync(
       "!!document.querySelector('iframe')?.contentDocument?.querySelector('a')")=="true","Themed reply did not render");
     window.UpdateLayout();
@@ -450,9 +447,9 @@ class PetReplyCheck {
     var expectedSurface=(Color)ColorConverter.ConvertFromString((string)colors["surface"]);
     var expectedInk=(Color)ColorConverter.ConvertFromString((string)colors["ink"]);
     var expectedBorder=(Color)ColorConverter.ConvertFromString((string)colors["border"]);
-    foreach(Brush brush in new[]{window.Background,card.Background,text.Background,preview.Background,draft.Background,send.Background,cite.Background})
+    foreach(Brush brush in new[]{window.Background,card.Background,text.Background,draft.Background,send.Background,cite.Background})
       if(BrushColor(brush)!=expectedSurface)throw new Exception("RP07: a native surface did not use replyTheme");
-    foreach(Brush brush in new[]{text.Foreground,preview.Foreground,draft.Foreground,send.Foreground,cite.Foreground})
+    foreach(Brush brush in new[]{text.Foreground,draft.Foreground,send.Foreground,cite.Foreground})
       if(BrushColor(brush)!=expectedInk)throw new Exception("RP07: native ink did not use replyTheme");
     if(BrushColor(card.BorderBrush)!=expectedBorder || web.DefaultBackgroundColor.R!=expectedSurface.R ||
        web.DefaultBackgroundColor.G!=expectedSurface.G || web.DefaultBackgroundColor.B!=expectedSurface.B)
@@ -469,18 +466,10 @@ class PetReplyCheck {
     draft.Text="fallback draft";text.Select(1,3);
     colors=new Dictionary<string,object>{{"surface","#152431"},{"ink","#E9F1F7"},{"border","#53778A"}};
     apply.Invoke(box,new object[]{"black_minimal",colors});
-    if(web.IsVisible || !preview.IsVisible || (int)versionField.GetValue(box)!=version || text.Text!=words ||
+    if(web.IsVisible || !text.IsVisible || (int)versionField.GetValue(box)!=version || text.Text!=words ||
        text.SelectionStart!=1 || text.SelectionLength!=3 || draft.Text!="fallback draft" || options.Children.Count!=1 ||
-       type.GetField("renderState",Fields).GetValue(box).ToString()!="Fallback")
+       type.GetField("renderState",Fields).GetValue(box).ToString()!="Text")
       throw new Exception("RP10: fallback theme update reset source, selection, options or state");
-    foreach(var block in preview.Document.Blocks) {
-      var paragraph=block as System.Windows.Documents.Paragraph;if(paragraph==null)continue;
-      foreach(var inline in paragraph.Inlines) {
-        var link=inline as System.Windows.Documents.Hyperlink;
-        if(link!=null && BrushColor(link.Foreground)!=(Color)ColorConverter.ConvertFromString((string)colors["ink"]))
-          throw new Exception("RP10: fallback link kept its old ink");
-      }
-    }
     if(window.Left>-9000 || window.Top>-9000)throw new Exception("Native reply fixture escaped its offscreen position");
     Console.WriteLine("PASS RP07/RP10/RP12: linked CARD stays readable; native surfaces/ink/border follow supplied theme; skin-only preserves version, iframe, selection and answer draft");
   }
@@ -565,8 +554,6 @@ class PetReplyCheck {
       dispatched.Add(uri.AbsoluteUri);
     })});
     petType.GetField("browserLinks", Fields).SetValue(pet,links);
-    string openedCard = null;
-    boxType.GetField("OpenCard").SetValue(box,new Action<string>(name => openedCard = name));
     string original = "Original reply [HTTP](" + http + ") and [card](#card=notes)\n\n" + https + "\n\n"+
       "`http://code.invalid`";
     try {
@@ -611,23 +598,85 @@ class PetReplyCheck {
       foreach (string blocked in new[] {"file:///C:/blocked","mailto:fixture@example.test","javascript:void(0)","relative.txt"})
         linksType.GetMethod("Open").Invoke(links,new object[]{blocked});
       if (dispatched.Count != 2 || !replyWindow.IsVisible) throw new Exception("Unsafe link dispatched");
-      var count = dispatched.Count;
       boxType.GetMethod("Say").Invoke(box,new object[]{original,60d,null});
       var version = boxType.GetField("version",Fields).GetValue(box);
       boxType.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{"fallback:"+version});
-      var preview = (RichTextBox)boxType.GetField("preview",Fields).GetValue(box);
-      var para = (System.Windows.Documents.Paragraph)preview.Document.Blocks.FirstBlock;
-      var fallbackLinks = new List<System.Windows.Documents.Hyperlink>();
-      foreach (var inline in para.Inlines) if (inline is System.Windows.Documents.Hyperlink) fallbackLinks.Add((System.Windows.Documents.Hyperlink)inline);
-      if (fallbackLinks.Count != 3 || !preview.IsVisible) throw new Exception("Fallback did not retain URLs");
-      fallbackLinks[1].RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent,fallbackLinks[1]));
-      if (openedCard != "notes" || !replyWindow.IsVisible || dispatched.Count != count) throw new Exception("Fallback CARD link escaped the application");
-      if (!useSystemBrowser) {
-        fallbackLinks[0].RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent,fallbackLinks[0]));
-        if (dispatched.Count != count+1 || dispatched[count] != http || replyWindow.IsVisible) throw new Exception("Fallback HTTP link did not hand off");
-      }
+      if (replyView.IsVisible || !((TextBox)boxType.GetField("text",Fields).GetValue(box)).IsVisible)
+        throw new Exception("Fallback did not switch to the shared native text layer");
       Console.WriteLine("PASS trusted HTTP panel and HTTPS reply clicks delivered exact URIs; failure and other schemes kept chat visible; pet restored original windows, DOM and draft");
     } finally { panelType.GetMethod("Close").Invoke(panel,null); petWindow.Close(); }
+  }
+
+  // A held key leaves one request waiting; letting go or quitting must end it and leave no waiter.
+  static async Task VerifyPetWait(Assembly assembly) {
+    var petType = assembly.GetType("Pet", true);
+    var pet = Activator.CreateInstance(petType);
+    var window = new Window { Left = -10000, Top = -10000, Width = 80, Height = 80, ShowInTaskbar = false, ShowActivated = false };
+    KeepOffscreen(window);
+    var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    var paths = new System.Collections.Concurrent.ConcurrentQueue<string>();
+    var ended = new TaskCompletionSource<bool>();
+    var fixture = Task.Run(async delegate {
+      try {
+        using (var first = await listener.AcceptTcpClientAsync()) {
+          var stream = first.GetStream();
+          paths.Enqueue((await ReadRequest(stream)).Split(' ')[1]);
+          var body = Encoding.UTF8.GetBytes("{\"state\":\"listening\",\"line\":\"ignored\",\"lineId\":42,\"kind\":\"say\",\"choices\":[]}");
+          var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " +
+            body.Length + "\r\nConnection: close\r\n\r\n");
+          await stream.WriteAsync(head, 0, head.Length); await stream.WriteAsync(body, 0, body.Length); await stream.FlushAsync();
+        }
+        using (var second = await listener.AcceptTcpClientAsync()) {
+          var stream = second.GetStream();
+          paths.Enqueue((await ReadRequest(stream)).Split(' ')[1]);
+          // Stay open until the client gives up; only then may this fixture finish.
+          var read = stream.ReadAsync(new byte[1], 0, 1);
+          ended.TrySetResult(await Task.WhenAny(read, Task.Delay(4000)) == read);
+        }
+      } catch { ended.TrySetResult(true); }
+    });
+    var captureType = assembly.GetType("PetCaptureClient", true);
+    var capture = Activator.CreateInstance(captureType, new object[] {
+      "http://127.0.0.1:" + port, new Action<Action>(a => { }), new Action<string>(m => { })
+    });
+    captureType.GetField("phase", Fields).SetValue(capture, Enum.Parse(assembly.GetType("PetCapturePhase", true), "Recording"));
+    try {
+      window.Show();
+      petType.GetField("window", Fields).SetValue(pet, window);
+      petType.GetField("pet", Fields).SetValue(pet, new Canvas { Visibility = Visibility.Visible });
+      petType.GetField("lifetime", Fields).SetValue(pet, Enum.Parse(assembly.GetType("PetLifetime", true), "Running"));
+      petType.GetField("capture", Fields).SetValue(pet, capture);
+      petType.GetField("api", Fields).SetValue(pet, "http://127.0.0.1:" + port);
+      petType.GetField("lineId", Fields).SetValue(pet, 41L);
+      petType.GetMethod("StartPetWait", Fields).Invoke(pet, null);
+      await WaitFor(() => Task.FromResult(paths.Count >= 1), "The held key did not leave a request waiting");
+      if (!paths.ToArray()[0].StartsWith("/pet?after=41")) throw new Exception("The wait did not ask after the last line: " + paths.ToArray()[0]);
+      await WaitFor(() => Task.FromResult(paths.Count >= 2), "A non-partial line made the wait ask for the same line again");
+      if (paths.ToArray()[1] != "/pet?after=42") throw new Exception("The wait repeated a line it had already been given: " + paths.ToArray()[1]);
+      petType.GetMethod("CancelPetWait", Fields).Invoke(pet, null);
+      await WaitFor(() => Task.FromResult(ended.Task.IsCompleted), "Releasing the key did not end the waiting request");
+      if (!ended.Task.Result) throw new Exception("The waiting request was not aborted");
+      if ((bool)petType.GetField("waitingForPet", Fields).GetValue(pet) ||
+          petType.GetField("petWait", Fields).GetValue(pet) != null)
+        throw new Exception("A cancelled wait left its state or request behind");
+      Console.WriteLine("PASS held-key wait asked /pet?after=<last>, advanced past a non-partial line, and cancelling it ended the request without leaving a waiter");
+    } finally {
+      captureType.GetMethod("Dispose").Invoke(capture, null);
+      listener.Stop(); fixture.Wait(5000); window.Close();
+    }
+  }
+
+  static async Task<string> ReadRequest(Stream stream) {
+    var buffer = new byte[1]; var request = new StringBuilder();
+    while (buffer[0] != (byte)'\n' || request.Length < 2 ||
+           request[request.Length - 2] != '\r' || request[request.Length - 1] != '\n') {
+      if (await stream.ReadAsync(buffer, 0, 1) == 0) break;
+      request.Append((char)buffer[0]);
+      if (request.Length > 4096) break;
+    }
+    return request.ToString();
   }
 
   static void VerifyGlobalKeys(Type type) {
