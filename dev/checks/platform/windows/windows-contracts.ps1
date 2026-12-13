@@ -179,7 +179,6 @@ function Invoke-HostCommandCheck {
     # success, a non-zero exit code, the timeout, cancellation and a checkout-shaped folder on
     # one code path; a CRLF-only protocol difference fails here instead of in the app.
     $shell = Join-Path $bundle 'shell'
-    $python = Join-Path $bundle 'card-runtime/python/python.exe'
     $lib = Join-Path $bundle 'lib'
     $compiler = Join-Path $JavaHome 'bin/javac.exe'
     $java = Join-Path $bundle 'java/bin/java.exe'
@@ -205,7 +204,7 @@ function Invoke-HostCommandCheck {
         [IO.Directory]::CreateDirectory($env:REDUCTION_DATA_DIR) | Out-Null
         [IO.Directory]::CreateDirectory($env:REDUCTION_TOOLS_DIR) | Out-Null
         & $java '-Dfile.encoding=UTF-8' -cp "$classes;$classpath" HostCommandContract `
-            --platform windows --python $python --supervisor (Join-Path $shell 'ReductionWorkspace.exe') --root $scratch
+            --platform windows --supervisor (Join-Path $shell 'ReductionWorkspace.exe') --root $scratch
         $code = $LASTEXITCODE
     } finally {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }

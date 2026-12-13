@@ -49,9 +49,6 @@ $supervisor = Join-Path $output 'ReductionWorkspace.exe'
 & (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 /optimize+ "/out:$supervisor" "/r:$(Join-Path $framework 'System.Web.Extensions.dll')" "/r:$(Join-Path $framework 'System.Core.dll')" "/r:$(Join-Path $framework 'System.IO.Pipes.dll')" (Join-Path $native 'workspace-command.cs')
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $supervisor -PathType Leaf)) { throw 'Native workspace supervisor compilation failed.' }
 
-foreach ($file in @('workspace_command.py', 'workspace_stage.py', 'workspace_paths.py')) {
-    Copy-Item -LiteralPath (Join-Path $native $file) -Destination $output
-}
 # A pinned local copy keeps packaging independent of the upstream download site.
 # Every file is still checked against the lock below, whichever source it came from.
 if (!$WorkspaceDependencyCache) { $WorkspaceDependencyCache = $env:REDUCTION_WINDOWS_SHELL_CACHE }

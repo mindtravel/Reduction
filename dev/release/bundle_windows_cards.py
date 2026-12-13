@@ -374,7 +374,6 @@ CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
 SHELL_BUNDLE = "shell"
 GIT_BUNDLE = SHELL_BUNDLE + "/git"
 GIT_LOCK = "platform/windows/git-shell.lock"
-WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py", "workspace_paths.py")
 
 
 def git_pin():
@@ -409,7 +408,6 @@ def bundle_paths():
         f"{CARD_RUNTIME_BUNDLE}/pandoc/pandoc.exe", f"{CARD_RUNTIME_BUNDLE}/pandoc/COPYRIGHT.txt",
         f"{CARD_RUNTIME_BUNDLE}/python/python.exe", f"{CARD_RUNTIME_BUNDLE}/node/node.exe",
         *[f"{SHELL_BUNDLE}/{name}" for name in SHELL_OUTPUTS],
-        *[f"{SHELL_BUNDLE}/{name}" for name in WORKSPACE_HELPERS],
         f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
         f"{GIT_BUNDLE}/LICENSE.txt",
         f"{GIT_BUNDLE}/manifest.json",
@@ -605,9 +603,6 @@ def stage_build_inputs(bundle, jar, source):
         targets[lock] = source / lock
         git_lock = layout.windows + "/git-shell.lock"
         targets[git_lock] = source / git_lock
-        for name in WORKSPACE_HELPERS:
-            helper = Path(supervisor).parent.as_posix() + "/" + name
-            targets[helper] = source / helper
     # Copy only the exact bytes bound by the compiled manifest.
     for name, target in targets.items():
         data = source_bytes(hashes, name)
@@ -742,10 +737,6 @@ def seal_bundle(bundle, channel="stable"):
             supervisor = bundle / "shell/ReductionWorkspace.exe"
             if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
                 raise ValueError("Missing compiled Windows workspace supervisor")
-            for name in WORKSPACE_HELPERS:
-                owner = layout.windows + "/native/" + name
-                if digest((bundle / "shell" / name).read_bytes()) != hashes.get(owner):
-                    raise ValueError(f"Windows workspace helper and recorded source disagree: {name}")
             lock = json.loads(source_bytes(hashes, layout.windows + "/workspace-shell.lock"))
             if {row["name"] for row in lock} != {"busybox.exe", "busybox-source.tgz"}:
                 raise ValueError("Invalid Windows workspace shell dependencies")

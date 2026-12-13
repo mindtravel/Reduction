@@ -119,10 +119,6 @@ class WindowsBuildContract(unittest.TestCase):
             with ZipFile(bundle / "lib/desktop.jar", "w"):
                 pass
             files = {"platform/windows/native/workspace-command.cs": "recorded"}
-            for name in windows.WORKSPACE_HELPERS:
-                payload = name.encode()
-                files["platform/windows/native/" + name] = windows.digest(payload)
-                (bundle / "shell" / name).write_bytes(payload)
             lock = [{"name": name, "sha256": windows.digest(name.encode())}
                     for name in ("busybox.exe", "busybox-source.tgz")]
             entry = "cmd/git.exe"

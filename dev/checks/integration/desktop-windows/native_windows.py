@@ -224,8 +224,7 @@ def verify(manifest):
 def verify_release(bundle, manifest, extract_helpers=None):
     """Check every JAR in the physical Windows ZIP or extracted release and optionally stage its helpers."""
     expected = {Path(row["path"]).name: row["sha256"] for row in manifest["classpath"] if row["distribution"]}
-    helper_names = ("workspace_command.py", "workspace_stage.py", "workspace_paths.py",
-                    "ReductionWorkspace.exe", "busybox.exe")
+    helper_names = ("ReductionWorkspace.exe", "busybox.exe")
     archive = None
     try:
         if bundle.is_dir():
@@ -321,15 +320,8 @@ def run_windows(args, scratch):
     helpers = scratch / "shell" if bundle and not args.supervisor else None
     release = verify_release(bundle, manifest, helpers) if bundle else None
     java = executable(args.java, "Java")
-    python = executable(args.workspace_python, "workspace Python")
-    supervisor = executable(args.supervisor or str(helpers / "workspace_command.py"), "workspace supervisor")
-    native = [supervisor, supervisor.with_name("workspace_stage.py"), supervisor.with_name("workspace_paths.py"),
-              supervisor.with_name("ReductionWorkspace.exe"), supervisor.with_name("busybox.exe")]
-    for helper in native:
-        if helper.suffix != ".py":
-            continue
-        key = "platform/windows/native/" + helper.name
-        require(sha(helper) == sources[key], f"Supervisor source does not match the build: {helper.name}")
+    supervisor = executable(args.supervisor or str(helpers / "ReductionWorkspace.exe"), "workspace supervisor")
+    native = [supervisor, supervisor.with_name("busybox.exe")]
     if bundle:
         for helper in native:
             require(sha(helper) == release["helperHashes"].get(helper.name), f"Supervisor does not match the release: {helper}")
@@ -340,7 +332,7 @@ def run_windows(args, scratch):
         (profile / name).mkdir()
     env = dict(os.environ, REDUCTION_ROOT=str(checkout), REDUCTION_WEB_ASSETS=str(base / "web"),
                REDUCTION_CONFIG_DIR=str(profile / "config"), REDUCTION_DATA_DIR=str(profile / "data"),
-               REDUCTION_TOOLS_DIR=str(profile / "tools"), REDUCTION_WORKSPACE_PYTHON=str(python),
+               REDUCTION_TOOLS_DIR=str(profile / "tools"),
                REDUCTION_WORKSPACE_SUPERVISOR=str(supervisor), REDUCTION_GIT=str(git),
                TMP=str(scratch), TEMP=str(scratch))
     cp = os.pathsep.join(str(child(base, row["path"])) for row in manifest["classpath"])
@@ -433,7 +425,6 @@ def main(argv):
         parser.add_argument("--temp-root", help="Short local root for isolated JVM and SQLite temporary paths")
         parser.add_argument("--java", default="java")
         parser.add_argument("--git", default=os.environ.get("REDUCTION_GIT") or "git")
-        parser.add_argument("--workspace-python", default=os.environ.get("REDUCTION_WORKSPACE_PYTHON") or sys.executable)
         parser.add_argument("--supervisor", default=os.environ.get("REDUCTION_WORKSPACE_SUPERVISOR"))
         parser.add_argument("--package", help="The actual Windows release ZIP or a complete extracted release bundle")
         parser.add_argument("--lane", choices=("all", "offline", "baseline"), default="all")

@@ -97,7 +97,7 @@ Linux 这次仍保留 bwrap 的只读挂载模型：命令只能看到宿主交�
 - Linux 监督器：`READY`/`EXIT`/`NOT_STARTED` 文字信号、`exitToken`、`outputMarker` 及其读取和超时回执分支。
 - 只测旧文字信号的用例（按测试精简标准逐条说明意图由谁覆盖）。
 
-`platform/windows/native/workspace_command.py` 已没有产品调用方；它仍被 Windows 打包脚本和旧发布检查按名字引用，删它要一起改 `dev/release/**` 和那个检查（本轮只审核）。因此本轮保留文件并在报告里标为待删；产品路径已经不再调用 `--sid`/`grant`/`run-spec`。
+Windows 旧的 Python 助手已从源码树、安装包和检查入参中删除；产品路径只启动 `ReductionWorkspace.exe`，打包只带原生助手和它需要的运行时。
 
 ## 实现入口
 

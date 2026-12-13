@@ -159,11 +159,10 @@ verify-kotlin-core.ps1 的隔离综合回归先用标准库与 JSON 独立编译
 ./gradlew :dev:checks:integration:desktop-superagent:check
 ```
 
-Windows 原生 Git 校验需从 Windows JVM 运行。将 `$bundle` 设为待验候选解包后的 `bundle` 目录，在同一 PowerShell 中运行以下命令。测试使用候选的工作区监督器、Python 和本机 Git for Windows，在临时工作区验证 Git 初始化和本地凭据拒绝。
+Windows 原生 Git 校验需从 Windows JVM 运行。将 `$bundle` 设为待验候选解包后的 `bundle` 目录，在同一 PowerShell 中运行以下命令。测试使用候选的工作区原生助手和本机 Git for Windows，在临时工作区验证 Git 初始化和本地凭据拒绝。
 
 ```powershell
-$env:REDUCTION_WORKSPACE_SUPERVISOR = Join-Path $bundle 'shell/workspace_command.py'
-$env:REDUCTION_WORKSPACE_PYTHON = Join-Path $bundle 'card-runtime/python/python.exe'
+$env:REDUCTION_WORKSPACE_SUPERVISOR = Join-Path $bundle 'shell/ReductionWorkspace.exe'
 $env:REDUCTION_GIT = (Get-Command git.exe).Source
 .\gradlew.bat :dev:checks:integration:desktop-superagent:test --tests com.mindtravel.reduction.checks.desktopsuperagent.integration.WindowsWorkspaceCommandTest
 ```

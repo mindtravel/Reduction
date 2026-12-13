@@ -6,24 +6,46 @@ runs a ticket-style shell command in the clean-machine environment, so a package
 that silently relies on the developer's Git, Python, Node or WSL fails with the
 missing component named.
 """
+import json
 from pathlib import Path
 import subprocess
 import sys
 
-import clean_machine
-
-_HERE = Path(__file__).resolve()
-_NATIVE = _HERE.parents[4] / "platform/windows/native"
-_ENV = _HERE.parents[1] / "env"
-for _path in (_NATIVE, _ENV):
-    if str(_path) not in sys.path:
-        sys.path.insert(0, str(_path))
+_ENV = Path(__file__).resolve().parents[1] / "env"
+if str(_ENV) not in sys.path:
+    sys.path.insert(0, str(_ENV))
 
 import clean_machine  # noqa: E402
-from workspace_paths import bundled_git_executable  # noqa: E402
 
 # Files the workspace launcher opens before it can run one command in a ticket.
 REQUIRED = ("busybox.exe", "ReductionWorkspace.exe", "git/manifest.json")
+
+
+def _bundled_git(runtime):
+    """Resolve the Git executable declared by ``runtime/manifest.json``."""
+    runtime = Path(runtime)
+    try:
+        data = json.loads((runtime / "manifest.json").read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            "The packaged Git manifest is missing; this package is incomplete") from error
+    except json.JSONDecodeError as error:
+        raise ValueError("The packaged Git manifest is not valid JSON") from error
+    entry = data.get("entry") if isinstance(data, dict) else None
+    if not isinstance(entry, str) or not entry:
+        raise ValueError("The packaged Git manifest lacks an executable entry")
+    if entry.startswith(("/", "\\")) or ":" in entry or "\\" in entry:
+        raise ValueError(f"The packaged Git entry escapes its runtime: {entry}")
+    parts = entry.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"The packaged Git entry escapes its runtime: {entry}")
+    root = runtime.resolve(strict=True)
+    candidate = root.joinpath(*parts).resolve()
+    if not candidate.is_relative_to(root):
+        raise ValueError(f"The packaged Git entry escapes its runtime: {entry}")
+    if not candidate.is_file():
+        raise FileNotFoundError(f"The packaged Git executable is missing: {entry}")
+    return candidate
 
 
 def _package_problems(package):
@@ -31,7 +53,7 @@ def _package_problems(package):
     problems = [name for name in REQUIRED if not (package / name).is_file()]
     if (package / "git/manifest.json").is_file():
         try:
-            bundled_git_executable(package / "git")
+            _bundled_git(package / "git")
         except (OSError, ValueError) as error:
             problems.append("git runtime: " + str(error))
     return problems
@@ -46,7 +68,7 @@ def check(package, env=None):
     if problems:
         raise clean_machine.CleanMachineError(
             "The packaged components cannot start a ticket; missing: " + ", ".join(problems))
-    return {"git": str(bundled_git_executable(Path(package) / "git")),
+    return {"git": str(_bundled_git(Path(package) / "git")),
             "shell": str(Path(package) / "busybox.exe")}
 
 
