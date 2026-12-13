@@ -4,14 +4,14 @@ import com.mindtravel.reduction.platform.desktopcommon.cards.DesktopCardPageSlic
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 
 /** Local platform operations for one explicitly composed desktop host. */
 open class DesktopCompanyPlatform(
     protected val desktop: DesktopPlatform,
-    protected val supervisors: WorkspaceSupervisorFactory,
+    protected val sandboxes: WorkspaceSandboxFactory,
 ) : CompanyPlatform {
     override val windows get() = desktop.execution.nativeWorkspacePaths
     override val configDir get() = desktop.paths.configDir
@@ -21,8 +21,6 @@ open class DesktopCompanyPlatform(
     override fun python(script: String, useConfiguredReader: Boolean) = desktop.execution.python(script, useConfiguredReader)
     override fun openFolder(folder: File) = desktop.files.openFolder(folder)
     override fun copyCardExport(file: File, usePublishedFile: Boolean) = desktop.files.copyCardExport(file, usePublishedFile)
-    override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
-        desktop.git.gitVerification(root, writable, config)
-    override fun workspaceSupervisor(): WorkspaceCommandSupervisor =
-        supervisors.create { error("This platform does not provide a Linux workspace scope") }
+    override fun workspaceSandbox(): WorkspaceSandbox =
+        sandboxes.create({ error("This platform does not provide a Linux workspace scope") }, configDir)
 }

@@ -142,11 +142,11 @@ class BetaToolStepsTest {
         }
     }
 
-    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = { WorkspaceCommandSupervisor {
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, sandbox = TestCompanyPlatform.processSandbox {
         // Authorization exits silently; a command request returns a clean exit with no output.
         ProcessBuilder("/bin/sh", "-c",
             "read line; case \"\$line\" in *\\\"argv\\\"*) printf '' ;; esac; exit 0").start()
-    } })
+    })
 
     private inner class Fixture(
         name: String,

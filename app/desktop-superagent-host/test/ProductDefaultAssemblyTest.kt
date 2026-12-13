@@ -31,7 +31,6 @@ import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.TestCompanyPlatform
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,8 +52,8 @@ import java.util.concurrent.TimeUnit
 class ProductDefaultAssemblyTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = {
-        WorkspaceCommandSupervisor { error("no shell in this test") }
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, sandbox = TestCompanyPlatform.processSandbox {
+        error("no shell in this test")
     })
 
     private class AnsweringGateway(private val done: CountDownLatch) : TestChatGateway() {

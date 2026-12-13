@@ -1,0 +1,136 @@
+# 一个沙箱接口：宿主给策略，沙箱管身份、权限和进程
+
+你在对话里说一句话，执行者要跑命令。宿主先回答两件事：在哪个文件夹里跑、这次允许写哪里；剩下的都交给沙箱：它自己确定身份、自己改权限、自己起进程、自己收进程树。Shell、Git 校验、目录检查、以后的 MCP 命令都走同一个 `run`；授权变化和启动对账都走同一个 `reconcile`。
+
+这篇文档先定形状，再让两个平台各自实现。形状在 `runtime/workspace/src/WorkspaceSandbox.kt`：
+
+```kotlin
+interface WorkspaceSandbox {
+    fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>)
+    fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
+            channel: SandboxCardChannel? = null, stillAuthorized: () -> Unit = {}): SandboxResult
+}
+```
+
+`SandboxPolicy` 只描述“这次允许写哪里”：真实 `cwd`、`writableRoots`、`readOnlyRoots`、沙箱里看到的名字（`mounts`）、`scratch`、`environment`、`timeoutMillis`。宿主不推导 SID、不读写授权清单、不知道 staging 在哪。
+
+`reconcile` 比原始方案多了 `protectedRoots`：应用自己的数据、配置和安装目录必须由宿主交进来，沙箱才知道该在哪个子目录上阻断继承。
+
+```mermaid
+flowchart LR
+  U["你发一句话"] ==> H["宿主：cwd + 可写根 + 环境 + 时限"]
+  H ==> R["WorkspaceSandbox.run"]
+  R ==> G["沙箱：身份 / 权限 / 受限令牌 / 进程树"]
+  G --> E["退出码 + 有上限的 stdout/stderr"]
+  S["保存设置 / 启动"] ==> C["WorkspaceSandbox.reconcile"]
+  C --> G
+```
+
+## 状态
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "空闲（初态）" as Idle
+  state "正在对账" as Reconciling
+  state "已登记" as Ready
+  state "运行中" as Running
+  state "停止中" as Stopping
+  state "已结束" as Finished
+  state "未启动" as Refused
+  state "登记失败" as Denied
+  [*] --> Idle
+  Idle --> Reconciling: SA01 启动或设置变化
+  Reconciling --> Ready: SA02 每个可写根真实写入成功
+  Reconciling --> Denied: SA03 某个可写根写入失败
+  Denied --> Reconciling: SA04 修复后重新对账
+  Ready --> Running: SA05 收到命令
+  Running --> Finished: SA06 命令自行结束
+  Running --> Stopping: SA07 超时 / 取消 / 撤权
+  Stopping --> Finished: SA08 进程树确认退出
+  Running --> Refused: SA09 准备失败（文件夹消失等）
+  Finished --> Running: SA10 下一条命令，复用同一 SID
+  Refused --> Ready: SA11 下一次请求
+  Finished --> Ready: SA12 交付结果
+```
+
+| 边 | 事件 | 成功/失败去向 | 能区分结果的实际证据 |
+| --- | --- | --- | --- |
+| SA01 | 启动或设置变化 | 去对账 | 宿主只交授权根、受保护根；沙箱进程被启动 |
+| SA02 | 每个可写根被真实写入验证 | 去已登记，可以跑命令 | 对每个新登记或变更的根，受限令牌真实创建、写入、删除一个临时文件成功；清单记下结果 |
+| SA03 | 某个可写根写入失败 | 去登记失败，命令不启动 | `sandbox_write_denied`，带路径、SID 和相关 ACL 条目 |
+| SA04 | 修复后重新对账 | 去对账 | 失败原因消失后，同一条根重新通过 SA02 |
+| SA05 | 收到命令 | 去运行中 | 命令进程与真实 `cwd`；写入直接落在硬盘同一路径 |
+| SA06 | 命令自行结束 | 去已结束 | 沙箱进程退出码等于命令退出码；stdout/stderr 与命令实际输出一致 |
+| SA07 | 超时 / 取消 / 撤权 | 去停止 | 宿主按记录的 PID 结束；作业对象 / cgroup 收掉整棵树 |
+| SA08 | 进程树确认退出 | 去已结束 | 沙箱进程已退出；没有残留进程；超时/取消后本来会写的文件不存在 |
+| SA09 | 准备失败 | 去未启动，交回拒绝 | 保留退出码 125 + stderr 一行 JSON `{"stage":"prepare",…}`；没有命令进程和副作用 |
+| SA10 | 下一条命令 | 去运行中，复用同一 SID | 第二次命令不重新加 ACL；启动时间不随文件数增长 |
+| SA11 | 下一次请求 | 回已登记 | 不再遍历整个目录 |
+| SA12 | 交付结果 | 回已登记 | 模型下一轮收到实测退出码、输出、`timedOut`、`truncated` |
+
+## 不变量（各有检查）
+
+1. **同一路径永远同一 SID。** 登记与令牌只调一个函数 `SidFor(规范路径)`。检查：`HostCommandContract` 在整个流程里收集出现过的 SID，只有 `f(路径)`。
+2. **ACL 只由沙箱改。** 只有 `reconcile` 和 `run` 两个入口；宿主不写 ACL。检查：宿主侧没有任何 ACL 调用，沙箱的权限改动只发生在这两个入口。
+3. **可写＝令牌带该 SID 且目标从父目录继承到同一 SID。** 可写根永远保持可继承，不因含受保护子目录而降级。检查：可写根下 `echo > new.txt`、`touch`、`mkdir -p a/b && echo > a/b/c` 成功。
+4. **只读根永远没有可写 SID。** 检查：只读根读成功、写被拒；根下不出现该路径的写条目。
+5. **受保护子目录只屏蔽该 SID，不影响根下其他新文件继承。** 只对应用自己的目录断继承并移除该 SID；不动用户文件夹原有的权限结构。检查：含受保护应用目录的根下新建仍成功，受保护目录内写被拒，目录原有非沙箱 ACL 条目逐条不变。
+6. **每个可写根在登记时被真实写入验证过。** 检查：预先制造失败（deny 或去掉继承）时 `reconcile` 返回 `sandbox_write_denied` 且带证据，命令不启动。
+7. **Git 没有特殊身份。** `git init/config/status/log/commit` 与 Shell 是同一条 `run`。检查：不再有 `--sid`/`grant`/`run-spec` 入口，Git 流程里出现的 SID 也只有 `f(路径)`。
+8. **第一条命令与后续一样快。** 每条命令（含首条）启动 < 2 秒；命令前不做准备性读写。检查：七万文件、带链接的目录里，登记单独计时，首条与复用命令都 < 2 秒。
+
+## 两个平台在“读”上的差异
+
+目标模型是“所有地方可以读，然后一部分可以写”，Windows 已经这样：命令以当前用户的受限令牌启动，读和联网就是用户自己的权限，写要过可写根的能力 SID。
+
+Linux 这次仍保留 bwrap 的只读挂载模型：命令只能看到宿主交进来的挂载名（`/workspace`、`/work`、`/input`、`/workspace-also/<名>`）。原因：bwrap 的 `--unshare-all` 同时隔离网络，改成全盘可读需要另开一套设备与挂载协议；本任务不要求 Linux 也变成全盘可读，只要求它和 Windows 共用同一个 `run`/`reconcile`、同一种“退出码即成败”的结果。文档在这里写明差异，等 Linux 执行层迁移时再统一“读”的范围。
+
+因此 `SandboxPolicy.readOnlyRoots` 在 Windows 上只用于记录与诊断（读本来不受限），在 Linux 上决定只读挂载。`mounts` 只在读受限的平台使用；Windows 用 `writableRoots` 决定令牌里的 SID。
+
+## 删除清单（本任务的净删除来源）
+
+- Windows：`--sid`、`grant`、`run-spec` 三个入口，`LegacyIdentityGuid` 的运行时用途（只保留对账里按旧清单清理）；`ApplyAccess` 的“根降成不继承再逐项补”分支。Git 校验改为普通 `git`，`GitRuntime.gitVerification` 接口与 `WslGitRuntime` 删除。
+- 宿主：`WorkspaceProcessRunner` 的 `if (windows)` 请求分叉、Linux 的每命令 `authorize` 帧、`WorkspaceBash` 与 `DesktopSuperAgent` 里的平台分叉。
+- Linux 监督器：`READY`/`EXIT`/`NOT_STARTED` 文字信号、`exitToken`、`outputMarker` 及其读取和超时回执分支。
+- 只测旧文字信号的用例（按测试精简标准逐条说明意图由谁覆盖）。
+
+`platform/windows/native/workspace_command.py` 已没有产品调用方；它仍被 Windows 打包脚本和旧发布检查按名字引用，删它要一起改 `dev/release/**` 和那个检查（本轮只审核）。因此本轮保留文件并在报告里标为待删；产品路径已经不再调用 `--sid`/`grant`/`run-spec`。
+
+## 实现入口
+
+| 谁 | 负责什么 |
+| --- | --- |
+| `CompanyPlatform.workspaceSandbox()` | 由所选桌面启动器给出 Windows 或 Linux 实例；平台差异只在这两个实现里 |
+| `WindowsWorkspaceSandbox` | 对账时加/删 ACL、真实写入自检；命令时按 `writableRoots` 组受限令牌、起进程、收作业树；卡片回调走回环 HTTP + 一次性口令 |
+| `LinuxWorkspaceSandbox` | 对账不做 ACL（bwrap 按挂载读写）；命令时把 `mounts` 交给 Python 监督器，成败只看退出码；卡片回调走一次性 Unix 套接字 |
+| `WorkspaceProcessRunner` / `WorkspaceBash` / `DesktopSuperAgent` | 只构造策略、调用接口、读结果；不再出现 `if (windows)` |
+| `WorkspaceAccess` / `DesktopCommandAccess` | 只产出授权根列表和受保护根列表 |
+
+## 验证记录（2026-12-13，Linux/WSL 本机）
+
+`:platform:windows:verifyHostCommandContract` 用同一份 Java 源码驱动真实 WSL 沙箱：
+
+```
+PASS success
+PASS nonzero
+PASS timeout
+PASS cancel
+PASS git
+NOT-RUN readOutside: this platform does not model this case
+NOT-RUN writeOutside: this platform does not model this case
+NOT-RUN readonly: this platform does not model this case
+NOT-RUN network: this platform does not model this case
+PASS checkout
+     checkout: 70000 files, registration 0 ms, first command 112 ms, reused 124 ms
+PASS card
+PASS prepare
+PASS newEntries
+NOT-RUN protected: this platform does not model this case
+NOT-RUN capability: this platform does not model this case
+PASS ticket
+NOT-RUN selfCheck: this platform does not model this case
+PASS all 10 host command cases on linux
+```
+
+`:dev:checks:integration:desktop-superagent:test` 94 条通过、1 条跳过（此前的 42 条失败全部恢复）；`ticket-workspace.py` 8 条通过。Windows 的 17 条见 [Windows 原地工作区](windows-workspace-sandbox.md)。

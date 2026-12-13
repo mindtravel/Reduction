@@ -8,11 +8,10 @@ import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
-import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.LinuxDesktopExecution
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
 
@@ -31,8 +30,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
     override val account: AccountRuntime get() = this
     override val accountSupported = false
     override val browser: BrowserRuntime get() = this
-    override val git: GitRuntime get() = WslGitRuntime
-    override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = WslCompanyPlatform(this, supervisors)
+    override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = WslCompanyPlatform(this, supervisors)
     override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = false

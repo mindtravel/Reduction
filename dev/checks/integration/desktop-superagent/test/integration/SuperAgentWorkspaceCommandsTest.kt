@@ -159,8 +159,8 @@ class SuperAgentWorkspaceCommandsTest {
         assertTrue(error is WorkspaceCommandFailed);assertNotEquals(1,(error as WorkspaceCommandFailed).result.exitCode)
     }
     @Test fun stdoutAndStderrStayBoundedWithoutDeadlockingTheChild() = Fixture().use { h->
-        await(h.prepare("python3 -c 'import sys;sys.stdout.write(\"o\"*2097152);sys.stderr.write(\"e\"*131072)'"))
-        val record=h.records.single();assertEquals(1 shl 20,record.stdout.length);assertEquals(1 shl 16,record.stderr.length)
+        await(h.prepare("python3 -c 'import sys;sys.stdout.write(\"o\"*2097152);sys.stderr.write(\"e\"*2097152)'"))
+        val record=h.records.single();assertEquals(1 shl 20,record.stdout.length);assertEquals(1 shl 20,record.stderr.length)
         assertTrue(record.stdoutTruncated);assertTrue(record.stderrTruncated);assertTrue(record.processTreeExited)
     }
     @Test fun truncatedGitScopeOutputCannotPassVerification() = Fixture().use { h->

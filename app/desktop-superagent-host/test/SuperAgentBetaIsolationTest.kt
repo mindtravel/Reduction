@@ -63,11 +63,11 @@ class SuperAgentBetaIsolationTest {
 
     private val plugin = SuperAgentBetaHarnessPlugin()
 
-    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, supervisor = { WorkspaceCommandSupervisor {
+    private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root, sandbox = TestCompanyPlatform.processSandbox {
         // Authorization exits silently; a command request returns a clean exit with no output.
         ProcessBuilder("/bin/sh", "-c",
             "read line; case \"\$line\" in *\\\"argv\\\"*) printf '' ;; esac; exit 0").start()
-    } })
+    })
 
     /** Answers every master turn with one structured reply that names its own instance. */
     private class MarkerGateway(private val marker: String) : TestChatGateway() {

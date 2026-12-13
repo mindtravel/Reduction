@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.runtime.platform
 
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 import java.net.URI
 
@@ -10,10 +10,6 @@ fun interface PlatformPaths {
 }
 
 interface PlatformProcesses : PlatformPaths
-
-interface GitRuntime {
-    fun gitVerification(root: String, writable: Boolean, config: List<String>): List<String>
-}
 
 interface CardRuntime : PlatformPaths {
     val cardProgramDirectory: File
@@ -34,15 +30,15 @@ interface AccountRuntime {
     fun protectSettings(value: String, decrypt: Boolean): String
 }
 
-fun interface WorkspaceSupervisorFactory {
-    fun create(startLinuxScope: (String) -> Process): WorkspaceCommandSupervisor
+fun interface WorkspaceSandboxFactory {
+    fun create(startLinuxScope: (String) -> Process, configDir: File): WorkspaceSandbox
 }
 
-interface CompanyPlatform : PlatformProcesses, CardRuntime, GitRuntime {
+interface CompanyPlatform : PlatformProcesses, CardRuntime {
     val windows: Boolean
     val configDir: File
     fun openFolder(folder: File)
-    fun workspaceSupervisor(): WorkspaceCommandSupervisor
+    fun workspaceSandbox(): WorkspaceSandbox
 }
 
 /**

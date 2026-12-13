@@ -1,11 +1,11 @@
 package com.mindtravel.reduction.platform.windows.host
 
-import com.mindtravel.reduction.platform.windows.WindowsWorkspaceCommandSupervisorFactory
+import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandboxFactory
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.LinuxCompanyPlatform
 import com.mindtravel.reduction.runtime.platform.LinuxDesktopExecution
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import java.util.ServiceLoader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,8 +18,8 @@ class WindowsPlatformDiscoveryTest {
         assertEquals(WindowsDesktopPlatform::class.java, platform.javaClass)
         assertTrue(platform.execution.nativeWorkspacePaths)
         assertFalse(platform.execution is LinuxDesktopExecution)
-        val supervisor = ServiceLoader.load(WorkspaceSupervisorFactory::class.java).single()
-        assertEquals(WindowsWorkspaceCommandSupervisorFactory::class.java, supervisor.javaClass)
+        val supervisor = ServiceLoader.load(WorkspaceSandboxFactory::class.java).single()
+        assertEquals(WindowsWorkspaceSandboxFactory::class.java, supervisor.javaClass)
         assertFalse(platform.company(supervisor) is LinuxCompanyPlatform)
     }
 }

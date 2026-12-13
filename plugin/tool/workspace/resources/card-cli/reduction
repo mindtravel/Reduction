@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import socket
 import sys
 
 USAGE = """reduction card read NAME_OR_ID
@@ -25,9 +26,18 @@ if argv[1] in ("create", "edit"):
         sys.exit("CLI input exceeds 4 MiB; split the operation")
 with open("/tmp/.card-rpc-lock", "a") as lock:
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-    with os.fdopen(4, "wb", closefd=False) as request:
-        request.write((json.dumps(frame, ensure_ascii=False) + "\n").encode())
-    with os.fdopen(3, "rb", closefd=False) as response:
-        reply = json.loads(response.readline())
+    channel = os.environ.get("REDUCTION_CARD_SOCKET")
+    if channel:
+        frame["token"] = os.environ.get("REDUCTION_CARD_TOKEN", "")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.connect(channel)
+            client.sendall((json.dumps(frame, ensure_ascii=False) + "\n").encode())
+            with client.makefile("rb") as response:
+                reply = json.loads(response.readline())
+    else:
+        with os.fdopen(4, "wb", closefd=False) as request:
+            request.write((json.dumps(frame, ensure_ascii=False) + "\n").encode())
+        with os.fdopen(3, "rb", closefd=False) as response:
+            reply = json.loads(response.readline())
 print(reply["text"], file=sys.stdout if reply["ok"] else sys.stderr)
 sys.exit(0 if reply["ok"] else 1)
