@@ -6,6 +6,20 @@
 
 ## 主题来源与消息
 
+长回答还在朗读时，即使气泡的普通展示时间已到，也要等这条回答读完。手动关闭一直有效。朗读其他内容不会替旧回答续时。开始录音会静默停播，这时不会收到界面停止通知，所以宿主直接读取语音控制器当前播放的身份。
+
+```mermaid
+stateDiagram-v2
+    state "无播放" as quiet
+    state "正在播放" as playing
+    [*] --> quiet
+    quiet --> playing: PA01 播放器实际开始
+    playing --> quiet: PA02 播放器完成<br/>PA03 停止或重置<br/>PA04 播放失败
+    playing --> playing: PA05 忽略旧播放回调
+```
+
+PA03 的旧实现依赖界面事件，静默停播后仍显示朗读中。用隔离播放器触发开始、结束和静默停止，读取播放身份。宿主用回答与播放身份比对生成 `readingLine`。窗口在同一行仍被朗读时暂停自动收起，结束后沿用原截止时间。
+
 网页加载应用的 `css/app.css` 基础 token、生成的 `css/skins.css` 和 `js/core/skin-catalog.js`。皮肤 ID 从安装目录解析，未安装或无效的 ID 使用目录声明的 `fallback`，不修改用户已经保存的偏好。外层背景、文字与边框使用该皮肤已有的 `pet.surface`、`pet.ink`、`pet.border`；其余排版和 CARD 样式仍由皮肤包提供，不另建颜色对照表。
 
 外层维护 `document.documentElement.dataset.skin`，CARD 使用现有主题绑定随它更新。不得对 iframe 写死 `color-scheme: dark`，也不得用重新挂载正文实现换肤。
@@ -81,6 +95,10 @@ stateDiagram-v2
 
 ## 气泡内阅读卡片
 
+卡片还没读完就关掉气泡，或者开始下一次录音，网页应立即撤销读取。即使旧请求随后失败，也不会弹出主面板。仅为打开外部链接而暂时隐藏时，保留原阅读位置。
+
+原生窗口用更高的版本发送 `{type: "dismiss", version}`。阅读器取消正文转换与卡片请求，卸载两个页面并停止测量。迟到的关闭消息不能清空下一条回答。RC06 的旧实现只隐藏窗口，慢请求仍会挂载旧卡片。
+
 点回答中的卡片名，就地展开只读正文。返回时保留原回答的选区和阅读位置。编辑仍交给主面板。宿主未提供预览、卡片已失效或读取失败时，沿用原有的卡片跳转。只接受当前回复中可信的点击，迟到的结果不能覆盖新回答。
 
 ```mermaid
@@ -88,12 +106,16 @@ stateDiagram-v2
     state "阅读回复" as reply
     state "读取卡片" as loading
     state "阅读卡片" as card
+    state "已关闭" as closed
     [*] --> reply
     reply --> loading: RC01 点击卡片
     loading --> card: RC02 身份匹配并完成渲染
     loading --> reply: RC03 无法预览转交宿主
     card --> reply: RC04 返回原回复
     loading --> reply: RC05 新回复取代旧请求
+    loading --> closed: RC06 关闭时取消读取
+    card --> closed: RC07 关闭时卸载卡片
+    closed --> reply: RC08 显示下一条回复
 ```
 
 以真实点击、卡片 ID、原 iframe 身份、滚动位置、宿主回执及迟到响应后的正文为证据。切换皮肤不重新读取卡片。

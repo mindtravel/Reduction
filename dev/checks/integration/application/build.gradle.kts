@@ -56,6 +56,7 @@ tasks.processTestResources { filePermissions { unix("rw-r--r--") } }
 tasks.test {
     // The attachment boundary test builds a wire string too large for the default 512 MiB worker heap.
     maxHeapSize = "1536m"
+    inputs.files(rootProject.file("docs/platform/windows/pet-reply.md"), file("pet-playback.mjs"))
     dependsOn(":plugin:standard:cards:format:prepareCardBrowserDependencies")
     dependsOn(rootProject.tasks.named("assembleWebAssets"))
     systemProperty("reduction.webAssets", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)

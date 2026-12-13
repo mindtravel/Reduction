@@ -914,7 +914,7 @@ class ReplyBox {
   }
 
   void SendCard() {
-    if (!cardReady || fallback || renderState != RenderState.Text) return;
+    if (!cardReady || live || fallback || renderState != RenderState.Text) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
     cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true}));
   }
@@ -934,19 +934,29 @@ class ReplyBox {
     });
   }
 
+  void BeginText(bool listening, bool withChoices) {
+    renderTimeout.Stop();
+    version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
+    live = listening; liveFloor = 0; kept = false;
+    answer.MaxLength = 0;
+    sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
+    replies.Visibility = replyScroll.Visibility = withChoices ? Visibility.Visible : Visibility.Collapsed;
+    options.Children.Clear(); answer.Clear();
+    cardView.Visibility = Visibility.Collapsed; text.Visibility = Visibility.Visible;
+    if (listening) DismissPage();
+  }
+
+  void DismissPage() {
+    if (cardReady && cardView.CoreWebView2 != null)
+      cardView.CoreWebView2.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer()
+        .Serialize(new { type = "dismiss", version = version }));
+  }
+
   /// Shows words that are still being heard. They change several times a second, so they stay plain text
   /// in a box that keeps its size: nothing is rendered again, swapped or made smaller while they change.
   public void Hear(string words) {
-    if (!live) {
-      answer.MaxLength = 0;
-      renderTimeout.Stop();
-      version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
-      sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
-      replies.Visibility = replyScroll.Visibility = Visibility.Collapsed;
-      options.Children.Clear(); answer.Clear();
-      cardView.Visibility = Visibility.Collapsed; text.Visibility = Visibility.Visible;
-      live = true; liveFloor = 0; kept = false;
-    } else if (text.Text == words) return;
+    if (!live) BeginText(true, false);
+    else if (text.Text == words) return;
     setting = true; text.Text = words; setting = false;
     until = DateTime.Now.AddSeconds(600);
     if (!LayoutReply()) return;
@@ -957,13 +967,7 @@ class ReplyBox {
   public void LimitAnswer() { answer.MaxLength = 2000; }
 
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
-    live = false;
-    answer.MaxLength = 0;
-    version++; renderState = RenderState.Text; fallback = false; renderedHeight = 0;
-    sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
-    cardView.Visibility = Visibility.Collapsed;
-    replies.Visibility = replyScroll.Visibility = choices == null ? Visibility.Collapsed : Visibility.Visible;
-    options.Children.Clear(); answer.Clear();
+    BeginText(false, choices != null);
     if (choices != null) foreach (object item in choices) {
       string value = item as string;
       if (String.IsNullOrWhiteSpace(value)) continue;
@@ -973,14 +977,13 @@ class ReplyBox {
       options.Children.Add(choice);
     }
     setting = true; text.Text = words; setting = false;
-    text.Visibility = Visibility.Visible;
-    text.ScrollToHome(); kept = false;
+    text.ScrollToHome();
     until = DateTime.Now.AddSeconds(seconds);
     // Keep the plain-text fallback visible until the rendered document reports its size.
     cardView.Height = 1; cardView.Visibility = Visibility.Hidden;
     if (!LayoutReply()) return;
     if (!Window.IsVisible) Window.Show();
-    renderTimeout.Stop(); renderTimeout.Start();
+    renderTimeout.Start();
     if (cardView.Source == null) cardView.Source = cardPage;
     else if (cardLoadFailed && cardView.CoreWebView2 != null) cardView.CoreWebView2.Reload();
     else SendCard();
@@ -991,6 +994,7 @@ class ReplyBox {
     renderTimeout.Stop(); renderState = RenderState.Hidden; version++;
     kept = live = false;
     Window.Hide();
+    DismissPage();
   }
 
   public void ResumeAfterBrowser() {
@@ -1667,6 +1671,8 @@ class Pet {
 
   string url, api, placeFile, panelData;
   long lineId = -1;
+  long? bubbleLine;
+  bool readingLine;
   long petWaitSeen = -1;                                         // newest line the held request has already been given
   bool waitingForPet; HttpWebRequest petWait; int petWaitGeneration; PetCaptureClient capture;
   PetAnnotation annotation;
@@ -2081,7 +2087,7 @@ class Pet {
 
     poll.Interval = TimeSpan.FromMilliseconds(350);
     poll.Tick += delegate {
-      box.Tick(state == "listening"); ReadKeys(true); ReadGestures(true);
+      box.Tick(state == "listening" || readingLine); ReadKeys(true); ReadGestures(true);
       UpdateParking();
       if (capture != null && capture.Listening) {
         // While the key is held one request stays open until the host has another line.
@@ -2308,6 +2314,7 @@ class Pet {
 
   void Heard(Dictionary<string, object> now) {
     if (lifetime != PetLifetime.Running) return;
+    readingLine = false;
     object reportedState, reportedLine;
     bool connected = now != null && now.TryGetValue("state", out reportedState) && reportedState is string &&
       now.ContainsKey("lineId") && now.TryGetValue("line", out reportedLine) && reportedLine is string;
@@ -2376,8 +2383,13 @@ class Pet {
         object choices; now.TryGetValue("choices", out choices);
         box.Say(line, 120, choices as System.Collections.IEnumerable ?? new string[0]);
         if (displayedQuestion != null) box.LimitAnswer();
-      } else Say(line, 0);
+      } else if (!String.IsNullOrEmpty(line)) {
+        Say(line, 0);
+        bubbleLine = id;
+      }
     }
+    object reading;
+    readingLine = bubbleLine == id && now.TryGetValue("readingLine", out reading) && Object.Equals(reading, true);
   }
 
   void SubmitPetAnswer(string value, Action<bool> done) {
@@ -2405,6 +2417,8 @@ class Pet {
     bool reply = seconds <= 0;
     if (reply) seconds = Math.Min(40, Math.Max(4, text.Length * 0.25));
     displayedQuestion = null;
+    bubbleLine = null;
+    readingLine = false;
     box.Say(text, seconds);
   }
 
@@ -2414,6 +2428,8 @@ class Pet {
     if (string.IsNullOrEmpty(text)) return;
     OpenPet();
     displayedQuestion = null;
+    bubbleLine = null;
+    readingLine = false;
     box.Hear(text);
   }
 

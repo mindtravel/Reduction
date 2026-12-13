@@ -22,7 +22,10 @@ const labels={
 const {machine}=await readDocumentedMachine(new URL('../../../../docs/platform/windows/pet-reply.md',import.meta.url),
   {section:'回复渲染状态机',labels});
 const {machine:reader}=await readDocumentedMachine(new URL('../../../../docs/platform/windows/pet-reply.md',import.meta.url),
-  {section:'气泡内阅读卡片',labels:{RC01:'点击卡片',RC02:'身份匹配并完成渲染',RC03:'无法预览转交宿主',RC04:'返回原回复',RC05:'新回复取代旧请求'}});
+  {section:'气泡内阅读卡片',labels:{
+    RC01:'点击卡片',RC02:'身份匹配并完成渲染',RC03:'无法预览转交宿主',RC04:'返回原回复',
+    RC05:'新回复取代旧请求',RC06:'关闭时取消读取',RC07:'关闭时卸载卡片',RC08:'显示下一条回复'
+  }});
 const collected=await collectWebAssets();
 const skinFiles=skinAssets();
 const catalog=JSON.parse(skinFiles['skin-catalog.json']);
@@ -282,7 +285,7 @@ try{
   await send({version:6,words:'NOTES',skin:'white_minimal',previewCards:true});
   await release('NOTES');await shown(6,'西湖');
   const original=await (await page.$('main iframe')).contentFrame();
-  const clickCard=()=>original.click('a[href="#card=walk"]');
+  const clickCard=async()=> (await (await page.$('main iframe')).contentFrame()).click('a[href="#card=walk"]');
   await page.screenshot({path:path.join(out,'reply.png')});
   responseMode='late';await clickCard();await observed('RC01','loading');
   await releasePreview();await observed('RC02','card');await settle();
@@ -299,6 +302,22 @@ try{
   await send({version:7,words:'NEXT',previewCards:true});await release('NEXT');await shown(7,'西湖');
   await releasePreview();await settle();await observed('RC05','reply');
   assert.equal(await page.$('#readerContent iframe'),null);
+  await clickCard();await observed('RC01','loading');
+  const beforeClose=await page.evaluate(()=>window.__petMessages.length);
+  await send({type:'dismiss',version:8});
+  await releasePreview();await settle();
+  const documents = 'main iframe, #readerContent iframe';
+  assert.equal(await page.$(documents),null,'pet-reply.md RC06: closed reader retained a document');
+  await observed('RC06','closed');
+  assert.deepEqual(await page.evaluate(i=>window.__petMessages.slice(i),beforeClose),[]);
+  await send({version:9,words:'NEXT',previewCards:true});await release('NEXT');await shown(9,'西湖');
+  await observed('RC08','reply');
+  await clickCard();await observed('RC01','loading');
+  await releasePreview();await observed('RC02','card');
+  await send({type:'dismiss',version:8});
+  assert(await page.$('#readerContent iframe'),'An old dismissal removed a newer card');
+  await send({type:'dismiss',version:10});await observed('RC07','closed');
+  assert.equal(await page.$(documents),null);
   reader.verifyTrace(trace);reader.verifyCoverage([trace]);
   async function releasePreview(){
     const deadline=Date.now()+4000;

@@ -8,6 +8,7 @@ const catalog = globalThis.ReductionSkinCatalog;
 const skins = new Map((catalog?.skins || []).map(skin => [skin.id, skin]));
 let activeSkin = catalog?.fallback;
 let current = 0;
+let conversion;
 let sizing;
 let renderedDocument;
 const reader = /** @type {HTMLElement} */ (document.getElementById('reader'));
@@ -170,17 +171,26 @@ channel.addEventListener('message', async ({data}) => {
     if (version === current && typeof data.skin === 'string') applySkin(data.skin);
     return;
   }
-  if (version <= current || typeof words !== 'string') return;
+  const dismiss = data.type === 'dismiss';
+  if (version <= current || (!dismiss && typeof words !== 'string')) return;
   current = version;
+  conversion?.abort();
   returnToReply();
   sizing?.disconnect();
   renderedDocument = undefined;
+  target.replaceChildren();
+  if (dismiss) {
+    root.dataset.reader = 'closed';
+    state('idle');
+    return;
+  }
+  conversion = new AbortController();
   state('loading');
   try {
     if (!applySkin(typeof data.skin === 'string' ? data.skin : activeSkin)) throw Error('Installed skin catalogue is unavailable');
     const response = await fetch('/bridge/importCard', {
       method: 'POST', headers: {'Content-Type': 'application/json', 'X-Reduction': '1'},
-      body: JSON.stringify([words])
+      body: JSON.stringify([words]), signal: conversion.signal
     });
     if (!response.ok) throw Error('Reply conversion failed');
     const {result} = await response.json();

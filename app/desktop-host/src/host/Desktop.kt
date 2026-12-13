@@ -511,21 +511,16 @@ class Desktop(
     private val sync = SealedPersonalExchange(personalStore)
 
     // ── the pet: the small figure on the desktop that stands for all this ────
-    @Volatile private var petSpeaking = false
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)
-    @Volatile private var petLine = ""
-    @Volatile private var petLineId = 0L
-
-    @Volatile private var petKind = "say"
+    private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?)
+    private var petLine = PetLine(0L, "", "say", null)
     @Volatile private var petReview: Pair<String, String>? = null
     private val petWait = Object()
 
     /** [kind] is "say" for something to read, "dictation" for text the pet is to put on the clipboard. */
-    @Synchronized private fun petSays(line: String, kind: String = "say") {
-        petLine = line.trim()
-        petKind = kind
-        petLineId++
-        synchronized(petWait) { petWait.notifyAll() }
+    private fun petSays(line: String, kind: String = "say", replyId: String? = null) = synchronized(petWait) {
+        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId)
+        petWait.notifyAll()
     }
 
     /**
@@ -534,30 +529,28 @@ class Desktop(
      * arrives or after about 25 seconds.
      */
     private fun petState(after: Long? = null): String {
-        if (after != null) {
-            val deadline = System.currentTimeMillis() + 25_000L
-            synchronized(petWait) {
-                while (petLineId == after) {
+        val line = synchronized(petWait) {
+            if (after != null) {
+                val deadline = System.currentTimeMillis() + 25_000L
+                while (petLine.id == after) {
                     val left = deadline - System.currentTimeMillis()
                     if (left <= 0) break
                     petWait.wait(left)
                 }
             }
+            petLine
         }
-        return petSnapshot()
-    }
-
-    /** One line with its own id and kind: read together, so a new line arriving meanwhile cannot mix in. */
-    @Synchronized private fun petSnapshot(): String {
+        val playback = speech.playingId
         val skin = currentPetSkin
         return JSONObject().put("choices", JSONArray())
         .put("state", when {
             petListening -> "listening"
-            petSpeaking -> "speaking"
+            playback != null -> "speaking"
             chat.isBusy() -> "thinking"
             else -> "idle"
         })
-        .put("line", petLine).put("lineId", petLineId).put("kind", petKind).put("skin", skin)
+        .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
+        .put("readingLine", playback != null && playback == line.replyId)
         .apply {
             installedSkins?.petAppearance(skin)?.let { palette ->
                 fun color(value: Int) = String.format(java.util.Locale.ROOT, "#%06X", value and 0xffffff)
@@ -681,14 +674,10 @@ class Desktop(
                     val name = event.name
                     petReview = java.util.UUID.randomUUID().toString() to name
                 }
-                is NativeEvent.TtsStart -> petSpeaking = true
-                is NativeEvent.TtsDone, is NativeEvent.TtsStopped, is NativeEvent.TtsError -> petSpeaking = false
-                is NativeEvent.ChatAborted -> { petSpeaking = false }
                 is NativeEvent.ChatDone -> {
-                    petSays(event.full.ifBlank { conversation.speechForReply(event.id).orEmpty() })
+                    petSays(event.full.ifBlank { conversation.speechForReply(event.id).orEmpty() }, replyId = event.id)
                 }
                 is NativeEvent.ChatError -> {
-                    petSpeaking = false
                     petSays(event.message)
                 }
                 else -> Unit
@@ -704,7 +693,7 @@ class Desktop(
         }
         conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {
-                petSays(text)
+                petSays(text, replyId = id)
                 speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
             }
         }
