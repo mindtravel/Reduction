@@ -16,7 +16,8 @@ try {
     '../../checks/plugin/standard/ui/contracts/bridge.type-test.ts'], { cwd, stdio: 'inherit' });
   const bridge = new URL('../../../plugin/standard/ui/resources/js/core/bridge-contract.js', import.meta.url);
   if (!readFileSync(join(output, 'bridge-contract.js')).equals(readFileSync(bridge))) throw new Error('Bridge contract is out of date');
-  execFileSync(process.execPath, ['../../checks/plugin/standard/ui/contracts/check-bridge.mjs'], { cwd, stdio: 'inherit' });
+  if (!process.env.REDUCTION_WEB_ASSETS) throw new Error('Set REDUCTION_WEB_ASSETS to the generated web assets directory');
+  execFileSync(process.execPath, ['../../checks/plugin/standard/ui/contracts/check-bridge.mjs', process.env.REDUCTION_WEB_ASSETS], { cwd, stdio: 'inherit' });
   const nativeEvents = new URL('../../../plugin/standard/ui/resources/js/core/native-events.js', import.meta.url);
   if (!readFileSync(join(output, 'native-events.js')).equals(readFileSync(nativeEvents))) throw new Error('Native event contract is out of date');
   const hostPayload = new URL('../../../plugin/standard/ui/resources/js/core/host-payload.js', import.meta.url);

@@ -1,11 +1,12 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
+import {currentAssets} from '../../../support/browser/read-asset.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
-import { decodeAppearance } from '../../../../../build/generated/webAssets/js/core/host-payload.js';
-import { checkBridgeArgs, checkBridgeResult } from '../../../../../build/generated/webAssets/js/core/bridge-contract.js';
+const { decodeAppearance } = await importSource('js/core/host-payload.js');
+const { checkBridgeArgs, checkBridgeResult } = await importSource('js/core/bridge-contract.js');
 
-const source = readFileSync(new URL('../../../../../build/generated/webAssets/js/core/appearance.js', import.meta.url), 'utf8')
+const source = (await currentAssets()).get('js/core/appearance.js').toString('utf8')
   .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '') +
   '\nglobalThis.api = {setSkin, setLanguage, restoreAppearance};';
 

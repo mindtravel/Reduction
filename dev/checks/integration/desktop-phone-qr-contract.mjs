@@ -1,15 +1,15 @@
 import {repositoryRoot} from '../support/repository.cjs';
+import {currentAssets} from '../support/browser/read-asset.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import jsQR from 'jsqr';
 import puppeteer from 'puppeteer-core';
 
 const repo = repositoryRoot(import.meta.url);
 const output = path.resolve(process.argv[2] || path.join(repo, 'dev/checks/plugin/standard/ui/screenshots/desktop-phone-qr'));
-const assets = path.resolve(process.argv[3] || path.join(repo, 'build/generated/webAssets'));
+const assets = await currentAssets();
 await fs.mkdir(output, {recursive: true});
 const syntheses = ['01', 'ab', '23', '79', 'ce', '21', '90'].map(pair => pair.repeat(16));
 const peer = '0'.repeat(64);
@@ -67,14 +67,12 @@ const server = http.createServer(async (req, res) => {
     res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>手机配对</title><link rel="stylesheet" href="/css/app.css"><style>html{--panel:#f7f6f1;--text:#202020;--border:#999} html.dark{--panel:#252525;--text:#eee}</style><body class="desktop-client"><button id="desktopPhoneAssistant">手机委派授权</button><script type="module">import {start} from "/js/features/settings/desktop-phone-assistant.js";start();window.fixtureReady=true;</script></body></html>');
     return;
   }
-  const file = path.resolve(assets, '.' + decodeURIComponent(url.pathname));
-  if (!file.startsWith(assets + path.sep)) { res.writeHead(403).end(); return; }
-  try {
-    const type = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css'};
-    const bytes = await fs.readFile(file);
-    res.writeHead(200, {'Content-Type': type[path.extname(file)] || 'application/octet-stream'});
-    res.end(bytes);
-  } catch { res.writeHead(404).end(); }
+  const key = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+  const bytes = assets.get(key);
+  if (!bytes) { res.writeHead(404).end(); return; }
+  const type = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css'};
+  res.writeHead(200, {'Content-Type': type[path.extname(key)] || 'application/octet-stream'});
+  res.end(bytes);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;

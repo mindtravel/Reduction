@@ -1,7 +1,8 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {CardWriteQueue} from '../../../../../build/generated/webAssets/js/features/cards/card-write-queue.js';
-import {classifyCardWriteReceipt} from '../../../../../build/generated/webAssets/js/features/cards/card-write-contract.js';
+const {CardWriteQueue} = await importSource('js/features/cards/card-write-queue.js');
+const {classifyCardWriteReceipt} = await importSource('js/features/cards/card-write-contract.js');
 
 test('unknown and inherited property names are unconfirmed and never consume the persisted request',()=>{
  for(const status of ['future-status','constructor','toString','__proto__']){

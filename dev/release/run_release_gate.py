@@ -32,8 +32,11 @@ def quick(repo, evidence):
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)
+    env = _environment(repo, None, None)
+    # Quick UI reads the current sources; never let a stale generated tree win.
+    env.pop("REDUCTION_WEB_ASSETS", None)
     subprocess.run(internal_build.quick_ui_command(target), cwd=repo,
-                   env=_environment(repo, None, None), check=True)
+                   env=env, check=True)
     internal_build.verify_quick_report(target)
 
 

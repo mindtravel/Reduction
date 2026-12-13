@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
+import {sourceVmFile} from '../../support/browser/source-modules.mjs';
 
 const proxy = readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js', import.meta.url), 'utf8');
-const mountedProxy = fileURLToPath(new URL('../../../../build/generated/webAssets/desktop.js', import.meta.url));
+const mountedProxy = sourceVmFile('desktop.js');
 const settle = async () => { for(let i=0;i<15;i++) await new Promise(resolve => setImmediate(resolve)); };
 const response = value => ({ok:true,json:async()=>value});
 const failure = error => ({ok:false,json:async()=>({error})});

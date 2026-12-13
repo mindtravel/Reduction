@@ -1,4 +1,5 @@
 import {repositoryRoot} from '../support/repository.cjs';
+import {currentAssets} from '../support/browser/read-asset.mjs';
 // Exercise the shipped web UI against the Java host from this build. Only the negative control intercepts a bridge response.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -119,7 +120,7 @@ async function checkAssets(host) {
     const res = await fetch(host.base + '/' + name, {signal:AbortSignal.timeout(5000)});
     assert.equal(res.status, 200, name);
     const bytes = Buffer.from(await res.arrayBuffer());
-    let source = (await fs.readFile(path.join(root, 'build/generated/webAssets', name), 'utf8')).replaceAll('\r\n','\n');
+    let source = (await currentAssets()).get(name).toString('utf8').replaceAll('\r\n','\n');
     if (name === 'index.html') {
       // The desktop host adds its bridge, stylesheet and icon to the shared phone page.
       source = source.replace('</head>', '<link rel="icon" href="./icon.png" />\n<link rel="stylesheet" href="./desktop.css" />\n<script src="./desktop.js"></script>\n</head>');

@@ -1,7 +1,8 @@
+import {importSource} from '../../support/browser/source-modules.mjs';
+import {currentAssets} from '../../support/browser/read-asset.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { MODEL_PLUGIN_CATALOG } from '../../../../build/generated/webAssets/js/core/settings-template.js';
+const { MODEL_PLUGIN_CATALOG } = await importSource('js/core/settings-template.js');
 
 const providerChoices = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles)
   .map(profile => [profile.id, profile.label]), ['custom', '自定义']];
@@ -9,7 +10,7 @@ const providerChoices = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }
 // Exercise the shipped phone HTML without the desktop host's injected CSS and scripts.
 // The isolated host supplies persisted settings, appearance and activity records.
 async function usePhonePage(page, host) {
-  const html = await readFile(new URL('../../../../build/generated/webAssets/index.html', import.meta.url), 'utf8');
+  const html = (await currentAssets()).get('index.html').toString('utf8');
   await page.setRequestInterception(true);
   page.on('request', request => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame() && new URL(request.url()).origin === host) {

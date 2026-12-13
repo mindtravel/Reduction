@@ -234,38 +234,24 @@ async function ensureDependencies() {
   };
 }
 
-async function ensureAssets() {
-  const index = path.join(repo, 'build/generated/webAssets/index.html');
-  if (existsSync(index)) return {ready: true, notes: ['generated web assets present'], evidence: []};
-  const result = await execute('prepare', 'bash',
-    bash('. dev/build/env.sh >/dev/null 2>&1; exec "${GRADLE:-./gradlew}" "$@"'),
-    {env: baseEnv, log: 'assemble-web-assets.log'});
-  return {
-    ready: existsSync(index),
-    notes: [result.code === 0 && existsSync(index) ? 'generated web assets produced' : 'generated web assets unavailable'],
-    evidence: [relative(result.logPath)]
-  };
-}
-
 async function prepare() {
   await fs.rm(output, {recursive: true, force: true});
   await fs.mkdir(path.join(output, 'evidence'), {recursive: true});
   const dependencies = await ensureDependencies();
-  const assets = await ensureAssets();
-  const notes = [...dependencies.notes, ...assets.notes];
+  const notes = [...dependencies.notes];
   if (chrome) notes.push('browser: ' + chrome);
   else notes.push('browser executable not found; browser steps will be skipped');
   return {
     id: 'prepare',
     title: '隔离夹具准备',
-    coverage: '临时输出目录、浏览器依赖和生成的 Web 资源；不创建模拟器或修改个人库。',
+    coverage: '临时输出目录和浏览器依赖；不创建模拟器或修改个人库。',
     status: 'passed',
     command: [],
     exitCode: 0,
     durationMs: 0,
     detail: notes.join('; '),
-    evidence: [...(dependencies.evidence || []), ...(assets.evidence || [])],
-    prerequisites: {browser: dependencies.ready && assets.ready && Boolean(chrome)}
+    evidence: [...(dependencies.evidence || [])],
+    prerequisites: {browser: dependencies.ready && Boolean(chrome)}
   };
 }
 

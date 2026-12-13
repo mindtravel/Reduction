@@ -16,7 +16,6 @@
 
 ```bash
 npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
-node dev/build/assemble-web-assets.mjs build/generated/webAssets
 npm run preview --prefix dev/checks
 ```
 

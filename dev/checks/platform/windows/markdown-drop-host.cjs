@@ -33,6 +33,7 @@ function scannedPdf() {
 
 async function main() {
   const {verifyAttachmentSaveTraces}=await import('../../plugin/standard/ui/attachment-save.mjs');
+  const {currentAssets}=await import('../../support/browser/read-asset.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'reduction-markdown-host-'));
   const library = process.env.REDUCTION_TEST_LIBRARY || path.join(repo,'platform/windows/build/install/reduction/lib');
   const java = process.env.REDUCTION_TEST_JAVA || 'java';
@@ -99,7 +100,7 @@ async function main() {
       const response = await fetch(base+'/'+file);
       assert.equal(response.status,200);
       const served = hash(Buffer.from(await response.arrayBuffer()));
-      assert.equal(served,hash(fs.readFileSync(path.join(repo,'build/generated/webAssets',file))));
+      assert.equal(served,hash((await currentAssets()).get(file)));
       evidence.servedComposerAssets[file] = served;
     }
     const settings=JSON.parse(await bridge('loadSettings'));

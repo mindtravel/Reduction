@@ -1,6 +1,7 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pairingQrPayload } from '../../../../../build/generated/webAssets/js/features/settings/pairing-qr.js';
+const { pairingQrPayload } = await importSource('js/features/settings/pairing-qr.js');
 
 const code = '0123456789abcdef'.repeat(2);
 const route = {

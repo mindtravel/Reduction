@@ -1,3 +1,4 @@
+import {importSource} from '../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -6,8 +7,8 @@ import {fileURLToPath} from 'node:url';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
-import {prepareUpdateInstall} from '../../../../build/generated/webAssets/js/features/chat/update-install.js';
-import {ComposerDrafts} from '../../../../build/generated/webAssets/js/features/chat/composer-drafts.js';
+const {prepareUpdateInstall} = await importSource('js/features/chat/update-install.js');
+const {ComposerDrafts} = await importSource('js/features/chat/composer-drafts.js');
 
 const labels = {
   U01:'联网打开应用', U02:'已是当前版本', U03:'发现适用补丁', U04:'发现跨版本更新', U05:'补丁缺失或校验失败',
