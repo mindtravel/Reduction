@@ -25,13 +25,13 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceR
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceStateLease
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.reportRelay
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.submitAssistant
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -67,6 +67,9 @@ import java.io.File
 import java.net.URLClassLoader
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
+
+private fun WorkspaceRuntime.submitAssistant(reference:AssistantMessageRef,brief:String,host:AssistantIngressHost)=
+    receiveFromSource { receive -> AssistantIngress(config.workspace,host,receive).submit(reference,brief) }
 
 class SuperAgentWorkspaceRuntimeTest {
     @get:Rule val folder=TemporaryFolder()

@@ -110,10 +110,8 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/workspace-dag.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored result id prefix; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-delivery-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-dot-budget.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/workspace-folder-handoff.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/workspace-paged-continuation.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-permissions-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
-| `dev/checks/platform/windows/workspace-shell-permissions-contract.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |

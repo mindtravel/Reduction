@@ -84,7 +84,6 @@ isReady 表示本会话当前允许开始输入；socket open 或 session.create
 JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2 ANDROID_HOME=/home/mindtravel/android-sdk \
   bash gradlew --offline :plugin:standard:voice:test \
   --tests com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSessionContractTest
-node --test dev/checks/plugin/standard/voice/realtime-assets.test.mjs
 ~~~
 
 JUnit 直接构造待实现的生产 GptRealtimeSession。22 个用例断言：缺凭据无网络/开麦；配置回显前不开麦；错误回显拒绝；增量重采样；commit ACK 后只 create 一次；空输入/取消不 commit 且复用会话；拒绝未请求回答；音频立即到 sink；done 不等于 heard；收到 20 ms 而只播放 10 ms 的 truncate；未知播放位置失败关闭；旧 response/epoch 隔离；取消后的 arguments.done 不执行；完整工具经过授权一次并回填同 call_id；撤权与等待期间撤权；socket 失败释放；凭据脱敏；跨块重采样长度/相位；关闭后的晚到工具结果；保存回执失败不能成功。
@@ -92,7 +91,5 @@ JUnit 直接构造待实现的生产 GptRealtimeSession。22 个用例断言：�
 所有成功提交夹具输入至少 100 ms：控制器从 1600 个 16 kHz 样本开始走完整 beginTurn → finishTurn → inputCommitted → response.create 后，fake 才发送 response.created。工具测试在这个初始化之后清空网络观察列表，因此其 response.create 计数仅表示工具结果引起的续答。取消中的短录音不被伪造成成功提交。重采样用例比较完整输入与不规则分块后的完整输出，包括 finish 时刷新；1600 输入帧应得到 2400 输出帧，不在每块重置相位。
 
 wire-fixtures.json 是安全的合成事件目录，音频为静音，转写与工具文本是独立协议例子；不声称静音会得到这些回答。expires_at 是远期合成值，避免离线资产随着墙钟过期；不是服务端会话有效期声明。服务实际有效期仍由会话处理并遵守服务限制。
-
-Node 测试只检查这些资产的字段、PCM 编码/时长、canonical 状态图与合成轨迹，并包含错误格式、旧 beta 事件、假播放位置、跳过提交确认和假播放完成的负对照。Node GREEN 不是生产行为 GREEN，不宣称覆盖全部 RT 边；JUnit RED 仍要原样保留。最终必须由实现后的真实控制器产生行为证据。
 
 Windows 另需 DeepSeek 提供真实装配/设备 smoke：原麦克风路由、原生播放帧计数、停止后资源退出、真实授权撤销与历史保存、同 socket 连续两轮和打断后续说；真实连接必须使用用户自己的显式配置，不能把合成 fixtures 当成接通证据。端点、模型与 GA 参考见[实现需求中的协议约定](../../../../../docs/plugin/standard/voice/gpt-realtime.md)。

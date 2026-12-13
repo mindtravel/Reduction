@@ -79,7 +79,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantOriginal
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.submitAssistant
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.Attention
@@ -236,7 +235,9 @@ class DesktopSuperAgentWorkspaceHostTest {
         val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io,directoryFor)
         fun open()=manager.runtime(workspaceRef).get(10,TimeUnit.SECONDS)
         fun submit(runtime:WorkspaceRuntime,reference:AssistantMessageRef=this.reference,brief:String=REQUEST_BRIEF)=
-            runtime.submitAssistant(reference,brief,openedHost.assistantIngress).get(5,TimeUnit.SECONDS)
+            runtime.receiveFromSource { receive ->
+                AssistantIngress(runtime.config.workspace,openedHost.assistantIngress,receive).submit(reference,brief)
+            }.get(5,TimeUnit.SECONDS)
         fun main(runtime:WorkspaceRuntime)=SessionInfo(runtime.masterId,runtime.config.stateDirectory.path,"main",SessionRole.orchestrator)
         fun worker(runtime:WorkspaceRuntime):SessionInfo {
             val execution=File(runtime.config.stateDirectory,"work/sample").apply{mkdirs()}

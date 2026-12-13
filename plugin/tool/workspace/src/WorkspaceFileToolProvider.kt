@@ -28,6 +28,9 @@ class WorkspaceFileToolProvider(
     private val summaries: WorkspaceSummaries
 ) : ToolProvider {
     companion object {
+        /** The Shell declaration the host registers, for declaration snapshots outside this module. */
+        val shellSpecification get() = WorkspaceBash.specification
+
         fun cardCommand(dispatch: (JSONObject, DiagnosticSpan?) -> ToolExecution): WorkspaceCardCommand = ReductionCardCli(dispatch)
 
         fun discardInputs(folder: File) = WorkspaceBash.discardInputs(folder)

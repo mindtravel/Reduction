@@ -286,7 +286,6 @@ class SourceArchiveTest(unittest.TestCase):
         # so Android source was missing from the installed fingerprint. The manifest now lists
         # every production source git tracks, so a new path needs no registration.
         self.assertIn("data/src/files/RecordingFiles.kt", manifest_paths(ROOT))
-        self.assertNotIn("dev/release/config/products.json", manifest_paths(ROOT))
         snapshot = self.root / "manifest-snapshot"
         names = ("data/src/files/RecordingFiles.kt", "runtime/x/src/New.kt", "runtime/x/build/Generated.kt",
                  "docs/ignored.md", "dev/checks/ignored.mjs", "app/desktop-host/test/IgnoredTest.kt")

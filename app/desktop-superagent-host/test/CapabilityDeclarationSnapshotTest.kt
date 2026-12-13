@@ -6,6 +6,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.plugin.tool.search.WebSearchTool
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -36,7 +37,8 @@ class CapabilityDeclarationSnapshotTest {
         tool(WorkspaceResearchTools.paperSpec),
         tool(WorkspaceResearchTools.discoverySpec),
         tool(WorkspaceMaterialTools.organizeSpec),
-        tool(SubmitReplyTool().spec)
+        tool(SubmitReplyTool().spec),
+        tool(WorkspaceFileToolProvider.shellSpecification)
     ), LongResults())
 
     private fun parameter(param: ToolParam): String =
@@ -49,7 +51,7 @@ class CapabilityDeclarationSnapshotTest {
             spec.name + "(" + spec.parameters.joinToString(";") { parameter(it) } + ")"
         }
         // Captured from the declarations before the capability table was removed.
-        assertEquals("7a3cc43984faff17f04c2a5f9e19c726bbce5cbbbe8837124361aa2518807773",
+        assertEquals("d9606000fbf67e93b05ccd732c6411b8fa0f1e5a1b3a38bf3f000fe422535b6d",
             ModelText.sha256(canonical))
     }
 
@@ -66,6 +68,7 @@ class CapabilityDeclarationSnapshotTest {
             "alphaxiv_discover" to listOf("summary"),
             "organize_cards" to listOf("summary"),
             "submit_reply" to listOf("summary", "spoken"),
+            "shell" to emptyList(),
             "read_more" to listOf("summary")
         )
         val actual = registry.specs().associate { spec ->
