@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [对话输入框](../../../../docs/plugin/standard/chat/chat-composer.md) | E 系列。浏览器执行输入、翻历史、刷新和发送，回读正文、草稿和宿主记录 | `node dev/checks/plugin/standard/ui/chat-composer-contract.mjs` |
 | [卡片目录折叠](../../../../docs/plugin/standard/cards/card-directory.md#目录折叠状态) | CD 系列。浏览器点开、收起、重载和从卡片返回，回读各文件夹的 `aria-expanded` 与画出的行 | `node dev/checks/plugin/standard/ui/card-directory-folding.mjs` |
+| [等你回答的问题](../../../../docs/plugin/standard/cards/card-directory.md#等你回答的问题) | WQ 系列。浏览器从行上的「等你」和任务卡的「回答」进入，回读列表、草稿、宿主收到的正文和问题消失后的空列表 | `node dev/checks/plugin/standard/ui/waiting-questions.mjs` |
 | [删除文件夹](../../../../docs/data/storage/card-management.md#删除文件夹) | DF 系列。浏览器从文件夹菜单删除、取消、拒绝和丢回执后重试，回读目录、确认框文案、本机收件记录和回收站 | `node dev/checks/plugin/standard/ui/card-folder-delete.mjs` |
 | [连接手机调试](../../../../docs/platform/android/phone-link.md#连接状态) | PL 系列。用替身 adb 走过已连接、未授权、服务过期、系统未识别等情形，核对结论和是否重启服务 | `node --test dev/checks/dev/device/phone.test.mjs` |
 | [任务分支](../../../../docs/dev/task-branches.md#一个任务的状态) | TB 系列。在临时仓库里用真实的 git 开任务、合入、冲突、丢弃，核对主干是否保持原状 | `node --test dev/checks/dev/workflow/task.test.mjs` |

@@ -591,7 +591,17 @@ internal class DesktopSuperAgent(
         if (folderOnly(project)) return JSONObject().put("protocol", "superagent-workspace-v1")
             .put("workspaceIdentity", "").put("workspaceBinding", "")
             .put("tickets", JSONArray()).put("tickets_total", 0)
+            .put("waiting", JSONArray()).put("waiting_total", 0)
             .put("offset", offset).put("has_more", false)
+        if (query == "waiting") {
+            // The 等你 list is the count's source: the same read-only cache scan, before any
+            // engine starts. Long questions still come from the existing ticket page.
+            val registered = binding(project)
+            val waiting = manager.waitingTasks(registered)
+            checkBinding(registered)
+            return JSONObject().put("protocol", "superagent-workspace-v1")
+                .put("waiting", waiting).put("waiting_total", waiting.length())
+        }
         val registered = binding(project)
         val reference = registered.workspace
         val value = manager.read(reference, query).join().put("protocol", "superagent-workspace-v1")
