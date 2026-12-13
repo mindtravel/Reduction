@@ -544,6 +544,11 @@ class Desktop(
                 }
             }
         }
+        return petSnapshot()
+    }
+
+    /** One line with its own id and kind: read together, so a new line arriving meanwhile cannot mix in. */
+    @Synchronized private fun petSnapshot(): String {
         val skin = currentPetSkin
         return JSONObject().put("choices", JSONArray())
         .put("state", when {
