@@ -88,7 +88,9 @@ stateDiagram-v2
 ## 实现约定
 
 - 权限的添加、撤销和稳定 SID 都在可信的 `ReductionWorkspace.exe`（C#）里完成。宿主只表达“文件夹、读或写、私有路径”，不读写授权清单。
-- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存路径、读写级别和已通过写入自检的根。应用启动和设置变化走同一个入口；清单里不再出现的路径被撤销，级别变化的路径被降级或恢复。
+- 登记自检失败的事实只有一份，存在 `WindowsWorkspaceSandbox` 实例里（宿主不另存）：一次对账会验证所有可写根，把失败的根和当时的路径、SID、ACL 证据写进结构化的 `sandbox_write_denied`；之后任何把这些根列为可写的 `run` 都在启动进程之前被拒绝，其他已通过自检的根照常运行。下一次对账成功即清空。
+- 可写根里由用户自己登记为只读的根（`A\B`）不会写穿：对 `B` 上从 `A` 继承来的那个能力 SID 加一条显式拒绝写，不改动 `B` 原有的其他条目。选择这条而不是“转显式后删条目”，是因为 2026-12-13 的最小探针证明受限令牌的访问检查会执行限制 SID 的 deny：加 deny 前 `A\B` 可写，加 deny 后写被拒、读仍成功（原始输出见下）。取消该只读登记时删掉这条 deny，继承的条目原样恢复。
+- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存路径、读写级别、已通过写入自检的根，以及为嵌套只读根加的 deny 条目；应用启动和设置变化走同一个入口；清单里不再出现的路径被撤销，级别变化的路径被降级或恢复。
 - 旧版本留下的 `grants-*.json` 与 `Reduction.Workspace.*` AppContainer profile 只在对账时按旧清单清理；清单外的东西不碰。
 - 授权条目用托管 ACL API 添加，因为能力 SID 不是本机账户，`icacls` 无法解析。撤销时删除显式条目，继承条目由系统随父项 DACL 更新。
 - 命令不再复制 busybox/git、不再建临时目录树、不再映射盘符；`PATH` 直接加入安装包里 `busybox.exe` 与 `git` 的真实目录。
@@ -173,40 +175,71 @@ OK
 
 覆盖：对账登记与无命令撤销、只读读成功写失败、工作区外读成功写被拒、文件夹消失的结构化拒绝、多命令逐条完成、取消后进程树退出。旧 AppContainer profile、盘符、junction 和“未授权位置不可读”的用例随机制删除；Git 命令的成功、非零、超时、取消、大目录与卡片回调由 `HostCommandContract.java` 覆盖。
 
-## 验证记录（2026-12-13，本机 Windows，17 条）
+## 验证记录（2026-12-13，本机 Windows，19 条）
 
-源码编译助手 + 安装包 java/资源，`HostCommandContract --platform windows --files 70000`：
+源码编译助手 + 当前安装包 jar，`HostCommandContract --platform windows --files 70000`：
 
 ```
-     reconcile: 1899 ms
+     reconcile: 1887 ms
+PASS success
+     reconcile: 254 ms
+PASS nonzero
+     reconcile: 290 ms
+PASS timeout
+     reconcile: 1118 ms
 PASS cancel
-     reconcile: 252 ms
-PASS git
-     reconcile: 240 ms
-PASS readOutside
-     reconcile: 268 ms
-PASS writeOutside
-     reconcile: 207 ms
-PASS readonly
      reconcile: 251 ms
+PASS git
+     reconcile: 262 ms
+PASS readOutside
+     reconcile: 281 ms
+PASS writeOutside
+     reconcile: 211 ms
+PASS readonly
+     reconcile: 272 ms
 PASS network
-     reconcile: 5779 ms
+     reconcile: 8857 ms
 PASS checkout
-     checkout: 70000 files, registration 5779 ms, first command 253 ms, reused 190 ms
-     reconcile: 256 ms
+     checkout: 70000 files, registration 8857 ms, first command 292 ms, reused 240 ms
+     reconcile: 323 ms
 PASS card
 PASS prepare
-     reconcile: 261 ms
+     reconcile: 311 ms
 PASS newEntries
-     reconcile: 269 ms
+     reconcile: 281 ms
 PASS protected
-     reconcile: 267 ms
-     reconcile: 268 ms
+     reconcile: 286 ms
+     reconcile: 285 ms
 PASS capability
-     reconcile: 272 ms
+     reconcile: 274 ms
 PASS ticket
 PASS selfCheck
-PASS all 17 host command cases on windows
+PASS deniedRoot
+     reconcile: 288 ms
+     reconcile: 275 ms
+     reconcile: 269 ms
+PASS nestedReadOnly
+PASS all 19 host command cases on windows
 ```
 
-新增用例分别证明：可写根下新建文件/目录（`newEntries`）；含应用受保护目录的根下新建仍成功、受保护目录写被拒、原有非沙箱 ACL 条目不变（`protected`）；别的工具留下的 capability 条目不被删（`capability`）；`…\superagent-beta\work\<工单>` 形状可运行（`ticket`）；自检失败时 reconcile 以 125 + `sandbox_write_denied` 拒绝，带路径、SID、ACL 条目（`selfCheck`）。检查结束后由宿主删除临时目录和 ACL，删除失败会记为失败。
+新增用例分别证明：可写根下新建文件/目录（`newEntries`）；含应用受保护目录的根下新建仍成功、受保护目录写被拒、原有非沙箱 ACL 条目不变（`protected`）；别的工具留下的 capability 条目不被删（`capability`）；`…\superagent-beta\work\<工单>` 形状可运行（`ticket`）；自检失败时 reconcile 以 125 + `sandbox_write_denied` 拒绝，带路径、SID、ACL 条目（`selfCheck`）；自检失败的根在后续 `run` 里启动前被拒、健康根照常运行（`deniedRoot`）；可写根内嵌套的只读根写被拒、读成功、非沙箱条目不变、撤销登记后恢复（`nestedReadOnly`）。检查结束后由宿主删除临时目录和 ACL，删除失败会记为失败。
+
+### 嵌套只读根的 deny 探针（2026-12-13，最小独立探针）
+
+先用最小探针确认“限制 SID 的显式 deny 是否生效”，不照搬上午 AppContainer SID 的结论。父根先登记、其下新建只读子根（让它继承父根的 SID），先用受限令牌写一次，再给子根加 `Modify` deny 后写一次、读一次：
+
+```
+B rows (created after grant):
+S-1-5-21-662005379-1267989314-2917015442-2495484608:Modify, Synchronize:Allow:True   (inherited)
+write B BEFORE deny:
+  exit=0 stdout='WROTE\n' stderr=''
+B rows after deny:
+S-1-5-21-662005379-1267989314-2917015442-2495484608:Modify:Deny:False
+S-1-5-21-662005379-1267989314-2917015442-2495484608:Modify, Synchronize:Allow:True
+write B AFTER deny:
+  exit=0 stdout='DENIED\n' stderr="sh: line 0: can't create …/A/B/after.txt: Permission denied"
+read B AFTER deny:
+  exit=0 stdout='readableREAD-OK\n' stderr=''
+```
+
+结论：在这种受限令牌里，限制 SID 的显式 deny 生效；写被拒而读仍成功。因此采用“只加一条 deny、不改动其他条目”的做法，不把继承条目转成显式再删除。探针目录与 ACL 已删干净。

@@ -159,7 +159,7 @@ Windows 现在读和联网都保持当前用户的能力，所以卡片回调选
 - **Linux**：`:platform:windows:verifyHostCommandContract`（`verification` 组）在 `:verifyRelease` 里运行同一份 Java 源码；缺 `systemd-run`/`bwrap` 时任务被跳过并出现在 `notRun` 汇总，同时程序本身在平台不满足时以 `NOT-RUN` 退出码 3 明确报告。
 - 同一份源码由 `verifyWindowsCheckSources` 在任意宿主上编译，接口一变就编译失败。
 
-2026-12-13 实测：Windows 17 条全部通过（7 万文件登记 5779 ms，首条命令 253 ms，复用 190 ms）；Linux 同一份源码 10 条通过、5 条 Windows 专属用例显式 `NOT-RUN`，7 万文件首条命令约 103 ms。原始输出分别见 [Windows 原地工作区](windows-workspace-sandbox.md) 和本任务的 Linux 回执。
+2026-12-13 实测：Windows 19 条全部通过（7 万文件登记 8857 ms，首条命令 292 ms，复用 240 ms）；Linux 同一份源码 11 条通过、8 条 Windows 专属用例显式 `NOT-RUN`，7 万文件首条命令约 105 ms。新增两条分别覆盖“登记自检失败的根在启动前被拒、健康根照常运行”（`deniedRoot`）和“可写根内嵌套只读根写不穿、撤销后恢复”（`nestedReadOnly`）。原始输出分别见 [Windows 原地工作区](windows-workspace-sandbox.md) 和本任务的 Linux 回执。
 
 ## 拿不准的地方
 

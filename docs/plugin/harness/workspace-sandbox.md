@@ -77,8 +77,10 @@ stateDiagram-v2
 4. **只读根永远没有可写 SID。** 检查：只读根读成功、写被拒；根下不出现该路径的写条目。
 5. **受保护子目录只屏蔽该 SID，不影响根下其他新文件继承。** 只对应用自己的目录断继承并移除该 SID；不动用户文件夹原有的权限结构。检查：含受保护应用目录的根下新建仍成功，受保护目录内写被拒，目录原有非沙箱 ACL 条目逐条不变。
 6. **每个可写根在登记时被真实写入验证过。** 检查：预先制造失败（deny 或去掉继承）时 `reconcile` 返回 `sandbox_write_denied` 且带证据，命令不启动。
-7. **Git 没有特殊身份。** `git init/config/status/log/commit` 与 Shell 是同一条 `run`。检查：不再有 `--sid`/`grant`/`run-spec` 入口，Git 流程里出现的 SID 也只有 `f(路径)`。
-8. **第一条命令与后续一样快。** 每条命令（含首条）启动 < 2 秒；命令前不做准备性读写。检查：七万文件、带链接的目录里，登记单独计时，首条与复用命令都 < 2 秒。
+7. **登记失败的事实只有沙箱一份。** 某个可写根自检失败时，`WorkspaceSandbox` 实例记住该根与原因；之后任何把该根列为可写的 `run` 在启动进程前返回 `sandbox_write_denied`，其他登记成功的根不受影响；下一次对账成功即清空。检查：`deniedRoot` 用例没有进程、没有副作用、错误带路径，健康根仍能运行。
+8. **可写根内用户登记为只读的根不能被写穿。** 对只读子根上从可写父根继承来的能力 SID 加显式写拒绝，其他条目不动；取消只读登记时删掉这条拒绝，继承恢复。检查：`nestedReadOnly` 在 Windows 上写被拒、读成功、非沙箱条目逐条不变、撤销后恢复；Linux 用只读挂载达到同一结果。
+9. **Git 没有特殊身份。** `git init/config/status/log/commit` 与 Shell 是同一条 `run`。检查：不再有 `--sid`/`grant`/`run-spec` 入口，Git 流程里出现的 SID 也只有 `f(路径)`。
+10. **第一条命令与后续一样快。** 每条命令（含首条）启动 < 2 秒；命令前不做准备性读写。检查：七万文件、带链接的目录里，登记单独计时，首条与复用命令都 < 2 秒。
 
 ## 两个平台在“读”上的差异
 
@@ -130,7 +132,9 @@ NOT-RUN protected: this platform does not model this case
 NOT-RUN capability: this platform does not model this case
 PASS ticket
 NOT-RUN selfCheck: this platform does not model this case
-PASS all 10 host command cases on linux
+NOT-RUN deniedRoot: this platform does not model this case
+PASS nestedReadOnly
+PASS all 11 host command cases on linux
 ```
 
-`:dev:checks:integration:desktop-superagent:test` 94 条通过、1 条跳过（此前的 42 条失败全部恢复）；`ticket-workspace.py` 8 条通过。Windows 的 17 条见 [Windows 原地工作区](windows-workspace-sandbox.md)。
+`nestedReadOnly` 在 Linux 上用只读挂载实现同一形状：可写父根下新建成功，子根只读挂载内写被拒、读成功，父根对子根的路径也被挡住（嵌套根同时是一个挂载时，排除项必须相对外层挂载表达）。`:dev:checks:integration:desktop-superagent:test` 94 条通过、1 条跳过；`ticket-workspace.py` 8 条通过。Windows 的 19 条见 [Windows 原地工作区](windows-workspace-sandbox.md)。

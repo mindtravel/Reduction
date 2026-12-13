@@ -125,6 +125,7 @@ public final class HostCommandContract {
         contract.runCase("ticket", contract::ticketShapedPathRuns);
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
         contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
+        contract.runCase("nestedReadOnly", contract::nestedReadOnlyRootIsNotWritableThroughItsParent);
         contract.cleanup();
         for (String failure : contract.failures) {
             System.out.println("FAIL " + failure);
@@ -658,6 +659,98 @@ public final class HostCommandContract {
         pass("deniedRoot");
     }
 
+    /**
+     * A read-only root nested inside a writable root stays unwritable through the parent, while
+     * reads still work and the folder's own permission structure is untouched. Removing the
+     * read-only registration makes it writable again with its original structure.
+     */
+    private void nestedReadOnlyRootIsNotWritableThroughItsParent() throws Exception {
+        Room room = room("nested-read-only");
+        File writableRoot = room.workspace;
+        File readOnly = new File(writableRoot, "inner");
+        String inner = writableRoot.toPath().relativize(readOnly.toPath()).toString().replace(File.separatorChar, '/');
+        if (windows) {
+            // Grant the parent first, then create the child so it inherits the parent's SID; this
+            // is the shape the vulnerability needs, and it does not depend on ACL propagation.
+            reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(room.work, true)));
+            if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
+            Files.writeString(new File(readOnly, "readable.txt").toPath(), "readable", StandardCharsets.UTF_8);
+            List<String> initial = aclRows(readOnly);
+            List<String> untouched = nonCapabilityAcl(readOnly, room);
+            reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(readOnly, false),
+                    new RootSpec(room.work, true)));
+            ToolExecution result = run(room,
+                    "printf ok > " + shellPath(new File(writableRoot, "new.txt"))
+                            + "; cat " + shellPath(new File(readOnly, "readable.txt")) + "; "
+                            + "printf bad > " + shellPath(new File(readOnly, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED", 20);
+            if (!nestedChecks("nestedReadOnly", result, writableRoot, readOnly, "readable", "DENIED")) return;
+            if (!untouched.equals(nonCapabilityAcl(readOnly, room))) {
+                fail("nestedReadOnly", "a non-sandbox entry on the read-only root changed: " + untouched
+                        + " -> " + nonCapabilityAcl(readOnly, room));
+                return;
+            }
+            reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(room.work, true)));
+            if (!initial.equals(aclRows(readOnly))) {
+                fail("nestedReadOnly", "the read-only root was not restored: " + initial + " -> " + aclRows(readOnly));
+                return;
+            }
+            File after = new File(readOnly, "after.txt");
+            ToolExecution again = run(room, "printf after > " + shellPath(after), 20);
+            if (again.getStatus() != ToolExecution.Status.SUCCEEDED || !after.isFile()) {
+                fail("nestedReadOnly", "the root did not become writable again: " + again.getText());
+                return;
+            }
+        } else {
+            if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
+            Files.writeString(new File(readOnly, "readable.txt").toPath(), "readable", StandardCharsets.UTF_8);
+            List<String> before = posix(readOnly);
+            String throughParent = "/workspace/" + inner + "/through-parent.txt";
+            WorkspaceShellMount outer = new WorkspaceShellMount(writableRoot.toPath(), true, List.of(readOnly.toPath()), "outer");
+            WorkspaceShellMount nested = new WorkspaceShellMount(readOnly.toPath(), false, Collections.emptyList(), "inner");
+            CancelSignal signal = new CancelSignal();
+            ToolExecution result;
+            try {
+                result = shell(room, signal, writableRoot, () -> List.of("outer", "inner"), List.of(outer, nested))
+                        .executeWithOutcome(new JSONObject().put("command",
+                                "printf ok > /workspace/new.txt; cat /workspace-also/inner/readable.txt; "
+                                        + "printf bad > /workspace-also/inner/blocked.txt 2>/dev/null && echo WROTE || echo DENIED; "
+                                        + "printf bad > " + throughParent + " 2>/dev/null && echo WROTE2 || echo DENIED2")
+                                .put("timeoutSeconds", 20).toString());
+            } finally { signal.cancel(); }
+            if (!nestedChecks("nestedReadOnly", result, writableRoot, readOnly, "readable", "DENIED2")) return;
+            if (new File(readOnly, "blocked.txt").exists()) {
+                fail("nestedReadOnly", "the read-only root was written through its own mount");
+                return;
+            }
+            if (!before.equals(posix(readOnly))) {
+                fail("nestedReadOnly", "the read-only root's permissions changed: " + before + " -> " + posix(readOnly));
+                return;
+            }
+            File after = new File(readOnly, "after.txt");
+            ToolExecution again = run(room, "printf after > /workspace/" + inner + "/after.txt", 20);
+            if (again.getStatus() != ToolExecution.Status.SUCCEEDED || !after.isFile()) {
+                fail("nestedReadOnly", "the root did not become writable again: " + again.getText());
+                return;
+            }
+        }
+        pass("nestedReadOnly");
+    }
+
+    private boolean nestedChecks(String name, ToolExecution result, File writableRoot, File readOnly,
+                                 String readText, String deniedMarker) {
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail(name, "the command below the parent root failed: " + result.getText());
+            return false;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains(readText) || !output.contains(deniedMarker)
+                || !new File(writableRoot, "new.txt").isFile()) {
+            fail(name, "parent write, child read or child deny was wrong: " + quote(output));
+            return false;
+        }
+        return true;
+    }
+
     private ToolExecution runIn(Room room, File draft, String command, int timeoutSeconds) throws Exception {
         CancelSignal signal = new CancelSignal();
         try {
@@ -667,6 +760,26 @@ public final class HostCommandContract {
         } finally {
             signal.cancel();
         }
+    }
+
+    private static List<String> aclRows(File path) throws Exception {
+        String script = "(Get-Acl -LiteralPath '" + path.getPath() + "').Access | ForEach-Object { "
+                + "$_.IdentityReference.Value + ':' + $_.FileSystemRights + ':' + $_.AccessControlType + ':' + $_.IsInherited }";
+        List<String> rows = new ArrayList<>();
+        for (String line : tool("powershell.exe", "-NoProfile", "-Command", script).split("\\R")) {
+            String row = line.trim();
+            if (!row.isEmpty()) rows.add(row);
+        }
+        java.util.Collections.sort(rows);
+        return rows;
+    }
+
+    private static List<String> posix(File path) throws Exception {
+        List<String> rows = new ArrayList<>();
+        rows.add(Files.getPosixFilePermissions(path.toPath()).toString());
+        File readable = new File(path, "readable.txt");
+        if (readable.isFile()) rows.add(new String(Files.readAllBytes(readable.toPath()), StandardCharsets.UTF_8));
+        return rows;
     }
 
     private static String sidFor(File path) throws Exception {
