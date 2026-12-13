@@ -215,12 +215,15 @@ class RelaySupervisor(
         val listenerDescendants = children[Child.Listener]?.handle?.descendants().orEmpty()
 
         val deadline = clock.nowMillis() + settings.stopTimeoutMillis
+        // Both processes share the deadline. Neither should wait for the other
+        // to finish before it receives its own stop request.
+        val stopping = children.filterValues { it.handle.isAlive }
+        stopping.values.forEach { it.handle.terminate() }
         var confirmed = true
         for ((child, record) in children) {
-            if (record.handle.isAlive) {
-                record.handle.terminate()
+            if (child in stopping) {
                 val remaining = (deadline - clock.nowMillis()).coerceAtLeast(0)
-                if (!record.handle.awaitExit(remaining)) confirmed = false
+                if (!record.handle.awaitExit(remaining) || record.handle.isAlive) confirmed = false
             }
             if (!record.handle.isAlive) childRecords?.forget(child)
         }
