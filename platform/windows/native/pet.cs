@@ -567,6 +567,9 @@ sealed class ReductionTextField : TextBox {
 // The window fits its content and never takes the
 // keyboard by appearing — only when clicked.
 class ReplyBox {
+  const double ReplyCornerRadius = 12;
+  [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
   public readonly Window Window = new Window();
   readonly TextBox text = new ReductionTextField();
   readonly RichTextBox preview = new RichTextBox();
@@ -609,10 +612,11 @@ class ReplyBox {
     Window.WindowStyle = WindowStyle.None; Window.Background = Brushes.Black;
     Window.Topmost = true; Window.ShowInTaskbar = false; Window.ShowActivated = false; Window.Title = "Reduction Reply";
     Window.ResizeMode = ResizeMode.NoResize; Window.SizeToContent = SizeToContent.Manual;
-    Window.Width = 400; Window.Height = 64; Window.MaxWidth = 520; Window.MaxHeight = 460;
+    Window.Width = 400; Window.Height = 64; Window.MaxWidth = 520;
 
     card.Background = Brushes.Black;
     card.BorderBrush = border; card.BorderThickness = new Thickness(1);
+    card.CornerRadius = new CornerRadius(ReplyCornerRadius);
     card.Padding = new Thickness(10, 6, 10, 6);
     DockPanel rows = new DockPanel();
     MenuItem copy = new MenuItem { Header = "复制全文" };
@@ -695,7 +699,8 @@ class ReplyBox {
     content.Children.Add(cardView);
     rows.Children.Add(content);
     card.Child = rows; Window.Content = card;
-    Window.SizeChanged += delegate { Place(); };
+    Window.SourceInitialized += delegate { RoundWindow(Window.ActualWidth, Window.ActualHeight); };
+    Window.SizeChanged += delegate { Place(); RoundWindow(Window.ActualWidth, Window.ActualHeight); };
     renderTimeout.Tick += delegate { RenderFallback(); };
   }
 
@@ -804,13 +809,13 @@ class ReplyBox {
         FontFamily = text.FontFamily, FontSize = text.FontSize, FontStyle = text.FontStyle,
         FontWeight = text.FontWeight, Padding = text.Padding };
       measure.Measure(new Size(inner, Double.PositiveInfinity));
-      double bodyHeight = renderState == RenderState.Rendered ? renderedHeight : Math.Max(24, Math.Min(325, Math.Ceiling(measure.DesiredSize.Height)));
+      double bodyHeight = renderState == RenderState.Rendered ? renderedHeight : Math.Max(24, Math.Ceiling(measure.DesiredSize.Height));
       double answerHeight = 0;
       if (replies.Visibility == Visibility.Visible) {
         replies.Measure(new Size(inner, Double.PositiveInfinity));
         answerHeight = Math.Min(120, Math.Ceiling(replies.DesiredSize.Height));
       }
-      Size wanted = new Size(wide, Math.Min(460, bodyHeight + answerHeight + 14));
+      Size wanted = new Size(wide, bodyHeight + answerHeight + 14);
       bool positioned = PetBounds != null || Anchor != null;
       Rect bounds;
       if (positioned) {
@@ -828,12 +833,24 @@ class ReplyBox {
       replyScroll.MaxHeight = answerHeight;
       if (Math.Abs(Window.Width - bounds.Width) > .1) Window.Width = bounds.Width;
       if (Math.Abs(Window.Height - bounds.Height) > .1) Window.Height = bounds.Height;
+      RoundWindow(bounds.Width, bounds.Height);
       if (positioned) {
         if (Double.IsNaN(Window.Left) || Math.Abs(Window.Left - bounds.Left) > .1) Window.Left = bounds.Left;
         if (Double.IsNaN(Window.Top) || Math.Abs(Window.Top - bounds.Top) > .1) Window.Top = bounds.Top;
       }
       return true;
     } finally { placing = false; }
+  }
+
+  void RoundWindow(double width, double height) {
+    if (width <= 0 || height <= 0) return;
+    var handle = new WindowInteropHelper(Window).Handle;
+    if (handle == IntPtr.Zero) return;
+    var source = PresentationSource.FromVisual(Window);
+    double scale = source == null || source.CompositionTarget == null ? 1 : source.CompositionTarget.TransformToDevice.M11;
+    int round = (int)Math.Round(ReplyCornerRadius * scale);
+    SetWindowRgn(handle, CreateRoundRectRgn(0, 0, (int)Math.Round(width * scale) + 1,
+      (int)Math.Round(height * scale) + 1, round, round), true);
   }
 
   /// Puts what the box holds on the clipboard, and says on the button whether it got there.
@@ -876,7 +893,7 @@ class ReplyBox {
     if (parts[0] != "height" || !int.TryParse(parts[2], out height) || height <= 0) return;
     renderTimeout.Stop();
     renderState = RenderState.Rendered;
-    renderedHeight = Math.Max(24, Math.Min(323, height) + 2);
+    renderedHeight = Math.Max(24, height) + 2;
     preview.Visibility = text.Visibility = Visibility.Collapsed;
     cardView.Visibility = Visibility.Visible;
     Place();
