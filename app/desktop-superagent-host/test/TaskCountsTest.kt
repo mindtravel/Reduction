@@ -21,10 +21,10 @@ import java.io.File
 import java.sql.DriverManager
 
 /**
- * docs/plugin/standard/tasks.md, "文件夹任务事实": the harness-neutral interface returns exactly
- * the `taskCounts` object each `workspaces()` row carries, before and after any engine starts.
+ * docs/plugin/standard/tasks.md, "文件夹任务事实": `TaskHarness.taskCounts` returns exactly the
+ * object each `workspaces()` row carries, before and after any engine starts.
  */
-class FolderTaskFactsTest {
+class TaskCountsTest {
     @get:Rule val folder = TemporaryFolder()
 
     private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root)

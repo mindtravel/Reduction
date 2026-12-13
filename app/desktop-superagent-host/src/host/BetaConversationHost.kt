@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
@@ -16,10 +15,6 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
-import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
-import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
-import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant

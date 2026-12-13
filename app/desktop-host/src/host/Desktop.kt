@@ -8,7 +8,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.app.desktopcommon.host.WorkspaceStartup
 import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
 
@@ -298,11 +298,11 @@ class Desktop(
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
 
-    private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
+    private val workspacesOwner = TaskHarnessOwner<Unit, TaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
         create = { DesktopStartupTiming.measure("createSelectedHarness") { assembly.open() } },
     )
-    internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
+    internal val workspaces: TaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
         val requested = args.optString("kind")

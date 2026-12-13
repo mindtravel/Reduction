@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -108,7 +108,7 @@ class SuperAgentBetaIsolationTest {
         val gateway = MarkerGateway(name.uppercase())
         lateinit var conversation: Conversation
             private set
-        private val harness: DesktopTaskHarness
+        private val harness: TaskHarness
         private lateinit var chat: ChatController
 
         init {

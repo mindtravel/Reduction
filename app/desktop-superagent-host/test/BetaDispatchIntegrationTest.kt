@@ -327,7 +327,7 @@ class BetaDispatchIntegrationTest {
                 execution = DesktopHostExecution(platform(user, captured)),
                 tools = DesktopHostTools(nativeTools, memoTool = memoTool),
             )
-            harness = DesktopTaskHarnessHolder(desktopSuperAgentHarness { owner })
+            harness = DesktopTaskHarnessHolder(owner)
             val engine = host.engine {
                 val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
                 host.relay.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
@@ -429,7 +429,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness)
+    private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.TaskHarness)
 
     private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
                         directories: List<AgentDirectory>? = null,

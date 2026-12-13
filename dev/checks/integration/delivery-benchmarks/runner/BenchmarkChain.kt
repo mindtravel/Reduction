@@ -4,7 +4,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -124,7 +124,7 @@ internal class BenchmarkChain(
     )
 
     lateinit var conversation: Conversation
-    lateinit var taskHarness: DesktopTaskHarness
+    lateinit var taskHarness: TaskHarness
 
     init {
         // The benchmark profile starts from the same template the Windows preview uses.
