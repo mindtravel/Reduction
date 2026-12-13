@@ -716,7 +716,7 @@ const EN = {
 // Whole sentences that carry a value or a name, translated without needing every combination.
 /** @type {Array<[RegExp, string]>} */
 const PHRASES = [
-  [/^Reduction 电脑端 · 朗读缓存 (.+) MB$/, 'Reduction desktop · Speech cache $1 MB'],
+  [/^Reduction 电脑端 · (.+) · 朗读缓存 (.+) MB$/, 'Reduction desktop · $1 · Speech cache $2 MB'],
   [/^已复制到剪贴板：(.*)$/, 'Copied to clipboard: $1'],
   [/^已删除卡片“(.+)”$/, 'Deleted card "$1"'],
   [/^已导出到 ?(.+)$/, 'Exported to $1'],

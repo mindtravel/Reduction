@@ -1,13 +1,11 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { readAsset } from '../../../support/browser/read-asset.mjs';
+import { currentAssets } from '../../../support/browser/read-asset.mjs';
 import puppeteer from 'puppeteer-core';
 import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../../../../build/generated/webAssets');
+const assets = await currentAssets();
 const chrome = process.env.CHROME_PATH || (fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : '/usr/bin/google-chrome');
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -21,20 +19,14 @@ const mime = {
 };
 
 const server = http.createServer((req, res) => {
-  const requestPath = decodeURIComponent((req.url || '/').split('?')[0]);
-  const file = path.resolve(root, '.' + (requestPath === '/' ? '/index.html' : requestPath));
-  if (!file.startsWith(root)) {
-    res.writeHead(403).end();
+  const key = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '') || 'index.html';
+  const data = assets.get(key);
+  if (data === undefined) {
+    res.writeHead(404).end('not found');
     return;
   }
-  readAsset(root, file, (error, data) => {
-    if (error) {
-      res.writeHead(404).end('not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
-  });
+  res.writeHead(200, { 'Content-Type': mime[path.extname(key)] || 'application/octet-stream' });
+  res.end(data);
 });
 
 await new Promise((resolve) => server.listen(8767, '127.0.0.1', resolve));

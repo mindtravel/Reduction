@@ -45,6 +45,6 @@ stateDiagram-v2
 
 ## 运行
 
-从仓库根目录运行 `node dev/checks/plugin/standard/ui/chat-input-performance-contract.mjs <隔离证据目录>`。默认读取构建后的网页资产；审查当前源码时设置 `REDUCTION_TEST_SOURCE_ASSETS=1`，由测试服务在内存中装配当前资产，不覆盖共享生成目录。浏览器沿用 `CHROME_PATH` 或 `REDUCTION_TEST_BROWSER`，Windows 默认使用 Edge。
+从仓库根目录运行 `node dev/checks/plugin/standard/ui/chat-input-performance-contract.mjs <隔离证据目录>`。测试服务用构建同一段脚本在内存中装配当前源码，不覆盖共享生成目录。浏览器沿用 `CHROME_PATH` 或 `REDUCTION_TEST_BROWSER`，Windows 默认使用 Edge。
 
 结果写入 `report.json`，包含 IP 边编号、预算、真实计数、输入到绘制时间、输入原文摘要、恢复结果和负对照。当前生产实现不满足门槛时命令退出 1；不因正文正确而跳过性能失败。普通编辑和发送仍由[输入框状态测试](chat-composer.md)覆盖，草稿故障和恢复由对应浏览器回归补充。

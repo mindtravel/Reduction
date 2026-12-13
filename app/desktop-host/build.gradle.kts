@@ -71,10 +71,23 @@ kotlin {
     jvmToolchain(17)
 }
 
+val appVersionFile = rootProject.file("dev/release/version.properties")
+val appDisplayVersion = providers.gradleProperty("appDisplayVersion").orElse(
+    providers.gradleProperty("appVersionName").orElse(providers.provider {
+        appVersionFile.readLines().firstNotNullOfOrNull { line ->
+            line.split("=", limit = 2).takeIf { it.size == 2 && it[0].trim() == "versionName" }?.get(1)?.trim()
+        } ?: error("Missing versionName in ${appVersionFile.name}")
+    })
+)
+
 tasks.processResources {
     filePermissions { unix("rw-r--r--") }
     from(rootProject.tasks.named("buildReleaseSkins"))
     from(rootProject.tasks.named("buildDocumentCatalog"))
+    inputs.property("appDisplayVersion", appDisplayVersion)
+    doLast {
+        destinationDir.resolve("reduction-app-version.txt").writeText(appDisplayVersion.get() + "\n")
+    }
 }
 
 tasks.jar { archiveBaseName.set("desktop-host") }

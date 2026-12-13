@@ -7,7 +7,7 @@ const encoded = (name, mediaType, bytes) => ({name, mediaType, base64:Buffer.fro
 const png = encoded('原图.png','image/png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==','base64'));
 
 async function fixture(t) {
-  const preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+  const preview = await openPreview();
   t.after(() => preview.close());
   const page = await preview.newPage();
   await page.evaluateOnNewDocument(({settings,activity}) => {

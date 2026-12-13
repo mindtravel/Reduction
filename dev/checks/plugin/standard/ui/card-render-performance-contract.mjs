@@ -97,9 +97,9 @@ function installHost({cards, texts, settings, delay}) {
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const preview = await openPreview({sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+const preview = await openPreview();
 const report = {status: 'running', bridgeDelayMs: BRIDGE_DELAY_MS, blockBudgetMs: BLOCK_BUDGET_MS,
-  cachedMethods: CACHED, sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS === '1', scenarios: []};
+  cachedMethods: CACHED, scenarios: []};
 let page;
 
 async function frame() { await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); }

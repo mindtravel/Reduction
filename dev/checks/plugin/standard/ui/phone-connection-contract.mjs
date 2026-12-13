@@ -3,28 +3,27 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
-import {skinAssets} from '../../../../build/build-skins.mjs';
-import {documentCatalog} from '../../../../build/build-document-catalog.mjs';
+import {currentAssets} from '../../../support/browser/read-asset.mjs';
 
 const root=repositoryRoot(import.meta.url);
 const candidateAssets=process.argv[4] ? path.resolve(process.argv[4]) : null;
-const current=candidateAssets || path.join(root,'build/generated/webAssets');
 const output=path.resolve(process.argv[2] || path.join(root,'dev/checks/plugin/standard/ui/screenshots/phone-connection'));
 const apkAssets=process.argv[3] ? path.resolve(process.argv[3]) : null;
-const generated=candidateAssets ? {} : {...skinAssets(),...documentCatalog()};fs.mkdirSync(output,{recursive:true});
+const source=candidateAssets ? null : await currentAssets();fs.mkdirSync(output,{recursive:true});
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg'};
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://local');
   const mode=url.pathname.split('/')[1];
   const key=decodeURIComponent(url.pathname.split('/').slice(2).join('/')) || 'index.html';
-  const base=mode==='apk'?apkAssets:current;
-  if(!base){res.writeHead(404).end();return;}
-  const file=path.resolve(base,key);
-  if(!file.startsWith(base+path.sep)){res.writeHead(403).end();return;}
-  let value=mode!=='apk'&&Object.hasOwn(generated,key)?generated[key]:fs.existsSync(file)&&fs.statSync(file).isFile()?fs.readFileSync(file):null;
-  if(value===null){res.writeHead(404).end();return;}
+  const base=mode==='apk'?apkAssets:candidateAssets;
+  let value;
+  if(base){
+    const file=path.resolve(base,key);
+    if(!file.startsWith(base+path.sep)){res.writeHead(403).end();return;}
+    value=fs.existsSync(file)&&fs.statSync(file).isFile()?fs.readFileSync(file):null;
+  } else value=source.get(key);
+  if(value===null||value===undefined){res.writeHead(404).end();return;}
   if(key==='index.html')value=value.toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
   res.setHeader('Content-Type',mime[path.extname(key)] || 'application/octet-stream');res.end(value);
 });

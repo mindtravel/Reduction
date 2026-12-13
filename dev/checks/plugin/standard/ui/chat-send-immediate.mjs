@@ -195,9 +195,8 @@ async function assertOne(text) {
 try {
   const diagram = await readDocumentedMachine(spec, {section: '发送状态图', labels: sendLabels});
   machine = diagram.machine;
-  preview = await openPreview({sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+  preview = await openPreview();
   report.browser = await preview.browser.version();
-  report.sourceAssets = process.env.REDUCTION_TEST_SOURCE_ASSETS === '1';
 
   await scenario('message-appears-before-the-host-receipt', {autoBegin: false, blockMs: 2000});
   await send('先看见我的消息');

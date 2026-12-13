@@ -18,7 +18,7 @@ const recovery=readDocumentedMachine(new URL('../../../../../docs/plugin/standar
 const observedState=result=>result.transport.phase==='live'?(result.busy?'Active':'Idle'):'Detached';
 
 async function fixture() {
-  const preview=await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS==='1'});
+  const preview=await openPreview();
   const page=await preview.newPage();
   await page.setViewport({width:1120,height:900});
   await page.evaluateOnNewDocument(({settings,activity})=>{

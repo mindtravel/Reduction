@@ -9,7 +9,7 @@ const response = '\r\n# 完整正文\r\n\r\n    indented code\r\n\r\n公式 $x^2
 const message = (extra = {}) => ({id:'speech-menu-result', role:'assistant', at:1, content:response, ...extra});
 
 async function fixture(t, entry, componentOnly = false) {
-  const preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+  const preview = await openPreview();
   t.after(() => preview.close());
   const page = await preview.newPage();
   page.setDefaultTimeout(5000);

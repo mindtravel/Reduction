@@ -23,6 +23,13 @@ internal fun desktopBuildVersion(): String =
         ?.takeIf(String::isNotEmpty)
         ?: "unknown"
 
+/** The product version shown in the app's about row; quick previews carry a -preview marker. */
+internal fun desktopDisplayVersion(): String =
+    DesktopStartupSafeguards::class.java.getResourceAsStream("/reduction-app-version.txt")
+        ?.bufferedReader()?.use { it.readText().trim() }
+        ?.takeIf(String::isNotEmpty)
+        ?: "unknown"
+
 /**
  * Snapshots the personal library before this process opens it.
  *

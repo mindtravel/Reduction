@@ -136,9 +136,8 @@ async function noRecognisingText(where) {
 
 try {
   diagram = await readDocumentedMachine(spec, {section: '实时语音暂定文字', labels});
-  preview = await openPreview({sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+  preview = await openPreview();
   report.browser = await preview.browser.version();
-  report.sourceAssets = process.env.REDUCTION_TEST_SOURCE_ASSETS === '1';
 
   await scenario('tentative-grows-while-holding-and-final-text-is-sent', {draft: '先写好的草稿'});
   assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});

@@ -11,7 +11,7 @@ const output = path.resolve(process.argv[2] ?? 'build/voice-service-choice-ui');
 await mkdir(output, {recursive: true});
 const report = {status: 'running', negativeControl: null, scenarios: [], skins: []};
 
-const preview = await openPreview({sourceAssets: true});
+const preview = await openPreview();
 try {
   const page = await preview.newPage();
   await page.setViewport({width: 1280, height: 900});

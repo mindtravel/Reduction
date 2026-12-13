@@ -1,12 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {promisify} from 'node:util';
-import {readAsset} from './read-asset.mjs';
-import {collectWebAssets} from '../../../build/assemble-web-assets.mjs';
-
-export const assets = fileURLToPath(new URL('../../../../build/generated/webAssets', import.meta.url));
-const loadAsset = promisify(readAsset);
+import {currentAssets} from './read-asset.mjs';
 
 export const contentTypes = {
   '.html':'text/html; charset=utf-8', '.js':'text/javascript', '.mjs':'text/javascript',
@@ -36,20 +30,18 @@ export function resolveExecutablePath() {
       'Microsoft/Edge/Application/msedge.exe') : '/usr/bin/google-chrome');
 }
 
-export async function startPreviewServer({sourceAssets = false} = {}) {
-  // Review current sources without replacing another build's generated assets.
-  // CI keeps exercising the packaged assets unless explicitly opted in.
-  const source = sourceAssets ? await collectWebAssets() : null;
-  const server = http.createServer(async (req, res) => {
+export async function startPreviewServer() {
+  // Serve the current sources, assembled by the same scripts the build uses.
+  const assets = await currentAssets();
+  const server = http.createServer((req, res) => {
     try {
-      const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
       if (req.method !== 'GET') return res.writeHead(405).end();
+      const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
       if (name === '/favicon.ico') return res.writeHead(204).end();
-      const file = path.resolve(assets, '.' + (name === '/' ? '/index.html' : name));
-      if (!file.startsWith(assets + path.sep)) return res.writeHead(403).end();
-      const url = path.relative(assets, file).split(path.sep).join('/');
-      const bytes = source?.assets.get(url) ?? await loadAsset(assets, file);
-      res.writeHead(200, {'Content-Type':contentTypes[path.extname(file)] || 'application/octet-stream'}).end(bytes);
+      const url = name === '/' ? 'index.html' : name.replace(/^\/+/, '');
+      const bytes = assets.get(url);
+      if (!bytes) return res.writeHead(404).end();
+      res.writeHead(200, {'Content-Type':contentTypes[path.extname(url)] || 'application/octet-stream'}).end(bytes);
     } catch (error) {
       res.writeHead(error.code === 'ENOENT' ? 404 : 400).end();
     }
@@ -57,7 +49,6 @@ export async function startPreviewServer({sourceAssets = false} = {}) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   return {
     origin: 'http://127.0.0.1:' + server.address().port,
-    assetMode: source ? 'current-source' : 'generated',
     close: () => new Promise(resolve => server.close(resolve)),
   };
 }

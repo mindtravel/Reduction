@@ -10,7 +10,6 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 import {repositoryRoot} from '../../../support/repository.cjs';
 
 const root=repositoryRoot(import.meta.url), argv=process.argv.slice(2);
-const sourceAssets=argv.includes('--source');
 const option=(name,fallback)=>argv.includes(name)?argv[argv.indexOf(name)+1]:fallback;
 const input=path.resolve(option('--traces',path.join(root,'dev/checks/integration/desktop-windows/build/reports/superagent-desktop-entry')));
 const parent=path.resolve(option('--evidence',path.join(os.tmpdir(),'superagent-workspace-ui')));
@@ -34,10 +33,9 @@ let directory;
 try{const bytes=await fs.readFile(path.join(input,'directory.json'));directory=JSON.parse(bytes);snapshotHashes.directory=sha(bytes);
  await fs.writeFile(path.join(evidence,'inputs','directory.json'),bytes);}catch(error){if(error.code!=='ENOENT')throw error;}
 const actualDirectory=Boolean(directory);
-assert(sourceAssets || actualDirectory,'Packaged UI verification requires the actual Desktop directory receipt');
 directory??={protocol:'superagent-workspace-v1',workspaces:[{project:snapshots.working.workspaceId,name:snapshots.working.workspaceId,
  scope:snapshots.working.workspaceBinding,writable:true}]};
-const report={schema:1,startedAt:new Date().toISOString(),assetMode:sourceAssets?'current-source':'generated',input,evidence,
+const report={schema:1,startedAt:new Date().toISOString(),input,evidence,
  provenance:{snapshots:'Actual Desktop owner SQLite / Session outputs',directory:actualDirectory?'Actual Desktop owner workspaces output':'Synthetic envelope using actual workspace identity and binding',
   controls:'Browser boundary accepts commands; actual execution belongs to owner tests',faults:'Explicit synthetic failed worker, long/literal text, unavailable directory, read errors and late responses'},
  inputHashes:snapshotHashes,sourceBefore:await hashes(),cases:[],traces:{navigation:[],facts:[]},screenshots:[],process:{runner:process.pid}};
@@ -236,14 +234,7 @@ async function run(name,width,action){const result={name,width,status:'RUNNING'}
 }
 
 try{
- if(!sourceAssets){
-  report.packagedHashes={};
-  for(const [source,asset]of [[sources[1],'superagent-workspace.js'],[sources[2],'workspace-chief.js'],[sources[3],'js/core/workspace-client.js']]){
-   const digest=sha(await fs.readFile(path.join(root,'build/generated/webAssets',asset)));report.packagedHashes[asset]=digest;
-   assert.equal(digest,report.sourceBefore[source],'Generated asset is stale: '+asset);
-  }
- }
- preview=await openPreview({sourceAssets});report.process.browser=preview.browser.process()?.pid;report.origin=preview.origin;
+ preview=await openPreview();report.process.browser=preview.browser.process()?.pid;report.origin=preview.origin;
  for(const width of [390,1440]){
   await run('navigation',width,async(page,result)=>{
    const trace=[];report.traces.navigation.push(trace);

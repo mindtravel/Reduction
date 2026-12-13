@@ -173,7 +173,7 @@ async function runRestore(preview) {
 }
 
 try {
-  const preview = await openPreview({sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS !== '0'});
+  const preview = await openPreview();
   try {
     report.stream = await runStream(preview);
     report.restore = await runRestore(preview);
