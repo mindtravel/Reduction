@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.http
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.desktopDisplayVersion
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -201,7 +202,7 @@ internal class DesktopBridge(
         "previewVoice" -> speech.previewVoice(args.getString(0), args.getString(1), args.getString(2))
         "stopSpeaking" -> speech.stop(notify = true)
         "clearAudioCache" -> speech.clearCache()
-        "getAppInfo" -> "Reduction 电脑端 · 朗读缓存 %.1f MB".format(speech.cacheSizeMb())
+        "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb())
         // Sound and microphone belong to this machine when it has them; the page asks before using its own.
         "nativeAudio" -> nativeAudio()
         "requestMicPermission" -> page.onMicPermission(true)

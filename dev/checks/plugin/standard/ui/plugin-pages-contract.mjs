@@ -29,7 +29,7 @@ assert(args.length===0 || args.length===2&&args[0]==='--evidence','Usage: node p
 const parent=path.resolve(args[1]||path.join(os.tmpdir(),'reduction-plugin-pages'));
 await fs.mkdir(parent,{recursive:true});
 const evidence=await fs.mkdtemp(path.join(parent,'run-'));
-const report={schema:1,startedAt:new Date().toISOString(),assetMode:'current-source',document:doc,evidence,
+const report={schema:1,startedAt:new Date().toISOString(),document:doc,evidence,
  hostContract:'proposed catalog-v2 + service-settings; synthetic boundary only',cases:[],traces:[],screenshots:[],sourceBefore:await hashes()};
 const documented=await readDocumentedMachine(path.join(root,doc),{section:'服务编辑状态机',labels});
 
@@ -309,7 +309,7 @@ async function credentials(page,result){
 }
 
 try{
- preview=await openPreview({sourceAssets:true});report.browser=await preview.browser.version();report.environment={platform:process.platform,node:process.version};
+ preview=await openPreview();report.browser=await preview.browser.version();report.environment={platform:process.platform,node:process.version};
  let allPages=true;
  for(const skin of ['handwritten_letter','white_minimal','black_minimal'])for(const width of [390,1280]){
   let page;const name=skin+'-'+width;

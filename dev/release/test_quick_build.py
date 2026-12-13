@@ -97,7 +97,7 @@ class QuickBuildTest(unittest.TestCase):
         (quick / "report.json").write_text(json.dumps(quick_ui_fixture()))
         return builder.verify_frontend_report(evidence, jar_sha), builder.verify_quick_report(quick)
 
-    def build(self, *, desktop_only=False, window_error=None):
+    def build(self, *, desktop_only=False, window_error=None, channel="internal"):
         windows = self.fake_windows
         if window_error is not None:
             def windows(*args, **kwargs):
@@ -107,7 +107,25 @@ class QuickBuildTest(unittest.TestCase):
                 patch.object(builder, "verify_android_desktop", return_value="a" * 64), \
                 patch.object(builder, "verify_frontend", side_effect=self.fake_frontend), \
                 patch("windows_candidate.build_windows", side_effect=windows):
-            return qb.build_quick(self.repo, self.state, desktop_only=desktop_only)
+            return qb.build_quick(self.repo, self.state, desktop_only=desktop_only, channel=channel)
+
+    def test_preview_version_is_the_next_product_version(self):
+        self.assertEqual(qb.next_version("1.0.187"), "1.0.188")
+
+    def test_quick_gradle_displays_the_preview_version(self):
+        with patch("subprocess.run") as run:
+            qb._quick_gradle(self.repo, "1.2.4", 73, {}, self.root / "gradle.log", [])
+        self.assertIn("-PappDisplayVersion=1.2.4-preview", run.call_args.args[0])
+
+    def test_quick_candidate_is_the_next_version_after_the_latest_sealed_release(self):
+        self.state.mkdir(mode=0o700)
+        sealed = self.state / "beta" / "1.4.2"
+        sealed.mkdir(parents=True)
+        (sealed / "seal.json").write_text(json.dumps({"version": "1.4.2", "channel": "beta"}))
+        self.assertEqual(qb.sealed_version(self.state, "beta"), "1.4.2")
+        result = self.build(channel="beta")
+        self.assertEqual(result["versionName"], "1.4.3")
+        self.assertEqual(result["channel"], "beta")
 
     def latest(self):
         return builder.receipt(qb.quick_root(self.state) / "latest.json")

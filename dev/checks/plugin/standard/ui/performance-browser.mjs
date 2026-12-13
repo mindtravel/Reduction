@@ -380,7 +380,7 @@ export async function runPerformanceBrowser({reference,output,samples=5,cpu=1,ca
     }
     if(requested.includes('P11')&&!skipRecovery){
       const dest=path.join(output,'resilience');await fs.mkdir(dest,{recursive:true});
-      const exitCode=await new Promise(resolve=>{const child=spawn(process.execPath,['dev/checks/plugin/standard/ui/chat-resilience-contract.mjs',dest],{cwd:root,env:{...process.env,REDUCTION_TEST_SOURCE_ASSETS:'1'},stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',b=>log+=b);child.stderr.on('data',b=>log+=b);child.on('error',e=>{log+=e;resolve(1);});child.on('close',async code=>{await fs.writeFile(path.join(output,'resilience.log'),log);resolve(code);});});
+      const exitCode=await new Promise(resolve=>{const child=spawn(process.execPath,['dev/checks/plugin/standard/ui/chat-resilience-contract.mjs',dest],{cwd:root,env:process.env,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',b=>log+=b);child.stderr.on('data',b=>log+=b);child.on('error',e=>{log+=e;resolve(1);});child.on('close',async code=>{await fs.writeFile(path.join(output,'resilience.log'),log);resolve(code);});});
       let recovery;try{recovery=JSON.parse(await fs.readFile(path.join(dest,'report.json'),'utf8'));}catch{}
       report.recovery={exitCode,status:recovery?.status??'missing',report:path.join(dest,'report.json')};
       report.cases.find(c=>c.id==='P11').correctness.checks.push(checks('Existing durable recovery and late acknowledgement scenarios',exitCode===0&&recovery?.status==='passed',report.recovery.status,'passed'));

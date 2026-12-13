@@ -17,7 +17,6 @@ const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/
 
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (output) await fs.mkdir(output, {recursive: true});
-const sourceAssets = process.argv.includes('--source') || process.env.REDUCTION_TEST_SOURCE_ASSETS === '1';
 const report = {schema: 1, status: 'running', negativeControl: null,
   specification: 'docs/plugin/standard/cards/card-directory.md', edges: [], scenarios: [], screenshots: []};
 
@@ -179,7 +178,7 @@ async function waitUntil(page, predicate, value) {
   throw new Error('waitUntil timed out');
 }
 try {
-  preview = await openPreview({sourceAssets});
+  preview = await openPreview();
 
   const scenarioA = [];
   const pageA = await open(envelope([

@@ -3,19 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
-import { skinAssets } from '../../../../build/build-skins.mjs';
+import { currentAssets } from '../../../support/browser/read-asset.mjs';
 import { verifyLetterSpacing } from './letter-spacing.mjs';
 
 const root = repositoryRoot(import.meta.url);
-const assetsRoot=path.resolve(process.env.REDUCTION_WEB_ASSETS || path.join(root,'build/generated/webAssets'));
-const generated=skinAssets();
-const catalog=JSON.parse(generated['skin-catalog.json']);
+const assets = await currentAssets();
+const catalog = JSON.parse(assets.get('skin-catalog.json'));
 const output=path.resolve(process.argv.slice(2).find(arg=>arg!=='--letter-spacing') || path.join(root,'dev/checks/plugin/standard/ui/screenshots/controls'));
 fs.mkdirSync(output,{recursive:true});
-const html=fs.readFileSync(path.join(assetsRoot,'index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
-const settingsPages=fs.readFileSync(path.join(assetsRoot,'js/features/settings/settings-pages.js'),'utf8');
+const html=assets.get('index.html').toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+const settingsPages=assets.get('js/features/settings/settings-pages.js').toString();
 const camera=settingsPages.match(/cameraDebug\.innerHTML = `([\s\S]*?)`;/)?.[1];
 assert(camera,'Missing production camera settings markup');
 const mime={'.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.woff':'font/woff','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg'};
@@ -23,10 +21,8 @@ const server=http.createServer((req,res)=>{
   const key=decodeURIComponent(new URL(req.url,'http://localhost').pathname).slice(1);
   if(!key){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
   if(key==='desktop.css'){res.setHeader('Content-Type','text/css');res.end(fs.readFileSync(path.join(root,'app/desktop-host/resources/desktop.css')));return;}
-  const file=path.resolve(assetsRoot,key);
-  if(!file.startsWith(assetsRoot+path.sep)){res.writeHead(403).end();return;}
-  const bytes=Object.hasOwn(generated,key)?generated[key]:fs.existsSync(file)&&fs.statSync(file).isFile()?fs.readFileSync(file):null;
-  if(bytes===null){res.writeHead(404).end();return;}
+  const bytes=assets.get(key);
+  if(bytes===undefined){res.writeHead(404).end();return;}
   res.setHeader('Content-Type',mime[path.extname(key)] || 'application/octet-stream');res.end(bytes);
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

@@ -20,6 +20,24 @@ QUICK_LANES = lanes.LANES
 GATE_NOT_RUN = {"task": ":verifyRelease", "outcome": "not-run"}
 
 
+def next_version(version):
+    major, minor, patch = (int(part) for part in version.split("."))
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def sealed_version(state, channel):
+    """The newest official version recorded by this channel's seals."""
+    rows = []
+    for seal in (Path(state) / channel).glob("*/seal.json"):
+        try:
+            record = ib.receipt(seal)
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and isinstance(record.get("version"), str):
+            rows.append((seal.stat().st_mtime_ns, record["version"]))
+    return max(rows, default=(0, None))[1]
+
+
 class LaneFailure(Exception):
     """A lane failed; keep the lane name and its log with the error."""
 
@@ -141,7 +159,7 @@ def _quick_gradle(snapshot, version, code, env, log_path, tasks, timing=None):
     command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
     command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
     args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}",
-            "-PupdateManifestUrl=", *tasks]
+            f"-PappDisplayVersion={version}-preview", "-PupdateManifestUrl=", *tasks]
     if timing is None:
         with Path(log_path).open("a", encoding="utf-8") as log:
             import subprocess
@@ -310,6 +328,7 @@ def build_quick(repo, state, desktop_only=False, timing=None, channel="internal"
                 snapshot.mkdir()
                 source_archive.unpack_source(archive, snapshot, source_hash)
             version, base_code = ib.version_properties(snapshot)
+            version = next_version(sealed_version(state, channel) or version)
             code = _candidate_version_code(state, base_code)
             env = ib.build_environment(work, internal)
             layout = ib.source_layout(snapshot)

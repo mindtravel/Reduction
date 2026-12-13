@@ -12,8 +12,8 @@ async function createContext(browser, options) {
   });
 }
 
-export async function openPreview({sourceAssets = false} = {}) {
-  const server = await startPreviewServer({sourceAssets});
+export async function openPreview() {
+  const server = await startPreviewServer();
   const {origin} = server;
   const executablePath = resolveExecutablePath();
   let browser;
@@ -46,7 +46,7 @@ export async function openPreview({sourceAssets = false} = {}) {
     });
     return page;
   }
-  return {origin, browser, newPage, assetMode:server.assetMode, async close() {
+  return {origin, browser, newPage, async close() {
     try { await browser.close(); } finally { await server.close(); }
   }};
 }

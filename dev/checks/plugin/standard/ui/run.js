@@ -12,7 +12,7 @@ const screenshots = process.env.REDUCTION_UI_EVIDENCE || path.resolve(here, '../
 
 fs.mkdirSync(screenshots, { recursive: true });
 
-const preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+const preview = await openPreview();
 try {
 const page = await preview.newPage();
 await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });

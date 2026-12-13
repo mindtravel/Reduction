@@ -80,8 +80,7 @@ NF06、NF07 是明确标注的边界故障注入；其余状态取自 Desktop ow
 浏览器入口为 [superagent-workspace-contract.mjs](../../../../dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs)，使用整个应用的 index.html、实际导航、实际 workspace-client、桌面 fetch 和手机 Android.taskRead / Native.onTaskRead。夹具只提供宿主响应，不能替换 DOM 或调用页面私有渲染函数。通用 [状态校验器](../../../../dev/checks/support/model/documented-machine.mjs)读取上面两张图，逐边核对实际 DOM，并检查篡改状态与缺失边都会失败。
 
 ```shell
-node dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs --source --traces D:/Reduction-review/superagent-desktop-entry-20261201/check-5/traces --evidence D:/Reduction-review/superagent-workspace-ui-20261201/source
-node dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs --traces D:/Reduction-review/superagent-desktop-entry-20261201/check-5/traces --evidence D:/Reduction-review/superagent-workspace-ui-20261201/packaged
+node dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs --traces D:/Reduction-review/superagent-desktop-entry-20261201/check-5/traces --evidence D:/Reduction-review/superagent-workspace-ui-20261201/source
 ```
 
 测试在 390 和 1440 像素宽度重放等待、派工、完成、重开、停止和退出快照，逐字核对两页结果；记录只读请求和带 scope 的控制请求、DOM 状态、控件焦点、页面几何、源文件与快照摘要。额外合成场景覆盖长标题、字面恶意内容、失败、目录不可用、版本冲突和迟到响应。桌面的对话与卡片分区保留，任务区可以滚动；状态截图先真实滚动至状态文字并检查可见性。证据目录中的 report.json 区分实际 owner 快照、边界合成与故障注入，保存截图和进程 PID、关闭结果。

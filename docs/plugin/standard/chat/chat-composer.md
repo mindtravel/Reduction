@@ -138,4 +138,4 @@ stateDiagram-v2
 
 每条边从实际页面、浏览器存储与隔离宿主回执读取结果。坏 JSON、未来版本、读取抛错分别运行；正常启动作为对照。断线与丢确认分别测试，确认摘要由 Node 独立计算，并检查旧稿、中文和末尾标记。测试夹具的宿主只模拟协议，不代表真实手机或真实宿主磁盘验收。
 
-运行 `npm run test:chat-resilience --prefix dev/checks -- <隔离证据目录>`。该检查同时进入 UI quick/full 流程；失败记录包含 CR 边号、预期和实际。修复评审可设置 `REDUCTION_TEST_SOURCE_ASSETS=1`，从当前源码在内存装配网页，不改动共享构建产物；默认检查构建后的网页资源。
+运行 `npm run test:chat-resilience --prefix dev/checks -- <隔离证据目录>`。该检查同时进入 UI quick/full 流程；失败记录包含 CR 边号、预期和实际。测试服务用构建同一段脚本在内存装配当前源码，不改动共享构建产物。

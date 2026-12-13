@@ -33,7 +33,7 @@ function installHost({settings}) {
 }
 
 test('the first screen leaves formula, PDF, pairing and camera libraries unloaded', async t => {
-  const preview = await openPreview({sourceAssets: process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+  const preview = await openPreview();
   try {
     const page = await preview.newPage();
     const requests = [];
