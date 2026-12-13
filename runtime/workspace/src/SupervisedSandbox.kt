@@ -64,7 +64,13 @@ class SupervisedSandbox(
                 cards?.pump()
                 if (signal.isCancelled) { cancelled = true; break }
                 if (System.nanoTime() >= deadline) { timedOut = true; break }
-                try { stillAuthorized() } catch (failure: Throwable) { guardFailure = failure; break }
+                try { stillAuthorized() } catch (failure: Throwable) {
+                    // A cancellation that lands while the authorization is being rechecked is
+                    // still a cancellation, not a revoked grant. Read the pipes to EOF below and
+                    // keep everything the command wrote before the stop.
+                    if (signal.isCancelled) cancelled = true else guardFailure = failure
+                    break
+                }
             }
             if (cancelled || timedOut || guardFailure != null) {
                 // Closing stdin releases a helper that watches it; SIGTERM lets the Linux
