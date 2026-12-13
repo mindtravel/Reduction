@@ -265,8 +265,12 @@ try {
     assert.equal(await pageState(pageA), 'Writing');
     scenarioA.push({event: 'WQ03', state: 'Writing'});
 
+    await pageA.evaluate(() => { window.__typingBox = document.querySelector('[data-waiting-ticket="t2"] .waiting-answer'); });
     await refreshWaiting(pageA);
     await waitState(pageA, 'Writing');
+    assert.equal(await pageA.evaluate(() => window.__typingBox ===
+      document.querySelector('[data-waiting-ticket="t2"] .waiting-answer')), true,
+      'an unchanged list keeps the very box being typed in, so an input method is not interrupted');
     const preserved = await pageA.evaluate(() => ({
       t1: document.querySelector('[data-waiting-ticket="t1"] .waiting-answer')?.value,
       t2: document.querySelector('[data-waiting-ticket="t2"] .waiting-answer')?.value,

@@ -301,11 +301,16 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const data=await api('tasks',workspaceArgs(binding,{query:'waiting'}));
       if(seq!==revision || screen!=='waiting')return;
-      waitingData=data && Array.isArray(data.waiting)?data:{waiting:[]};
+      const next=data && Array.isArray(data.waiting)?data:{waiting:[]};
+      // The same questions as before are left as they are drawn: the box being typed in, with an
+      // input method's unfinished word in it, is not replaced every few seconds.
+      const same=content.querySelector('[data-waiting-ticket],.waiting-empty') &&
+        JSON.stringify(next.waiting)===JSON.stringify(waitingData?.waiting);
+      waitingData=next;
       waitingEntries=new Map(waitingData.waiting.map(entry=>[String(entry.ticket_id),entry]));
       for(const id of [...waitingDrafts.keys()])if(!waitingEntries.has(id))waitingDrafts.delete(id);
       for(const id of [...waitingStatus.keys()])if(!waitingEntries.has(id))waitingStatus.delete(id);
-      renderWaiting();
+      if(!same)renderWaiting();
       if(waitingFocus){
         const input=waitingItem(waitingFocus)?.querySelector('.waiting-answer');
         if(input){input.focus({preventScroll:true});input.scrollIntoView({block:'nearest'});}
