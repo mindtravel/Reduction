@@ -63,6 +63,8 @@ stateDiagram-v2
 
 听与说用同一种收尾形状：每次「听一段」也只能完成一次（完成 / 被取消 / 失败 / 连接关闭），只有读线程能完成它；`cancel()` 只发 `session.close` 表达意图，不清暂定文字、不打断读线程，之后到达的 partial 不再显示。`finish()` 和 `cancel()` 都不轮询标志。
 
+听写的 partial 回调给的是**两部分**：已经定稿的句子（前缀）和当前这一句的整段暂定文字。页面在输入框上方分别显示这两部分：已定稿前缀用正常文字色，只在句子定稿时增长；当前句用皮肤的次要文字色（`--muted`），每来一条新的 partial 就整句替换，不追加、不重画前缀。这样用户按住说话时，字就在视线所在的输入区连续出现。暂定文字不写进输入框的草稿，因此录音前已经打好的草稿不会被覆盖。松手后最终文字直接作为一条用户消息发出，暂定显示清空，不出现「识别中」「整理中」。取消或失败清空暂定显示；失败另提示原因，草稿保持不动。
+
 ```mermaid
 stateDiagram-v2
   direction LR
@@ -81,6 +83,7 @@ stateDiagram-v2
   Ready --> Listening: RTV03 送出第一段麦克风音频
   Listening --> Listening: RTV04 收到 partial（替换当前句暂定文字）
   Listening --> Listening: RTV05 收到 completed（追加定稿，清空暂定）
+  Listening --> Listening: RTV17 暂定文字单独显示，不覆盖输入框草稿
   Listening --> Finalizing: RTV06 松手，发 session.close
   Finalizing --> Done: RTV07 收到尾句 completed 与 session.closed
   Listening --> Cancelling: RTV08 取消录音
@@ -98,18 +101,19 @@ stateDiagram-v2
 | RTV01 | `CaptureCoordinator` 把 Chat/Dictation 交给 `StreamingCapture`；原 `openHost()` 与 `AudioGateway.transcribe` 调用数为 0；日志无密钥。 |
 | RTV02 | 夹具收到一次 `session.create`，请求头带 `X-Api-Key`；`type=transcription`、`model=seed-asr-realtime-2.0`、`turn_detection.type=server_vad`；返回 `session.created`。 |
 | RTV03 | 夹具按顺序收到与麦克风字节一致的 `input_audio_buffer.append`，每包 20 ms 左右；首段在松手前已发出。 |
-| RTV04 | `partial_transcript` 是当前句的整段暂定文字；界面用新值**替换**上一版同一句，不追加。实测同一句前面的字会被改写（见验证记录）。 |
-| RTV05 | `completed.transcript` 追加进定稿列表；界面转去显示已定稿前缀加下一句暂定文字。 |
-| RTV06 | 夹具收到一次 `session.close`；不再上传音频。 |
+| RTV04 | 夹具的 `partial_transcript` 是当前句的整段暂定文字。适配器把回调扩成（已定稿前缀，当前暂定句）两项；页面只替换当前句，不追加，前缀的字节点身份不变。实测同一句前面的字会被改写（见验证记录）。 |
+| RTV05 | `completed.transcript` 追加进定稿列表；页面把该句并入定稿前缀，当前暂定句清空，下一句重新暂定。 |
+| RTV06 | 夹具收到一次 `session.close`；不再上传音频。松手后最终文字作为一条用户消息直接发出，暂定显示清空，输入框里原有的草稿不受影响。 |
 | RTV07 | 最终文字等于所有 `completed.transcript` 按顺序拼接，尾句由 `session.close` 强制定稿；对话与输入法都不发 `整理中`，对话模型请求数为 0。 |
-| RTV08 | 夹具收到 `session.close`；不产生 `completed` 交付；之后到的 partial 不再显示。 |
-| RTV16 | 已在定稿中取消：同样发 `session.close`，未交出的尾句作废。 |
-| RTV09 | 对话/剪贴板没有新文字；连接和读线程都已结束。 |
+| RTV08 | 夹具收到一次 `session.close`；不产生 `completed` 交付；之后到的 partial 不再显示，已显示的暂定文字清空。 |
+| RTV16 | 已在定稿中取消：同样发 `session.close`，未交出的尾句作废，暂定显示清空。 |
+| RTV09 | 对话/剪贴板没有新文字；连接和读线程都已结束；输入框只剩录音前的草稿。 |
 | RTV10 | 401/403 或握手失败：提示 HTTP 状态与原因；没有回落 ASR；日志和异常里都没有密钥。 |
-| RTV11 | 定稿阶段超时或 `error`/`session.failed`：提示失败，不交出不完整文字。 |
-| RTV12 | 中途断线：已显示的暂定文字作废，不提交半句；提示“连接已断开”。 |
+| RTV11 | 定稿阶段超时或 `error`/`session.failed`：提示失败，不交出不完整文字；暂定显示清空。 |
+| RTV12 | 中途断线：已显示的暂定文字作废，不提交半句；提示“连接已断开”；输入框草稿保持不动。 |
 | RTV13 | 密钥为空：按下即失败并提示配置豆包密钥；不建立 WebSocket，也不走 ASR。 |
 | RTV14 | 连接关闭；下一次按键重新开一条连接，不复用失败会话。 |
+| RTV17 | 录音开始前输入框里已有草稿：暂定文字显示在单独的输入区上方，不写进草稿；松手发送、取消或失败后草稿仍是录音前的内容。 |
 
 **中途断线时已出的文字怎么办**：作废。只有收到 `session.closed` 的定稿才进入对话或剪贴板；暂定文字只是显示，断了就清掉并提示，不会把半句当最终结果。
 
