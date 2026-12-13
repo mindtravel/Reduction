@@ -20,6 +20,7 @@ import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
+import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform;
 import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandbox;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -107,6 +108,7 @@ public final class HostCommandContract {
             System.exit(3);
         }
         HostCommandContract contract = new HostCommandContract(platform.equals("windows"), python, supervisor, rootDirectory);
+        if (contract.windows) new WindowsDesktopPlatform().prepareSockets();
         contract.runCase("success", contract::successAndOutput);
         contract.runCase("nonzero", contract::nonZeroExitCodeIsReturned);
         contract.runCase("timeout", contract::timeoutIsReportedAsTimeout);
@@ -843,7 +845,13 @@ public final class HostCommandContract {
         tool("icacls", path.getPath(), "/reset", "/T", "/C", "/Q");
     }
     private static String tool(String... command) throws Exception {
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        if (command[0].equals("powershell.exe")) {
+            // An inherited pwsh module path can shadow Windows PowerShell's own Get-Acl.
+            builder.environment().remove("PSModulePath");
+            builder.command().set(3, "$ErrorActionPreference='Stop';" + command[3]);
+        }
+        Process process = builder.start();
         // PowerShell can wait for EOF on redirected stdin even with an explicit -Command.
         process.getOutputStream().close();
         var deadline = process.onExit().orTimeout(60, TimeUnit.SECONDS);
@@ -851,6 +859,7 @@ public final class HostCommandContract {
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         process.waitFor();
         if (deadline.isCompletedExceptionally()) throw new IOException("tool timed out: " + String.join(" ", command));
+        if (process.exitValue() != 0) throw new IOException(command[0] + " failed: " + output);
         return output;
     }
     private static List<String> nonCapabilityAcl(File path, Room room) throws Exception {
