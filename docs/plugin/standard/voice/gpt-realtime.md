@@ -272,8 +272,6 @@ val isReady: Boolean
 
 Linux/WSL 使用相同参数的 `./gradlew`。生产类尚未实现时，预期在 `compileTestKotlin` 因该类型缺失而 RED；环境、依赖下载或无效命令失败不能冒充这个 RED。执行结果和完整嵌套类型以本轮测试交接清单为准。
 
-协议资产检查入口为 [realtime-assets.test.mjs](../../../../dev/checks/plugin/standard/voice/realtime-assets.test.mjs)，运行 `node --test dev/checks/plugin/standard/voice/realtime-assets.test.mjs`。它检查合成事件、图结构和负对照；即使 GREEN，也不代表生产会话或全部 RT 行为已通过。
-
 其余已存在的基础任务包括 `:plugin:model:support:test`、`:runtime:lifecycle:test`、`:dev:checks:integration:application:test` 和 `:platform:windows:runLedgerStorageContract`；它们本身不代表新增 Realtime 或 Windows 真实验收。本页不虚构尚未注册的任务。
 
 现有可复用夹具：[CaptureSessionContract](../../../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt)、[PageSpeechDiagnosticContract](../../../../dev/checks/integration/desktop-windows/test/capture/PageSpeechDiagnosticContract.kt)、[SpeechDiagnosticsTest](../../../../dev/checks/integration/application/test/kotlin/feature/voice/SpeechDiagnosticsTest.kt)、[ModelLoopTest](../../../../runtime/lifecycle/test/loop/ModelLoopTest.kt)。测试归属遵循[测试目录约定](../../../archive/dev/checks/test-layout.md)，新增模块内测试就近，跨工具/历史/语音旅程放 `dev/checks/integration/application`。

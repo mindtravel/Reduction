@@ -360,7 +360,7 @@ def run_quick_gate(candidate_id):
     return status
 
 
-def prepare_candidate(channel, version, candidate_id, android_only=False, migration_request=None,
+def prepare_candidate(channel, version, candidate_id, android_only=False,
                       minimum_version_code=None, progress=lambda phase, staging=None: None, timing=None):
     if minimum_version_code is not None:
         check_minimum_version_code(minimum_version_code)
@@ -376,8 +376,6 @@ def prepare_candidate(channel, version, candidate_id, android_only=False, migrat
     mark("candidate")
     existing = read(folder / "seal.json")
     if existing:
-        require(migration_request is None or existing.get("migration", {}).get("requestSha256") == sha(migration_request),
-                "Existing seal names another migration request")
         require((existing.get("platforms") == ["android"]) == android_only,
                 "This version is sealed for a different set of platforms")
         require(candidate_id is None or existing["candidate"] == candidate_id,
@@ -514,7 +512,6 @@ def prepare_candidate(channel, version, candidate_id, android_only=False, migrat
             save(metadata, dict(schema=1, versionName=version, versionCode=code, channel=channel,
                                 manifestSha256=seal["manifest"], sourceVersion=seal["source"], windows=windows))
             seal.update(windows=windows["sha256"], windowsMetadata=sha(metadata))
-        require(migration_request is None, "Migrating external download routes is no longer supported")
         mark("seal")
         with phase("prepare.seal"):
             save(output / "seal.json", seal)
@@ -664,10 +661,10 @@ def main():
                 options["timing"] = timing
                 with timing.phase("prepare", parent=None):
                     folder = prepare_candidate(args.channel, args.version, args.candidate, args.android_only,
-                                               None, **options)
+                                               **options)
             else:
                 folder = prepare_candidate(args.channel, args.version, args.candidate, args.android_only,
-                                           None, **options)
+                                           **options)
             print(folder)
         status = "passed"
     finally:

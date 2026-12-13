@@ -141,7 +141,7 @@ def source_paths(root):
 
 def manifest_paths(root):
     """The installed fingerprint's production source, without tests, docs or checks."""
-    excluded = ("docs/", "dev/checks/", "tests/", "dev/release/config/products.json")
+    excluded = ("docs/", "dev/checks/", "tests/")
     excluded_parts = {"test", "tests", "androidTest", "instrumentation", "testFixtures"}
     return [name for name in source_paths(root)
             if not name.startswith(excluded)
