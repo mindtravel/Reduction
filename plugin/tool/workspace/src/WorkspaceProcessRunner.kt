@@ -14,6 +14,7 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.util.concurrent.CancellationException
 
 /** One sandbox mount: the sandbox name and the real folder it exposes. */
 data class WorkspaceMountRequest(val path: String, val source: File, val writable: Boolean)
@@ -104,16 +105,35 @@ class WorkspaceProcessRunner(
 
     private fun finish(kind: String, directory: String, result: com.mindtravel.reduction.runtime.workspace.SandboxResult,
                        argv: List<String>, checkCurrent: () -> Unit, signal: CancelSignal): WorkspaceCommandResult {
-        val outcome = WorkspaceCommandResult(kind, directory, result.exitCode, result.stdout, result.stderr,
-            result.stdoutTruncated, result.stderrTruncated, result.cancelled, result.processTreeExited,
+        fun outcome(cancelled: Boolean) = WorkspaceCommandResult(kind, directory, result.exitCode, result.stdout,
+            result.stderr, result.stdoutTruncated, result.stderrTruncated, cancelled, result.processTreeExited,
             result.supervisorPid, result.observedPids, result.timedOut)
-        recordTransport(JSONObject().put("kind", kind).put("argv", JSONArray(argv)).put("cwd", directory)
-            .put("launcherExit", result.exitCode).put("stdoutPrefix", result.stdout.take(4096))
-            .put("stderrPrefix", result.stderr.take(4096)))
-        recordResult(outcome)
-        if (result.cancelled || result.timedOut) throw WorkspaceCommandCancelled(outcome)
-        checkCurrent(); signal.ensureActive()
-        return outcome
+        fun record(outcome: WorkspaceCommandResult) {
+            recordTransport(JSONObject().put("kind", kind).put("argv", JSONArray(argv)).put("cwd", directory)
+                .put("launcherExit", result.exitCode).put("stdoutPrefix", result.stdout.take(4096))
+                .put("stderrPrefix", result.stderr.take(4096)))
+            recordResult(outcome)
+        }
+        // The stopped command's result is the one built after both pipes reached EOF, so a
+        // cancellation carries the output the command actually wrote instead of a bare stop.
+        if (result.cancelled || result.timedOut || signal.isCancelled) {
+            val stopped = outcome(cancelled = true)
+            record(stopped)
+            throw WorkspaceCommandCancelled(stopped)
+        }
+        val completed = outcome(cancelled = false)
+        try {
+            checkCurrent()
+        } catch (cancelled: CancellationException) {
+            val stopped = outcome(cancelled = true)
+            record(stopped)
+            throw WorkspaceCommandCancelled(stopped)
+        } catch (failure: Throwable) {
+            record(completed)
+            throw failure
+        }
+        record(completed)
+        return completed
     }
 
     private fun sandboxEnvironment(source: Map<String, String>): Map<String, String> = source.filterKeys { name ->

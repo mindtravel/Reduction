@@ -18,6 +18,7 @@ import com.mindtravel.reduction.runtime.workspace.SandboxResult;
 import com.mindtravel.reduction.runtime.workspace.SandboxWire;
 import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
 import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandbox;
 import java.io.ByteArrayOutputStream;
@@ -33,7 +34,6 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -174,10 +174,17 @@ public final class HostCommandContract {
     private void timeoutIsReportedAsTimeout() throws Exception {
         Room room = room("timeout");
         authorize(room, true);
-        ToolExecution result = run(room, "sleep 5", 1);
-        if (result.getStatus() != ToolExecution.Status.FAILED || !"timeout".equals(result.getErrorCode())) {
-            fail("timeout", "expected a timeout, got " + result.getStatus() + "/" + result.getErrorCode());
-            return;
+        for (int round = 0; round < 5; round++) {
+            ToolExecution result = run(room, "printf timeout-marker; sleep 5", 1);
+            if (result.getStatus() != ToolExecution.Status.FAILED || !"timeout".equals(result.getErrorCode())) {
+                fail("timeout", "round " + round + " expected a timeout, got " + result.getStatus() + "/" + result.getErrorCode());
+                return;
+            }
+            String output = new JSONObject(result.getText()).getString("output");
+            if (!output.equals("timeout-marker")) {
+                fail("timeout", "round " + round + " lost the output written before the timeout: " + quote(output));
+                return;
+            }
         }
         pass("timeout");
     }
@@ -185,55 +192,68 @@ public final class HostCommandContract {
     private void cancelWaitsForTheTreeToExit() throws Exception {
         Room room = room("cancel");
         authorize(room, true);
-        CancelSignal signal = new CancelSignal();
-        WorkspaceBash shell = shell(room, signal);
-        AtomicReference<ToolExecution> outcome = new AtomicReference<>();
-        AtomicReference<Throwable> error = new AtomicReference<>();
-        Thread worker = new Thread(() -> {
-            try {
-                outcome.set(shell.executeWithOutcome(new JSONObject()
-                        .put("command", "echo $$ > " + shellPath(new File(room.work, "pid"))
-                                + "; sleep 31337; printf late > " + shellPath(new File(room.work, "late")))
-                        .put("timeoutSeconds", 60).toString()));
-            } catch (Throwable thrown) {
-                error.set(thrown);
+        for (int round = 0; round < 5; round++) {
+            File pidFile = new File(room.work, "pid");
+            File lateFile = new File(room.work, "late");
+            pidFile.delete();
+            lateFile.delete();
+            CancelSignal signal = new CancelSignal();
+            WorkspaceBash shell = shell(room, signal);
+            AtomicReference<ToolExecution> outcome = new AtomicReference<>();
+            AtomicReference<Throwable> error = new AtomicReference<>();
+            Thread worker = new Thread(() -> {
+                try {
+                    outcome.set(shell.executeWithOutcome(new JSONObject()
+                            .put("command", "printf cancel-marker; echo $$ > " + shellPath(pidFile)
+                                    + "; sleep 31337; printf late > " + shellPath(lateFile))
+                            .put("timeoutSeconds", 60).toString()));
+                } catch (Throwable thrown) {
+                    error.set(thrown);
+                }
+            }, "host-command-cancel-" + round);
+            worker.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!pidFile.isFile() && worker.isAlive() && System.nanoTime() < deadline) Thread.sleep(20);
+            if (!pidFile.isFile()) {
+                signal.cancel();
+                worker.join(15000);
+                fail("cancel", "round " + round + " the sandbox never wrote its start marker");
+                return;
             }
-        }, "host-command-cancel");
-        worker.start();
-        File pidFile = new File(room.work, "pid");
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!pidFile.isFile() && worker.isAlive() && System.nanoTime() < deadline) Thread.sleep(20);
-        if (!pidFile.isFile()) {
+            long pid = Long.parseLong(Files.readString(pidFile.toPath(), StandardCharsets.UTF_8).trim());
             signal.cancel();
-            worker.join(15000);
-            fail("cancel", "the sandbox never wrote its start marker");
-            return;
-        }
-        long pid = Long.parseLong(Files.readString(pidFile.toPath(), StandardCharsets.UTF_8).trim());
-        signal.cancel();
-        worker.join(20000);
-        if (worker.isAlive()) {
-            fail("cancel", "the host did not return after the cancellation");
-            return;
-        }
-        // A confirmed cancellation returns a failed "cancelled" result; a host that could not
-        // see the sandbox start still has to raise a cancellation, never a clean success.
-        boolean cancelled = error.get() instanceof CancellationException
-                || (outcome.get() != null && outcome.get().getStatus() == ToolExecution.Status.FAILED
-                    && "cancelled".equals(outcome.get().getErrorCode()));
-        if (!cancelled) {
-            fail("cancel", "expected cancellation, got " + describe(error.get()) + " / outcome " + outcome.get());
-            return;
-        }
-        if (new File(room.work, "late").exists()) {
-            fail("cancel", "a process survived the cancellation and wrote its late file");
-            return;
-        }
-        long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
-        if (survivor(pid)) {
-            fail("cancel", "a sandboxed process survived the cancellation");
-            return;
+            worker.join(20000);
+            if (worker.isAlive()) {
+                fail("cancel", "round " + round + " the host did not return after the cancellation");
+                return;
+            }
+            // A confirmed cancellation returns a failed "cancelled" result carrying everything the
+            // command wrote before the stop, never a bare cancellation that drops it.
+            WorkspaceCommandCancelled cancelled = error.get() instanceof WorkspaceCommandCancelled
+                    ? (WorkspaceCommandCancelled) error.get() : null;
+            boolean stopped = cancelled != null
+                    || (outcome.get() != null && outcome.get().getStatus() == ToolExecution.Status.FAILED
+                        && "cancelled".equals(outcome.get().getErrorCode()));
+            if (!stopped) {
+                fail("cancel", "round " + round + " expected cancellation, got " + describe(error.get()) + " / outcome " + outcome.get());
+                return;
+            }
+            String output = cancelled != null ? cancelled.getResult().getStdout()
+                    : new JSONObject(outcome.get().getText()).optString("output", "");
+            if (!output.equals("cancel-marker")) {
+                fail("cancel", "round " + round + " lost the output written before the cancellation: " + quote(output));
+                return;
+            }
+            if (lateFile.exists()) {
+                fail("cancel", "round " + round + " a process survived the cancellation and wrote its late file");
+                return;
+            }
+            long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
+            if (survivor(pid)) {
+                fail("cancel", "round " + round + " a sandboxed process survived the cancellation");
+                return;
+            }
         }
         pass("cancel");
     }
