@@ -158,14 +158,19 @@ function Stop-OwnedHost {
     if (-not ($process.CommandLine -and $process.CommandLine.Contains($profile))) {
         return [ordered]@{ pid = $hostPid; state = 'left-running' }
     }
-    & taskkill.exe /PID $hostPid /T /F 2>&1 | Out-Null
-    $deadline = (Get-Date).AddSeconds(10)
-    while ((Get-Date) -lt $deadline) {
-        if (-not (Get-Process -Id $hostPid -ErrorAction SilentlyContinue)) {
-            return [ordered]@{ pid = $hostPid; state = 'gone' }
-        }
-        Start-Sleep -Milliseconds 100
+    # A child can exit while taskkill walks the tree. Preserve its diagnostics without
+    # letting PowerShell turn stderr into a terminating error before Write-Report.
+    try {
+        $stop = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/taskkill.exe') `
+            -ArgumentList "/PID $hostPid /T /F" -WindowStyle Hidden -PassThru `
+            -RedirectStandardError (Join-Path $Evidence 'shutdown.stderr.log')
+        try {
+            if (!$stop.WaitForExit(10000)) { $stop.Kill() }
+        } finally { $stop.Dispose() }
+    } catch {
+        Write-Warning "Unable to stop isolated host: $_"
     }
+    if ($hostProcess.WaitForExit(10000)) { return [ordered]@{ pid = $hostPid; state = 'gone' } }
     return [ordered]@{ pid = $hostPid; state = 'alive' }
 }
 
