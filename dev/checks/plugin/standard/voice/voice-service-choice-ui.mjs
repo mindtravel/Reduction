@@ -177,6 +177,8 @@ try {
   // Real browser: the realtime chain's words appear in the composer, not the status line. The
   // current sentence is replaced whole, and the settled prefix stays in its own style.
   await page.evaluate(() => { document.documentElement.dataset.voiceService = 'doubao'; });
+  // Tentative text is shown only while the microphone is open.
+  await page.evaluate(() => window.Native.onVoiceState('LISTENING'));
   await page.evaluate(() => window.Native.onVoicePartial('', '我们在讨论'));
   await page.waitForFunction(() => !document.getElementById('voicePartial').classList.contains('hidden'));
   const partialText = () => page.$eval('#voicePartial', el => ({
