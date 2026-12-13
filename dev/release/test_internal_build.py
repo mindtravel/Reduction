@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -1320,21 +1321,18 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
             self.fake_gradle(snapshot, version, code, env, log)
         def verify_android(*args):
             return "a" * 64
+        # Each step waits inside itself until the other has started. Run one after the other, the
+        # first would wait out its limit alone and record that it never saw the second.
+        entered = {"frontend": threading.Event(), "windows": threading.Event()}
+        def together(name, other):
+            entered[name].set()
+            spans[name] = entered[other].wait(20)
         def frontend(snapshot, distribution, evidence, env):
-            started = time.monotonic()
-            try:
-                time.sleep(0.2)
-                return self.frontend_evidence(snapshot, distribution, evidence, env)
-            finally:
-                spans["frontend"] = (started, time.monotonic())
+            together("frontend", "windows")
+            return self.frontend_evidence(snapshot, distribution, evidence, env)
         def windows(*args, **kwargs):
-            started = time.monotonic()
-            try:
-                time.sleep(0.2)
-                return self.fake_windows(*args, **kwargs)
-            finally:
-                spans["windows"] = (started, time.monotonic())
-        start = time.monotonic()
+            together("windows", "frontend")
+            return self.fake_windows(*args, **kwargs)
         with patch.object(builder, "gate_fingerprint",
                           return_value={"fingerprint": "a" * 64, "inputs": {}}), \
                 patch.object(builder, "materialize_inputs", side_effect=materialize), \
@@ -1343,11 +1341,7 @@ copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), 
                 patch.object(builder, "verify_frontend", side_effect=frontend), \
                 patch("windows_candidate.build_windows", side_effect=windows):
             builder.build_internal(self.repo, self.state)
-        elapsed = time.monotonic() - start
-        self.assertEqual({"frontend", "windows"}, set(spans))
-        self.assertLess(elapsed, sum(end - begin for begin, end in spans.values()))
-        self.assertTrue(spans["frontend"][0] < spans["windows"][1]
-                        and spans["windows"][0] < spans["frontend"][1])
+        self.assertEqual({"frontend": True, "windows": True}, spans)
 
     def test_gate_fingerprint_fails_closed_when_an_input_cannot_be_measured(self):
         snapshot = self.root / "snapshot"

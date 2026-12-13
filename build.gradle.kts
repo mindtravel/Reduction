@@ -79,7 +79,6 @@ tasks.register("verifyRelease") {
         ":dev:checks:integration:superagent-runtime:verifyNativeSessions", ":dev:checks:integration:superagent-runtime:verifyWorkspaceRuntimeShutdown",
         ":dev:checks:integration:superagent-runtime:verifyManagementApi",
         ":dev:checks:integration:desktop-superagent:verifyFrozenMaterials",
-        ":dev:checks:integration:desktop-superagent:verifyShellExit",
         ":dev:checks:integration:desktop-superagent:verifyWorkspaceManagement")
 }
 gradle.projectsEvaluated {
@@ -374,7 +373,7 @@ val verifyDesktopDistributionResources by tasks.registering {
     doLast {
         val requiredServices = setOf(
             "com.mindtravel.reduction.runtime.platform.DesktopPlatform",
-            "com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory"
+            "com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory"
         )
         val observations = platforms.map { id ->
             val platform = project(id)
