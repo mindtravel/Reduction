@@ -3,9 +3,9 @@ package com.mindtravel.reduction.plugin.tool.workspace
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRefused
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
@@ -24,7 +24,7 @@ import java.util.UUID
 
 /** One disconnected Shell process per call. Its only host RPC is this node's card dispatcher. */
 internal class WorkspaceBash(
-    private val platform: CompanyPlatform,
+    private val sandbox: WorkspaceSandbox,
     private val cancellation: CancelSignal,
     private val checkAccess: () -> Unit,
     private val privateRoots: List<File>,
@@ -38,7 +38,6 @@ internal class WorkspaceBash(
     private val environmentVariables: () -> Map<String,String> = { emptyMap() },
     private val onUnconfirmedStop: (() -> Unit)? = null,
     private val stateDirectory: File? = null,
-    private val supervisor: WorkspaceCommandSupervisor,
     private val shellDefaultTimeoutSeconds: Int = 35,
     private val shellMaximumTimeoutSeconds: Int = 300,
 ) : WorkspaceShellTool {
@@ -51,14 +50,16 @@ internal class WorkspaceBash(
 
     private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
 
-    // The Linux supervisor names the mounts /workspace, /work and /input. Windows runs in the
-    // real folders and reports those paths; the model sees the same layout it acts on.
+    // A read-restricting sandbox names the mounts /workspace, /work and /input. A whole-disk
+    // sandbox runs in the real folders and reports those paths; the model sees what it acts on.
     private fun workspaceDescription(access: WorkspaceShellInputs.Access): JSONObject =
-        if (platform.windows) JSONObject().put("path", access.root.toString()).put("writable", access.writable)
-        else access.description()
+        if (sandbox.readsRestricted) access.description()
+        else JSONObject().put("path", access.root.toString()).put("writable", access.writable)
 
-    private fun environment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject {
-        if (!platform.windows) return environment()
+    private fun environment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject =
+        if (sandbox.readsRestricted) namedEnvironment() else realEnvironment(access, input, work)
+
+    private fun realEnvironment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject {
         val root = access?.root?.toString() ?: workingDirectory.canonicalPath
         val inputPath = input?.toString() ?: "/input"
         val workPath = work?.toString() ?: workingDirectory.canonicalPath
@@ -71,12 +72,14 @@ internal class WorkspaceBash(
     }
 
     // Both execution layers start in /workspace: the ticket's primary workspace, or its draft.
-    override fun environment() = originals.description().let { workspace ->
+    private fun namedEnvironment() = originals.description().let { workspace ->
         JSONObject().put("cwd","/workspace")
             .put("input",JSONObject().put("path","/input").put("writable",false))
             .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
         .put("network",false).put("defaultTimeoutSeconds",shellDefaultTimeoutSeconds)
         .put("maximumTimeoutSeconds",shellMaximumTimeoutSeconds)
+
+    override fun environment(): JSONObject = if (sandbox.readsRestricted) namedEnvironment() else realEnvironment(null, null, null)
 
     private data class Mounts(val input: Path, val work: Path)
     private var mounted: Mounts? = null
@@ -150,13 +153,21 @@ internal class WorkspaceBash(
         for (mount in access.additional) {
             mounts.add(WorkspaceMountRequest(mount.path, mount.source.toFile(), mount.writable))
         }
+        // A worker's environment names its prepared folder by its real path. A read-restricting
+        // sandbox also exposes that folder under the same name so prepared commands can cd to it.
+        variables["DSH_SUPERAGENT_DIR"]?.let { raw ->
+            val real = runCatching { File(raw).canonicalFile }.getOrNull()
+            if (real != null && real.isDirectory && mounts.none { it.path == real.path }) {
+                mounts.add(WorkspaceMountRequest(real.path, real, true))
+            }
+        }
         val excluded = linkedSetOf<File>()
         excluded += privateRoots
         excluded += absoluteExcluded(access.root, access.excluded)
         for (mount in access.additional) excluded += absoluteExcluded(mount.source, mount.excluded)
-        val channel = if (cardsAvailable() && platform.windows) {
+        val channel = if (cardsAvailable()) {
             WorkspaceCardChannel("reduction-card-" + UUID.randomUUID().toString().replace("-", ""),
-                UUID.randomUUID().toString()) { frame ->
+                UUID.randomUUID().toString(), cliText) { frame ->
                 access.check()
                 val result = try { cards.execute(frame, trace) }
                     catch (e: org.json.JSONException) { ToolExecution("卡片命令格式无效", status=ToolExecution.Status.FAILED) }
@@ -164,21 +175,24 @@ internal class WorkspaceBash(
                 JSONObject().put("ok", result.status == ToolExecution.Status.SUCCEEDED).put("text", result.text)
             }
         } else null
-        val runner = WorkspaceProcessRunner(platform, {}, supervisor, windows = platform.windows)
+        val runner = WorkspaceProcessRunner(sandbox, {})
         val managed = processStarted != null
         val result = try {
-            runner.executeShell("shell", access.root.toFile(), mounts, excluded.toList(),
-                if (platform.windows) access.root.toString() else "/workspace",
+            runner.executeShell("shell", mounts, excluded.toList(), sandbox.commandDirectory(access.root.toFile()),
                 listOf("/bin/sh", "-c", command), variables, cancellation, timeout.toLong(), stateDirectory, channel,
                 checkCurrent = { access.check(); cancellation.ensureActive() },
-                onStarted = { processStarted?.invoke() },
-                onAuthorizing = { trace?.event("shell.authorizing", JSONObject().put("folder", access.root.toString())) })
+                onStarted = { processStarted?.invoke() })
         } catch (refused: WorkspaceCommandRefused) {
             fullOutput?.interrupted(refused.message.orEmpty()); fullOutput?.finish()
             trace?.failure("shell.launch.rejected", refused)
-            throw ToolProblem("executor_unavailable", refused.message ?: "受限 Bash 未启动")
+            val detail = refused.message.orEmpty() + (refused.path?.let { " ($it)" } ?: "")
+            throw ToolProblem("executor_unavailable", detail.ifBlank { "受限 Bash 未启动" })
         } catch (cancelled: WorkspaceCommandCancelled) {
             fullOutput?.interrupted("cancelled"); fullOutput?.finish()
+            trace?.event("shell.exited", JSONObject().put("pid", cancelled.result.supervisorPid)
+                .put("exitCode", cancelled.result.exitCode).put("stdoutTruncated", cancelled.result.stdoutTruncated)
+                .put("stderrTruncated", cancelled.result.stderrTruncated).put("cancelRequested", true)
+                .put("processTreeExited", cancelled.result.processTreeExited))
             if (cancelled.result.timedOut) {
                 val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access))
                     .put("timeoutSeconds", if (managed) JSONObject.NULL else timeout)
@@ -208,7 +222,13 @@ internal class WorkspaceBash(
     }
 
     companion object {
-        fun supervisor(platform: CompanyPlatform) = platform.workspaceSupervisor()
+        fun sandbox(platform: CompanyPlatform) = platform.workspaceSandbox()
+
+        /** The `reduction` CLI text a read-restricting sandbox writes beside the command. */
+        val cliText: String? by lazy {
+            WorkspaceBash::class.java.getResourceAsStream("/card-cli/reduction")
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }
 
         val specification = ToolSpec("shell", ModelText.text("tool/shell/description"), listOf(
             ToolParam("command", ModelText.text("tool/shell/param/command"), false),

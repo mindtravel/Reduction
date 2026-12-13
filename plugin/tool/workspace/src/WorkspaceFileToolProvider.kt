@@ -5,7 +5,7 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 import org.json.JSONObject
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -40,11 +40,11 @@ class WorkspaceFileToolProvider(
             mayManageWorkspace: () -> Boolean = { false }, updateWorkspaceAccess: ((Boolean) -> Unit)? = null,
             environmentVariables: () -> Map<String, String> = { emptyMap() },
             onUnconfirmedStop: (() -> Unit)? = null, stateDirectory: File? = null,
-            supervisor: WorkspaceCommandSupervisor = WorkspaceBash.supervisor(platform),
+            sandbox: WorkspaceSandbox = WorkspaceBash.sandbox(platform),
             shellDefaultTimeoutSeconds: Int = 35, shellMaximumTimeoutSeconds: Int = 300
-        ): WorkspaceShellTool = WorkspaceBash(platform, cancellation, checkAccess, privateRoots, ticketFolder,
+        ): WorkspaceShellTool = WorkspaceBash(sandbox, cancellation, checkAccess, privateRoots, ticketFolder,
             originals, cardsAvailable, cardCommand(cardCall), mayManageWorkspace, updateWorkspaceAccess, workingDirectory,
-            environmentVariables, onUnconfirmedStop, stateDirectory, supervisor, shellDefaultTimeoutSeconds, shellMaximumTimeoutSeconds)
+            environmentVariables, onUnconfirmedStop, stateDirectory, shellDefaultTimeoutSeconds, shellMaximumTimeoutSeconds)
     }
 
     override fun tools(context: ToolContext): List<ChatTool> {

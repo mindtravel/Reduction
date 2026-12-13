@@ -1,5 +1,7 @@
 # 命令执行：一份请求，只看退出码
 
+> 一个沙箱接口、状态图、不变量和两平台差异见 [一个沙箱接口](workspace-sandbox.md)。
+
 你在对话里说“把实验室的清单整理一下”。执行者不是在你电脑上随便开一个 shell：宿主要先确认这段命令属于哪个文件夹、能读还是能写，然后在一个只能看到这些文件夹的沙箱里跑。命令的每一行输出都由宿主从管道读走，命令结束时的退出码就是成败；没有 `READY`、`EXIT`、`NOT_STARTED` 这种“文字信号”。
 
 2026-12-12 的事故就是文字信号造成的。Windows 上命令其实跑成功了，应用却判失败：`workspace_command.py` 用 `print("READY")` 写标准输出，Windows 文本模式写成了 `READY\r\n`；宿主 `WorkspaceBash.frame()` 读到 `\n` 为止，拿 `READY\r` 和 `"READY"` 比较，永远不相等。同一行的 stderr 是按字节写的，没有这个问题。于是同一套逻辑在 Windows 和 Linux 悄悄分叉。
@@ -34,10 +36,10 @@ flowchart LR
 | `timeoutMs` | 这条命令的时限 | 宿主 | 从“命令开始运行”算，不含授权 |
 | `outputLimitBytes` | stdout/stderr 各保留多少 | 宿主 | 超过就只留前 N 字节并标记 `truncated`，其余继续排空 |
 | `callback`（Windows） | 卡片回调通道 | 宿主 | `{kind:"http", url, token}`；`127.0.0.1` 随机端口 + 一次性口令 |
-| `callback`（Linux） | 卡片回调通道 | 宿主 | 沿用现有本地套接字通道；本任务不改 Linux 监督器 |
+| `callback`（Linux） | 卡片回调通道 | 宿主 | 一次性 Unix 套接字；宿主侧与 Windows 同一个 `WorkspaceSandbox` 接口 |
 | `stateRoot` | 授权记录和撤销对账的位置 | 宿主 | 只有宿主读写 |
 
-Windows 上授权不再是每条命令前的控制操作：宿主在保存设置和应用启动对账时把“文件夹、读或写、私有路径”交给助手一次，助手加/删 ACL。命令请求里只带本次可写文件夹列表。Linux 仍保留现有的每命令授权步骤，本任务不改它；这样两个平台的“首次授权很慢”都不会落进命令时限。
+两个平台都只剩一个 `run` 请求：Windows 在保存设置和应用启动对账时把“文件夹、读或写、私有路径”交给助手一次，命令请求里只带本次可写文件夹列表；Linux 按本次挂载读写，不再有单独的每命令授权帧。首次授权的耗时都不落进命令时限。实现见[一个沙箱接口](workspace-sandbox.md)。
 
 ## 结果怎么取
 
@@ -118,18 +120,9 @@ Windows 现在读和联网都保持当前用户的能力，所以卡片回调选
 
 旧的 AppContainer 探针结论（命名管道可行、回环不可达）只记录当时机制；新的 Windows 模型不再使用 AppContainer，因此回环 HTTP 成为更简单的选择。
 
-## 文件改动与行数（第 2、3 步）
+## 落地的实现
 
-| 文件 | 现在 | 目标 | 大约 |
-| --- | --- | --- | --- |
-| `platform/windows/native/workspace-command.cs` | 1039 | 受限令牌、稳定能力 SID、对账时加/删 ACL、真实路径执行；删掉 AppContainer、临时树、junction、盘符和运行时复制 | 约 978 |
-| `platform/windows/native/workspace_command.py` | 421 | Git 校验改用助手的 `grant`/`--sid`/`run-spec` 受限令牌；去掉 AppContainer 与盘符映射 | 约 390 |
-| `plugin/tool/workspace/src/WorkspaceBash.kt` | 386 | Windows 传真实 `cwd` 和真实路径环境；保留挂载、取消、输出、退出码 | 约 234 |
-| `plugin/tool/workspace/src/WorkspaceProcessRunner.kt` | 122 | Windows 分支发真实 `cwd` + 可写文件夹列表 + 回环 HTTP 卡片通道；Linux 保持原请求 | 约 300 |
-| `dev/checks/platform/windows/native-workspace-command.py` | 795 | 保留新模型的 ACL/命令用例；旧 AppContainer profile/盘符/未授权不可读用例删除 | 约 198 |
-| `dev/checks/platform/windows/HostCommandContract.java` | 580 | 增加 Git、工作区外读写、只读、联网；7 万文件登记与命令启动分开计时 | 约 773 |
-
-净删除来自两处：Windows Python 启动器整层，以及两个宿主里只为文字信号存在的读取/超时/回执分支。
+第 2、3 步已经落地：接口、两个平台实现、状态图和不变量见[一个沙箱接口](workspace-sandbox.md)。Windows 助手的 `--sid`、`grant`、`run-spec` 入口和 Python 的第二套身份不再被任何产品路径调用；Linux 监督器只读一份请求、只看退出码，文字信号全部删除。
 
 ## 迁移顺序
 
@@ -166,17 +159,7 @@ Windows 现在读和联网都保持当前用户的能力，所以卡片回调选
 - **Linux**：`:platform:windows:verifyHostCommandContract`（`verification` 组）在 `:verifyRelease` 里运行同一份 Java 源码；缺 `systemd-run`/`bwrap` 时任务被跳过并出现在 `notRun` 汇总，同时程序本身在平台不满足时以 `NOT-RUN` 退出码 3 明确报告。
 - 同一份源码由 `verifyWindowsCheckSources` 在任意宿主上编译，接口一变就编译失败。
 
-在今天的代码上（Windows，两万文件用例里先用两千文件复现），检查是红的，第一处偏差就是本文开头的事故：
-
-```
-FAIL success: ToolProblem: 未收到受限 Bash 的完整进程退出凭据 (the sandbox sent READY\r\n)
-FAIL nonzero: ToolProblem: 未收到受限 Bash 的完整进程退出凭据 (the sandbox sent READY\r\n)
-FAIL timeout: ToolProblem: 未收到受限 Bash 的完整进程退出凭据 (the sandbox sent READY\r\n)
-FAIL cancel: expected cancellation, got ToolProblem: 未收到受限 Bash 的完整进程退出凭据 / outcome null
-FAIL checkout: ToolProblem: 未收到受限 Bash 的完整进程退出凭据 (the sandbox sent READY\r\n)
-```
-
-实现后的 Windows 实测（7 万文件）全部通过：登记 7239 ms，首条命令 238 ms，复用命令 217 ms；原始输出见 [Windows 原地工作区](windows-workspace-sandbox.md#验证记录2026-12-12本机-windows)。Linux 侧本任务不改，`git`、`readOutside`、`writeOutside`、`readonly`、`network` 在 Linux 上显式打印 `NOT-RUN`，其余旧用例保持。
+2026-12-13 实测：Windows 17 条全部通过（7 万文件登记 5779 ms，首条命令 253 ms，复用 190 ms）；Linux 同一份源码 10 条通过、5 条 Windows 专属用例显式 `NOT-RUN`，7 万文件首条命令约 103 ms。原始输出分别见 [Windows 原地工作区](windows-workspace-sandbox.md) 和本任务的 Linux 回执。
 
 ## 拿不准的地方
 

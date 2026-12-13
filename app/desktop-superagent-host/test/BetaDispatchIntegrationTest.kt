@@ -80,7 +80,7 @@ class BetaDispatchIntegrationTest {
     @get:Rule val folder = TemporaryFolder()
 
     private fun platform(root: File, captured: MutableList<JSONObject>): CompanyPlatform =
-        TestCompanyPlatform(root, supervisor = { FakeSupervisor(captured) })
+        TestCompanyPlatform(root, sandbox = TestCompanyPlatform.processSandbox { FakeSupervisor(captured).start() })
 
     /**
      * A fake execution layer that records each request the host sends it. Prepare/verify calls get
@@ -108,14 +108,9 @@ class BetaDispatchIntegrationTest {
             }
             val request = JSONObject(line)
             captured += request
-            // One request per control operation: authorization succeeds silently and the
-            // command request returns this process's exit code with no output.
-            when (request.optString("op")) {
-                "authorize" -> code = 0
-                // A prepare/verify command (not the Shell's /workspace) exits 1 like the old fake.
-                "execute" -> code = if (request.optString("cwd") == "/workspace") 0 else 1
-                else -> code = 1
-            }
+            // The Shell request runs in /workspace and succeeds silently; a prepare/verify
+            // command names a real folder and exits 1 like the old fake.
+            code = if (request.optString("cwd") == "/workspace") 0 else 1
             runCatching { stdoutWrite.close() }
             runCatching { stderrWrite.close() }
             done.countDown()

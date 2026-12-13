@@ -1,15 +1,15 @@
 package com.mindtravel.reduction.platform.windows
 
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 
 /**
  * The Windows supervisor is the native helper itself. It owns the capability SIDs, the grant
  * manifests, the restricted token and the job object, so the host launches it directly.
  */
-internal object WindowsWorkspaceCommandSupervisor : WorkspaceCommandSupervisor {
-    override fun start(): Process = start(System.getenv())
+internal object WindowsWorkspaceCommandSupervisor {
+    fun start(): Process = start(System.getenv())
 
     /** Split out so the missing-component contract can be checked without a Windows host. */
     internal fun start(environment: Map<String, String>): Process {
@@ -30,6 +30,7 @@ internal object WindowsWorkspaceCommandSupervisor : WorkspaceCommandSupervisor {
     }
 }
 
-public class WindowsWorkspaceCommandSupervisorFactory : WorkspaceSupervisorFactory {
-    override fun create(startLinuxScope: (String) -> Process): WorkspaceCommandSupervisor = WindowsWorkspaceCommandSupervisor
+public class WindowsWorkspaceSandboxFactory : WorkspaceSandboxFactory {
+    override fun create(startLinuxScope: (String) -> Process, configDir: File): WorkspaceSandbox =
+        WindowsWorkspaceSandbox(WindowsWorkspaceCommandSupervisor::start, configDir)
 }

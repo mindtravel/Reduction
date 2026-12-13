@@ -1,10 +1,14 @@
-"""The one trusted Linux/WSL supervisor: argv commands and the ticket Shell.
+"""The one trusted Linux/WSL supervisor: one request in, the command's exit code out.
 
-The frame's shape selects the mode. A command frame carries ``argv``; a Shell frame
-carries ``command`` and the marker/token pair the host reads back. Both modes share
-the command block, cgroup verification, process-tree collection and reaping.
+A single JSON request arrives on stdin (the field table in
+``docs/plugin/harness/command-execution.md``). The supervisor binds the approved folders
+into Bubblewrap, runs ``argv`` as the sandbox's process-tree root, and lets the command's
+own stdout/stderr flow straight to the host pipes. Its exit code is the command's exit
+code. Nothing is written back as a text receipt.
+
+If the sandbox cannot be prepared, no command runs: the supervisor exits 125 and writes
+exactly one line of JSON on stderr, ``{"stage":"prepare","code":...,"message":...,"path":...}``.
 """
-import base64
 import ctypes
 import json
 import os
@@ -12,9 +16,9 @@ from pathlib import Path
 import re
 import resource
 import select
-import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -24,12 +28,24 @@ MEMORY_LIMIT = 2 << 30
 MAX_PIDS = 32
 SYSTEM_ROOTS = ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64")
 SHELL_ROOTS = SYSTEM_ROOTS + ("/usr/share/tesseract-ocr", "/usr/share/poppler")
+RESERVED_TARGETS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev", "/sys", "/run")
+REFUSED_EXIT = 125
+HARD_GRACE_MS = 15_000
+CARD_SOCKET = "/run/card"
 
 
-class UnavailableDirectory(ValueError):
-    def __init__(self, field):
-        super().__init__("Sandbox directory unavailable")
-        self.field = field
+class PrepareError(Exception):
+    """A refusal the host must read as "the command never started"."""
+
+    def __init__(self, code, message, path=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.path = path
+
+
+def field(name, what):
+    return PrepareError("invalid_request", "Request field " + name + " " + what)
 
 
 def host_tool(variable, name, fallback=None):
@@ -41,7 +57,7 @@ def host_tool(variable, name, fallback=None):
         return found
     if fallback and os.path.isabs(fallback) and os.path.exists(fallback):
         return fallback
-    raise RuntimeError(name + " is unavailable; set " + variable + " to its executable path")
+    raise PrepareError("runtime_unavailable", name + " is unavailable; set " + variable)
 
 
 def input_file(name, content):
@@ -52,71 +68,58 @@ def input_file(name, content):
     return fd
 
 
-def native(raw):
+def host_directory(raw, name):
+    """Resolve an approved host folder, keeping the original text for a refusal."""
+    if type(raw) is not str or not raw:
+        raise field(name, "must be a non-empty path")
     if not os.path.isabs(raw):
-        raw = subprocess.check_output(
-            [host_tool("REDUCTION_WSLPATH", "wslpath", "/usr/bin/wslpath"), "-a", raw], text=True
-        ).strip()
-    candidate = Path(os.path.abspath(raw))
-    resolved = candidate.resolve(strict=True)
-    if candidate != resolved:
-        raise ValueError("Command path changed through a link")
-    return str(resolved)
-
-
-def host_directory(raw, field="mount"):
-    if not os.path.isabs(raw):
-        raw = subprocess.check_output(
-            [host_tool("REDUCTION_WSLPATH", "wslpath", "/usr/bin/wslpath"), "-a", raw], text=True
-        ).rstrip("\n")
+        try:
+            raw = subprocess.check_output(
+                [host_tool("REDUCTION_WSLPATH", "wslpath", "/usr/bin/wslpath"), "-a", raw],
+                text=True, stderr=subprocess.DEVNULL
+            ).rstrip("\n")
+        except (OSError, subprocess.CalledProcessError) as failure:
+            raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(raw)) from failure
     path = Path(raw)
-    if not path.is_absolute() or not path.is_dir() or path.is_symlink():
-        raise UnavailableDirectory(field)
-    return path.resolve(strict=True)
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as failure:
+        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(raw)) from failure
+    if not path.is_absolute() or not resolved.is_dir() or path.is_symlink() or path != resolved:
+        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(raw))
+    return resolved
 
 
-WORKSPACE_ALSO = "/workspace-also/"
-
-
-def mount_component(target):
-    """Return the single name after /workspace-also/, rejecting anything that could escape it."""
-    if type(target) is not str or not target.startswith(WORKSPACE_ALSO):
-        raise ValueError("Invalid workspace mount path")
-    name = target[len(WORKSPACE_ALSO):]
-    if not name or name in (".", "..") or any(
-            character in "/\\\0" or ord(character) < 0x20 or ord(character) == 0x7f for character in name):
-        raise ValueError("Invalid workspace mount path")
-    if len(name.encode("utf-8")) > 255:
-        raise ValueError("Invalid workspace mount path")
-    return name
+def sandbox_path(raw, name="mount"):
+    """A normalized absolute path inside the sandbox namespace."""
+    if type(raw) is not str or not raw.startswith("/"):
+        raise field(name, "must be an absolute sandbox path")
+    if any(ord(character) < 0x20 or ord(character) == 0x7f for character in raw):
+        raise field(name, "contains a control character")
+    if raw == "/" or "//" in raw or raw.endswith("/") or any(part in (".", "..") for part in raw.split("/")):
+        raise field(name, "is not a normalized sandbox path")
+    if len(raw.encode("utf-8")) > 4096:
+        raise field(name, "is too long")
+    return Path(raw)
 
 
 def overlaps(first, second):
     return first == second or first.is_relative_to(second) or second.is_relative_to(first)
 
 
-def hidden_from_mount(path, source, excluded):
-    """True when the mount rooted at source does not expose path."""
-    try:
-        relative = path.relative_to(source)
-    except ValueError:
-        return True
-    if not relative.parts:
-        return False
-    for entry in excluded:
-        try:
-            entry_path = Path(entry["path"])
-        except (KeyError, TypeError):
-            continue
-        if relative == entry_path or relative.is_relative_to(entry_path):
-            return True
-    return False
+def deepest(target, mounts):
+    chosen = None
+    for mount_target, source, writable in mounts:
+        if target == mount_target or target.is_relative_to(mount_target):
+            if chosen is None or len(mount_target.parts) > len(chosen[0].parts):
+                chosen = (mount_target, source, writable)
+    return chosen
 
 
 def children(pid):
     try:
         return [int(value) for value in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return []
 
 
@@ -140,40 +143,38 @@ def reap():
 
 def adopt_orphans():
     if os.getuid() == 0:
-        raise RuntimeError("An unprivileged worker identity is required")
+        raise PrepareError("subreaper_unavailable", "An unprivileged worker identity is required")
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
-        raise OSError(ctypes.get_errno(), "subreaper")
+        raise PrepareError("subreaper_unavailable", "Cannot adopt sandbox descendants")
 
 
 def base_args(path=None):
     if path is None:
         path = "/usr/bin:/bin"
-    return [host_tool("REDUCTION_BWRAP", "bwrap", "/usr/bin/bwrap"),
+    bwrap = host_tool("REDUCTION_BWRAP", "bwrap", "/usr/bin/bwrap")
+    return [bwrap,
             "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns",
             "--cap-drop", "ALL", "--clearenv", "--tmpfs", "/", "--dir", "/usr", "--dev", "/dev", "--proc", "/proc",
             "--size", str(32 * 1024 * 1024), "--tmpfs", "/tmp",
             "--setenv", "HOME", "/tmp", "--setenv", "PATH", path, "--setenv", "LANG", "C.UTF-8"]
 
 
-def add_system(args, roots=SYSTEM_ROOTS, protected=()):
-    protected_paths = [os.path.realpath(path) for path in protected if os.path.isabs(path)]
+def add_system(args, roots=SHELL_ROOTS):
     for path in roots:
         real = os.path.realpath(path)
-        if any(os.path.commonpath([real, secret]) in (real, secret) for secret in protected_paths):
-            raise RuntimeError("Sandbox runtime overlaps a protected directory")
         if os.path.islink(path):
             args.extend(("--symlink", os.readlink(path), path))
-        elif os.path.isdir(path):
-            args.extend(("--ro-bind", path, path))
+        elif os.path.isdir(real):
+            args.extend(("--ro-bind", real, path))
 
 
-def blocked_args(args, environment, descriptors, enabled):
+def blocked_args(args, environment, descriptors):
     # Native SuperAgent command policy is read for each invocation. One immutable
     # shim plus symlinks keeps this independent of the number of blocked names.
-    blocked = environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").split() if enabled else []
+    blocked = environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").split()
     if any(not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", "..", "gh", "git", "lark-cli")
            for name in blocked):
-        raise ValueError("Invalid blocked command name")
+        raise PrepareError("invalid_request", "Invalid blocked command name")
     if blocked:
         shim = input_file("blocked-command",
                           "#!/bin/sh\necho 'This command is blocked in this workspace.' >&2\nexit 1\n")
@@ -185,264 +186,205 @@ def blocked_args(args, environment, descriptors, enabled):
 
 
 def verify_scope():
-    group = next(line.strip().split(":", 2)[2] for line in Path("/proc/self/cgroup").read_text().splitlines()
-                 if line.startswith("0::"))
-    scope = Path("/sys/fs/cgroup") / group.lstrip("/")
-    for field, limit in (("pids.max", MAX_PIDS), ("memory.max", MEMORY_LIMIT)):
-        value = (scope / field).read_text().strip()
-        if value == "max" or int(value) > limit:
-            raise RuntimeError("Worker cgroup limit missing: " + field)
+    try:
+        group = next(line.strip().split(":", 2)[2] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::"))
+        scope = Path("/sys/fs/cgroup") / group.lstrip("/")
+        for name, limit in (("pids.max", MAX_PIDS), ("memory.max", MEMORY_LIMIT)):
+            value = (scope / name).read_text().strip()
+            if value == "max" or int(value) > limit:
+                raise PrepareError("scope_limit_missing", "Worker cgroup limit missing: " + name)
+    except PrepareError:
+        raise
+    except (OSError, StopIteration, ValueError) as failure:
+        raise PrepareError("scope_limit_missing", "Worker cgroup limit is unreadable") from failure
 
 
-def command_args(data):
-    cwd = native(data["cwd"])
-    mounts = [(native(mount["path"]), mount["writable"]) for mount in data["mounts"]]
-    for mount, writable in mounts:
-        if type(writable) is not bool or not Path(mount).is_dir():
-            raise ValueError("Invalid approved mount")
-        if any(os.path.commonpath([mount, os.path.realpath(path)]) in [mount, os.path.realpath(path)]
-               for path in SYSTEM_ROOTS):
-            raise ValueError("Approved mount overlaps the runtime")
+def request_mounts(data):
+    raw_mounts = data.get("mounts")
+    if type(raw_mounts) is not list or not raw_mounts:
+        raise field("mounts", "must be a non-empty list")
+    mounts = []
+    sources = {}
+    targets = set()
+    folded = set()
+    draft_pair = {"/workspace", "/work"}
+    for entry in raw_mounts:
+        if type(entry) is not dict or type(entry.get("writable")) is not bool:
+            raise field("mounts", "entries need path, source and a boolean writable")
+        target = sandbox_path(entry.get("path"), "mounts")
+        if target == Path("/tmp") or any(target == Path(root) or target.is_relative_to(root)
+                                         for root in RESERVED_TARGETS):
+            raise PrepareError("invalid_mount", "Invalid workspace mount path")
+        if str(target) in targets or str(target).casefold() in folded:
+            raise PrepareError("invalid_mount", "Invalid workspace mount path")
+        source = host_directory(entry.get("source"), "mounts")
+        # A ticket without a main workspace hands the same draft folder to /workspace and
+        # /work. A worker also sees its draft at its real path so $DSH_SUPERAGENT_DIR works.
+        # Any other repeat would expose a folder that the request already granted.
+        allowed = draft_pair | {str(source)}
+        if source in sources and (sources[source] | {str(target)}) - allowed:
+            raise PrepareError("invalid_mount", "Workspace mount duplicates a reserved directory")
+        if any(overlaps(source, Path(os.path.realpath(root))) for root in SYSTEM_ROOTS):
+            raise PrepareError("invalid_mount", "Approved mount overlaps the runtime")
+        targets.add(str(target))
+        folded.add(str(target).casefold())
+        sources.setdefault(source, set()).add(str(target))
+        mounts.append((target, source, entry["writable"]))
+    access = {}
+    for target, source, writable in mounts:
+        access[source] = access.get(source, False) or writable
+    writable_roots = [target for target, source, writable in mounts if writable]
+    readonly_roots = [target for target, source, writable in mounts if not writable]
+    if any(other == root or other.is_relative_to(root) for root in writable_roots for other in readonly_roots):
+        raise PrepareError("invalid_mount", "A writable workspace contains a read-only mount")
+    return sorted(mounts, key=lambda item: len(item[0].parts))
+
+
+def request_environment(data):
+    environment = data.get("environment", {})
+    if type(environment) is not dict or any(
+            type(key) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or
+            type(value) is not str or "\0" in value for key, value in environment.items()):
+        raise field("environment", "must be a name to string map")
+    return {key: value for key, value in environment.items()
+            if not re.search(r"KEY|PASSWORD|SECRET|TOKEN", key, re.I)}
+
+
+def request_callback(data, args, environment):
+    callback = data.get("callback")
+    if callback is None:
+        return
+    if type(callback) is not dict or callback.get("kind") != "socket":
+        raise field("callback", "must be a socket callback")
+    name = callback.get("name")
+    token = callback.get("token")
+    if type(name) is not str or not os.path.isabs(name):
+        raise field("callback", "needs an absolute socket path")
+    if type(token) is not str or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", token):
+        raise field("callback", "needs a one-time token")
+    try:
+        if not stat.S_ISSOCK(os.stat(name).st_mode):
+            raise OSError("not a socket")
+    except OSError as failure:
+        raise PrepareError("callback_unavailable", "Card callback socket is unavailable", name) from failure
+    directory = os.path.dirname(name)
+    args.extend(("--dir", "/run", "--dir", CARD_SOCKET, "--ro-bind", directory, CARD_SOCKET))
+    environment["REDUCTION_CARD_SOCKET"] = CARD_SOCKET + "/" + os.path.basename(name)
+    environment["REDUCTION_CARD_TOKEN"] = token
+
+
+def prepare(data):
+    if type(data) is not dict:
+        raise field("request", "must be a JSON object")
+    if type(data.get("identity")) is not str or not data.get("identity"):
+        raise field("identity", "must be a non-empty string")
+    timeout_ms = data.get("timeoutMs")
+    if type(timeout_ms) is not int or timeout_ms <= 0:
+        raise field("timeoutMs", "must be a positive integer")
+    limit = data.get("outputLimitBytes")
+    if type(limit) is not int or limit <= 0:
+        raise field("outputLimitBytes", "must be a positive integer")
+    argv = data.get("argv")
+    if type(argv) is not list or not argv or any(type(item) is not str or not item for item in argv):
+        raise field("argv", "must be a non-empty list of strings")
+    adopt_orphans()
+    verify_scope()
+    mounts = request_mounts(data)
+    cwd_raw = data.get("cwd")
+    cwd = sandbox_path(cwd_raw, "cwd")
+    chosen = deepest(cwd, mounts)
+    if chosen is None:
+        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(cwd_raw))
+    cwd_mount, cwd_source, _ = chosen
+    host_cwd = cwd_source / cwd.relative_to(cwd_mount)
+    try:
+        host_cwd = host_cwd.resolve(strict=True)
+    except OSError as failure:
+        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(cwd_raw)) from failure
+    if not host_cwd.is_dir():
+        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(cwd_raw))
+    excluded = data.get("excluded", [])
+    if type(excluded) is not list:
+        raise field("excluded", "must be a list")
+
+    environment = request_environment(data)
+    descriptors = []
     args = base_args()
     add_system(args)
+    # A real-path mount under /tmp exposes its own folder writable, but the empty ancestor
+    # tree beside it must not become a writable stand-in for private host state. The top
+    # directory under /tmp becomes its own tmpfs, then read-only; the bind at the mount
+    # target is a submount and stays writable.
+    scaffolds = {Path("/tmp") / target.parts[2] for target, _, _ in mounts
+                 if str(target).startswith("/tmp/") and len(target.parts) > 3}
     created = {"/", "/usr", "/tmp", "/dev", "/proc"}
-    for mount, writable in sorted(mounts, key=lambda item: len(Path(item[0]).parts)):
-        for parent in reversed(Path(mount).parents):
+    for target, source, writable in mounts:
+        for parent in reversed(target.parents):
             path = str(parent)
-            if path not in created and not any(path == other or path.startswith(other + "/")
-                                               for other, _ in mounts if other != mount):
-                args.extend(("--dir", path))
+            if path not in created and not any(path == str(other) or path.startswith(str(other) + "/")
+                                               for other, _, _ in mounts if other != target):
+                args.extend(("--tmpfs", path) if Path(path) in scaffolds else ("--dir", path))
                 created.add(path)
-        args.extend(("--bind" if writable else "--ro-bind", mount, mount))
-        created.add(mount)
-    for raw in data["excluded"]:
-        path = native(raw)
-        if Path(path).is_dir():
-            args.extend(("--tmpfs", path, "--remount-ro", path))
+        args.extend(("--bind" if writable else "--ro-bind", str(source), str(target)))
+        created.add(str(target))
+    for scaffold in sorted(scaffolds, key=lambda path: len(path.parts), reverse=True):
+        args.extend(("--remount-ro", str(scaffold)))
+    for raw in excluded:
+        target = sandbox_path(raw, "excluded")
+        chosen = deepest(target, mounts)
+        if chosen is None or target == chosen[0]:
+            raise PrepareError("invalid_exclusion", "Invalid workspace exclusion", str(raw))
+        host = chosen[1] / target.relative_to(chosen[0])
+        if host.is_dir():
+            args.extend(("--tmpfs", str(target), "--remount-ro", str(target)))
         else:
-            args.extend(("--ro-bind", "/dev/null", path))
-    return args, cwd, data["argv"]
-
-
-def shell_args(data, descriptors):
-    inputs = host_directory(data["input"], "input")
-    work = host_directory(data["work"], "work")
-    workspace = host_directory(data["workspace"], "workspace") if "workspace" in data else inputs
-    writable = data.get("workspaceWritable", False)
-    timeout = data.get("timeoutSeconds", 35)
-    managed_job = data.get("managedJob", False)
-    native_work = data.get("nativeWork", False)
-    if type(native_work) is not bool or type(managed_job) is not bool:
-        raise ValueError("Invalid native working-directory mode")
-    if type(writable) is not bool or type(timeout) is not int or not 1 <= timeout <= 300:
-        raise ValueError("Invalid workspace access or command timeout")
-    if writable and workspace == inputs:
-        raise ValueError("Frozen inputs cannot be writable")
-    # A ticket without a main workspace uses its draft folder for both /workspace and /work.
-    if workspace == work:
-        writable = True
-    if native_work:
-        private_tools = host_directory(data["privateTools"], "privateTools")
-        if inputs.parent != private_tools or not inputs.name.startswith(".shell-input-") or \
-                private_tools == work or private_tools.is_relative_to(work) or work.is_relative_to(private_tools):
-            raise ValueError("Private tool state overlaps the execution root")
-    elif inputs.parent != work.parent or not inputs.name.startswith(".shell-input-") or work.name != "shell":
-        raise ValueError("Invalid ticket mount points")
-    environment = data.get("environment", {})
-    if type(environment) is not dict or any(type(k) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) or
-                                            type(v) is not str or "\0" in v for k, v in environment.items()):
-        raise ValueError("Invalid execution environment")
-    environment = {key: value for key, value in environment.items()
-                   if not re.search(r"KEY|PASSWORD|SECRET|TOKEN", key, re.I)}
-    if native_work and "DSH_SUPERAGENT_DIR" in environment:
-        ticket_directory = host_directory(environment["DSH_SUPERAGENT_DIR"], "DSH_SUPERAGENT_DIR")
-        if ticket_directory != work:
-            raise ValueError("Ticket environment directory differs from the execution root")
-        environment["DSH_SUPERAGENT_DIR"] = str(work)
-    script = input_file("task", data["command"])
-    descriptors.append(script)
-    args = base_args("/run/bin:/usr/bin:/bin")
-    args.extend(("--ro-bind", str(inputs), "/input",
-                 "--bind" if writable else "--ro-bind", str(workspace), "/workspace",
-                 "--bind", str(work), "/work"))
-    native_scaffold = None
-    if native_work:
-        # /tmp remains useful scratch space. The sparse ancestor tree leading to the real
-        # execution mount is separate and read-only so sibling host state cannot shadow it.
-        if work.is_relative_to(Path("/tmp")) and len(work.parts) > 3:
-            native_scaffold = Path("/tmp") / work.parts[2]
-        for parent in reversed(work.parents):
-            if parent != Path("/"):
-                args.extend(("--tmpfs" if parent == native_scaffold else "--dir", str(parent)))
-        args.extend(("--bind", str(work), str(work)))
-    # Every executor starts at /workspace, whether it points at the main workspace or the draft folder.
-    args.extend(("--chdir", "/workspace"))
+            args.extend(("--ro-bind", "/dev/null", str(target)))
+    if "cli" in data:
+        cli = data["cli"]
+        if type(cli) is not str or not cli:
+            raise field("cli", "must be the reduction CLI text")
+        fd = input_file("reduction-cli", cli)
+        descriptors.append(fd)
+        args.extend(("--dir", "/run/bin", "--perms", "0555", "--ro-bind-data", str(fd), "/run/bin/reduction"))
+        environment["PATH"] = "/run/bin:" + environment.get("PATH", "/usr/bin:/bin")
+    request_callback(data, args, environment)
     for key, value in environment.items():
         args.extend(("--setenv", key, value))
-    blocked_args(args, environment, descriptors, native_work)
-    for entry in data.get("excluded", []):
-        relative = Path(entry["path"])
-        if relative.is_absolute() or any(part in ("..", ".") for part in relative.parts) or not relative.parts:
-            raise ValueError("Invalid workspace exclusion")
-        target = str(Path("/workspace") / relative)
-        if entry["directory"]:
-            args.extend(("--tmpfs", target, "--remount-ro", target))
-        else:
-            args.extend(("--ro-bind", "/dev/null", target))
-    extra_mounts = data.get("mounts", [])
-    if type(extra_mounts) is not list:
-        raise ValueError("Invalid workspace mounts")
-    exposed = [(workspace, data.get("excluded", []))]
-    granted = [(workspace, writable), (work, True)]
-    if extra_mounts:
-        args.extend(("--dir", "/workspace-also"))
-        seen_paths, seen_folded = set(), set()
-        for mount in extra_mounts:
-            if type(mount) is not dict or type(mount.get("writable")) is not bool:
-                raise ValueError("Invalid workspace mount")
-            target = mount.get("path")
-            name = mount_component(target)
-            folded = name.casefold()
-            if target in seen_paths or folded in seen_folded:
-                raise ValueError("Invalid workspace mount path")
-            seen_paths.add(target)
-            seen_folded.add(folded)
-            source = host_directory(mount["source"], "mounts")
-            if source in (inputs, work, workspace) or overlaps(source, inputs):
-                raise ValueError("Workspace mount duplicates a reserved directory")
-            granted.append((source, mount["writable"]))
-            exposed.append((source, mount.get("excluded", [])))
-            args.extend(("--bind" if mount["writable"] else "--ro-bind", str(source), target))
-            for entry in mount.get("excluded", []):
-                relative = Path(entry["path"])
-                if relative.is_absolute() or any(part in ("..", ".") for part in relative.parts) or not relative.parts:
-                    raise ValueError("Invalid workspace exclusion")
-                excluded = str(Path(target) / relative)
-                if entry["directory"]:
-                    args.extend(("--tmpfs", excluded, "--remount-ro", excluded))
-                else:
-                    args.extend(("--ro-bind", "/dev/null", excluded))
-        access = {}
-        for path, writable_root in granted:
-            access[path] = access.get(path, False) or writable_root
-        writable_roots = [path for path, can_write in access.items() if can_write]
-        readonly_roots = [path for path, can_write in access.items() if not can_write]
-        if any(other == root or other.is_relative_to(root)
-               for root in writable_roots for other in readonly_roots):
-            raise ValueError("A writable workspace contains a read-only mount")
-    if native_work and any(not hidden_from_mount(private_tools, source, exclusions)
-                           for source, exclusions in exposed):
-        raise ValueError("Private tool state is reachable through the workspace mount")
-    add_system(args, SHELL_ROOTS, data.get("private", []))
-    if "cli" in data:
-        cli = input_file("reduction-cli", data["cli"])
-        descriptors.append(cli)
-        args.extend(("--dir", "/run/bin", "--perms", "0555", "--ro-bind-data", str(cli), "/run/bin/reduction"))
-    if native_scaffold is not None:
-        args.extend(("--remount-ro", str(native_scaffold)))
-    args.extend(("--perms", "0444", "--ro-bind-data", str(script), "/run/task", "--remount-ro", "/",
-                 "/bin/bash", "--noprofile", "--norc", "-c",
-                 "exec 3<&0 4>&1; exec </dev/null >&2; printf '%s\\n' " + shlex.quote(data["outputMarker"]) +
-                 "; echo READY >&4; exec /bin/bash --noprofile --norc /run/task"))
-    return args, timeout, managed_job
+    blocked_args(args, environment, descriptors)
+    args.extend(("--chdir", str(cwd), "--remount-ro", "/", "--", *argv))
+    return args, timeout_ms, descriptors
 
 
-def limit_resources(timeout):
-    # Resource limits are inherited only by this process and the isolated children it owns.
-    for limit, maximum in ((resource.RLIMIT_NOFILE, 128),
-                           (resource.RLIMIT_CPU, timeout), (resource.RLIMIT_AS, MEMORY_LIMIT)):
-        _, hard = resource.getrlimit(limit)
-        value = maximum if hard < 0 else min(maximum, hard)
-        resource.setrlimit(limit, (value, value))
-
-
-def run_command(data):
-    adopt_orphans()
-    args, cwd, argv = command_args(data)
-    descriptors = []
-    for key, value in data["environment"].items():
-        args.extend(("--setenv", key, value))
-    blocked_args(args, data["environment"], descriptors, True)
-    verify_scope()
-    args.extend(("--chdir", cwd, "--remount-ro", "/", "--", *argv))
-    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            pass_fds=descriptors)
-    for fd in descriptors:
-        os.close(fd)
-    streams = {proc.stdout.fileno(): ("stdout", proc.stdout, 1 << 20),
-               proc.stderr.fileno(): ("stderr", proc.stderr, 1 << 16)}
-    collected = {"stdout": bytearray(), "stderr": bytearray()}
-    cut = {"stdout": False, "stderr": False}
-    seen = set()
-    cancelled = False
-    deadline = time.monotonic() + data["timeoutMs"] / 1000
-
-    def consume(ready):
-        for fd in ready:
-            if fd == 0:
-                continue
-            name, stream, limit = streams[fd]
-            chunk = os.read(fd, 8192)
-            if not chunk:
-                stream.close()
-                del streams[fd]
-                continue
-            keep = min(len(chunk), limit - len(collected[name]))
-            collected[name].extend(chunk[:keep])
-            cut[name] |= keep < len(chunk)
-
-    try:
-        while proc.poll() is None or streams:
-            seen.update(tree(os.getpid()))
-            if time.monotonic() >= deadline:
-                cancelled = True
-                break
-            ready, _, _ = select.select([0] + list(streams), [], [], 0.05)
-            if 0 in ready:
-                if not os.read(0, 4096):
-                    cancelled = True
-                    break
-                raise RuntimeError("Unexpected command control input")
-            consume(ready)
-    finally:
-        stop_tree(proc, streams, consume, seen, cancelled)
-        for stream in streams.values():
-            stream[1].close()
-    print(json.dumps({"pid": os.getpid(), "pids": sorted(seen), "exitCode": proc.returncode,
-                      "cancelled": cancelled, "treeExited": True,
-                      "stdout": base64.b64encode(collected["stdout"]).decode(),
-                      "stderr": base64.b64encode(collected["stderr"]).decode(),
-                      "stdoutTruncated": cut["stdout"], "stderrTruncated": cut["stderr"]}), flush=True)
-
-
-def stop_tree(proc, streams, consume, seen, cancelled):
-    if cancelled:
-        # Signal the command tree, keeping the outer Bubblewrap monitor alive until cleanup
-        # or the grace deadline. Parents are notified before sleeps so interruption cannot
-        # advance a shell whose default TERM handler has not received the signal yet.
-        for pid in reversed(tree(proc.pid)):
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        grace = time.monotonic() + 2
-        while proc.poll() is None and time.monotonic() < grace:
-            seen.update(tree(os.getpid()))
-            ready, _, _ = select.select(list(streams), [], [], min(.05, max(0, grace - time.monotonic())))
-            consume(ready)
-    seen.update(tree(os.getpid()))
+def stop_tree(proc):
+    # Signal the command tree below Bubblewrap first; signalling Bubblewrap itself would
+    # tear down the namespace before a TERM handler inside the command could run.
+    for pid in reversed(tree(proc.pid)):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    grace = time.monotonic() + 2
+    # Wait for the command tree: a TERM handler that needs a moment (or a child that
+    # Bubblewrap already orphaned) still gets its grace before SIGKILL.
+    while time.monotonic() < grace and (proc.poll() is None or tree(proc.pid)):
+        time.sleep(.02)
     for pid in tree(os.getpid()):
         try:
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        pass
     proc.wait()
     end = time.monotonic() + 8
     while True:
         reap()
         remaining = tree(os.getpid())
         if not remaining:
-            break
+            return
         for pid in remaining:
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -451,103 +393,91 @@ def stop_tree(proc, streams, consume, seen, cancelled):
         if time.monotonic() > end:
             raise RuntimeError("Owned command process tree did not exit")
         time.sleep(.01)
-    # The last TERM handler writes may arrive after proc.poll observes exit.
-    while streams:
-        ready, _, _ = select.select(list(streams), [], [], .1)
-        if not ready:
-            raise RuntimeError("Owned command output did not close after process-tree exit")
-        consume(ready)
 
 
-def run_shell(data):
-    token = data.get("exitToken") if isinstance(data, dict) else None
-    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", token):
-        raise ValueError("Invalid Shell control token")
-    adopt_orphans()
-    descriptors = []
+def limit_resources(timeout_seconds):
+    # Resource limits are inherited only by this process and the isolated children it owns.
+    for limit, maximum in ((resource.RLIMIT_NOFILE, 128),
+                           (resource.RLIMIT_CPU, timeout_seconds), (resource.RLIMIT_AS, MEMORY_LIMIT)):
+        _, hard = resource.getrlimit(limit)
+        value = maximum if hard < 0 else min(maximum, hard)
+        resource.setrlimit(limit, (value, value))
+
+
+def launch(args, timeout_ms, descriptors):
+    timeout_seconds = (timeout_ms + HARD_GRACE_MS) // 1000
+    limit_resources(timeout_seconds)
+    stopping = {"signal": None}
+
+    def interrupt(signum, _frame):
+        stopping["signal"] = signum
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
     try:
-        args, timeout, managed_job = shell_args(data, descriptors)
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, KeyError, TypeError) as exc:
-        # This frame is only reachable before the call that creates the workload.
-        rejection = {"supervisorLinuxPid": os.getpid(), "stage": "before_worker_spawn", "error": str(exc)[:2048]}
-        if isinstance(exc, UnavailableDirectory):
-            rejection["directoryField"] = exc.field
-        print("NOT_STARTED " + token + " " + json.dumps(rejection), flush=True)
-        print("Reduction Shell: " + str(exc), file=sys.stderr)
-        return 125
-    verify_scope()
-    limit_resources(timeout)
-    observed = set()
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, pass_fds=descriptors)
+    except OSError as failure:
+        raise PrepareError("runtime_unavailable", "Sandbox runtime is unavailable: " + str(failure)) from failure
+    for fd in descriptors:
+        os.close(fd)
+    deadline = time.monotonic() + (timeout_ms + HARD_GRACE_MS) / 1000
     timed_out = False
-    interrupted = False
-    proc = subprocess.Popen(args, stdin=subprocess.PIPE, pass_fds=descriptors)
+    while proc.poll() is None:
+        if stopping["signal"] is not None:
+            break
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
+        # The host stops a command by closing the request pipe (or signalling this process).
+        # Either one ends the command tree the same graceful way; there is no text receipt.
+        ready, _, _ = select.select([0], [], [], 0.05)
+        if ready and not os.read(0, 4096):
+            stopping["signal"] = signal.SIGTERM
+            break
+    if proc.poll() is None:
+        try:
+            stop_tree(proc)
+        except RuntimeError:
+            # The command ran; this is not a prepare refusal. Host sees an unconfirmed exit.
+            return REFUSED_EXIT
+    else:
+        reap()
+    if timed_out:
+        return 124
+    if stopping["signal"] is not None:
+        return 128 + stopping["signal"]
+    code = proc.returncode
+    return code if code >= 0 else 128 - code
+
+
+def read_request():
+    raw = sys.stdin.buffer.readline()
+    if not raw:
+        raise field("request", "is missing")
     try:
-        observed.add(proc.pid)
-        for item in descriptors:
-            os.close(item)
-        fd = proc.stdin.fileno()
-        os.set_blocking(fd, False)
-        deadline = time.monotonic() + timeout
-        queued = bytearray()
-        while proc.poll() is None:
-            for child in tree(os.getpid()):
-                if len(observed) < 128:
-                    observed.add(child)
-            if not managed_job and time.monotonic() >= deadline:
-                timed_out = True
-                break
-            readers, writers, _ = select.select([0], [fd] if queued else [], [], 0.15)
-            if readers:
-                chunk = os.read(0, 65536)
-                if not chunk:
-                    interrupted = True
-                    break
-                queued += chunk
-            if writers:
-                del queued[:os.write(fd, queued[:65536])]
-    finally:
-        for child in tree(os.getpid()):
-            if len(observed) < 128:
-                observed.add(child)
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-        interrupt = time.monotonic() + 8
-        while True:
-            for pid in children(os.getpid()):
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            try:
-                while os.waitpid(-1, os.WNOHANG)[0]:
-                    pass
-                break
-            except ChildProcessError:
-                break
-            if time.monotonic() >= interrupt:
-                print("Reduction Shell: Owned shell process tree did not exit", file=sys.stderr)
-                break
-            time.sleep(.01)
-        # The token stays in the supervisor. The script also has a card-RPC
-        # descriptor and cannot be allowed to forge this terminal control frame.
-        print("EXIT " + token + " " + json.dumps({
-            "supervisorLinuxPid": os.getpid(), "observedLinuxPids": sorted(observed),
-            "timedOut": timed_out,
-        }), flush=True)
-    return 124 if timed_out else 125 if interrupted else proc.returncode
+        return json.loads(raw)
+    except (ValueError, UnicodeDecodeError) as failure:
+        raise PrepareError("invalid_request", "Request is not valid JSON") from failure
 
 
-def run():
-    data = json.loads(sys.stdin.buffer.readline())
-    if "argv" in data:
-        run_command(data)
-        return 0
-    return run_shell(data)
+def main():
+    try:
+        data = read_request()
+        args, timeout_ms, descriptors = prepare(data)
+        return launch(args, timeout_ms, descriptors)
+    except PrepareError as failure:
+        record = {"stage": "prepare", "code": failure.code, "message": failure.message}
+        if failure.path is not None:
+            record["path"] = failure.path
+        sys.stderr.buffer.write((json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+        sys.stderr.buffer.flush()
+        return REFUSED_EXIT
+    except (OSError, ValueError, RuntimeError, EOFError) as failure:
+        record = {"stage": "prepare", "code": "prepare_failed", "message": str(failure)}
+        sys.stderr.buffer.write((json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+        sys.stderr.buffer.flush()
+        return REFUSED_EXIT
 
 
-try:
-    sys.exit(run())
-except (OSError, ValueError, RuntimeError, EOFError) as failure:
-    print("Workspace command supervisor: " + str(failure), file=sys.stderr)
-    sys.exit(125)
+if __name__ == "__main__":
+    sys.exit(main())

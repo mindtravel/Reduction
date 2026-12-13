@@ -1,14 +1,16 @@
 package com.mindtravel.reduction.platform.wsl
 
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
+import java.io.File
 import java.util.Base64
 
 internal class LinuxWorkspaceCommandSupervisor(private val startLinuxScope: (String) -> Process) : WorkspaceCommandSupervisor {
     override fun start(): Process = startLinuxScope(BOOTSTRAP)
 
     companion object {
-        // One supervisor reads either a command frame (argv) or the Shell frame (command).
+        // One supervisor reads one command request and returns the command's exit code.
         private val SUPERVISOR = requireNotNull(
             LinuxWorkspaceCommandSupervisor::class.java.getResourceAsStream("/workspace-supervisor.py")
         ).bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -18,7 +20,7 @@ internal class LinuxWorkspaceCommandSupervisor(private val startLinuxScope: (Str
     }
 }
 
-public class LinuxWorkspaceCommandSupervisorFactory : WorkspaceSupervisorFactory {
-    override fun create(startLinuxScope: (String) -> Process): WorkspaceCommandSupervisor =
-        LinuxWorkspaceCommandSupervisor(startLinuxScope)
+public class LinuxWorkspaceSandboxFactory : WorkspaceSandboxFactory {
+    override fun create(startLinuxScope: (String) -> Process, configDir: File): WorkspaceSandbox =
+        LinuxWorkspaceSandbox(LinuxWorkspaceCommandSupervisor(startLinuxScope)::start)
 }

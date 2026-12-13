@@ -10,8 +10,15 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount;
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution;
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem;
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform;
+import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot;
+import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel;
+import com.mindtravel.reduction.runtime.workspace.SandboxCards;
+import com.mindtravel.reduction.runtime.workspace.SandboxPolicy;
+import com.mindtravel.reduction.runtime.workspace.SandboxResult;
+import com.mindtravel.reduction.runtime.workspace.SandboxWire;
+import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor;
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FilterInputStream;
@@ -19,6 +26,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Locale;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,6 +66,7 @@ public final class HostCommandContract {
     private final String supervisor;
     private final File root;
     private final List<String> failures = new ArrayList<>();
+    private final List<File> createdRooms = new ArrayList<>();
     private volatile RecordingInputStream firstFrame;
     private final java.util.concurrent.atomic.AtomicInteger cardCalls = new java.util.concurrent.atomic.AtomicInteger();
     private int passed;
@@ -106,6 +116,12 @@ public final class HostCommandContract {
         contract.runCase("checkout", () -> contract.checkoutShapedFolderStartsAtOnce(files));
         contract.runCase("card", contract::cardCallbackReachesTheHostDispatcher);
         contract.runCase("prepare", contract::missingFolderIsRefusedBeforeTheCommand);
+        contract.runCase("newEntries", contract::newFilesAndDirectories);
+        contract.runCase("protected", contract::protectedApplicationDirectoryIsShielded);
+        contract.runCase("capability", contract::existingCapabilityEntrySurvives);
+        contract.runCase("ticket", contract::ticketShapedPathRuns);
+        contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
+        contract.cleanup();
         for (String failure : contract.failures) {
             System.out.println("FAIL " + failure);
         }
@@ -218,7 +234,6 @@ public final class HostCommandContract {
     }
 
     private void gitCommandsRunInTheRealFolder() throws Exception {
-        if (!windows) { skip("git"); return; }
         Room room = room("git");
         authorize(room, true);
         ToolExecution result = run(room, "git init -q; printf 'one\n' > a.txt; git add a.txt; "
@@ -367,15 +382,19 @@ public final class HostCommandContract {
         authorize(room, true);
         long registerMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - registered);
         long began = System.nanoTime();
-        ToolExecution result = run(room, "ls src | wc -l; cat .venv/secret.txt", 60);
+        ToolExecution result = run(room, "ls src | wc -l; cat .venv/secret.txt 2>/dev/null || true", 60);
         long firstMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
         if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
             fail("checkout", "the first command failed: " + result.getText());
             return;
         }
         String output = new JSONObject(result.getText()).getString("output");
-        if (!output.contains("outside-secret")) {
+        if (windows && !output.contains("outside-secret")) {
             fail("checkout", "the real disk was not readable through a link: " + quote(output));
+            return;
+        }
+        if (!windows && !output.contains("140")) {
+            fail("checkout", "the big folder was not listed: " + quote(output));
             return;
         }
         began = System.nanoTime();
@@ -454,6 +473,199 @@ public final class HostCommandContract {
         pass("prepare");
     }
 
+    private void newFilesAndDirectories() throws Exception {
+        Room room = room("new-entries");
+        authorize(room, true);
+        ToolExecution result = run(room, "printf x > new.txt; touch t.txt; mkdir -p a/b; printf y > a/b/c", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("newEntries", "creating new entries failed: " + result.getText());
+            return;
+        }
+        for (String relative : List.of("new.txt", "t.txt", "a/b/c")) {
+            if (!new File(room.workspace, relative).isFile()) {
+                fail("newEntries", "a new entry did not inherit the writable grant: " + relative);
+                return;
+            }
+        }
+        pass("newEntries");
+    }
+
+    /** A protected application directory below a writable root stays unwritable; the root still works. */
+    private void protectedApplicationDirectoryIsShielded() throws Exception {
+        if (!windows) { skip("protected"); return; }
+        Room room = room("protected");
+        File app = new File(room.workspace, "appdata");
+        if (!app.mkdirs() && !app.isDirectory()) throw new IOException("cannot create " + app);
+        Files.writeString(new File(app, "seed.txt").toPath(), "seed", StandardCharsets.UTF_8);
+        List<String> before = nonCapabilityAcl(app, room);
+        reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)), List.of(app));
+        ToolExecution result = run(room, "printf ok > " + shellPath(new File(room.workspace, "new.txt"))
+                + "; printf bad > " + shellPath(new File(app, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED"
+                + "; printf work > " + shellPath(new File(room.work, "ok.txt")), 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("protected", "the command below the root failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("DENIED")) {
+            fail("protected", "the protected application directory was writable: " + quote(output));
+            return;
+        }
+        if (!new File(room.workspace, "new.txt").isFile() || new File(app, "blocked.txt").exists()
+                || !new File(room.work, "ok.txt").isFile()) {
+            fail("protected", "the root or the protected directory came out wrong");
+            return;
+        }
+        if (!before.equals(nonCapabilityAcl(app, room))) {
+            fail("protected", "an existing non-sandbox entry on the protected directory changed: " + before
+                    + " -> " + nonCapabilityAcl(app, room));
+            return;
+        }
+        pass("protected");
+    }
+
+    /** Another tool's capability entry on the folder survives reconciliation and never blocks the command. */
+    private void existingCapabilityEntrySurvives() throws Exception {
+        if (!windows) { skip("capability"); return; }
+        Room room = room("capability");
+        authorize(room, true);
+        String unrelated = "S-1-5-21-111111111-222222222-333333333-4444";
+        addAce(room.workspace, unrelated, "Modify", "Allow");
+        try {
+            authorize(room, true);
+            if (!acl(room.workspace).contains(unrelated)) {
+                fail("capability", "reconciliation removed another tool's capability entry");
+                return;
+            }
+            ToolExecution result = run(room, "printf ok", 20);
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+                fail("capability", "the command failed with a foreign capability entry present: " + result.getText());
+                return;
+            }
+        } finally {
+            runCatching(() -> removeAce(room.workspace, unrelated));
+        }
+        pass("capability");
+    }
+
+    /** The ticket draft shape `…\superagent-beta\work\<ticket>` runs the same as any other root. */
+    private void ticketShapedPathRuns() throws Exception {
+        File base = Files.createTempDirectory(root.toPath(), "host-command-ticket-").toFile();
+        createdRooms.add(base);
+        File ticket = new File(base, "native-runtime/superagent-beta/work/ticket");
+        if (!ticket.mkdirs() && !ticket.isDirectory()) throw new IOException("cannot create " + ticket);
+        Room room = new Room(base, ticket);
+        if (!room.state.mkdirs() && !room.state.isDirectory()) throw new IOException("cannot create " + room.state);
+        if (!room.work.mkdirs() && !room.work.isDirectory()) throw new IOException("cannot create " + room.work);
+        authorize(room, true);
+        ToolExecution result = run(room, "printf ticket-ok > marker; cat marker", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(result.getText()).getString("output").contains("ticket-ok")
+                || !new File(ticket, "marker").isFile()) {
+            fail("ticket", "the ticket-shaped folder did not run: " + result.getText());
+            return;
+        }
+        pass("ticket");
+    }
+
+    /** A writable root whose write check fails is refused on reconcile, with path, SID and ACL evidence. */
+    private void selfCheckFailureRefusesBeforeCommand() throws Exception {
+        if (!windows) { skip("selfCheck"); return; }
+        Room room = room("self-check");
+        if (!room.workspace.mkdirs() && !room.workspace.isDirectory()) throw new IOException("cannot create " + room.workspace);
+        if (!room.work.mkdirs() && !room.work.isDirectory()) throw new IOException("cannot create " + room.work);
+        String sid = sidFor(room.workspace);
+        // Deny Everyone (the token always carries it) so the restricted write must fail.
+        addAce(room.workspace, "S-1-1-0", "Write", "Deny");
+        try {
+            Reconciled result = reconcileResult(room,
+                    List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)), List.of());
+            if (result.exit != 125) {
+                fail("selfCheck", "reconcile exited " + result.exit + " instead of 125: " + quote(result.stderr));
+                return;
+            }
+            JSONObject refusal = new JSONObject(result.stderr.trim());
+            if (!"sandbox_write_denied".equals(refusal.optString("code"))
+                    || !room.workspace.getCanonicalPath().equals(refusal.optString("path"))
+                    || !refusal.optString("message").contains("sid=")
+                    || !refusal.optString("message").contains("acl=")) {
+                fail("selfCheck", "the refusal lacked the code, path, SID or ACL evidence: " + quote(result.stderr));
+                return;
+            }
+            if (new File(room.workspace, ".reduction-write-check").exists()) {
+                fail("selfCheck", "the failed check left its marker");
+                return;
+            }
+        } finally {
+            runCatching(() -> removeAce(room.workspace, "S-1-1-0"));
+        }
+        pass("selfCheck");
+    }
+
+    private static String sidFor(File path) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(path.getCanonicalPath().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+        return "S-1-5-21-" + unsigned(hash, 0) + "-" + unsigned(hash, 4) + "-" + unsigned(hash, 8) + "-" + unsigned(hash, 12);
+    }
+    private static long unsigned(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xFFL) | ((bytes[offset + 1] & 0xFFL) << 8)
+                | ((bytes[offset + 2] & 0xFFL) << 16) | ((bytes[offset + 3] & 0xFFL) << 24);
+    }
+    private static String acl(File path) throws Exception {
+        return tool("icacls", path.getPath());
+    }
+    private static String icacls(File path, String... args) throws Exception {
+        List<String> command = new ArrayList<>(List.of("icacls", path.getPath()));
+        command.addAll(List.of(args));
+        return tool(command.toArray(new String[0]));
+    }
+    private static void addAce(File path, String sid, String rights, String type) throws Exception {
+        String script = "$s=New-Object System.Security.Principal.SecurityIdentifier('" + sid + "');"
+                + "$a=Get-Acl -LiteralPath '" + path.getPath() + "';"
+                + "$r=New-Object System.Security.AccessControl.FileSystemAccessRule($s,'" + rights + "','ContainerInherit,ObjectInherit','None','" + type + "');"
+                + "$a.AddAccessRule($r); Set-Acl -LiteralPath '" + path.getPath() + "' $a";
+        tool("powershell.exe", "-NoProfile", "-Command", script);
+    }
+    private static void removeAce(File path, String sid) throws Exception {
+        String script = "$a=Get-Acl -LiteralPath '" + path.getPath() + "';"
+                + "$a.Access | Where-Object { $_.IdentityReference.Value -eq '" + sid + "' } | ForEach-Object { [void]$a.RemoveAccessRule($_) };"
+                + "Set-Acl -LiteralPath '" + path.getPath() + "' $a";
+        tool("powershell.exe", "-NoProfile", "-Command", script);
+    }
+    private static void resetAcl(File path) throws Exception {
+        tool("icacls", path.getPath(), "/reset", "/T", "/C", "/Q");
+    }
+    private static String tool(String... command) throws Exception {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (!process.waitFor(60, TimeUnit.SECONDS)) { process.destroyForcibly(); process.waitFor(); throw new IOException("tool timed out: " + String.join(" ", command)); }
+        return output;
+    }
+    private static List<String> nonCapabilityAcl(File path, Room room) throws Exception {
+        String own = sidFor(room.workspace), work = sidFor(room.work);
+        String script = "(Get-Acl -LiteralPath '" + path.getPath() + "').Access | ForEach-Object { "
+                + "$_.IdentityReference.Value + ':' + $_.FileSystemRights + ':' + $_.AccessControlType }";
+        List<String> rows = new ArrayList<>();
+        for (String line : tool("powershell.exe", "-NoProfile", "-Command", script).split("\\R")) {
+            String row = line.trim();
+            if (row.isEmpty() || row.contains(own) || row.contains(work)) continue;
+            rows.add(row);
+        }
+        java.util.Collections.sort(rows);
+        return rows;
+    }
+    private static void runCatching(Throwing action) {
+        try { action.run(); } catch (Exception ignored) { }
+    }
+    private interface Throwing { void run() throws Exception; }
+
+    private void cleanup() {
+        for (File room : createdRooms) {
+            try { runCatching(() -> resetAcl(room)); deleteTree(room); }
+            catch (Exception error) { failures.add("cleanup: " + room + ": " + error.getMessage()); }
+        }
+    }
+
     private static final class RootSpec {
         final File path;
         final boolean writable;
@@ -465,14 +677,31 @@ public final class HostCommandContract {
     }
 
     private void reconcile(Room room, List<RootSpec> roots) throws Exception {
+        reconcile(room, roots, List.of());
+    }
+
+    private void reconcile(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
         if (!windows) return;
         long began = System.nanoTime();
+        Reconciled result = reconcileResult(room, roots, privatePaths);
+        if (result.exit != 0) throw new IllegalStateException("workspace reconciliation failed: " + result.stderr);
+        System.out.println("     reconcile: " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) + " ms");
+    }
+
+    private static final class Reconciled {
+        final int exit; final String stderr;
+        Reconciled(int exit, String stderr) { this.exit = exit; this.stderr = stderr; }
+    }
+
+    private Reconciled reconcileResult(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
         JSONArray rows = new JSONArray();
         for (RootSpec root : roots) rows.put(new JSONObject().put("path", root.path.getCanonicalPath())
                 .put("writable", root.writable));
+        JSONArray holes = new JSONArray();
+        for (File path : privatePaths) holes.put(path.getCanonicalPath());
         JSONObject request = new JSONObject().put("op", "reconcile")
                 .put("stateRoot", room.state.getCanonicalPath())
-                .put("roots", rows).put("privatePaths", new JSONArray());
+                .put("roots", rows).put("privatePaths", holes);
         Process process = startSupervisor();
         try {
             process.getOutputStream().write((request.toString() + "\n").getBytes(StandardCharsets.UTF_8));
@@ -486,8 +715,7 @@ public final class HostCommandContract {
             if (process.isAlive()) { process.destroyForcibly(); process.waitFor(); }
         }
         String error = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-        if (process.exitValue() != 0) throw new IllegalStateException("workspace reconciliation failed: " + error);
-        System.out.println("     reconcile: " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) + " ms");
+        return new Reconciled(process.exitValue(), error);
     }
 
     private static String shellPath(File file) {
@@ -495,14 +723,14 @@ public final class HostCommandContract {
     }
 
     private void skip(String name) {
-        System.out.println("NOT-RUN " + name + ": this task does not change the Linux supervisor");
+        System.out.println("NOT-RUN " + name + ": this platform does not model this case");
     }
 
     private static void deleteTree(File file) throws IOException {
         if (!file.exists()) return;
         try (Stream<java.nio.file.Path> paths = Files.walk(file.toPath())) {
             paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
-                try { Files.deleteIfExists(path); } catch (IOException error) { throw new RuntimeException(error); }
+                try { path.toFile().setWritable(true); Files.deleteIfExists(path); } catch (IOException error) { throw new RuntimeException(error); }
             });
         }
     }
@@ -528,10 +756,10 @@ public final class HostCommandContract {
         WorkspaceFilePolicy policy = new Policy(shellMounts);
         WorkspaceShellInputs inputs = new WorkspaceShellInputs(room.workspace, policy,
                 new TaskOriginals(objects, room.state), new JSONObject(), workspaces);
-        WorkspaceCommandSupervisor supervisor = this::startSupervisor;
-        return new WorkspaceBash(new HostPlatform(), signal, noop(), List.of(room.workspace, room.state),
-                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, noEnvironment(), null,
-                room.state, supervisor, 35, 300);
+        WorkspaceSandbox sandbox = new HostPlatform().workspaceSandbox();
+        return new WorkspaceBash(sandbox, signal, noop(), List.of(room.workspace, room.state),
+                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, () -> java.util.Map.of("DSH_SUPERAGENT_DIR", room.work.getPath()), null,
+                room.state, 35, 300);
     }
 
     private void runCase(String name, Case body) {
@@ -596,6 +824,7 @@ public final class HostCommandContract {
 
     private Room room(String name) throws IOException {
         File base = Files.createTempDirectory(root.toPath(), "host-command-" + name + "-").toFile();
+        createdRooms.add(base);
         Room room = new Room(base);
         for (File folder : List.of(room.workspace, room.state, room.work)) {
             if (!folder.mkdirs() && !folder.isDirectory()) throw new IOException("cannot create " + folder);
@@ -673,11 +902,29 @@ public final class HostCommandContract {
         final File workspace;
         final File state;
         final File work;
-        Room(File base) {
+        Room(File base) { this(base, new File(base, "workspace")); }
+        Room(File base, File workspace) {
             this.base = base;
-            this.workspace = new File(base, "workspace");
+            this.workspace = workspace;
             this.state = new File(base, "state");
             this.work = new File(base, "work");
+        }
+    }
+
+    /** Speaks the documented wire format over the real helper, on the current platform. */
+    private final class Sandbox implements WorkspaceSandbox {
+        private final SupervisedSandbox supervised = new SupervisedSandbox(
+            HostCommandContract.this::startSupervisor,
+            channel -> windows ? SandboxCards.INSTANCE.http(channel) : SandboxCards.INSTANCE.socket(channel),
+            (policy, argv, card) -> windows
+                ? SandboxWire.INSTANCE.windows(policy, argv, card)
+                : SandboxWire.INSTANCE.linux(policy, argv, card));
+        @Override public boolean getReadsRestricted() { return !windows; }
+        @Override public String commandDirectory(File hostDirectory) { return windows ? hostDirectory.getPath() : "/workspace"; }
+        @Override public void reconcile(List<AuthorizedRoot> authorized, List<? extends File> protectedRoots) { }
+        @Override public SandboxResult run(SandboxPolicy policy, List<String> argv, CancelSignal signal,
+                                           SandboxCardChannel channel, Function0<Unit> stillAuthorized) {
+            return supervised.run(policy, argv, signal, channel, stillAuthorized);
         }
     }
 
@@ -686,14 +933,11 @@ public final class HostCommandContract {
         @Override public boolean getWindows() { return windows; }
         @Override public File getConfigDir() { return root; }
         @Override public void openFolder(File folder) { }
-        @Override public WorkspaceCommandSupervisor workspaceSupervisor() { return HostCommandContract.this::startSupervisor; }
+        @Override public WorkspaceSandbox workspaceSandbox() { return new Sandbox(); }
         @Override public File getCardProgramDirectory() { return root; }
         @Override public CardPageSlicer getCardPageSlicer() { return null; }
         @Override public Process python(String script, boolean configured) { throw new UnsupportedOperationException(); }
         @Override public boolean copyCardExport(File file, boolean published) { return false; }
-        @Override public List<String> gitVerification(String rootPath, boolean writable, List<String> config) {
-            throw new UnsupportedOperationException();
-        }
         @Override public File localPath(String path) { return new File(path); }
     }
 
