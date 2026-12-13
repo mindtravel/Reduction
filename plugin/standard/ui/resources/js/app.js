@@ -361,7 +361,7 @@ async function sendFromInput() {
   const text = textInput.value;
   const sending = chat.sendText(text);
   if (!sending) return;
-  // Clear the box before the host call, which may block until it answers. The saved draft
+  // Clear the box as soon as the message is drawn; the host answers later. The saved draft
   // stays put until the host accepts, so a refusal can put the original words back.
   clearTextInput();
   if (await sending) {

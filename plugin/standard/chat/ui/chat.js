@@ -1,4 +1,4 @@
-import { callBridge } from '../../core/bridge.js';
+import { callBridge, callBridgeAsync } from '../../core/bridge.js';
 import { loadHistory } from './history-store.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
@@ -98,16 +98,13 @@ function drawUserMessage(text, originMessageId) {
   return said;
 }
 
-/** Lets the browser paint the bubble before a host call that may block until it answers. */
-function afterNextFrame() {
-  return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-}
-
 /**
  * Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin.
- * The bubble is drawn and the composer released before the host call, so the user's own words never
- * wait for a slow reply. Returns false when there is nothing to send, otherwise a Promise of acceptance.
+ * The bubble is drawn and the composer released before the host call, and the host's acceptance
+ * arrives later, so the page never waits on it. Returns false when there is nothing to send,
+ * otherwise a Promise of acceptance.
  */
+let submissionQueue = Promise.resolve();
 export function sendText(raw, voiceId) {
   const text = String(raw || '').trim();
   if (state.loadingAttachments) return false;
@@ -117,23 +114,24 @@ export function sendText(raw, voiceId) {
   // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
   const local = showLocalMessage(text, picturesToShow);
   const payload = going.length ? JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 }))) : null;
-  return afterNextFrame().then(() => {
-    if (!going.length) {
-      const accepted = voiceId ? callBridge('submitVoice', voiceId, text, '[]') : callBridge('submitText', text);
-      if (accepted !== true) discardLocalMessage(local.message);
-      // A rejection from the host already reports the actual route or storage error.
-      if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
-      return accepted === true;
+  // One submission at a time keeps two quick sends in the order the user typed them.
+  const sending = submissionQueue.then(async () => {
+    let accepted;
+    try {
+      accepted = !going.length
+        ? await (voiceId ? callBridgeAsync('submitVoice', voiceId, text, '[]') : callBridgeAsync('submitText', text))
+        : await (voiceId ? callBridgeAsync('submitVoice', voiceId, text, payload) : callBridgeAsync('submitPictures', text, payload));
+    } catch (_) {
+      accepted = undefined;
     }
-    const sent = voiceId ? callBridge('submitVoice', voiceId, text, payload) : callBridge('submitPictures', text, payload);
-    if (sent !== true) {
-      discardLocalMessage(local.message);
-      if (sent !== false) ui.toast('消息发送失败');
-      return false;
-    }
-    pictures.clear();
-    return true;
+    if (accepted !== true) discardLocalMessage(local.message);
+    // A rejection from the host already reports the actual route or storage error.
+    if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
+    if (accepted === true && going.length) pictures.clear();
+    return accepted === true;
   });
+  submissionQueue = sending.catch(() => {});
+  return sending;
 }
 
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */

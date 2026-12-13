@@ -19,14 +19,15 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function installHost({settings, autoBegin, blockMs}) {
   const ledger = 'fixture.sendHistory';
   if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
-  // A desktop bridge call is synchronous: the page cannot paint until it answers.
-  // Spin the same thread instead of scheduling a timer, so painting is really blocked.
-  const pause = ms => { const end = performance.now() + ms; while (performance.now() < end) { /* controlled synchronous host */ } };
+  // The host answers over the network: the page keeps painting and typing until it does.
+  const longTasks = [];
+  try { new PerformanceObserver(list => { for (const entry of list.getEntries()) longTasks.push(entry.duration); }).observe({type: 'longtask', buffered: true}); } catch (_) {}
   const host = window.sendFixture = {
     submissions: [],
     reject: false,
     autoBegin,
     blockMs,
+    longTasks,
     queue: [],
     seq: 0,
     frame: null,
@@ -68,40 +69,40 @@ function installHost({settings, autoBegin, blockMs}) {
     if (host.autoBegin) host.begin(id, shown); else host.queue.push({id, text: shown});
     return id;
   }
-  function block() { if (host.blockMs) pause(host.blockMs); }
+  function answer(record, work) {
+    return new Promise(resolve => setTimeout(() => {
+      record();
+      resolve(host.reject ? false : work());
+    }, host.blockMs));
+  }
   window.Android = {
     loadSettings: () => JSON.stringify(settings),
     listCards: () => '[]',
     loadHistory: () => localStorage.getItem(ledger),
     hasMicPermission: () => true,
     submitText(text) {
-      host.submissions.push({kind: 'text', text});
-      block();
-      if (host.reject) return false;
-      save(text, text);
-      return true;
+      return answer(() => host.submissions.push({kind: 'text', text}),
+        () => { save(text, text); return true; });
     },
     submitVoice(id, text, payload) {
-      host.submissions.push({kind: 'voice', id, text});
-      block();
-      if (host.reject) return false;
-      if (payload !== '[]') {
-        const files = JSON.parse(payload);
-        const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
-        save(text, [text.trim(), labels].filter(Boolean).join('\n'));
-      } else {
-        save(text, text);
-      }
-      return true;
+      return answer(() => host.submissions.push({kind: 'voice', id, text}), () => {
+        if (payload !== '[]') {
+          const files = JSON.parse(payload);
+          const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
+          save(text, [text.trim(), labels].filter(Boolean).join('\n'));
+        } else {
+          save(text, text);
+        }
+        return true;
+      });
     },
     submitPictures(text, payload) {
       const files = JSON.parse(payload);
-      host.submissions.push({kind: 'pictures', text, files});
-      block();
-      if (host.reject) return false;
-      const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
-      save(text, [text.trim(), labels].filter(Boolean).join('\n'));
-      return true;
+      return answer(() => host.submissions.push({kind: 'pictures', text, files}), () => {
+        const labels = files.map(file => '［附件：' + file.name + '］').join('\n');
+        save(text, [text.trim(), labels].filter(Boolean).join('\n'));
+        return true;
+      });
     }
   };
 }
@@ -154,6 +155,7 @@ const picturesInBubbles = () => page.$$eval('.msg-row.user .bubble-pictures img'
 const toast = () => page.$eval('#toast', el => ({text: el.textContent, hidden: el.classList.contains('hidden')}));
 const busy = () => page.evaluate(async () => (await import('/js/core/state.js')).state.busy);
 const frame = () => page.evaluate(() => window.sendFixture.frame);
+const longTasks = () => page.evaluate(() => window.sendFixture.longTasks.slice());
 
 async function waitSubmissions(count) {
   await page.waitForFunction(expected => window.sendFixture.submissions.length >= expected, {timeout: 15000}, count);
@@ -221,6 +223,37 @@ try {
   await replace('');
   assert.deepEqual(page.previewErrors, []);
 
+  await scenario('slow-host-keeps-the-page-responsive', {autoBegin: false, blockMs: 2000});
+  await page.click(input);
+  await replace('慢宿主也不卡');
+  await page.evaluate(() => { window.sendFixture.frame = null; window.sendFixture.longTasks.length = 0; });
+  await page.keyboard.press('Enter');
+  const paintedSlow = await waitFrame();
+  assertPainted(paintedSlow, '慢宿主也不卡');
+  observe('S01', 'Sending');
+  // While the host holds the receipt, timers keep firing and the composer keeps taking text.
+  const responsive = await page.evaluate(async () => {
+    const started = performance.now();
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 10);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    clearInterval(timer);
+    return {elapsed: performance.now() - started, ticks};
+  });
+  assert.ok(responsive.ticks >= 20, pending + ': the page keeps running during the host delay ' + JSON.stringify(responsive));
+  await page.click(input);
+  await page.keyboard.sendCharacter('接着写');
+  assert.equal(await value(), '接着写', pending + ': the composer takes typing during the host delay');
+  const long = await longTasks();
+  assert.ok(Math.max(0, ...long) < 100, pending + ': no main-thread task over 100 ms while the host answers ' + JSON.stringify(long));
+  await waitSubmissions(1);
+  await page.waitForFunction(() => window.sendFixture.seq >= 1, {timeout: 15000});
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  observe('S02', 'Accepted');
+  assert.deepEqual(await rows(), ['慢宿主也不卡'], pending + ': the delayed receipt reuses the bubble');
+  scene.steps.push({step: 'host delay leaves the page live', responsive, longTasks: long, rows: await rows()});
+
   await scenario('sending-while-a-reply-is-running');
   await send('第一轮');
   await waitSubmissions(1);
@@ -275,6 +308,26 @@ try {
   await assertOne('只发一次');
   assert.equal(await value(), '');
   scene.steps.push({step: 'two Enters, one bubble', rows: await rows()});
+
+  await scenario('two-quick-sends-keep-their-order', {autoBegin: false, blockMs: 300});
+  await page.click(input);
+  await replace('第一条');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  await page.click(input);
+  await page.keyboard.sendCharacter('第二条');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  await waitSubmissions(2);
+  assert.deepEqual((await submissions()).map(item => item.text), ['第一条', '第二条'],
+    pending + ': quick sends reach the host in order');
+  assert.deepEqual(await rows(), ['第一条', '第二条'], pending + ': both bubbles stay in order');
+  await page.waitForFunction(() => window.sendFixture.seq >= 2, {timeout: 15000});
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  await delay(150);
+  assert.deepEqual(await rows(), ['第一条', '第二条'], pending + ': no duplicate after both receipts');
+  scene.steps.push({step: 'two quick sends kept their order', rows: await rows()});
 
   await scenario('voice-message-paints-before-host-receipt', {autoBegin: false, blockMs: 2000});
   await page.evaluate(async () => { (await import('/js/core/state.js')).state.recId = 'voice-1'; });
