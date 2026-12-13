@@ -5,7 +5,14 @@ import org.json.JSONObject
 import java.io.File
 
 /** One authorized folder and whether the sandbox may write inside it. */
-data class AuthorizedRoot(val path: File, val writable: Boolean)
+data class AuthorizedRoot @JvmOverloads constructor(
+    val path: File, val writable: Boolean, val draftParent: Boolean = false,
+)
+
+/** Platforms with per-directory grants bind the draft once, when its owning ticket is verified. */
+fun interface WorkspaceDraftRegistrar {
+    fun registerDraft(directory: File)
+}
 
 /** One folder the sandbox exposes: the name the command sees and the real folder on disk. */
 data class SandboxMount(val target: String, val source: File, val writable: Boolean)

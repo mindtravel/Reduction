@@ -8,6 +8,8 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunne
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
+import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
@@ -159,8 +161,9 @@ internal class DesktopSuperAgent(
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
     private val workspaceAccessLock = Any()
+    private val workRoot = File(beta.stateDirectory, "work")
     /** The authorization snapshot the native launcher already reconciled; null means it has not run. */
-    private var reconciledWorkspaceAccess: String? = null
+    private var reconciledWorkspaceAccess: List<WorkspaceAccess>? = null
 
     private fun settings() = beta.effectiveSettings(authority.savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = authority.savedSettings()) =
@@ -326,13 +329,12 @@ internal class DesktopSuperAgent(
                     checkBinding(binding)
                     val root = File(request.directory).canonicalFile
                     check(root.isDirectory)
-                    // The prepare and verify commands run in the directory the request names and
-                    // touch nothing else, so no authorized folder is handed to them. The Windows launcher
-                    // copies every mount it receives; a drive root among them can never be copied.
+                    // Verification follows creation or resumption of the bound ticket directory.
+                    // Never give a worker the parent's identity: that would include sibling drafts.
+                    if (request is WorkspaceCommandRequest.Verify && root.parentFile == workRoot) {
+                        (execution.platform.workspaceSandbox() as? WorkspaceDraftRegistrar)?.registerDraft(root)
+                    }
                     val protectedPaths = beta.protectedRoots(data, config)
-                    // The Windows launcher keeps its private staging under the application's own state
-                    // directory, never in the system temp directory. The command mounts only the work
-                    // root, so that root is also the folder its sandbox identity is derived from.
                     desktopCommandAccess(emptyList(), root, protectedPaths,
                         stateRoot = File(execution.platform.configDir, "native-workspace"),
                         identityRoot = root) {
@@ -540,18 +542,12 @@ internal class DesktopSuperAgent(
     }
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
     private fun reconcileWorkspaceAccess(snapshot: AppSettings) = synchronized<Unit>(workspaceAccessLock) {
-        // Every ticket's draft is a folder under this one root. Register exactly it, once, so a
-        // command never pays for authorization and the application's own databases beside it
-        // (sessions, orchestrator, delivery) stay outside what a worker may write.
-        val workRoot = File(beta.stateDirectory, "work").canonicalFile
-        workRoot.mkdirs()
+        Files.createDirectories(workRoot.toPath())
+        require(workRoot.toPath().toRealPath() == workRoot.toPath()) { "工单草稿根目录不可用" }
         val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
             .filterNot { it.root == beta.root.canonicalPath } +
             WorkspaceAccess(workRoot.path, writable = true, excluded = emptyList())
-        val signature = authorized.joinToString("\u0000") {
-            it.root + "|" + it.writable + "|" + it.excluded.joinToString(",")
-        }
-        if (reconciledWorkspaceAccess == signature) return@synchronized
+        if (reconciledWorkspaceAccess == authorized) return@synchronized
         // A failed reconciliation may have changed the helper's denied roots.
         // Returning to the last successful configuration must run the check again.
         reconciledWorkspaceAccess = null
@@ -559,9 +555,10 @@ internal class DesktopSuperAgent(
             .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
-                authorized.map { AuthorizedRoot(File(it.root), it.writable) }, protectedPaths)
+                authorized.map { AuthorizedRoot(File(it.root), it.writable, draftParent = File(it.root) == workRoot) },
+                protectedPaths)
         }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
-            .onSuccess { reconciledWorkspaceAccess = signature }
+            .onSuccess { reconciledWorkspaceAccess = authorized }
     }
     private fun restart(registered: DesktopWorkspaceBinding) {
         val retiring = runCatching {

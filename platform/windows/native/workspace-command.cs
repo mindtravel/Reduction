@@ -473,7 +473,11 @@ internal static class WorkspaceCommand {
 
     // ---- request shapes ----
 
-    private sealed class Root { public string path { get; set; } public bool writable { get; set; } }
+    private sealed class Root {
+        public string path { get; set; }
+        public bool writable { get; set; }
+        public bool draftParent { get; set; }
+    }
     private sealed class Block { public string path { get; set; } public string sid { get; set; } }
     private sealed class Callback { public string url { get; set; } public string token { get; set; } }
     private sealed class Request {
@@ -491,7 +495,14 @@ internal static class WorkspaceCommand {
         public List<Root> roots { get; set; }
         public List<string> privatePaths { get; set; }
     }
-    private sealed class Manifest { public int schema { get; set; } public List<Root> roots { get; set; } public List<string> privatePaths { get; set; } public List<string> verified { get; set; } public List<Block> blocks { get; set; } }
+    private sealed class Manifest {
+        public int schema { get; set; }
+        public List<Root> roots { get; set; }
+        public List<string> privatePaths { get; set; }
+        public List<string> verified { get; set; }
+        public List<Block> blocks { get; set; }
+        public List<string> drafts { get; set; }
+    }
     private sealed class LegacyManifest { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
     sealed class PrepareException : Exception {
         public readonly string code, path;
@@ -849,9 +860,8 @@ internal static class WorkspaceCommand {
         try { return new JavaScriptSerializer().Deserialize<Manifest>(File.ReadAllText(target, Encoding.UTF8)); }
         catch (Exception) { return null; }
     }
-    static void WriteManifest(string state, List<Root> roots, List<string> privatePaths, List<string> verified, List<Block> blocks) {
+    static void WriteManifest(string state, Manifest row) {
         Directory.CreateDirectory(state);
-        var row = new Manifest { schema = 6, roots = roots, privatePaths = privatePaths, verified = verified, blocks = blocks };
         string target = ManifestPath(state);
         string temporary = target + "." + Process.GetCurrentProcess().Id + ".tmp";
         File.WriteAllText(temporary, new JavaScriptSerializer().Serialize(row), new UTF8Encoding(false));
@@ -912,6 +922,32 @@ internal static class WorkspaceCommand {
         if (File.Exists(path) && File.ReadAllText(path) == text) return;
         File.WriteAllText(path, text, new UTF8Encoding(false));
     }
+    static bool AllowsDraft(Manifest manifest, string path) {
+        string parent = Path.GetDirectoryName(path);
+        return manifest != null && manifest.roots != null && manifest.verified != null &&
+            manifest.roots.Any(root => root.draftParent && root.writable &&
+                String.Equals(root.path, parent, StringComparison.OrdinalIgnoreCase)) &&
+            manifest.verified.Contains(parent, StringComparer.OrdinalIgnoreCase) &&
+            !manifest.roots.Any(root => Within(root.path, path)) &&
+            !manifest.privatePaths.Any(hole => Within(hole, path) || Within(path, hole));
+    }
+    static int RegisterDraft(Request request) {
+        string state = FullLocal(request.stateRoot);
+        string path = FullLocal(request.cwd);
+        var manifest = ReadManifest(state);
+        if (!AllowsDraft(manifest, path) || !Directory.Exists(path) || IsReparse(Path.GetDirectoryName(path)) || IsReparse(path))
+            throw new PrepareException("draft_not_authorized", "Expected a direct ticket draft under an authorized work root", path);
+        string sid = SidFor(path);
+        if (manifest.drafts == null) manifest.drafts = new List<string>();
+        if (!manifest.drafts.Contains(path, StringComparer.OrdinalIgnoreCase)) {
+            manifest.drafts.Add(path);
+            WriteManifest(state, manifest);
+        }
+        Grant(path, sid, true, true);
+        try { VerifyWritableRoot(path); }
+        catch { Revoke(path, sid); throw; }
+        return 0;
+    }
     static int Reconcile(Request request) {
         if (String.IsNullOrEmpty(request.stateRoot)) throw new PrepareException("invalid_request", "Reconciliation needs a state root");
         string state = FullLocal(request.stateRoot);
@@ -923,7 +959,9 @@ internal static class WorkspaceCommand {
             foreach (var row in request.roots) {
                 if (row == null || String.IsNullOrEmpty(row.path)) continue;
                 string path = FullLocal(row.path);
-                if (!levels.ContainsKey(path)) { roots.Add(new Root { path = path, writable = row.writable }); levels[path] = row.writable ? 3 : 2; }
+                if (levels.ContainsKey(path)) continue;
+                roots.Add(new Root { path = path, writable = row.writable, draftParent = row.draftParent });
+                levels[path] = row.writable ? 3 : 2;
             }
         }
         var privatePaths = new List<string>();
@@ -947,7 +985,14 @@ internal static class WorkspaceCommand {
                 denied.Add(failure);
             }
         }
-        WriteManifest(state, roots, privatePaths, verified, blocks);
+        var manifest = new Manifest { schema = 6, roots = roots, privatePaths = privatePaths,
+            verified = verified, blocks = blocks, drafts = new List<string>() };
+        if (previous != null && previous.drafts != null) foreach (string draft in previous.drafts) {
+            if (!Directory.Exists(draft) || IsReparse(draft) || IsReparse(Path.GetDirectoryName(draft))) continue;
+            if (AllowsDraft(manifest, draft)) manifest.drafts.Add(draft);
+            else if (!levels.ContainsKey(draft)) Revoke(draft, SidFor(draft));
+        }
+        WriteManifest(state, manifest);
         EnsureCardBin(state);
         if (denied.Count > 0) {
             WriteDenied(denied);
@@ -1007,6 +1052,7 @@ internal static class WorkspaceCommand {
                 if (args[0] == "card") return CardCli(new[] { "card-cli" }.Concat(args).ToArray());
                 try {
                     if (args[0] == "reconcile") return Reconcile(ReadRequest());
+                    if (args[0] == "register-draft") return RegisterDraft(ReadRequest());
                     if (args[0] == "execute") return Execute(ReadRequest());
                 } catch (PrepareException error) { return FailPrepare(error); }
                 throw new ArgumentException("Unsupported workspace supervisor operation");
@@ -1017,6 +1063,7 @@ internal static class WorkspaceCommand {
             try {
                 if (request.op == "execute") return Execute(request);
                 if (request.op == "reconcile") return Reconcile(request);
+                if (request.op == "register-draft") return RegisterDraft(request);
                 throw new ArgumentException("Unsupported workspace request");
             } catch (PrepareException error) { return FailPrepare(error); }
             catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }

@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.workspace.SandboxResult
 import com.mindtravel.reduction.runtime.workspace.SandboxWire
 import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRefused
+import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,7 +26,7 @@ import java.util.concurrent.TimeUnit
 class WindowsWorkspaceSandbox(
     private val startProcess: () -> Process,
     configDir: File,
-) : WorkspaceSandbox {
+) : WorkspaceSandbox, WorkspaceDraftRegistrar {
     private val stateRoot = File(configDir, "native-workspace")
 
     /**
@@ -39,13 +40,22 @@ class WindowsWorkspaceSandbox(
 
     override fun commandDirectory(hostDirectory: File): String = hostDirectory.path
 
-    override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) {
+    @Synchronized override fun registerDraft(directory: File) {
+        applyAccess(JSONObject().put("op", "register-draft").put("cwd", directory.canonicalPath))
+    }
+
+    @Synchronized override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) {
         val roots = JSONArray(authorized.map { root ->
             JSONObject().put("path", root.path.canonicalPath).put("writable", root.writable)
+                .put("draftParent", root.draftParent)
         })
         val private = JSONArray(protectedRoots.map { it.canonicalPath }.distinct())
-        val frame = JSONObject().put("op", "reconcile")
-            .put("stateRoot", stateRoot.canonicalPath).put("roots", roots).put("privatePaths", private)
+        applyAccess(JSONObject().put("op", "reconcile").put("roots", roots).put("privatePaths", private))
+        denied = emptyMap()
+    }
+
+    private fun applyAccess(frame: JSONObject) {
+        frame.put("stateRoot", stateRoot.canonicalPath)
         val process = startProcess()
         try {
             val error = StringBuilder()
@@ -61,10 +71,9 @@ class WindowsWorkspaceSandbox(
             drain.join(2000)
             runCatching { process.inputStream.readBytes() }
             if (process.exitValue() != 0) {
-                deniedFailures(error.toString())?.let { denied = it }
+                if (frame.getString("op") == "reconcile") deniedFailures(error.toString())?.let { denied = it }
                 throw IllegalStateException("Windows workspace reconciliation failed: " + error.toString().trim())
             }
-            denied = emptyMap()
         } finally {
             if (process.isAlive) { process.destroyForcibly(); process.waitFor() }
         }
