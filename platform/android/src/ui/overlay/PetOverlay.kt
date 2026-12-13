@@ -69,7 +69,7 @@ class PetOverlay internal constructor(
     private val holding get() = talk?.holding == true
     private var releaseMicrophone: (() -> Unit)? = null
     private var recordingOwned = false
-    private var recordingVisible = false
+    private val recordingVisible get() = talk?.phase == PetTalk.Phase.SPEAKING
     private var recordingHomeY: Int? = null
     private var selectedSkin = initialSkin
     private var launchTimeout: Runnable? = null
@@ -77,9 +77,8 @@ class PetOverlay internal constructor(
 
     private val actions = PetActions(context, windows)
     private var inApp = false
-    private var captureToken: String? = null
-    private var caption: NativeEvent.AsrResult? = null
-    private val capturing get() = captureToken != null
+    private val screen = PetScreen()
+    private val capturing get() = screen.pending
     private var flight: ValueAnimator? = null
     private var edgeFlight: ValueAnimator? = null
     private var touching = false
@@ -306,9 +305,7 @@ class PetOverlay internal constructor(
 
     private fun requestScreen(voice: NativeEvent.AsrResult? = null) {
         if (capturing) return
-        val token = java.util.UUID.randomUUID().toString()
-        captureToken = token
-        caption = voice
+        val token = screen.begin(voice)
         closeInput()
         runCatching {
             host.requestCapture(token)
@@ -319,19 +316,17 @@ class PetOverlay internal constructor(
         }
     }
 
+    internal fun hasCapture(token: String?) = screen.matches(token)
+
     fun finishCapture(token: String?) {
-        if (token == null || token != captureToken) return
-        caption = null
-        captureToken = null
-        sync()
+        if (screen.finish(token)) sync()
     }
 
-    internal fun deliverScreen(token: String?, send: (NativeEvent.AsrResult?) -> Boolean): Boolean {
-        if (token == null || token != captureToken) return false
-        val voice = caption
-        finishCapture(token)
-        return send(voice)
-    }
+    internal fun deliverScreen(token: String?, send: (NativeEvent.AsrResult?) -> Boolean) =
+        screen.deliver(token) { voice ->
+            sync()
+            send(voice)
+        }
 
     private fun choose(action: PetAction) {
         actions.close()
@@ -376,7 +371,6 @@ class PetOverlay internal constructor(
     }
 
     private fun setRecordingVisible(value: Boolean) {
-        recordingVisible = value
         pet?.setRecording(value)
         if (!value) {
             val previousY = recordingHomeY
@@ -409,8 +403,9 @@ class PetOverlay internal constructor(
             actions.showHold(layout, area)
             return
         }
+        val owner = talkingId
         actions.showRecording(layout, area) {
-            if (recordingVisible) choose(PetAction.CANCEL)
+            if (owner == talkingId && recordingVisible) choose(PetAction.CANCEL)
         }
     }
 
@@ -433,27 +428,20 @@ class PetOverlay internal constructor(
 
     private fun handle(event: NativeEvent) {
         when (event) {
-            is NativeEvent.RecordingStart -> if (event.id == talkingId) {
+            is NativeEvent.RecordingStart -> if (talk?.started(event.id) == true) {
                 setRecordingVisible(true)
                 showRecordingActions()
             }
-            is NativeEvent.RecordingLimit -> if (event.id == talkingId && !holding) {
-                actions.close()
-                setRecordingVisible(false)
-            }
+            is NativeEvent.RecordingLimit -> interruptTalk(event.id)
             is NativeEvent.AsrResult -> finishTalk(event)
-            is NativeEvent.Error -> if (event.id == talkingId) {
+            is NativeEvent.Error -> if (talk?.failed(event.id) == true) {
                 clearTalk()
                 toast(event.message.ifBlank { "语音失败" })
-            }
-            is NativeEvent.MicPermission -> if (!event.granted && talk != null) {
-                clearTalk()
-                toast("请先在应用里允许麦克风权限")
             }
             is NativeEvent.VoiceState -> if (talkingId == null) pet?.setVoiceState(event.name)
             else -> Unit
         }
-        if (event is NativeEvent.AsrResult || event is NativeEvent.Error || event is NativeEvent.MicPermission) scheduleParking()
+        if (event is NativeEvent.AsrResult || event is NativeEvent.Error) scheduleParking()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -582,12 +570,9 @@ class PetOverlay internal constructor(
                     if (holding) {
                         longPressed = false
                         val intent = holdIntent(event.rawX - downX, event.rawY - downY, dp(60))
-                        if (!recordingVisible || intent == HoldIntent.CANCEL) {
-                            choose(PetAction.CANCEL)
-                        } else {
-                            actions.close()
-                            endTalk(intent)
-                        }
+                        actions.close()
+                        endTalk(intent)
+                        if (intent == HoldIntent.CANCEL) toast("已取消录音")
                     } else if (longPressed) {
                         longPressed = false
                         val selection = actions.release(event.rawX, event.rawY, event.eventTime)
@@ -845,11 +830,12 @@ class PetOverlay internal constructor(
         }.onFailure { interruptTalk(id) }
     }
 
-    fun hasTalkSession(id:String):Boolean = talkingId==id
+    fun hasTalkSession(id: String) = talkingId == id
 
     fun startForegroundTalk(id:String,release:()->Unit):Boolean {
-        if(talkingId!=id || inApp)return false
-        if(recordingOwned)return true
+        if (!hasTalkSession(id) || inApp) return false
+        if (recordingOwned) return true
+        if (talk?.phase != PetTalk.Phase.STARTING) return false
         launchTimeout?.let(main::removeCallbacks)
         launchTimeout=null
         releaseMicrophone=release
@@ -876,7 +862,10 @@ class PetOverlay internal constructor(
 
     private fun endTalk(intent: HoldIntent) {
         val session = talk ?: return
-        if (!session.stop(intent)) return
+        if (!session.stop(intent)) {
+            if (session.phase == PetTalk.Phase.IDLE) cancelTalk()
+            return
+        }
         setRecordingVisible(false)
         host.stopAndTranscribe(session.id)
     }

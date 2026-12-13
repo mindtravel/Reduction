@@ -55,13 +55,17 @@ class PetCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (projection != null || finished) return START_NOT_STICKY
         token = intent?.getStringExtra(PetCaptureActivity.TOKEN)
-        val notifications = getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "桌宠截屏", NotificationManager.IMPORTANCE_LOW))
-        val notice = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("正在截取一张屏幕图片").build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(8217, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(8217, notice)
+        if (!AppCore.get(this).petOverlay.hasCapture(token)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         runCatching {
+            val notifications = getSystemService(NotificationManager::class.java)
+            notifications.createNotificationChannel(NotificationChannel(CHANNEL, "桌宠截屏", NotificationManager.IMPORTANCE_LOW))
+            val notice = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("正在截取一张屏幕图片").build()
+            if (Build.VERSION.SDK_INT >= 29) startForeground(8217, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            else startForeground(8217, notice)
             val permission = requireNotNull(intent?.getParcelableExtra<Intent>(CONSENT))
             val source = requireNotNull(getSystemService(MediaProjectionManager::class.java)
                 .getMediaProjection(Activity.RESULT_OK, permission))
@@ -78,8 +82,10 @@ class PetCaptureService : Service() {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, handler))
             frames.setOnImageAvailableListener({ images ->
                 if (!finished) {
-                    val frame = images.acquireLatestImage() ?: return@setOnImageAvailableListener
-                    val still = runCatching { frame.use(::encode) }.getOrNull()
+                    val still = runCatching {
+                        val frame = images.acquireLatestImage() ?: return@setOnImageAvailableListener
+                        frame.use(::encode)
+                    }.getOrNull()
                     finishCapture(still)
                 }
             }, handler)
@@ -151,7 +157,7 @@ class PetCaptureService : Service() {
         release()
         val message = when {
             still == null -> "未取得截屏"
-            submit(still) -> "截屏已发给 Reduction"
+            runCatching { submit(still) }.getOrDefault(false) -> "截屏已发给 Reduction"
             else -> "当前对话无法接收截屏"
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
