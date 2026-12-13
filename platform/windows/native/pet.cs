@@ -2420,7 +2420,20 @@ class Pet {
       pet.Visibility = Visibility.Visible;
       StartLens();
     }
-    if (capture != null && capture.Listening) return;
+    if (capture != null && capture.Listening) {
+      // The fixed "listening" notice is already in the bubble; each tentative line replaces it
+      // in that same bubble, so the words appear while the key is held instead of after release.
+      if (!connected) return;
+      object partialKind;
+      if (!now.TryGetValue("kind", out partialKind) || !Object.Equals(partialKind, "partial")) return;
+      long partialId = Convert.ToInt64(now["lineId"]);
+      if (partialId == lineId) return;
+      lineId = partialId;
+      object partialLine;
+      if (now.TryGetValue("line", out partialLine) && partialLine is string && !String.IsNullOrEmpty((string)partialLine))
+        Say((string)partialLine, 600);
+      return;
+    }
     if (!connected) { state = "asleep"; return; }
     if (browserLinks.Pending) { state = (string)now["state"]; return; }
     if (wantPanel) { wantPanel = false; OpenPanel(); }            // asked for at the start: opened once the service answers

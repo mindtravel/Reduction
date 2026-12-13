@@ -68,6 +68,30 @@ stateDiagram-v2
 
 宿主回执的延迟由浏览器夹具同步阻塞提交入口来模拟（不是 `setTimeout`），这样“先画后交”与“先交后画”在时间上可区分。验收入口见[立即显示与忙时发送](../../../../dev/checks/plugin/standard/ui/chat-send-immediate.mjs)。
 
+## 实时语音暂定文字
+
+设置里选「实时语音」后按住说话，输入框上方会随说随出当前这一句的暂定文字。已经定稿的句子留在前面不再变；当前句每来一条新的整句就整句替换，用较弱的次要文字颜色，不重画已经定稿的部分。松手时最终文字直接作为一条用户消息发出，暂定显示清空，不出现「识别中」「整理中」。录音前已经在输入框里打好的草稿始终保持原样，暂定文字只显示在它上方的单独区域。取消或失败清空暂定显示；失败另提示原因。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "没有暂定文字" as Idle
+    state "录音中，暂定文字显示在输入区" as Listening
+    [*] --> Idle
+    Idle --> Listening: V01 按住开始录音
+    Listening --> Listening: V02 新的一条整句替换当前暂定句
+    Listening --> Listening: V03 一句定稿，已定稿前缀增加
+    Listening --> Idle: V04 松手发送，清空暂定文字
+    Listening --> Idle: V05 取消录音，清空暂定文字
+    Listening --> Idle: V06 识别失败，清空暂定文字并提示原因
+```
+
+| 图上的路径 | 用户能核对的结果 | 验证入口 |
+| --- | --- | --- |
+| V01–V04 | 暂定文字在按住期间逐步出现在输入区；同一句被改写时只替换当前句，已定稿部分的 DOM 节点身份不变；松手发出的消息等于定稿拼接；全程没有「识别中」「整理中」 | [实时语音暂定文字浏览器回归](../../../../dev/checks/plugin/standard/ui/realtime-partial-ui.mjs) |
+| V05、V06 | 取消后暂定文字消失、不留在输入框；失败后暂定文字消失并提示原因，录音前的草稿仍在 | 同上 |
+| RTV17（实时链路） | 录音前已有草稿时，暂定文字单独显示，不覆盖草稿 | [实时语音暂定文字浏览器回归](../../../../dev/checks/plugin/standard/ui/realtime-partial-ui.mjs) · [豆包适配器契约](../../../../plugin/standard/voice/test/model/DoubaoRealtimeTest.kt) |
+
 ## 从图定位和验证变更
 
 | 图上的路径 | 用户能核对的结果 | 验证入口 |

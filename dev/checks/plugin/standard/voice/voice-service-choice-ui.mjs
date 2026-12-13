@@ -174,18 +174,24 @@ try {
   assert.equal(await page.$eval('#doubaoApiKey', el => el.placeholder), '已保存，留空保留');
   report.scenarios.push('choosing Doubao again shows the retained credential');
 
-  // Real browser: the realtime chain's tentative text replaces the current sentence in the
-  // status line instead of appending to it, and the event path is the app's own Native handler.
-  await page.evaluate(() => window.Native.onVoiceState('LISTENING'));
-  await page.evaluate(() => window.Native.onVoicePartial('我们在讨论'));
-  await page.waitForFunction(() => document.getElementById('status')?.textContent === '我们在讨论');
-  await page.evaluate(() => window.Native.onVoicePartial('我们在讨论报销单'));
-  assert.equal(await page.$eval('#status', el => el.textContent), '我们在讨论报销单',
-    'a partial replaces the earlier tentative text');
-  await page.evaluate(() => window.Native.onVoicePartial(''));
-  assert.equal(await page.$eval('#status', el => el.textContent), '正在听…');
+  // Real browser: the realtime chain's words appear in the composer, not the status line. The
+  // current sentence is replaced whole, and the settled prefix stays in its own style.
+  await page.evaluate(() => { document.documentElement.dataset.voiceService = 'doubao'; });
+  await page.evaluate(() => window.Native.onVoicePartial('', '我们在讨论'));
+  await page.waitForFunction(() => !document.getElementById('voicePartial').classList.contains('hidden'));
+  const partialText = () => page.$eval('#voicePartial', el => ({
+    finalized: document.getElementById('voicePartialFinal').textContent,
+    tentative: document.getElementById('voicePartialTentative').textContent
+  }));
+  assert.deepEqual(await partialText(), {finalized: '', tentative: '我们在讨论'});
+  await page.evaluate(() => window.Native.onVoicePartial('', '我们在讨论报销单'));
+  assert.deepEqual(await partialText(), {finalized: '', tentative: '我们在讨论报销单'},
+    'a partial replaces the earlier tentative sentence');
+  await page.evaluate(() => window.Native.onVoicePartial('我们在讨论报销单。', '下一句'));
+  assert.deepEqual(await partialText(), {finalized: '我们在讨论报销单。', tentative: '下一句'});
+  await page.evaluate(() => { document.documentElement.dataset.voiceService = 'separate'; });
   await page.evaluate(() => window.Native.onVoiceState('IDLE'));
-  report.scenarios.push('real browser replaces the tentative text while listening');
+  report.scenarios.push('real browser shows the tentative sentence in the composer and settles it in place');
 
   assert(page.previewErrors.length === 0, page.previewErrors.join('\n'));
   report.status = 'passed';

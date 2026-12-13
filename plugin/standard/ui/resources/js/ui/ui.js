@@ -23,6 +23,9 @@ export const els = {
   recordingBar: byId('recordingBar'),
   recordingTime: byId('recordingTime'),
   recordingHint: byId('recordingHint'),
+  voicePartial: byId('voicePartial'),
+  voicePartialFinal: byId('voicePartialFinal'),
+  voicePartialTentative: byId('voicePartialTentative'),
   cancelRecording: byId('cancelRecording'),
   finishRecording: byId('finishRecording'),
   settingsBtn: byId('settingsBtn'),
@@ -557,6 +560,29 @@ export function showRecordingBar(hint) {
 
 export function setRecordingTime(text) {
   els.recordingTime.textContent = text;
+}
+
+/** Keeps the text node so the settled prefix is not redrawn while only the current sentence changes. */
+function setPartialText(element, text) {
+  const node = element.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE) {
+    if (node.nodeValue !== text) node.nodeValue = text;
+  } else {
+    element.textContent = text;
+  }
+}
+
+/** Shows the finalized prefix and the sentence still being heard, in separate style but one line. */
+export function showVoicePartial(finalized, tentative) {
+  setPartialText(els.voicePartialFinal, finalized);
+  setPartialText(els.voicePartialTentative, tentative);
+  els.voicePartial.classList.toggle('hidden', !finalized && !tentative);
+}
+
+export function clearVoicePartial() {
+  els.voicePartial.classList.add('hidden');
+  setPartialText(els.voicePartialFinal, '');
+  setPartialText(els.voicePartialTentative, '');
 }
 
 export function hideRecordingBar() {

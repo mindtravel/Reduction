@@ -6,6 +6,10 @@
         <button class="text-btn" id="cancelRecording">取消</button>
       </div>
 
+      <div class="voice-partial hidden" id="voicePartial" aria-live="polite" aria-atomic="true">
+        <span class="voice-partial-final" id="voicePartialFinal"></span><span class="voice-partial-tentative" id="voicePartialTentative"></span>
+      </div>
+
       <div class="voice-mode" id="voiceMode">
         <button class="mic-btn big" id="micBtn" aria-label="长按说话，轻点出键盘">
           <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">

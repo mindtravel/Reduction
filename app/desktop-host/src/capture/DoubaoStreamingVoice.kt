@@ -18,7 +18,7 @@ internal class DoubaoStreamingCapture(
     private val recording: ((ByteArray) -> Unit) -> CaptureRecording,
     private val active: () -> Boolean,
     private val credential: () -> String,
-    private val partial: (CaptureOwner, String) -> Unit,
+    private val partial: (CaptureOwner, String, String) -> Unit,
     private val final: (CaptureOwner, CapturePurpose, String, String) -> Unit,
     private val error: (CaptureOwner, String, String) -> Unit
 ) : StreamingCapture {
@@ -31,7 +31,7 @@ internal class DoubaoStreamingCapture(
     override fun open(ownerId: String, owner: CaptureOwner, captureId: String, purpose: CapturePurpose): CaptureRecording {
         val key = credential()
         if (key.isBlank()) throw CaptureFailure("RealtimeCredentialRequired", 422)
-        val listen = realtime.listen(key) { text -> partial(owner, text) }
+        val listen = realtime.listen(key) { finalized, tentative -> partial(owner, finalized, tentative) }
         sessions[captureId] = Session(ownerId, owner, purpose, listen)
         return try {
             recording { bytes ->

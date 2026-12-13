@@ -47,7 +47,7 @@ class DoubaoRealtime(
         .build()
 
     /** One press-to-talk utterance. Send microphone frames, read partials, then [Listen.finish] for the final text. */
-    fun listen(apiKey: String, onPartial: (String) -> Unit): Listen =
+    fun listen(apiKey: String, onPartial: (finalized: String, tentative: String) -> Unit): Listen =
         Listen(apiKey, onPartial).also { it.open() }
 
     /** One spoken reply. Text may be committed句-by-句; audio is forwarded as it arrives. */
@@ -152,7 +152,7 @@ class DoubaoRealtime(
     /** Microphone-in, text-out. Partials are the current sentence's whole tentative text. */
     inner class Listen internal constructor(
         private val apiKey: String,
-        private val onPartial: (String) -> Unit
+        private val onPartial: (finalized: String, tentative: String) -> Unit
     ) {
         private val wire = Wire(apiKey, transcriptionEndpoint, "豆包听写")
         private val turn = Turn<String>()
@@ -233,7 +233,7 @@ class DoubaoRealtime(
                                     if (turn.cancelled.get()) continue
                                     currentItem = message.optString("item_id")
                                     currentPartial = message.optString("partial_transcript")
-                                    onPartial(combined())
+                                    onPartial(finalizedPrefix(), currentPartial)
                                 }
                                 "conversation.item.input_audio_transcription.completed" -> {
                                     if (turn.cancelled.get()) continue
@@ -243,7 +243,7 @@ class DoubaoRealtime(
                                         if (transcript.isNotBlank()) finalized += transcript
                                     }
                                     currentPartial = ""
-                                    onPartial(combined())
+                                    onPartial(finalizedPrefix(), "")
                                 }
                                 "conversation.item.input_audio_transcription.failed", "session.failed", "error" -> {
                                     complete(if (turn.cancelled.get()) Outcome.Cancelled
@@ -278,10 +278,9 @@ class DoubaoRealtime(
             turn.complete(outcome)
         }
 
-        private fun combined(): String {
-            val prefix = finalized.joinToString("")
-            return prefix + currentPartial
-        }
+        private fun combined(): String = finalizedPrefix() + currentPartial
+
+        private fun finalizedPrefix(): String = finalized.joinToString("")
 
         private fun listenCreate(): JSONObject {
             val input = JSONObject()
