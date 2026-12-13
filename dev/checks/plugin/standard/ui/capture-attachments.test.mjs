@@ -17,7 +17,7 @@ test('captured Page speech submits current image and Markdown attachments once a
   const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{},messages:[]};
   let accepted=false,cleared=0;
   const calls=[];
-  const ui={hideRecordingBar(){},toast(){},
+  const ui={hideRecordingBar(){},clearVoicePartial(){},toast(){},
     appendMessage(role,content){const message={role,content};state.messages.push(message);return {message,bubble:{}};},
     removeMessage(message){const index=state.messages.indexOf(message);if(index>=0)state.messages.splice(index,1);}};
   let local=0;

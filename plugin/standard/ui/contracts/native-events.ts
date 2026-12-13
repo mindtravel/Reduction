@@ -8,7 +8,7 @@ export const events = {
   onRecordingLimit: ['string'],
   onAsrResult: ['string', 'boolean', 'string'],
   onVoiceState: ['string'],
-  onVoicePartial: ['string'],
+  onVoicePartial: ['string', 'string'],
   onVoiceError: ['string'],
   onStatus: ['string', 'string'],
   onReplyBegin: ['string', 'string'],
