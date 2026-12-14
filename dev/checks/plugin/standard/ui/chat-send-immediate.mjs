@@ -206,6 +206,10 @@ async function assertOne(text) {
 try {
   const diagram = await readDocumentedMachine(spec, {section: '发送状态图', labels: sendLabels});
   machine = diagram.machine;
+  const mergedDiagram = await readDocumentedMachine(spec, {section: '连说两句时的并入标记', labels: {
+    CH01: '这一轮处理中再发一句', CH02: '宿主确认并入当前轮', CH03: '未并入，正常排队',
+    CH04: '这一轮的回复出现', CH05: '刷新对话记录'
+  }});
   preview = await openPreview();
   report.browser = await preview.browser.version();
 
@@ -283,6 +287,54 @@ try {
   await delay(100);
   assert.deepEqual(await rows(), ['第一轮', '等待回复时再发'], pending + ': no duplicate after queued receipt');
   scene.steps.push({step: 'queued send shown and kept', rows: await rows()});
+
+  await scenario('merged-second-message-shows-persisted-marker');
+  await send('第一句');
+  await waitSubmissions(1);
+  await page.waitForSelector('.msg-row.assistant');
+  assert.equal(await busy(), true);
+  await page.evaluate(() => { window.sendFixture.autoBegin = false; });
+  await page.click(input);
+  await page.keyboard.sendCharacter('第二句');
+  await page.keyboard.press('Enter');
+  await waitSubmissions(2);
+  await page.waitForSelector('.msg-row.user [data-received]');
+  await page.evaluate(() => {
+    const key = 'fixture.sendHistory';
+    const lines = JSON.parse(localStorage.getItem(key));
+    const merged = {...lines.at(-1), merged: true};
+    lines[lines.length - 1] = merged;
+    localStorage.setItem(key, JSON.stringify(lines));
+    window.Native.onMessageMerged(merged.id, merged.content);
+  });
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user').length === 2 &&
+    document.querySelectorAll('.msg-row.user')[1].querySelector('[data-merged]')?.textContent === '已并入正在处理的这一轮');
+  assert.equal(await page.$$eval('.msg-row.user', nodes => nodes[0].querySelectorAll('[data-merged]').length), 0);
+  assert.equal(await page.$$eval('.msg-row.user', nodes => nodes[1].querySelectorAll('[data-received]').length), 0);
+  assert.equal(await page.$$eval('.msg-row.assistant', nodes => nodes.length), 1);
+  const markerStyle = await page.$$eval('.msg-row.user [data-merged]', nodes => {
+    const node = nodes.at(-1);
+    return {tag: node.tagName, color: node.style.color, background: node.style.backgroundColor};
+  });
+  assert.deepEqual(markerStyle, {tag: 'SMALL', color: 'var(--muted)', background: ''});
+  mergedDiagram.machine.verifyTrace([
+    {event: 'CH01', state: 'Sending'}, {event: 'CH02', state: 'Merged'},
+    {event: 'CH04', state: 'Replied'}, {event: 'CH05', state: 'Replied'}
+  ]);
+  const markerText = () => page.$$eval('.msg-row.user', nodes =>
+    nodes.at(-1).querySelector('[data-merged]')?.textContent ?? null);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  assert.equal(await markerText(), '已并入正在处理的这一轮');
+  await page.evaluate(() => window.Native.onHistoryChanged());
+  await page.waitForSelector('.msg-row.user [data-merged]');
+  assert.equal(await markerText(), '已并入正在处理的这一轮');
+  await page.reload({waitUntil: 'load'});
+  await page.waitForSelector('#splash', {hidden: true});
+  await page.waitForSelector('.msg-row.user [data-merged]');
+  assert.equal(await page.$$eval('.msg-row.user', nodes => nodes.length), 2);
+  assert.equal(await markerText(), '已并入正在处理的这一轮');
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'merged marker kept in live page, after reply and after reload', rows: await rows()});
 
   await scenario('rejected-send-leaves-no-message', {autoBegin: false, blockMs: 2000});
   await page.evaluate(() => { window.sendFixture.reject = true; });

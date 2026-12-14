@@ -37,6 +37,7 @@ class CardExport(
                     }
                     CardExportRoutes.Pipeline.VISUAL -> pages(snapshot, route, output)
                     CardExportRoutes.Pipeline.MARKDOWN -> error("手机没有 Markdown 导出器")
+                    CardExportRoutes.Pipeline.HTML -> error("手机没有 HTML 导出器")
                 }
             }
             snapshot.requireCurrent()

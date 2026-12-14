@@ -18,14 +18,21 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Reply
 import com.mindtravel.reduction.plugin.harness.superagent.core.ReplyRequest
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.runningAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.waitsForPerson
 import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerRelay
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutor
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutorHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketChange
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
@@ -263,6 +270,27 @@ class WorkspaceRuntime private constructor(
         try{return action()}finally{quiet--}
     }
     fun <T> peopleCommand(action:(EngineForPeople)->T):CompletableFuture<T> = command { action(engine).also{passes.request()} }
+    /** One structured change follows the same input -> executor deliver -> session nextStep path as every ticket message. */
+    fun changeTicket(ticketId:String, change:String, value:Any):CompletableFuture<Unit> = command {
+        val at=instantTime(java.time.Instant.now())
+        val payload=jsonText(ticketChange(change,value))
+        val input=TicketInput(key("input",ticketId,"change",java.util.UUID.randomUUID().toString()),"ticket-change",at,text=payload)
+        val (ticket,held)=store.atomic {
+            val current=requireNotNull(store.tickets.get(ticketId)) { "工单不存在" }
+            check(liveTicket(current)) { "工单已结束" }
+            current.inputs.add(input);current.updatedAt=at
+            val held=waitsForPerson(current)
+            if(!held)current.undelivered.add(input.id)
+            store.tickets.save(current)
+            current to held
+        }
+        if(liveTicket(ticket)&&!held&&input.id in ticket.undelivered) {
+            val running=runningAssignment(ticket);val latest=latestAssignment(ticket)
+            if(running!=null)executor.deliver(ticket,running)
+            else if(latest?.state=="pending"&&!waitsForPerson(ticket))executor.start(ticket,latest)
+        }
+        Unit
+    }
     fun relay(value:WorkerRelay) { effects.enqueue(EffectKind.relay,value.id,JSONObject()
         .put("text",value.text).also{payload->if(value.ready&&value.ticketId!=null)payload.put("ticketId",value.ticketId)}) }
     fun notify(value:RuntimeNotice) { effects.enqueue(EffectKind.notice,value.name,JSONObject().put("value",value.value).put("summary",value.summary)) }

@@ -32,7 +32,7 @@ function verifyMatrix(model, machine, actual) {
     for (const route of enabled) {
       if (route.mime === 'application/zip') assert.equal(route.pipeline, 'archive');
       if (route.mime === 'text/markdown') assert.equal(route.pipeline, 'markdown');
-      if (route.mime === 'text/html') assert.equal(route.view, 'interactive');
+      if (route.mime === 'text/html') { assert.equal(route.pipeline, 'html'); assert.equal(route.view ?? null, null); }
       if (route.mime.startsWith('image/') || route.mime === 'application/pdf') assert.equal(route.view, 'static');
     }
     for (const kind of model.kinds) {
@@ -62,7 +62,7 @@ function verifyMatrix(model, machine, actual) {
 
 test('every attachment kind has one authorized path to each export advertised by the production routers', async t => {
   const model = await loadRoutes();
-  assert.ok(!model.formats.has('html'), 'The HTML export route must not be registered');
+  assert.equal(model.formats.get('html')?.pipeline, 'html');
   const {nodes, edges} = graph(model);
   const resultDir = path.dirname(process.env.CARD_ATTACHMENT_FIXTURES || path.join(root, 'plugin/standard/cards/format/build/card-suite/attachments.json'));
   const actual = JSON.parse(await readFile(path.join(resultDir,'export-routes-observed.json'), 'utf8'));

@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const switchFor = id => '[data-tool-plugin="'+id+'"] [role="switch"]';
+const radioFor = id => '[data-tool-plugin="'+id+'"] input[type="radio"]';
 const chooseGroup = (page,group) => page.click('input[name="pluginGroup"][value="'+group+'"]');
 
 function launchBrowser() {
@@ -29,11 +30,14 @@ async function openTab(page, host) {
 }
 
 async function checked(page,id,expected) {
-  await page.waitForFunction((selector,value) => {
-    const control = document.querySelector(selector);
-    const selectedPrivacy = control?.closest('[data-tool-plugin]')?.dataset.kind === 'privacy' && value === 'true';
-    return control && control.disabled === selectedPrivacy && control.getAttribute('aria-checked') === value;
-  },{},switchFor(id),String(expected));
+  await page.waitForFunction((id,value) => {
+    const card = document.querySelector('[data-tool-plugin="'+id+'"]');
+    const radio = card?.querySelector('input[type="radio"]');
+    if (radio) return radio.checked === value && !radio.disabled;
+    const control = card?.querySelector('[role="switch"]');
+    const selectedPrivacy = card?.dataset.kind === 'privacy' && value;
+    return control && control.disabled === selectedPrivacy && control.getAttribute('aria-checked') === String(value);
+  },{},id,expected);
 }
 
 async function checkCatalogLayout(page, catalog) {
@@ -46,6 +50,8 @@ async function checkCatalogLayout(page, catalog) {
   assert.equal(await page.$eval('[data-tool-plugin="superagent"] h3', node=>node.textContent), 'SuperAgent');
   assert.equal(await page.$eval('[data-tool-plugin="hermes"] .catalog-availability', node=>node.textContent), '未接入');
   assert.equal(await page.$(switchFor('hermes')), null);
+  assert.equal(await page.$('[data-tool-plugin="block-private"] [role="switch"]'), null);
+  assert.equal(await page.$('[data-tool-plugin="eyetrax"] [role="switch"]'), null);
   assert.equal(await page.$(switchFor('superagent')), null);
   for (const [group,expected] of [
     ['interaction',ids.filter(id=>interaction.includes(id))],
@@ -103,7 +109,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     await checkAutoStart(page,true,false);
     await checked(page,'redact-private',true);
     await chooseGroup(page,'tools');
-    await page.click(switchFor('block-private'));
+    await page.click(radioFor('block-private'));
     await checked(page,'block-private',true);
     await checked(page,'redact-private',false);
     for (const id of gazeIds) await checked(page,id,false);
@@ -116,7 +122,7 @@ export async function verifyToolPlugins(firstHost, restart) {
       });
     });
     for (const id of gazeIds) {
-      await page.click(switchFor(id));
+      await page.click(radioFor(id));
       await page.waitForFunction(value=>document.body.dataset.activeGaze === value,{},id);
       for (const candidate of gazeIds) await checked(page,candidate,candidate === id);
     }
@@ -125,7 +131,7 @@ export async function verifyToolPlugins(firstHost, restart) {
       detail:{id:'webgazer',message:'正在校准…'}
     })));
     await page.waitForSelector('[data-tool-plugin="webgazer"] .gaze-plugin-status',{visible:true});
-    await page.click(switchFor('eyetrax'));
+    await page.click(radioFor('eyetrax'));
     await checked(page,'eyetrax',true);
     await checked(page,'webgazer',false);
     await page.waitForSelector('[data-tool-plugin="webgazer"] .gaze-plugin-status',{hidden:true});
@@ -146,10 +152,10 @@ export async function verifyToolPlugins(firstHost, restart) {
     await checked(recovered,'webgazer',false);
     await checked(recovered,'block-private',true);
     await chooseGroup(recovered,'tools');
-    await recovered.click(switchFor('redact-private'));
+    await recovered.click(radioFor('redact-private'));
     await checked(recovered,'redact-private',true);
     await chooseGroup(recovered,'interaction');
-    await recovered.click(switchFor('eyetrax'));
+    await recovered.click(radioFor('eyetrax'));
     for (const id of gazeIds) await checked(recovered,id,false);
     const privacy = {apiVersion:1,id:'ext-ui-copy',version:1,kind:'privacy',name:'Clipboard privacy',description:'Fixture',
       provider:{redact:['private-clipboard-fixture']}};
@@ -340,7 +346,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     assert.equal(await phone.$(switchFor('mika-phone')),null);
     assert.equal(await phone.$$eval('#settings-page-1 [role="switch"]',controls=>controls.length),2);
     await checked(phone,'redact-private',true);
-    await phone.click(switchFor('block-private'));
+    await phone.click(radioFor('block-private'));
     await checked(phone,'block-private',true);
     assert.equal(await state('redact-private'),true);
     assert.equal(await phone.$$eval('#settings-page-1 #alphaXivKey',controls=>controls.length),0);

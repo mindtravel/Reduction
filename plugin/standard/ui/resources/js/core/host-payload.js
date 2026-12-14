@@ -159,13 +159,14 @@ const historyLine = fields({
     attachments: optional(array(fields({ id: text, name: text, mime: text }))),
     speech: optional(text),
     spoken: optional(text),
+    merged: optional(flag),
     cards: optional(array(replyCard)),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, cards, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, merged, cards, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}),
         ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken }),
-        ...(cards === undefined ? {} : { cards })
+        ...(merged === undefined ? {} : { merged }), ...(cards === undefined ? {} : { cards })
     }));
 }
 const count = integer(0, Number.MAX_SAFE_INTEGER);

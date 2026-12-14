@@ -6,9 +6,13 @@ import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 const {machine, location} = await readDocumentedMachine(
   new URL('../../../../../docs/plugin/standard/settings/plugin-catalog.md', import.meta.url),
   {section:'浏览工具', labels:{PC01:'选择工具', PC02:'展开小红书', PC03:'收起说明', PC04:'图标加载失败', PC05:'点击项目标签'}});
+const {machine: radioMachine} = await readDocumentedMachine(
+  new URL('../../../../../docs/plugin/standard/settings/plugin-catalog.md', import.meta.url),
+  {section:'互斥的一组选项', labels:{RD01:'组内至少有一项已安装', RD02:'组内没有已安装项', RD03:'点击同组另一项', RD04:'重新读取设置仍显示这一项'}});
 const preview = await openPreview();
 try {
  for (const desktop of [false,true]) {
+  let plainPlugins = [];
   const page = await preview.newPage({viewport:{width:desktop ? 840 : 390,height:844}});
   if (desktop) {
     await page.addInitScript(() => {
@@ -24,7 +28,22 @@ try {
       .map(item=>({...item,enabled:false,installed:true,kind:'tool',mcp:Boolean(item.mcp),
         accountMode:item.id==='mcp-rss'?'connection':item.mcp&&item.id!=='mcp-demo'?'login':''}));
     plugins.push({id:'tailscale',kind:'device',enabled:false,name:'Tailscale',mark:'TS',description:'fixture'});
-    await page.route('**/tool-plugins',route=>route.fulfill({json:{plugins}}));
+    const privacy = (await (await fetch(preview.origin+'/plugins/privacy-catalog.json')).json())
+      .map((item, index)=>({...item,kind:'privacy',enabled:index===0}));
+    const gaze = (await (await fetch(preview.origin+'/plugins/device-catalog.json')).json())
+      .filter(item=>item.exclusiveGroup)
+      .map((item, index)=>({...item,kind:'device',enabled:index===0}));
+    plugins.push(...gaze,...privacy);
+    plainPlugins = plugins.filter(item=>!item.exclusiveGroup);
+    await page.route('**/tool-plugins',async route=>{
+      const change = route.request().postDataJSON();
+      if (change?.id) {
+        const next = plugins.find(item=>item.id===change.id);
+        if (next?.exclusiveGroup) plugins.filter(item=>item.exclusiveGroup===next.exclusiveGroup)
+          .forEach(item=>{ item.enabled = item.id===change.id; });
+      }
+      await route.fulfill({json:{plugins}});
+    });
     await page.route('**/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
     await page.route('**/task-harness',route=>route.fulfill({json:{providers:[]}}));
   }
@@ -64,6 +83,53 @@ try {
   assert(await xhs.locator('.catalog-description:not([role])').isHidden(),location('PC05'));
   assert.equal(await xhs.locator('[aria-checked=true]').count(),0,location('PC05'));
   await project.close();
+  if (desktop) {
+    const privacyGroup = page.locator('[data-exclusive-group="public-card"]');
+    await privacyGroup.waitFor({state:'visible'});
+    const privacyRadios = privacyGroup.locator('input[type=radio]');
+    assert.equal(await privacyRadios.count(),2,location('PC01'));
+    assert.equal(await privacyRadios.evaluateAll(nodes=>new Set(nodes.map(node=>node.name)).size),1,location('PC01'));
+    assert.equal(await page.locator('[data-tool-plugin="redact-private"] [role=switch]').count(),0,location('PC01'));
+    assert.equal(await page.locator('[data-tool-plugin="block-private"] [role=switch]').count(),0,location('PC01'));
+    await privacyGroup.locator('input[value="block-private"]').check();
+    await page.waitForFunction(()=>document.querySelector('[data-exclusive-group="public-card"] input[value="block-private"]')?.checked &&
+      !document.querySelector('[data-exclusive-group="public-card"] input[value="redact-private"]')?.checked);
+    await page.click('input[name="pluginGroup"][value="interaction"]');
+    const gazeGroup = page.locator('[data-exclusive-group="gaze"]');
+    await gazeGroup.waitFor({state:'visible'});
+    assert.equal(await gazeGroup.locator('input[type=radio]').count(),3,location('PC01'));
+    await gazeGroup.locator('input[value="webgazer"]').check();
+    await page.waitForFunction(()=>document.querySelector('[data-exclusive-group="gaze"] input[value="webgazer"]')?.checked &&
+      document.querySelectorAll('[data-exclusive-group="gaze"] input:checked').length===1);
+    const style = await gazeGroup.locator('input[value="webgazer"]').evaluate(node=>{
+      const css=getComputedStyle(node);return {border:css.borderStyle,background:css.backgroundColor};
+    });
+    assert.equal(style.border,'solid',location('PC01'));
+    const empty = await preview.newPage();
+    await empty.route('**/tool-plugins',route=>route.fulfill({json:{plugins:plainPlugins}}));
+    await empty.route('**/task-harness',route=>route.fulfill({json:{providers:[]}}));
+    await empty.addInitScript(()=>{
+      const observer=new MutationObserver(()=>{if(document.documentElement){document.documentElement.classList.add('desktop-client');observer.disconnect();}});
+      observer.observe(document,{childList:true});
+    });
+    await empty.addInitScript(({settings, activity}) => {
+      window.Android = {loadSettings:()=>settings, loadHistory:()=>'[]', agentActivity:()=>activity,
+        publicCardPrivacy:()=>'redact-private', voiceState:()=>'{"state":"IDLE"}', updateState:()=>'idle',
+        getAppInfo:()=>'', pcConnected:()=>true, requestMicPermission:()=>{}};
+    }, {settings:JSON.stringify(previewSettings()), activity:previewTaskActivity()});
+    await empty.goto(preview.origin,{waitUntil:'networkidle'});
+    await empty.locator('#splash').waitFor({state:'hidden'});
+    await empty.click('#settingsBtn');
+    await empty.click('#settings-page-tab-1');
+    await empty.waitForSelector('[data-tool-plugin="mcp-xhs"]');
+    assert.equal(await empty.locator('[data-exclusive-group]').count(),0,'a group with no installed item stays hidden');
+    await empty.close();
+  }
+  if (desktop) {
+    radioMachine.verifyTrace([{event:'RD01',state:'Options'},{event:'RD03',state:'Selected'},{event:'RD04',state:'Options'}]);
+    radioMachine.verifyTrace([{event:'RD02',state:'Hidden'}]);
+    assert.throws(()=>radioMachine.verifyTrace([{event:'RD03',state:'Selected'}]));
+  }
   console.log(machine.verifyCoverage([[{event:'PC01',state:'Tools'}, {event:'PC02',state:'Detail'},
     {event:'PC03',state:'Tools'}, {event:'PC04',state:'Tools'}, {event:'PC05',state:'Tools'}]]));
   if (process.argv[2]) await page.screenshot({path:(desktop?'desktop-':'')+process.argv[2]});

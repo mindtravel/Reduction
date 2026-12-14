@@ -151,19 +151,20 @@ const historyLine = fields({
   attachments:optional(array(fields({id:text, name:text, mime:text}))),
   speech:optional(text),
   spoken:optional(text),
+  merged:optional(flag),
   cards:optional(array(replyCard)),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'cards'> & {
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'merged' | 'cards'> & {
   attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
-  speech?: string; spoken?: string;
+  speech?: string; spoken?: string; merged?: boolean;
   cards?: {title:string;href:string}[];
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, cards, ...line}) => ({
+  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, merged, cards, ...line}) => ({
     ...line, ...(attachments ? {attachments} : {}),
     ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken}),
-    ...(cards === undefined ? {} : {cards})
+    ...(merged === undefined ? {} : {merged}), ...(cards === undefined ? {} : {cards})
   }));
 }
 

@@ -52,6 +52,8 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.Record
 import com.mindtravel.reduction.data.sync.PersonalWire
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -1315,6 +1317,45 @@ class ConversationHistoryTest {
         assertTrue(receipt(freshHistory)!!.getLong("clearedAt") >= 10)
         assertEquals(1, announcements.size)
         assertEquals(0, JSONArray(reopened.historyJson()).length())
+    }
+
+    @Test fun mergedSecondMessageIsPersistedAndReloadsWithItsMarker() {
+        val dir = temp.newFolder()
+        val firstStarted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val mergedEvent = CompletableFuture<Unit>()
+        val engine = object : ChatEngine {
+            override fun queued(previous: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin,
+                                origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, text: String,
+                                images: List<com.mindtravel.reduction.runtime.api.model.ChatImage>): Boolean = text == "第二句"
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                callbacks.onInitialInputAccepted()
+                firstStarted.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                callbacks.onCompleted(structuredReply("一起处理好了。"))
+            }
+        }
+        val conversation = open(dir, engineOverride = engine, events = {
+            if (it is NativeEvent.MessageMerged) mergedEvent.complete(Unit)
+        })
+        assertTrue(conversation.submit("第一句"))
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(conversation.submit("第二句"))
+        mergedEvent.get(5, TimeUnit.SECONDS)
+        val during = (0 until JSONArray(conversation.historyJson()).length())
+            .map { JSONArray(conversation.historyJson()).getJSONObject(it) }
+        val second = during.single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+        assertEquals(true, second.getBoolean("merged"))
+        assertEquals(false, during.single { it.getString("role") == "user" && it.getString("content") == "第一句" }.optBoolean("merged", false))
+        val done = CountDownLatch(1)
+        conversation.onWorkspaceDeliveryReady = { done.countDown() }
+        release.countDown()
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        val reopened = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")))
+        val rows = (0 until JSONArray(reopened.historyJson()).length()).map { JSONArray(reopened.historyJson()).getJSONObject(it) }
+        assertEquals(1, rows.count { it.getString("role") == "assistant" })
+        assertEquals(true, rows.single { it.getString("role") == "user" && it.getString("content") == "第二句" }.getBoolean("merged"))
+        assertEquals(2, rows.count { it.getString("role") == "user" })
     }
 
     private fun structuredReply(text: String, summary: String = "摘要", spoken: String = summary) =

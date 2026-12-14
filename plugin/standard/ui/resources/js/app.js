@@ -81,6 +81,10 @@ window.Native = bindNativeEvents({
     refreshComposerHistory(state.messages);
   },
 
+  onMessageMerged(id, text) {
+    chat.handleMerged(id, text);
+  },
+
   onChatToken(id, token) {
     chat.handleToken(id, token);
   },

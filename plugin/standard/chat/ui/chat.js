@@ -387,3 +387,17 @@ export function speakText(text) {
 export function stopSpeaking() {
   callBridge('stopSpeaking');
 }
+
+
+/** The host persisted that this user message joined the turn already in progress. */
+export function handleMerged(messageId, text) {
+  let message = state.messages.find(item => item.role === 'user' && item.id === messageId);
+  if (!message) {
+    message = state.messages.find(item => item.role === 'user' && item.localPending && sameLocalText(item, text));
+    if (!message) return;
+    message.id = messageId;
+    delete message.localPending;
+  }
+  message.merged = true;
+  ui.setUserMerged(messageId, true);
+}

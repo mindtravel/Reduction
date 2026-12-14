@@ -41,7 +41,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                      val shown: String? = null,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
                      val speech: String? = null, val spoken: String? = null,
-                     val attachments: List<OriginAttachment> = emptyList()) {
+                     val attachments: List<OriginAttachment> = emptyList(), val merged: Boolean = false) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
         }
@@ -309,6 +309,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         setMeta(privateKey, extra.takeIf { it.length() > 0 }?.toString())
         setMeta("history.speech." + row.id, row.speech)
         setMeta("history.spoken." + row.id, row.spoken)
+        setMeta("history.merged." + row.id, if (row.merged) "1" else null)
         val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
             require(original.name.isNotBlank() && original.name !in setOf(".", "..") &&
                 original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
@@ -404,7 +405,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     authoredText = authored,
                     speech = summary,
                     spoken = meta("history.spoken." + message.id.value) ?: summary,
-                    attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) })
+                    attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) },
+                    merged = meta("history.merged." + message.id.value) == "1")
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {
@@ -449,6 +451,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         setMeta("history.local." + id, null)
                         setMeta("history.speech." + id, null)
                         setMeta("history.spoken." + id, null)
+                        setMeta("history.merged." + id, null)
                     }
                     setMeta("history.results", null)
                     setMeta("history.pendingJournalClear", snapshot.clearedAt.toString())

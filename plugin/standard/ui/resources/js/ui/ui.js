@@ -660,7 +660,38 @@ function createMessageNode(message) {
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
+  if (message.role === 'user' && message.merged) appendMergedMarker(row, message);
   return { row, bubble, trace };
+}
+
+function appendMergedMarker(row, message) {
+  let marker = row.querySelector('[data-merged]');
+  if (!marker) {
+    marker = document.createElement('small');
+    marker.dataset.merged = '';
+    marker.setAttribute('role', 'status');
+    marker.style.color = 'var(--muted)';
+    row.append(marker);
+  }
+  marker.textContent = '已并入正在处理的这一轮';
+  row.querySelector('[data-received]')?.remove();
+  message.merged = true;
+  return marker;
+}
+
+/** Updates a user row's merged marker in place while another reply is still streaming. */
+export function setUserMerged(messageId, merged) {
+  const index = state.messages.findIndex(message => message.id === messageId && message.role === 'user');
+  if (index < 0) return;
+  const message = state.messages[index];
+  const row = els.messages.children[index];
+  if (merged) {
+    if (row) appendMergedMarker(row, message);
+    else message.merged = true;
+  } else {
+    message.merged = false;
+    row?.querySelector('[data-merged]')?.remove();
+  }
 }
 
 /** Shows what was heard first; the full written reply waits behind an explicit expand. */

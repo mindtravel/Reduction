@@ -409,10 +409,10 @@ async function checkSettingsUi() {
   })`);
   await openSkinPlugin();
   await phone('document.querySelector("#settings-page-1 input[value=tools]").click()');
-  await until('Android public export profiles loaded', () => phone('Boolean(document.querySelector(\'[data-tool-plugin="block-private"] [role="switch"]\'))'));
+  await until('Android public export profiles loaded', () => phone('Boolean(document.querySelector(\'[data-tool-plugin="block-private"] input[type=radio]\'))'));
   const privateSource = '<p>公开</p><card-private>只给作者</card-private>';
   assert.equal(await phone('Android.projectPublicCard('+JSON.stringify(privateSource)+')'), '<p>公开</p>');
-  await phone('document.querySelector(\'[data-tool-plugin="block-private"] [role="switch"]\').click()');
+  await phone('document.querySelector(\'[data-tool-plugin="block-private"] input[type=radio]\').click()');
   await until('Android export policy saved', () => phone('Android.publicCardPrivacy("") === "block-private"'));
   assert(await phone('(() => {try { Android.projectPublicCard('+JSON.stringify(privateSource)+'); return false; } catch { return true; }})()'));
   await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');

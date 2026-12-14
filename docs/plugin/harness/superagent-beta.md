@@ -149,7 +149,7 @@ Super-agent 因此在你面前只做三件事：听你说、读、派活。活�
 | `orchestrator_settings_save`、`orchestrator_policy_sync`、`orchestrator_prompts_save` | 设置和提示词由程序配置、由你定稿 |
 | `orchestrator_ticket_retry` | 重试就是重新派一张工单 |
 
-`orchestrator_ticket_note` 保留：它管的是 Super-agent 自己发现的情况（比如一张卡已经改名、另一张工单查到了什么），一句话直接送进正在干的工单。人自己后面说的话由主会话用 `orchestrator_route` 决定去向，见下面的“一条消息只由主会话决定去向”，不需要它。
+`orchestrator_ticket_note` 保留：它管的是 Super-agent 自己发现的情况（比如一张卡已经改名、另一张工单查到了什么），也可以给进行中的工单追加工作区或修改交付要求；这些变动都由软件作为结构化输入送进执行者当前这一轮的下一个工具间隙，见[任务变动直接送达执行者](superagent-delivery.md#任务变动直接送达执行者)。人自己后面说的话由主会话用 `orchestrator_route` 决定去向，见下面的“一条消息只由主会话决定去向”，不需要它。
 
 执行者保留 `orchestrator_report`，以及 `orchestrator_ack`、`orchestrator_trigger_handback`、`orchestrator_thread_unrelated`。后三样正是执行者处理人后续消息的方式，见下一节。
 

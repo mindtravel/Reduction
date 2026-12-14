@@ -12,7 +12,7 @@ export function parseSlideDeck(html) {
   if (!data) throw Error('不支持这种演示格式');
   const slides = JSON.parse(data[1]);
   if (!slides.length || !slides.every(s => typeof s?.draw === 'string')) throw Error('分页数据不完整');
-  return {slides};
+  return {slides, start, end: start + data[1].length};
 }
 
 export function isSlideDocument(html) {

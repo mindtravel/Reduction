@@ -120,6 +120,20 @@ html.desktop-client #phoneInvitationForm { display:none; }
 .tool-plugin-switch::before { content: ""; width: .65em; height: .65em; border-radius: 50%; border: 1px solid currentColor; }
 .tool-plugin-switch[aria-checked="true"]::before { background: var(--accent); border-color: var(--accent); }
 .tool-plugin-switch:disabled { opacity: .65; }
+.catalog-choice-group { min-inline-size:0; margin:0; padding:0; border:0; }
+.catalog-choice-radio {
+  appearance:none; -webkit-appearance:none;
+  box-sizing:border-box; width:18px; height:18px; margin:0; padding:0; flex:none;
+  display:inline-grid; place-items:center; cursor:pointer;
+  border:var(--field-border-width) var(--field-border-style) var(--field-border);
+  border-radius:50%; background-color:var(--field-surface); background-image:none;
+  accent-color:var(--field-highlight);
+}
+.catalog-choice-radio::before { content:""; width:10px; height:10px; border-radius:50%; background:var(--field-highlight); transform:scale(0); }
+.catalog-choice-radio:checked::before { transform:scale(1); }
+.catalog-choice-radio:focus { border-color:var(--field-focus); }
+.catalog-choice-radio:focus-visible { outline:2px solid var(--field-focus); outline-offset:-2px; }
+.catalog-choice-radio:disabled { cursor:default; opacity:.55; border-color:var(--field-disabled-border); background-color:var(--field-disabled-surface); }
 .settings-page [data-plugin-status]:empty { display: none; }
 .catalog-brand { display: block; object-fit: contain; background: transparent; border-radius: 0; }
 .catalog-card .catalog-description {

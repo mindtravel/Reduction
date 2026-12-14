@@ -110,5 +110,5 @@ class WorkspaceHostTools(
     /** Builds the engine's orchestration tools for a session; pure construction. */
     val orchestration: (WorkspaceRuntime, SessionInfo, CancelSignal, ((Ticket, String) -> Unit)?) -> HarnessTools,
     /** Narrows or decorates the offered tools; pure construction. */
-    val wrap: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
+    val wrap: (WorkspaceRuntime, SessionInfo, HarnessTools) -> HarnessTools = { _, _, tools -> tools },
 )

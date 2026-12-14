@@ -104,7 +104,7 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Boolean, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
             val ahead = (waiting.lastOrNull() ?: current)?.origin
@@ -113,6 +113,9 @@ class ChatController(
                 var joined = false
                 if (previous != null && ahead != null && reply.authorized()) {
                     try { joined = queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
+                }
+                if (joined) {
+                    try { onJoined() } catch (error: Exception) { reply.recordFailure(error,"queued") }
                 }
                 previous?.join()
                 if (joined) return@launch
@@ -165,6 +168,7 @@ class ChatController(
         beforeToolExecution: () -> Boolean = { true },
         onNetworkFailureBeforeReply: () -> Boolean = { false },
         record: (String, String) -> Unit = { _, _ -> },
+        onJoined: () -> Unit = {},
         onCompleted: (String) -> Boolean,
         onSpeech: (String, String, String) -> Unit = { _, _, _ -> }
     ): Boolean {
@@ -199,7 +203,7 @@ class ChatController(
                 outcome = if (error is CancellationException) "cancelled" else "failed") }
         })
 
-        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText, images) == true }) {
+        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText, images) == true }, onJoined) {
             var receivedReply = false
             try {
                 reply.cancellation.ensureActive()

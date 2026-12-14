@@ -387,14 +387,15 @@ internal class DesktopSuperAgent(
             ),
             tools = WorkspaceHostTools(
                 orchestration = { runtime, info, signal, onReady -> contexts.getValue(runtime).services.tools(info, signal, onReady) },
-                wrap = { info, offered ->
+                wrap = { runtime, info, offered ->
                     val master = betaHarnessTools(info, offered)
                     if (info.role == SessionRole.orchestrator)
                         TicketDispatchShelf(master, ::authorizedWorkspaces,
                             { id -> ticketWorkspaces.read(id) }, { id, value -> ticketWorkspaces.write(id, value) },
                             { trigger, value -> pendingWorkspaces[trigger] = value },
                             { id, value -> ticketDeliverables.write(id, value) },
-                            { trigger, value -> pendingDeliverables[trigger] = value })
+                            { trigger, value -> pendingDeliverables[trigger] = value },
+                            { id, change, value -> runtime.changeTicket(id, change, value).toCompletableFuture().join() })
                     else master
                 },
             ),

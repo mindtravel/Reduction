@@ -71,6 +71,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -81,6 +82,7 @@ internal data class MasterTurn(
     val summary: String,
     val spoken: String,
     val full: String? = null,
+    val tool: Pair<String, JSONObject>? = null,
 )
 
 /** Dispatch, follow-ups and worker results through the real beta runtime and a fake gateway. */
@@ -144,6 +146,10 @@ class BetaDispatchIntegrationTest {
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
         /** Every message a worker's request carried, so a test can see what the worker was told. */
         val workerRequests = CopyOnWriteArrayList<String>()
+        /** User-role messages in each worker model request, in order. */
+        val workerUserMessages = CopyOnWriteArrayList<List<String>>()
+        /** Holds the fake worker's stream open until a test releases it. */
+        @Volatile var workerBlock: CompletableFuture<Unit>? = null
         /** The names a worker was offered, and what its first read of its own ticket returned. */
         val workerTools = CopyOnWriteArrayList<List<String>>()
         val workerToolResults = CopyOnWriteArrayList<String>()
@@ -225,6 +231,9 @@ class BetaDispatchIntegrationTest {
                         scripted.decisions?.let {
                             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", it))
                         }
+                        scripted.tool?.let { (name, arguments) ->
+                            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), name, arguments.toString()))
+                        }
                         submit(onEvent, scripted.summary, scripted.spoken, scripted.full)
                     }
                     stopOnFollowUp && hasOpen -> {
@@ -247,6 +256,8 @@ class BetaDispatchIntegrationTest {
             } else {
                 workerSystemPrompts += system
                 workerRequests += request.messages.joinToString("\n") { it.content.orEmpty() }
+                workerUserMessages += request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty() }
+                workerBlock?.let { runCatching { it.get(15, TimeUnit.SECONDS) } }
                 workerTools += request.tools.map { it.name }
                 request.messages.filter { it.role == Role.TOOL }.forEach { workerToolResults += it.content.orEmpty() }
                 runCatching { workerGate.await(10, TimeUnit.SECONDS) }
@@ -429,6 +440,7 @@ class BetaDispatchIntegrationTest {
 
         /** What the host recorded for this ticket; null means no row was written. */
         fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
+        fun declaredFormats(ticketId: String): List<String> = owner.ticketDeclaredFormats(ticketId)
 
         /** A card the worker may attach to, created in the same library the worker writes. */
         fun createCard(title: String): String = cards.create(title, "<p>fixture</p>").value
@@ -495,6 +507,11 @@ class BetaDispatchIntegrationTest {
         JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "accept")
             .put("trigger_id", prompt.getString("trigger_id"))
             .put("title", title).put("acknowledgement", "先给你一份清单。"))).toString()
+
+    private fun routeStopDecision(prompt: JSONObject, ticketId: String): String =
+        JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "stop")
+            .put("trigger_id", prompt.getString("trigger_id")).put("ticket_id", ticketId)
+            .put("reason", "用户要求停止"))).toString()
 
     private fun attachDecision(prompt: JSONObject, ticketId: String): String =
         JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "attach")
@@ -1662,4 +1679,101 @@ class BetaDispatchIntegrationTest {
                 h.masterToolResults().none { it.contains("workerDecides") || it.contains("This message reached ticket") })
         }
     }
+    @Test fun everyTicketChangeIsStructuredAndReachesTheWorkerAtTheNextToolGap() {
+        val lab = folder.newFolder("changes-lab").canonicalFile
+        val papers = folder.newFolder("changes-papers").canonicalFile
+        fixture("ticket-changes", directories = listOf(
+            AgentDirectory(lab.path, true, projectId = "lab"),
+            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = emptyList()
+            h.gateway.workerCallsFirst = "orchestrator_report" to JSONObject().put("state", "progress").put("summary", "working").toString()
+            h.submit("先做一件事")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("first dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("worker is inside its first model turn") { h.gateway.workerUserMessages.isNotEmpty() }
+            h.gateway.scriptedTurn = { prompt ->
+                when (prompt.optString("text")) {
+                    "补充一句" -> MasterTurn(null, "已补充。", "已补充。", tool = "orchestrator_ticket_note" to
+                        JSONObject().put("ticket_id", ticket.id).put("text", "请改用简洁标题"))
+                    "追加工作区" -> MasterTurn(null, "已补上工作区。", "已补上工作区。", tool = "orchestrator_ticket_note" to
+                        JSONObject().put("ticket_id", ticket.id).put("text", "需要论文文件夹").put("add_workspaces", JSONArray().put("papers")))
+                    "改交付要求" -> MasterTurn(null, "已改交付要求。", "已改交付要求。", tool = "orchestrator_ticket_note" to
+                        JSONObject().put("ticket_id", ticket.id).put("text", "改为演示交付").put("deliverables", JSONArray().put("slides")))
+                    "转达用户消息" -> MasterTurn(attachDecision(prompt, ticket.id), "已追加。", "已追加。")
+                    else -> null
+                }
+            }
+            for ((text, answer) in listOf("补充一句" to "已补充", "追加工作区" to "已补上工作区",
+                    "改交付要求" to "已改交付要求", "转达用户消息" to "已追加")) {
+                h.submit(text)
+                h.await("master answered $text") { h.assistantRows().any { it.getString("content").contains(answer) } }
+                h.await("master finished $text") { !h.conversation.isBusy() }
+            }
+            val sessionId = workerSessionId(ticket.id)
+            val queued = h.runtime().inbox.messages(sessionId, SessionBox.nextStep).map { JSONObject(it.message().getString("content")) }
+            fun change(name: String) = queued.single { it.optString("change") == name }
+            assertTrue(queued.filter { it.optString("change") == "note" }.any {
+                it.getString("kind") == "ticket_change" && it.getString("value") == "请改用简洁标题"
+            })
+            assertEquals(JSONArray(listOf("papers")).toString(), change("workspaces").getJSONArray("value").toString())
+            assertEquals(JSONArray(listOf("slides")).toString(), change("deliverables").getJSONArray("value").toString())
+            val message = change("message").getJSONObject("value")
+            assertEquals("转达用户消息", message.getString("text"))
+            val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            assertEquals(triggerOf(h, followUpMessage), message.getString("trigger_id"))
+            assertTrue("all changes share one structured payload", queued.all {
+                it.getString("kind") == "ticket_change" && it.has("change") && it.has("value")
+            })
+
+            h.gateway.workerGate.countDown()
+            h.await("worker reaches its next model gap") { h.gateway.workerRounds.get() >= 2 }
+            val nextRequest = h.gateway.workerUserMessages.last()
+            val parsed = nextRequest.mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+                .filter { it.optString("kind") == "ticket_change" }
+            for (name in listOf("note", "workspaces", "deliverables", "message")) {
+                assertTrue("$name must arrive in the next worker request", parsed.any { it.optString("change") == name })
+            }
+            assertTrue("the next worker request sees the changed workspace list",
+                h.workspaceNames(ticket.id) == listOf("papers"))
+            assertTrue("the next worker request sees the changed deliverables",
+                h.declaredFormats(ticket.id) == listOf("slides"))
+            val changes = listOf("note" to "TC01", "message" to "TC02", "workspaces" to "TC03", "deliverables" to "TC04")
+                .map { (name, event) -> JSONObject().put("change", name).put("event", event)
+                    .put("queued", queued.any { it.optString("change") == name })
+                    .put("nextRequest", parsed.any { it.optString("change") == name }) }
+            File("build/ticket-changes.json").apply { parentFile.mkdirs() }.writeText(JSONObject().put("changes", JSONArray(changes)).toString())
+        }
+    }
+
+    @Test fun stoppingWaitsForTheWorkerProcessToExit() {
+        fixture("stop-waits").use { h ->
+            val block = CompletableFuture<Unit>()
+            h.gateway.workerBlock = block
+            h.submit("先做一件事")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("first dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("worker turn started") { h.gateway.workerUserMessages.isNotEmpty() }
+            h.gateway.scriptedTurn = { prompt ->
+                if (prompt.optString("text") == "停止它")
+                    MasterTurn(routeStopDecision(prompt, ticket.id), "已停止。", "已停止。")
+                else null
+            }
+            h.submit("停止它")
+            h.await("ticket marked stopped") { h.runtime().store.tickets.get(ticket.id)?.ended?.outcome == "stopped" }
+            val exit = h.runtime().executor.whenStopped(ticket.id).toCompletableFuture()
+            assertFalse("the worker process has not exited yet", exit.isDone)
+            assertTrue("the master is still waiting for the stop receipt", h.conversation.isBusy())
+            assertFalse("stop must not report completion while the worker is still running",
+                h.assistantRows().any { it.getString("content").contains("已停止") })
+            val evidence = JSONObject().put("waitingForExit", !exit.isDone && h.conversation.isBusy() &&
+                h.assistantRows().none { it.getString("content").contains("已停止") })
+            block.complete(Unit)
+            h.await("stop answer after process exit") { h.assistantRows().any { it.getString("content").contains("已停止") } }
+            File("build/ticket-stop.json").apply { parentFile.mkdirs() }
+                .writeText(evidence.put("stoppedAfterExit", true).toString())
+        }
+    }
+
 }

@@ -201,6 +201,8 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
         background(stop)
     }
     private fun stopped(ticketId:String):CompletionStage<Unit> = stopping[ticketId]?.let {until(it,host.control,host.lifetime).thenApply {Unit}} ?: completedExecutor(Unit)
+    /** Confirms the worker process and its background work actually exited before a stop is reported complete. */
+    fun whenStopped(ticketId:String):CompletionStage<Unit> = stopping[ticketId]?.thenApply { Unit } ?: completedExecutor(Unit)
     fun shutdown():CompletionStage<Unit> {
         shutdownObserved?.let {return until(it,host.control,ms=timing.shutdownStopMs).thenApply {Unit}}
         val agents=host.store.tickets.list().map {workerSessionId(it.id)}.filter(host.sessions::exists)

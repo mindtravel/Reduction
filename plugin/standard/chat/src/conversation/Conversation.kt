@@ -108,7 +108,7 @@ class Conversation(
             }
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
                 attachmentManifest = files, authoredText = item.authoredText, speech = item.speech,
-                spoken = item.spoken)
+                spoken = item.spoken, merged = item.merged)
         }
         lines.addAll(restoredLines)
         workspaceDeliveryReceipts.addAll(restoredReceipts)
@@ -227,6 +227,22 @@ class Conversation(
         return reply(id, settings, lines.toList(), shown.trim().ifEmpty { text }, skill = skill)
     }
 
+    /** Records that this user message joined the turn already in progress instead of starting its own. */
+    @Synchronized
+    fun markMerged(messageId: String): Boolean {
+        val index = lines.indexOfFirst { it.id == messageId && it.role == Role.USER }
+        if (index < 0) return false
+        if (lines[index].merged) return true
+        lines[index] = lines[index].copy(merged = true)
+        if (!save()) {
+            lines[index] = lines[index].copy(merged = false)
+            return false
+        }
+        val line = lines[index]
+        runCatching { emitter.onMessageMerged(messageId, line.shown ?: line.content) }
+        return true
+    }
+
     /** Includes accepted submissions, queued requests and replies still being spoken. */
     @Synchronized
     fun isBusy(): Boolean = activeOrigins.isNotEmpty() || chat.isBusy()
@@ -333,6 +349,7 @@ class Conversation(
                 }
             },
             record = { stage, detail -> journal?.action(stage, detail, id) },
+            onJoined = { markMerged(input.id) },
             onCompleted = { reply ->
                 val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
                 val stored = remember(turn, input.id, id, reply, summary ?: reply, spoken ?: summary ?: reply,
@@ -736,7 +753,7 @@ class Conversation(
             }
             HistoryRepository.Entry(line.id, if (line.role == Role.USER) "user" else "assistant", line.content,
                 line.at, shown = line.shown, originals = originals,
-                speech = line.speech, spoken = line.spoken)
+                speech = line.speech, spoken = line.spoken, merged = line.merged)
         }, clearTime, receipts.toSet())
 
     /** JSON is only the host-to-Web transcript format; storage uses typed snapshots. */
@@ -744,6 +761,7 @@ class Conversation(
         JSONObject().put("id", line.id).put("at", line.at)
             .put("role", if (line.role == Role.USER) "user" else "assistant")
             .put("content", line.shown ?: line.content).apply {
+                if (line.merged) put("merged", true)
                 line.speech?.let { put("speech", it) }
                 line.spoken?.let { put("spoken", it) }
                 val cards = cardLinks(line)

@@ -120,8 +120,8 @@ async function runSurface(preview, dir, report, legacy, rejectToggle) {
         const guide = await page.$eval(row + ' a', link => ({text:link.innerText, url:link.href}));
         assert.match(guide.text, /安装与连接指南/);
         assert.match(guide.url, /^https:\/\/github\.com\/wangzan101\/Mika\//);
-        assert.equal(await page.$eval('[data-tool-plugin="redact-private"] [role=switch]',
-          node => node.getAttribute('aria-checked')), 'true');
+        assert.equal(await page.$eval('[data-tool-plugin="redact-private"] input[type=radio]',
+          node => node.checked), true);
         await page.$eval(row, node => node.scrollIntoView({block:'center'}));
         await capture('catalog');
       });

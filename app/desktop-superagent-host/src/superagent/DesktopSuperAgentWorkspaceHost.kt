@@ -130,7 +130,7 @@ class DesktopSuperAgentWorkspaceHost(
                 return models.open(runtime, info) { ticket(runtime, info) }
             }
             override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
-                tools.wrap(info,toolBindings.bind(runtime,info,cancellation,shellJobs,subagents))
+                tools.wrap(runtime,info,toolBindings.bind(runtime,info,cancellation,shellJobs,subagents))
             override fun recoverToolResult(info:SessionInfo,intent:SessionToolIntent):HarnessToolResult? {
                 ticket(runtime,info)
                 return receipts.recover(runtime,info,intent)

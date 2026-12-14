@@ -78,12 +78,19 @@ private fun policyMessage(effect: NativeData?): String {
     }
     return lines.joinToString("\n")
 }
+fun ticketChange(change: String, value: Any?): JSONObject =
+    JSONObject().put("kind", "ticket_change").put("change", change).put("value", JSONObject.wrap(value))
 fun inputMessage(input: TicketInput, trigger: JSONObject? = null): String? = when(input.kind) {
-    "trigger" -> (trigger?.let { JSONObject(it.toString()) } ?: JSONObject().put("trigger_id",input.triggerId).put("read","trigger/${input.triggerId}"))
-        .also { if(input.context==true)it.put("context",true) }.let(::jsonText)
+    "trigger" -> {
+        val card = trigger?.let { JSONObject(it.toString()) }
+            ?: JSONObject().put("trigger_id",input.triggerId).put("read","trigger/${input.triggerId}")
+        if(input.context==true)card.put("context",true)
+        jsonText(ticketChange("message", card))
+    }
     "policy-changed" -> policyMessage(input.effect)
     "resumed" -> RESUMED
-    "note" -> "Note from the orchestrator, for context only: ${input.text}"
+    "note" -> jsonText(ticketChange("note", input.text.orEmpty()))
+    "ticket-change" -> input.text
     "text" -> input.text
     else -> null
 }
