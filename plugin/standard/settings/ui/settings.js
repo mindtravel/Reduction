@@ -18,7 +18,7 @@ const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
 let roleModels;
 let taskConfig, taskChanges={};
 const taskRole=role=>taskConfig?.roles?.[role];
-const waitingForModels=()=>desktopFolders&&(taskConfig===undefined||taskConfig?.refreshing&&!taskConfig.roles);
+const waitingForModels=()=>desktopFolders&&taskConfig===undefined;
 const taskId=({provider,model})=>'task:'+encodeURIComponent(provider)+'/'+encodeURIComponent(model);
 function taskModel(role) {
   if(taskChanges[role])return taskChanges[role].selection;
@@ -80,18 +80,16 @@ function describeModel(role) {
       const login={ready:'已登录',signed_out:'未登录',wrong_auth:'登录方式不符'};
       parts.push(login[entry.login]||'登录待确认');
       capabilities=entry.capabilities;
-    }else if(taskConfig?.refreshing)parts.push('正在核对本机模型…');
-    else if(!taskChanges[role]&&effective?.configured){
+    }else if(!taskChanges[role]&&effective?.configured){
       capabilities=effective.capabilities;
     }else parts.push('本机模型暂不可用');
   }else if(roleModels&&taskConfig!==null&&!waitingForModels()){
     const draft=roleModels[role];
-    const config=draft[draft.plugin],profile=MODEL_PROFILES[draft.plugin];
+    const config=draft[draft.plugin];
     if(!effective?.override&&effective?.provider===draft.plugin&&effective?.model===config?.model&&!roleDirty(role))
       capabilities=effective.capabilities;
-    if(!capabilities&&profile?.inputs?.length&&config?.model===profile.defaultModel&&
-      (profile.officialBaseUrls||[profile.defaultBaseUrl]).includes(config.baseUrl?.replace(/\/+$/,''))){
-      parts.push('预设输入 '+formats(profile.inputs));
+    if(!capabilities&&config){
+      try{capabilities=modelResolution(role,draft).capabilities;}catch{}
     }
   }
   if(capabilities)parts.push(capabilityText(capabilities));
@@ -320,7 +318,7 @@ function roleStatus(panel) {
     : !resolution.known ? '此设备未安装所选模型' : profile?.model ? profile.label : model || '待配置';
 }
 
-for(const event of ['reduction-phone-workspace-access-changed','reduction-phone-task-models-changed']){
+for(const event of ['reduction-phone-workspace-access-changed']){
   window.addEventListener(event,()=>{
     if(!desktopFolders&&roleModels&&!ui.els.settingsSheet.classList.contains('hidden'))rolePanels.forEach(roleStatus);
   });

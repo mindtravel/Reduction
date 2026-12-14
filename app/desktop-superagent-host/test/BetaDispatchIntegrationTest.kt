@@ -355,6 +355,9 @@ class BetaDispatchIntegrationTest {
 
         fun runtime(): WorkspaceRuntime = owner.runtimeFor(DesktopBetaWorkspace.ID)
 
+        fun agentConfiguration() = owner.agentConfiguration()
+        fun saveRoleModels(request: JSONObject) = owner.saveRoleModels(request)
+
         fun setPrepare(command: String) {
             val runtime = runtime()
             runtime.command {
@@ -478,6 +481,36 @@ class BetaDispatchIntegrationTest {
         val rows = prompt.getJSONArray("open_tickets")
         return (0 until rows.length()).map { rows.getJSONObject(it) }
             .first { it.getString("title") == title }.getString("ticket_id")
+    }
+
+    @Test fun roleModelSaveReadsBackAndRollsBackOnTheSecondRoleFailure() {
+        fixture("role-models").use { h ->
+            h.runtime()
+            val configuration = h.agentConfiguration()
+            val workspace = configuration.getJSONObject("workspace")
+            fun request(roles: JSONObject, workerSelection: JSONObject?) = JSONObject()
+                .put("project", workspace.getString("project"))
+                .put("workspaceId", workspace.getString("workspaceId"))
+                .put("workspaceBinding", workspace.getString("workspaceBinding"))
+                .put("changes", JSONObject()
+                    .put("assistant", JSONObject().put("revision", roles.getJSONObject("assistant").getLong("revision"))
+                        .put("selection", JSONObject().put("provider", "deepseek").put("model", "main")))
+                    .put("worker", JSONObject().put("revision", roles.getJSONObject("worker").getLong("revision"))
+                        .put("selection", workerSelection ?: JSONObject.NULL)))
+            val failure = runCatching {
+                h.saveRoleModels(request(configuration.getJSONObject("roles"),
+                    JSONObject().put("provider", "absent").put("model", "none")))
+            }
+            assertTrue(failure.isFailure)
+            assertNull("first role change must roll back", h.runtime().store.settings().eval.model)
+            val saved = h.saveRoleModels(request(h.agentConfiguration().getJSONObject("roles"), null))
+            val assistant = saved.getJSONObject("roles").getJSONObject("assistant")
+            assertTrue(assistant.getBoolean("override"))
+            assertEquals("deepseek", assistant.getString("provider"))
+            assertEquals("main", assistant.getString("model"))
+            assertTrue(assistant.getBoolean("configured"))
+            assertFalse(saved.getJSONObject("roles").getJSONObject("worker").getBoolean("override"))
+        }
     }
 
     @Test fun attachmentOnBetaMessageReachesWorkerInputs() {

@@ -21,11 +21,9 @@ function element(tag, className, text) {
   return node;
 }
 
-let readingHarness,modelTimer,modelReads=0,modelEpoch=0;
+let readingHarness,modelEpoch=0;
 export function resetHarnessReads(){
-  clearTimeout(modelTimer);
   modelEpoch++;
-  modelReads=0;
   readingHarness=undefined;
 }
 export function readWorkspaceHarnesses(){
@@ -34,7 +32,6 @@ export function readWorkspaceHarnesses(){
 }
 
 async function readHarness(epoch) {
-  clearTimeout(modelTimer);
   try {
     const response = await fetch('/task-harness', {
       method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
@@ -48,15 +45,8 @@ async function readHarness(epoch) {
     if (ids.size !== value.providers.length || !ids.has(value.kind) ||
         value.active !== null && !ids.has(value.active)) throw Error();
     const {roles,tools=[]}=value.configuration || {};
-    // A cold local discovery can take ten seconds. Stop polling after the final read or close.
-    if(value.configuration?.refreshing&&modelReads<7){
-      modelTimer=setTimeout(()=>readWorkspaceHarnesses(),400*++modelReads);
-    }else{
-      modelReads=0;
-      if(value.configuration)value.configuration.refreshing=false;
-    }
     const unresolved=Array.isArray(value.configuration?.models)&&!roles;
-    showTaskModels(unresolved&&!value.configuration.refreshing?null:value.configuration || {});
+    showTaskModels(unresolved?null:value.configuration || {});
     const harnesses=value.providers.map(({id, label}) => ({
       id, kind:'harness', name:label, mark:'SA', readOnly:true,
       description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',

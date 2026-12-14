@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.model.CodexSubscription
+import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult
@@ -13,17 +15,10 @@ import org.json.JSONObject
 enum class LocalAgent(val label: String) {
     CODEX("Codex CLI"), CLAUDE("Claude Code"), DSH("dsh");
 
-    fun executable(env: Map<String,String>): File? {
-        val file = env["REDUCTION_${name}_EXE"]?.let(::File) ?: return null
-        return file.takeIf {
-            it.isAbsolute && it.name.equals("$name.exe",ignoreCase=true) &&
-                it.isFile && it.canExecute() && it.canonicalFile == it
-        }
-    }
+    fun executable(env: Map<String,String>): File? = LocalAgentEnvironment.executable(name, env)
 
     companion object {
-        fun enabled(project: String, env: Map<String,String>) =
-            project.isNotBlank() && project != "*" && project == env["REDUCTION_LOCAL_AGENT_PROJECT"]
+        fun enabled(project: String, env: Map<String,String>) = LocalAgentEnvironment.enabled(project, env)
     }
 
     internal fun arguments(task: String): List<String> = when (this) {
@@ -42,10 +37,9 @@ enum class LocalAgent(val label: String) {
         if (result.exitCode != 0 || !result.processTreeExited || result.stdoutTruncated || result.stderrTruncated)
             return false
         return when (this) {
-            CODEX -> (result.stderr.lineSequence() + result.stdout.lineSequence())
-                .any { it.trim() == "Logged in using ChatGPT" }
+            CODEX -> false
             CLAUDE -> runCatching { JSONObject(result.stdout).opt("loggedIn") == true }.getOrDefault(false)
-            DSH -> result.stdout.lineSequence().any { it.startsWith("Usage: dsh --profile headless ") }
+            DSH -> true
         }
     }
 }
@@ -101,10 +95,15 @@ class LocalAgentRunner(
                     access.excluded,sandbox.commandDirectory(root.toFile()),listOf(program.path)+args,
                     emptyMap(),signal,seconds,null,null,::checkGrant,callback)
             if (checkInstallation) {
-                val probe = execute(agent.checkArguments(), 10, null)
-                if (!agent.accepts(probe)) return result(LocalAgentState.REFUSED)
-                recorded = null
-                checkGrant()
+                if (agent == LocalAgent.CODEX) {
+                    if (CodexSubscription.check(executable) != CodexSubscription.Status.Ready)
+                        return result(LocalAgentState.REFUSED)
+                } else {
+                    val probe = execute(agent.checkArguments(), 10, null)
+                    if (!agent.accepts(probe)) return result(LocalAgentState.REFUSED)
+                    recorded = null
+                    checkGrant()
+                }
             }
             val command=execute(agent.arguments(task),timeoutSeconds) { pid ->
                 started=true

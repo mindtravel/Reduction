@@ -12,12 +12,8 @@ import org.json.JSONObject
 /** Resolves an installed model using only the supplied role's saved configuration. */
 class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelector {
     companion object {
-        fun capabilities(provider: String, model: String, base: String): ModelCapabilities {
-            val declared = ModelPlugins.provider(provider) ?: return ModelCapabilities.unknown
-            if (declared.inputs.isEmpty() || declared.defaultModel != model ||
-                base.trimEnd('/') !in declared.officialBaseUrls) return ModelCapabilities.unknown
-            return ModelCapabilities.received(declared.inputs,"preset")
-        }
+        fun capabilities(provider: String, model: String, base: String, local: ModelCapabilities? = null): ModelCapabilities =
+            ModelCapabilities.resolve(provider,model,base,local)
     }
 
     private fun owner(provider: ModelPlugins.Provider) =

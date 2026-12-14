@@ -47,7 +47,7 @@ object CodexModelPreflight {
         check(com.mindtravel.reduction.runtime.api.model.ModelContent.IMAGE in selected.inputs)
         println("PASS ChatGPT discovery $model "+selected.toJson())
         val ids=List(2) {
-            CodexModelSession(executable,model).use { session ->
+            CodexModelSession(executable,com.mindtravel.reduction.runtime.model.ModelCapabilities.received(listOf("text","image"),"discovered"),model).use { session ->
                 val flags=session.withServer(CancelSignal(),emptyList(),20) { it.isolationOverrides() }
                 session.withServer(CancelSignal(),flags,20) { it.prepareThread(model) }
             }

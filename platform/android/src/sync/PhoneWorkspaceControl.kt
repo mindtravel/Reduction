@@ -2,6 +2,7 @@ package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.TaskModelRoles
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
@@ -59,7 +60,7 @@ internal class PhoneWorkspaceControl(
     private fun rememberModels(profile: PcProfile, key: String, peer: String, generation: Long, value: JSONObject?) {
         if (generation < 0 || generation != connectionGeneration(profile)) return
         val next = value?.let { ModelCatalog(profile,key,peer,generation,it.optJSONObject("apiModels")?.toString() ?: "{}",
-            it.optJSONObject("taskRoles")?.toString()) }
+            TaskModelRoles.parse(it.optJSONObject("taskRoles"))?.toString()) }
         val previous = modelCatalog
         modelCatalog = next
         if (previous != next && (previous?.taskRoles != null || next?.taskRoles != null)) taskModelsChanged()
@@ -111,7 +112,7 @@ internal class PhoneWorkspaceControl(
         return JSONObject().apply {
             if (known != null) {
                 put("roles",JSONObject(known.roles))
-                known.taskRoles?.let { put("taskRoles",JSONObject(it)) }
+                known.taskRoles?.let { TaskModelRoles.parse(JSONObject(it))?.let { roles -> put("taskRoles",roles) } }
             }
         }
     }

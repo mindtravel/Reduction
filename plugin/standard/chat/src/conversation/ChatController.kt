@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.standard.chat.conversation
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
@@ -87,7 +88,10 @@ class ChatController(
         val resolution = com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(selected, role.wire, facts)
         if (resolution.localReady) return chatEngine
         if (resolution.route !in setOf("desktop", "check")) return null
-        return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model))
+        val capabilities = facts?.optJSONObject("roles")?.optJSONObject(role.wire)?.optJSONObject("capabilities")
+            ?.let(ModelCapabilities::parse)
+            ?: ModelCapabilities.resolve(selected.plugin, resolution.model, selected.api()?.baseUrl.orEmpty())
+        return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model, capabilities))
     }
 
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {

@@ -181,7 +181,7 @@ window.Native = bindNativeEvents({
   },
 
   onPcLibraryState() { pc.refreshLibraryState(); },
-  onPcTaskModelsChanged() { window.dispatchEvent(new Event('reduction-phone-task-models-changed')); },
+  onPcTaskModelsChanged() { window.dispatchEvent(new Event('reduction-phone-workspace-access-changed')); },
 
   onUpdateError(message) {
     ui.toast(message || '自动更新失败');

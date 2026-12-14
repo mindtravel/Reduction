@@ -123,7 +123,7 @@ class ModelHarnessCombinationTest {
         val fields = JSONObject()
         if (mode != null) fields.put("thinking", JSONObject().put("type", mode))
         val http = ModelHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
-        return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
+        return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields), capabilities = com.mindtravel.reduction.runtime.model.ModelCapabilities.host)
     }
 
     private fun session(provider: Provider, id: String): ModelSession = deepSeek(provider, identity = id)
@@ -383,7 +383,7 @@ class ModelHarnessCombinationTest {
         Provider { _, _ -> completion() }.use { provider ->
             for (options in listOf(JSONObject().put("unknown_option", true), JSONObject().put("reasoning_effort", "medium"))) {
                 val invalid = CompletionsModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
-                    ModelHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
+                    ModelHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options), capabilities = com.mindtravel.reduction.runtime.model.ModelCapabilities.host)
                 invalid.use { assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { it.stream(input()) {} }.kind) }
             }
             val signal = CancelSignal().apply { cancel() }

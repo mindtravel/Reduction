@@ -20,6 +20,7 @@ dependencies {
     api(project(":runtime:loading"))
     api(project(":runtime:permissions"))
     api(project(":runtime:workspace"))
+    implementation(project(":runtime:model"))
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     testRuntimeOnly("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation("org.json:json:20240303")

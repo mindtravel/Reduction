@@ -19,11 +19,16 @@ class CodexModalitiesTest {
     ),listOf(ToolSpec("inspect","检查",emptyList())))
 
     @Test fun subscriptionAcceptsPicturesBeforeOpeningTheTransport() {
-        CodexModelSession(File("unused"),"sample").use { session ->
+        val discovered=ModelCapabilities.received(listOf("text","image"),"discovered")
+        CodexModelSession(File("unused"),discovered,"sample").use { session ->
             assertEquals(ToolEnforcement.AUTO,session.negotiate(request).enforcement)
             val failure = assertThrows(ModelFailure::class.java) {
                 session.negotiate(request.copy(requiredOutput=ModelContent.IMAGE))
             }
+            assertEquals(ModelFailureKind.UNSUPPORTED,failure.kind)
+        }
+        CodexModelSession(File("unused"),ModelCapabilities.unknown,"sample").use { session ->
+            val failure = assertThrows(ModelFailure::class.java) { session.negotiate(request) }
             assertEquals(ModelFailureKind.UNSUPPORTED,failure.kind)
         }
     }
@@ -51,15 +56,15 @@ class CodexModalitiesTest {
                 """{"id":2,"result":{"account":{"type":"$auth"}}}""",
                 """{"id":3,"result":{"config":$config}}""",
                 """{"id":4,"result":{"modelProvider":"openai","model":"$actual","sandbox":{"type":"readOnly"},"thread":{"id":"T"}}}""",
-                """{"id":7,"result":{"data":[{"model":"other","inputModalities":["text","image"]}],"nextCursor":"two"}}""",
-                """{"id":7,"result":{"data":[{"model":"sample","inputModalities":$media}],"nextCursor":null}}""",
                 """{"id":5,"result":{"account":{"type":"chatgpt"}}}""",
                 """{"id":6,"result":{"turn":{"id":"turn"}}}""",
                 """{"method":"item/completed","params":{"threadId":"T","turnId":"turn","item":$item}}""",
                 """{"method":"turn/completed","params":{"threadId":"T","turn":{"id":"turn","status":"completed"}}}"""
             )
             val wire=CodexWire(replies.joinToString("\n").reader().buffered(),writer.buffered())
-            val response=runCatching { wire.run(input,"sample") }
+            val capabilities=if(outcome=="IO04") ModelCapabilities.received(listOf("text"),"discovered")
+                else ModelCapabilities.received(listOf("text","image"),"discovered")
+            val response=runCatching { wire.run(input,capabilities,"sample") }
             val raw=writer.toString()
             val calls=raw.lines().filter(String::isNotBlank).map(::JSONObject)
             if(outcome in setOf("IO02","IO04","IO05")){

@@ -24,7 +24,25 @@ class LocalAgentToolTest {
                      assigned: Boolean = true, revoke: Boolean = false, login: Boolean = true,
                      offline: Boolean = false, exit: Int = 0, inject: Boolean = false) {
             val program = File(temp.root,agent.name.lowercase()+".exe").canonicalFile
-            program.writeText("fixture")
+            File(temp.root,"codex-login.txt").writeText(if(login) "ok" else "api")
+            if(agent == LocalAgent.CODEX) {
+                program.writeText("""#!/bin/sh
+if [ "$1" = "app-server" ]; then
+  IFS= read -r line || exit 1
+  printf '{"id":1,"result":{"userAgent":"fixture-1"}}\n'
+  IFS= read -r line || exit 1
+  IFS= read -r line || exit 1
+  if [ "$(cat "$(dirname "$0")/codex-login.txt")" = "ok" ]; then
+    printf '{"id":2,"result":{"account":{"type":"chatgpt","email":"fixture@example.invalid"}}}\n'
+  else
+    printf '{"id":2,"result":{"account":{"type":"apiKey"}}}\n'
+  fi
+  exit 0
+fi
+echo review-me
+exit ${exit}
+""")
+            } else program.writeText("fixture")
             program.setExecutable(true)
             val commands = mutableListOf<List<String>>()
             val sandbox = object : WorkspaceSandbox {
@@ -41,15 +59,14 @@ class LocalAgentToolTest {
                     assertEquals(program.path,argv.first())
                     commands.add(argv)
                     policy.onSupervisorStarted?.invoke(111L)
-                    val probe = commands.size == 1
+                    val probe = agent != LocalAgent.CODEX && commands.size == 1
                     val text = when {
                         !probe -> "review-me"
                         agent == LocalAgent.CLAUDE -> """{"loggedIn":$login,"extra":"private"}"""
-                        agent == LocalAgent.DSH -> if(login) "Usage: dsh --profile headless [options] [task...]" else "other"
                         else -> ""
                     }
-                    val err = if(login) "Logged in using ChatGPT" else "Logged in using an API key"
-                    return SandboxResult(if(probe) 0 else exit,text,err,false,false,false,true,111L,emptyList(),false)
+                    val probeExit = if(agent == LocalAgent.DSH && !login) 2 else 0
+                    return SandboxResult(if(probe) probeExit else exit,text,"",false,false,false,true,111L,emptyList(),false)
                 }
             }
             var active = assigned
@@ -70,15 +87,21 @@ class LocalAgentToolTest {
             assertEquals(listed && !revoke && !inject && login && exit==0,review)
             assertEquals(when {
                 !listed || revoke || inject -> 0
-                !login -> 1
-                else -> 2
+                !login -> if(agent == LocalAgent.CODEX) 0 else 1
+                else -> if(agent == LocalAgent.CODEX) 1 else 2
             },commands.size)
-            if(commands.isNotEmpty()) assertFalse(commands.first().contains("make one change"))
-            if(commands.size==2) assertEquals("make one change",commands.last().last())
+            if(agent != LocalAgent.CODEX && commands.isNotEmpty()) assertFalse(commands.first().contains("make one change"))
+            if(commands.isNotEmpty() && (agent==LocalAgent.CODEX || commands.size==2)) assertEquals("make one change",commands.last().last())
             if(review) assertTrue(answer!!.text.contains("review-me"))
             else assertFalse(answer?.text.orEmpty().contains("review-me"))
             assertFalse(answer?.text.orEmpty().contains("private"))
-            evidence.put(JSONObject().put("listed",listed).put("calls",commands.size).put("review",review))
+            val reason=when {
+                revoke || inject -> "run"
+                !login -> "account"
+                else -> ""
+            }
+            evidence.put(JSONObject().put("listed",listed).put("calls",commands.size).put("review",review)
+                .put("checked",listed&&!revoke&&!inject&&login).put("reason",reason))
         }
         for(agent in LocalAgent.entries) {
             exercise(agent)

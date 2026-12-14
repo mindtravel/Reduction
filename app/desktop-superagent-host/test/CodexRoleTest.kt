@@ -36,6 +36,14 @@ class CodexRoleTest {
         assertFalse(LocalModelCatalog(CodexRole("other",null,null)).selected(null))
     }
 
+    @Test fun oneEnvironmentParserDrivesModelAndLocalAgentProjects() {
+        val env=mapOf("REDUCTION_LOCAL_AGENT_PROJECT" to "beta")
+        assertEquals("beta",com.mindtravel.reduction.runtime.model.LocalAgentEnvironment.project(env))
+        assertTrue(com.mindtravel.reduction.runtime.model.LocalAgentEnvironment.enabled("beta",env))
+        assertFalse(com.mindtravel.reduction.runtime.model.LocalAgentEnvironment.enabled("other",env))
+        assertNull(com.mindtravel.reduction.runtime.model.LocalAgentEnvironment.project(mapOf("REDUCTION_CODEX_PROJECT" to "beta")))
+    }
+
     @Test fun roleCheckDoesNotRequireGlobalApi() {
         val empty = RoleModelProfile("deepseek", emptyMap())
         fun models(project:String, path:String?) = WorkspaceRoleModels(
@@ -51,7 +59,7 @@ class CodexRoleTest {
 
     @Test fun optionalReadOnlyEnvironment() {
         val exe=System.getenv("REDUCTION_CODEX_EXE") ?: return
-        CodexModelSession(File(exe)).use { session ->
+        CodexModelSession(File(exe),com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown).use { session ->
             val flags=session.withServer(CancelSignal(),emptyList(),20) { it.isolationOverrides() }
             assertTrue(session.withServer(CancelSignal(),flags,20) { it.isolationOverrides() }.isEmpty())
         }
@@ -80,7 +88,7 @@ class CodexRoleTest {
             val request = input.copy(cancellation=com.mindtravel.reduction.runtime.api.CancelSignal())
             if(cancel)request.cancellation.cancel()
             edge("CR01","Checking")
-            val result = runCatching { wire.run(request) }
+            val result = runCatching { wire.run(request,com.mindtravel.reduction.runtime.model.ModelCapabilities.received(listOf("text","image"),"discovered")) }
             val sent = writer.toString().trim().lines().filter(String::isNotBlank).map(::JSONObject)
             if(cancel || bad || auth!="chatgpt" || name=="other" || switched) {
                 assertTrue(result.isFailure)

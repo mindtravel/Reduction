@@ -32,7 +32,13 @@ internal class DesktopMcp(
                 val packet = JSONObject(reply.substringAfter('\n'))
                 val pictures = packet.getJSONArray("images")
                 val received = ChatImage.listFromJson(pictures.toString())
-                require(received.size == pictures.length()) { "工具图片不完整或超限，请分批重试" }
+                val expected = (0 until pictures.length()).count { index ->
+                    val item = pictures.optJSONObject(index) ?: return@count false
+                    val type = item.optString("mediaType")
+                    val data = item.optString("base64")
+                    type in ChatImage.KINDS && data.isNotEmpty() && data.length <= ChatImage.MAX_BASE64_CHARS
+                }
+                require(pictures.length() <= ChatImage.MAX_PER_MESSAGE && received.size == expected) { "工具图片不完整或超限，请分批重试" }
                 images.set(received)
                 return packet.getString("text")
             }
