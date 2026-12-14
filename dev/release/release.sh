@@ -348,12 +348,43 @@ desktop_data_directory() {
     wslpath -u "$windows"
 }
 
+# Build one small inventory on the filesystem that owns the release receipts.
+# Only a sealed install reaches here, after the desktop and phone update both succeeded.
+retire_windows_bundles() {
+    local script="$ROOT/dev/release/windows-retention.ps1" channel="$1" release="$2" manifest="$3"
+    [ -f "$script" ] || return 0
+    [ "$INSTALLED_RELEASE" = "$release" ] && [ -n "$manifest" ] || return 1
+    python3 -B - "$STATE" "$channel" <<'PY' |
+import json, sys
+from pathlib import Path
+state,channel = Path(sys.argv[1]),sys.argv[2]
+records = []
+for root,quick in ((state/channel,False),(state/"internal"/"quick",True)):
+    for path in root.glob("*/windows-receipt.json"):
+        if path.parent.name.startswith("."): continue
+        receipt=json.loads(path.read_bytes())
+        if receipt.get("channel")!=channel: continue
+        record=path.with_name("candidate.json" if quick else "seal.json")
+        if not record.is_file(): continue
+        owner=json.loads(record.read_bytes())
+        digest=owner["windows"]["sha256"] if quick else owner["windows"]
+        if owner["channel"]!=channel or (quick and not owner.get("quick")) or digest!=receipt["packageSha256"]: continue
+        records.append(dict(releaseId=receipt["releaseId"],manifestSha256=receipt["manifestSha256"],
+                            code=0 if quick else owner["code"]))
+print(json.dumps(records))
+PY
+        "$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+            -File "$(wslpath -w "$script")" "$channel" "$release" "$manifest"
+}
+
 place_update_files() {
-    local channel="$1" version="$2" install_name="$3" data
+    local channel="$1" version="$2" install_name="$3" release="$4" manifest="$5" data
     data="$(desktop_data_directory "$install_name")" || die "cannot read the desktop data directory"
     python3 -B "$ROOT/dev/release/update_placement.py" --seal "$(seal_path "$channel" "$version")" \
         --source "$STATE/$channel/$version" --destination "$data/updates/$channel" ||
         die "cannot place the phone update files"
+    retire_windows_bundles "$channel" "$release" "$manifest" ||
+        say "warning: Windows bundle cleanup incomplete; installation succeeded"
 }
 
 desktop_probe() {
@@ -486,7 +517,7 @@ PY
             INSTALLED_RELEASE="$release"
             say "install: skipped ($release is installed and running)"
             if [ "$source" = sealed ]; then
-                place_update_files "$channel" "$version" "$install_name"
+                place_update_files "$channel" "$version" "$install_name" "$sealed_release" "$sealed_manifest"
                 rm -f "$STATE/$channel/try.json"
             fi
             return 0
@@ -540,7 +571,7 @@ PY
     )" || exit 1
     INSTALLED_RELEASE="$install_release"
     if [ "$source" = sealed ]; then
-        place_update_files "$channel" "$version" "$install_name"
+        place_update_files "$channel" "$version" "$install_name" "$sealed_release" "$sealed_manifest"
         rm -f "$STATE/$channel/try.json"
     fi
 }

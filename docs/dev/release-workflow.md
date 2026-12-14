@@ -20,6 +20,31 @@ bash dev/release/release.sh ship CHANNEL VERSION
 
 从 PowerShell 7 或编辑器启动 WSL 时，Windows PowerShell 5.1 可能继承不兼容的模块路径。发布入口、隔离构建和独立验收通过同一个环境函数清空传入 Windows 子进程的 `PSModulePath`，由目标 PowerShell 加载自己的模块，保留其他转发项。不改用户和系统环境。预检在解析脚本前用 `Get-FileHash` 实算 SHA-256，缺少命令时直接报告，不等到 Windows 打包后才发现。
 
+## Windows 旧程序包回收
+
+装好新版、电脑确认它正在运行、手机更新文件也放好之后，才检查旧程序包。保留当前版和本机上一个封存版。即使两次正式安装之间试装了好几次，试装也不会挤掉这个回退位置。回装旧版时额外保留较新的封存版。
+
+```mermaid
+stateDiagram-v2
+  state "检查旧包" as Inspect
+  state "保持原样" as Kept
+  state "待回收" as Eligible
+  state "已回收" as Removed
+  state "已告警" as Warned
+  [*] --> Inspect
+  Inspect --> Kept: WR01 受保护或归属不明
+  Inspect --> Eligible: WR02 旧包归属已确认
+  Eligible --> Removed: WR03 校验通过并移除
+  Eligible --> Warned: WR04 校验或移除失败
+  Kept --> [*]
+  Removed --> [*]
+  Warned --> [*]
+```
+
+按同一渠道的封存和快速候选回执核对发布 ID、清单摘要，按封存构建号选回退版本。持有安装锁时再次检查安装记录。待恢复、正在运行、没有可靠回执或不属于本渠道的包原样保留。旧包须通过完整文件校验，配套修复 ZIP 如存在也须通过校验。遇到链接、额外文件或校验失败，告警并跳过。只处理当前安装目录下的 `bundles` 与 `repair-cache`，不动个人库、更新目录和发布归档。回收异常不改变安装结果。
+
+隔离验收运行 `node --test dev/checks/dev/release/windows-retention.test.mjs`，以旧程序目录和对应修复包的实际存留情况验证 WR01–WR04。
+
 ## 先装本机、再跑门禁（试装）
 
 有时你更想先用上这次改动的桌面版，再等完整门禁的结论。运行：
