@@ -7,14 +7,33 @@ param(
     [switch]$Stop
 )
 $ErrorActionPreference = 'Stop'
+function Resolve-ReductionCodex([string]$Configured) {
+    if ($Configured -and (Test-Path -LiteralPath $Configured -PathType Leaf)) { return $Configured }
+    # Codex updates rotate the version directory. Only follow a managed installation.
+    $root = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
+    if ($Configured -and !$Configured.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { return }
+    if (!(Test-Path -LiteralPath $root -PathType Container)) { return }
+    $files = Get-ChildItem -Path (Join-Path $root '*\codex.exe') -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending
+    foreach ($file in $files) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+        if ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match '^CN="OpenAI OpCo, LLC",') {
+            return $file.FullName
+        }
+    }
+}
 function Start-InstalledReduction {
     param([string]$InstallDir, $config, [bool]$Panel, [bool]$BackendOnly, [bool]$CheckSandbox, [bool]$Stop)
     $Port = [int]$config.BackendPort
     $runtimeEnvironment = @{REDUCTION_WINDOWS_PACKAGE_ID = $config.Package.releaseId}
     $variables = @{ConfigDir='REDUCTION_CONFIG_DIR';DataDir='REDUCTION_DATA_DIR';CodexHome='REDUCTION_CODEX_HOME';
-        CodexExe='REDUCTION_CODEX_EXE';ModelCatalog='REDUCTION_MODEL_CATALOG';ProjectRoot='REDUCTION_ROOT'}
+        ModelCatalog='REDUCTION_MODEL_CATALOG';ProjectRoot='REDUCTION_ROOT'}
     foreach ($field in $variables.Keys) {
         if ($config.$field) { $runtimeEnvironment[$variables[$field]] = $config.$field }
+    }
+    if (!$Stop) {
+        $codex = Resolve-ReductionCodex $config.CodexExe
+        if ($codex) { $runtimeEnvironment.REDUCTION_CODEX_EXE = $codex }
     }
     function Read-RuntimeValue([string]$Name) {
         if ($runtimeEnvironment.ContainsKey($Name)) { return $runtimeEnvironment[$Name] }

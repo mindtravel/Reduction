@@ -47,18 +47,15 @@ internal class LocalAgentTool private constructor(
         fun forTicket(project: String, draft: File, sandbox: WorkspaceSandbox, access: WorkspaceCommandAccess,
                       signal: CancelSignal, assigned: () -> Boolean, grant: () -> TicketGrant,
                       started: (() -> Unit)? = null, env: Map<String,String> = System.getenv()): LocalAgentTool? {
-            if (project.isBlank() || project == "*" || project != env["REDUCTION_LOCAL_AGENT_PROJECT"] ||
-                sandbox.readsRestricted || !assigned()) return null
+            if (!LocalAgent.enabled(project,env) || sandbox.readsRestricted || !assigned()) return null
             val original = grant()
             if (!original.permitsGroup("workspace.mutate") || !original.workspace.permitsTool("shell") ||
                 !original.workspace.permitsTool("local_agent")) return null
             val current = { assigned() && grant() == original && !signal.isCancelled }
             val runners = LocalAgent.entries.mapNotNull { agent ->
-                val file = env["REDUCTION_${agent.name}_EXE"]?.let(::File) ?: return@mapNotNull null
+                val file = agent.executable(env) ?: return@mapNotNull null
                 val name = agent.name.lowercase()
-                if (!file.isAbsolute || !file.name.equals("$name.exe", ignoreCase = true) ||
-                    !file.isFile || !file.canExecute() || file.canonicalFile != file ||
-                    file.toPath().startsWith(draft.toPath())) return@mapNotNull null
+                if (file.toPath().startsWith(draft.toPath())) return@mapNotNull null
                 name to LocalAgentRunner(sandbox,draft,access,agent,file,current)
             }.toMap()
             if (runners.isEmpty()) return null

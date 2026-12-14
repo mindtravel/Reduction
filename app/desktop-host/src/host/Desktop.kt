@@ -325,9 +325,11 @@ class Desktop(
             (requested == WORKSPACE_HARNESS || requested == "superagent")) {
             "The desktop has one workspace harness"
         }
+        val current = workspacesOwner.currentOrNull()
         return JSONObject().put("kind", WORKSPACE_HARNESS)
+            .put("configuration",current?.agentConfiguration())
             .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", harnessLabel(WORKSPACE_HARNESS))))
-            .put("active", if (workspacesOwner.currentOrNull() == null) JSONObject.NULL else WORKSPACE_HARNESS)
+            .put("active", if (current == null) JSONObject.NULL else WORKSPACE_HARNESS)
     }
 
     /** The label names the harness actually selected, not whichever one used to be the default. */

@@ -109,3 +109,28 @@ enum class CardDeliveryEvidence(val missing: String) {
         return editable
     }
 }
+
+/** Interpret only explicit format requests in human messages, never the worker's promise. */
+private fun requestedCardFormats(text: String, attachedHtml: Boolean): Set<CardDeliveryEvidence> = buildSet {
+    val ask = text.lowercase().replace(Regex("""\s+"""), "")
+    if (Regex("只要文字|只写说明|仅讨论|只讨论|讨论如何|分析如何|只需分析").containsMatchIn(ask)) return@buildSet
+    val card = "卡" in ask || "card" in ask
+    if (("paperhelper" in ask || card && Regex("论文|arxiv|pdf|paper").containsMatchIn(ask)) &&
+        Regex("(中英|英中|双语)(文)?(逐页|分页|对照|并排|左右|标注)|逐页(中英|双语)").containsMatchIn(ask) &&
+        !Regex("不(需要|用|要)(中英|对照|双语)").containsMatchIn(ask))
+        add(CardDeliveryEvidence.PAPER)
+    if ((attachedHtml || Regex("演示|幻灯|ppt|html|动画|slides").containsMatchIn(ask)) &&
+        Regex("卡片?(里|中|内|上)|在card|incard").containsMatchIn(ask) &&
+        Regex("编辑|修改|改字|edit").containsMatchIn(ask) &&
+        !Regex("不(需要|用|要).{0,8}(编辑|播放)|讨论如何|分析如何").containsMatchIn(ask))
+        add(CardDeliveryEvidence.SLIDES)
+}
+
+/** Return the first unsatisfied requirement, leaving ordinary reports alone. */
+fun missingCardDelivery(requests: List<Pair<String, Boolean>>, ids: List<String>,
+                        card: (String) -> Card?, open: (AttachmentId) -> InputStream): String? {
+    val required = requests.flatMap { (text, html) -> requestedCardFormats(text,html) }.toSet()
+    return required.firstOrNull { format ->
+        ids.none { id -> card(id)?.let { format.matches(it,open) } == true }
+    }?.missing
+}

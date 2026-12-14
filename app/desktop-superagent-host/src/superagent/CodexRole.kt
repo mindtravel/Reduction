@@ -4,6 +4,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleMod
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import java.io.File
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -18,23 +19,24 @@ internal class CodexRole(project: String, path: String?, target: String?) {
 
     fun selected(candidate: RoleModel?) = locked || candidate?.provider == PROVIDER
     fun validate(candidate: RoleModel) {
-        require(candidate == RoleModel(PROVIDER,"default")) { "请使用 Codex 订阅的默认模型" }
+        require(candidate.provider == PROVIDER && candidate.reasoningEffort == null &&
+            candidate.model.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}"))) { "Codex 模型名称无效" }
         check(installed) { UNAVAILABLE }
     }
-    fun open(): ModelSession {
+    fun open(model: String): ModelSession {
         check(installed) { UNAVAILABLE }
-        return CodexModelSession(requireNotNull(exe))
+        return CodexModelSession(requireNotNull(exe),model)
     }
 
     companion object {
         const val PROVIDER = "codex-subscription"
         const val UNAVAILABLE = "请选择本机 Windows Codex 程序并使用 ChatGPT 登录"
-        val profile = RoleModelProfile(PROVIDER, emptyMap())
+        fun profile(model: String) = RoleModelProfile(PROVIDER, mapOf(PROVIDER to ModelApi(model=model)))
     }
 }
 
-internal class CodexModelSession(private val executable: File) : ModelSession {
-    override val binding = ModelBinding(CodexRole.PROVIDER, "default", "stdio")
+internal class CodexModelSession(private val executable: File, private val model: String = "default") : ModelSession {
+    override val binding = ModelBinding(CodexRole.PROVIDER, model, "stdio")
     private val lifetime=CancelSignal()
     private var overrides:List<String>?=null
 
@@ -55,7 +57,7 @@ internal class CodexModelSession(private val executable: File) : ModelSession {
         val response = try {
             val flags = overrides ?: withServer(input.cancellation, emptyList(),20) { it.isolationOverrides() }
                 .also { overrides=it }
-            withServer(input.cancellation,flags,180) { it.run(input) }
+            withServer(input.cancellation,flags,180) { it.run(input,model) }
         } catch (_: Exception) {
             lifetime.ensureActive()
             input.cancellation.ensureActive()

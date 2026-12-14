@@ -59,13 +59,15 @@ internal class CodexWire(private val input: BufferedReader, private val output: 
 
     private fun restrictions() = JSONObject().put("environments",JSONArray()).put("approvalPolicy","never")
 
-    fun prepareThread(): String {
+    fun prepareThread(model: String = "default"): String {
         check(isolationOverrides().isEmpty())
         val thread=call(4,"thread/start",restrictions()
+            .putOpt("model",model.takeUnless { it=="default" })
             .put("modelProvider","openai").put("allowProviderModelFallback",false)
             .put("sandbox","read-only").put("ephemeral",true)
             .put("baseInstructions","Respond to the supplied conversation according to its system messages. Return JSON only. For a final reply set text, leave tool empty and set arguments to {} as a string. For one host tool request set tool to its declared name, arguments to a JSON object encoded as a string, and text to empty. Do not execute anything."))
         check(thread.getString("modelProvider")=="openai")
+        check(model=="default" || thread.optString("model")==model) { "Codex 未使用指定模型" }
         val sandbox=thread.getJSONObject("sandbox")
         check(sandbox.getString("type")=="readOnly" && (!sandbox.has("networkAccess") || sandbox.get("networkAccess")==false))
         val identity=thread.getJSONObject("thread")
@@ -76,9 +78,9 @@ internal class CodexWire(private val input: BufferedReader, private val output: 
         return identity.getString("id").also { check(it.isNotBlank()) }
     }
 
-    fun run(request: ModelInput): List<ChatStreamEvent> {
+    fun run(request: ModelInput, model: String = "default"): List<ChatStreamEvent> {
         request.cancellation.ensureActive()
-        val threadId=prepareThread()
+        val threadId=prepareThread(model)
         val context=JSONObject().put("messages",JSONArray(request.messages.map { it.toJson() }))
             .put("tools",JSONArray(request.tools.map { it.toJson() })).put("toolRequirement",request.requirement.name)
         request.cancellation.ensureActive()

@@ -38,6 +38,50 @@ CS01 用指定的本机程序通过标准输入输出启动 [Codex App Server](h
 
 也可以只设置程序路径，在已有的工作区管理入口读取 settings/eval 或 settings/executor，保留原有值和修订号，只将 model 改为 `{"provider":"codex-subscription","model":"default"}` 后按原流程保存。显式指定项目时两种角色都锁定到订阅。订阅不覆盖听写整理、识图、论文翻译等其他模型调用。会话含图片时本次请求停止，不能默默丢掉附件。
 
+## 选定模型和查看状态
+
+在设置的「插件 → Agent」可以分清谁负责派工、谁能接受委托。SuperAgent 负责组织工作。Codex CLI 可用同一份订阅分别承担派工和执行。Claude Code 与 dsh 是可以委托的本机程序，只有在 Windows 配好可执行文件和项目之后才显示已配置。WSL 里的安装不算 Windows 已配置。列表不启动这些程序，不读取对话，也不会把「已配置」说成「登录成功」。
+
+Windows 启动时优先用配置好的程序。如果该位置已经失效，只在用户的 OpenAI Codex 安装目录内寻找签名有效的官方程序。没有可用文件时提示未找到，不改用别人的密钥。
+
+两个角色沿用工作区的模型设置。填入 `codex-subscription` 和指定的模型名（例如 `gpt-6.3-astra`）后，每个新线程先按[官方协议](https://learn.chatgpt.com/docs/app-server)指定模型并核对返回值，成功才交给它本轮文字。选择 `default` 才跟随 CLI 默认值。清空该角色的覆盖即可恢复应用模型。订阅模式仍只支持文字。
+
+```mermaid
+stateDiagram-v2
+  state "读取角色设置" as Reading
+  state "使用已选模型" as Ready
+  state "未发送内容" as Stopped
+  [*] --> Reading
+  Reading --> Ready: CM01 创建指定模型的线程
+  Reading --> Stopped: CM02 返回另一模型
+  Reading --> Stopped: CM03 没有回传模型
+  Ready --> [*]
+  Stopped --> [*]
+```
+
+核对启动请求中的模型、返回的模型和线程 ID。CM02、CM03 必须在发送用户输入前停止。真实账号的协议检查只开两个临时线程，不发送推理请求。
+
+## 设置里的同一份状态
+
+「常规」里的模型表单保存个人库配置。本机任务另选了模型时，标题显示当前选择，展开再说明下面的设置用于个人库。「插件 → Agent」同时显示对应的程序和它正在承担的角色。两处都从同一次运行配置读回。界面不维护第二份程序名单，也不根据程序名字猜登录状态。
+
+```mermaid
+stateDiagram-v2
+  state "读取配置" as Reading
+  state "显示当前任务模型" as Selected
+  state "显示共享模型" as Shared
+  state "状态不可用" as Unknown
+  [*] --> Reading
+  Reading --> Selected: CA01 两角色选用订阅
+  Selected --> Selected: CA02 改变模型与工具配置
+  Selected --> Shared: CA03 清空覆盖
+  Selected --> Unknown: CA04 配置读取失败
+  Shared --> [*]
+  Unknown --> [*]
+```
+
+检查角色标题、Agent 行、工具启用状态和刷新后的旧值消失，表单草稿始终不变。配置源是执行时选择模型的函数和组装本机助手工具时读取的程序、项目设置。工单自身还要通过权限及登录检查。
+
 ## 请求状态
 
 ```mermaid

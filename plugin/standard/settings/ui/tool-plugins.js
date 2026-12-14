@@ -10,7 +10,42 @@ const mikaDefaultUrl = `http://127.0.0.1:${
 const penAutoStartLabel = 'M6 落笔自动启动';
 const desktopClient = document.documentElement.classList.contains('desktop-client');
 
-async function readWorkspaceHarnesses() {
+function showTaskModels(roles) {
+  for(const panel of document.querySelectorAll('[data-model-role]')){
+    const shared=panel.querySelector('.plugin-status');
+    const current=roles?.[panel.dataset.modelRole];
+    if(!shared)continue;
+    let label=panel.querySelector('[data-harness-model]');
+    if(!label){
+      label=element('span','plugin-status');
+      label.dataset.harnessModel='';
+      shared.after(label);
+      const help=element('p','settings-help');
+      help.textContent='本机任务使用上方模型。下面是个人库的共享配置。';
+      help.dataset.harnessHelp='';
+      panel.querySelector('summary').after(help);
+    }
+    shared.hidden=roles===null || Boolean(current?.override);
+    label.hidden=!shared.hidden;
+    label.textContent=roles===null?'任务配置暂时不可用':shared.hidden?
+      (current.model || current.provider)+(current.configured?'':' · 未配置'):'';
+    panel.querySelector('[data-harness-help]').hidden=!current?.override;
+  }
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+let readingHarness;
+export function readWorkspaceHarnesses(){
+  return readingHarness ??= readHarness().finally(()=>{readingHarness=undefined;});
+}
+
+async function readHarness() {
   try {
     const response = await fetch('/task-harness', {
       method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
@@ -22,13 +57,27 @@ async function readWorkspaceHarnesses() {
     const ids = new Set(value.providers.map(item => item.id));
     if (ids.size !== value.providers.length || !ids.has(value.kind) ||
         value.active !== null && !ids.has(value.active)) throw Error();
-    return value.providers.map(({id, label}) => ({
+    const {roles,tools=[]}=value.configuration || {};
+    showTaskModels(roles);
+    const harnesses=value.providers.map(({id, label}) => ({
       id, kind:'harness', name:label, mark:'SA', readOnly:true,
       description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',
       availability:value.active === id ? '已运行' : value.kind === id ? '已选用，尚未启动' : '可选用',
       enabled:value.active === id,
     }));
-  } catch { /* Display the rest of the catalog if the workspace-status route is unavailable. */ }
+    for(const tool of tools){
+      const selected=Object.entries(roles || {}).filter(([,role])=>tool.provider && role.provider===tool.provider);
+      const jobs=selected.map(([id])=>id==='assistant'?'派工':'执行').join('、');
+      const models=[...new Set(selected.map(([,role])=>role.model))];
+      const status=!tool.installed?'未配置 Windows 程序':tool.enabled?'已配置':'未启用';
+      const active=selected.length && selected.every(([,role])=>role.configured);
+      harnesses.push({id:'local-'+tool.id,kind:'agent',name:tool.name,mark:tool.name.slice(0,2),readOnly:true,
+        availability:jobs?(active?jobs+' · '+models.join(' / '):'所选程序不可用'):status,
+        description:(jobs?'当前任务模型用于'+jobs+'。':'')+'独立命令行委托'+status+'，执行前核对授权和登录。',
+        enabled:Boolean(active || tool.enabled)});
+    }
+    return harnesses;
+  } catch { showTaskModels(null); }
   return [];
 }
 
@@ -133,13 +182,6 @@ export function bindToolPlugins(section, research, desktop) {
   let busy = false;
   let known = false;
   let gazeStatus;
-
-  function element(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   async function readOrUpdate(change) {
     if (!desktop) {

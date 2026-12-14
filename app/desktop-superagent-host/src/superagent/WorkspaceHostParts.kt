@@ -64,6 +64,7 @@ class WorkspaceHostStorage(
     val toolFactory: ToolFactory,
     /** Stable ID of the unique card at the full path. */
     val cardId: (String) -> String?,
+    val missingCardDelivery: (List<Pair<String,Boolean>>, List<String>) -> String? = { _,_ -> null },
 )
 
 /** Diagnostic spans and observations a workspace records. */

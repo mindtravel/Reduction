@@ -10,8 +10,21 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import org.json.JSONObject
 
-enum class LocalAgent {
-    CODEX, CLAUDE, DSH;
+enum class LocalAgent(val label: String) {
+    CODEX("Codex CLI"), CLAUDE("Claude Code"), DSH("dsh");
+
+    fun executable(env: Map<String,String>): File? {
+        val file = env["REDUCTION_${name}_EXE"]?.let(::File) ?: return null
+        return file.takeIf {
+            it.isAbsolute && it.name.equals("$name.exe",ignoreCase=true) &&
+                it.isFile && it.canExecute() && it.canonicalFile == it
+        }
+    }
+
+    companion object {
+        fun enabled(project: String, env: Map<String,String>) =
+            project.isNotBlank() && project != "*" && project == env["REDUCTION_LOCAL_AGENT_PROJECT"]
+    }
 
     internal fun arguments(task: String): List<String> = when (this) {
         CODEX -> listOf("exec", "--sandbox", "workspace-write", "--", task)

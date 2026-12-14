@@ -43,8 +43,7 @@ class WorkspaceRoleModels(
     private fun selected(runtime: WorkspaceRuntime?, role: SessionRole): RoleModelProfile {
         val override = runtime?.store?.settings()?.let { if (role == SessionRole.orchestrator) it.eval.model else it.executor.model }
         if (codex.selected(override)) {
-            if (!codex.locked) require(override == RoleModel(CodexRole.PROVIDER,"default"))
-            return CodexRole.profile
+            return CodexRole.profile(override?.takeIf { it.provider==CodexRole.PROVIDER }?.model ?: "default")
         }
         val current = configuredRole(role)
         require(current.plugin != CodexRole.PROVIDER) { "Codex 订阅需要在工作区单独启用" }
@@ -52,6 +51,18 @@ class WorkspaceRoleModels(
     }
 
     fun configured(runtime: WorkspaceRuntime?) = configurationProblem(runtime) == null
+
+    fun status(runtime: WorkspaceRuntime): JSONObject {
+        val roles = JSONObject()
+        for ((key,role) in listOf("assistant" to SessionRole.orchestrator,"worker" to SessionRole.worker)) {
+            val profile = selected(runtime,role)
+            val local = profile.plugin == CodexRole.PROVIDER
+            roles.put(key,JSONObject().put("provider",profile.plugin).put("model",profile.model())
+                .put("configured",if (local) codex.installed else !profile.missingApi())
+                .put("override",local || profile != configuredRole(role)))
+        }
+        return roles
+    }
 
     /**
      * The role models a beta chat cannot start without, named for the person. The runtime stays
@@ -101,7 +112,7 @@ class WorkspaceRoleModels(
     fun open(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit): ModelSession =
         SelectingModelSession({ selected(runtime, info.role) }, { selected ->
             val context = diagnostic(info)
-            val model = if (selected.plugin == CodexRole.PROVIDER) codex.open() else {
+            val model = if (selected.plugin == CodexRole.PROVIDER) codex.open(selected.model()) else {
                 check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
                 val api = selected.api()
                 diagnostics.register(api?.key.orEmpty(), context)

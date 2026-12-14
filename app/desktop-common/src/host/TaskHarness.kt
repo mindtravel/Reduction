@@ -43,4 +43,6 @@ interface TaskHarness : AutoCloseable {
 
     /** The engine that answers chat for this instance, or null to keep the host's normal engine. */
     fun conversation(): ChatEngine? = null
+    /** Effective local selections for settings. Never expose paths, prompts or account data. */
+    fun agentConfiguration(): JSONObject = JSONObject()
 }

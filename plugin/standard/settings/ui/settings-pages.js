@@ -1,5 +1,5 @@
 import { importArxiv, importPaperHelper, pendingPaperHelperImport, retryPaperHelperImport } from '../../plugins/paperhelper-import.js';
-import { bindPhoneAudio, bindToolPlugins } from './tool-plugins.js';
+import { bindPhoneAudio, bindToolPlugins, readWorkspaceHarnesses } from './tool-plugins.js';
 
 const sheet=document.getElementById('settingsSheet');
 const body=sheet.querySelector('.sheet-body');
@@ -71,9 +71,15 @@ plugins.querySelector('.catalog-switch').onchange=event=>{
 plugins.querySelector('[data-phone-plugins]').hidden=desktop;
 const refreshPlugins=bindToolPlugins(plugins,research,desktop);
 if (!desktop) bindPhoneAudio(general,sheet);
-if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
-  if (plugins.getClientRects().length) refreshPlugins();
-});
+if (desktop) {
+  const syncHarness=()=>{
+    if(sheet.classList.contains('hidden'))return;
+    if(!plugins.hidden)refreshPlugins();
+    else if(!general.hidden)readWorkspaceHarnesses();
+  };
+  window.addEventListener('reduction-task-harness-changed',syncHarness);
+  window.addEventListener('focus',syncHarness);
+}
 const microphones=plugins.querySelector('[data-windows-microphones]');
 const microphone=microphones.querySelector('select');
 const microphoneStatus=microphones.querySelector('[role="status"]');
@@ -192,9 +198,12 @@ function select(index){
   });
   body.scrollTop=0;
   if(index===1)refreshPluginPage();
+  else if(index===0 && desktop && !sheet.classList.contains('hidden'))readWorkspaceHarnesses();
 }
 new MutationObserver(()=>{
-  if(!sheet.classList.contains('hidden') && !plugins.hidden)refreshPluginPage();
+  if(sheet.classList.contains('hidden'))return;
+  if(!plugins.hidden)refreshPluginPage();
+  else if(desktop && !general.hidden)readWorkspaceHarnesses();
 }).observe(sheet,{attributes:true,attributeFilter:['class']});
 tabs.onkeydown=event=>{
   const i=buttons.indexOf(event.target);

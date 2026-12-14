@@ -27,6 +27,10 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.missingCardDelivery
+import com.mindtravel.reduction.plugin.tool.workspace.LocalAgent
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.CodexRole
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
@@ -320,6 +324,9 @@ internal class DesktopSuperAgent(
                 repository = repository,
                 toolFactory = factory,
                 cardId = { name -> cards.findCards(name).singleOrNull { it.name == name }?.id },
+                missingCardDelivery = { requests, ids ->
+                    missingCardDelivery(requests, ids, { storage.originals.card(CardId(it)) }, storage.originals::openOriginal)
+                },
             ),
             diagnostics = WorkspaceHostDiagnostics(
                 span = { diagnostic(it) },
@@ -644,6 +651,20 @@ internal class DesktopSuperAgent(
     override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
                                target: String, notify: Boolean, authority: WorkspaceAuthorization?) =
         AssistantToolsBinding(emptyList()) { it }
+
+    override fun agentConfiguration(): JSONObject {
+        val context = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id }
+        val env = System.getenv()
+        val enabled = LocalAgent.enabled(beta.id,env)
+        val agents = LocalAgent.entries.map { agent ->
+            val installed = agent.executable(env) != null
+            JSONObject().put("id",agent.name.lowercase()).put("name",agent.label)
+                .put("installed",installed).put("enabled",installed && enabled)
+                .put("provider",if (agent == LocalAgent.CODEX) CodexRole.PROVIDER else null)
+        }
+        return JSONObject().put("tools",JSONArray(agents))
+            .put("roles",context?.let { it.host.roleStatus(it.runtime) })
+    }
 
     override fun conversation(): ChatEngine? {
         val host = conversationHost ?: return null

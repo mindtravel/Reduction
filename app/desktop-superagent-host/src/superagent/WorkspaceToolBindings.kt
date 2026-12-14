@@ -36,7 +36,6 @@ import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.validateModelCalls
 import com.mindtravel.reduction.data.storage.library.MessageId
-import com.mindtravel.reduction.runtime.api.materials.CardId
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
@@ -74,6 +73,7 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal, ((Ticket, String) -> Unit)?) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val cardId: (String) -> String?,
+    private val missingCardDelivery: (List<Pair<String,Boolean>>, List<String>) -> String?,
     /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
     /** The ticket's workspace names; empty means the ticket named none. */
@@ -125,9 +125,9 @@ internal class WorkspaceToolBindings(
                     active()
                     // Trigger.text may be a delegated brief. Only the original user message fixes the format.
                     val origins = materialTriggers(runtime,info).filter { it.human }
-                    val required = originalStore.transaction {
+                    val requests = originalStore.transaction {
                         check(libraryId.value == binding.libraryId)
-                        origins.flatMap { trigger ->
+                        origins.map { trigger ->
                             val id = trigger.meta["originMessageId"] as? String
                             val original = id?.let { message(MessageId(it)) }
                             val named = (trigger.meta["attachments"] as? List<*>).orEmpty()
@@ -135,17 +135,10 @@ internal class WorkspaceToolBindings(
                                 val name = (file as? Map<*, *>)?.get("name") as? String
                                 name?.endsWith(".html",true)==true || name?.endsWith(".htm",true)==true
                             }
-                            requestedCardFormats(original?.content ?: trigger.text,deck)
-                        }.toSet()
-                    }
-                    for (format in required) {
-                        val found = items.any { item ->
-                            val id = item.cardId ?: return@any false
-                            val card = originalStore.card(CardId(id)) ?: return@any false
-                            format.matches(card, originalStore::openOriginal)
+                            (original?.content ?: trigger.text) to deck
                         }
-                        if (!found) throw ReportDeliverables.Refused(format.missing)
                     }
+                    missingCardDelivery(requests,items.mapNotNull { it.cardId })?.let { throw ReportDeliverables.Refused(it) }
                     active()
                 }
             }) { items ->
