@@ -101,7 +101,7 @@ stateDiagram-v2
   Pending --> Pending: AU06 同一连接加入等待
   Pending --> Ready: AU07 服务完成登录并核验通过
   Pending --> Fault: AU08 登录启动失败或核验失败
-  Pending --> End: AU09 取消超时或撤权
+  Pending --> End: AU09 取消、超时、撤权或仍需本人授权
   Ready --> [*]
   Fault --> [*]
   End --> [*]

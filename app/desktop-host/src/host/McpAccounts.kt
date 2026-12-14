@@ -108,7 +108,7 @@ internal class McpAccounts(
                     observe("AU02", "Needed")
                     if (reply.optBoolean("loginStarted")) {
                         observe("AU04", "Pending"); if (joined) observe("AU06", "Pending")
-                        when (identity) { "ready" -> observe("AU01", "Ready"); "required", "cancelled", "changed" -> observe("AU09", "End"); else -> observe("AU08", "Fault") }
+                        when (identity) { "ready" -> observe("AU07", "Ready"); "required", "cancelled", "changed" -> observe("AU09", "End"); else -> observe("AU08", "Fault") }
                     } else observe("AU05", "End")
                 }
                 else -> observe("AU03", "Fault")
