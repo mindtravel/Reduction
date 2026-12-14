@@ -7,7 +7,8 @@ import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.runtime.api.audio.WavCapture
 import java.io.ByteArrayOutputStream
 
-class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 * 1024 * 1024) : WavCapture {
+class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 * 1024 * 1024,
+                  private val sessions: AndroidAudioSessionCoordinator? = null) : WavCapture {
     private val pcm = ByteArrayOutputStream()
 
     @Volatile
@@ -29,9 +30,23 @@ class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 
             ++generation
         }
         completedAudio = null
+        val handoff = sessions?.let { it.beginManualInput() ?: return false }
         recording = true
+        var started = false
+        try {
+            started = startCapture(take, onFailure)
+            if (started && handoff != null) capture.onResourceReleased { handoff.close() }
+            return started
+        } finally {
+            if (!started) {
+                recording = false
+                handoff?.close()
+            }
+        }
+    }
 
-        val started = capture.start(
+    private fun startCapture(take: Long, onFailure: (String) -> Unit): Boolean =
+        capture.start(
             route = PcmInput.Route.BUILT_IN,
             onFrame = { frame ->
                 val exceeded = synchronized(pcm) {
@@ -59,9 +74,6 @@ class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 
                 onFailure(message)
             }
         )
-        if (!started) recording = false
-        return started
-    }
 
     override fun stopRecording(): ByteArray? {
         if (!recording && !capture.isRunning()) return null

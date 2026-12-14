@@ -102,7 +102,7 @@ class WakeWordService : Service() {
     }
 
     private var listeningPhrase = "Hi Reduction"
-    private var detector: WakeWordDetector? = null
+    @Volatile private var detector: WakeWordDetector? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val routeWorker = Executors.newSingleThreadExecutor()
@@ -115,8 +115,25 @@ class WakeWordService : Service() {
     @Volatile private var destroyed = false
     private var changingRoute = false
     private var routeGeneration = 0
+    private val sessions by lazy { AppCore.get(this).audioSessions }
+    private val manualInput: (Boolean) -> Unit = { active ->
+        if (active) {
+            detector?.stop()
+            WarmHeadsetInput.close()
+            AppCore.get(this).headsetMic.release(HeadsetMicController.User.WAKE)
+        } else main.post {
+            if (started && !destroyed && !paused && !sessions.manualActive) {
+                ++routeGeneration
+                changingRoute = false
+                route.close()
+                refreshRoute(retry = true)
+                if (!changingRoute) startDetector()
+            }
+        }
+    }
+
     private fun refreshRoute(retry: Boolean = false) {
-        if (started && !destroyed) route.refresh(settings.load().headsetMicEnabled, retry)
+        if (started && !destroyed && !sessions.manualActive) route.refresh(settings.load().headsetMicEnabled, retry)
     }
 
     private fun switchCapture(input: WakeMicrophone.Input) {
@@ -125,7 +142,7 @@ class WakeWordService : Service() {
         detector?.stop()
         routeWorker.execute {
             WarmHeadsetInput.close()
-            if (!destroyed && input == WakeMicrophone.Input.HEADSET) WarmHeadsetInput.open(applicationContext, AppCore.get(this).audioSessions)
+            if (!destroyed && !sessions.manualActive && input == WakeMicrophone.Input.HEADSET) WarmHeadsetInput.open(applicationContext, AppCore.get(this).audioSessions)
             main.post {
                 if (!destroyed && generation == routeGeneration) {
                     changingRoute = input == WakeMicrophone.Input.CONNECTING
@@ -139,6 +156,7 @@ class WakeWordService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        sessions.onManualInput = manualInput
         isRunning = true
         createChannel()
         unwatch = HeadsetMicController.watchHeadsets(this) { refreshRoute() }
@@ -188,6 +206,7 @@ class WakeWordService : Service() {
     }
 
     private fun startDetector() {
+        if (sessions.manualActive || destroyed || paused) return
         updateNotification("正在监听“$listeningPhrase”")
         val current = detector ?: WakeWordDetector(
             capture = AppCore.get(this).microphone(AudioSessionPolicy.Owner.WAKE),
@@ -294,6 +313,7 @@ class WakeWordService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        if (sessions.onManualInput === manualInput) sessions.onManualInput = null
         unwatch?.invoke()
         scope.cancel()
         route.close()

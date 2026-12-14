@@ -45,6 +45,7 @@ plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
 <input type="file" accept=".json,application/json" hidden data-capability-file>`;
 authors.innerHTML=`<h2><a href="https://github.com/mindtravel/Reduction" target="_blank" rel="noopener noreferrer">Reduction</a></h2>
 <p>用语音让AI辅助一切</p>
+<p><a href="https://ai.7-sunday.com/Reduction/" target="_blank" rel="noopener noreferrer">Reduction 官网 · 功能演示与下载 ↗</a></p>
 <h2>开发团队</h2><h2>北京大学数据结构实验室</h2>
 <h2>朋友的项目</h2>
 <h3><a href="https://github.com/csdiyfree/PaperHelper" target="_blank" rel="noopener noreferrer">PaperHelper</a> by csdiyfree</h3>

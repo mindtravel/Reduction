@@ -231,7 +231,7 @@ internal class WakeMicrophone(
 
     /** Device callbacks and service commands enter on the main thread. */
     fun refresh(preferHeadset: Boolean, resume: Boolean = false) {
-        val device = if (preferHeadset) headset.refreshDevice() else null
+        val device = if (headset.wantsHeadset(preferHeadset)) headset.refreshDevice() else null
         val replaced = target != device
         if (replaced || (resume && device != null && connecting == null && !headset.ready(HeadsetMicController.User.WAKE))) {
             connecting?.cancel()
@@ -267,6 +267,7 @@ internal class WakeMicrophone(
         connecting?.cancel()
         connecting = null
         target = null
+        input = Input.PHONE
         headset.release(HeadsetMicController.User.WAKE)
     }
 

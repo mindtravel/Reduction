@@ -17,7 +17,6 @@ import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.runtime.api.audio.PcmInput.Route
-import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Blocker
 import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Intent
 import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Owner
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,8 +37,6 @@ internal class PcmCapture(
         private const val FRAME_SAMPLES = SAMPLE_RATE / 10
         private val COUNTER = AtomicInteger()
     }
-
-    private val captureId = "capture-${COUNTER.incrementAndGet()}"
 
     @Volatile
     private var record: AudioRecord? = null
@@ -97,7 +94,8 @@ internal class PcmCapture(
             Route.COMMUNICATION -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
             else -> MediaRecorder.AudioSource.MIC
         }
-        val current = ++generation
+        val current = COUNTER.incrementAndGet()
+        generation = current
         releaseFailed = false
         if (preferredInput == null && allowShared && WarmHeadsetInput.available) {
             running = true
@@ -116,7 +114,7 @@ internal class PcmCapture(
         }
         // The shared warm stream already owns the coordinator input lease. A direct
         // recorder is the resource, so it asks the same boundary before opening.
-        val requestId = "$captureId-$current"
+        val requestId = "capture-$current"
         val intent = Intent(owner, requestId, current.toLong(), route.name, resumable = owner == Owner.WAKE)
         if (sessions != null && !sessions.grantInput(intent)) {
             running = false
@@ -125,8 +123,18 @@ internal class PcmCapture(
         leaseRequestId = requestId
         running = true
         resourceWorkers.incrementAndGet()
-        worker = Thread { loop(current, requestId, source, preferredInput, onFrame, onFailure) }
-            .also { thread -> try { thread.start() } catch (failure: Throwable) { resourceWorkers.decrementAndGet(); throw failure } }
+        try {
+            val thread = Thread { loop(current, requestId, source, preferredInput, onFrame, onFailure) }
+            worker = thread
+            thread.start()
+        } catch (failure: Throwable) {
+            running = false
+            worker = null
+            resourceWorkers.decrementAndGet()
+            sessions?.finishInput(requestId, current.toLong())
+            notifyReleased()
+            throw failure
+        }
         return true
     }
 
@@ -151,7 +159,7 @@ internal class PcmCapture(
 
     override fun cancel() {
         requestStop()
-        generation++
+        generation = 0
         record?.let { runCatching { it.stop() } }
         if (Thread.currentThread() !== worker) {
             worker?.let { runCatching { it.join(1_500) } }
@@ -266,13 +274,13 @@ internal class PcmCapture(
             }
             resourceWorkers.decrementAndGet()
             // Only after AudioRecord is gone may the coordinator treat the old handle as released.
-            sessions?.inputReleased(current.toLong())
+            if (releaseFailed) sessions?.cancelInput(requestId)
+            else sessions?.finishInput(requestId, current.toLong())
             notifyReleased()
             if (Thread.currentThread() === worker) worker = null
         }
 
         if (errorMessage != null && current == generation) {
-            if (sessions != null) sessions.inputRejected(requestId, current.toLong(), Blocker.READ_FAILURE)
             onError(errorMessage)
         }
     }

@@ -209,7 +209,7 @@ class AppCore private constructor(private val context: Context) {
     private val pushToTalk = PushToTalkSession(
         settingsRepository = settingsRepository,
         audioGateway = audioGateway,
-        wavRecorder = WavRecorder(microphone(AudioSessionPolicy.Owner.PUSH_TO_TALK)),
+        wavRecorder = WavRecorder(microphone(AudioSessionPolicy.Owner.PUSH_TO_TALK), sessions = audioSessions),
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
         scope = scope

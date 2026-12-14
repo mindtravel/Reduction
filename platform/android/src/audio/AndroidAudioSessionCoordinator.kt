@@ -73,6 +73,26 @@ class AndroidAudioSessionCoordinator(
     /** Called when an active input lease is preempted, so PTT/turn can end without submitting. */
     @Volatile var onCaptureInterrupted: ((Owner) -> Unit)? = null
 
+    // WavRecorder and the wake service share this handoff. Never wait for a
+    // recorder thread while holding the policy lock that thread needs to exit.
+    @Volatile internal var onManualInput: ((Boolean) -> Unit)? = null
+    private val manual = java.util.concurrent.atomic.AtomicBoolean()
+    internal val manualActive get() = manual.get()
+
+    internal fun beginManualInput(): AutoCloseable? {
+        if (!manual.compareAndSet(false, true)) return null
+        val closed = java.util.concurrent.atomic.AtomicBoolean()
+        val release = AutoCloseable {
+            if (closed.compareAndSet(false, true)) {
+                manual.set(false)
+                onManualInput?.invoke(false)
+            }
+        }
+        try { onManualInput?.invoke(true) }
+        catch (error: Throwable) { release.close(); throw error }
+        return release
+    }
+
     fun denials(): Set<Blocker> = buildSet {
         if (!foregroundAllowed) add(Blocker.FOREGROUND)
         if (!permissionAllowed) add(Blocker.PERMISSION)
@@ -86,17 +106,19 @@ class AndroidAudioSessionCoordinator(
 
     /** Authorise an input start. No handler is opened here; the recorder reports [inputStarted]. */
     fun grantInput(intent: Intent, preconditions: Set<Blocker> = denials()): Boolean = synchronized(lock) {
+        if (intent.owner == Owner.WAKE && manualActive) return false
+        // A synchronous caller that got false will not open a queued request later.
+        if (state[Resource.INPUT].state !in setOf(State.IDLE, State.ENDED, State.WAITING)) return false
         val decision = policy.reduce(state, Event.Request(Resource.INPUT, intent, preconditions))
         state = decision.state
         val lease = state[Resource.INPUT]
-        lease.state == State.CHECKING ||
-            (lease.state == State.ACTIVE && lease.intent?.requestId == intent.requestId)
+        lease.state == State.CHECKING && lease.intent == intent
     }
 
     fun inputStarted(requestId: String, generation: Long, handle: String): Boolean = synchronized(lock) {
         dispatch(Event.Acquired(Resource.INPUT, requestId, generation, handle))
         val lease = state[Resource.INPUT]
-        lease.state == State.ACTIVE && lease.acquiredGeneration == generation
+        lease.state == State.ACTIVE && lease.intent?.requestId == requestId && lease.acquiredGeneration == generation
     }
 
     fun inputRejected(requestId: String, generation: Long, reason: Blocker? = null) = synchronized(lock) {
@@ -107,7 +129,13 @@ class AndroidAudioSessionCoordinator(
         dispatch(Event.PartialAcquire(Resource.INPUT, requestId, generation, handle))
     }
 
-    fun inputReleased(generation: Long) = releaseObserved(Resource.INPUT, generation)
+    /** Once the real worker has exited, even a failed start is a finished attempt. */
+    internal fun finishInput(requestId: String, generation: Long) = synchronized(lock) {
+        val intent = state[Resource.INPUT].intent
+        if (intent?.requestId != requestId || intent.generation != generation) return@synchronized
+        cancelInput(requestId)
+        releaseObserved(Resource.INPUT, generation)
+    }
 
     fun inputSilenced(generation: Long, silenced: Boolean) = silenced(generation, silenced)
 

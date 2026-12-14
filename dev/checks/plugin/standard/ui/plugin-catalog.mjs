@@ -66,6 +66,10 @@ try {
   console.log(machine.verifyCoverage([[{event:'PC01',state:'Tools'}, {event:'PC02',state:'Detail'},
     {event:'PC03',state:'Tools'}, {event:'PC04',state:'Tools'}, {event:'PC05',state:'Tools'}]]));
   if (process.argv[2]) await page.screenshot({path:(desktop?'desktop-':'')+process.argv[2]});
+  await page.locator('[id^="settings-page-tab-"]').filter({hasText:'作者'}).click();
+  const website = page.getByRole('link',{name:/Reduction 官网/});
+  assert.equal(await website.getAttribute('href'),'https://ai.7-sunday.com/Reduction/');
+  assert.equal(await website.getAttribute('target'),'_blank');
   await page.close();
  }
 } finally { await preview.close(); }
