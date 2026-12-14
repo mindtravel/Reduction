@@ -150,6 +150,15 @@ export function decodeModelSettingsConflict(value) {
     return result;
 }
 const replyCard = fields({ title: text, href: text });
+const pointerContext = fields({
+    cardId: nonempty, cardName: nonempty,
+    kind: choice('heading', 'paragraph', 'list-item', 'table', 'table-cell', 'chart', 'image', 'audio', 'video', 'pdf-page', 'slide-page'),
+    text: optional(text),
+    row: optional((v, p) => Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer')),
+    column: optional((v, p) => Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer')),
+    rowLabel: optional(text), columnLabel: optional(text),
+    page: optional((v, p) => Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer'))
+});
 const historyLine = fields({
     id: text, at: integer(0, Number.MAX_SAFE_INTEGER), role: choice('user', 'assistant'), content: text,
     diagnostic: optional(fields({ conversationId: text, originMessageId: text, contentDigest: (value, path) => {
@@ -160,12 +169,14 @@ const historyLine = fields({
     speech: optional(text),
     spoken: optional(text),
     cards: optional(array(replyCard)),
+    pointer: optional(pointerContext),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, cards, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, cards, pointer, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}),
         ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken }),
-        ...(cards === undefined ? {} : { cards })
+        ...(cards === undefined ? {} : { cards }),
+        ...(pointer === undefined ? {} : { pointer: Object.fromEntries(Object.entries(pointer).filter(([, value]) => value !== undefined)) })
     }));
 }
 const count = integer(0, Number.MAX_SAFE_INTEGER);

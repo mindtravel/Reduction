@@ -205,6 +205,10 @@ window.Native = bindNativeEvents({
     pc.handlePcError(id, message);
   },
 
+  onPointerHold(held) {
+    window.dispatchEvent(new CustomEvent('reduction-pointer-hold', {detail: held}));
+  },
+
   onError(id, message) {
     if (id === 'diagnostic-storage') {
       ui.toast(message || '诊断日志保存异常，请检查磁盘并迁移日志。');

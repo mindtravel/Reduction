@@ -43,7 +43,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
                      val speech: String? = null, val spoken: String? = null,
                      val attachments: List<OriginAttachment> = emptyList(),
-                     val cards: List<CardLinks.Link> = emptyList()) {
+                     val cards: List<CardLinks.Link> = emptyList(),
+                     val pointerContext: String? = null) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
         }
@@ -319,7 +320,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
             AttachmentRef(AttachmentId.new(), original.name, original.mime, putBlob(original.bytes.inputStream()))
         }
-        val next = PersonalMessage(id, row.role, row.visible, row.at, attachments)
+        val next = PersonalMessage(id, row.role, row.visible, row.at, attachments, row.pointerContext)
         if (existing != next) put(next)
     }
 
@@ -413,7 +414,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     speech = summary,
                     spoken = meta("history.spoken." + message.id.value) ?: summary,
                     attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) },
-                    cards = cards)
+                    cards = cards,
+                    pointerContext = message.pointerContext)
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {

@@ -15,7 +15,7 @@ export const cardStyles = `
   .card-text-format button:last-child { font:italic 16px Georgia,serif; }
   .card-text-format button[aria-pressed="true"] { background:#494949; }
 
-  .card-picture-selected { outline: 2px solid #548bc9; outline-offset: 2px; }
+  .card-picture-selected, .card-pointer-target, .card-edit-just-changed { outline: 2px solid #548bc9; outline-offset: 2px; }
   .card-caption-add { display:block; border:0; background:transparent; color:inherit; opacity:.7; cursor:pointer; font:inherit; font-size:.85em; }
   figcaption { font-size: .875em; text-align: center; }
   figcaption[contenteditable]:focus { outline:none; min-height:1.5em; }

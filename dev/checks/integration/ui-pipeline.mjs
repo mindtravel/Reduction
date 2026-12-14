@@ -107,6 +107,7 @@ const contractScripts = {
   'card-directory': '../plugin/standard/ui/card-directory-folding.mjs',
   'card-directory-workspaces': '../plugin/standard/ui/card-directory-workspaces.mjs',
   'waiting-questions': '../plugin/standard/ui/waiting-questions.mjs',
+  'mouse-card-context': '../plugin/standard/ui/mouse-card-context.mjs',
   'card-folder-delete': '../plugin/standard/ui/card-folder-delete.mjs',
   'shared-model-settings': '../plugin/standard/settings/shared-model-settings-ui.mjs',
   'voice-service-choice': '../plugin/standard/voice/voice-service-choice-ui.mjs',

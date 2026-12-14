@@ -12,6 +12,7 @@ export const bridgeMethods = {
   saveSettings: ['string', 'string'],
   modelSettingsConflict: ['string', 'string'],
   loadHistory: ['string'],
+  setPointerContext: ['void', 'string'],
   chatPageState: ['boolean', 'string'],
   acknowledgeChatRender: ['boolean', 'string'],
   recordChatDraft: ['boolean', 'string'],
@@ -117,7 +118,7 @@ export type BridgeResult<M extends BridgeMethod> = Field<typeof bridgeMethods[M]
 /** Methods shared by the two JVM desktops and absent from the Android WebView. */
 export const desktopOnlyMethods = [
     'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
-  'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
+  'setPointerContext', 'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
   'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
 ] as const satisfies readonly BridgeMethod[];
 
