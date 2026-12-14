@@ -101,7 +101,6 @@ async function main(){
   await execute('Cleared connection fixture');assert.equal(searchRequests,1);assert.equal(poisonRequests,0);
   assert(modelRequests>0&&workerRounds>=2);
   await saveLocalApi(post,'mika',url+'/mika',tokenFile);
-  await post('/chief/tool-plugins',{id:'mika-phone',enabled:true});
   assert(await host.call('submitText',['exercise saved Mika connection']));
   const deadline=Date.now()+15000;
   while(!mikaAccepted&&Date.now()<deadline){if(error)throw error;await delay(100);}

@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -15,11 +16,11 @@ class DesktopMcpTest {
     @get:Rule val root = TemporaryFolder()
 
     @Test fun picturesBelongOnlyToTheCallThatReturnedThem() {
-        val plugins=ToolPlugins(root.newFolder(),DesktopMcp({true}) { _,_,args,_ ->
+        val plugins=ToolPlugins(root.newFolder(),DesktopMcp({true}, query = { _,_,args,_ ->
             if(args.getString("keyword")=="poster")
-                "RD_MEDIA_V1\n" + """{"text":"note","images":[{"name":"poster","mediaType":"image/png","base64":"iVBORw0KGgo="}]}"""
-            else "RD_MEDIA_V1\n" + """{"text":"text only","images":[{"mediaType":"text/html","base64":"x"}]}"""
-        })
+                McpReply("note", listOf(ChatImage("poster","image/png","iVBORw0KGgo=")))
+            else McpReply("text only")
+        }))
         val registry=plugins.assistantTools(AssistantToolExposure.LOCAL).registry
         fun read(q:String)=registry.executeTool(com.mindtravel.reduction.runtime.api.model.ToolCall(q,"xhs_search_feeds",
             JSONObject().put("keyword",q).toString()),"e-$q","r",null)
@@ -61,16 +62,16 @@ class DesktopMcpTest {
         val server = "xhs"
         val name = "xhs_search_feeds"
         var calls = 0
-        val plugins = ToolPlugins(root.newFolder(), DesktopMcp({ true }) { id, method, args, _ ->
+        var present = true
+        val plugins = ToolPlugins(root.newFolder(), DesktopMcp({ server -> present && server == "xhs" }, query = { id, method, args, _ ->
             calls++
             assertEquals(server, id)
             assertEquals("search_feeds", method)
             assertEquals(setOf("keyword"),args.keySet())
             if (args.getString("keyword") == "offline") throw ToolProblem("unavailable","未连接")
-            "露营笔记"
-        })
+            McpReply("露营笔记")
+        }))
         fun voice() = plugins.assistantTools(AssistantToolExposure.LOCAL).registry
-        fun toggle(on: Boolean) { plugins.settings(JSONObject().put("id","mcp-xhs").put("enabled",on)) }
         val group = "mcp.xhs.read"
         val input = JSONObject().put("keyword","露营").toString()
         val grant = TicketGrant(groups=plugins.mcpReadGroups()).readOnly()
@@ -89,14 +90,14 @@ class DesktopMcpTest {
         trace += "V03=Returned"
         assertThrows(ToolProblem::class.java) { retained.execute("""{"keyword":"offline"}""") }
         trace += "V05=Offline"
-        toggle(false)
+        present = false
         assertFalse(name in voice())
         assertTrue(catalog.enabled(listOf(name)).isEmpty())
         trace += "V02=Stopped"
         assertThrows(ToolProblem::class.java) { retained.execute(input) }
         assertEquals(3,calls)
         trace += "V04=Stopped"
-        toggle(true)
+        present = true
         assertTrue(name in voice())
         println("MCP_TRACE " + trace.joinToString(" "))
     }

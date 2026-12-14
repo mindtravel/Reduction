@@ -1,0 +1,102 @@
+package com.mindtravel.reduction.app.desktophost.host
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class McpInstallTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    private fun createPlugins(mode: () -> String, nodePresent: Boolean = true): Pair<ToolPlugins, MutableList<String>> {
+        val root = temporary.newFolder()
+        val home = File(root, "install").apply { mkdirs() }
+        val accounts = File(root, "accounts").apply { mkdirs() }
+        val node = File(root, "node/node.exe").apply { parentFile.mkdirs(); writeText("fixture") }
+        if (nodePresent) {
+            File(root, "node/npm.cmd").writeText("fixture")
+            File(home, "node_modules/@modelcontextprotocol/sdk").mkdirs()
+        }
+        val paths = McpPaths(home, accounts, if (nodePresent) node else null)
+        val trace = mutableListOf<String>()
+        var catalog: List<JSONObject> = emptyList()
+        val installer = McpInstaller(paths, env = mapOf("PATH" to "")) { command, _, _ ->
+            val manifest = File(command[command.indexOf("-ManifestPath") + 1])
+            val selection = mode()
+            if (selection == "failed") {
+                McpScriptOutcome(1, """{"ok":false,"code":"download_failed"}""")
+            } else {
+                val assets = JSONObject(manifest.readText()).optJSONArray("assets")
+                if (assets != null) for (i in 0 until assets.length()) {
+                    val path = File(assets.getJSONObject(i).getString("path"))
+                    path.parentFile.mkdirs()
+                    path.writeText("fixture")
+                }
+                File(home, "node_modules/@modelcontextprotocol/sdk/package.json").apply {
+                    parentFile.mkdirs(); writeText("{}")
+                }
+                for (module in listOf("@modelcontextprotocol/server-everything", "@softeria/ms-365-mcp-server")) {
+                    File(home, "node_modules/$module/package.json").apply { parentFile.mkdirs(); writeText("{}") }
+                }
+                McpScriptOutcome(0, """{"ok":true,"state":"installed"}""")
+            }
+        }
+        val desktop = DesktopMcp(
+            installCheck = { server ->
+                val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
+                    ?.optJSONObject("mcpServer")
+                declaration != null && paths.installed(declaration)
+            },
+            query = { _, _, _, _ -> McpReply("") },
+            onCatalog = { catalog = it },
+            installer = installer
+        )
+        return ToolPlugins(root, desktop) to trace
+    }
+
+    @Test fun installationStatesComeFromHostReceiptsAndStorage() {
+        var mode = "failed"
+        val (plugins, trace) = createPlugins({ mode })
+        val before = plugins.settings(JSONObject()).getJSONArray("plugins").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject)
+        }
+        val row = before.single { it.getString("id") == "mcp-xhs" }
+        assertFalse(row.getBoolean("installed"))
+        assertFalse(row.getBoolean("enabled"))
+
+        trace += "I01=Installing"
+        val failure = runCatching { plugins.settings(JSONObject().put("action", "install-mcp").put("id", "mcp-xhs")) }
+        assertTrue(failure.isFailure)
+        trace += "I04=Failed"
+        val afterFailure = plugins.settings(JSONObject()).getJSONArray("plugins").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "mcp-xhs" }
+        }
+        assertFalse(afterFailure.getBoolean("installed"))
+
+        mode = "ok"
+        trace += "I05=Installing"
+        val installed = plugins.settings(JSONObject().put("action", "install-mcp").put("id", "mcp-xhs"))
+        val xhs = installed.getJSONArray("plugins").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "mcp-xhs" }
+        }
+        assertTrue(xhs.getBoolean("installed"))
+        assertTrue(xhs.getBoolean("enabled"))
+        trace += "I02=Installed"
+        println("INSTALL_TRACE " + trace.joinToString(" "))
+    }
+
+    @Test fun missingNodeNamesTheOfficialDownloadWithoutTryingWsl() {
+        val (plugins, trace) = createPlugins({ "ok" }, nodePresent = false)
+        trace += "I01=Installing"
+        val failure = runCatching { plugins.settings(JSONObject().put("action", "install-mcp").put("id", "mcp-demo")) }
+        val error = failure.exceptionOrNull() as McpInstallFailure
+        assertEquals("需要安装 Node.js", error.message)
+        assertEquals("https://nodejs.org/en/download", error.url)
+        trace += "I03=Failed"
+        println("INSTALL_TRACE " + trace.joinToString(" "))
+    }
+}

@@ -78,11 +78,13 @@ export async function verifyToolPlugins(firstHost, restart) {
     const gazeIds = ['eyegestures','eyetrax','webgazer'];
     assert.deepEqual(catalog.filter(p=>p.exclusiveGroup === 'gaze').map(p=>p.id).sort(),gazeIds);
     assert.deepEqual(catalog.filter(p=>!p.exclusiveGroup).map(p=>p.id).sort(),
-      ['alphaxiv','arxiv','card','github','mika-phone','pen-annotation','pen-input','zhihu']);
+      ['alphaxiv','arxiv','card','github','mcp-demo','mcp-outlook','mcp-rss','mcp-xhs','mika-phone','pen-annotation','pen-input','zhihu']);
     assert(catalog.some(p=>p.id === 'card' && p.name === 'CARD' && p.builtIn && p.enabled));
     assert.equal(await page.$(switchFor('card')),null);
     await checkCatalogLayout(page,catalog);
-    for (const plugin of catalog.filter(p=>!p.builtIn)) await checked(page,plugin.id,plugin.enabled);
+    for (const id of ['zhihu','arxiv','github','alphaxiv','mika-phone','pen-input','pen-annotation','mcp-xhs','mcp-demo','mcp-outlook','mcp-rss']) {
+      assert.equal(await page.$(switchFor(id)),null,id+' must not have a per-plugin switch');
+    }
     await openTab(page,host);
     const autoStart = '[data-tool-plugin="pen-input"] [data-pen-auto-start]';
     async function checkAutoStart(view, selected, disabled) {
@@ -93,23 +95,12 @@ export async function verifyToolPlugins(firstHost, restart) {
       const pen = (await host.post('/chief/tool-plugins',{})).plugins.find(plugin=>plugin.id==='pen-input');
       assert.equal(pen.autoStart,selected);
     }
-    await checkAutoStart(page,false,true);
-    for (const [id,kind] of [['pen-input','device'],['pen-annotation','skill']]) {
-      assert.equal(await page.$eval('[data-tool-plugin="'+id+'"]',card=>card.dataset.kind),kind);
-      await checked(page,id,false);
-      await page.click(switchFor(id));
-      await checked(page,id,true);
-      assert.equal(await state(id),true);
-    }
+    assert.equal(await page.$eval('[data-tool-plugin="pen-input"]',card=>card.dataset.kind),'device');
+    assert.equal(await page.$eval('[data-tool-plugin="pen-annotation"]',card=>card.dataset.kind),'skill');
     await checkAutoStart(page,false,false);
     await page.click('[data-tool-plugin="pen-input"] summary');
     await page.click(autoStart);
     await checkAutoStart(page,true,false);
-    await checked(page,'mika-phone',false);
-    await chooseGroup(page,'agent');
-    assert.match(await page.$eval('[data-tool-plugin="mika-phone"] a',link=>link.href),/^https:\/\/github\.com\/wangzan101\/Mika\//);
-    await page.click(switchFor('mika-phone'));
-    await checked(page,'mika-phone',true);
     await checked(page,'redact-private',true);
     await chooseGroup(page,'tools');
     await page.click(switchFor('block-private'));
@@ -142,72 +133,14 @@ export async function verifyToolPlugins(firstHost, restart) {
     await chooseGroup(page,'tools');
     await page.click('#alphaXivSettings summary');
     await page.waitForSelector('#alphaXivKey',{visible:true});
-    await page.click(switchFor('zhihu'));
-    await checked(page,'zhihu',false);
-    assert.equal(await state('zhihu'),false);
-
-    // Fail one write before the server sees it, then lose the reply to another after it committed.
-    let mode = 'rejected';
-    await page.setRequestInterception(true);
-    page.on('request', async request => {
-      if (request.url().endsWith('/chief/tool-plugins') && request.method() === 'POST') {
-        const input = JSON.parse(request.postData());
-        if (mode === 'unavailable') return request.respond({status:503,contentType:'application/json',body:'{}'});
-        if (input.id === 'github' && mode === 'rejected') {
-          mode='';
-          return request.respond({status:503,contentType:'application/json',body:'{}'});
-        }
-        if ((input.id === 'arxiv' && mode === 'lost') ||
-            (input.id === 'pen-input' && mode === 'lost-auto' && input.autoStart === false)) {
-          mode='';
-          await host.post('/chief/tool-plugins',input);
-          return request.abort();
-        }
-      }
-      return request.continue();
-    });
-    await page.click(switchFor('github'));
-    await page.waitForFunction(()=>document.querySelector('[data-plugin-status]').textContent.includes('未保存'));
-    await checked(page,'github',true);
-    assert.equal(await state('github'),true);
-    mode='unavailable';
-    await page.click(switchFor('github'));
-    await page.waitForSelector('[data-retry-plugins]',{visible:true});
-    assert(await page.$eval(switchFor('github'),control=>control.disabled && !control.hasAttribute('aria-checked')));
-    mode='';
-    await page.click('[data-retry-plugins]');
-    await checked(page,'github',true);
-    mode='lost';
-    await page.click(switchFor('arxiv'));
-    await checked(page,'arxiv',false);
-    assert.equal(await state('arxiv'),false);
-    mode='lost-auto';
-    await chooseGroup(page,'interaction');
-    await page.click(autoStart);
-    await checkAutoStart(page,false,false);
-    assert.match(await page.$eval('[data-plugin-status]',node=>node.textContent),/M6 落笔自动启动已停用/);
-    await page.click(autoStart);
-    await checkAutoStart(page,true,false);
 
     await page.close();
     host=await restart();
     const recovered=await browser.newPage();
     await openTab(recovered,host);
-    console.log('PASS catalog, desktop switches and restart preserve Company directory grants');
-    await checked(recovered,'mika-phone',true);
-    await recovered.click(switchFor('mika-phone'));
-    await checked(recovered,'mika-phone',false);
-    await checked(recovered,'zhihu',false);
-    await checked(recovered,'arxiv',false);
+    console.log('PASS catalog, default-on tools, exclusive gaze providers and restart preserve Company directory grants');
     await checkAutoStart(recovered,true,false);
     await chooseGroup(recovered,'interaction');
-    for (const id of ['pen-input','pen-annotation']) {
-      await checked(recovered,id,true);
-      await recovered.click(switchFor(id));
-      await checked(recovered,id,false);
-      assert.equal(await state(id),false);
-      await checkAutoStart(recovered,false,true);
-    }
     await checked(recovered,'eyetrax',true);
     await checked(recovered,'eyegestures',false);
     await checked(recovered,'webgazer',false);
@@ -218,11 +151,6 @@ export async function verifyToolPlugins(firstHost, restart) {
     await chooseGroup(recovered,'interaction');
     await recovered.click(switchFor('eyetrax'));
     for (const id of gazeIds) await checked(recovered,id,false);
-    assert.equal(await state('zhihu'),false);
-    await chooseGroup(recovered,'tools');
-    await recovered.click(switchFor('zhihu'));
-    await checked(recovered,'zhihu',true);
-    assert.equal(await state('zhihu'),true);
     const privacy = {apiVersion:1,id:'ext-ui-copy',version:1,kind:'privacy',name:'Clipboard privacy',description:'Fixture',
       provider:{redact:['private-clipboard-fixture']}};
     await host.post('/chief/tool-plugins',{action:'install',manifest:privacy});
@@ -457,7 +385,6 @@ export async function verifyMikaJarLifecycle(profile, distributionLib, open) {
   await fs.cp(distributionLib,lib,{recursive:true,errorOnExist:true,force:false});
   const browser = await launchBrowser();
   const id = 'mika-phone';
-  const switches = path.join(profile,'config','tool-plugins.json');
   async function visit(test) {
     const host = await open(profile,lib,{...process.env,REDUCTION_TEST_CLASSES:''});
     try {
@@ -471,26 +398,21 @@ export async function verifyMikaJarLifecycle(profile, distributionLib, open) {
   }
   try {
     await visit(async (host,page) => {
-      await checked(page,id,false);
-      await page.click(switchFor(id));
-      await checked(page,id,true);
+      assert.equal(await page.$(switchFor(id)),null);
       assert((await host.post('/chief/tool-plugins',{})).plugins.find(p=>p.id===id).enabled);
+      await assert.rejects(host.post('/chief/tool-plugins',{id,enabled:false}));
     });
-    const enabledSettings = await fs.readFile(switches,'utf8');
     await fs.rename(installed,detached);
     await visit(async (host,page) => {
       assert.equal(await page.$(switchFor(id)),null);
       assert(!(await host.post('/chief/tool-plugins',{})).plugins.some(p=>p.id===id));
       await assert.rejects(host.post('/chief/tool-plugins',{id,enabled:true}));
-      assert.equal(await fs.readFile(switches,'utf8'),enabledSettings);
     });
     await fs.rename(detached,installed);
     await visit(async (host,page) => {
-      await checked(page,id,true);
-      await page.click(switchFor(id));
-      await checked(page,id,false);
-      assert.equal((await host.post('/chief/tool-plugins',{})).plugins.find(p=>p.id===id).enabled,false);
+      assert.equal(await page.$(switchFor(id)),null);
+      assert((await host.post('/chief/tool-plugins',{})).plugins.find(p=>p.id===id).enabled);
     });
-    console.log('PASS physical mika.jar removal hid its UI and rejected activation; reinstall restored the saved opt-in and the normal switch revoked it');
+    console.log('PASS physical mika.jar removal hid its UI; reinstall restored the default-on plugin without any switch');
   } finally { await browser.close(); }
 }

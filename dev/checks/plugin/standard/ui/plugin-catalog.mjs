@@ -21,7 +21,8 @@ try {
       observer.observe(document,{childList:true});
     });
     const plugins = (await (await fetch(preview.origin+'/plugins/tool-catalog.json')).json())
-      .map(item=>({...item,enabled:false,kind:'tool',mcp:Boolean(item.mcp)}));
+      .map(item=>({...item,enabled:false,installed:true,kind:'tool',mcp:Boolean(item.mcp),
+        accountMode:item.id==='mcp-rss'?'connection':item.mcp&&item.id!=='mcp-demo'?'login':''}));
     plugins.push({id:'tailscale',kind:'device',enabled:false,name:'Tailscale',mark:'TS',description:'fixture'});
     await page.route('**/tool-plugins',route=>route.fulfill({json:{plugins}}));
     await page.route('**/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
@@ -45,7 +46,7 @@ try {
   assert.equal(new Set(ids).size,ids.length,location('PC01'));
   assert.equal(await tools.locator('.catalog-actions a.catalog-tag[data-mcp]').count(),4,location('PC01'));
   const xhs = tools.locator('[data-tool-plugin="mcp-xhs"]');
-  assert.equal(await xhs.locator('[role=switch]').count(),desktop ? 1 : 0,location('PC01'));
+  assert.equal(await xhs.locator('[role=switch]').count(),0,location('PC01'));
   const link = xhs.locator('.catalog-actions a');
   assert(await link.isVisible(),location('PC01'));
   await xhs.locator('summary').click();

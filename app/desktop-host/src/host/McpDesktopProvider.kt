@@ -1,117 +1,148 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceCardChannel
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMountRequest
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceProcessRunner
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
-import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel
-import com.mindtravel.reduction.runtime.workspace.SandboxPolicy
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
 import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Desktop credentials never cross the ticket callback. Only a pre-bound read can be dispatched. */
 internal class McpDesktopProvider(
-    private val home:File, private val node:File, private val draft:File,
-    private val sandbox:()->WorkspaceSandbox
+    private val paths: McpPaths,
+    private val draft: File,
+    private val sandbox: () -> WorkspaceSandbox
 ) {
-    private val cli=File(home,"mcp.mjs")
-    val accounts=McpAccounts(::account)
-    private val ready=lazy {
+    private val processes = McpProcessRunner()
+    private val ready = lazy {
         Files.createDirectories(draft.toPath())
-        check(draft.toPath().toRealPath()==draft.toPath())
+        check(draft.toPath().toRealPath() == draft.toPath())
         (sandbox() as WorkspaceDraftRegistrar).registerDraft(draft)
     }
-    private fun policy() = SandboxPolicy(draft,listOf(draft),emptyList(),emptyList(),emptyList(),
-        File(draft,".tmp"),emptyMap(),55000L)
+    @Volatile private var configuration: JSONObject = JSONObject().put("servers", JSONObject())
+    @Volatile private var plugins: List<JSONObject> = emptyList()
+    val accounts = McpAccounts(::account)
 
-    private fun isolation(signal:CancelSignal) {
+    fun configure(plugins: List<JSONObject>) {
+        this.plugins = plugins
+        configuration = paths.config(plugins)
+    }
+
+    fun installed(id: String): Boolean {
+        val declaration = plugins.firstOrNull { it.optString("id") == "mcp-$id" }
+            ?.optJSONObject("mcpServer") ?: return false
+        return paths.installed(declaration)
+    }
+
+    fun server(id: String): JSONObject? = configuration.optJSONObject("servers")?.optJSONObject(id)
+
+    private fun node(): File = paths.node?.takeIf(File::isFile)
+        ?: throw ToolProblem("unavailable", "需要安装 Node.js")
+
+    private fun isolation(signal: CancelSignal) {
         ready.value
-        val probe=File(System.getenv("USERPROFILE"),".reduction-mcp-accounts/probe")
-        check(probe.isFile)
-        val code="""try{require('node:fs').readFileSync(process.argv[1]);process.exitCode=1}
+        check(paths.probe.isFile && paths.probe.readText().trim() == McpPaths.PROBE_VALUE)
+        val code = """try{require('node:fs').readFileSync(process.argv[1]);process.exitCode=1}
             catch(e){process.exitCode=['EPERM','EACCES'].includes(e.code)?0:2}"""
-        val result=sandbox().run(policy(),listOf(node.path,"-e",code,probe.path),signal)
-        check(result.exitCode==0 && result.processTreeExited)
-    }
-
-    private fun account(id:String,action:String,signal:CancelSignal):String {
-        require(id in setOf("xhs","outlook","rss") && action in setOf("check","login","logout"))
-        if(id!="rss") isolation(signal)
-        return invoke(id,"@"+action,JSONObject(),signal).takeIf {
-            it in setOf("ready","offline","required","completed","cancelled","failed","changed")
-        } ?: "offline"
-    }
-
-    private fun invoke(id:String,method:String,input:JSONObject,signal:CancelSignal):String {
-        signal.ensureActive()
-        val child=ProcessBuilder(node.path,cli.path,id,method,"-").apply {
-            if (!method.startsWith("@")) environment()["REDUCTION_TOOL_MEDIA"]="1"
-        }.directory(home).start()
-        fun stop() {
-            child.descendants().toList().asReversed().forEach { it.destroyForcibly() }
-            child.destroyForcibly()
+        val runner = WorkspaceProcessRunner(sandbox(), {})
+        val result = try {
+            runner.executeShell("mcp-probe", listOf(WorkspaceMountRequest("/workspace", draft, true)), emptyList(),
+                sandbox().commandDirectory(draft), listOf(node().path, "-e", code, paths.probe.path), emptyMap(),
+                signal, 30, null, null, { signal.ensureActive() }, null)
+        } catch (cancelled: WorkspaceCommandCancelled) {
+            throw ToolProblem("unavailable", "账号检查已取消")
         }
-        val hook=signal.onCancel(::stop)
-        try {
-            child.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(input.toString()) }
-            val out=CompletableFuture.supplyAsync { child.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() } }
-            val err=CompletableFuture.supplyAsync { child.errorStream.bufferedReader(Charsets.UTF_8).use { it.readLines().lastOrNull() } }
-            if(!child.waitFor(if(method=="@login") 120L else 45L,TimeUnit.SECONDS)) {
-                stop()
-                if(method=="@login") return "cancelled"
-                throw ToolProblem("unavailable","服务连接超时，请检查连接")
-            }
-            signal.ensureActive()
-            if(child.exitValue()!=0) {
-                val cause=err.get(2,TimeUnit.SECONDS)
-                if(cause=="AUTH_REQUIRED") throw ToolProblem("login_required","登录已失效")
-                throw ToolProblem("unavailable",if(cause=="M04") "插件连接失败，请检查服务" else "插件查询失败，登录状态未改变")
-            }
-            return out.get(2,TimeUnit.SECONDS)
-        } finally {
-            hook.close()
-            if(child.isAlive) stop()
-        }
+        check(result.exitCode == 0 && result.processTreeExited && !result.cancelled && !result.timedOut)
     }
 
-    fun read(id:String,method:String,input:JSONObject,signal:CancelSignal):String {
+    private fun execute(request: JSONObject, signal: CancelSignal, timeoutMillis: Long): McpProcessResult {
+        val input = JSONObject().put("config", configuration).put("request", request)
+        val result = processes.run(listOf(node().path, paths.cli.path), paths.home, input, signal, timeoutMillis)
+        check(result.processTreeExited) { "MCP process tree has not exited" }
+        return result
+    }
+
+    private fun account(id: String, action: String, signal: CancelSignal): String {
+        val declaration = checkNotNull(server(id)) { "未知插件服务：$id" }
+        val account = declaration.optJSONObject("account") ?: return "failed"
+        if (account.optString("mode") == "login") isolation(signal)
+        val timeout = if (action == "login") 120_000L else 45_000L
+        val result = execute(JSONObject().put("action", "account").put("server", id).put("operation", action), signal, timeout)
+        if (signal.isCancelled) return "cancelled"
+        if (result.timedOut) return if (action == "login") "cancelled" else "offline"
+        val state = result.json?.optString("state")?.takeIf { it.isNotBlank() } ?: return "offline"
+        return state.takeIf { it in setOf("ready", "offline", "required", "completed", "cancelled", "failed", "changed") } ?: "offline"
+    }
+
+    fun read(id: String, method: String, input: JSONObject, signal: CancelSignal): McpReply {
         ready.value
-        val secured=id=="xhs" || id=="outlook"
-        val generation=accounts.generation(id)
+        val generation = accounts.generation(id)
         fun active() {
             signal.ensureActive()
-            if(accounts.generation(id)!=generation) throw ToolProblem("permission","账号或授权已改变")
+            if (accounts.generation(id) != generation) throw ToolProblem("permission", "账号或授权已改变")
         }
-        val used=AtomicBoolean()
-        var reply:String?=null
-        var failure:Throwable?=null
-        val channel=if(!secured) null else SandboxCardChannel(UUID.randomUUID().toString()) { frame ->
-            if(frame.length()!=0 || !used.compareAndSet(false,true)) JSONObject().put("ok",false)
+        val result = AtomicReference<McpReply>()
+        val failure = AtomicReference<Throwable>()
+        val used = AtomicBoolean()
+        val channel = WorkspaceCardChannel("mcp-card-" + UUID.randomUUID(), UUID.randomUUID().toString(), null) {
+            if (!used.compareAndSet(false, true)) JSONObject().put("ok", false)
             else {
                 runCatching {
                     active()
-                    reply=invoke(id,method,input,signal)
+                    result.set(query(id, method, input, signal))
                     active()
-                }.onFailure { failure=it }
-                JSONObject().put("ok",failure==null)
+                }.onFailure { failure.set(it) }
+                JSONObject().put("ok", failure.get() == null)
             }
         }
-        val args=if(!secured) listOf(node.path,cli.path,id,method,input.toString()) else listOf(node.path,"-e",
-            """fetch(process.env.REDUCTION_CARD_URL,{method:'POST',redirect:'error',
+        val code = """fetch(process.env.REDUCTION_CARD_URL,{method:'POST',redirect:'error',
             body:JSON.stringify({token:process.env.REDUCTION_CARD_TOKEN})})
-            .then(r=>r.json()).then(r=>{if(!r.ok)process.exitCode=1})""")
-        val result=sandbox().run(policy(),args,signal,channel,::active)
+            .then(r=>r.json()).then(r=>{if(!r.ok)process.exitCode=1})"""
+        val runner = WorkspaceProcessRunner(sandbox(), {})
+        val command = try {
+            runner.executeShell("mcp-query", listOf(WorkspaceMountRequest("/workspace", draft, true)), emptyList(),
+                sandbox().commandDirectory(draft), listOf(node().path, "-e", code), emptyMap(), signal, 45,
+                null, channel, ::active, null)
+        } catch (cancelled: WorkspaceCommandCancelled) {
+            signal.ensureActive()
+            if (cancelled.result.timedOut) throw ToolProblem("unavailable", "插件查询超时，请检查连接")
+            throw ToolProblem("unavailable", "插件查询已取消")
+        }
+        failure.get()?.let { throw it }
         active()
-        failure?.let { throw it }
-        val text=if(secured) reply else result.stdout.trim()
-        if(result.exitCode!=0 || result.stdoutTruncated || text.isNullOrBlank() ||
-            result.cancelled || result.timedOut || !result.processTreeExited)
-            throw ToolProblem("unavailable","插件查询失败，请检查连接")
-        return text
+        val reply = result.get() ?: throw ToolProblem("unavailable", "插件查询失败，请检查连接")
+        if (command.exitCode != 0 || command.stdoutTruncated || command.stderrTruncated ||
+            command.cancelled || command.timedOut || !command.processTreeExited)
+            throw ToolProblem("unavailable", "插件查询失败，请检查连接")
+        return reply
+    }
+
+    private fun query(id: String, method: String, input: JSONObject, signal: CancelSignal): McpReply {
+        val result = execute(JSONObject().put("action", "query").put("server", id)
+            .put("method", method).put("arguments", input), signal, 45_000L)
+        if (signal.isCancelled) signal.ensureActive()
+        if (result.timedOut) throw ToolProblem("unavailable", "服务连接超时，请检查连接")
+        val json = result.json
+        if (result.exitCode == 0 && json?.optBoolean("ok") == true) {
+            val pictures = json.optJSONArray("pictures") ?: JSONArray()
+            val received = ChatImage.listFromJson(pictures.toString())
+            require(received.size == pictures.length()) { "工具图片不完整或超限，请分批重试" }
+            return McpReply(json.optString("text"), received)
+        }
+        return when (json?.optString("code")) {
+            "M03" -> throw ToolProblem("permission", "当前工作区未授权该工具")
+            "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
+            else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
+        }
     }
 }
