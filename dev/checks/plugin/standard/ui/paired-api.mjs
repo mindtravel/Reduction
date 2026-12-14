@@ -1,20 +1,18 @@
 import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { dirname, extname, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { extname } from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { readAsset } from '../../../support/browser/read-asset.mjs';
+import { currentAssets } from '../../../support/browser/read-asset.mjs';
 import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../build/generated/webAssets');
+const assets = await currentAssets();
 const types = {'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json'};
 const server = http.createServer((req,res) => {
-  const name = new URL(req.url,'http://localhost').pathname;
-  const file = resolve(root,'.' + (name === '/' ? '/index.html' : name));
-  if (!file.startsWith(root + sep)) return res.writeHead(403).end();
-  readAsset(root,file,(error,data) => error ? res.writeHead(404).end() :
-    res.writeHead(200,{'Content-Type':types[extname(file)] || 'application/octet-stream'}).end(data));
+  const key = decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/^\/+/, '') || 'index.html';
+  const data = assets.get(key);
+  if (data === undefined) return res.writeHead(404).end();
+  res.writeHead(200,{'Content-Type':types[extname(key)] || 'application/octet-stream'}).end(data);
 });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
 let browser;
@@ -66,13 +64,13 @@ try {
   assert.deepEqual(await page.evaluate(() => window.sent),['ordinary phone question']);
   await page.click('#settingsBtn');
   await page.waitForSelector('#settingsSheet',{visible:true});
-  for (const role of ['assistant','orchestrator']) {
-    const status = await page.$eval('[data-model-role="'+role+'"] .plugin-status',el => el.textContent);
-    assert.equal(status,role + '-fixture · 配对电脑');
+  {
+    const status = await page.$eval('[data-model-role="assistant"] .plugin-status',el => el.textContent);
+    assert.equal(status,'assistant-fixture · 配对电脑');
   }
   assert.doesNotMatch(await page.$eval('[data-model-role="worker"] .plugin-status',el => el.textContent),/配对电脑/);
   assert.deepEqual(errors,[]);
-  console.log('PASS Android Web sends a normal message, keeps settings closed on launch, shows paired assistant and orchestrator, and performs zero model probes while typing');
+  console.log('PASS Android Web sends a normal message, keeps settings closed on launch, shows the paired assistant, and performs zero model probes while typing');
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));

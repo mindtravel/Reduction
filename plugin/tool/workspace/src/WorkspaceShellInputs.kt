@@ -4,8 +4,9 @@ import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace
+import com.mindtravel.reduction.runtime.api.workflow.ticketWorkspaceLayout
 
-import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,33 +15,61 @@ import java.nio.file.Path
 
 /** Materializes only the ticket's eligible sources before the sandbox can open them. */
 class WorkspaceShellInputs(
-    private val root: File,
+    private val draft: File,
     private val policy: WorkspaceFilePolicy,
     private val originals: TaskOriginals,
-    private val ticket: JSONObject
+    private val ticket: JSONObject,
+    /** The ticket's workspace names; empty means the ticket named none. */
+    private val workspaces: () -> List<String> = { emptyList() },
 ) {
-    data class Access(val root: Path, val writable: Boolean, val excluded: JSONArray, val check: () -> Unit) {
+    /** One additional authorized root, mounted at its own namespace path with its own boundary. */
+    data class Mount(val path: String, val source: Path, val writable: Boolean, val excluded: JSONArray)
+
+    data class Access(
+        val root: Path,
+        val writable: Boolean,
+        val excluded: JSONArray,
+        val additional: List<Mount> = emptyList(),
+        val check: () -> Unit
+    ) {
         fun description() = JSONObject().put("path","/workspace").put("writable",writable)
     }
 
     private val inputs by lazy { originals.inputReferences(ticket) }
 
     /**
-     * The workspace folder is always the user's folder, writable when the workspace is. What comes
-     * with a ticket (request attachments, files sent with the message) is extra material under /input.
+     * The ticket's primary workspace is /workspace, writable when that folder is; a ticket with no
+     * workspace works in its own draft. The other named workspaces are /workspace-also/<name>, each
+     * read-only or read-write by its own grant. What comes with a ticket is extra material under /input.
      */
     fun access(checkAccess: () -> Unit): Access {
         checkAccess()
-        val (writable, checkBinding, allowsPath) = policy.shellBinding()
+        val binding = policy.shellBinding()
+        val checkBinding = binding.check
         val check = { checkAccess(); checkBinding() }
-        val pages = WorkspaceSourcePages(root, policy::requireFile, check)
-        return Access(root.toPath().toRealPath(), writable, pages.shellExclusions(allowsPath), check)
+        val draftMount = ShellWorkspace("/workspace", real(draft), true)
+        val layout = ticketWorkspaceLayout(workspaces(), binding.mounts, draftMount)
+        // An authorized folder is handed over whole, as Codex and Claude Code do: nothing inside it is
+        // walked or picked over, so a command starts as fast in a large checkout as in an empty folder.
+        // What stays hidden is the short list the host already knows: the application's own private
+        // folders and a nested workspace that carries its own grant.
+        fun hidden(workspace: ShellWorkspace) = JSONArray(workspace.excluded.filter { it.startsWith(workspace.source) }
+            .filter { Files.exists(it, java.nio.file.LinkOption.NOFOLLOW_LINKS) }
+            .map { JSONObject().put("path", workspace.source.relativize(it).joinToString("/"))
+                .put("directory", Files.isDirectory(it, java.nio.file.LinkOption.NOFOLLOW_LINKS)) })
+        val primary = layout.workspace
+        val additional = layout.also.map { workspace ->
+            Mount(workspace.mountPath, workspace.source, workspace.writable, hidden(workspace))
+        }
+        return Access(primary.source, primary.writable, hidden(primary), additional, check)
     }
 
-    fun description() = JSONObject().put("path","/workspace").put("writable",policy.shellBinding().writable)
+    fun description() = JSONObject().put("path","/workspace").put("writable",
+        ticketWorkspaceLayout(workspaces(), policy.shellBinding().mounts,
+            ShellWorkspace("/workspace", real(draft), true)).workspace.writable)
 
     fun copyTo(destination: Path, checkAccess: () -> Unit) {
-        val pages = WorkspaceSourcePages(root, policy::requireFile, checkAccess)
+        val pages = WorkspaceSourcePages(draft, policy::requireFile, checkAccess)
         for (ref in inputs.filter { it.source == "workspace" }) {
             checkAccess()
             val original = pages.snapshotPath(ref.path, artifact = false)
@@ -65,4 +94,6 @@ class WorkspaceShellInputs(
         checkAccess()
     }
 
+    private fun real(file: File): Path =
+        runCatching { file.toPath().toRealPath() }.getOrElse { file.toPath().toAbsolutePath().normalize() }
 }

@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.data.sync.PersonalWire
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
 import com.mindtravel.reduction.plugin.standard.settings.account.EncryptedAccountSession
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
@@ -49,7 +50,7 @@ internal class WindowsAccountHttp(
             val ready = runCatching {
                 val owner = client.sessionOwner() ?: return@runCatching false
                 val health = client.relay("health", owner, null, null)
-                health.optString("protocol") == "personal-library-v3" && health.optString("library") == libraryId()
+                health.optString("protocol") == PersonalWire.PROTOCOL && health.optString("library") == libraryId()
             }.getOrDefault(false)
             return 200 to JSONObject().put("ready", ready).toString()
         }

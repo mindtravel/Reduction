@@ -4,7 +4,7 @@ import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger

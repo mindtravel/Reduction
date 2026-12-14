@@ -324,8 +324,6 @@ class WorkspaceRuntime private constructor(
         }
         envelope.put("text",report.summary).also { if (!it.has("caption")) it.put("caption",reportExcerpt(report.summary)) }
     }
-    fun isFullReport(message: OutboundMessage): Boolean =
-        message.kind == "reply" && store.get("conversation-full-report:"+message.id) is String
 
     private fun reportHeading(line: String): Boolean = line.startsWith('#') || line.startsWith("来源") ||
         line.startsWith("参考链接") || line.startsWith("http") || line.startsWith("---") ||

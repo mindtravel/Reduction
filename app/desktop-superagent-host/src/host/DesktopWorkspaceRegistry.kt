@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import java.io.File
 import java.util.UUID

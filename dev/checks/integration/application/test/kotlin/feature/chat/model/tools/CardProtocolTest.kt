@@ -19,13 +19,13 @@ class CardProtocolTest {
     }
 
     @Test fun markdownImportPreservesStructureAndIsIdempotent() {
-        val source = "# 标题\n\n| 项 | 数量 |\n|---|---|\n| A | 3 |\n\n- **重点**\n\n<span data-card-privacy=\"note\">私注</span>"
+        val source = "# 标题\n\n| 项 | 数量 |\n|---|---|\n| A | 3 |\n\n- **重点**\n\n<card-private>私注</card-private>"
         val card = CardDocument.from(source)
         assertEquals(card, CardDocument.from(card))
         val doc = Jsoup.parse(card)
         assertEquals("标题", doc.selectFirst("h1")!!.text())
         assertEquals("3", doc.select("tbody td").last()!!.text())
         assertEquals("重点", doc.selectFirst("li strong")!!.text())
-        assertEquals("私注", doc.selectFirst("[data-card-privacy]")!!.text())
+        assertEquals("私注", doc.selectFirst("card-private")!!.text())
     }
 }

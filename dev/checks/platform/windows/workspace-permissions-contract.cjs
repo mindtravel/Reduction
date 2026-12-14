@@ -11,6 +11,7 @@ const {setTimeout: delay} = require('node:timers/promises');
 const {pathToFileURL} = require('node:url');
 const {open} = require('../../support/desktop/isolated-host.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 const {ticketRows} = require('./workspace-delivery-contract.cjs');
 
 const repo = path.resolve(__dirname, '../../../..');
@@ -74,7 +75,7 @@ async function main() {
     if (names.has('send_request')) {
       const scenario = scenarios.find(row => user === row.goal);
       // Result notifications can use the same Assistant while a fixture waits for its ticket.
-      if (!scenario) return {content:'Synthetic result notification received.'};
+      if (!scenario) return submitReply.delta('result-notification-' + randomUUID(), '已收到工作区结果。', 'Synthetic result notification received.');
       scenario.assistantRequests++;
       if (!outputs.length) {
         assert.equal(scenario.assistantRequests, 1, location('WP01') + ' Duplicate first Assistant round');
@@ -90,7 +91,7 @@ async function main() {
       const result = JSON.parse(outputs[0].content);
       assert(result.reply_ref, location('WP01') + ' Missing real dispatch receipt');
       scenario.replyRef = result.reply_ref;
-      return {content:'FIXTURE-DISPATCH-' + scenario.id};
+      return submitReply.delta('dispatch-reply-' + randomUUID(), '已交接，正在等待工作区结果。', 'FIXTURE-DISPATCH-' + scenario.id);
     }
     if (!names.size) return {content:'Synthetic workspace result.'};
     const input = JSON.parse(user);

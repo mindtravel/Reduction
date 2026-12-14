@@ -12,16 +12,11 @@ import java.nio.file.attribute.AclEntryType
 import java.nio.file.attribute.AclFileAttributeView
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermissions
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 internal const val MAX_INTEGRATION_VALUE_CHARS = 8192
 
@@ -92,6 +87,23 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
     }
 
     fun localApi(id: String): LocalApiConnection = LocalApiConnection.read(id, fileValues(), openCredential)
+
+    /** The one reader of the desktop's speech-provider choice. */
+    fun voiceService(): VoiceService = VoiceService.read(fileValues(), openCredential)
+
+    @Synchronized fun voiceServiceSettings(input: JSONObject): JSONObject {
+        val values = integrationFile.read(file)
+        val before = VoiceService.read(values, openCredential)
+        if (input.getString("action") == "read") return before.status()
+        require(input.getString("action") == "save")
+        val revision = input.opt("revision")
+        require((revision is Int || revision is Long) && (revision as Number).toLong() == before.revision) {
+            "配置已改变，请重新读取"
+        }
+        before.update(input, values, sealCredential)
+        integrationFile.save(file, values)
+        return VoiceService.read(fileValues(), openCredential).status()
+    }
 
     @Synchronized fun localApiSettings(input: JSONObject): JSONObject {
         val values = integrationFile.read(file)
@@ -208,26 +220,6 @@ fun parseEndpoint(raw: String): Endpoint {
     val secure = scheme == "https"
     return Endpoint(host, if (uri.port > 0) uri.port else if (secure) 443 else 80, secure)
 }
-
-data class ReachResult(val reachable: Boolean, val detail: String)
-
-/**
- * A connection attempt only: the socket is opened and closed. Nothing is written to the
- * service, which is what makes this safe to use for a connectivity check on a webhook.
- */
-fun probeTcp(endpoint: Endpoint, timeoutMillis: Int = 4_000): ReachResult = try {
-    Socket().use { socket ->
-        socket.connect(InetSocketAddress(endpoint.host, endpoint.port), timeoutMillis)
-    }
-    ReachResult(true, "TCP ${endpoint.host}:${endpoint.port} 可达")
-} catch (t: Throwable) {
-    ReachResult(false, "TCP ${endpoint.host}:${endpoint.port} 不可达（${t.javaClass.simpleName}）")
-}
-
-fun nowText(): String =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.now())
 
 /** Error text that cannot echo a configured address (and so a token in its query). */
 fun safeFailure(t: Throwable, secrets: List<String> = emptyList()): String {

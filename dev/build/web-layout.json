@@ -55,10 +55,6 @@
       "source": "plugin/standard/ui/resources/css/text-field.css"
     },
     {
-      "url": "css/workspace-questions.css",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-questions.css"
-    },
-    {
       "url": "index.html",
       "source": "plugin/standard/ui/resources/index.template.html",
       "template": true
@@ -120,6 +116,10 @@
       "source": "plugin/standard/cards/ui/core/card-media.js"
     },
     {
+      "url": "js/ui/device-status.js",
+      "source": "plugin/standard/ui/resources/js/ui/device-status.js"
+    },
+    {
       "url": "js/core/host-payload.js",
       "source": "plugin/standard/ui/resources/js/core/host-payload.js"
     },
@@ -133,7 +133,7 @@
     },
     {
       "url": "js/core/pictures.js",
-      "source": "plugin/standard/cards/ui/core/pictures.js"
+      "source": "plugin/standard/ui/resources/js/core/pictures.js"
     },
     {
       "url": "js/core/settings-defaults.js",
@@ -416,6 +416,10 @@
       "source": "plugin/standard/settings/ui/local-api-settings.js"
     },
     {
+      "url": "js/features/settings/voice-service-settings.js",
+      "source": "plugin/standard/settings/ui/voice-service-settings.js"
+    },
+    {
       "url": "js/features/settings/settings.js",
       "source": "plugin/standard/settings/ui/settings.js"
     },
@@ -438,6 +442,10 @@
     {
       "url": "js/ui/dock-workspace.js",
       "source": "plugin/standard/ui/resources/js/ui/dock-workspace.js"
+    },
+    {
+      "url": "js/ui/folder-row-decorations.js",
+      "source": "plugin/standard/ui/resources/js/ui/folder-row-decorations.js"
     },
     {
       "url": "js/ui/message-menu.js",
@@ -1632,76 +1640,8 @@
       "source": "plugin/standard/tasks/ui/workspace/superagent-workspace.js"
     },
     {
-      "url": "superagent-panel/frame.html",
-      "source": "build/generated/superagent-panel/frame.html"
-    },
-    {
-      "url": "superagent-panel/host.js",
-      "source": "build/generated/superagent-panel/host.js"
-    },
-    {
-      "url": "superagent-panel/protocol.js",
-      "source": "build/generated/superagent-panel/protocol.js"
-    },
-    {
-      "url": "superagent-panel/host.css",
-      "source": "build/generated/superagent-panel/host.css"
-    },
-    {
-      "url": "superagent-panel/theme.css",
-      "source": "build/generated/superagent-panel/theme.css"
-    },
-    {
-      "url": "superagent-panel/panel.js",
-      "source": "build/generated/superagent-panel/panel.js"
-    },
-    {
-      "url": "superagent-panel/LICENSES.txt",
-      "source": "build/generated/superagent-panel/LICENSES.txt"
-    },
-    {
-      "url": "superagent-management.js",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management.js"
-    },
-    {
-      "url": "superagent-management-draft.js",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management-draft.js"
-    },
-    {
-      "url": "superagent-management-fields.js",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management-fields.js"
-    },
-    {
-      "url": "css/superagent-management.css",
-      "source": "plugin/standard/tasks/ui/workspace/superagent-management.css"
-    },
-    {
-      "url": "workspace-material-picker.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-material-picker.js"
-    },
-    {
       "url": "workspace-mentions.js",
       "source": "plugin/standard/tasks/ui/workspace/workspace-mentions.js"
-    },
-    {
-      "url": "workspace-organization-review.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-organization-review.js"
-    },
-    {
-      "url": "workspace-originals.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-originals.js"
-    },
-    {
-      "url": "workspace-questions.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-questions.js"
-    },
-    {
-      "url": "workspace-reports.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-reports.js"
-    },
-    {
-      "url": "workspace-research-settings.js",
-      "source": "plugin/standard/tasks/ui/workspace/workspace-research-settings.js"
     }
   ],
   "fragments": [

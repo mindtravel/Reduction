@@ -1,28 +1,36 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.attachmentType
 import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
-import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
-import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
-import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.confirmPrivateJpgSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import org.json.JSONArray
-import org.json.JSONObject
-import com.mindtravel.reduction.runtime.api.model.ChatImage
-import java.util.Base64
-import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
-import com.mindtravel.reduction.data.storage.library.lifecycleRevision
-import com.mindtravel.reduction.plugin.standard.cards.attachmentType
+import com.mindtravel.reduction.runtime.loading.tool.*
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONArray
+import org.json.JSONObject
+
+sealed interface CardExportResult {
+    data object Private : CardExportResult
+    data object Cancelled : CardExportResult
+    data class Saved(val file: File, val copied: Boolean) : CardExportResult
+}
 
 open class CardFileOperations(
     private val cards: CardRepository,
@@ -35,6 +43,7 @@ open class CardFileOperations(
     private val slicer: CardPageSlicer
 ) : CardFileAccess {
     private val exportDirectory by lazy { exports.toPath().toRealPath(java.nio.file.LinkOption.NOFOLLOW_LINKS) }
+
     private val drafts = ConcurrentHashMap<String, Pair<String, String>>()
 
     private fun draftId(reference: String): String? {
@@ -56,10 +65,6 @@ open class CardFileOperations(
     }
 
     fun pending(name: String, saved: String): Boolean = drafts[name]?.let { it.first == saved && it.second != saved } == true
-
-    fun clearDraft(reference: String, base: String, text: String) {
-        draftId(reference)?.let { drafts.remove(it,base to text) }
-    }
 
     fun clearCommittedDraft(cardId: String, revision: String, text: String) {
         val draft = drafts[cardId] ?: return
@@ -100,24 +105,13 @@ open class CardFileOperations(
         return JSONArray(items)
     }
 
-    private fun archiveAttachments(snapshot: PublicExportSnapshot): List<CardArchive.Attachment> {
-        val mounted = snapshot.archiveAttachments(cards::openOriginal) { ref -> cards.originalCopy(ref).inputStream() }
-        val embedded = cards.mediaIn(snapshot.body).toSet() - mounted.map(CardArchive.Attachment::id).toSet()
-        // A desktop export can use an editor draft whose new media has yet to be attached to the card.
-        return mounted + embedded.map { key ->
-            CardArchive.Attachment(key, key, attachmentType(key), cards.attachment(key)?.content?.value) {
-                requireNotNull(cards.mediaFile(key)) { "附件缺失：$key" }.inputStream()
-            }
-        }
-    }
-
     override fun preview(name: String, source: String, page: Int, author: Boolean): Pair<ChatImage,Int> {
         val id = cards.exportId(name)
         val snapshot = if (author) null else cards.publicExportSnapshot(id, privacy::project, cards::pathOf,
             draft = { _, _ -> source }, staged = ::draftedOriginals)
         val body = snapshot?.body ?: source
         val refs = snapshot?.attachments ?: cards.listAttachments(id).let { it + draftedOriginals(it, body) }
-        val dir = java.nio.file.Files.createTempDirectory("card-preview-").toFile()
+        val dir = Files.createTempDirectory("card-preview-").toFile()
         try {
             val request = JSONObject().put("action","preview").put("format","png").put("author",author)
                 .put("name",snapshot?.name ?: cards.pathOf(id)).put("text",body).put("exports",dir)
@@ -131,26 +125,54 @@ open class CardFileOperations(
 
     override fun exportedPage(file: File, page: Int): Pair<ChatImage, Int> = cardPngPage(file, page, slicer)
 
-    fun exportToClipboard(settings: WorkspaceDirectoryGrants, card: String, format: String): Pair<String, Boolean> =
-        exportToClipboard(settings,card,format,null)
-
-    override fun exportToClipboard(settings: WorkspaceDirectoryGrants, card: String, format: String, commit: CardCommit?): Pair<String, Boolean> {
-        val request = JSONObject().put("card", card).put("action", "export").put("format", format)
-        val path = JSONArray("[" + tool(settings,commit).execute(request.toString()) + "]").getString(0)
-        commit?.check(card)
-        return path to copyExport(File(path), commit != null)
+    private fun publicFile(id: String, format: String, commit: CardCommit?): File {
+        val route = CardExportRoutes.requireFor(format, host)
+        val snapshot = cards.publicExportSnapshot(id, privacy::project, cards::pathOf, ::draftText, ::draftedOriginals)
+        return publish(route, snapshot) { commit?.check(id) }
     }
+
+    private fun copyPublic(id: String, format: String, commit: CardCommit?): CardExportResult.Saved {
+        val file = publicFile(id, format, commit)
+        commit?.check(id)
+        return deliver(file, commit != null)
+    }
+
+    private fun deliver(file: File, published: Boolean): CardExportResult.Saved {
+        val copied = try { copyExport(file, published) } catch (_: java.io.IOException) { false }
+        return CardExportResult.Saved(file, copied)
+    }
+
+    fun exportFromDesktop(card: String, format: String, confirmPrivateJpg: (String) -> Boolean): CardExportResult {
+        val id = cards.exportId(card)
+        if (!cards.privateForSharing(id)) return copyPublic(id, format, null)
+        if (format != "jpg") return CardExportResult.Private
+        val route = CardExportRoutes.requireFor("jpg", host)
+        val scope = cards.cardWriteScope()
+        val revision = cards.lifecycleRevision(id)
+        val name = cards.pathOf(id)
+        val snapshot = cards.confirmPrivateJpgSnapshot(id, privacy::project, ::draftText, ::draftedOriginals,
+            checkBinding = { current ->
+                check(current == id && cards.cardWriteScope() == scope && cards.privateForSharing(id) &&
+                    cards.pathOf(id) == name && cards.lifecycleRevision(id) == revision) { "卡片或隐私设置已变化，请重新导出" }
+            }, confirm = { confirmPrivateJpg(name) }) ?: return CardExportResult.Cancelled
+        return deliver(publish(route, snapshot), published = true)
+    }
+
+    override fun exportToClipboard(card: String, format: String, commit: CardCommit?): Pair<String, Boolean> =
+        copyPublic(cards.exportId(card), format, commit).let { it.file.path to it.copied }
 
     fun tool(settings: WorkspaceDirectoryGrants): ChatTool = tool(settings,null)
 
     override fun tool(settings: WorkspaceDirectoryGrants, commit: CardCommit?): ChatTool = object : ChatTool {
+        override val metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+            resources = setOf(CapabilityResource.PATHS))
         private var image: ChatImage? = null
         override fun pictures(): List<ChatImage> = listOfNotNull(image).also { image = null }
         override val spec = ToolSpec("card_files", "CARD 电脑端文件工具。挂载原件、列出或读取附件，或导出卡片并返回交付文件的绝对路径。", listOf(
-            ToolParam("action", "操作", choices=listOf("import","list","read","export","delete")),
+            ToolParam("action", "操作", choices=listOf("import","list","read","export")),
             ToolParam("card", "现有卡片全名"),
             ToolParam("path", "导入文件的绝对路径（位于已授权目录）", false),
-            ToolParam("id", "读取或删除附件时传 list 返回的 ID", false),
+            ToolParam("id", "读取附件时传 list 返回的 ID", false),
             ToolParam("format", "导出格式", false, CardExportRoutes.formats(host))
         ))
         override fun execute(argumentsJson: String): String {
@@ -160,18 +182,7 @@ open class CardFileOperations(
             val action = args.getString("action")
             if(action=="import")cards.agentEditable(name)
             if (action == "export") {
-                val route = CardExportRoutes.requireFor(args.getString("format"), host)
-                val snapshot = cards.publicExportSnapshot(name, privacy::project, cards::pathOf, ::draftText, ::draftedOriginals)
-                return export(route, snapshot) {
-                    commit?.check(name)
-                }
-            }
-            if (action == "delete") {
-                check(!cards.isProgramCard(name)) { "程序生成的卡片只读" }
-                cards.agentEditable(name)
-                val removed = commit.edit(cards,name) { cards.deleteAttachment(name,args.getString("id")) }
-                return JSONObject().put("status","deleted").put("id",removed.id.value)
-                    .put("name",removed.filename).put("remaining",cards.listAttachments(name).size).toString()
+                return JSONObject.quote(publicFile(name, args.getString("format"), commit).path)
             }
             val saved = cards.document(name) ?: error("卡片不存在")
             val text = draftText(name, saved)
@@ -181,9 +192,11 @@ open class CardFileOperations(
                 val path = localPath(raw)
                 require(path.isAbsolute)
                 val real = path.toPath().toRealPath()
-                require(settings.agentDirectories.any { real.startsWith(localPath(it.path.replace("~/", System.getProperty("user.home") + "/")).canonicalFile.toPath()) }) { "文件在授权目录之外" }
+                // A managed workspace already authorized this exact file through its live policy (the
+                // commit's source). Only the unmanaged card tool still falls back to the settings list.
+                if (commit != null) commit.requireSource(real.toFile())
+                else require(settings.agentDirectories.any { real.startsWith(localPath(it.path.replace("~/", System.getProperty("user.home") + "/")).canonicalFile.toPath()) }) { "文件在授权目录之外" }
                 require(real.toFile().isFile)
-                commit?.requireSource(real.toFile())
                 return java.nio.channels.FileChannel.open(real,java.nio.file.StandardOpenOption.READ,java.nio.file.LinkOption.NOFOLLOW_LINKS).use { channel ->
                     val input = java.nio.channels.Channels.newInputStream(channel)
                     val ref = commit.edit(cards,name) {
@@ -208,6 +221,17 @@ open class CardFileOperations(
                 }
             }
             return result
+        }
+    }
+
+    private fun archiveAttachments(snapshot: PublicExportSnapshot): List<CardArchive.Attachment> {
+        val mounted = snapshot.archiveAttachments(cards::openOriginal) { ref -> cards.originalCopy(ref).inputStream() }
+        val embedded = cards.mediaIn(snapshot.body).toSet() - mounted.map(CardArchive.Attachment::id).toSet()
+        // A desktop export can use an editor draft whose new media has yet to be attached to the card.
+        return mounted + embedded.map { key ->
+            CardArchive.Attachment(key, key, attachmentType(key), cards.attachment(key)?.content?.value) {
+                requireNotNull(cards.mediaFile(key)) { "附件缺失：$key" }.inputStream()
+            }
         }
     }
 
@@ -256,21 +280,21 @@ open class CardFileOperations(
         return path
     }
 
-    private fun export(route: CardExportRoutes.Route, snapshot: PublicExportSnapshot, checkPolicy: () -> Unit): String {
+    private fun publish(route: CardExportRoutes.Route, snapshot: PublicExportSnapshot, checkPolicy: () -> Unit = {}): File {
         check(exports.isDirectory || exports.mkdirs() || exports.isDirectory) { "无法建立导出目录" }
         check(exports.toPath().toRealPath() == exportDirectory) { "导出目录绑定已变化" }
-        val staging = java.nio.file.Files.createTempDirectory(exportDirectory.parent,".card-export-").toRealPath()
+        val staging = Files.createTempDirectory(exportDirectory.parent,".card-export-").toRealPath()
         try {
             val rendered = stagedExport(route, snapshot, staging)
             val target = File(exports,rendered.fileName.toString())
             snapshot.publish {
                 checkPolicy()
                 check(target.toPath().parent.toRealPath() == exportDirectory) { "导出目录绑定已变化" }
-                java.nio.file.Files.move(rendered, target.toPath())
+                Files.move(rendered, target.toPath())
             }
-            return JSONObject.quote(target.path)
+            return target
         } finally {
-            java.nio.file.Files.walk(staging).use { paths ->
+            Files.walk(staging).use { paths ->
                 paths.sorted(Comparator.reverseOrder()).forEach(java.nio.file.Files::deleteIfExists)
             }
         }

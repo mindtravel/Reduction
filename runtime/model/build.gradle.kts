@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 // What a model request is and how it is routed to a vendor plugin. The harness loop lives in
@@ -10,6 +11,7 @@ kotlin {
     compilerOptions.moduleName.set("runtime-model")
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
 }
 tasks.jar { archiveBaseName.set("runtime-model") }
 

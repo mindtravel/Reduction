@@ -19,8 +19,8 @@ class ToolPluginsTest {
 
     private fun plugins(config: File) = ToolPlugins(config)
 
-    private fun enableOpenCode(plugins: ToolPlugins) =
-        plugins.settings(JSONObject().put("id", "opencode").put("enabled", true))
+    private fun enableTailscale(plugins: ToolPlugins) =
+        plugins.settings(JSONObject().put("id", "tailscale").put("enabled", true))
 
     private fun file(config: File) = File(config, "tool-plugins.json")
 
@@ -36,7 +36,7 @@ class ToolPluginsTest {
     @Test fun anAbsentFileHasNoOverridesAndIsNotCreatedByReading() {
         val config = config()
 
-        assertFalse(plugins(config).permits("opencode"))
+        assertFalse(plugins(config).permits("tailscale_status"))
         assertFalse(file(config).exists())
     }
 
@@ -45,7 +45,7 @@ class ToolPluginsTest {
         val file = file(config).apply { writeText("") }
         val before = file.readBytes()
 
-        assertFalse(plugins(config).permits("opencode"))
+        assertFalse(plugins(config).permits("tailscale_status"))
         assertArrayEquals(before, file.readBytes())
     }
 
@@ -54,17 +54,17 @@ class ToolPluginsTest {
         val file = file(config).apply { writeText("{ not json") }
         val before = file.readBytes()
 
-        assertFalse(plugins(config).permits("opencode"))
+        assertFalse(plugins(config).permits("tailscale_status"))
         assertArrayEquals(before, file.readBytes())
     }
 
     @Test fun oneBadArrayEntryIsSkippedAndTheGoodOnesSurvive() {
         val config = config()
-        val file = file(config).apply { writeText("""["opencode",7,"zhihu"]""") }
+        val file = file(config).apply { writeText("""["tailscale",7,"zhihu"]""") }
         val before = file.readBytes()
         val plugins = plugins(config)
 
-        assertTrue(plugins.permits("opencode"))
+        assertTrue(plugins.permits("tailscale_status"))
         // zhihu is on by default; its presence in the override list turns it off.
         assertFalse(plugins.permits("zhihu"))
         assertArrayEquals(before, file.readBytes())
@@ -73,28 +73,28 @@ class ToolPluginsTest {
     @Test fun aHandWrittenPreviousReleaseArrayKeepsItsOverrides() {
         val config = config()
         // Hand-written version-1 sample: the whole document is a bare array.
-        file(config).writeText("""["opencode","zhihu"]""")
+        file(config).writeText("""["tailscale","zhihu"]""")
         val plugins = plugins(config)
 
-        assertTrue(plugins.permits("opencode"))
+        assertTrue(plugins.permits("tailscale_status"))
         assertFalse(plugins.permits("zhihu"))
     }
 
     @Test fun aSaveKeepsTheArrayShapeEveryReleaseReads() {
         val config = config()
         // Hand-written previous-release sample: the whole document is a bare array.
-        val file = file(config).apply { writeText("""["opencode","zhihu"]""") }
+        val file = file(config).apply { writeText("""["tailscale","zhihu"]""") }
         val plugins = plugins(config)
-        assertTrue(plugins.permits("opencode"))
+        assertTrue(plugins.permits("tailscale_status"))
         assertFalse(plugins.permits("zhihu"))
 
-        enableOpenCode(plugins)
+        enableTailscale(plugins)
 
         // The reader in 1.0.160 and earlier is JSONArray(file.readText()).
         val overrides = JSONArray(file.readText())
-        assertEquals(setOf("opencode", "zhihu"), (0 until overrides.length()).map(overrides::getString).toSet())
+        assertEquals(setOf("tailscale", "zhihu"), (0 until overrides.length()).map(overrides::getString).toSet())
         val restored = plugins(config)
-        assertTrue(restored.permits("opencode"))
+        assertTrue(restored.permits("tailscale_status"))
         assertFalse(restored.permits("zhihu"))
     }
 
@@ -103,20 +103,20 @@ class ToolPluginsTest {
         val file = file(config).apply { writeText("{ not json") }
         val before = file.readBytes()
 
-        enableOpenCode(plugins(config))
+        enableTailscale(plugins(config))
 
         val backups = config.listFiles().orEmpty().filter { it.name.startsWith("tool-plugins.json.unreadable-") }
         assertEquals(1, backups.size)
         assertArrayEquals(before, backups.single().readBytes())
         assertTrue(JSONArray(file.readText()).length() > 0)
-        assertTrue(plugins(config).permits("opencode"))
+        assertTrue(plugins(config).permits("tailscale_status"))
     }
 
     @Test fun theConfigurationReceiptHashesTheExactBytesOnDisk() {
         val config = config()
         val file = file(config)
 
-        enableOpenCode(plugins(config))
+        enableTailscale(plugins(config))
 
         assertTrue(JSONArray(file.readText()).length() > 0)
         assertTrue(receiptHashes(config).contains(digest(file.readBytes())))

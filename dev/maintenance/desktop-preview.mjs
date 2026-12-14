@@ -136,9 +136,8 @@ async function syncBuildSource() {
   const select = [
     "import sys; from pathlib import Path",
     "sys.path.insert(0, 'dev/release')",
-    "from source_archive import git, selected",
-    "paths=git(Path.cwd(), 'ls-files','-co','-z','--exclude-standard').decode('utf-8').split(chr(0))",
-    "sys.stdout.buffer.write(chr(0).join(p for p in paths if p and selected(p)).encode('utf-8'))",
+    "from source_archive import inventory",
+    "sys.stdout.buffer.write(chr(0).join(inventory(Path.cwd())).encode('utf-8'))",
   ].join('\n');
   const list=spawnSync(cfg.python ?? 'python',['-B','-c',select],{cwd:repo,encoding:'utf8',windowsHide:true,maxBuffer:16*1024*1024});
   if(list.error)throw list.error;
@@ -199,14 +198,12 @@ async function startChild(lib) {
   const bundle = install?.Library && path.dirname(install.Library);
   const shell = cfg.workspaceShell ?? (env.REDUCTION_WORKSPACE_SUPERVISOR
     ? path.dirname(env.REDUCTION_WORKSPACE_SUPERVISOR) : bundle && path.join(bundle,'shell'));
-  const python = env.REDUCTION_WORKSPACE_PYTHON ?? (bundle && path.join(bundle,'card-runtime','python','python.exe'));
-  if (!python || !shell || !path.isAbsolute(shell)) throw Error('Preview requires installed Windows Python and an absolute workspace shell directory');
-  for (const file of [python,...['workspace_command.py','workspace_stage.py','ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))]) {
+  if (!shell || !path.isAbsolute(shell)) throw Error('Preview requires an absolute workspace shell directory');
+  for (const file of ['ReductionWorkspace.exe','busybox.exe'].map(name=>path.join(shell,name))) {
     if (!(await optional(file, p=>f.stat(p)))?.isFile()) throw Error('Missing preview workspace component: '+file);
   }
-  env.REDUCTION_WORKSPACE_PYTHON=python;
   if (install?.Git) env.REDUCTION_GIT ??= install.Git;
-  env.REDUCTION_WORKSPACE_SUPERVISOR=path.join(shell,'workspace_command.py');
+  env.REDUCTION_WORKSPACE_SUPERVISOR=path.join(shell,'ReductionWorkspace.exe');
   const socketDir=path.join(process.env.USERPROFILE,'.rd-sock');
   await f.mkdir(socketDir,{recursive:true});
   const cp=[liveDir,path.join(repo,'app/desktop-host/resources'),path.join(repo,'build/generated/skins/internal'),path.join(lib,'*')].join(path.delimiter);
@@ -337,7 +334,7 @@ async function resident(){
   }
   function queue(rel){
     const web=webInputs.has(rel)||rel.startsWith('app/desktop-host/resources/');
-    const code=!web && (/(\.kt|\.java|\.kts|\.properties)$/.test(rel) || rel.includes('/resources/') || rel.startsWith('plugin/skin/') || rel.startsWith('plugin/harness/superagent/panel/ui/'));
+    const code=!web && (/(\.kt|\.java|\.kts|\.properties)$/.test(rel) || rel.includes('/resources/') || rel.startsWith('plugin/skin/'));
     if(web) {
       clearTimeout(webTimer);
       webTimer=setTimeout(()=>publishWeb().catch(e=>console.error('Web update failed:',e.message)),180);

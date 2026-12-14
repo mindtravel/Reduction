@@ -8,19 +8,6 @@ import shutil
 import subprocess
 import sys
 
-CONTRACT_NAMES = (
-    "REDUCTION_POWERSHELL",
-    "REDUCTION_WINDOWS_CMD",
-    "REDUCTION_UPDATE_WINDOWS_BIN",
-    "REDUCTION_SANDBOX_PYTHON",
-    "REDUCTION_WINDOWS_TEMP",
-    "REDUCTION_WINDOWS_JAVA_HOME",
-    "REDUCTION_WINDOWS_JAVA_RUNTIME",
-    "REDUCTION_WINDOWS_SHELL_CACHE",
-    "REDUCTION_TEST_DEEPSEEK_AUTH_FILE",
-)
-
-
 class Requirements:
     """Resolved values plus the origin of each value."""
 
@@ -74,6 +61,9 @@ def _read_env(path):
             value = value[1:-1]
         values[name] = value
     return values
+
+
+CONTRACT_NAMES = tuple(_read_env(Path(__file__).with_name("requirements.env")))
 
 
 def _run(argv):
@@ -130,10 +120,6 @@ def _derive(values, sources):
             values["REDUCTION_WINDOWS_CMD"] = cmd
             sources["REDUCTION_WINDOWS_CMD"] = "derived"
 
-    if not values.get("REDUCTION_UPDATE_WINDOWS_BIN") and cmd:
-        values["REDUCTION_UPDATE_WINDOWS_BIN"] = str(Path(cmd).parent)
-        sources["REDUCTION_UPDATE_WINDOWS_BIN"] = "derived"
-
     if not values.get("REDUCTION_POWERSHELL") and cmd:
         powershell = Path(cmd).parent / "WindowsPowerShell/v1.0/powershell.exe"
         if not powershell.is_file():
@@ -149,6 +135,19 @@ def _derive(values, sources):
         if temp:
             values["REDUCTION_WINDOWS_TEMP"] = temp
             sources["REDUCTION_WINDOWS_TEMP"] = "derived"
+
+
+def windows_environment(env, **forward):
+    """Overrides for Windows children. WSL otherwise restores the calling pwsh module path."""
+    if env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP"):
+        # An explicit empty value lets Windows PowerShell resolve its own built-in modules.
+        forward["PSModulePath"] = ""
+    if os.name != "nt" and forward:
+        replaced = {key.casefold() for key in forward}
+        names = [item for item in env.get("WSLENV", "").split(":")
+                 if item and item.partition("/")[0].casefold() not in replaced]
+        forward["WSLENV"] = ":".join(names + [key + "/w" for key in forward])
+    return forward
 
 
 def load_requirements(root):
@@ -194,6 +193,8 @@ def main(argv=None):
         for name in sorted(requirements.values):
             if requirements.values[name]:
                 print(f"export {name}={shlex.quote(requirements.values[name])}")
+        for name, value in windows_environment(os.environ).items():
+            print(f"export {name}={shlex.quote(value)}")
         print(f"REQUIREMENTS_VALUE_COUNT={requirements.value_count}")
         print(f"REQUIREMENTS_LOCAL_COUNT={requirements.local_count}")
     else:

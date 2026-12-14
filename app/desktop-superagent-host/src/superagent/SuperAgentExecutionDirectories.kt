@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkspaceDirectories
@@ -36,6 +37,7 @@ class SuperAgentExecutionDirectories(
     private val commandAccess: (WorkspaceRuntime, WorkspaceCommandRequest) -> WorkspaceCommandAccess,
     private val io: Executor,
     private val observe: (String, JSONObject) -> Unit,
+    private val failures: HostFailures = HostFailures(),
 ) {
     fun bind(runtime: WorkspaceRuntime): WorkspaceDirectories {
         val commands=SuperAgentWorkspaceCommands(io,{ request->
@@ -65,7 +67,7 @@ class SuperAgentExecutionDirectories(
         },{ result->observe("workspace.command",JSONObject().put("kind",result.kind).put("directory",result.directory)
             .put("exitCode",result.exitCode).put("cancelled",result.cancelled).put("processTreeExited",result.processTreeExited)
             .put("supervisorPid",result.supervisorPid).put("observedPids",JSONArray(result.observedPids))) },
-            platform = platform, runner = runner, workspaceRoot = root, recordTransport = { observe("workspace.command.transport", it) })
+            runner = runner, recordTransport = { observe("workspace.command.transport", it) })
         val directories=NativeWorkspaceDirectories(commands,io,runtime.control)
         fun checkDirectory(directory:String) {
             checkWorkspace()
@@ -92,8 +94,49 @@ class SuperAgentExecutionDirectories(
                 return commands.verifyDirectory(executionFile(directory).path, signal)
             }
             override fun prepare(directory:String,command:String,environment:Map<String,String>,signal:CancelSignal,timeoutMs:Long):CompletionStage<Unit> {
-                checkDirectory(directory);return directories.prepare(executionFile(directory).path,command,environment,signal,timeoutMs)
+                checkDirectory(directory)
+                val target=executionFile(directory)
+                return directories.prepare(target.path,command,environment,signal,timeoutMs).handle { value,failure->
+                    if(failure==null) value else {
+                        val cause=unwrapHostFailure(failure)
+                        if(isControlFailure(cause) || signal.isCancelled) throw cause
+                        val ticket=runCatching {
+                            runtime.store.tickets.list().firstOrNull { it.execution?.directory?.let { path -> executionFile(path) }==target }
+                        }.getOrNull()
+                        if(ticket==null) throw cause
+                        throw failures.fail(runtime,ticket.id,HostFailure.launch(hostFailureDetail(cause)),cause)
+                    }
+                }
             }
         }
+    }
+
+    private fun unwrapHostFailure(error:Throwable):Throwable {
+        var current=error
+        while(current is java.util.concurrent.CompletionException || current is java.util.concurrent.ExecutionException) {
+            current=current.cause ?: return current
+        }
+        return current
+    }
+
+    private fun isControlFailure(error:Throwable):Boolean {
+        var current:Throwable?=error
+        while(current!=null) {
+            if(current is java.util.concurrent.CancellationException || current is Later)return true
+            val next=current.cause
+            if(next===current)break
+            current=next
+        }
+        return false
+    }
+
+    private fun hostFailureDetail(error:Throwable):String {
+        var current=error
+        while(true) {
+            val next=current.cause ?: break
+            if(next===current)break
+            current=next
+        }
+        return current.message?.takeIf(String::isNotBlank) ?: current.javaClass.simpleName
     }
 }

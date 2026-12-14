@@ -1,4 +1,5 @@
 import { desktopInvitation } from './desktop-phone-invitation.js';
+import { deviceStatus } from '../../ui/device-status.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -22,6 +23,31 @@ export function start() {
   const entry = document.getElementById('desktopPhoneAssistant');
   if (!entry) return;
 
+  const showAuthorization = deviceStatus(entry);
+  const sheet = entry.closest('#settingsSheet');
+  let revision = 0;
+
+  function describe(result) {
+    if (typeof result.paired !== 'boolean') throw Error('授权状态未知');
+    if (result.paired) return '已授权一台手机';
+    return result.peer ? '已配对，未授权' : '未配对';
+  }
+
+  // The host reports a pairing identity and a grant, never presence or sync progress.
+  if (sheet) {
+    new MutationObserver(async () => {
+      const token = ++revision;
+      if (sheet.classList.contains('hidden') || dialog.open) return;
+      showAuthorization('读取中…');
+      try {
+        const result = await authorization('status');
+        if (token === revision) showAuthorization(describe(result));
+      } catch {
+        if (token === revision) showAuthorization('状态未知');
+      }
+    }).observe(sheet, {attributes:true, attributeFilter:['class']});
+  }
+
   const dialog = element('dialog', '');
   dialog.id = 'desktopPhoneAssistantDialog';
   dialog.className = 'chief-review';
@@ -30,7 +56,7 @@ export function start() {
   dialog.setAttribute('aria-labelledby', heading.id);
   const status = element('p', '');
   status.setAttribute('role', 'status');
-  const instructions = element('p', '允许配对的手机使用本机 Assistant 已获准访问的工作区和模型。');
+  const instructions = element('p', '允许配对的手机使用本机 Assistant 已获准访问的文件夹和模型。');
   const device = element('code', '');
   device.setAttribute('aria-label', '配对身份');
   const actions = element('div', '');
@@ -72,12 +98,17 @@ export function start() {
     try {
       const result = await authorization(action, peer);
       if (!dialog.open) return;
+      const description = describe(result);
+      showAuthorization(description);
       peer = result.peer || '';
       paired = result.paired;
       refreshInvitation(result.invitationPending);
       status.textContent = paired ? '已授权一台手机' : peer ? '手机已配对，尚未授权 Assistant' : '请先配对手机的个人库';
     } catch (error) {
-      if (dialog.open) status.textContent = error.message;
+      if (dialog.open) {
+        showAuthorization('状态未知');
+        status.textContent = error.message;
+      }
     } finally {
       busy = false;
       render();
@@ -86,6 +117,7 @@ export function start() {
 
   entry.addEventListener('click', () => {
     if (dialog.open) return;
+    revision++;
     status.textContent = '正在读取授权状态';
     render();
     dialog.showModal();

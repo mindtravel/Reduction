@@ -1,9 +1,10 @@
 package com.mindtravel.reduction.runtime.permissions.workflow
 
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrantSource
+import com.mindtravel.reduction.runtime.api.io.UserFileUnreadable
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -23,113 +24,31 @@ class WorkflowPolicyTest {
     private fun config(): File = temporary.newFolder("config")
     private fun workflow(config: File): File = File(config, "workflow").apply { mkdirs() }
 
-    /** 1.0.159 tools.json shape: the roles are still chief and staff; the removed material entry is dropped. */
-    private val previousReleaseTools = """
-        {
-          "assistant": ["delegate_task"],
-          "chief": [],
-          "staff": ["web_search", "github_repository", "calculator", "arxiv_pdf", "alphaxiv_discover"],
-          "windowsApiStaff": ["powershell", "zhihu_cli"],
-          "windowsCodexStaff": ["zhihu_cli"],
-          "personal": ["card", "arxiv_pdf", "alphaxiv_discover", "organize_cards"]
-        }
-    """.trimIndent()
-
-    @Test fun previousReleaseToolsLoadThroughTheRetiredRoleAliases() {
+    @Test fun anOldToolsFileIsIgnoredWithOneLogLineAndDoesNotStopStartup() {
         val config = config()
-        File(workflow(config), "tools.json").writeText(previousReleaseTools)
+        File(workflow(config), "tools.json").writeText("""{"worker":["shell"],"orchestrator":[]}""")
+        val before = Logs.since(0).second
 
         WorkflowPolicy.useConfig(config)
 
-        // 1.0.159 seeded chief with an empty list; that is a valid override, so orchestrator keeps no tools.
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "github_repository"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "calculator"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "arxiv_pdf"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "alphaxiv_discover"))
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.WORKER, "read"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.PERSONAL, "card"))
+        val added = Logs.since(before).first
+        assertTrue(added.toString(), added.any { it.contains("tools.json 已不再使用") })
+        // Workspaces still load; the retired tool list has no effect at all.
+        assertFalse(File(config, "workflow/workspaces.json").exists())
     }
 
-    @Test fun aNewRoleNameWinsOverItsRetiredAlias() {
-        val config = config()
-        File(workflow(config), "tools.json").writeText(
-            """{"chief":[],"orchestrator":["web_search"],"staff":["calculator"],"worker":["github_repository"]}""")
-
-        WorkflowPolicy.useConfig(config)
-
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "github_repository"))
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.WORKER, "calculator"))
-    }
-
-    @Test fun currentWorkerKeysWinOverTheRetiredStaffKeys() {
-        val config = config()
-        File(workflow(config), "tools.json").writeText(
-            """{"windowsApiStaff":["powershell"],"windowsApiWorker":["zhihu_cli"],""" +
-                """"windowsCodexWorker":["zhihu_cli"]}""")
-
-        WorkflowPolicy.useConfig(config)
-
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "zhihu_cli"))
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "powershell"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_CODEX, "zhihu_cli"))
-    }
-
-    @Test fun unknownAndMissingRolesAndUnsupportedToolsFallBackPerRole() {
-        val config = config()
-        File(workflow(config), "tools.json").writeText("""
-            {
-              "futureRole": ["anything"],
-              "orchestrator": ["web_search", "read"],
-              "assistant": []
-            }
-        """.trimIndent())
-
-        WorkflowPolicy.useConfig(config)
-
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "read"))
-        // A missing role uses the bundled list.
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "zhihu_cli"))
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
-    }
-
-    @Test fun invalidJsonFallsBackToBundledTools() {
+    @Test fun anInvalidToolsFileNoLongerRefusesTheWholeConfig() {
         val config = config()
         File(workflow(config), "tools.json").writeText("{ not json")
 
         WorkflowPolicy.useConfig(config)
 
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
-    }
-
-    @Test fun emptyFileFallsBackToBundledTools() {
-        val config = config()
-        File(workflow(config), "tools.json").writeText("")
-
-        WorkflowPolicy.useConfig(config)
-
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
-    }
-
-    @Test fun aMissingConfigCreatesNothingOnDisk() {
-        val config = config()
-
-        WorkflowPolicy.useConfig(config)
-
-        assertFalse(File(config, "workflow").exists())
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
+        assertTrue(WorkflowPolicy.workspace("任意").permitsTool("read"))
     }
 
     @Test fun useConfigLeavesTheUsersFilesByteForByte() {
         val config = config()
-        val tools = File(workflow(config), "tools.json").apply { writeText(previousReleaseTools) }
+        val tools = File(workflow(config), "tools.json").apply { writeText("""{"worker":["shell"]}""") }
         val workspaces = File(workflow(config), "workspaces.json").apply {
             writeText("""{"personal":{"profile":"personal","card":["read","deliver","edit"],"usePersonalCards":true}}""")
         }
@@ -142,7 +61,7 @@ class WorkflowPolicyTest {
         assertArrayEquals(beforeWorkspaces, workspaces.readBytes())
     }
 
-    @Test fun anInvalidWorkspaceRowIsSkippedAndTheRestAreKept() {
+    @Test fun anInvalidWorkspaceRowRefusesTheWholeFile() {
         val config = config()
         File(workflow(config), "workspaces.json").writeText("""
             {
@@ -153,13 +72,13 @@ class WorkflowPolicyTest {
 
         WorkflowPolicy.useConfig(config)
 
-        val moved = WorkflowPolicy.workspace("实验室")
-        assertTrue(moved.permits("read", "任意卡"))
-        assertFalse(WorkflowPolicy.workspace("broken").personal)
-        assertEquals(WorkspaceGrant(), WorkflowPolicy.workspace("broken"))
+        val valid = runCatching { WorkflowPolicy.workspace("实验室") }
+        val invalid = runCatching { WorkflowPolicy.workspace("broken") }
+        assertTrue(valid.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
     }
 
-    @Test fun anInvalidPersonalRowFallsBackToTheBundledPersonalRow() {
+    @Test fun anInvalidPersonalRowRefusesTheWholeFile() {
         val assignments = temporary.newFile("workspaces.json").apply {
             writeText("""{"实验室":{"card":["read"]},"personal":{"profile":"personal","card":["read_workspace"]}}""")
         }
@@ -167,16 +86,19 @@ class WorkflowPolicyTest {
             card = setOf("read", "edit", "deliver"))
         val source = WorkspaceGrantSource(assignments, mapOf("personal" to bundledPersonal))
 
-        assertEquals(bundledPersonal, source.forProject("personal"))
-        assertTrue(source.forProject("实验室").permits("read", "任意卡"))
+        val personal = runCatching { source.forProject("personal") }
+        val other = runCatching { source.forProject("实验室") }
+        assertTrue(personal.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(other.exceptionOrNull() is IllegalArgumentException)
     }
 
-    @Test fun aBadWorkspaceFileFallsBackToBundledGrants() {
+    @Test fun aBadWorkspaceFileIsRefusedInsteadOfFallingBackToBundledGrants() {
         val assignments = temporary.newFile("workspaces.json").apply { writeText("not json") }
         val bundled = mapOf("personal" to WorkspaceGrant(personal = true))
         val source = WorkspaceGrantSource(assignments, bundled)
 
-        assertEquals(bundled.getValue("personal"), source.forProject("personal"))
+        val failure = runCatching { source.forProject("personal") }
+        assertTrue(failure.exceptionOrNull() is UserFileUnreadable)
     }
 
     @Test fun cardGrantKeepsDeclaredEditForAnyWorkspace() {
@@ -210,20 +132,6 @@ class WorkflowPolicyTest {
 
     private fun previousReleaseConfig(): File =
         File(repositoryRoot(), "dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159")
-
-    @Test fun thePreviousReleaseToolsSampleKeepsItsWorkerAndOrchestratorContent() {
-        WorkflowPolicy.useConfig(previousReleaseConfig())
-
-        val expectedWorker = setOf(
-            "web_search", "github_repository", "calculator", "arxiv_pdf", "alphaxiv_discover"
-        )
-        assertEquals(expectedWorker, WorkflowRole.WORKER.supported.filter { WorkflowPolicy.allows(WorkflowRole.WORKER, it) }.toSet())
-        assertEquals(emptySet<String>(),
-            WorkflowRole.ORCHESTRATOR.supported.filter { WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, it) }.toSet())
-        assertFalse(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.PERSONAL, "card"))
-    }
 
     @Test fun thePreviousReleaseWorkspacesSampleKeepsItsGrants() {
         WorkflowPolicy.useConfig(previousReleaseConfig())

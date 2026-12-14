@@ -11,7 +11,7 @@ For people reading and changing code: repository layout, build, run, and release
 | `data/` | Personal library, cards, sync, storage |
 | `logging/` | Diagnostics and audit |
 | `platform/` | android, windows, wsl, desktop-common |
-| `plugin/harness/` | SuperAgent, OpenCode, historical executor |
+| `plugin/harness/` | SuperAgent and the historical executor |
 | `plugin/model/`, `plugin/tool/`, `plugin/skill/`, `plugin/device/` | Models, tools, skills, devices |
 | `plugin/standard/` | chat, cards, settings, tasks, voice |
 | `plugin/skin/` | Skin resources |
@@ -89,7 +89,7 @@ See [Architecture](../overview/architecture.md) and [Plugin architecture](../ove
 
 Tests live with the module they verify and do not pile up across modules. When adding or changing stateful interaction, tool calls, or ticket flows, write the state machine and observable evidence in the docs first, then implement and add regressions. [Testing](testing.en.md)
 
-Release through the [standard release workflow](release-workflow.md). Preparation and promotion must explicitly use the same candidate digest; report verification, sealing, public publication, and local installation from their own receipts.
+Release through the [standard release workflow](release-workflow.md). Preparation and installation must explicitly use the same candidate digest; report verification, sealing, and local installation from their own receipts.
 
 ## Documentation
 

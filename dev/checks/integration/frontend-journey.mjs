@@ -1,4 +1,5 @@
 import {repositoryRoot} from '../support/repository.cjs';
+import {currentAssets} from '../support/browser/read-asset.mjs';
 // Exercise the shipped web UI against the Java host from this build. Only the negative control intercepts a bridge response.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -8,8 +9,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {execFile} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import fixture from '../support/desktop/isolated-host.cjs';
+import interop from '../support/desktop/windows-interop.cjs';
 import {runChatJourney} from '../platform/windows/chat-roundtrip-ui.mjs';
 import {verifyAttachmentCards} from '../platform/windows/attachment-card-ui.mjs';
 import {verifyStandaloneRenderer} from '../../../plugin/standard/cards/format/test/js/standalone-renderer.test.mjs';
@@ -37,6 +40,78 @@ function hostEnvironment(profile) {
     XDG_CONFIG_HOME:path.join(profile,'config'), XDG_DATA_HOME:path.join(profile,'data')};
 }
 
+// The browser must run on Windows beside the Windows host. WSL cannot reach its
+// DevTools loopback port, so the same-numbered WSL listener relays it.
+async function launchWindowsBrowser(home) {
+  const relayDir = path.join(home, 'browser-interop');
+  const relay = interop.prepareRelay(fixture.java, relayDir);
+  const executable = process.env.REDUCTION_WINDOWS_EDGE ||
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const profile = path.join(home, 'browser-profile-' + attempt);
+    await fs.mkdir(profile, {recursive:true});
+    const winProfile = interop.toWindowsPath(profile);
+    const stderrFile = path.join(home, 'browser-' + attempt + '.stderr.log');
+    const pid = interop.launchWindows({
+      file: executable,
+      args: ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
+        '--disable-extensions', '--disable-component-extensions-with-background-pages',
+        '--disable-background-networking', '--remote-debugging-address=127.0.0.1',
+        '--remote-debugging-port=0', '--user-data-dir=' + winProfile],
+      cwd: interop.toWindowsPath(home),
+      env: {},
+      stdout: interop.toWindowsPath(path.join(home, 'browser-' + attempt + '.stdout.log')),
+      stderr: interop.toWindowsPath(stderrFile)
+    });
+    let browser, bridge;
+    try {
+      const portFile = path.join(profile, 'DevToolsActivePort');
+      let port, wsPath;
+      const until = Date.now() + 60000;
+      let checked = Date.now();
+      while (Date.now() < until) {
+        try {
+          const lines = (await fs.readFile(portFile, 'utf8')).trim().split('\n');
+          if (lines.length >= 2 && Number(lines[0]) > 0) { port = Number(lines[0]); wsPath = lines[1].trim(); break; }
+        } catch {}
+        const announced = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)(\/devtools\/browser\/\S+)/.exec(
+          await fs.readFile(stderrFile, 'utf8').catch(() => ''));
+        if (announced) { port = Number(announced[1]); wsPath = announced[2]; break; }
+        if (Date.now() - checked > 2000) {
+          checked = Date.now();
+          if (interop.processState(pid, winProfile) !== 'ours') {
+            throw Error('Windows browser exited before DevTools was ready: ' +
+              await fs.readFile(stderrFile, 'utf8').catch(() => ''));
+          }
+        }
+        await delay(100);
+      }
+      if (!port || !wsPath) throw Error('Windows browser did not expose its debugging endpoint');
+      bridge = await interop.bridgePort(fixture.java, relay, port);
+      browser = await require('puppeteer-core').connect({
+        browserWSEndpoint:'ws://127.0.0.1:' + port + wsPath, defaultViewport:null});
+      let closing;
+      return {browser, close() {
+        return closing ??= (async () => {
+          try { await browser.close(); } catch {}
+          const shutdown = await interop.stopOwned(pid, winProfile);
+          await bridge.close();
+          await fs.rm(relayDir, {recursive:true, force:true});
+          return shutdown;
+        })();
+      }};
+    } catch (error) {
+      lastError = error;
+      try { if (browser) await browser.close(); } catch {}
+      if (bridge) await bridge.close().catch(() => {});
+      await interop.stopOwned(pid, winProfile);
+    }
+  }
+  await fs.rm(relayDir, {recursive:true, force:true});
+  throw lastError || Error('Could not start the Windows browser');
+}
+
 async function checkAssets(host) {
   const assets = {};
   for (const name of ['index.html','js/app.js','js/features/cards/cards.js','js/features/cards/card-lifecycle.js',
@@ -45,7 +120,7 @@ async function checkAssets(host) {
     const res = await fetch(host.base + '/' + name, {signal:AbortSignal.timeout(5000)});
     assert.equal(res.status, 200, name);
     const bytes = Buffer.from(await res.arrayBuffer());
-    let source = (await fs.readFile(path.join(root, 'build/generated/webAssets', name), 'utf8')).replaceAll('\r\n','\n');
+    let source = (await currentAssets()).get(name).toString('utf8').replaceAll('\r\n','\n');
     if (name === 'index.html') {
       // The desktop host adds its bridge, stylesheet and icon to the shared phone page.
       source = source.replace('</head>', '<link rel="icon" href="./icon.png" />\n<link rel="stylesheet" href="./desktop.css" />\n<script src="./desktop.js"></script>\n</head>');
@@ -171,7 +246,7 @@ async function runSurface(browser, library, profile, dir, result, rejectMove, ru
         const snapshot=result.hostAtFailure;
         if (!snapshot.pid || snapshot.exitCode !== null || snapshot.signalCode !== null) return {skipped:'host already exited'};
         const file=result.id+'-host-threads.log';
-        const jcmd=path.join(path.dirname(fixture.java), process.platform==='win32'?'jcmd.exe':'jcmd');
+        const jcmd=path.join(path.dirname(fixture.java), process.platform==='win32'||fixture.windowsDistribution?'jcmd.exe':'jcmd');
         try {
           const observed=await promisify(execFile)(jcmd,[String(snapshot.pid),'Thread.print','-l'],{timeout:8000,maxBuffer:4*1024*1024,windowsHide:true});
           await fs.writeFile(path.join(dir,file),observed.stdout+observed.stderr);
@@ -206,7 +281,14 @@ async function runSurface(browser, library, profile, dir, result, rejectMove, ru
     }
     throw error;
   } finally {
-    try { await context.close(); } finally { if (host) await host.close(); }
+    try { await context.close(); }
+    finally {
+      if (host) {
+        result.hostPid = host.pid;
+        await host.close();
+        result.hostShutdown = host.diagnostics().shutdown;
+      }
+    }
   }
 }
 
@@ -221,20 +303,33 @@ async function main() {
   // Claim this directory before any screenshots are created, including concurrent invocations.
   await fs.writeFile(reportFile, JSON.stringify(report, null, 2) + '\n', {flag:'wx'});
   const library = path.resolve(process.env.REDUCTION_TEST_LIBRARY || path.join(root, 'platform/windows/build/install/reduction/lib'));
-  let browser, home;
+  const windows = fixture.windowsDistribution;
+  let browser, closeBrowser, home;
   console.log('Frontend evidence: ' + dir);
   try {
     const {runCardJourney} = await import('../platform/windows/card-lifecycle-ui.mjs');
     report.desktopJarSha256 = sha(await fs.readFile(path.join(library, 'desktop.jar')));
     // Windows' Java selector binds an AF_UNIX socket under USERPROFILE. Keep that path short
     // and outside the virtualized AppData temp directory used by some desktop launchers.
-    const scratch = process.platform === 'win32' ? path.join(os.homedir(), '.cache') : os.tmpdir();
+    // The Windows host reads its home from the Windows filesystem, so both must match.
+    const scratch = windows ? interop.windowsScratch().posix
+      : process.platform === 'win32' ? path.join(os.homedir(), '.cache') : os.tmpdir();
     await fs.mkdir(scratch, {recursive:true});
     home = await fs.mkdtemp(path.join(scratch, 'rui-'));
-    const executablePath = process.env.CHROME_PATH || process.env.REDUCTION_TEST_BROWSER || (process.platform === 'win32'
-      ? path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe')
-      : '/usr/bin/google-chrome');
-    browser = await require('puppeteer-core').launch({executablePath, headless:true, args:['--disable-dev-shm-usage']});
+    // A JAR loaded through \\wsl.localhost cannot report its package identity;
+    // run the Windows host and browser from a local Windows copy of the distribution.
+    let runLibrary = library;
+    if (windows) {
+      runLibrary = path.join(home, 'library');
+      await fs.cp(library, runLibrary, {recursive:true});
+      ({browser, close:closeBrowser} = await launchWindowsBrowser(home));
+    } else {
+      const executablePath = process.env.CHROME_PATH || process.env.REDUCTION_TEST_BROWSER || (process.platform === 'win32'
+        ? path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe')
+        : '/usr/bin/google-chrome');
+      browser = await require('puppeteer-core').launch({executablePath, headless:true, args:['--disable-dev-shm-usage']});
+      closeBrowser = () => browser.close();
+    }
     report.browser = await browser.version();
     report.standaloneRenderer = await verifyStandaloneRenderer(browser);
     for (const surface of surfaces) {
@@ -243,7 +338,7 @@ async function main() {
       const profile = path.join(home, surface.id);
       await fs.mkdir(profile);
       try {
-        await runSurface(browser, library, profile, dir, result, rejectMove, runCardJourney);
+        await runSurface(browser, runLibrary, profile, dir, result, rejectMove, runCardJourney);
         console.log('PASS ' + result.id + ': ' + result.steps.length + ' interaction steps');
       } catch (error) {
         result.status = 'failed';
@@ -262,7 +357,7 @@ async function main() {
     throw error;
   } finally {
     try {
-      try { if (browser) await browser.close(); }
+      try { if (closeBrowser) report.browserShutdown = await closeBrowser(); }
       finally { if (home) await fs.rm(home, {recursive:true, force:true}); }
     } catch (error) {
       report.status = 'failed';

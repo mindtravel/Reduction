@@ -15,10 +15,10 @@ import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import kotlinx.coroutines.*
@@ -99,7 +99,7 @@ class PhoneAccountPairingTest {
             if(corrupt && route=="sync/join") response.put("body","invalid")
             AccountResponse(200,response.toString())
         },{0L})
-        val ssh = object : PcGateway {
+        val ssh = object : TestPcGateway() {
             override fun isConnected() = sshConnected.get()
             override fun connect(profile: PcProfile) { sshConnected.set(true) }
             override fun info(profile: PcProfile) = PcInfo(hostname="fixture")
@@ -107,12 +107,11 @@ class PhoneAccountPairingTest {
             override fun send(profile: PcProfile,command: String,input: ByteArray) = error("Unexpected SSH send")
             override fun pairedHostKey(profile: PcProfile) = "fixture-ssh-pin"
             override fun publicKey() = "isolated-account-phone-public-key"
-            override fun watchUpdates(profile: PcProfile,manifestUrl: String,onLine: (String)->Unit) = AutoCloseable {}
             override fun close() { sshCloses.incrementAndGet();sshConnected.set(false) }
         }
         val gateway = AccountComputerGateway(choices.preferences,ssh,account)
         val scope = CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
-        val settings = object : SettingsGateway {override fun load()=AppSettings(pcHost="original.fixture",pcUser="original-user")}
+        val settings = TestSettingsGateway(AppSettings(pcHost="original.fixture",pcUser="original-user"))
         val sync = PhoneSync(client,gateway,settings,scope,accountComputer=gateway)
         val phoneId = BlobHash.of(gateway.publicKey().toByteArray()).value
         val originalLibrary = phone.libraryId

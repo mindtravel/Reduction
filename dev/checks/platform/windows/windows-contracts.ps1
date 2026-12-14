@@ -98,7 +98,34 @@ function Invoke-GestureCheck {
     if ($LASTEXITCODE) { throw 'Gesture contract failed.' }
 }
 
+function Assert-CaptureClientReconciliation {
+    # The native client cannot be compiled off Windows; this static check pins the reconciliation
+    # ordering so a lost command response asks for the receipt and a confirmed failure discards
+    # the known capture before local state is cleared. Owner identity stays for lease reuse.
+    $native = [IO.File]::ReadAllText((Join-Path $repo 'platform/windows/native/pet-capture.cs'))
+    $commandStart = $native.IndexOf('Dictionary<string,object> Command(string action,string id,Dictionary<string,object> fields,out string receipt)')
+    if ($commandStart -lt 0) { throw 'CAPTURE01 could not locate the native command sender.' }
+    $command = $native.Substring($commandStart)
+    $command = $command.Substring(0, $command.IndexOf('Dictionary<string,object> Request('))
+    if ($command -notmatch 'catch \(WebException\)' -or $command -notmatch 'GetReceipt' -or $command -notmatch 'receiptFor') {
+        throw 'CAPTURE01 an uncertain command must ask for its receipt after both attempts time out.'
+    }
+    $workStart = $native.IndexOf('void Work()')
+    if ($workStart -lt 0) { throw 'CAPTURE01 could not locate the native control loop.' }
+    $work = $native.Substring($workStart)
+    $work = $work.Substring(0, $work.IndexOf('void Connect()'))
+    $discard = $work.IndexOf('Command("Discard"')
+    $clear = $work.IndexOf('captureId = null')
+    if ($discard -lt 0 -or $clear -lt 0 -or $discard -gt $clear) {
+        throw 'CAPTURE01 the failure path must discard the known capture before clearing local state.'
+    }
+    if ($work -match 'ownerId = epoch = token = null') {
+        throw 'CAPTURE01 the failure path must keep the owner identity for lease reuse.'
+    }
+}
+
 function Invoke-CaptureCheck {
+    Assert-CaptureClientReconciliation
     & (Join-Path $PSScriptRoot 'pet-capture.ps1') -ShellDirectory (Join-Path $bundle 'shell')
 }
 
@@ -122,7 +149,80 @@ function Invoke-RelayCheck {
 }
 
 function Invoke-ShellCheck {
-    & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory (Join-Path $bundle 'shell')
+    $shell = Join-Path $bundle 'shell'
+    $python = Join-Path $bundle 'card-runtime/python/python.exe'
+    # The package owns Git; the helper resolves it from the manifest, not from PATH.
+    $gitManifestPath = Join-Path $shell 'git/manifest.json'
+    if (!(Test-Path -LiteralPath $gitManifestPath -PathType Leaf)) {
+        throw 'SHELL01 requires the packaged Git manifest under shell/git.'
+    }
+    $gitManifest = Get-Content -Raw -LiteralPath $gitManifestPath | ConvertFrom-Json
+    $git = Join-Path $shell ('git/' + [string]$gitManifest.entry)
+    if (!(Test-Path -LiteralPath $git -PathType Leaf)) {
+        throw 'SHELL01 requires the Git entry named by the packaged manifest.'
+    }
+    & $python -I -B (Join-Path $PSScriptRoot 'native-workspace-command.py') --shell $shell --git $git
+    if ($LASTEXITCODE) { throw 'Workspace restricted-token contract failed.' }
+    & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
+}
+
+function Get-AppContainerWorkspaceProfiles {
+    $storage = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Storage'
+    if (!(Test-Path -LiteralPath $storage)) { return @() }
+    return @(Get-ChildItem -LiteralPath $storage |
+        Where-Object { $_.PSChildName.ToLowerInvariant().StartsWith('reduction.workspace.') } |
+        ForEach-Object { $_.PSChildName })
+}
+
+function Invoke-HostCommandCheck {
+    # The check runs the real host Shell tool, which starts the real packaged sandbox. It covers
+    # success, a non-zero exit code, the timeout, cancellation and a checkout-shaped folder on
+    # one code path; a CRLF-only protocol difference fails here instead of in the app.
+    $shell = Join-Path $bundle 'shell'
+    $lib = Join-Path $bundle 'lib'
+    $compiler = Join-Path $JavaHome 'bin/javac.exe'
+    $java = Join-Path $bundle 'java/bin/java.exe'
+    foreach ($file in $compiler, $java, (Join-Path $shell 'ReductionWorkspace.exe'), (Join-Path $lib 'desktop.jar')) {
+        if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "WORKSPACEHOST01 is missing $file" }
+    }
+    $scratch = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('host-command-' + [guid]::NewGuid().ToString('N')))).FullName
+    $classes = [IO.Directory]::CreateDirectory((Join-Path $scratch 'classes')).FullName
+    $classpath = Join-Path $lib '*'
+    & $compiler -encoding UTF-8 -cp $classpath -d $classes (Join-Path $PSScriptRoot 'HostCommandContract.java')
+    if ($LASTEXITCODE) { throw 'WORKSPACEHOST01 compilation failed.' }
+    $before = @(Get-AppContainerWorkspaceProfiles)
+    $saved = @{}
+    foreach ($name in 'REDUCTION_ROOT','REDUCTION_CONFIG_DIR','REDUCTION_DATA_DIR','REDUCTION_TOOLS_DIR') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    try {
+        $env:REDUCTION_ROOT = $bundle
+        $env:REDUCTION_CONFIG_DIR = Join-Path $scratch 'config'
+        $env:REDUCTION_DATA_DIR = Join-Path $scratch 'data'
+        $env:REDUCTION_TOOLS_DIR = Join-Path $scratch 'tools'
+        [IO.Directory]::CreateDirectory($env:REDUCTION_CONFIG_DIR) | Out-Null
+        [IO.Directory]::CreateDirectory($env:REDUCTION_DATA_DIR) | Out-Null
+        [IO.Directory]::CreateDirectory($env:REDUCTION_TOOLS_DIR) | Out-Null
+        & $java '-Dfile.encoding=UTF-8' -cp "$classes;$classpath" HostCommandContract `
+            --platform windows --supervisor (Join-Path $shell 'ReductionWorkspace.exe') --root $scratch
+        $code = $LASTEXITCODE
+    } finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+        $helper = Join-Path $shell 'ReductionWorkspace.exe'
+        foreach ($name in @(Get-AppContainerWorkspaceProfiles | Where-Object { $before -notcontains $_ })) {
+            $hex = $name.Substring($name.LastIndexOf('.') + 1)
+            try {
+                $identity = [guid]::ParseExact($hex, 'N')
+                & $helper --delete $identity.ToString('D') | Out-Null
+                if ($LASTEXITCODE) { throw "the helper exited with $LASTEXITCODE" }
+            } catch {
+                throw "WORKSPACEHOST01 could not remove the AppContainer profile $name`: $($_.Exception.Message)"
+            }
+        }
+        $after = @(Get-AppContainerWorkspaceProfiles)
+        if ($after.Count -ne $before.Count) { throw 'WORKSPACEHOST01 leaked an AppContainer profile.' }
+    }
+    if ($code) { throw 'The host command contract failed.' }
 }
 
 function Invoke-ReplyCheck {

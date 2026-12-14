@@ -5,12 +5,10 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
 import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
-import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
 import com.mindtravel.reduction.plugin.harness.superagent.core.ticketStage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.anyoneAllowed
-import java.time.Instant
 import org.json.JSONObject
 
 private fun unjudged(store:Store,since:String):List<Pair<AgentThread,Decision>> {
@@ -21,13 +19,6 @@ private fun unjudged(store:Store,since:String):List<Pair<AgentThread,Decision>> 
         if(thread.evaluating!=null||awaitingEval(store,owners,thread).isNotEmpty()||decision.dismissed==true||
             store.decisions.byThread(thread.key).lastOrNull()?.id!=decision.id)null else thread to decision
     }
-}
-fun evalsHealth(store:Store,now:Instant=Instant.now()):Health {
-    val open=unjudged(store,instantTime(now.minusSeconds(3600)))
-    if(open.isEmpty())return Health("ready","No unavailable Eval in the last hour")
-    val latest=open.first().second
-    return Health("error",open.size.toString()+" Eval(s) unavailable in the last hour without a later judgement; the latest on "+
-        latest.threadKey+": "+reasonText(latest.reason),latest.at)
 }
 fun overview(host:ViewHost,health:Map<String,Health>,policyVersionValue:String,load:ExecutorLoad,setup:NativeData?=null):JSONObject {
     val store=host.store;val sources=host.sources;val view=ViewSnapshot(host);val settings=store.settings()

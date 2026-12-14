@@ -9,6 +9,7 @@ import java.util.ServiceLoader
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class TailscalePluginTest {
     @get:Rule val temporary = TemporaryFolder()
@@ -58,5 +59,24 @@ class TailscalePluginTest {
         assertEquals(listOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"), plugin.tools)
         assertFalse(plugin.defaultEnabled)
         assertEquals("tailscale", plugin.id)
+    }
+
+    @Test fun defaultConfigPathUsesTheHomeDirectory() {
+        assertEquals(File("/home/alice/.config/reduction/tailscale.json"),
+            TailscaleConfigStore.defaultFile(environment = { null }, home = { "/home/alice" }))
+    }
+
+    @Test fun environmentOverrideReplacesTheDefaultConfigPath() {
+        assertEquals(File("/tmp/routes.json"), TailscaleConfigStore.defaultFile(
+            environment = { name -> if (name == "REDUCTION_TAILSCALE_CONFIG") "/tmp/routes.json" else null },
+            home = { "/home/alice" }
+        ))
+    }
+
+    @Test fun blankEnvironmentOverrideFallsBackToTheDefaultConfigPath() {
+        assertEquals(File("/home/alice/.config/reduction/tailscale.json"), TailscaleConfigStore.defaultFile(
+            environment = { name -> if (name == "REDUCTION_TAILSCALE_CONFIG") "  " else null },
+            home = { "/home/alice" }
+        ))
     }
 }

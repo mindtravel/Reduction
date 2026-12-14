@@ -1,7 +1,5 @@
 package com.mindtravel.reduction.runtime.api.model
 
-import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Collections
@@ -17,7 +15,6 @@ class ModelTransportResponse(val statusCode: Int, headers: Map<String, List<Stri
         Collections.unmodifiableList(it.value.toList())
     })
     fun headerValues(name: String): List<String> = headers.filterKeys { it.equals(name, true) }.values.flatten()
-    fun withBody(value: String) = ModelTransportResponse(statusCode, headers, value)
     fun toJson(): JSONObject = JSONObject().put("version", 1).put("statusCode", statusCode)
         .put("headers", JSONObject().apply { headers.forEach { (name, values) -> put(name, JSONArray(values)) } }).put("body", body)
     companion object {
@@ -36,15 +33,3 @@ class ModelTransportResponse(val statusCode: Int, headers: Map<String, List<Stri
         }
     }
 }
-
-/** Addresses, HTTP clients, process commands and credentials stay with the host adapter. */
-typealias ModelTransport = (ByteArray, CancelSignal, DiagnosticSpan?) -> ModelTransportResponse
-/**
- * Synchronous response-body streaming: callbacks run during the host read and before this call returns.
- * Fragments are raw text, never decoded provider tokens; frame/chunk boundaries are not guaranteed.
- * The host owns the response/process and cancellation registration throughout the call. It must close
- * them on success, failure or cancellation, and stop callbacks before returning or throwing.
- * Returning a complete response confirms transport completion, not provider-terminal validity.
- * Buffered ModelTransport adapters retain their original behavior: no content is delivered before return.
- */
-typealias ModelStreamingTransport = (ByteArray, CancelSignal, DiagnosticSpan?, (String) -> Unit) -> ModelTransportResponse

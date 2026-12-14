@@ -38,12 +38,12 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
 
     data class Original(val name: String, val mime: String, val bytes: ByteArray)
     data class Entry(val id: String, val role: String, val content: String, val at: Long,
-                     val shown: String? = null, val retrySession: String? = null,
+                     val shown: String? = null,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
-                     val speech: String? = null, val attachments: List<OriginAttachment> = emptyList()) {
+                     val speech: String? = null, val spoken: String? = null,
+                     val attachments: List<OriginAttachment> = emptyList()) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
-            require(retrySession == null || retrySession.isNotBlank())
         }
         val visible: String get() = shown ?: content
         internal fun persisted() = copy(originals = emptyList(), authoredText = null, attachments = emptyList())
@@ -296,24 +296,19 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         if (WorkspaceDeliveryNaming.isResultLine(row.id)) {
             val results = JSONObject(meta("history.results") ?: "{}")
             results.put(row.id, JSONObject().put("id", row.id).put("role", row.role)
-                .put("content", row.content).put("at", row.at).putOpt("speech", row.speech))
+                .put("content", row.content).put("at", row.at)
+                .putOpt("speech", row.speech).putOpt("spoken", row.spoken))
             setMeta("history.results", results.toString())
             return
         }
         val existing = message(id)
-        if (previous?.retrySession != null && row.retrySession == null) {
-            val saved = meta(privateKey)?.let(::JSONObject)
-            check(existing?.content == previous.visible && saved?.optString("retrySession") == previous.retrySession) {
-                "答复已变化或已由其他执行者处理"
-            }
-        }
         if (previous != null && existing?.content != previous.visible) return
         val extra = JSONObject()
         if (row.visible != row.content) extra.put("modelContent", row.content)
-        row.retrySession?.let { extra.put("retrySession", it) }
         if (extra.length() > 0) extra.put("visible", row.visible)
         setMeta(privateKey, extra.takeIf { it.length() > 0 }?.toString())
         setMeta("history.speech." + row.id, row.speech)
+        setMeta("history.spoken." + row.id, row.spoken)
         val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
             require(original.name.isNotBlank() && original.name !in setOf(".", "..") &&
                 original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
@@ -403,18 +398,20 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         message.attachments.filter { ref -> ref.mediaType == ChatUpload.MARKDOWN }.map { ref -> ref.filename })
                 }
                 val modelContent = local?.opt("modelContent") as? String
-                val retry = local?.opt("retrySession") as? String
+                val summary = meta("history.speech." + message.id.value)
                 Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
-                    shown = message.content.takeIf { modelContent != null || retry != null }, retrySession = retry,
+                    shown = message.content.takeIf { modelContent != null },
                     authoredText = authored,
-                    speech = meta("history.speech." + message.id.value),
+                    speech = summary,
+                    spoken = meta("history.spoken." + message.id.value) ?: summary,
                     attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) })
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {
                 val row = results.getJSONObject(key)
                 entries += Entry(row.getString("id"), row.getString("role"), row.getString("content"), row.getLong("at"),
-                    speech = row.opt("speech") as? String)
+                    speech = row.opt("speech") as? String,
+                    spoken = (row.opt("spoken") as? String) ?: (row.opt("speech") as? String))
             }
             val order = JSONObject(meta("history.tieOrder") ?: "{}")
             val header = JSONObject(meta("history.header") ?: "{}")
@@ -451,6 +448,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         if (!WorkspaceDeliveryNaming.isResultLine(id)) deleteMessage(MessageId(id))
                         setMeta("history.local." + id, null)
                         setMeta("history.speech." + id, null)
+                        setMeta("history.spoken." + id, null)
                     }
                     setMeta("history.results", null)
                     setMeta("history.pendingJournalClear", snapshot.clearedAt.toString())

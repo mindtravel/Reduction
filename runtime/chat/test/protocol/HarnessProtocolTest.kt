@@ -7,9 +7,9 @@ import com.mindtravel.reduction.runtime.api.model.ModelPlan
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
-import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.modelBinding
 import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.runtime.model.streamBound
@@ -33,9 +33,7 @@ class HarnessProtocolTest {
     private val declaration = JSONObject("""{"type":"function","name":"fixture","parameters":{"type":"object","properties":{"values":{"type":"array","items":{"enum":["a","b"]}}},"additionalProperties":false},"strict":true}""")
     private fun input() = JSONObject().put("version", 1).put("role", "worker").put("tools", JSONArray().put(declaration))
         .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "问")))
-    private fun gateway(block: (ChatRequest,(ChatStreamEvent)->Unit)->Unit) = object : ChatGateway {
-        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent)->Unit) = block(request,onEvent)
-    }
+    private fun gateway(block: (ChatRequest,(ChatStreamEvent)->Unit)->Unit) = TestChatGateway(block)
     @Test fun allProfilesCarryOpaqueAdapterContinuationWithoutHarnessProviderBranches() {
         for ((profile, owner) in listOf("deepseek" to "deepseek")) {
             val data = input()

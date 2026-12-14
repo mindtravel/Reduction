@@ -59,8 +59,8 @@ window.Native = bindNativeEvents({
     voice.applyVoiceState(name);
   },
 
-  onVoicePartial(text) {
-    voice.showPartial(text);
+  onVoicePartial(finalized, tentative) {
+    voice.showPartial(finalized, tentative);
   },
 
   onVoiceError(message) {
@@ -91,6 +91,10 @@ window.Native = bindNativeEvents({
 
   onToolFinished(id, name, durationMs, success, result) {
     chat.handleToolFinished(id, name, durationMs, success, result);
+  },
+
+  onChatSpeech(id, summary, spoken) {
+    chat.handleSpeech(id, summary, spoken);
   },
 
   onChatDone(id, full) {
@@ -192,10 +196,6 @@ window.Native = bindNativeEvents({
     pc.handlePcStatus(id, text);
   },
 
-  onPcExec(id, output) {
-    pc.handlePcExec(id, output);
-  },
-
   onPcError(id, message) {
     pc.handlePcError(id, message);
   },
@@ -234,6 +234,13 @@ const textInput = ui.els.textInput;
 initializeChatDiagnostics();
 const composerDrafts = new ComposerDrafts(localStorage, recordDraftObservation, chatPageInstanceId, {recover:true, defer:true});
 if(composerDrafts.warning)ui.toast(composerDrafts.warning);
+window.addEventListener('reduction-open-reply', event => {
+  const id = /** @type {CustomEvent} */ (event).detail;
+  if (!id || typeof id !== 'string') return;
+  if (!state.busy) window.Native?.onHistoryChanged();
+  if (!ui.revealReply(id)) ui.toast(state.busy ? '请等当前回复完成后再展开' : '这条回复已不在当前对话中');
+});
+
 window.addEventListener('reduction-desktop-reconnected',()=>composerDrafts.flushNow());
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')composerDrafts.flushDiagnostics();
@@ -351,22 +358,29 @@ function moveHistory(direction) {
 }
 
 function clearTextInput() {
-  composerDrafts.accepted();
-  composerHistoryChanged = true;
   textInput.value = '';
   textInput.style.height = '';
   textInput.style.overflowY = 'hidden';
   ui.updateControls();
 }
 
-function sendFromInput() {
+async function sendFromInput() {
   const text = textInput.value;
-  if (chat.sendText(text)) {
+  const sending = chat.sendText(text);
+  if (!sending) return;
+  // Clear the box as soon as the message is drawn; the host answers later. The saved draft
+  // stays put until the host accepts, so a refusal can put the original words back.
+  clearTextInput();
+  if (await sending) {
+    composerDrafts.accepted();
+    composerHistoryChanged = true;
     clearTextInput();
-    // The send button becomes disabled. Keep keyboard input on the next message.
-    if (state.textMode && (document.activeElement === document.body || document.activeElement === ui.els.sendBtn)) {
-      textInput.focus({preventScroll: true});
-    }
+  } else {
+    showInInput(composerDrafts.text);
+  }
+  // The send button becomes disabled. Keep keyboard input on the next message.
+  if (state.textMode && (document.activeElement === document.body || document.activeElement === ui.els.sendBtn)) {
+    textInput.focus({preventScroll: true});
   }
 }
 
@@ -481,7 +495,6 @@ ui.els.pcBackdrop.addEventListener('click', pc.closePc);
 ui.els.pcTest.addEventListener('click', pc.testPc);
 /** @type {HTMLElement} */ (document.getElementById('pcPair')).addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
-ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
 ui.els.tabStream.addEventListener('click', () => {
   ui.showPage('stream');
   ui.scrollToBottom(true, 'smooth');

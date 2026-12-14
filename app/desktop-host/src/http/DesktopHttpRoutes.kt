@@ -1,10 +1,11 @@
 package com.mindtravel.reduction.app.desktophost.http
 
+import com.mindtravel.reduction.runtime.api.pc.PhoneUpdateRoutes
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
 import com.mindtravel.reduction.app.desktophost.host.AccountHandler
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
@@ -13,7 +14,6 @@ import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.runtime.platform.SideHarness
 
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
@@ -24,7 +24,7 @@ import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
@@ -57,10 +57,11 @@ private fun workspaceErrorMessage(error: Throwable): String {
 /** Local HTTP authorization, endpoint selection and request limits. */
 internal class DesktopHttpRoutes(
     private val port: Int,
+    private val data: java.io.File,
     private val accountProvider: () -> AccountHandler,
     private val sync: SealedPersonalExchange,
     private val page: PageLink,
-    private val petState: () -> String,
+    private val petState: (Long?) -> String,
     private val resources: DesktopHttpResources,
     private val assistantAuthorization: String,
     private val annotationReaders: Semaphore,
@@ -75,7 +76,6 @@ internal class DesktopHttpRoutes(
     private val speech: SpeechController,
     private val routingGateway: ChatGateway,
     private val cardSources: CardSources,
-    private val sideHarnesses: List<SideHarness>,
     private val integrationConfig: IntegrationConfig,
     private val phoneAssistant: PhoneAssistantEndpoint,
     private val chat: ChatController,
@@ -94,12 +94,18 @@ internal class DesktopHttpRoutes(
 ) {
     private val accountHandler get() = accountProvider()
     private val phonePaths = setOf("/personal/health", "/personal/pair", "/personal/join",
-        "/personal/exchange", "/personal/parts", "/control/exchange")
+        "/personal/exchange", "/personal/parts", "/control/exchange") + PhoneUpdateRoutes.paths
+    private val updateRoutes by lazy { DesktopUpdateRoutes(data, port) }
 
     fun handlePhone(exchange: HttpExchange) {
-        if (!exchange.remoteAddress.address.isLoopbackAddress || exchange.requestURI.rawQuery != null ||
-            exchange.requestURI.rawPath !in phonePaths) return replyJson(exchange, 404, "{}")
-        val method = if (exchange.requestURI.rawPath == "/personal/health") "GET" else "POST"
+        val path = exchange.requestURI.rawPath
+        if (!exchange.remoteAddress.address.isLoopbackAddress || path !in phonePaths) return replyJson(exchange, 404, "{}")
+        if (path in PhoneUpdateRoutes.paths) {
+            if (path == PhoneUpdateRoutes.MANIFEST && exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
+            return handle(exchange, exchange.localAddress.port)
+        }
+        if (exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
+        val method = if (path == "/personal/health") "GET" else "POST"
         if (exchange.requestMethod != method) return replyJson(exchange, 405, "{}")
         handle(exchange, exchange.localAddress.port)
     }
@@ -124,8 +130,13 @@ internal class DesktopHttpRoutes(
             exchange.responseHeaders.set("Cache-Control", "no-store")
             return replyJson(exchange, 200, sync.health().toString())
         }
+        if (updateRoutes.handle(exchange, listenerPort)) return
         if (exchange.requestMethod == "GET" && path == "/events") return page.serve(exchange)
-        if (exchange.requestMethod == "GET" && path == "/pet") return replyJson(exchange, 200, petState())
+        if (exchange.requestMethod == "GET" && path == "/pet") {
+            val after = exchange.requestURI.rawQuery.orEmpty().split('&')
+                .firstOrNull { it.startsWith("after=") }?.removePrefix("after=")?.toLongOrNull()
+            return replyJson(exchange, 200, petState(after))
+        }
         if (exchange.requestMethod == "GET" && path == "/runtime-identity.json") {
             val identity = DesktopRuntime.platform.ui.packageIdentity() ?: return replyJson(exchange, 404, "{}")
             exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
@@ -263,7 +274,6 @@ internal class DesktopHttpRoutes(
                             if (request.optString("action") == "Begin") {
                                 if (request.optString("purpose") == "Annotation" && !toolPlugins.annotationAvailable()) throw CaptureFailure("PluginDisabled",403)
                                 if (request.optString("purpose") != "Realtime" && !asrReady()) throw CaptureFailure("NotConfigured")
-                                speech.stop(notify=false)
                             }
                             captures.command(request)
                         }
@@ -361,8 +371,7 @@ internal class DesktopHttpRoutes(
                             val entry = toolPlugins.packages.active("gaze")
                             require(entry != null && entry.id == args.getString("id") && entry.epoch == args.getString("epoch"))
                             JSONObject().put("wasm",entry.provider.getString("wasm"))
-                        } else (sideHarnesses.firstOrNull { it.id == args.optString("id") && args.opt("enabled") == false }
-                            ?.changePermissions { toolPlugins.settings(args) } ?: toolPlugins.settings(args)).also {
+                        } else toolPlugins.settings(args).also {
                             if (args.length() > 0) {
                                 if (!toolPlugins.annotationAvailable()) {
                                     annotations.revokeIfDisabled()
@@ -396,6 +405,7 @@ internal class DesktopHttpRoutes(
                     }
                     "integration-api-settings" -> integrationConfig.integrationSettings(args)
                     "local-api-settings" -> integrationConfig.localApiSettings(args)
+                    "voice-service-settings" -> integrationConfig.voiceServiceSettings(args)
                     "research-settings" -> try {
                         integrationConfig.alphaXivSettings(args)
                     } catch (_: java.io.IOException) {
@@ -458,7 +468,7 @@ internal class DesktopHttpRoutes(
             path == "/pet/interrupt" -> {
                 val saved = conversation.interrupt()
                 speech.stop(notify = true)
-                if (saved) replyJson(exchange, 200, petState())
+                if (saved) replyJson(exchange, 200, petState(null))
                 else replyJson(exchange, 503, """{"error":"处理已中断，取消状态未能保存，请重试"}""")
             }
             path == "/personal/join" -> {

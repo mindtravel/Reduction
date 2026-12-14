@@ -2,6 +2,54 @@ import Foundation
 import OSLog
 import UserNotifications
 
+enum MemoRepeat: String, Codable, CaseIterable {
+    case daily = "DAILY", weekdays = "WEEKDAYS", weekly = "WEEKLY", monthly = "MONTHLY"
+
+    var label: String {
+        switch self {
+        case .daily: return "每天"
+        case .weekdays: return "工作日"
+        case .weekly: return "每周"
+        case .monthly: return "每月"
+        }
+    }
+
+    static func parse(_ raw:String) throws -> Self? {
+        if raw.isEmpty || raw.lowercased() == "none" { return nil }
+        guard let rule = allCases.first(where: { $0.label == raw || $0.rawValue == raw.uppercased() }) else {
+            throw ReductionError("不支持的待办周期")
+        }
+        return rule
+    }
+
+    func occurrence(from today:String, completing due:String? = nil) throws -> String {
+        guard let current = MemoDays.date(today), let original = MemoDays.date(due ?? today) else {
+            throw ReductionError("周期待办日期无效")
+        }
+        let cal = Calendar(identifier:.gregorian)
+        var day = current
+        if due != nil {
+            guard let tomorrow = cal.date(byAdding:.day,value:1,to:current) else { throw ReductionError("日期越界") }
+            day = tomorrow
+        }
+        for _ in 0...31 {
+            let weekday = cal.component(.weekday,from:day)
+            switch self {
+            case .daily: return MemoDays.name(day)
+            case .weekdays where (2...6).contains(weekday): return MemoDays.name(day)
+            case .weekly where weekday == cal.component(.weekday,from:original): return MemoDays.name(day)
+            case .monthly:
+                guard let days = cal.range(of:.day,in:.month,for:day) else { throw ReductionError("月份无效") }
+                if cal.component(.day,from:day) == min(days.count,cal.component(.day,from:original)) { return MemoDays.name(day) }
+            default: break
+            }
+            guard let next = cal.date(byAdding:.day,value:1,to:day) else { throw ReductionError("日期越界") }
+            day = next
+        }
+        throw ReductionError("无法计算下次待办日期")
+    }
+}
+
 enum MemoDays {
     static let parts = ["EARLY": "早上", "MORNING": "上午", "AFTERNOON": "下午", "EVENING": "晚上"]
 
@@ -67,6 +115,7 @@ extension PhoneStore {
             .array(memos.map { memo in
                 ["id": .number(Double(memo.id)), "text": .string(memo.text), "done": .bool(memo.done),
                  "due": .string(MemoDays.label(memo, today: now)), "part": .string(memo.part.flatMap { MemoDays.parts[$0] } ?? ""),
+                 "repeat":.string(memo.recurrence?.label ?? ""),
                  "empty": .bool(memo.due == nil), "overdue": .bool(!memo.done && (memo.due.map { $0 < now } ?? false))]
             })
         }
@@ -83,16 +132,27 @@ extension PhoneStore {
         return sections.map { title, memos in
             let lines = memos.map { memo in
                 let label = MemoDays.label(memo, today: absoluteDates ? nil : today)
-                return "- #\(memo.id) \(memo.text) · \(label)\(memo.done ? " · 已完成" : "")"
+                let cycle = memo.recurrence.map { " · " + $0.label } ?? ""
+                return "- #\(memo.id) \(memo.text) · \(label)\(cycle)\(memo.done ? " · 已完成" : "")"
             }
             return "# \(title)\n" + (lines.isEmpty ? "（没有）" : lines.joined(separator: "\n"))
         }.joined(separator: "\n\n")
     }
 
     @discardableResult
-    func memoDone(_ id: Int, done: Bool) throws -> PhoneMemo {
+    func memoDone(_ id: Int, done: Bool, today:String = MemoDays.name()) throws -> PhoneMemo {
         guard let index = state.memos.firstIndex(where: { $0.id == id }) else { throw ReductionError("待办不存在") }
         try change { next in
+            if let rule = next.memos[index].recurrence {
+                guard done else { throw ReductionError("周期待办已排到下一次") }
+                let due = next.memos[index].due ?? today
+                next.memos[index].due = try rule.occurrence(from:today,completing:due)
+                next.memos[index].done = false
+                next.memos[index].doneAt = nowMilliseconds()
+                next.memos[index].remindedOn = ""
+                next.memos[index].updatedAt = max(nowMilliseconds(), next.memos[index].updatedAt + 1)
+                return
+            }
             next.memos[index].done = done
             next.memos[index].updatedAt = max(nowMilliseconds(), next.memos[index].updatedAt + 1)
             next.memos[index].doneAt = done ? next.memos[index].updatedAt : 0
@@ -106,12 +166,13 @@ extension PhoneStore {
         if action == "add" {
             let text = args["text"].text.trimmed
             guard !text.isEmpty else { throw ReductionError("请填写待办内容") }
-            let due = try MemoDays.parse(args["date"].text, referenceDate: referenceDate)
+            let rule = try MemoRepeat.parse(args["repeat"].text.trimmed)
+            let due = try MemoDays.parse(args["date"].text, referenceDate: referenceDate) ?? rule?.occurrence(from:referenceDate)
             let part = try MemoDays.part(args["part"].text)
             let at = nowMilliseconds()
             let id = state.nextMemo
             let memo = PhoneMemo(id: id, uid: UUID().uuidString, text: text, due: due, part: part,
-                                 done: false, createdAt: at, updatedAt: at)
+                                 done: false, createdAt: at, updatedAt: at, recurrence:rule)
             try change {
                 $0.memos.append(memo)
                 $0.nextMemo += 1
@@ -123,7 +184,8 @@ extension PhoneStore {
         switch action {
         case "done":
             let done = args["done"] != .bool(false) && args["done"].text.lowercased() != "false"
-            let memo = try memoDone(id, done: done)
+            let memo = try memoDone(id, done: done, today:referenceDate)
+            if memo.recurrence != nil { return "已完成本次，下一次 #\(id) \(memo.text) · \(MemoDays.label(memo))" }
             return "\(done ? "已完成" : "已重新打开") #\(id) \(memo.text)"
         case "delete":
             try change { next in
@@ -135,7 +197,8 @@ extension PhoneStore {
             let newText = args["text"].text.trimmed
             let newDate = args["date"].text.trimmed
             let newPart = args["part"].text.trimmed
-            guard !newText.isEmpty || !newDate.isEmpty || !newPart.isEmpty else { throw ReductionError("缺少待办改动内容") }
+            let cycle = args["repeat"].text.trimmed
+            guard !newText.isEmpty || !newDate.isEmpty || !newPart.isEmpty || !cycle.isEmpty else { throw ReductionError("缺少待办改动内容") }
             try change { next in
                 var memo = next.memos[index]
                 if !newText.isEmpty { memo.text = newText }
@@ -144,6 +207,15 @@ extension PhoneStore {
                     memo.remindedOn = ""
                 }
                 if !newPart.isEmpty { memo.part = try MemoDays.part(newPart) }
+                if !cycle.isEmpty {
+                    memo.recurrence = try MemoRepeat.parse(cycle)
+                    if let rule = memo.recurrence {
+                        if memo.due == nil { memo.due = try rule.occurrence(from:referenceDate) }
+                        memo.done = false
+                        memo.doneAt = 0
+                    }
+                }
+                if memo.due == nil { memo.recurrence = nil }
                 memo.updatedAt = max(memo.updatedAt + 1, nowMilliseconds())
                 next.memos[index] = memo
             }

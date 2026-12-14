@@ -39,9 +39,11 @@ class ModelLoopTest {
         var completed = ""
         var failure = ""
         var retries = 0
+        val events = mutableListOf<Pair<String, JSONObject>>()
         override fun onCompleted(text: String) { completed = text }
         override fun onFailed(message: String) { failure = message }
         override fun onRetrying(attempt: Int, attempts: Int) { retries++ }
+        override fun event(type: String, round: Int, data: JSONObject) { events += type to JSONObject(data.toString()) }
     }
     private fun calls(emit: (ChatStreamEvent) -> Unit, arguments: String = """{"topic":"one"}""", id: String = "call-1", name: String = "lookup", complete: Boolean = true) {
         emit(ChatStreamEvent.ToolCallDelta(0, id, name, arguments))
@@ -139,17 +141,119 @@ class ModelLoopTest {
         session.close(); assertEquals(1, session.closes)
     }
 
-    @Test fun invalidWholeBatchNeverStartsAnyTool() {
+    @Test fun invalidArgumentsReturnThatToolsFailureAndTheTurnContinues() {
+        var requests = 0
+        val executed = mutableListOf<String>()
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> calls(emit, """{"topic":17}""", id = "bad")
+                2 -> {
+                    assertEquals("工具 lookup 的参数不符合声明", request.messages.single { it.toolCallId == "bad" }.content)
+                    calls(emit, """{"topic":"one"}""", id = "good")
+                }
+                3 -> {
+                    assertEquals("receipt-good", request.messages.single { it.toolCallId == "good" }.content)
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val seen = Observations()
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }, seen).run(input())
+        assertEquals(listOf("good"), executed)
+        assertEquals("done", answer)
+        assertEquals(3, requests)
+    }
+
+    @Test fun aValidCallInTheSameBatchStillRunsBesideAnInvalidCall() {
+        var requests = 0
+        val executed = mutableListOf<String>()
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> {
+                    emit(ChatStreamEvent.ToolCallDelta(0, "bad", "lookup", """{"topic":17}"""))
+                    emit(ChatStreamEvent.ToolCallDelta(1, "good", "lookup", """{"topic":"two"}"""))
+                    emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done)
+                }
+                2 -> {
+                    assertEquals("工具 lookup 的参数不符合声明", request.messages.single { it.toolCallId == "bad" }.content)
+                    assertEquals("receipt-good", request.messages.single { it.toolCallId == "good" }.content)
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }).run(input())
+        assertEquals(listOf("good"), executed)
+        assertEquals("done", answer)
+    }
+
+    @Test fun argumentsThatAreNotOneJsonObjectAreThatToolsFailure() {
+        var requests = 0
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> calls(emit, "{broken", id = "bad")
+                2 -> {
+                    assertEquals("工具参数必须是完整 JSON 对象", request.messages.single { it.toolCallId == "bad" }.content)
+                    calls(emit, """{"topic":"one"}""", id = "good")
+                }
+                3 -> {
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val executed = mutableListOf<String>()
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }).run(input())
+        assertEquals(listOf("good"), executed)
+        assertEquals("done", answer)
+    }
+
+    @Test fun repeatingInvalidArgumentsStopAtThePerTurnBound() {
+        var requests = 0
+        var effects = 0
+        val session = Session { _, emit -> requests++; calls(emit, """{"topic":17}""", id = "bad-$requests") }
+        val seen = Observations()
+        ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
+        }, seen).run(input())
+        assertEquals(ModelLoop.INVALID_CALL_RETRIES + 1, requests)
+        assertEquals("工具 lookup 的参数不符合声明", seen.failure)
+        assertEquals(0, effects)
+    }
+
+    @Test fun invalidArgumentsNeverStartAnyToolAndAreBounded() {
         val bad = listOf("""{"topic":17}""", """{"topic":"outside"}""", """{"topic":"one","nested":{}}""",
             """{"topic":"one","nested":{"count":0}}""", """{"topic":"one","extra":true}""", "{} trailing")
         for (arguments in bad) {
+            var requests = 0
             var effects = 0
-            val session = Session { _, emit -> calls(emit, arguments) }
+            val session = Session { _, emit -> requests++; calls(emit, arguments, id = "bad-$requests") }
             val seen = Observations()
             ModelLoop(session, object : HarnessTools {
                 override fun declarations() = listOf(tool)
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
             }, seen).run(input())
+            assertEquals(arguments, ModelLoop.INVALID_CALL_RETRIES + 1, requests)
             assertTrue(arguments, seen.failure.isNotEmpty()); assertEquals(arguments, 0, effects)
         }
     }
@@ -184,6 +288,69 @@ class ModelLoopTest {
             }
             assertEquals(0, effects)
         }
+    }
+
+    @Test fun anUndeclaredToolCorrectionReturnsTheModelToTheDeclaredTools() {
+        var requests = 0
+        val executed = mutableListOf<String>()
+        val corrections = mutableListOf<String>()
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> calls(emit, name = "not_declared")
+                2 -> {
+                    val correction = request.messages.last()
+                    assertEquals(Role.USER, correction.role)
+                    corrections += correction.content.orEmpty()
+                    calls(emit, id = "good")
+                }
+                3 -> {
+                    assertEquals("receipt-good", request.messages.single { it.toolCallId == "good" }.content)
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
+        }
+        val seen = Observations()
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                executed += call.id
+                return HarnessToolResult("receipt-" + call.id, true)
+            }
+        }, seen, policy = object : HarnessPolicy {
+            override val correctionLimit = 2
+            override fun correction(failure: Exception) = "只能调用已声明的工具：lookup。原因：" + failure.message
+        }).run(input())
+        assertEquals("done", answer)
+        assertEquals(listOf("good"), executed)
+        assertEquals(3, requests)
+        assertEquals(1, corrections.size)
+        assertTrue(corrections.single().contains("lookup"))
+        val invalid = seen.events.single { it.first == "invalid_model_output" }
+        assertEquals("INVALID_OUTPUT", invalid.second.getString("kind"))
+        assertTrue(invalid.second.getString("message").contains("未声明的工具"))
+    }
+
+    @Test fun anUndeclaredToolEndsWithAReadableReasonWhenTheCorrectionBudgetIsExhausted() {
+        var requests = 0
+        var effects = 0
+        val session = Session { _, emit -> requests++; calls(emit, name = "not_declared", id = "bad-$requests") }
+        val seen = Observations()
+        val answer = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                effects++
+                return HarnessToolResult("bad", true)
+            }
+        }, seen, policy = object : HarnessPolicy {
+            override val correctionLimit = 1
+            override fun correction(failure: Exception) = "只能调用已声明的工具：lookup"
+        }).run(input())
+        assertNull(answer)
+        assertEquals(2, requests)
+        assertEquals(0, effects)
+        assertEquals(2, seen.events.count { it.first == "invalid_model_output" })
+        assertTrue(seen.failure, seen.failure.contains("未声明的工具"))
     }
 
     @Test fun missingRequiredToolUsesTypedConstraintFailureWithoutHiddenRetry() {

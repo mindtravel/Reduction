@@ -10,7 +10,6 @@ by hand, and a release that predates the declarations reads version 1 of every u
 """
 import json
 import re
-import subprocess
 import tarfile
 from pathlib import Path, PurePosixPath
 
@@ -49,14 +48,6 @@ def declared(sources):
     if LIBRARY not in formats:
         raise ValueError("The personal library schema version was not found in this source")
     return formats
-
-
-def from_tree(root):
-    """Read the tracked sources of a checkout; walking build output would take minutes."""
-    root = Path(root)
-    listed = subprocess.check_output(["git", "ls-files", "-z", "--", "*.kt"], cwd=root).decode("utf-8").split("\0")
-    return declared((name, (root / name).read_text(encoding="utf-8"))
-                    for name in sorted(listed) if name and production(name) and (root / name).is_file())
 
 
 def from_archive(archive):

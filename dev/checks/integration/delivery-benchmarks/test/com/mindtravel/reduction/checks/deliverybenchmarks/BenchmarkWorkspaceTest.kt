@@ -104,9 +104,24 @@ class BenchmarkWorkspaceTest {
 
         assertEquals(
             listOf("01-orca-research", "02-crypto-data-platform", "03-kaoyan-english-essays",
-                "04-official-files-card", "05-talk-then-card"),
+                "04-official-files-card", "05-talk-then-card", "06-sandbox-totals", "07-sandbox-ranges"),
             cases.map { it.id },
         )
+
+        assertEquals(listOf("totals.py", "test_totals.py"), cases[5].requiredFiles)
+        assertEquals(listOf("ranges.py", "test_ranges.py"), cases[6].requiredFiles)
+        val root = Files.createTempDirectory("code-delivery").toFile()
+        try {
+            val task = cases[5]
+            assertEquals(task.requiredFiles, task.missingFiles(root))
+            write(root, "totals.py", "print(1)")
+            write(root, "test_totals.py", "")
+            assertEquals(listOf("test_totals.py"), task.missingFiles(root))
+            write(root, "test_totals.py", "assert True")
+            assertTrue(task.missingFiles(root).isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
 
         val first = cases[0]
         assertEquals("small", first.tier)
@@ -128,6 +143,8 @@ class BenchmarkWorkspaceTest {
             third.request,
         )
         assertNull(third.workspace)
+        assertEquals("继续", third.questionReply)
+        assertEquals("继续", first.questionReply)
 
         val fourth = cases[3]
         assertEquals("large", fourth.tier)

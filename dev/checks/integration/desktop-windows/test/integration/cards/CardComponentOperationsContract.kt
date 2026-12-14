@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.runtime.workspace.objects
@@ -91,19 +91,20 @@ object CardComponentOperationsContract {
                 record("foreign-media-$badId","CO06",denied,false)
             }
 
-            for ((index,start) in listOf("<card-private>","<span data-card-privacy='note'>").withIndex()) {
-                val end=if(index==0) "</card-private>" else "</span>"
+            run {
+                val start="<card-private>"
+                val end="</card-private>"
                 f.reset("<p>public ${start}original note$end</p>")
                 val exact=f.call(JSONObject().put("target","original note").put("text","new note"))
                 check(f.body().contains("${start}new note$end"))
-                record("plain-note-exact-$index","CO07",exact)
+                record("plain-note-exact","CO07",exact)
                 val part=f.call(JSONObject().put("target","new").put("text","changed"))
                 check(f.body().contains("${start}changed note$end"))
-                record("plain-note-substring-$index","CO07",part)
+                record("plain-note-substring","CO07",part)
                 val noted=f.entries().single { it.getBoolean("privacyContainer") }.getString("ref")
                 val byRef=f.call(JSONObject().put("ref",noted).put("old","note").put("text","memo"))
                 check(f.body().contains("${start}changed memo$end"))
-                record("plain-note-ref-$index","CO07",byRef)
+                record("plain-note-ref","CO07",byRef)
             }
 
             val image="<img data-asset='a_${f.media.first().id.value}' alt='original'>"
@@ -191,7 +192,7 @@ object CardComponentOperationsContract {
             val readonly=f.operationProperties()
             val editingFields=setOf("style","old","date","svg","timeline","rows","columns","row","table","column","url",
                 "import","importMarkdown","private","components","comment","text","target","ref","media","attach","create","replace","changes","cellRef")
-            check(readonly.getJSONObject("action").getJSONArray("enum").toString() == """["table.reconcile","table.range.describe"]""")
+            check(readonly.getJSONObject("action").getJSONArray("enum").toString() == """["table.range.describe","table.reconcile"]""")
             check(readonly.keySet().intersect(editingFields).isEmpty()) { "Read-only declaration exposes edit fields: ${readonly.keySet().intersect(editingFields)}" }
             check(readonly.has("page") && readonly.has("render") && readonly.has("source"))
             val help=f.modelCall(JSONObject().put("help",true))
@@ -205,6 +206,12 @@ object CardComponentOperationsContract {
             output.parentFile.mkdirs()
             output.writeText(JSONObject().put("schema",1).put("contract","card-component-operations").put("scenarios",scenarios)
                 .put("tableCases",tableCases).toString(2))
+            val repository=File(requireNotNull(System.getenv("REDUCTION_ROOT")))
+            val process=ProcessBuilder("node",
+                File(repository,"dev/checks/platform/windows/card-component-operations.mjs").path,
+                "--trace",output.path).redirectErrorStream(true).start()
+            val report=process.inputStream.bufferedReader().use { it.readText() }
+            check(process.waitFor()==0) { "CARD component state machine check failed:\n$report" }
             println("PASS registered CARD declarations, headings, literal text, citations, scoped help and component operations")
         } finally { root.deleteRecursively() }
     }
@@ -449,7 +456,7 @@ object CardComponentOperationsContract {
         var grant=WorkspaceGrant(card=setOf("read","edit","export","deliver"),cardNames=setOf(title))
         private val settings=AppSettings(agentDirectories=listOf(AgentDirectory(root.path,true,projectId="personal")))
         private val sources=CardSources(File(root,"mounts").apply { writeText(JSONObject().put("Allowed",root.path).toString()) })
-        private val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{settings},sources,emptyList()) { grant }
+        private val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{settings},sources,emptyList(), permissions = { grant })
         val catalog=WorkspaceTools({grant}) {}
         private val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(root,"exports")),settings,sources=sources,prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=root)
         private val registry:ToolRegistry

@@ -15,12 +15,14 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.objects
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -31,6 +33,7 @@ import org.junit.Test
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 import java.net.InetSocketAddress
 import java.net.HttpURLConnection
 import java.net.URI
@@ -119,14 +122,17 @@ class ModelHarnessCombinationTest {
     private fun deepSeek(provider: Provider, mode: String? = null, identity: String = "deepseek", model: String = "fixture-flash"): ModelSession {
         val fields = JSONObject()
         if (mode != null) fields.put("thinking", JSONObject().put("type", mode))
-        val http = DeepSeekHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
+        val http = ModelHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
         return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
     }
 
     private fun session(provider: Provider, id: String): ModelSession = deepSeek(provider, identity = id)
 
     @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithDeepSeek() {
-        for (id in listOf("deepseek")) {
+        // Read the capable providers from the catalogue so a new one needs no edit here.
+        val providers = ModelPlugins.providers.filter { it.thinking && it.reasoningContent }.map { it.id }
+        assertTrue(providers.isNotEmpty())
+        for (id in providers) {
             val file = File(temporary.newFolder(), "receipt.txt")
             Provider { packet, number ->
                 if (number == 1) {
@@ -305,31 +311,70 @@ class ModelHarnessCombinationTest {
         }
     }
 
-    @Test fun invalidProviderOutputCannotReachTheHostToolPort() {
-        val cases = listOf(
+    @Test fun invalidProviderOutputNeverReachesTheHostToolPort() {
+        val perCall = setOf("bad-json", "missing-required", "wrong-type")
+        val cases = mapOf(
             "unknown" to completion(name = "not_declared"),
             "duplicate" to completion(duplicate = true),
             "bad-json" to completion(arguments = "{broken"),
             "missing-required" to completion(arguments = "{}"),
             "wrong-type" to completion(arguments = """{"topic":17}""")
         )
-        for ((name, reply) in cases) Provider { _, _ -> reply }.use { provider ->
+        for ((name, reply) in cases) Provider { _, number ->
+            if (name in perCall) completion(id = "call-$number", arguments = when (name) {
+                "bad-json" -> "{broken"
+                "missing-required" -> "{}"
+                else -> """{"topic":17}"""
+            }) else reply
+        }.use { provider ->
             deepSeek(provider).use { session ->
                 var executions = 0
                 var rejected = false
+                val appended = mutableListOf<ChatMessage>()
+                val receipts = mutableListOf<Pair<String, String>>()
                 val tools = object : HarnessTools {
                     override fun declarations() = listOf(tool)
                     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
                         executions++; return HarnessToolResult("unexpected", true)
                     }
                 }
-                val hooks = object : HarnessHooks { override fun onFailed(message: String) { rejected = true } }
+                val hooks = object : HarnessHooks {
+                    override fun onFailed(message: String) { rejected = true }
+                    override fun messageAppended(message: ChatMessage, kind: String, id: String, callId: String?) {
+                        appended += message
+                        if (message.role == Role.TOOL) receipts += requireNotNull(callId) to message.content.orEmpty()
+                    }
+                }
                 try { ModelLoop(session, tools, hooks, networkAttempts = 1).run(input()) }
                 catch (_: ModelFailure) { rejected = true }
-                assertTrue(name, rejected); assertEquals(name, 0, executions); assertEquals(1, provider.wire.size)
-                assertNull(name, session.exportContinuation())
+                assertTrue(name, rejected); assertEquals(name, 0, executions)
+                val requests = if (name in perCall) ModelLoop.INVALID_CALL_RETRIES + 1 else 1
+                assertEquals(name, requests, provider.wire.size)
+                val expected = if (name == "bad-json") "工具参数必须是完整 JSON 对象" else "工具 lookup 的参数不符合声明"
+                if (name in perCall) {
+                    assertEquals(name, ModelLoop.INVALID_CALL_RETRIES, receipts.size)
+                    assertTrue(name, receipts.all { it.second == expected })
+                    assertTrue(name, provider.wire.last().getJSONArray("messages").objects().any {
+                        it.optString("role") == "tool" && it.optString("content") == expected
+                    })
+                } else assertTrue(name, receipts.isEmpty())
+                val continuation = session.exportContinuation()
+                if (name !in perCall) assertNull(name, continuation)
+                val continuedCalls = continuation?.let { state ->
+                    val calls = JSONObject(state.payload).getJSONArray("calls")
+                    (0 until calls.length()).map { calls.getJSONObject(it).getJSONObject("call").getString("id") }.toSet()
+                }.orEmpty()
+                val appendedCalls = appended.filter { it.role == Role.ASSISTANT }.flatMap { it.toolCalls }.map { it.id }.toSet()
+                val stateCommittedConsistently = continuation != null && receipts.isNotEmpty() &&
+                    receipts.all { (callId, _) -> callId in appendedCalls && callId in continuedCalls }
                 observe(JSONObject().put("case", "invalid-output").put("fault", name).put("toolExecutions", executions)
-                    .put("rejected", rejected).put("candidateStateCommitted", false))
+                    .put("rejected", rejected).put("httpCalls", provider.wire.size)
+                    .put("answeredInvalidCalls", receipts.size).put("toolResultAnswered", receipts.isNotEmpty())
+                    .put("sessionContinued", provider.wire.size > 1)
+                    .put("candidateStateCommitted", continuation != null)
+                    .put("stateCommittedConsistently", stateCommittedConsistently)
+                    .put("boundExceededRejected", rejected && provider.wire.size == ModelLoop.INVALID_CALL_RETRIES + 1 &&
+                        receipts.size == ModelLoop.INVALID_CALL_RETRIES))
             }
         }
     }
@@ -338,7 +383,7 @@ class ModelHarnessCombinationTest {
         Provider { _, _ -> completion() }.use { provider ->
             for (options in listOf(JSONObject().put("unknown_option", true), JSONObject().put("reasoning_effort", "medium"))) {
                 val invalid = CompletionsModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
-                    DeepSeekHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
+                    ModelHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
                 invalid.use { assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { it.stream(input()) {} }.kind) }
             }
             val signal = CancelSignal().apply { cancel() }
@@ -388,13 +433,24 @@ class ModelHarnessCombinationTest {
     companion object {
         private val observations: MutableList<JSONObject> = Collections.synchronizedList(mutableListOf())
         private fun observe(row: JSONObject) { observations += row }
-        @JvmStatic @AfterClass fun writeObservations() {
+        @JvmStatic @AfterClass fun verifyObservations() {
             val repository = System.getProperty("reduction.repository")
                 ?: File(requireNotNull(System.getProperty("reduction.webAssets"))).parentFile.parentFile.parent
-            val output = File(repository, "dev/checks/integration/application/build/reports/model-combinations/observed.json")
-            output.parentFile.mkdirs()
-            output.writeText(JSONObject().put("schema", 1).put("contract", "model-harness-boundary")
-                .put("observations", JSONArray(observations.toList())).toString(2))
+            // The documented state machine is checked here, in the test process, instead of
+            // leaving a JSON receipt for a second Gradle task to read.
+            val directory = Files.createTempDirectory("model-harness-observations").toFile()
+            try {
+                val observed = File(directory, "observed.json")
+                observed.writeText(JSONObject().put("schema", 1).put("contract", "model-harness-boundary")
+                    .put("observations", JSONArray(observations.toList())).toString(2))
+                val process = ProcessBuilder("node",
+                    File(repository, "dev/checks/plugin/model/model-combinations.mjs").path,
+                    "--observed", observed.path).redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                if (process.waitFor() != 0) fail("Model/harness documented-machine check failed:\n$output")
+            } finally {
+                directory.deleteRecursively()
+            }
         }
     }
 }

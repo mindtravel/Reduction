@@ -17,16 +17,19 @@ data class ToolExecution(
     val notificationProject: String? = null,
     val status: Status = Status.SUCCEEDED,
     val receipts: List<ToolReceipt> = emptyList(),
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    /** A host-owned terminal answer. The model loop stops after the current tool batch. */
+    val completion: String? = null
 ) {
     enum class Status { SUCCEEDED, FAILED }
 
     init {
         require(!awaitingNotification || (status == Status.SUCCEEDED && !notificationProject.isNullOrBlank()))
+        require(completion == null || status == Status.SUCCEEDED) { "Only a successful tool can complete a turn" }
     }
 }
 
-interface ChatTool {
+interface ChatTool : CapabilityDeclaring {
     val spec: ToolSpec
     fun execute(argumentsJson: String): String
     fun executeWithOutcome(argumentsJson: String): ToolExecution = ToolExecution(execute(argumentsJson))

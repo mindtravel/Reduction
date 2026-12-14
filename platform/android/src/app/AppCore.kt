@@ -13,6 +13,7 @@ import android.os.Looper
 import com.mindtravel.reduction.R
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -33,7 +34,7 @@ import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.platform.android.memo.data.MemoStoreProvider
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
-import com.mindtravel.reduction.platform.android.update.ui.UpdateController
+import com.mindtravel.reduction.platform.android.update.PairedUpdateSource
 import com.mindtravel.reduction.platform.android.voice.AckCue
 import com.mindtravel.reduction.runtime.api.audio.Cue
 import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
@@ -109,15 +110,13 @@ class AppCore private constructor(context: Context) {
         }
     }
 
-    private val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(File(context.filesDir,"config")).also {
-        com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it)
-    }
+    private val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(File(context.filesDir,"config"))
     /** One process-wide audio-session coordinator: input, output focus and communication route. */
     internal val audioSessions = AndroidAudioSessionCoordinator()
     val devices = com.mindtravel.reduction.platform.android.audio.AndroidDeviceProviders(context,packages,audioSessions)
     private val personalStore = context.filesDir.let { directory ->
         startupPhase("personalLibrary") {
-            com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+            com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { AndroidLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
         }
     }
     val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
@@ -170,7 +169,9 @@ class AppCore private constructor(context: Context) {
     // ── models ──────────────────────────────────────────────────────────────
     private fun AppSettings.pcProfile() = cloudComputer.profile(PcProfile(pcHost, pcPort, pcUser))
 
-    private val modelHttp = com.mindtravel.reduction.runtime.http.DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+    private val modelHttp = com.mindtravel.reduction.runtime.http.ModelHttp(
+        baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
+        log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi(modelHttp)
     private val routingGateway = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
@@ -238,11 +239,9 @@ class AppCore private constructor(context: Context) {
         { packages.selected("public-card",null) }, packages
     )
 
-    fun installedModelProviders(): String = org.json.JSONArray(packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
-
     fun mikaPhoneSettings(raw: String): String = mika.manage(raw)
 
-    private fun supportsPackage(manifest: org.json.JSONObject) = manifest.getString("kind") != "harness" &&
+    private fun supportsPackage(manifest: org.json.JSONObject) = manifest.getString("kind") !in setOf("harness","model") &&
         manifest.getJSONObject("provider").optString("type") != "gaze"
 
     @Synchronized fun capabilitySettings(raw: String): String {
@@ -312,11 +311,21 @@ class AppCore private constructor(context: Context) {
                                 val port = args.getInt("port")
                                 require(host.isNotEmpty() && user.isNotEmpty() && port in 1..65535 &&
                                     hostKey.matches(Regex("SHA256:[A-Za-z0-9+/]{43}=?"))) { "Tailscale 路由无效" }
-                                cloudComputer.selectSsh()
-                                settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
-                                pcGateway.confirmHostKey(PcProfile(host, port, user), hostKey)
-                                pc.profileChanged()
-                                phoneSync.joinWithCode(args.getString("code"), stillCurrent = current, cancellation = signal)
+                                val profile = PcProfile(host, port, user)
+                                val previousKey = pcGateway.pairedHostKey(profile)
+                                try {
+                                    pcGateway.confirmHostKey(profile, hostKey)
+                                    pcGateway.connect(profile, signal)
+                                    phoneSync.joinWithCode(args.getString("code"), sshRoute = profile,
+                                        stillCurrent = current, cancellation = signal)
+                                    settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
+                                    cloudComputer.selectSsh()
+                                    pc.profileChanged()
+                                } catch (failure: Exception) {
+                                    runCatching { pcGateway.close() }
+                                    runCatching { pcGateway.restoreHostKey(profile, previousKey) }
+                                    throw failure
+                                }
                             }
                             else -> error("未知的配对方式")
                         }
@@ -374,8 +383,9 @@ class AppCore private constructor(context: Context) {
         val host = object : PetHost {
             override fun openPinnedCard(): PetCardAccess = cardOverlay.revealFromPet()
 
-            override fun requestCapture() {
+            override fun requestCapture(token: String) {
                 context.startActivity(Intent(context, PetCaptureActivity::class.java)
+                    .putExtra(PetCaptureActivity.TOKEN, token)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
 
@@ -396,7 +406,7 @@ class AppCore private constructor(context: Context) {
                 recording.startGrantedRecording(id, captureEnded)
 
             override fun stopAndTranscribe(id: String) = recording.stopAndTranscribe(id)
-            override fun cancelRecording() = recording.cancelRecording()
+            override fun cancelRecording(id: String) = recording.cancelRecording(id)
             override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]")
             override fun sendText(text: String) = conversation.submit(text)
         }
@@ -461,10 +471,11 @@ class AppCore private constructor(context: Context) {
         emitter = ui,
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
-        updateManifestUrl = UpdateController.MANIFEST_URL,
         configuredProfile = { settingsRepository.load().pcProfile() },
         cloudSelected = { cloudComputer.isCloudSelected }
     )
+
+    val updateSource = PairedUpdateSource(pcGateway) { settingsRepository.load().pcProfile() }
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
     val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)
@@ -473,13 +484,13 @@ class AppCore private constructor(context: Context) {
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
         File(context.filesDir,"workspace-questions"),
         { event ->
-            if (event.optString("protocol") == "superagent-conversation-v1" &&
+            if (event.optString("protocol") == ConversationDeliveryProtocol.PROTOCOL &&
                 event.optString("conversationId") != com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION) false
             else conversation.acceptWorkspaceNotification(event)
         }, { phoneSync.changed() },
         connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
         notificationReceipt = { event ->
-            if (event.optString("protocol") != "superagent-conversation-v1") null
+            if (event.optString("protocol") != ConversationDeliveryProtocol.PROTOCOL) null
             else historyRepository.workspaceDeliveryReceipt(event.getString("id"), event.getString("originMessageId"),
                 event.getLong("originAt"), event.getString("targetSource"), event.getString("recipientSource"), event.getString("libraryId"))
         },

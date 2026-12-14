@@ -1,7 +1,10 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import org.json.JSONObject
@@ -12,6 +15,8 @@ class WorkspaceSummaryTool(
     private val project: String,
     private val now: () -> Long = System::currentTimeMillis
 ) : ChatTool {
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.WORKSPACE,
+        resources = setOf(CapabilityResource.PATHS))
     override val spec: ToolSpec get() = specification
 
     override fun execute(argumentsJson: String): String {
@@ -32,8 +37,7 @@ class WorkspaceSummaryTool(
         const val MAX_CODE_POINTS = 200
 
         private val specification = ToolSpec(NAME,
-            "记录这个工作区是什么、保存了哪些材料、最近做了什么，一段不超过 $MAX_CODE_POINTS 字的摘要，每次整段替换。" +
-                "完成工作后，如果工作区的内容或用途有变化就更新，没有变化就不要动，还没有摘要时先写第一份。",
-            listOf(ToolParam("text", "这个工作区的新摘要全文，最多 $MAX_CODE_POINTS 字。")))
+            ModelText.text("tool/workspace_summary/description"),
+            listOf(ToolParam("text", ModelText.text("tool/workspace_summary/param/text"))))
     }
 }

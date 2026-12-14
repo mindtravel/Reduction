@@ -1,4 +1,5 @@
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 // Exercise isolated Chief/Staff/Assistant flows through a real desktop host and browser.
 // All model replies are deterministic fixtures served on loopback.
 const assert = require('node:assert/strict');
@@ -51,18 +52,18 @@ async function main() {
       const projection=JSON.parse(outputs[0].content);
       if (text===oldQuestion) {
         assert.deepEqual(projection.cards || [],[]);
-        return {content:'Historical pre-publication report.'};
+        return submitReply.delta('delivery-history-' + randomUUID(), '这是发布前的历史报告。', 'Historical pre-publication report.');
       }
       assert.deepEqual([...new Set(projection.cards)].sort(),evidence.cards.map(c=>c.href).sort());
       if(text===pinnedQuestion) {
         evidence.pinnedReportTargets=projection.cards;
-        return {content:'Pinned fixture report checked.'};
+        return submitReply.delta('delivery-pinned-' + randomUUID(), '已核对固定报告。', 'Pinned fixture report checked.');
       }
       if (outputs.length===1) return call('repeat-receipt','read_result',{reply_ref:'links/'+ticket+'//0'});
       observed=JSON.parse(outputs.at(-1).content);
       assert.deepEqual(observed.cards,projection.cards);
       // The model preserves one target and intentionally omits the other two.
-      return {content:promptReply+' [Index]('+evidence.cards[0].href+')'};
+      return submitReply.delta('delivery-answer-' + randomUUID(), '三份样例已就绪。', promptReply+' [Index]('+evidence.cards[0].href+')');
     }
     if (available.has('submit_plan')) return call('plan','submit_plan',{nodes:cards.map((c,i)=>({
       title:'Fixture '+(i+1),task:'link-fixture-'+i,deps:[],deliverables:[{kind:'card',subject:c.title}]

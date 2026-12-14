@@ -53,6 +53,10 @@ class CloudComputerGateway(
         cancellation.ensureActive()
     }
 
+    override fun restoreHostKey(profile: PcProfile, key: String?) {
+        if (profile != PROFILE) ssh.restoreHostKey(profile, key)
+    }
+
     override fun sendToPinnedHost(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
                                   cancellation: CancelSignal?): String {
         if (profile != PROFILE) return ssh.sendToPinnedHost(profile, hostKey, command, input, cancellation)
@@ -81,11 +85,6 @@ class CloudComputerGateway(
     override fun exec(profile: PcProfile, command: String): String {
         if (profile == PROFILE) error("云端配对只支持个人库同步")
         return ssh.exec(profile, command)
-    }
-
-    override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable {
-        if (profile == PROFILE) return AutoCloseable {}
-        return ssh.watchUpdates(profile, manifestUrl, onLine)
     }
 
     override fun publicKey(): String = ssh.publicKey()

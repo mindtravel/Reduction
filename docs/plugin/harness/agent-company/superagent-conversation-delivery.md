@@ -1,5 +1,7 @@
 # SuperAgent 原对话交付
 
+> 现状（superagent-beta）：下文的手机补收桥 `SuperAgentConversationDelivery` 已随旧的两层链路删除，「传输状态证据」和「Core 回填证据」两节的 CD、CC 编号目前没有实现，也没有检查。结果现在只写进桌面对话；手机通过个人库同步看到它，不会单独播报。重新接回的设计见 [Super-agent beta：手机接入](../superagent-beta.md#手机接入现状与重新设计)。
+
 你在手机上交代一件事，然后把手机放下。工作区做完后要把结果发回对话：桌面端先存下这条回复，这次发送就算完成，工作区接着处理后面的请求。手机下次连上时再拿到自己那一份，并且只有它播报一次。
 
 ```mermaid
@@ -10,7 +12,7 @@ flowchart LR
 
 回复不等手机。Beta 1.0.163 里它等发起设备确认，手机离线期间负责人会话停在这次回复上，后面的请求全部评估超时。
 
-`SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它保存经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实。它不读取旧任务账本，也不保存另一套 Ticket 或 Assignment 状态。
+`SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它把经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实写入应用会话库 `native-runtime/session-log.sqlite3`。同一文件里的 `session_event` 是只追加的事实日志，交付表是它的投影；固定版本引擎的 `orchestrator.sqlite` 和 `sessions.sqlite` 只是可重建缓存。它不读取旧任务账本，也不保存另一套 Ticket 或 Assignment 状态。
 
 ## 身份与授权
 
@@ -103,7 +105,7 @@ stateDiagram-v2
 
 关闭回归使用真实 JdbcSqliteDatabase 与磁盘文件，只在边界注入一次异常。测试在失败后读取 schema，并观察原始 JDBC Connection 的 isClosed；成功后旧连接拒绝 SQL，新连接仍能读到原 schema。并发测试用门闩挡住实际关闭，核对其他 close 不会提前返回；失败的并发调用共享该次失败，后续调用可以重试。注销前失败和已注销后抛错分别验证，取消 Future、数据库关闭和各阶段重试都从实际观察取证。
 
-[JVM 回归](../../../../dev/checks/integration/desktop-superagent/test/superagent/SuperAgentConversationDeliveryTest.kt)把观察写入 conversationDeliveryEvidence 指定目录。[证据校验器](../../../../dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs)以该目录作为唯一参数，读取三张状态图，核对 21 条边；把提前返回篡改成关闭成功或删除注销失败路径，都必须定位到对应边并拒绝。
+[回复中继回归](../../../../app/desktop-superagent-host/test/BetaConversationRelayTest.kt)把观察写入 conversationDeliveryEvidence 指定目录，读取三张状态图并核对 21 条边；把提前返回篡改成关闭成功或删除注销失败路径，都必须定位到对应边并拒绝。
 
 ## 传输状态证据
 
@@ -154,3 +156,27 @@ stateDiagram-v2
 ```
 
 回填测试包含真实 Core Outbox 的撤回与晚 ACK、旧运行期结束后重新打开数据库、强制退出独立 JVM、Core 不可用，以及在 Core 提交后用 SQLite 触发器拒绝 Hub applied 更新。独立连接读取 Hub 已提交事实，防止在未提交事务内提前确认。状态校验还必须拒绝篡改观察与缺失边。
+
+## 工单摘要中的卡片入口
+
+执行者交回一张卡后，用户在对话摘要末尾直接点卡名打开它，不用先展开全文。多张卡按交付顺序列出。同一张卡已在摘要中有链接时只显示一次。口播仍读原口播稿。
+
+```mermaid
+stateDiagram-v2
+    state "已核实报告" as Report
+    state "摘要含入口" as Linked
+    state "仅显示原答复" as Plain
+    state "已打开原卡" as Open
+    [*] --> Report
+    Report --> Linked: LK01 本轮读到已核实卡片
+    Report --> Plain: LK02 无可用卡片
+    Linked --> Linked: LK03 重载对话
+    Linked --> Open: LK04 点击卡名
+    Linked --> Linked: LK05 卡片已删除
+    Plain --> [*]
+    Open --> [*]
+```
+
+- LK01 原先主会话改写摘要后只剩卡名或路径。宿主把唯一的卡片 ID 绑定到报告和投递消息，在本轮输出时按实际读取的消息取回。检查历史中的可见摘要、独立口播稿和完整正文。
+- LK02 没有交付卡、授权失效或目标不可用时，不从文本推断地址。普通聊天和后续答复不继承上一次交付。不能唯一核实的同名交付物请执行者重新确认。
+- LK03–LK05 刷新后仍按 ID 打开原卡。改名后显示当前内容，已删除时提示无法定位，不能跳到同名新卡。

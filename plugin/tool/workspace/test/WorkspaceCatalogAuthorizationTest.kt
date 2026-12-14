@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -39,6 +42,30 @@ class WorkspaceCatalogAuthorizationTest {
         checkDeclaration()
         assertEquals("permission", assertThrows(ToolProblem::class.java) { handle.execute("{}") }.code)
         assertEquals(1, effects)
+    }
+
+    @Test fun aGroupOutsideTheTicketGrantIsDenied() {
+        val catalog = WorkspaceTools({ WorkspaceGrant() }, {}, {
+            com.mindtravel.reduction.runtime.permissions.TicketGrant(groups = setOf("workspace.read"))
+        })
+        val read = object : ChatTool {
+            override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.WORKSPACE)
+            override val spec = ToolSpec("read", "read", "query", "Read a file")
+            override fun execute(argumentsJson: String) = "read"
+        }
+        val write = object : ChatTool {
+            override val metadata = CapabilityMetadata(risk = CapabilityRisk.MUTATE, provider = CapabilityProvider.WORKSPACE)
+            override val spec = ToolSpec("write_file", "write", "query", "Write a file")
+            override fun execute(argumentsJson: String) = "wrote"
+        }
+        catalog.registerHostedTool(read, "workspace", repeatable = true) { true }
+        catalog.registerHostedTool(write, "workspace", repeatable = true) { true }
+
+        assertEquals(listOf("read"), catalog.enabled(listOf("read", "write_file")).toList())
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { catalog.requireEnabled("write_file") }.code)
+        val guarded = catalog.tools.first { it.spec.name == "write_file" }
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { guarded.execute("{}") }.code)
+        assertEquals("read", catalog.tools.first { it.spec.name == "read" }.execute("{}"))
     }
 
     /**

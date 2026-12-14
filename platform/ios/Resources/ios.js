@@ -15,21 +15,46 @@ function call(method, ...args) {
   return reply.result ?? undefined;
 }
 
+// 键盘和工具栏下方显示的是原生窗口，使用浏览器计算出的实际输入栏底色。
+function syncSurface() {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  const bar = getComputedStyle(document.querySelector('.composer'));
+  const color = bar.backgroundColor === 'rgba(0, 0, 0, 0)' ? getComputedStyle(document.body).backgroundColor : bar.backgroundColor;
+  const rgb = color.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+  if (!rgb) throw Error('无法读取输入栏背景色');
+  call('applySurface',...rgb.slice(1).map(Number),style.colorScheme === 'dark');
+}
+new MutationObserver(syncSurface).observe(document.documentElement,{attributes:true,attributeFilter:['data-skin']});
+document.addEventListener('DOMContentLoaded',syncSurface);
+
 const methods = ('loadAppearance setAppearance loadHistory clearHistory listCards readCard readCardForPhone cardPurpose ' +
-  'cardWriteScope cardEditorSnapshot submitCardWrite resolveCardLink listTrashedCards stageCardAttachment releaseCardAttachment ' +
+  'cardWriteScope cardEditorSnapshot submitCardWrite deleteCardFolder resolveCardLink listTrashedCards stageCardAttachment releaseCardAttachment ' +
   'cardSuggestions addCardSuggestion resolveCardSuggestion canShareCard ' +
   'saveCardPage cardPages articleTemplate memoView setMemoDone askForNotifications requestMicPermission hasMicPermission ' +
   'beginCapture submitCapture discardCapture submitText submitPictures submitVoice speak previewVoice stopSpeaking clearAudioCache ' +
-  'pcState pcLibraryState pcConnectionStatus pcConfirmHostKey pcConnected pcConnect pcInfo pcExec pcPublicKey copyText vibrate getAppInfo voiceState updateState updateVersion ' +
+  'pcState pcLibraryState pcConnectionStatus pcConfirmHostKey pcConnected pcConnect pcInfo pcPublicKey copyText vibrate getAppInfo voiceState updateState updateVersion ' +
   'floatingCard floatCard setWakeWordEnabled').split(' ');
 const api = Object.fromEntries(methods.map(method => [method, (...args) => call(method, ...args)]));
+for (const method of ['submitText','submitPictures','submitVoice']) {
+  api[method] = async (...args) => {
+    const response = await fetch('/bridge/'+method,{method:'POST',
+      headers:{'X-Reduction':'1','Content-Type':'application/json'},body:JSON.stringify(args)});
+    if (!response.ok) throw Error('消息提交失败');
+    const reply = await response.json();
+    if (reply.error) throw Error(reply.error);
+    return reply.result;
+  };
+}
 api.loadSettings = () => JSON.stringify({...DEFAULT_SETTINGS, ...JSON.parse(call('loadSettings'))});
 api.saveSettings = raw => {
-  const result = JSON.parse(call('saveSettings', raw));
+  const result = JSON.parse(call('saveSettings', raw, {
+    agentEngine: document.getElementById('agentEngineSelect').value,
+    opencodeEnabled: document.getElementById('opencodeEnabledInput').checked,
+    opencodeWriteEnabled: document.getElementById('opencodeWriteInput').checked
+  }));
   if (result.ok) {
     result.settings = {...DEFAULT_SETTINGS, ...result.settings};
-    const engine = document.getElementById('agentEngineSelect');
-    if (engine) call('setAgentEngine', engine.value);
   }
   return JSON.stringify(result);
 };
@@ -117,7 +142,6 @@ const engine = document.createElement('select');
 engine.id = 'agentEngineSelect';
 engine.add(new Option('Codex','codex'));
 engine.add(new Option('OpenCode','opencode'));
-engine.value = call('agentEngine');
 const field = document.createElement('label');
 field.className = 'field';
 field.append('子代理执行器',engine);
@@ -129,8 +153,9 @@ const fields = document.createElement('div');
 fields.className = 'settings-fields';
 fields.append(field);
 for (const [id,title] of [['opencodeEnabledInput','允许只读分析项目'],['opencodeWriteInput','允许修改代码和执行任务']]) {
-  const checkbox = document.getElementById(id);
-  checkbox.hidden = false;
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.id = id;
   const label = document.createElement('label');
   label.className = 'switch-row';
   label.append(title,checkbox);
@@ -138,7 +163,13 @@ for (const [id,title] of [['opencodeEnabledInput','允许只读分析项目'],['
 }
 group.append(legend,fields);
 document.getElementById('autoSpeakInput').closest('fieldset').after(group);
-document.getElementById('settingsBtn').addEventListener('click', () => { engine.value = call('agentEngine'); });
+function loadAgentSettings() {
+  const settings = JSON.parse(call('localAgentSettings'));
+  engine.value = settings.agentEngine;
+  for (const id of ['opencodeEnabled','opencodeWriteEnabled']) document.getElementById(id+'Input').checked = settings[id];
+}
+loadAgentSettings();
+document.getElementById('settingsBtn').addEventListener('click',loadAgentSettings);
 const notice = document.createElement('small');
 notice.className = 'settings-help';
 notice.textContent = '对话、所选图片和主动录制的语音会发送给 DeepSeek。';

@@ -1,8 +1,9 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {ComposerDrafts} from '../../../../../build/generated/webAssets/js/features/chat/composer-drafts.js';
-import {sha256Text} from '../../../../../build/generated/webAssets/js/features/chat/draft-digest.js';
+const {ComposerDrafts} = await importSource('js/features/chat/composer-drafts.js');
+const {sha256Text} = await importSource('js/features/chat/draft-digest.js');
 
 const key='reduction.chatComposer.v2';
 function storage() {

@@ -120,6 +120,23 @@ class CardLifecycleTest {
         assertArrayEquals(byteArrayOf(9),s.openOriginal(ref.id).use { it.readBytes() })
     }
 
+    @Test fun folderTrashIsAtomicWhenOneOriginalIsCorrupt() {
+        val name = "folder-atomic"
+        val s = store(name)
+        val first = Card(CardId.new(),"一","旧项目","正文一","")
+        val second = Card(CardId.new(),"二","旧项目/资料","正文二","")
+        s.transaction { put(first); put(second) }
+        val ref = s.attach(second.id,"asset.bin","application/octet-stream",byteArrayOf(9).inputStream())
+        JdbcLedger(db(name)).transaction { sql ->
+            sql.execute("UPDATE original_parts SET encoded='AA==' WHERE hash=? AND part=0", ref.content.value)
+        }
+        failWith("attachment_corrupt") { s.trashFolder("旧项目", "folder-delete") }
+        assertNotNull(s.card(first.id))
+        assertNotNull(s.card(second.id))
+        assertTrue(s.trashedCards().isEmpty())
+        assertNull(s.lifecycleReceipt("folder-delete"))
+    }
+
     private fun cardWithOriginal(store: PersonalStore): Card {
         val id = CardId.new()
         store.transaction { put(Card(id, "sample", document = "body")) }

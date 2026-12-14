@@ -70,6 +70,10 @@ async function content(page,text) {
 try {
   const page=await newPhone();
   try {
+    const tabs=await page.$$eval('.topbar .tabs .tab',nodes=>nodes.map(node=>node.textContent.trim()));
+    assert.deepEqual(tabs,['对话','任务','卡片'],'the phone keeps the old 卡片 tab');
+    assert.equal(await page.$eval('#runProgress',node=>node.getAttribute('aria-label')),'工作区与任务',
+      'the phone task pane keeps the old 工作区 wording');
     await page.tap('#openTasks');
     const first=await request(page,'directory');
     await page.waitForSelector('#runRows[aria-busy="true"]');

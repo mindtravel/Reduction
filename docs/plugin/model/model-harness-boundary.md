@@ -22,6 +22,7 @@ flowchart TD
 | 位置 | 职责与依赖 |
 | --- | --- |
 | `runtime/api` | 消息、工具声明、语义要求、模型会话、能力决策、错误和观察端口。不得依赖应用、设备、HTTP 客户端或具体模型实现。 |
+| `runtime/tool` | 把各来源的工具包装成统一能力，校验参数、授权、确认、超时、失败分类和长结果只在这里实现一次；现有 `ToolRegistry` 是对外适配层。 |
 | `plugin/model/support` | 各提供方的参数组合检查、请求编解码、流解析、私有续接状态和远端资源释放。依赖通用契约及明确的底层基础库；不依赖应用或 Harness 实现。 |
 | `runtime/lifecycle` | 工具循环、完整响应检查、结果校验和有限语义纠正。通过模型会话与工具端口工作，不读取角色配置或厂商字段。 |
 | 桌面宿主与平台组装层 | 将角色设置绑定到具体模型，通过模块接口连接真实工具、存储和诊断观察器，并确定一次任务或节点尝试的生命周期；具体由 `app/desktop-host`、`app/desktop-superagent-host` 与 `platform/android`、`platform/windows` 承担。 |
@@ -67,16 +68,55 @@ stateDiagram-v2
     Tools --> Ready: MA11 回传实际工具回执
     Awaiting --> Accepted: MA12 接受允许的最终答复
     Tools --> Accepted: MA13 接受已验证的终态表单
+    Awaiting --> Tools: MA14 收到参数不可用的已声明调用
+    Tools --> Ready: MA15 回传非法参数的失败回执
+    Tools --> Correction: MA16 非法参数回执达到每轮上限
     Accepted --> [*]
     Rejected --> [*]
     Cancelled --> [*]
 ```
 
-MA01–MA04 从已选模型、有效模式和实际传出字节核对；不支持的组合在 HTTP 前拒绝。MA05、MA09 必须观察终止事件，完整外观的 JSON 不能证明传输完整。未声明调用、重复调用 ID、非法参数和截断输出不能产生工具副作用。MA11 回读工具的实际结果并保持调用 ID；宿主执行前重新核对权限。
+MA01–MA04 从已选模型、有效模式和实际传出字节核对；不支持的组合在 HTTP 前拒绝。MA05、MA09 必须观察终止事件，完整外观的 JSON 不能证明传输完整。未声明调用、重复调用 ID、超过本轮数量上限和截断输出属于整轮协议错误，不能产生工具副作用，也不提交候选状态。参数不可用的已声明调用按每条调用处理：MA14 接收该调用，助手消息连同失败工具回执写入历史，MA15 把失败作为该工具的失败回执答复，工具不执行，会话继续；这类完整响应的续接状态按 MS10 提交，不按整轮错误丢弃。每轮最多为三条参数不可用的调用回传失败回执；第四条不再获得回执，按 MA16 转入纠正或拒绝（有剩余预算按 MA07 纠正，否则按 MA08 结束）。MA11 回读工具的实际结果并保持调用 ID；宿主执行前重新核对权限。
 
 主管查询、材料分页和表单纠正都由公共 `ModelLoop` 推进；角色只提供声明、权限检查、真实读取和业务校验回调。MA11 为每个合法调用追加原 ID 对应的实际结果；业务拒绝返回真实错误回执，混合批次中暂不处理的表单或读取返回明确的延期回执。非法协议没有执行回执。新材料和纠正指令只追加到历史末尾，不能改写已有用户消息。
 
 主管整个阶段共用一次表单纠正预算，跨页不重置；查询和材料读取没有累计额度；超过原 24 轮后工具声明仍保留，由 orchestrator 按真实回执决定继续或提交。公共模型 HTTP 入口仍然只执行一次推理，缺少必需调用时明确拒绝，由调用方决定是否纠正。Assistant 和 worker 不再以累计轮数结束或触发额外的无工具收尾；明确的无工具请求仍按原权限契约处理。语义错误、能力不支持与网络中断使用不同的错误类别，不能把协议错误当成网络故障无限重试。
+
+## 工具能力的统一调度
+
+用户让执行者做一件事时，模型只看到一份工具清单。无论工具来自插件、harness、卡片、工作区还是以后的外部 MCP，名字和声明都原样保留，执行都经过同一个调度器：先认参数，再问授权和不可撤销确认，最后执行并分类失败。来源只是能力上的一个标签，不再是另一条处理路径。长结果仍交给 `LongResults`，取消仍结束整轮。
+
+`Capability` 描述一个能力；工具通过可选元数据声明自己的风险、资源、来源和超时，默认是可逆、无资源、无超时；`CapabilityDispatcher` 按注册顺序保存唯一名字，并负责调用到结果的最后一步；`CapabilityAuthorizer` 与 `ConfirmationGate` 默认放行，留给工单授权和“先问用户”接入。现有 `ToolRegistry` 只是这层适配，调用点签名不变。
+
+```mermaid
+stateDiagram-v2
+    state "已声明的能力" as Declared
+    state "已授权" as Authorized
+    state "等待用户确认" as Confirming
+    state "执行中" as Running
+    state "已交回结果" as Returned
+    state "工具失败回执" as Failed
+    state "已拒绝" as Rejected
+    state "本轮已取消" as Cancelled
+    [*] --> Declared
+    Declared --> Rejected: TC01 未知工具
+    Declared --> Failed: TC02 参数不可用（本轮最多三次回执）
+    Declared --> Authorized: TC03 参数有效
+    Authorized --> Rejected: TC04 授权拒绝
+    Authorized --> Confirming: TC05 不可撤销动作
+    Confirming --> Running: TC06 用户同意
+    Confirming --> Rejected: TC07 用户拒绝
+    Authorized --> Running: TC08 只读或可撤销动作
+    Running --> Returned: TC09 返回结果（必要时切成长结果）
+    Running --> Failed: TC10 超时或异常分类
+    Running --> Cancelled: TC11 取消结束本轮
+    Returned --> [*]
+    Failed --> [*]
+    Rejected --> [*]
+    Cancelled --> [*]
+```
+
+TC01、TC02、TC04、TC07、TC10、TC11 都在 `CapabilityDispatcherTest` 中读取实际返回的状态和错误码；TC09 另由 `LongResultsTest` 核对分片与原文完整性。参数问题按调用返回 `invalid_arguments`，整轮最多回传三次由现有模型循环计数（`ModelLoopTest` 覆盖），调度器不重置预算。授权、确认和超时都不执行工具本身；取消保持原来的 `CancellationException` 语义。
 
 ## 会话与续接
 
@@ -96,11 +136,12 @@ stateDiagram-v2
     [*] --> Fresh
     Fresh --> Active: MS01 建立并绑定会话
     Active --> Active: MS02 提交完整响应的私有状态<br/>MS03 导入匹配的续接信息<br/>MS04 跨查询分页与纠正复用<br/>MS05 丢弃失败或截断的候选状态<br/>MS06 拒绝不匹配的续接信息
+    Active --> Active: MS10 提交答复非法参数调用的续接状态
     Active --> Closed: MS07 结束失败或取消后关闭
     Closed --> Closed: MS08 重复关闭不重复释放<br/>MS09 拒绝关闭后调用
 ```
 
-只有完整成功响应才能提交新的续接状态。失败或截断不污染最后一份可用状态。无工具收尾可以释放提供方不再需要的远端工具租约，但不能提前销毁最终答复仍需使用的上下文。
+完整响应提交新的续接状态。整轮协议失败或截断按 MS05 丢弃候选状态，不污染最后一份可用状态；已声明调用只有参数不可用时响应本身仍完整，历史保留该助手消息和失败工具回执，续接状态按 MS10 提交并在后续请求中沿用。无工具收尾可以释放提供方不再需要的远端工具租约，但不能提前销毁最终答复仍需使用的上下文。
 
 关闭是幂等的，后续调用显式失败。释放失败必须可观察，不能宣称远端已停止；有主要错误时保留原错误并关联清理错误。私有推理不进入面向用户的正文、工具结果或普通诊断正文。
 

@@ -10,6 +10,12 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 const digest=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const message=(id,content)=>({id,at:1,role:'assistant',content,diagnostic:{conversationId:'conversation-1',originMessageId:'origin-1',contentDigest:digest(content)}});
 const saved=message('saved-1','已经保存 **诊断结果**');
+async function waitForPersistedDraft(page,text) {
+  await page.waitForFunction(expected=>{
+    try{return JSON.parse(localStorage.getItem('reduction.chatComposer.v2'))?.payload?.draft===expected;}
+    catch{return false;}
+  },{},text);
+}
 const seed=[saved,{id:'optimistic',at:2,role:'assistant',content:'临时输出'},
   {...message('wrong-hash','原始正文'),content:'已经变化'}];
 function installHost({seed,settings}) {
@@ -97,17 +103,17 @@ try {
   assert(shifted.before.length>0);assert.equal(shifted.after,shifted.before);assert(shifted.retained);
   evidence.checks.push('Appending one message and trimming the oldest row retain all other nodes and their reader selection');
 
-  const desktopRefresh=await page.evaluate(()=>{
+  const desktopReuse=await page.evaluate(()=>{
     document.documentElement.classList.add('desktop-client');
     const before=document.querySelector('#messages').firstElementChild;
     window.Native.onHistoryChanged();
-    const replaced=before!==document.querySelector('#messages').firstElementChild;
+    const retained=before===document.querySelector('#messages').firstElementChild;
     document.documentElement.classList.remove('desktop-client');
     window.Native.onHistoryChanged();
-    return replaced;
+    return retained&&before===document.querySelector('#messages').firstElementChild;
   });
-  assert(desktopRefresh,'Desktop reconnect/readback retains the existing full-refresh boundary');
-  evidence.checks.push('Phone row reuse does not extend across the desktop host boundary');
+  assert(desktopReuse,'Desktop reconnect/readback reuses unchanged message rows');
+  evidence.checks.push('Desktop reconnect reuses unchanged rows by identity instead of rebuilding the transcript');
 
   const retry=message('retry-1','需要重新确认的结果');
   await page.evaluate(entry=>{const f=window.diagnosticFixture;f.history=[entry];f.rejectRenders=true;window.Native.onHistoryChanged();},retry);
@@ -139,22 +145,10 @@ try {
   assert.deepEqual(originReceipts,['origin-2','origin-3'],'Changing only originMessageId must acknowledge the new origin identity');
   assert.equal(await page.evaluate(()=>window.oldOriginRow===document.querySelector('#messages').firstElementChild),false);
   evidence.checks.push('A changed origin with the same conversation, message ID and content receives a distinct acknowledgement');
-  const enriched={...originOnly,attachments:[{id:'attachment-1',name:'synthetic.txt',mime:'text/plain'}],retryTaskAnswer:true};
+  const enriched={...originOnly,attachments:[{id:'attachment-1',name:'synthetic.txt',mime:'text/plain'}]};
   await page.evaluate(entry=>{window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();},enriched);
   assert.equal(await page.$eval('#messages .message-original',node=>node.textContent),'synthetic.txt');
-  assert((await page.$eval('#messages',node=>node.textContent)).includes('重试处理'));
-  evidence.checks.push('Changed content, diagnostic identity and attachment/retry metadata are rendered even when the message ID is retained');
-
-  const retryEnabled=await page.evaluate(()=>{
-    window.Android.retryTaskAnswer=()=>true;
-    const button=document.querySelector('#messages .msg-row > button');
-    button.click();
-    const disabled=button.disabled;
-    window.Native.onHistoryChanged();
-    return {disabled,enabled:!document.querySelector('#messages .msg-row > button').disabled};
-  });
-  assert(retryEnabled.disabled&&retryEnabled.enabled,'An authoritative retryable snapshot must restore the retry control');
-  evidence.checks.push('An unchanged retryable host snapshot restores the retry button after an accepted attempt');
+  evidence.checks.push('Changed content, diagnostic identity and attachment metadata are rendered even when the message ID is retained');
 
   await page.evaluate(()=>document.querySelector('#messages').replaceChildren());
   await page.evaluate(()=>window.Native.onHistoryChanged());
@@ -226,14 +220,18 @@ try {
   await page.evaluate(()=>{window.diagnosticFixture.rejectDrafts=true;});
   let crashText='renderer-crash-draft-sentinel-6943';
   await page.$eval('#textInput',(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},crashText);
+  await waitForPersistedDraft(page,crashText);
   evidence.outboxTrace.push({event:'DR05',state:'Pending'});
   const unconfirmed=await page.evaluate(()=>JSON.parse(localStorage.getItem('reduction.chatComposer.v2')).diagnostic.pending.at(-1));
+  assert.equal(unconfirmed.event,'saved');
   crashText+=' continued while offline';
   await page.$eval('#textInput',(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},crashText);
+  await waitForPersistedDraft(page,crashText);
   const beforeCrash=await page.evaluate(()=>JSON.parse(localStorage.getItem('reduction.chatComposer.v2')));
-  assert(beforeCrash.diagnostic.pending.some(row=>row.eventId===unconfirmed.eventId));
+  // While the earlier save is still unconfirmed, the next save keeps one pending delivery for the latest draft.
+  const pending=[...beforeCrash.diagnostic.pending].filter(row=>row.draftId===unconfirmed.draftId&&row.event==='saved').at(-1);
+  assert(pending);assert.notEqual(pending.eventId,unconfirmed.eventId);
   evidence.outboxTrace.push({event:'DR06',state:'Pending'});
-  const pending=beforeCrash.diagnostic.pending.at(-1);
   assert.equal(pending.sha256,digest(JSON.stringify(beforeCrash.payload)));
   assert(!JSON.stringify(beforeCrash.diagnostic.pending).includes(crashText));
   const context=page.browserContext(),session=await page.createCDPSession();
@@ -255,9 +253,13 @@ try {
   assert.equal(await page.$eval('#textInput',input=>input.value),crashText);
   evidence.checks.push('An actual renderer crash after rejected delivery preserves draft plus pending metadata and replays the same immutable event');
   await page.$eval('#textInput',input=>{input.value+=' next';input.dispatchEvent(new Event('input',{bubbles:true}));});
+  await waitForPersistedDraft(page,crashText+' next');
   const compacted=await page.evaluate(()=>JSON.parse(localStorage.getItem('reduction.chatComposer.v2')));
   assert(!compacted.diagnostic.pending.some(row=>row.eventId===pending.eventId));
   assert(!compacted.diagnostic.pending.some(row=>row.eventId===unconfirmed.eventId));
+  const compactedPending=[...compacted.diagnostic.pending].filter(row=>row.draftId===unconfirmed.draftId&&row.event==='saved');
+  assert.equal(compactedPending.length,1);
+  assert.equal(compactedPending[0].sha256,digest(JSON.stringify(compacted.payload)));
   evidence.outboxTrace.push({event:'DR05',state:'Pending'});
   evidence.checks.push('Only host-confirmed metadata is compacted during the next atomic business save');
   assert.deepEqual(page.previewErrors,[]);

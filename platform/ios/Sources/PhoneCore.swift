@@ -4,6 +4,7 @@ import UIKit
 
 @MainActor
 final class PhoneCore {
+    var applySurface: ((UIColor, UIUserInterfaceStyle) -> Void)?
     let store: PhoneStore
     private let audio: PhoneAudio
     private let notifications = MemoNotifications()
@@ -58,6 +59,17 @@ final class PhoneCore {
     func handle(_ method: String, _ arguments: JSON) async throws -> JSON {
         switch method {
         case "pageReady": log.notice("Reduction iOS 已载入对话和卡片界面"); return .null
+        case "applySurface":
+            let components = arguments.values.prefix(3).compactMap { value -> CGFloat? in
+                guard case .number(let channel) = value, (0...255).contains(channel) else { return nil }
+                return CGFloat(channel / 255)
+            }
+            guard components.count == 3, case .bool(let dark) = arguments[3] else {
+                throw ReductionError("键盘背景颜色无效")
+            }
+            let color = UIColor(red:components[0], green:components[1], blue:components[2], alpha:1)
+            applySurface?(color, dark ? .dark : .light)
+            return .null
         case "loadAppearance":
             return .string(try JSON.object((store.state.appearance ?? [:]).mapValues { ["value": .string($0)] }).encoded())
         case "setAppearance":
@@ -68,13 +80,12 @@ final class PhoneCore {
             }
             return true
         case "loadSettings": return .string(try store.phoneSettings().encoded())
-        case "agentEngine": return try store.settings()["agentEngine"]
-        case "setAgentEngine":
-            guard ["opencode","codex"].contains(arguments[0].text) else { return false }
-            try store.change { $0.preferences["agentEngine"] = arguments[0] }
-            return true
+        case "localAgentSettings":
+            let settings = try store.settings()
+            let fields = ["agentEngine","opencodeEnabled","opencodeWriteEnabled"]
+            return .string(try JSON.object(settings.fields.filter { fields.contains($0.key) }).encoded())
         case "saveSettings":
-            let receipt = try store.savePhoneSettings(JSON(text: arguments[0].text))
+            let receipt = try store.savePhoneSettings(JSON(text: arguments[0].text), agent:arguments[1])
             if receipt["ok"].flag { computer.settingsChanged() }
             return .string(try receipt.encoded())
         case "loadHistory": return .string(try store.historyJSON())
@@ -100,6 +111,10 @@ final class PhoneCore {
             if method != "cardSuggestions" { computer.changed() }
             return result
         case "cardWriteScope": return .string(store.cardScope)
+        case "deleteCardFolder":
+            let result = try store.deleteFolder(JSON(text:arguments[0].text))
+            if result["status"].text == "deleted-folder" { computer.changed() }
+            return .string(try result.encoded())
         case "cardEditorSnapshot": return .string(try store.editorSnapshot(arguments[0].text))
         case "submitCardWrite":
             let result = try store.writeCard(JSON(text: arguments[0].text))
@@ -186,7 +201,6 @@ final class PhoneCore {
         case "pcConnected": return .bool(computer.state == "connected")
         case "pcConnect": computer.connect(); return .null
         case "pcInfo": computer.info(arguments[0].text); return .null
-        case "pcExec": computer.command(arguments[0].text, command: arguments[1].text); return .null
         case "pcPublicKey": return .string(try computer.publicKey())
         case "copyText": UIPasteboard.general.string = arguments[0].text; return .null
         case "vibrate": UIImpactFeedbackGenerator(style: .light).impactOccurred(); return .null

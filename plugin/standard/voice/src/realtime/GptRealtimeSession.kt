@@ -61,8 +61,6 @@ class GptRealtimeSession(
         fun onClosed(code: Int, reason: String)
     }
 
-    interface PlaybackClock : RealtimePlaybackClock
-
     interface Host {
         suspend fun executeAuthorized(call: ToolCall): ToolResult
         suspend fun onTurnFact(fact: TurnFact): Boolean

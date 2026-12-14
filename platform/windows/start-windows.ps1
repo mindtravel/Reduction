@@ -12,7 +12,7 @@ function Start-InstalledReduction {
     $Port = [int]$config.BackendPort
     $runtimeEnvironment = @{REDUCTION_WINDOWS_PACKAGE_ID = $config.Package.releaseId}
     $variables = @{ConfigDir='REDUCTION_CONFIG_DIR';DataDir='REDUCTION_DATA_DIR';CodexHome='REDUCTION_CODEX_HOME';
-        CodexExe='REDUCTION_CODEX_EXE';ModelCatalog='REDUCTION_MODEL_CATALOG';WslProjectRoot='REDUCTION_WSL_PROJECT_ROOT';ProjectRoot='REDUCTION_ROOT'}
+        CodexExe='REDUCTION_CODEX_EXE';ModelCatalog='REDUCTION_MODEL_CATALOG';ProjectRoot='REDUCTION_ROOT'}
     foreach ($field in $variables.Keys) {
         if ($config.$field) { $runtimeEnvironment[$variables[$field]] = $config.$field }
     }
@@ -59,8 +59,7 @@ function Start-InstalledReduction {
     if ($config.Browser) { $runtimeEnvironment.CHROME_PATH = $config.Browser }
     $java = (Get-Item -LiteralPath $config.Java).FullName
     $lib = (Get-Item -LiteralPath $config.Library).FullName
-    $runtimeEnvironment.REDUCTION_WORKSPACE_SUPERVISOR = Join-Path (Split-Path -Parent $lib) 'shell/workspace_command.py'
-    $runtimeEnvironment.REDUCTION_WORKSPACE_PYTHON = Join-Path (Split-Path -Parent $lib) 'card-runtime/python/python.exe'
+    $runtimeEnvironment.REDUCTION_WORKSPACE_HELPER = Join-Path (Split-Path -Parent $lib) 'shell/ReductionWorkspace.exe'
     $dataHome = (Get-Item -LiteralPath $config.DataHome).FullName
     if (!$Stop) {
         if ($java -ne (Join-Path (Split-Path -Parent $lib) 'java/bin/java.exe')) { throw 'Java belongs to another release.' }
@@ -124,7 +123,16 @@ function Start-InstalledReduction {
             $errFile = Join-Path $stateDir "$stamp.err.log"
             $startedBackend = $process = Invoke-InRuntimeEnvironment { Start-ReductionProcess -FilePath $java -Arguments ($arguments -join ' ') -WorkingDirectory $InstallDir -StandardOutput (Join-Path $stateDir "$stamp.out.log") -StandardError $errFile }
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
-                if ($process.HasExited) { throw "Windows backend exited ($($process.ExitCode)). See $errFile" }
+                if ($process.HasExited) {
+                    $detail = if (Test-Path -LiteralPath $errFile) { (Get-Content -LiteralPath $errFile -Raw -Encoding UTF8).Trim() } else { '' }
+                    # 2 is the desktop's stable "data directory already in use" exit code.
+                    # Show the backend's own UTF-8 message without matching localized text.
+                    if ($process.ExitCode -eq 2) {
+                        if (!$detail) { $detail = 'Reduction is already running.' }
+                        throw $detail
+                    }
+                    throw "Windows backend exited ($($process.ExitCode)). See $errFile"
+                }
                 $server = Find-Backend
                 if ($server) { break }
                 Start-Sleep -Milliseconds 250

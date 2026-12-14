@@ -19,9 +19,11 @@ import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.AfterClass
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,9 +32,8 @@ class SelectingModelSessionTest {
     private val first = RoleModelProfile("first", emptyMap())
     private val second = RoleModelProfile("second", emptyMap())
     private fun evidence(name: String, vararg steps: JSONObject) {
-        System.getProperty("modelSelectionEvidence")?.let { dir ->
-            File(dir).mkdirs(); File(dir, "model-$name.json").writeText(JSONObject().put("trace", JSONArray(steps.toList())).toString(2))
-        }
+        evidenceDirectory.mkdirs()
+        File(evidenceDirectory, "model-$name.json").writeText(JSONObject().put("trace", JSONArray(steps.toList())).toString(2))
     }
     private fun step(event: String, state: String, current: String, requests: Int, allClosed: Boolean) =
         JSONObject().put("event", event).put("state", state).put("model", current).put("requests", requests).put("allClosed", allClosed)
@@ -184,6 +185,27 @@ class SelectingModelSessionTest {
             trace+=step("MR06","Closed",session.binding.provider,0,true).put("replacementClosed",true)
             evidence("double-cleanup",*trace.toTypedArray())
         } finally {old.forceClose();replacement.forceClose();session.close()}
+    }
+
+    companion object {
+        private val evidenceDirectory: File = Files.createTempDirectory("model-selection-evidence").toFile()
+
+        // Verify the documented model-selection state machine here instead of leaving a
+        // receipt for a second Gradle task to read.
+        @JvmStatic @AfterClass fun verifyEvidence() {
+            try {
+                val assets = File(requireNotNull(System.getProperty("reduction.webAssets")))
+                val repository = assets.parentFile.parentFile.parent
+                val process = ProcessBuilder("node",
+                    File(repository, "dev/checks/plugin/model/verify-model-selection.mjs").path,
+                    evidenceDirectory.path, File(evidenceDirectory, "verified.json").path)
+                    .redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                if (process.waitFor() != 0) fail("Model selection state machine check failed:\n$output")
+            } finally {
+                evidenceDirectory.deleteRecursively()
+            }
+        }
     }
 }
 

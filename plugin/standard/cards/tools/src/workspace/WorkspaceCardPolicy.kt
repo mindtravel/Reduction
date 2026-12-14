@@ -7,7 +7,6 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.workspace.WorkspaceFileAccess
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAuthorization
 import com.mindtravel.reduction.runtime.api.card.CardNames
-import com.mindtravel.reduction.runtime.api.card.cardLifecycleActions
 
 import com.mindtravel.reduction.runtime.api.card.CardAction
 import com.mindtravel.reduction.runtime.api.card.CardEffect
@@ -33,9 +32,36 @@ class WorkspaceCardPolicy(
     protectedRoots: List<File>,
     private val permissions: () -> WorkspaceGrant = {
         WorkflowPolicy.cardGrant(project)
-    }
-) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots) {
+    },
+    writePrefix: String? = null,
+    /** A harness whose bound root sits under an application directory opts in; default unchanged. */
+    allowBoundOverProtected: Boolean = false,
+    /**
+     * The directories this tool may open right now. A caller without a ticket context must pass its
+     * scope explicitly; the empty default reaches nothing.
+     */
+    roots: () -> List<Pair<java.nio.file.Path, Boolean>> = { emptyList() },
+    /** The authorized folders that invalidate the binding when they change; defaults to [roots]. */
+    bindingRoots: (() -> List<Pair<java.nio.file.Path, Boolean>>)? = null,
+    /** Ticket-owned scratch paths reachable even under a protected application directory. */
+    scratchRoots: () -> List<java.nio.file.Path> = { emptyList() }
+) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots,
+    roots = roots, bindingRoots = bindingRoots ?: roots, scratchRoots = scratchRoots,
+    allowBoundOverProtected = allowBoundOverProtected) {
+
     private val initial = permissions()
+
+    /**
+     * A plain folder prefix handed in by the caller. Writes are limited to this folder and its
+     * descendants; reads are never limited. Null keeps today's unrestricted write scope.
+     */
+    private val writePrefix = writePrefix?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty)
+
+    private fun withinWritePrefix(path: String): Boolean {
+        val prefix = this.writePrefix ?: return true
+        // A name prefix is not a folder boundary: "工作" must not admit "工作区/x".
+        return CardNames.isWithin(path.trim().trimEnd('/'), prefix)
+    }
 
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card)
     val bashCanMutateCards get() = enabled(CardEffect.EDIT)
@@ -77,7 +103,7 @@ class WorkspaceCardPolicy(
         return names.any { initial.permits(action, it) && current.permits(action, it) }
     }
 
-    fun canEdit(name: String) = allowed(CardEffect.READ, name) && allowed(CardEffect.EDIT, name)
+    fun canEdit(name: String) = withinWritePrefix(name) && allowed(CardEffect.READ, name) && allowed(CardEffect.EDIT, name)
 
     override fun requireRead(name: String) = requireCard(CardEffect.READ, name)
     override fun requireEdit(name: String) { requireRead(name); requireCard(CardEffect.EDIT,name) }
@@ -85,6 +111,8 @@ class WorkspaceCardPolicy(
 
     private fun requireCard(effect: CardEffect, raw: String) {
         val title = CardNames.cleanName(raw) ?: throw IllegalArgumentException("需要有效的卡名")
+        if (effect == CardEffect.EDIT && !withinWritePrefix(title))
+            throw ToolProblem("permission", "写入超出授权目录：只能写“$writePrefix”下的卡片，不能写“$title”")
         if (!allowed(effect, title)) throw ToolProblem("permission", "工作区没有对该卡执行此动作的权限")
     }
 
@@ -96,8 +124,7 @@ class WorkspaceCardPolicy(
             .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
-        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions+listOf(CardAction.ATTACHMENT_DELETE.field) else
-            if ("read" in effects) listOf(CardTableProtocol.query,CardTableProtocol.describe) else emptyList()
+        val actions = if (editable) CardAction.declaredActions() else CardAction.declaredActions(CardEffect.READ)
         val doFields = spec.parameters.map { param ->
             if (param.name != "do") return@map param
             val fields = param.fields.filter { it.name in visibleFields }.map { field ->

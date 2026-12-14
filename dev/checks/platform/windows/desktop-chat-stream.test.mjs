@@ -1,19 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import {sourceVmFile} from '../../support/browser/source-modules.mjs';
 
 const source=readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js',import.meta.url),'utf8');
-const filename=fileURLToPath(new URL('../../../../build/generated/webAssets/desktop.js',import.meta.url));
-const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
+const filename=sourceVmFile('desktop.js');
 const snapshot=(epoch='host-a',sequence=0)=>({signal:'chatSnapshot',epoch,sequence,history:[],active:null,speaking:false});
 const native=(fn,args,sequence,epoch='host-a',extra={})=>({fn,args,sequence,epoch,...extra});
 
 async function desktop({ready=true,browserAudio=false}={}) {
   const sockets=[],received=[],snapshots=[],signals=[],posts=[],prompts=[],commands=[],warnings=[],audioStarts=[];
   const timers=new Map(),listeners=new Map();let nextTimer=0,throwHandler=false,throwSnapshot=false;
-  const window={addEventListener(name,handler){if(!listeners.has(name))listeners.set(name,[]);listeners.get(name).push(handler);},
+  // The payload decoder is imported asynchronously. Wait for the real subscription
+  // even when this fixture deliberately withholds the application's ready event.
+  const subscribed = Promise.withResolvers();
+  const window={addEventListener(name,handler){
+      if(!listeners.has(name))listeners.set(name,[]);
+      listeners.get(name).push(handler);
+      if(name==='reduction-chat-ready')subscribed.resolve();
+    },
     dispatchEvent(event){signals.push(event.type);for(const handler of listeners.get(event.type)||[])handler(event);},
     confirm(text){prompts.push(text);return false;},Native:{}};
   for(const name of ['onStatus','onChatToken','onReplyBegin','onCardsChanged'])window.Native[name]=(...args)=>{
@@ -46,11 +52,11 @@ async function desktop({ready=true,browserAudio=false}={}) {
     setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},setInterval(){},clearInterval(){},
     console:{warn:(...args)=>warnings.push(args.map(String).join(' '))},
   },{filename,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
-  await settle();
+  await subscribed.promise;
   return {window,sockets,received,snapshots,signals,posts,prompts,commands,warnings,audioStarts,markReady,
     failHandler(){throwHandler=true;},failSnapshot(){throwSnapshot=true;},
     state:()=>({...window.ReductionDesktopStream.state}),
-    async reconnect(){const [id,fn]=timers.entries().next().value||[];assert.ok(fn,'a fresh connection must be scheduled');timers.delete(id);fn();await settle();return sockets.at(-1);}};
+    reconnect(){const [id,fn]=timers.entries().next().value||[];assert.ok(fn,'a fresh connection must be scheduled');timers.delete(id);fn();return sockets.at(-1);}};
 }
 
 test('the desktop stream waits for app readiness and a snapshot, then rejects duplicates and heals sequence gaps',async()=>{
@@ -97,11 +103,10 @@ test('reconnecting neither resubmits user work nor replays audio or approvals fr
   const f=await desktop({browserAudio:true});const old=f.sockets[0];old.send(snapshot());
   const approval={signal:'approval',id:'approve-once',title:'fixture',message:'synthetic approval'};
   const audio={signal:'audio',session:1,playbackGeneration:'audio-host',pcm:'AQACAAMA'};
-  old.send(approval);old.send(audio);await settle();
+  old.send(approval);old.send(audio);
   assert.equal(f.prompts.length,1);assert.equal(f.audioStarts.length,1);
   old.fail();const current=await f.reconnect();current.send(snapshot('host-b',0));
   old.send(approval);old.send(audio);old.send(native('onReplyBegin',['old','must not repeat'],1));
-  await settle();
   assert.equal(f.prompts.length,1);assert.equal(f.audioStarts.length,1);
   assert.equal(f.posts.filter(row=>row.path==='/approve').length,1);
   assert.deepEqual(f.commands.map(row=>row.path),['/bridge/nativeAudio']);

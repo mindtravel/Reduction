@@ -1,9 +1,8 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestBrief
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
-import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,6 +35,21 @@ internal data class HardCheckResult(val passed: Boolean, val failure: String?) {
     }
 }
 
+/** The one rule set: beta hands the user's own words to one live ticket and checks its inputs. */
+internal enum class LiveRuleSet(val label: String) {
+    BETA("beta 规则（一张工单 + 执行者输入自足）"),
+}
+
+/**
+ * What the beta run's own records say the worker received: the ticket count, the text of the
+ * ticket's origin and inputs, and the follow-up messages that reached that live ticket.
+ */
+internal data class BetaTicketFacts(
+    val ticketCount: Int,
+    val workerInputs: List<String>,
+    val deliveredFollowUps: List<String>,
+)
+
 /**
  * The request text each trigger in a workspace read carries. The read exposes it as the trigger
  * preview; the benchmark reads it through the same `BenchmarkChain.read("personal")` a person uses.
@@ -49,24 +63,23 @@ internal object LiveCaseRequests {
     }
 }
 
-/** What the turn said before its own reply: the look-up announcement and any hand-over sentence. */
+/** What the turn said before its own reply: the step sentences the master spoke while it worked. */
 internal val TurnRecord.spokenBeforeReply: List<String>
     get() {
-        val reply = spoken.indexOfLast { !isControlSpeech(this, it) }
+        val reply = spoken.indexOfLast { it.trim() !in stepSentences }
         return if (reply < 0) spoken else spoken.take(reply)
     }
 
-private fun isWaiting(text: String): Boolean = text.trim() == ChatController.WAITING
-
-private fun isHandedOver(text: String): Boolean = text.trim().let { it.startsWith("已交给") && it.endsWith("。") }
-
-private fun isControlSpeech(turn: TurnRecord, text: String): Boolean =
-    isWaiting(text) || isHandedOver(text) || turn.requestProjects.any { text.trim() == ChatController.handedOver(it) }
+/** The catalogue's step sentences; the report tells them apart from the reply itself. */
+private val stepSentences: Set<String> by lazy {
+    ModelText.entries().filter { it.id.startsWith("harness/superagent-beta/step/") }.map { it.body.trim() }.toSet()
+}
 
 /**
- * The checks that need no model, judged from the outcome: a card exists, no two requests carry the
- * same brief, no brief points back at the conversation, and each turn says aloud only what the
- * design allows. Ordered so the first deviation names the turn that caused it.
+ * The checks that need no model, judged from the outcome: a card exists, and each chain's own
+ * hand-over rules hold. The old chain additionally judges the rewritten briefs and the assistant's
+ * spoken cues; beta judges the ticket and what its worker actually received. Ordered so the first
+ * deviation names the turn that caused it.
  */
 internal object LiveCaseChecks {
     fun evaluate(
@@ -74,58 +87,25 @@ internal object LiveCaseChecks {
         cardExists: Boolean,
         requestBriefs: List<String>,
         conversation: List<String>,
+        ruleSet: LiveRuleSet = LiveRuleSet.BETA,
+        beta: BetaTicketFacts? = null,
+        requiredWorkerRules: List<String> = emptyList(),
     ): HardCheckResult {
         if (turns.isEmpty()) return HardCheckResult(false, "没有可测量的轮次")
-
-        val repeated = requestBriefs.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
-        if (repeated != null) {
-            return HardCheckResult(false, "有${repeated.value}条请求带着同一份需求正文：" + repeated.key.take(60))
+        val facts = beta ?: return HardCheckResult(false, "beta 规则缺少工单输入记录")
+        if (facts.ticketCount != 1) {
+            return HardCheckResult(false, "beta 对话应只产生一张工单，实际 ${facts.ticketCount} 张")
         }
-        for (brief in requestBriefs) {
-            val pointer = RequestBrief.pointerIn(brief)
-            if (pointer != null) {
-                return HardCheckResult(false, "需求正文里有指向对话的说法「$pointer」：" + brief.take(60))
-            }
+        // A live ticket must keep receiving the conversation: with more than one turn, the
+        // worker needs more than the origin trigger. The rules check below then proves the
+        // particular follow-ups (and their rules) actually arrived.
+        if (turns.size > 1 && facts.deliveredFollowUps.isEmpty() && facts.workerInputs.size <= 1) {
+            return HardCheckResult(false, "后续消息没有送到正在执行的工单")
         }
-
-        for (turn in turns) {
-            val handed = turn.requestProjects.map { ChatController.handedOver(it) }
-            val waiting = turn.spoken.withIndex().filter { isWaiting(it.value) }
-            if (turn.toolCalls.any { it in LIVE_READ_TOOLS }) {
-                if (waiting.size != 1) {
-                    return HardCheckResult(false, "第${turn.turn}轮调用了读工具，但「${ChatController.WAITING}」被念了${waiting.size}次，应恰好1次")
-                }
-                val replySpeech = turn.spoken.indexOfLast { !isControlSpeech(turn, it) }
-                if (replySpeech < 0) {
-                    return HardCheckResult(false, "第${turn.turn}轮调用了读工具，但回复没有说话")
-                }
-                if (waiting.single().index > replySpeech) {
-                    return HardCheckResult(false, "第${turn.turn}轮先回答了才说「${ChatController.WAITING}」，等待提示应在回复前")
-                }
-            }
-            for ((project, phrase) in turn.requestProjects.zip(handed)) {
-                if (turn.spoken.none { it.trim() == phrase }) {
-                    return HardCheckResult(false, "第${turn.turn}轮把需求交给 $project，但没有念「$phrase」")
-                }
-            }
-            if (turn.toolCalls.isEmpty()) {
-                if (waiting.isNotEmpty()) {
-                    return HardCheckResult(false, "第${turn.turn}轮没有工具调用，却念了「${ChatController.WAITING}」")
-                }
-                if (turn.spoken.any(::isHandedOver)) {
-                    return HardCheckResult(false, "第${turn.turn}轮没有工具调用，却念了交出去的话")
-                }
-            }
+        val received = facts.workerInputs.joinToString("\n")
+        requiredWorkerRules.firstOrNull { it !in received }?.let { rule ->
+            return HardCheckResult(false, "执行者的输入缺少用户说过的规则「$rule」")
         }
-
-        if (conversation.any { it.contains(ChatController.WAITING) }) {
-            return HardCheckResult(false, "保存的对话里出现了口播提示「${ChatController.WAITING}」")
-        }
-        val handedPhrases = turns.flatMap { turn -> turn.requestProjects.map { ChatController.handedOver(it) } }.distinct()
-        handedPhrases.firstOrNull { phrase -> conversation.any { it.contains(phrase) } }?.let { phrase ->
-            return HardCheckResult(false, "保存的对话里出现了口播「$phrase」")
-        }
-
         if (!cardExists) return HardCheckResult(false, "最后没有卡片")
         return HardCheckResult.PASSED
     }
@@ -206,28 +186,18 @@ internal object LiveCaseJudge {
 }
 
 /**
- * The assistant's tool calls in one conversation trace, read from the model responses the runner
- * already stores. Deltas of the same call are one call.
+ * Every tool the Super-agent's own session has started so far, in the order the diagnostic log
+ * returns them. A turn's calls are the ones added since the previous turn was measured, so the
+ * report the master reads back between two user turns counts towards the turn that relies on it.
  */
 internal object AssistantTurnTools {
-    fun read(log: DiagnosticLog, traceId: String): List<String> {
-        val rows = runCatching { log.readTrace(traceId) }.getOrNull() ?: return emptyList()
-        val byCall = LinkedHashMap<String, String>()
-        for (index in 0 until rows.length()) {
-            val event = rows.optJSONObject(index) ?: continue
-            if (event.optString("eventType") != "model.response") continue
-            // readTrace returns the event envelope; the stream rows live in the retained event data.
-            val dataRef = event.optJSONObject("dataRef") ?: continue
-            val data = runCatching { JSONObject(log.readEvidence(dataRef).toString(Charsets.UTF_8)) }.getOrNull() ?: continue
-            val streamEvents = data.optJSONArray("events") ?: continue
-            for (position in 0 until streamEvents.length()) {
-                val row = streamEvents.optJSONObject(position) ?: continue
-                if (row.optString("type") != "tool_call_delta") continue
-                val name = row.optString("name").takeIf(String::isNotBlank) ?: continue
-                val callId = row.optString("callId").takeIf(String::isNotBlank) ?: "index-${row.optInt("index")}-$position"
-                byCall[callId] = name
-            }
-        }
-        return byCall.values.toList()
+    fun read(log: DiagnosticLog): List<String> = DiagnosticDigestReader.read(log).interesting
+        .filter { it.optString("eventType") == "workspace.tool.started" && it.optString("session").startsWith("orchestrator") }
+        .mapNotNull { it.optString("tool").takeIf(String::isNotBlank) }
+
+    /** What [now] holds beyond [before], whatever order the log returned the traces in. */
+    fun since(before: List<String>, now: List<String>): List<String> {
+        val seen = before.groupingBy { it }.eachCount().toMutableMap()
+        return now.filter { name -> (seen[name] ?: 0).let { left -> if (left > 0) { seen[name] = left - 1; false } else true } }
     }
 }

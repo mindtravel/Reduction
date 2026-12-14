@@ -14,7 +14,6 @@ struct ReductionPhoneApp: App {
             PhonePage()
                 // 键盘避让由控制器统一处理，避免 SwiftUI 再次压缩网页。
                 .ignoresSafeArea(.all, edges: .all)
-                .preferredColorScheme(.dark)
         }
     }
 }
@@ -88,10 +87,10 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = .systemBackground
         web.isOpaque = false
         web.isUserInteractionEnabled = false
-        web.underPageBackgroundColor = .black
+        web.underPageBackgroundColor = .systemBackground
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.scrollView.isScrollEnabled = false
@@ -103,7 +102,7 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
 
-        errorLabel.textColor = .white
+        errorLabel.textColor = .label
         errorLabel.textAlignment = .center
         errorLabel.numberOfLines = 0
         errorLabel.isHidden = true
@@ -142,6 +141,17 @@ final class PhonePageController: UIViewController, WKNavigationDelegate, WKUIDel
                                      emit: { [weak self] name, args in self?.send(name, args) },
                                      confirm: { [weak self] title, content in await self?.confirm(title, content) ?? false },
                                      exportArticle: { [weak self] html, height, title in self?.exportArticle(html, height: height, title: title) })
+            core.applySurface = { [weak self] color, style in
+                guard let self else { return }
+                self.overrideUserInterfaceStyle = style
+                self.web.overrideUserInterfaceStyle = style
+                self.view.backgroundColor = color
+                self.web.backgroundColor = color
+                self.web.underPageBackgroundColor = color
+                self.web.scrollView.backgroundColor = color
+                self.view.window?.overrideUserInterfaceStyle = style
+                self.view.window?.backgroundColor = color
+            }
             self.core = core
             bridge = BridgeServer(root: root, core: core)
             startBridge()

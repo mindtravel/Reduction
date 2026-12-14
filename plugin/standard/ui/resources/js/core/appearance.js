@@ -106,7 +106,7 @@ export function setLanguage(language) {
 
 const EN = {
   "放弃本页修改": "Discard edits on this page",
-  "三个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。": "Providers, models, API URLs, and saved keys for all three roles sync through the encrypted personal library. Complete configuration does not confirm a successful network call.",
+  "两个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。": "Providers, models, API URLs, and saved keys for both roles sync through the encrypted personal library. Complete configuration does not confirm a successful network call.",
   "重新读取设置": "Reload settings",
   "重新读取（放弃本页修改）": "Reload and discard edits",
   "查看完整配置冲突": "Review complete conflicting configurations",
@@ -159,15 +159,12 @@ const EN = {
   '助手名称': 'Assistant name',
   '模型': 'Models',
   '角色模型': 'Role models',
-  '助手 · 汇报和对话': 'Assistant · Reporting and chat',
-  '主管 · 总管工作区': 'Chief · Workspace management',
-  '员工 · 执行': 'Staff · Execution',
+  '助手 · 对话和派活': 'Assistant · Chat and dispatch',
+  '执行者 · 动手做事': 'Worker · Does the work',
   '任务账本': 'Task ledger',
-  '和这个工作区的主管对话': 'Talk to this workspace Chief',
   '选择要对话的主管': 'Choose a Chief to talk to',
   '选择主管': 'Choose a Chief',
   '工作区主管': 'Workspace Chief',
-  '回复主管': 'Reply to the Chief',
   '服务': 'Provider',
   '模型插件': 'Provider',
   'API 地址': 'API URL',
@@ -224,7 +221,6 @@ const EN = {
   '唤醒词打断（需耳机）': 'Interrupt with wake word (headphones needed)',
   '员工只读访问': 'Staff read-only access',
   '员工执行与写入': 'Staff execution and write access',
-  'OpenCode 会话 ID（选填）': 'OpenCode session ID (optional)',
   '填写已授权的目录': 'Enter an authorized folder',
   '填写已授权的项目目录': 'Enter a project folder you’ve granted access to',
   '目录授权与绑定': 'Folder access and bindings',
@@ -242,7 +238,6 @@ const EN = {
   '学术检索 API Key': 'Research API key',
   '保存密钥': 'Save key',
   '移除密钥': 'Remove key',
-  '读取或保存失败，请检查本机插件配置后重试': 'Couldn’t load or save the key. Check your local plugin settings and try again.',
   '已绑定 · 输入新目录可更换': 'Folder linked. Enter a new path to change it.',
   '输入工作区目录': 'Enter a workspace folder',
   '工作区标识（可选）': 'Workspace ID (optional)',
@@ -381,10 +376,7 @@ const EN = {
   '已运行': 'Running',
   '已选用，尚未启动': 'Selected, awaiting startup',
   '可选用': 'Available',
-  '规划中的任务 Harness。': 'Planned task harness.',
   '按工作区编排任务、派工，并把结果送回原对话。': 'Runs and delegates work per workspace, then returns results to the original conversation.',
-  '处理旧版 Chief 工单、待答和交付。': 'Handles legacy Chief orders, questions and deliverables.',
-  '通过任务 Harness 设置选用。': 'Select in the task harness settings.',
   '桌面工具由配对电脑管理。': 'Desktop tools are managed on the paired computer.',
   '安装扩展包': 'Install extension',
   '助手名字': 'Assistant name',
@@ -412,23 +404,32 @@ const EN = {
   '下次录音将使用所选麦克风。': 'The next recording will use the selected microphone.',
   '未能确认麦克风选择，请刷新列表。': 'Couldn’t confirm the selection. Refresh the microphone list.',
   '无法读取麦克风列表，请刷新重试。': 'Couldn’t load microphones. Refresh to try again.',
-  '员工 · 执行任务': 'Staff · Task execution',
   '允许 Staff 只读分析项目': 'Allow Staff to analyze projects read-only',
   '允许 Staff 修改代码和执行任务': 'Allow Staff to modify code and run tasks',
   '填写工作区标识后，该目录会出现在「工作区」列表。路径支持 Windows 盘符、/ 和 ~/；子目录授权优先。':
     'Add a workspace ID to show the directory in Workspaces. Windows drive paths, /, and ~/ are supported. Subdirectory permissions take priority.',
-  '工作区与任务': 'Workspaces and tasks',
   '工作区': 'Workspaces',
-  '打开工作区列表': 'Open workspaces',
   '工作区任务': 'Workspace tasks',
   'Staff 执行中…': 'Staff running…',
-  'opencode 会话 ID（可留空）': 'opencode session ID (optional)',
   '子代理目录权限': 'Staff directory permissions',
   '填写电脑上的绝对路径或 ~/ 路径。子目录可单独设置，优先于上级目录。写入还需要开启上方的修改开关。':
     'Enter absolute or ~/ paths on the computer. Subdirectories can be set separately and take priority. Writing also requires the toggle above.',
   '选择文件夹': 'Choose folder',
   '无法打开系统文件夹选择器': 'Could not open the folder picker',
-  '新增工作区': 'Add workspace',
+  '文件夹': 'Folder',
+  '读取文件夹…': 'Reading folders…',
+  '没有匹配的文件夹': 'No matching folders',
+  '在当前电脑的文件夹': 'In a folder on this computer',
+  '卡片窗口': 'Card window',
+  '关闭窗口': 'Close window',
+  '文件夹标识': 'Folder ID',
+  '文件夹标识（可选）': 'Folder ID (optional)',
+  '请输入文件夹目录': 'Enter a folder path',
+  '请输入文件夹标识': 'Enter a folder ID',
+  '允许配对的手机使用本机 Assistant 已获准访问的文件夹和模型。': 'Allow the paired phone to use the folders and models authorized for this computer’s Assistant.',
+  '新手机兑换后将接收这台电脑的卡片和已授权文件夹。旧手机将失去资料库和 Assistant 访问权限。生成替换码？':
+    'The new phone will receive this computer’s cards and authorized folders. The old phone will lose library and Assistant access. Generate a replacement code?',
+  '按文件夹编排任务、派工，并把结果送回原对话。': 'Runs and delegates work per folder, then returns results to the original conversation.',
   '请输入工作区目录': 'Enter a workspace directory',
   '请输入工作区标识': 'Enter a workspace ID',
   '尚未绑定工作区。': 'No workspaces are bound yet.',
@@ -442,6 +443,9 @@ const EN = {
   '目录权限': 'Directory permission',
   '只读': 'Read-only',
   '读写': 'Read/write',
+  '管理': 'Manage',
+  '打开文件夹': 'Open folder',
+  '无法打开文件夹': 'Couldn’t open the folder',
   '移除': 'Remove',
   '电脑主机（Tailscale / MagicDNS）': 'Computer host (Tailscale / MagicDNS)',
   'SSH 端口': 'SSH port',
@@ -457,7 +461,6 @@ const EN = {
   '主机指纹已验证并保存': 'Host fingerprint verified and saved',
   '在服务器控制台或向管理员核对 SHA256 主机指纹。将此手机的公钥加入该 SSH 账户后，输入指纹进行配对。':
     'Check the SHA256 host fingerprint in the server console or with its administrator. Authorize this phone’s public key on the SSH account, then enter the fingerprint to pair.',
-  '执行命令': 'Run command',
   '例如 notepad': 'e.g. notepad',
   '复制': 'Copy',
   '识别中…': 'Recognizing…',
@@ -521,7 +524,6 @@ const EN = {
   '去掉这张图': 'Remove this image',
   '可写': 'Writable',
   '可派发': 'Dispatchable',
-  '等待上游验收': 'Waiting for dependency approval',
   '同名卡片已存在，请修改卡名': 'A card with that name already exists; rename it',
   '名称不可用，正文已保存': 'Name unavailable; the body was saved',
   '听': 'Listen',
@@ -714,7 +716,7 @@ const EN = {
 // Whole sentences that carry a value or a name, translated without needing every combination.
 /** @type {Array<[RegExp, string]>} */
 const PHRASES = [
-  [/^Reduction 电脑端 · 朗读缓存 (.+) MB$/, 'Reduction desktop · Speech cache $1 MB'],
+  [/^Reduction 电脑端 · (.+) · 朗读缓存 (.+) MB$/, 'Reduction desktop · $1 · Speech cache $2 MB'],
   [/^已复制到剪贴板：(.*)$/, 'Copied to clipboard: $1'],
   [/^已删除卡片“(.+)”$/, 'Deleted card "$1"'],
   [/^已导出到 ?(.+)$/, 'Exported to $1'],
@@ -772,6 +774,8 @@ function skipped(node) {
   if (!element) return true;
   // Directory permissions and counts are interface labels alongside a user-defined workspace name.
   if (element.closest('#runRows .chief-native-space :is(.chief-row-name small, .chief-counts)')) return false;
+  // The same labels on a bound folder row in the card directory, whose folder name is user text.
+  if (element.closest('#cardList .directory-workspace-meta :is(small, .directory-task-counts, .directory-unknown, .directory-manage, .directory-folder-button)')) return false;
   try { return !!element.closest(SKIP); } catch (_) { return false; }
 }
 

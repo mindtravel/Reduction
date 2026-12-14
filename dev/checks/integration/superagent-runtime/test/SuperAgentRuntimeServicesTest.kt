@@ -25,7 +25,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceR
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.preview
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.Execution
@@ -62,7 +62,6 @@ class SuperAgentRuntimeServicesTest {
         Fixture(root).use { h ->
             val tools = h.services.tools(h.main, CancelSignal())
             val initial = h.services.prompts.current().config
-            val trace = JSONArray()
             val before = h.command { h.runtime.store.keys("session-prompts:") }
             val preview = h.ok(tools, "orchestrator_prompts_save", JSONObject()
                 .put("config", initial.toJson()).put("preview", true))
@@ -73,11 +72,9 @@ class SuperAgentRuntimeServicesTest {
             val expectedPreview = h.services.prompts.preview(initial.toValue()).orchestrator
             assertEquals(expectedPreview.take(4000), page.getString("text"))
             assertEquals(expectedPreview.length, page.getInt("total_chars"))
-            h.step(trace, "PB01", "Registered")
             h.request(h.main, "first")
             assertTrue(h.inputs.last().messages.first().content!!.contains("[dsh-superagent prompt revision 0]"))
             assertEquals(listOf(0L), h.revisions(h.main.id))
-            h.step(trace, "PB02", "Bound")
             val updated = initial.copy(communication = "New communication marker.", skills = linkedMapOf("verify-local" to "Read the actual local artifact."))
             val saved = h.services.savePrompts(updated.toValue(), 0, "panel", h.invocation()).toCompletableFuture().get(5, TimeUnit.SECONDS)
             assertEquals("injected", saved.getString("context_delivery"))
@@ -86,7 +83,6 @@ class SuperAgentRuntimeServicesTest {
             assertFalse(tools.declarations().single { it.name == "skill" }.parameters.single().choices.orEmpty().contains("dsh-superagent-verify-local"))
             assertTrue(h.runtime.inbox.messages(h.main.id, SessionBox.history).any { it.message().toString().contains("prompt_config_saved") })
             assertFalse(h.runtime.sessions.running(h.main.id))
-            h.step(trace, "PB03", "Changed")
             h.request(h.main, "second")
             assertTrue(h.inputs.last().messages.first().content!!.contains("[dsh-superagent prompt revision 1]"))
             assertTrue(h.inputs.last().messages.first().content!!.contains("New communication marker."))
@@ -94,39 +90,29 @@ class SuperAgentRuntimeServicesTest {
             assertTrue(tools.declarations().single { it.name == "skill" }.parameters.single().choices.orEmpty().contains("dsh-superagent-verify-local"))
             assertEquals("Read the actual local artifact.", h.ok(h.services.tools(h.main, CancelSignal()), "skill",
                 JSONObject().put("name", "dsh-superagent-verify-local")).getString("content"))
-            h.step(trace, "PB04", "Bound")
-            h.evidence("binding", trace)
         }
         Fixture(root).use { reopened ->
             assertEquals(1L, reopened.command { reopened.services.promptVersion(reopened.main.id).revision })
             assertEquals(listOf(0L, 1L), reopened.revisions(reopened.main.id))
             assertTrue(reopened.command { reopened.services.mayRead(reopened.main.id, 0) })
             assertEquals(0, reopened.inputs.size)
-            val trace = JSONArray()
-            reopened.step(trace, "PB05", "Bound")
-            reopened.evidence("reopened", trace)
         }
     }
 
     @Test fun workerReadsOnlyUsedPromptVersionsAndKeepsHostAndMandateInstructions() {
         Fixture(folder.newFolder()).use { h ->
             val worker = h.worker()
-            val trace = JSONArray()
             h.request(worker, "first-worker")
-            h.step(trace, "PB02", "Bound", worker)
             val system = h.inputs.last().messages.first().content!!
             assertTrue(system.startsWith("Repository instruction marker."))
             assertTrue(system.contains("limited proactive authorization"))
             assertTrue(system.contains("DSH_SUPERAGENT_TICKET"))
             val first = h.services.prompts.current().config
             h.services.savePrompts(first.copy(communication = "Unseen prompt").toValue(), 0, "tool", h.invocation()).toCompletableFuture().get(5, TimeUnit.SECONDS)
-            h.step(trace, "PB03", "Changed", worker)
             val tools = h.services.tools(worker, CancelSignal())
             val blocked = h.call(tools, "orchestrator_read", JSONObject().put("resource", "prompts/1"))
             assertFalse(blocked.succeeded)
             assertEquals(0L, h.command { h.services.promptVersion(worker.id).revision })
-            h.step(trace, "PB06", "Changed", worker)
-            h.evidence("worker", trace)
             assertTrue(h.ok(tools, "orchestrator_read", JSONObject().put("resource", "prompts/0")).getString("text").contains("\"revision\":0"))
             h.command {
                 val saved = h.runtime.store.tickets.get("ticket")!!
@@ -250,13 +236,6 @@ class SuperAgentRuntimeServicesTest {
                 runtime.sessions.ensure(it).toCompletableFuture().get(5, TimeUnit.SECONDS)
             }
         }
-        fun step(trace: JSONArray, edge: String, state: String, info: SessionInfo = main) {
-            trace.put(JSONObject().put("event", edge).put("state", state).put("revision", services.prompts.current().revision)
-                .put("sessionId", info.id).put("bound", JSONArray(revisions(info.id))).put("requests", inputs.size))
-        }
-        fun evidence(name: String, trace: JSONArray) { System.getProperty("runtimeServicesEvidence")?.let { dir ->
-            File(dir).mkdirs(); File(dir, name + ".json").writeText(JSONObject().put("trace", trace).toString(2))
-        } }
         override fun openDatabase(file: File) = JdbcSqliteDatabase(file)
         override fun configured() = false // Explicit native Session inputs; the test does not fabricate admission decisions.
         override fun checkWorkspace(workspace: AssistantWorkspaceRef) { check(workspace == reference && authorized) }

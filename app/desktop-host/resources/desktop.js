@@ -25,6 +25,19 @@
     return result === null ? undefined : result;
   }
 
+  // Sending a message must not hold the page while the host saves the turn and answers: the
+  // user keeps typing and scrolling, and the same answer decides E07/E08 or E10/E11.
+  const submitted = new Set(['submitText', 'submitVoice', 'submitPictures']);
+  async function submit(method, args) {
+    const response = await fetch('/bridge/' + method, { method: 'POST',
+      headers: { 'X-Reduction': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    if (response.status === 400) throw new TypeError('桌面调用参数格式有误');
+    if (response.status === 500) throw new Error('桌面操作未完成');
+    if (response.status !== 200) return undefined;
+    const result = JSON.parse(await response.text()).result;
+    return result === null ? undefined : result;
+  }
+
   const native = (fn, ...args) => {
     if (window.Native && typeof window.Native[fn] === 'function') window.Native[fn](...args);
   };
@@ -63,6 +76,8 @@
         const message = event.data;
         if (typeof message === 'string' && message.startsWith('review:')) {
           native('onOpenCard', message.slice('review:'.length));
+        } else if (typeof message === 'string' && message.startsWith('reply:')) {
+          window.dispatchEvent(new CustomEvent('reduction-open-reply', {detail:message.slice('reply:'.length)}));
         } else if (message === 'full' || message === 'card') {
           draw(message === 'full');
         }
@@ -484,7 +499,7 @@
     voiceCancel: () => {}
   };
 
-  window.Android = new Proxy({}, { get: (_, method) => here[method] || ((...args) => call(method, args)) });
+  window.Android = new Proxy({}, { get: (_, method) => here[method] || ((...args) => typeof method === 'string' && submitted.has(method) ? submit(method, args) : call(method, args)) });
 
   // ── what the server tells this page ─────────────────────────────────────
   function listen({decodeDesktopSignal, decodeDesktopNative}) {

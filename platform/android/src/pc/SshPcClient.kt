@@ -13,12 +13,12 @@ import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.logging.diagnostics.Logs
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.time.LocalDateTime
-import java.util.Base64
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -44,11 +44,6 @@ class SshPcClient internal constructor(
     private var desiredProfile: PcProfile? = null
     private var session: Lease? = null
     private var connecting: CancelSignal? = null
-    private val watchLock = Any()
-    private var watchSession: Session? = null
-    private var watchChannel: ChannelExec? = null
-    private var watchThread: Thread? = null
-    private var watchSignal: CancelSignal? = null
 
     override fun connect(profile: PcProfile) { sessionFor(profile, null) }
     override fun connect(profile: PcProfile, cancellation: CancelSignal) { sessionFor(profile, cancellation) }
@@ -78,6 +73,17 @@ class SshPcClient internal constructor(
         execute(profile, command, input, null).successOutput()
     override fun send(profile: PcProfile, command: String, input: ByteArray, cancellation: CancelSignal): String =
         execute(profile, command, input, cancellation).successOutput()
+
+    override fun receivePinned(profile: PcProfile, hostKey: String, command: String, destination: File,
+                               append: Boolean, cancellation: CancelSignal?): PcCommandResult {
+        cancellation?.ensureActive()
+        if (hostKeys.stored(profile) != hostKey) throw changed(false)
+        val lease = sessionFor(profile, cancellation)
+        destination.parentFile?.mkdirs()
+        val result = runStreaming(lease, command, destination, append, cancellation)
+        if (hostKeys.stored(profile) != hostKey) throw changed(true)
+        return result
+    }
 
     override fun info(profile: PcProfile): PcInfo {
         val current = sessionFor(profile, null)
@@ -195,6 +201,24 @@ class SshPcClient internal constructor(
     }
 
     private fun run(lease: Lease, command: String, stdin: ByteArray?, cancellation: CancelSignal?): PcCommandResult {
+        val output = ByteArrayOutputStream()
+        val result = executeChannel(lease, command, stdin, cancellation) { input ->
+            input.copyTo(output, 32 * 1024)
+        }
+        return result.copy(stdout = output.toString(Charsets.UTF_8.name()))
+    }
+
+    private fun runStreaming(lease: Lease, command: String, destination: File, append: Boolean,
+                             cancellation: CancelSignal?): PcCommandResult =
+        executeChannel(lease, command, null, cancellation) { input ->
+            FileOutputStream(destination, append).use { output ->
+                input.copyTo(output, 32 * 1024)
+                output.fd.sync()
+            }
+        }
+
+    private fun executeChannel(lease: Lease, command: String, stdin: ByteArray?, cancellation: CancelSignal?,
+                               consume: (InputStream) -> Unit): PcCommandResult {
         var channel: ChannelExec? = null
         var subscription: AutoCloseable? = null
         var mayHaveExecuted = false
@@ -215,7 +239,7 @@ class SshPcClient internal constructor(
             executing.connect(10_000)
             cancellation?.ensureActive()
             checkLease(lease, true)
-            val output = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            consume(input)
             while (!executing.isClosed) {
                 cancellation?.ensureActive()
                 checkLease(lease, true)
@@ -225,7 +249,7 @@ class SshPcClient internal constructor(
             checkLease(lease, true)
             val exit = executing.exitStatus
             if (exit < 0) throw PcTransportException(PcTransportPhase.EXIT_STATUS, true, "SSH 命令未返回退出状态，执行结果待核对")
-            return PcCommandResult(exit, output, error.toString(Charsets.UTF_8.name()))
+            return PcCommandResult(exit, "", error.toString(Charsets.UTF_8.name()))
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
             throw CancellationException("SSH 请求已取消").apply { initCause(interrupted) }
@@ -245,6 +269,10 @@ class SshPcClient internal constructor(
         }
     }
 
+    override fun restoreHostKey(profile: PcProfile, key: String?) {
+        hostKeys.restore(profile, key)
+    }
+
     override fun confirmHostKey(profile: PcProfile, expected: String) {
         val epoch = selectProfile(profile)
         connectionLock.lock()
@@ -262,7 +290,6 @@ class SshPcClient internal constructor(
                     session.also { session = null }
                 }
                 old?.session?.disconnect()
-                stopWatch()
             } finally { synchronized(lock) { if (connecting === handshake) connecting = null } }
         } finally { connectionLock.unlock() }
     }
@@ -279,111 +306,9 @@ class SshPcClient internal constructor(
         }
         retired.second?.cancel()
         runCatching { retired.first?.session?.disconnect() }
-        stopWatch()
     }
 
     private fun changed(mayHaveExecuted: Boolean) = PcTransportException(
         PcTransportPhase.CONNECTION_CHANGED, mayHaveExecuted, "SSH 连接已关闭或被替换，旧请求结果已废弃")
-
-    override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable {
-        if (manifestUrl.isBlank()) throw ApiException("更新地址为空")
-        val epoch = selectProfile(profile)
-        stopWatch()
-        val signal = CancelSignal()
-        synchronized(watchLock) { watchSignal = signal }
-        var fresh: Session? = null
-        var subscription: AutoCloseable? = null
-        try {
-            signal.ensureActive()
-            val current = sessionFactory(profile, null, signal)
-            fresh = current
-            val listening = signal.onCancel { current.disconnect() }
-            subscription = listening
-            signal.ensureActive()
-            checkGeneration(profile, epoch)
-            val channel = current.openChannel("exec") as ChannelExec
-            channel.setCommand(watchCommand(manifestUrl))
-            channel.setErrStream(ByteArrayOutputStream())
-            val input = channel.inputStream
-            channel.connect(10_000)
-            signal.ensureActive()
-            checkGeneration(profile, epoch)
-            val thread = Thread({
-                try {
-                    input.bufferedReader().use { reader ->
-                        while (true) {
-                            signal.ensureActive()
-                            val line = reader.readLine() ?: break
-                            if (line.isNotBlank() && synchronized(watchLock) { watchSession === current }) onLine(line.trim())
-                        }
-                    }
-                } catch (error: Throwable) {
-                    if (!signal.isCancelled) Logs.add("PC update watcher stopped: " + error.message)
-                } finally {
-                    listening.close()
-                    synchronized(watchLock) {
-                        if (watchSession === current) {
-                            watchSession = null
-                            watchChannel = null
-                            watchThread = null
-                            watchSignal = null
-                        }
-                    }
-                    runCatching { channel.disconnect() }
-                    runCatching { current.disconnect() }
-                }
-            }, "reduction-update-watch").apply { isDaemon = true }
-            synchronized(watchLock) {
-                signal.ensureActive()
-                checkGeneration(profile, epoch)
-                check(watchSignal === signal) { "更新监听已被替换" }
-                watchSession = current
-                watchChannel = channel
-                watchThread = thread
-            }
-            thread.start()
-            return AutoCloseable { stopWatch(current) }
-        } catch (error: Throwable) {
-            subscription?.close()
-            runCatching { fresh?.disconnect() }
-            synchronized(watchLock) { if (watchSignal === signal) watchSignal = null }
-            if (error is CancellationException || error is PcTransportException) throw error
-            throw PcTransportException(PcTransportPhase.CONNECT, false,
-                "更新监听失败：" + (error.message ?: error.javaClass.simpleName), error)
-        }
-    }
-
-    private fun stopWatch(expected: Session? = null) {
-        val retired = synchronized(watchLock) {
-            if (expected != null && watchSession !== expected) return
-            val previous = Triple(watchSession, watchChannel, watchThread)
-            val signal = watchSignal
-            watchSession = null
-            watchChannel = null
-            watchThread = null
-            watchSignal = null
-            previous to signal
-        }
-        retired.second?.cancel()
-        runCatching { retired.first.second?.disconnect() }
-        runCatching { retired.first.first?.disconnect() }
-        retired.first.third?.interrupt()
-    }
-
-    private fun watchCommand(manifestUrl: String): String {
-        val script = """
-last=""
-while :; do
-  n=${'$'}(curl -fsS --max-time 10 "$manifestUrl" 2>/dev/null | sed -n 's/.*"versionCode"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n1)
-  if [ -n "${'$'}n" ] && [ "${'$'}n" != "${'$'}last" ]; then
-    if [ -n "${'$'}last" ]; then echo "UPDATE ${'$'}n"; fi
-    last="${'$'}n"
-  fi
-  sleep 60
-done
-""".trimIndent()
-        val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_8))
-        return "echo $encoded | base64 -d | sh"
-    }
 
 }

@@ -39,6 +39,7 @@ class PetCaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var projection: MediaProjection? = null
     private var finished = false
+    private var token: String? = null
     private val timeout = Runnable { finishCapture(null) }
     private val attachFrames = Runnable {
         if (!finished) runCatching {
@@ -53,13 +54,18 @@ class PetCaptureService : Service() {
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (projection != null || finished) return START_NOT_STICKY
-        val notifications = getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "桌宠截屏", NotificationManager.IMPORTANCE_LOW))
-        val notice = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("正在截取一张屏幕图片").build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(8217, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(8217, notice)
+        token = intent?.getStringExtra(PetCaptureActivity.TOKEN)
+        if (!AppCore.get(this).petOverlay.hasCapture(token)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         runCatching {
+            val notifications = getSystemService(NotificationManager::class.java)
+            notifications.createNotificationChannel(NotificationChannel(CHANNEL, "桌宠截屏", NotificationManager.IMPORTANCE_LOW))
+            val notice = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("正在截取一张屏幕图片").build()
+            if (Build.VERSION.SDK_INT >= 29) startForeground(8217, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            else startForeground(8217, notice)
             val permission = requireNotNull(intent?.getParcelableExtra<Intent>(CONSENT))
             val source = requireNotNull(getSystemService(MediaProjectionManager::class.java)
                 .getMediaProjection(Activity.RESULT_OK, permission))
@@ -76,8 +82,10 @@ class PetCaptureService : Service() {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, handler))
             frames.setOnImageAvailableListener({ images ->
                 if (!finished) {
-                    val frame = images.acquireLatestImage() ?: return@setOnImageAvailableListener
-                    val still = runCatching { frame.use(::encode) }.getOrNull()
+                    val still = runCatching {
+                        val frame = images.acquireLatestImage() ?: return@setOnImageAvailableListener
+                        frame.use(::encode)
+                    }.getOrNull()
                     finishCapture(still)
                 }
             }, handler)
@@ -128,13 +136,28 @@ class PetCaptureService : Service() {
         projection = null
     }
 
+    private fun submit(still: ChatImage): Boolean {
+        val app = AppCore.get(this)
+        return app.petOverlay.deliverScreen(token) { voice ->
+            if (voice == null) {
+                app.conversation.submit("请查看这张屏幕截图。", "截屏", listOf(still))
+            } else {
+                val image = org.json.JSONObject()
+                    .put("name", still.name)
+                    .put("mediaType", still.mediaType)
+                    .put("base64", still.base64)
+                app.conversation.submitVoice(voice.id, voice.text, org.json.JSONArray().put(image).toString())
+            }
+        }
+    }
+
     private fun finishCapture(still: ChatImage?) {
         if (finished) return
         finished = true
         release()
         val message = when {
             still == null -> "未取得截屏"
-            AppCore.get(this).conversation.submit("请查看这张屏幕截图。", "截屏", listOf(still)) -> "截屏已发给 Reduction"
+            runCatching { submit(still) }.getOrDefault(false) -> "截屏已发给 Reduction"
             else -> "当前对话无法接收截屏"
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -144,7 +167,7 @@ class PetCaptureService : Service() {
     override fun onDestroy() {
         finished = true
         release()
-        AppCore.get(this).petOverlay.finishCapture()
+        AppCore.get(this).petOverlay.finishCapture(token)
         super.onDestroy()
     }
 }

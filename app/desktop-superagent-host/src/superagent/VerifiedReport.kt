@@ -20,10 +20,10 @@ import java.security.MessageDigest
 internal class ReportDeliverables(
     private val workspace: () -> WorkspaceAccess,
     private val draft: File?,
-    private val cardExists: (String) -> Boolean
+    private val cardId: (String) -> String?
 ) {
     class Refused(message: String) : Exception(message)
-    data class Verified(val kind: String, val name: String, val size: Long, val sha256: String? = null)
+    data class Verified(val kind: String, val name: String, val size: Long, val sha256: String? = null, val cardId: String? = null)
 
     fun verify(items: JSONArray): List<Verified> {
         val access = workspace()
@@ -44,8 +44,8 @@ internal class ReportDeliverables(
                     Verified(FILE, File(access.root).toPath().relativize(file.toPath()).joinToString("/"), file.length(), digest(file))
                 }
                 CARD -> {
-                    if (!cardExists(name)) refuse("卡库里没有这张卡。写成之后用完整卡名再报告")
-                    Verified(CARD, name, 0)
+                    val id = cardId(name) ?: refuse("卡库里没有这张卡或存在同名卡。请核实完整卡名和访问权限后再报告")
+                    Verified(CARD, name, 0, cardId = id)
                 }
                 ATTACHMENT -> {
                     val file = draft?.let { inside(it, name) } ?: refuse("路径必须是草稿目录内的相对路径")
@@ -102,8 +102,10 @@ internal class ReportDeliverables(
         /** The store key the report's own verified items are kept under, beside that report. */
         fun storeKey(ticketId: String, reportAt: String) = "report-deliverables:$ticketId:$reportAt"
 
+        fun relayKey(messageId: String) = "report-source:$messageId"
+
         fun encode(verified: List<Verified>) = JSONArray(verified.map { item ->
-            JSONObject().put("kind", item.kind).put("name", item.name).put("size", item.size)
+            JSONObject().put("kind", item.kind).put("name", item.name).put("size", item.size).putOpt("cardId", item.cardId)
                 .also { json -> item.sha256?.let { json.put("sha256", it) } }
         })
     }
@@ -116,8 +118,7 @@ internal class ReportDeliverables(
 internal class VerifiedReportTools(
     private val core: HarnessTools,
     private val deliverables: ReportDeliverables,
-    /** Saves the report's verified items beside the report the engine just committed. */
-    private val save: (List<ReportDeliverables.Verified>) -> Unit = {}
+    private val readyTools: (List<ReportDeliverables.Verified>) -> HarnessTools = { core }
 ) : HarnessTools by core {
     override fun declarations(): List<ToolSpec> = core.declarations().map { if (it.name == REPORT) declared(it) else it }
 
@@ -133,9 +134,7 @@ internal class VerifiedReportTools(
                 return HarnessToolResult(refused.message.orEmpty() + "。报告没有提交，工作仍在进行。", false, "deliverable_missing")
             }
             arguments.put("summary", arguments.optString("summary") + ReportDeliverables.listing(verified))
-            val answer = core.execute(call.copy(arguments = arguments.toString()), executionId, requestId)
-            if (answer.succeeded) save(verified)
-            return answer
+            return readyTools(verified).execute(call.copy(arguments = arguments.toString()), executionId, requestId)
         }
         return core.execute(call.copy(arguments = arguments.toString()), executionId, requestId)
     }

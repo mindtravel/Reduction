@@ -53,7 +53,7 @@ stateDiagram-v2
 | RL02 | 进程看护 + Windows 接入 | 守护进程被结束后，下一次登录触发或显式启用得到一个不同的进程；期间子进程随旧守护进程一并结束 |
 | RL03 | 进程看护 | 某个子进程退出后，在退避时间内出现一个不同的子进程；另一个子进程不受影响 |
 | RL04 | 决策 + 进程看护 | 意图已是 Running 时再次启用，守护进程与子进程的身份都不变 |
-| RL05 | 决策 + 进程看护 | 意图为 Stopped，守护进程和全部子进程都已退出才算完成 |
+| RL05 | 决策 + 进程看护 | 意图为 Stopped，先通知所有子进程停止，再在共同期限内逐一确认。守护进程和全部子进程都已退出才算完成 |
 | RL06 | 决策 | 令牌格式正确，且当前没有属于别的事务的暂停；意图保留原值，进程全部退出 |
 | RL07 | 决策 | 只有持有同一令牌的事务能解除暂停；解除后按保留的意图决定是否启动 |
 | RL08 | 决策 | 暂停期间收到停用，再用原令牌恢复，结果是 Stopped，不启动 |
@@ -82,6 +82,7 @@ decide(意图, 观察到的子进程状态, 当前时间) → 动作列表
 - 监听器就绪由注入的 `isListening(port, ownerPid)` 每轮判断：真实实现向 `127.0.0.1:<LocalPort>` 发起回环 TCP 连接，并确认自己拉起的进程仍存活；JVM 无法证明套接字所有者时，精确的 owner-pid 校验留给 Windows 接入任务。就绪前只等待，不启动隧道。
 - 隧道每轮重新查询注入的 `sourceAddress()`；没有首选 IPv4 地址时只等待，不启动隧道。
 - 停止时先记录监听器的后代进程，再结束后最多等 `drainTimeoutMillis`（默认 68000）让其退出；仍有存活后代就报"未确认"，不声称已停用。
+- RL05 回归覆盖监听器等待隧道关闭的情形。旧实现等待监听器时还没有通知隧道，可能耗尽两者共用的退出期限。测试检查第一次等待时两者均已收到停止通知，另用真实进程确认孙进程退出和排空超时。
 - Python 运行时先用 `-B -I -c 'import sys; print(sys._base_executable)'` 解析基础可执行文件；命令失败或结果路径不存在都报"Python runtime is unavailable"。
 - `--operation Stop`（以及暂停、移除或恢复到 Stopped）写入意图后，在 `public-sync/` 写停止标记，并等待取得 `supervisor.lock`（上限 `stopTimeoutMillis`）；拿不到锁时退出码为 1，并报"Relay supervisor exit is unconfirmed"。
 - 监听器与隧道的 argv 与 `supervise.ps1` 逐项一致，包含 `-F NUL`、`BatchMode=yes`、`IdentitiesOnly=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=…`、`ExitOnForwardFailure=yes` 以及后续选项和顺序。

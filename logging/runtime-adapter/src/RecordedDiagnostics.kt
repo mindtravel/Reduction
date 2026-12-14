@@ -4,11 +4,9 @@ import com.mindtravel.reduction.logging.diagnostics.DiagnosticContext
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticTextCapture
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticCapture
-import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticRecorder
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 
 /** Bind a runtime span to the actual recorder that owns all of its evidence. */
@@ -16,19 +14,6 @@ fun DiagnosticLog.span(traceId: String = UUID.randomUUID().toString(), component
                        businessRefs: JSONObject = JSONObject(), parentSpanId: String? = null,
                        links: JSONArray = JSONArray(), spanId: String = UUID.randomUUID().toString()): DiagnosticSpan =
     RecordedSpan(context(traceId, component, businessRefs, parentSpanId, links, spanId))
-
-class RecordedDiagnostics(
-    private val log: DiagnosticLog,
-    private val deliver: (DiagnosticLog, JSONObject) -> JSONObject? = DiagnosticLog::publish,
-) : DiagnosticRecorder {
-    override fun context(traceId: String, component: String, businessRefs: JSONObject,
-                         parentSpanId: String?, links: JSONArray, spanId: String) =
-        log.span(traceId, component, businessRefs, parentSpanId, links, spanId)
-    override fun publish(prepared: JSONObject) = deliver(log, prepared)
-    override fun readTrace(traceId: String) = log.readTrace(traceId)
-    override fun readEvidence(reference: JSONObject) = log.readEvidence(reference)
-    override fun hasStoredTrace(traceId: String) = File(log.storageDirectory, "traces/$traceId").isDirectory
-}
 
 private class RecordedSpan(private val context: DiagnosticContext) : DiagnosticSpan {
     override val traceId get() = context.traceId

@@ -14,7 +14,7 @@ import java.util.zip.ZipInputStream
 
 class AssetUpdater(
     private val context: Context,
-    private val client: UpdateClient,
+    private val source: UpdateSource,
     private val emitter: EventSink
 ) {
     companion object {
@@ -54,7 +54,7 @@ class AssetUpdater(
 
     init { store.prune { activeDir(context) } }
 
-    fun updateIfNeeded(manifestUrl: String, manifest: UpdateManifest): Boolean {
+    fun updateIfNeeded(manifest: UpdateManifest): Boolean {
         val bundle = manifest.assets ?: return false
         val version = bundle.version
 
@@ -78,9 +78,8 @@ class AssetUpdater(
         val cache = File(context.cacheDir, "assets").apply { mkdirs() }
         val zip = File(cache, "assets-$version.zip")
         return try {
-            client.downloadFile(
-                manifestUrl = manifestUrl,
-                relativePath = bundle.zip,
+            source.downloadFile(
+                name = bundle.zip,
                 expectedSha256 = bundle.sha256,
                 destination = zip,
                 minBytes = 1_000

@@ -19,8 +19,10 @@ export function applyVoiceState(name) {
     ui.showVoiceMode();
     ui.showRecordingBar(LISTENING_HINT);
     ui.setRecordingTime('听');
+    if (name === 'LISTENING' && previous !== 'LISTENING' && showsPartialInComposer()) ui.showVoicePartial('', '');
   } else if (previous === 'PREPARING' || previous === 'LISTENING') {
     ui.hideRecordingBar();
+    ui.clearVoicePartial();
   }
 
   if (name === 'PREPARING') {
@@ -35,11 +37,26 @@ export function applyVoiceState(name) {
   }
 }
 
-export function showPartial(text) {
-  if (state.voice === 'LISTENING') ui.setStatus(text || '正在听…');
+/** True for the Doubao realtime chain, whose tentative words belong in the composer, not the status line. */
+function showsPartialInComposer() {
+  return document.documentElement.dataset.voiceService === 'doubao';
+}
+
+export function showPartial(finalized, tentative) {
+  // Realtime dictation shows the current sentence's whole tentative text; a later partial
+  // replaces it rather than being appended. Finalized sentences stay still above it.
+  const settled = String(finalized || '');
+  const current = String(tentative || '');
+  if (showsPartialInComposer()) {
+    // Only while the microphone is open: a late partial after release must not paint over the sent message.
+    if (state.recording || state.voice === 'LISTENING') ui.showVoicePartial(settled, current);
+    return;
+  }
+  if (state.voice === 'LISTENING' || state.recording) ui.setStatus(settled + current || '正在听…');
 }
 
 export function showVoiceError(message) {
+  ui.clearVoicePartial();
   ui.toast(message || '免按住录音失败');
 }
 
@@ -112,11 +129,12 @@ export function startRecording() {
     return;
   }
   const realtime = document.documentElement.dataset.realtimeVoice === 'true';
-  if (realtime && state.pictures?.length) {
+  const streaming = !realtime && document.documentElement.dataset.voiceService === 'doubao';
+  if ((realtime || streaming) && state.pictures?.length) {
     ui.toast('请切换到普通语音发送所选附件');
     return;
   }
-  if (!realtime && !state.settings.apiKey.trim()) {
+  if (!realtime && !streaming && !state.settings.apiKey.trim()) {
     ui.toast('语音录入需要配置语音 API Key');
     return;
   }
@@ -128,8 +146,10 @@ export function startRecording() {
 
   state.recId = crypto.randomUUID();
   state.recStartedAt = Date.now();
+  ui.clearVoicePartial();
   ui.showRecordingBar('松开发送');
   ui.setRecordingTime('00:00');
+  if (showsPartialInComposer()) ui.showVoicePartial('', '');
   clearInterval(state.recTimer);
   state.recTimer = setInterval(formatElapsed, 200);
   ui.setStatus('正在录音…');
@@ -140,8 +160,12 @@ export function startRecording() {
 export function endRecording(event) {
   if (event) event.preventDefault();
   if (!state.recording) return;
+  const realtime = document.documentElement.dataset.realtimeVoice === 'true';
+  const streaming = !realtime && document.documentElement.dataset.voiceService === 'doubao';
   ui.hideRecordingBar();
-  ui.setStatus(document.documentElement.dataset.realtimeVoice === 'true' ? '等待语音回答' : '识别中…');
+  ui.clearVoicePartial();
+  // Realtime speech has no "识别中" step: the final text goes straight out.
+  if (!streaming) ui.setStatus(realtime ? '等待语音回答' : '识别中…');
   callBridge('submitCapture', state.recId);
 }
 
@@ -155,6 +179,7 @@ export function cancelRecording() {
   state.longPressTimer = null;
   state.longPressTriggered = false;
   ui.hideRecordingBar();
+  ui.clearVoicePartial();
   const id = state.recId;
   ui.setStatus('正在取消…');
   if (id) callBridge('discardCapture', id);
@@ -165,13 +190,25 @@ export function handleDiscarded(id, outcome) {
   if (id !== state.recId) return;
   state.recId = '';
   ui.hideRecordingBar();
-  ui.setStatus(outcome === 'Cancelled' ? '已取消' : outcome === 'AlreadySubmitted' ? '识别中…' : '取消未确认，录音连接将自动回收');
+  ui.clearVoicePartial();
+  const streaming = document.documentElement.dataset.voiceService === 'doubao';
+  if (outcome === 'Cancelled') ui.setStatus('已取消');
+  else if (outcome === 'AlreadySubmitted') ui.setStatus(streaming ? '' : '识别中…');
+  else ui.setStatus('取消未确认，录音连接将自动回收');
 }
 
+let pendingSubmission = '';
 export function handleCaptureText(id, submission, text) {
-  if (id !== state.recId) return;
+  if (id !== state.recId || pendingSubmission === id) return;
   ui.hideRecordingBar();
-  if (chat.sendText(text, submission)) state.recId = '';
+  ui.clearVoicePartial();
+  const sending = chat.sendText(text, submission);
+  if (!sending) return;
+  pendingSubmission = id;
+  sending.then(accepted => {
+    if (pendingSubmission === id) pendingSubmission = '';
+    if (accepted) state.recId = '';
+  });
 }
 
 export function handleRecordingStart(id) {
@@ -183,12 +220,14 @@ export function handleRecordingStart(id) {
 export function handleRecordingLimit(id) {
   if (id !== state.recId) return;
   ui.hideRecordingBar();
-  ui.setStatus('识别中…');
+  if (showsPartialInComposer()) ui.clearVoicePartial();
+  else ui.setStatus('识别中…');
 }
 
 export function handleAsrResult(id, ok, text) {
   if (id !== state.recId) return;
   ui.hideRecordingBar();
+  ui.clearVoicePartial();
   if (ok && text) {
     chat.sendText(text, id);
     return;

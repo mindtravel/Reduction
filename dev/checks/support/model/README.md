@@ -10,6 +10,8 @@
 | --- | --- | --- |
 | [对话输入框](../../../../docs/plugin/standard/chat/chat-composer.md) | E 系列。浏览器执行输入、翻历史、刷新和发送，回读正文、草稿和宿主记录 | `node dev/checks/plugin/standard/ui/chat-composer-contract.mjs` |
 | [卡片目录折叠](../../../../docs/plugin/standard/cards/card-directory.md#目录折叠状态) | CD 系列。浏览器点开、收起、重载和从卡片返回，回读各文件夹的 `aria-expanded` 与画出的行 | `node dev/checks/plugin/standard/ui/card-directory-folding.mjs` |
+| [等你回答的问题](../../../../docs/plugin/standard/cards/card-directory.md#等你回答的问题) | WQ 系列。浏览器从行上的「等你」和任务卡的「回答」进入，回读列表、草稿、宿主收到的正文和问题消失后的空列表 | `node dev/checks/plugin/standard/ui/waiting-questions.mjs` |
+| [删除文件夹](../../../../docs/data/storage/card-management.md#删除文件夹) | DF 系列。浏览器从文件夹菜单删除、取消、拒绝和丢回执后重试，回读目录、确认框文案、本机收件记录和回收站 | `node dev/checks/plugin/standard/ui/card-folder-delete.mjs` |
 | [连接手机调试](../../../../docs/platform/android/phone-link.md#连接状态) | PL 系列。用替身 adb 走过已连接、未授权、服务过期、系统未识别等情形，核对结论和是否重启服务 | `node --test dev/checks/dev/device/phone.test.mjs` |
 | [任务分支](../../../../docs/dev/task-branches.md#一个任务的状态) | TB 系列。在临时仓库里用真实的 git 开任务、合入、冲突、丢弃，核对主干是否保持原状 | `node --test dev/checks/dev/workflow/task.test.mjs` |
 | [诊断完整性](../../../../docs/logging/diagnostics/README.md#完整性状态机) | DL01–DL06。真实存储核验报告、必需事件与递归证据负对照；禁止将 partial 伪封存为 complete | `node dev/checks/logging/diagnostics/diagnostics.mjs --reports <核验报告数组.json>`；报告由组件测试或隔离对话入口产生 |
@@ -18,8 +20,8 @@
 | [手写板圈画批注](../../../../docs/platform/windows/pen-annotation.md) | INK 系列从原生画层核对落笔、录音和确认。PEN 系列从隔离宿主核对转写、补字、去重和图文答复 | [运行 Windows 模拟](../../../../docs/platform/windows/pen-annotation.md#运行模拟) |
 | [Assistant 工具轮次](../../../../docs/plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) | H 系列。点名卡和未授权卡分别走成功与拒绝，比较真实工具事件、模型接收到的第二轮请求和重开后的答复 | `node --test dev/checks/integration/application/agent-contract-regression.test.mjs` |
 | [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |
-| [工单原件](../../../../docs/overview/task-originals.md) | R 系列。核对工单实际保存的原件版本、交付回执、下载字节和撤权后的拒绝结果 | `node dev/checks/platform/windows/workspace-delivery-contract.cjs --task-originals` |
-| [Android 应用更新](../../../../docs/platform/android/update.md) | U 系列。核对旧版应用的 HTTPS 请求、断点、系统安装界面、新版 APK 摘要及卡片读回 | `node dev/checks/platform/android/android-update-e2e.mjs --sdk "$ANDROID_HOME" --output /tmp/reduction-update-evidence` |
+| [Android 应用更新](../../../../docs/platform/android/update.md) | U 系列与 UT 系列。核对从已配对电脑读清单、续传、摘要校验、安装时机及草稿保存 | `./gradlew :platform:android:verifyUpdateContracts` |
+| [电脑更新来源](../../../../docs/platform/android/update.md#更新来源状态机) | UT01–UT04、UT06。真实放置文件与真实本机路由的回执；UT05、UT07 由手机侧用例覆盖 | `./gradlew :app:desktop-host:test --tests '*DesktopUpdateRoutesTest*'`（测试进程内核对） |
 | [Android 浮窗保存](../../../../docs/data/storage/card-management.md#android-浮窗保存状态) | FO 系列。原生控制器和真实个人库产出草稿、请求、回执及重开后的状态，适配器核对顺序与覆盖 | `node dev/checks/platform/android/overlay-card-save.mjs --trace <原生控制器测试回执>` |
 
 浏览器用例使用 `dev/checks/plugin/standard/ui` 的锁定依赖和本机 Chromium。Assistant 用例使用项目 Gradle/JDK 与 Node，工单用例使用本次 `:platform:windows:installDist` 生成的分发包。Android 更新用例在 Linux 或 WSL 上使用 API 35 Google APIs x86_64 镜像、KVM 和两个同签名的测试 APK。其他阶段的设计与待验项继续由 [harness 清单](../../../../docs/plugin/harness/harness-loop-cases.md) 跟踪。

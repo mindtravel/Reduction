@@ -77,7 +77,7 @@ test('existing pack hashes and profiles remain unchanged while workflow definiti
   assert(!pack.skills.includes(research.id),'Reading a Chief resource must not expand Staff-selectable skills');
 });
 test('each selectable product skill binds its own packaged source without changing Staff selection', () => {
-  const catalog = JSON.parse(readFileSync(join(repository,'build/generated/webAssets/plugins/skill-catalog.json'),'utf8'));
+  const catalog = JSON.parse(readFileSync(join(repository,'plugin/standard/ui/resources/plugins/skill-catalog.json'),'utf8'));
   const pack = readPack(root);
   const manifest = JSON.parse(readFileSync(join(root,'plugin/skill/prompt-pack.json'),'utf8'));
   assert.deepEqual(catalog.map(item=>item.id).sort(), [...manifest.featureSkills].sort());

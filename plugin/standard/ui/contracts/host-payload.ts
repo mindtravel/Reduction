@@ -89,8 +89,7 @@ const settings = fields({
   assistantName:text, wakePhrase:text, apiKey:text,
   voice:choice('stella','tide','android-system'), autoSpeak:flag,
   pcHost:text, pcPort:integer(1,65535), pcUser:text, webSearchEnabled:flag, calculatorEnabled:flag,
-  wakeWordEnabled:flag, bargeInEnabled:flag, headsetMicEnabled:flag, opencodeEnabled:flag,
-  opencodeWriteEnabled:flag, opencodeSessionId:text, agentDirectories:array(directory),
+  wakeWordEnabled:flag, bargeInEnabled:flag, headsetMicEnabled:flag, agentDirectories:array(directory),
   promptLibrary:library,
   settingsContext:optional(decodeSettingsContext),modelSettings:optional(sharedModels)
 });
@@ -149,18 +148,18 @@ const historyLine = fields({
     return /^[a-f0-9]{64}$/.test(hash) ? hash : invalid(path,'a SHA-256 digest');
   }})),
   attachments:optional(array(fields({id:text, name:text, mime:text}))),
-  retryTaskAnswer:(v: unknown,p: string) => v === undefined ? undefined : flag(v,p),
   speech:optional(text),
+  spoken:optional(text),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'retryTaskAnswer' | 'attachments' | 'diagnostic' | 'speech'> & {
-  retryTaskAnswer?: boolean; attachments?: {id:string;name:string;mime:string}[];
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken'> & {
+  attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
-  speech?: string;
+  speech?: string; spoken?: string;
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, retryTaskAnswer, diagnostic, speech, ...line}) => ({
-    ...line, ...(attachments ? {attachments} : {}), ...(retryTaskAnswer === undefined ? {} : {retryTaskAnswer}),
-    ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech})
+  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, ...line}) => ({
+    ...line, ...(attachments ? {attachments} : {}),
+    ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken})
   }));
 }
 
@@ -181,7 +180,7 @@ export function decodeSource(value: unknown) {
 }
 export const decodeSourceSave = (value: unknown) =>
   choice('saved','conflict','read-only','limit','failed')(value,'sourceSave');
-const memos = array(fields({id:integer(1,Number.MAX_SAFE_INTEGER), text, done:flag, due:text, part:text, empty:flag, overdue:flag}));
+const memos = array(fields({id:integer(1,Number.MAX_SAFE_INTEGER), text, done:flag, due:text, part:text, repeat:text, empty:flag, overdue:flag}));
 const reminderCapabilities = fields({exact:flag, notify:flag});
 export const decodeMemoView = fields({today:memos, future:memos, undated:memos,
   reminders:(v,p) => v === null ? null : reminderCapabilities(v,p)});

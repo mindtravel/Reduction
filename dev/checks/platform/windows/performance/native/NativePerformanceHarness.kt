@@ -3,11 +3,10 @@ package com.mindtravel.reduction.perftest
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
-import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -106,8 +105,8 @@ object NativePerformanceHarness {
                 }
                 check(history.load { }.save(HistoryRepository.Snapshot(rows,0,emptySet()),false,facts)==HistoryRepository.SaveResult.SAVED)
             }
-            val settings=object:SettingsGateway { override fun load()=AppSettings(autoSpeak=false) }
-            val emitter=object:EventSink { override fun emit(event:NativeEvent)=Unit }
+            val settings=TestSettingsGateway(AppSettings(autoSpeak=false))
+            val emitter=TestEventSink()
             val audio=object:AudioGateway {
                 override fun transcribe(apiKey:String,wav:ByteArray):String=error("No transcription expected")
                 override fun synthesize(apiKey:String,text:String,voice:String):ByteArray=error("No speech expected")

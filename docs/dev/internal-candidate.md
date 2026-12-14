@@ -7,7 +7,7 @@ bash dev/release/release.sh quick              # 只跑改动涉及的道
 bash dev/release/release.sh quick --desktop-only
 ```
 
-它仍然先冻结源码，然后按改动选择要跑的道（desktop、android、windows-package、frontend、models），并行执行，最后合成一个**快速候选**。这个候选能装在本机试用，但它的回执明确写着 `"gate": {"outcome": "not-run"}`，并列出这次真正跑了哪些道。`prepare` 和 `promote` 会拒绝它，并提示改用 `ship`。要发到 Beta/Stable，仍然运行完整门禁的 `ship`，它产生的是**封存候选**。
+它仍然先冻结源码，然后按改动选择要跑的道（desktop、android、windows-package、frontend、models），并行执行，最后合成一个**快速候选**。这个候选能装在本机试用，但它的回执明确写着 `"gate": {"outcome": "not-run"}`，并列出这次真正跑了哪些道。`prepare` 会拒绝它，并提示改用 `ship`。要发到 Beta/Stable，仍然运行完整门禁的 `ship`，它产生的是**封存候选**。
 
 两种候选永远不混用：
 
@@ -16,7 +16,7 @@ bash dev/release/release.sh quick --desktop-only
 | 代码门禁 | 不跑完整 `:verifyRelease` | 在整份冻结源码上完整通过 |
 | 回执 | `gate.outcome = not-run`，列出跑过的道 | `gate.outcome = passed` |
 | 能装本机 | 能 | 能 |
-| 能 prepare/promote | 拒绝，提示运行 `ship` | 允许 |
+| 能 prepare | 拒绝，提示运行 `ship` | 允许 |
 | 记录位置 | `~/.local/state/reduction/channels/internal/quick/` | `~/.local/state/reduction/channels/internal/<候选摘要>/` |
 
 ## 总图
@@ -52,7 +52,6 @@ flowchart TD
   S5 ==>|IC12 普通 quick| S6
   S5 ==>|IC11 --desktop-only| S6D
   S6 -->|IC14 prepare| R
-  S6 -->|IC15 promote| R
   S0 ==>|IC16 internal / ship| S8
   S8 -->|IC13 准备与发布| P
   style S6 fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
@@ -78,9 +77,8 @@ flowchart TD
 | IC10 | 运行 → 失败 | 任一道抛错：`last-failure.json` 写入道名、日志路径，候选目录不产生 |
 | IC11 | 汇合 → desktop-only 候选 | 传入 `--desktop-only`：不跑也不需要 android 道，回执 `desktopOnly = true` 且没有 `android` 字段 |
 | IC12 | 汇合 → 快速候选 | 写 `candidate.json`，`quick = true`、`gate.outcome = not-run`、`lanes`/`reused` 与 `laneInputs` 完整 |
-| IC13 | 封存候选 → 发布 | 既有 `prepare`/`promote` 契约不变；只有 `gate.outcome = passed` 的封存候选能通过 |
-| IC14 | 快速候选 → 拒绝 | `prepare` 读到该候选，任何构建前拒绝，提示运行 `ship` |
-| IC15 | 快速候选 → 拒绝 | `promote` 读到封存记录指向的候选是快速候选，拒绝，提示运行 `ship` |
+| IC13 | 封存候选 → 准备 | 既有 `prepare` 契约不变；只有 `gate.outcome = passed` 的封存候选能通过 |
+| IC14 | 快速候选 → 拒绝 | `prepare` 读到该候选或封存记录指向的快速候选，任何构建前拒绝，提示运行 `ship` |
 | IC16 | 工作树 → 封存 | `internal`/`ship` 仍在整份冻结源码上跑完整 `:verifyRelease`，回执 `passed` |
 | IC17 | 封存候选 → prepare 复用 | 候选记录的 `desktopDistribution.sourceId` 等于本次候选摘要，且 `desktop-distribution.tar` 摘要通过 |
 | IC18 | 封存候选 → prepare 重建 | 没有记录、来源 id 不同或 tar 摘要不符：重跑 `:installDist`，不猜复用 |
@@ -96,7 +94,7 @@ flowchart TD
 | `desktop` | `shared/`、`runtime/`、`plugin/`、`platform/desktop-common/` 等 Kotlin/JVM 源码与打包配置 | 桌面分发（`lib/desktop.jar`） |
 | `android` | `platform/android/`、`device/android/` | 内部 APK |
 | `windows-package` | `platform/windows/`、`device/windows/`、Windows 打包脚本 | Windows ZIP 与 `windows-receipt.json` |
-| `frontend` | `shared/web/`、`plugin/skin/`、`dev/checks/` 前端检查 | 前端旅程与快速 UI 回执 |
+| `frontend` | `shared/web/`、`plugin/skin/`、`dev/checks/` 前端检查 | 安装包 HTTP 检查与快速 UI 回执 |
 
 `windows-package` 的输入哈希包含 `desktop` 的输入，因为 Windows 包内嵌桌面 JAR；桌面一变，Windows 包必须重打，本机安装才会带上这次改动。`frontend` 的输入只算前端自己的路径：只改 Kotlin 时跳过完整前端验收，沿用上一候选的验收产物（快速候选本来就不声称前端门禁已通过）。
 
@@ -134,7 +132,7 @@ flowchart TD
 }
 ```
 
-`prepare` 和 `promote` 不把 `not-run` 当通过。它们在任何签名、上传或运行产物之前拒绝，并输出要运行的 `ship` 命令。
+`prepare` 不把 `not-run` 当通过。它在任何签名或运行产物之前拒绝，并输出要运行的 `ship` 命令。
 
 ## build once：一份源码只编译一次
 
@@ -181,7 +179,7 @@ flowchart LR
 
 - `dev/release/lanes.py` 的每一行和未知路径回退都有单元测试。
 - 状态图的每条边在 `dev/release/test_internal_build.py` / `test_release_entry.py` 里有以边编号命名的测试。
-- 快速候选被 `prepare` 和 `promote` 拒绝，错误信息提示 `ship`。
+- 快速候选被 `prepare` 拒绝，错误信息提示 `ship`。
 - 输入哈希相同的未选道复用，不同则补跑。
 - 任一道失败时候选不出现，失败记录指出道名和日志。
 - 封存路径（`internal`/`ship`）的测试保持原样通过。

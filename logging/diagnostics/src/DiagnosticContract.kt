@@ -42,6 +42,7 @@ object DiagnosticContract {
             add(name, fields("content" to Type.TEXT, "reason" to Type.ID), if (name.contains("delivery")) notification else conversation)
         add("conversation.rendered", fields("messageId" to Type.ID, "contentDigest" to Type.ID, "pageInstanceId" to Type.ID), conversation)
         add("conversation.speech.linked", fields("speechTraceId" to Type.ID, "utteranceId" to Type.ID), conversation)
+        add("conversation.image.fallback", fields("sessionId" to Type.ID, "reason" to Type.TEXT))
         add("speech.skipped", fields("speechOwnerId" to Type.ID, "reason" to Type.ID))
         add("chat.queued", fields("text" to Type.TEXT, "shown" to Type.TEXT, "role" to Type.ID), conversation)
         add("chat.exception", fields("exception" to Type.ARRAY, "phase" to Type.ID), conversation)

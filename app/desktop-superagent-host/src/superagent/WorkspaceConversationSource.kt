@@ -15,13 +15,15 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Assessment
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentThreadContext
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -30,10 +32,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -46,12 +44,9 @@ internal class WorkspaceConversationSource(
     private val binding: DesktopWorkspaceBinding,
     private val originalStore: PersonalStore,
     private val ingress: AssistantIngressHost,
-    private val conversation: (WorkspaceRuntime) -> SourceChannel,
     private val attachments: WorkspaceAttachmentCapture,
     private val checkWorkspace: (AssistantWorkspaceRef) -> Unit,
-    private val threadOfAnswer: (AssistantMessageRef) -> String?
 ) {
-    @Volatile private var conversationChannel:SourceChannel?=null
     val assistantIngress:AssistantIngressHost=object:AssistantIngressHost {
         override fun <T> withAuthorizedMessage(workspace:AssistantWorkspaceRef,reference:AssistantMessageRef,accept:(PersistedAssistantMessage)->T):T {
             checkWorkspace(workspace)
@@ -125,10 +120,6 @@ internal class WorkspaceConversationSource(
         }
     }
 
-    /** Own topic, the legacy conversation topic, or the persisted topic of the work this message answers. */
-    private fun acceptsTopic(reference:AssistantMessageRef,threadId:String):Boolean =
-        AssistantIngress.acceptsTopic(reference,threadId) || threadOfAnswer(reference)==threadId
-
     internal fun verifiedFrozenOriginal(trigger:Trigger,reference:AssistantMessageRef,saved:JSONObject,objects:File):List<JSONObject> {
         fun integer(value:JSONObject,name:String):Long {
             val raw=value.get(name)
@@ -139,7 +130,8 @@ internal class WorkspaceConversationSource(
         require(trigger.source==AssistantIngress.SOURCE && trigger.id==AssistantIngress.triggerId(reference) &&
             channel.source==AssistantIngress.SOURCE && trigger.threads.size==1 &&
             trigger.threads.single().source==channel.source &&
-            acceptsTopic(reference,trigger.threads.single().id) && acceptsTopic(reference,channel.thread) &&
+            AssistantIngress.acceptsTopic(reference,trigger.threads.single().id) &&
+            AssistantIngress.acceptsTopic(reference,channel.thread) &&
             trigger.threads.single().id==channel.thread) {
             "Frozen material Trigger identity mismatch"
         }
@@ -175,46 +167,23 @@ internal class WorkspaceConversationSource(
         return (0 until attachments.length()).map{JSONObject(attachments.getJSONObject(it).toString())}
     }
 
-    fun sourceKinds(runtime:WorkspaceRuntime):List<SourceKind> {
-        check(conversationChannel==null) { "Conversation Source is already bound" }
-        val conversation=conversation(runtime).also { conversationChannel=it }
-        return listOf(SourceKind(AssistantIngress.SOURCE,Localized("Assistant","Assistant"),
-        Localized("已保存的用户消息","Persisted user messages"),parseConfig={ value->require(value.isEmpty());value },
-        scope={ meta,_->ScopeResult(validMeta(meta),reason=if(validMeta(meta))null else "workspaceBindingChanged") },
-        channel=object:SourceChannel {
-            override fun supportsFullReport(channel: ChannelRef): Boolean =
-                allowed(channel.address, emptyMap()) && conversation.supportsFullReport(channel)
-            override fun allowed(address:Map<String,String>,config:NativeData):Boolean {
-                checkWorkspace(binding.workspace)
-                val ref=runCatching { AssistantMessageRef(address.getValue("libraryId"),address.getValue("conversationId"),address.getValue("originMessageId")) }.getOrNull() ?: return false
-                val trigger=runtime.store.triggers.get(AssistantIngress.triggerId(ref)) ?: return false
-                return validMeta(trigger.meta) && trigger.channel?.address==address && conversation.allowed(address,config)
-            }
-            override fun send(message:OutboundMessage):CompletionStage<SendResult> {
-                check(allowed(message.channel.address,emptyMap())) { "Outbound original conversation is no longer authorized" }
-                return conversation.send(message)
-            }
-            override fun link(address:Map<String,String>,links:Map<String,String>):ChannelLink {
-                check(allowed(address,emptyMap()));return conversation.link(address,links)
-            }
-        },context={ trigger,_->object:AssessmentThreadContext {
-            override val messageId=trigger.id
-            override fun read(part:String,cursor:String?,signal:CancelSignal):CompletionStage<AssessmentPart> {
-                signal.ensureActive();checkWorkspace(binding.workspace)
-                val values=runtime.store.read.threadTriggers(threadKey(trigger.threads.first()),limit=50).filter{validMeta(it.meta)}
-                return CompletableFuture.completedFuture(AssessmentPart(values.map{AssessmentMessage(it.id,it.actor.id,it.at,it.text,!it.human)},
-                    JSONObject().put("messages",JSONArray(values.map{it.toJson()}))))
-            }
-            override fun image(recipient:Any,message:AssessmentImageMessage,key:String,signal:CancelSignal)=CompletableFuture.completedFuture<Any?>(null)
-        }}))
-    }
+    /** The one source identity beta messages arrive under; results answer through the relay, not a channel. */
+    fun sourceKinds(runtime: WorkspaceRuntime): List<SourceKind> =
+        listOf(SourceKind(AssistantIngress.SOURCE, Localized("Assistant","Assistant"),
+            Localized("已保存的用户消息","Persisted user messages"),parseConfig={ value->require(value.isEmpty());value },
+            scope={ meta,_->ScopeResult(validMeta(meta),reason=if(validMeta(meta))null else "workspaceBindingChanged") },
+            context={ trigger,_->object:AssessmentThreadContext {
+                override val messageId=trigger.id
+                override fun read(part:String,cursor:String?,signal:CancelSignal):CompletionStage<AssessmentPart> {
+                    signal.ensureActive();checkWorkspace(binding.workspace)
+                    val values=runtime.store.read.threadTriggers(threadKey(trigger.threads.first()),limit=50).filter{validMeta(it.meta)}
+                    return CompletableFuture.completedFuture(AssessmentPart(values.map{AssessmentMessage(it.id,it.actor.id,it.at,it.text,!it.human)},
+                        JSONObject().put("messages",JSONArray(values.map{it.toJson()}))))
+                }
+                override fun image(recipient:Any,message:AssessmentImageMessage,key:String,signal:CancelSignal)=CompletableFuture.completedFuture<Any?>(null)
+            }}))
+
     private fun validMeta(meta:NativeData)=meta["libraryId"]==binding.libraryId && meta["conversationId"]==DesktopSuperAgentWorkspaceHost.CONVERSATION &&
         meta["workspaceId"]==binding.workspace.id && meta["workspaceBinding"]==binding.workspace.bindingId
 
-    fun sourceLink(trigger:Trigger):CompletionStage<Map<String,String>> {
-        require(validMeta(trigger.meta));checkWorkspace(binding.workspace)
-        val link=requireNotNull(conversationChannel) { "Conversation Source has not been bound" }
-            .link(requireNotNull(trigger.channel).address,emptyMap())
-        return CompletableFuture.completedFuture(mapOf("url" to link.url,"label" to link.label.zh))
-    }
 }

@@ -9,7 +9,7 @@ import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -167,7 +167,7 @@ class PhoneTaskAuthorityTest {
         fun read()=Store(JdbcSqliteDatabase(file)).use {requireNotNull(it.tickets.get(id)).toJson()}
         override fun close()=store.close()
     }
-    private class Fixture(root:File,hasControl:Boolean=true):PcGateway,AutoCloseable {
+    private class Fixture(root:File,hasControl:Boolean=true):TestPcGateway(),AutoCloseable {
         val profile=PcProfile("task-authority.fixture",22,"reduction-sync")
         val personal=PersonalStore(JdbcLedger(File(root,"desktop.sqlite")))
         private val replacementLibrary=PersonalStore(JdbcLedger(File(root,"replacement-personal.sqlite")))
@@ -264,7 +264,6 @@ class PhoneTaskAuthorityTest {
         override fun info(profile:PcProfile):PcInfo=error("Unexpected info")
         override fun exec(profile:PcProfile,command:String)=error("Unpinned exec")
         override fun send(profile:PcProfile,command:String,input:ByteArray)=error("Unpinned send")
-        override fun watchUpdates(profile:PcProfile,manifestUrl:String,onLine:(String)->Unit):AutoCloseable=error("Unexpected watch")
         override fun close(){queue.shutdownNow();check(queue.awaitTermination(5,TimeUnit.SECONDS));selected.close();replacement.close()}
     }
 }

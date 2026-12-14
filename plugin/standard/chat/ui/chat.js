@@ -1,4 +1,4 @@
-import { callBridge } from '../../core/bridge.js';
+import { callBridge, callBridgeAsync } from '../../core/bridge.js';
 import { loadHistory } from './history-store.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
@@ -17,57 +17,128 @@ function scheduleAssistantRender() {
   setTimeout(() => {
     renderScheduled = false;
     lastRenderAt = performance.now();
-    if (state.assistantMsg && state.assistantBubble) {
-      ui.renderAssistantContent(state.assistantBubble, state.assistantMsg.content);
-    }
+    renderAssistantBubble();
   }, delay);
 }
 
-/** Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin. */
+function renderAssistantBubble() {
+  const message = state.assistantMsg, bubble = state.assistantBubble;
+  if (!message || !bubble) return;
+  if (message.speech) {
+    ui.renderAssistantSummary(bubble, message);
+  } else {
+    ui.renderAssistantStream(bubble, message.content);
+  }
+}
+
+function attachPictures(bubble, urls) {
+  if (!urls?.length || typeof document === 'undefined' || !bubble?.querySelector) return;
+  if (bubble.querySelector('.bubble-pictures')) return;
+  const strip = document.createElement('div');
+  strip.className = 'bubble-pictures';
+  for (const url of urls) {
+    const image = document.createElement('img');
+    image.src = url;
+    strip.appendChild(image);
+  }
+  bubble.appendChild(strip);
+}
+
+/** The host may add attachment labels under the words the user typed. */
+function sameLocalText(message, shown) {
+  const local = message.content || '';
+  if (local === shown) return true;
+  if (!local) return Boolean(message.localPictures?.length);
+  return shown.startsWith(local + '\n');
+}
+
+/** Draws the user's message at once. A host acknowledgement later reuses this bubble. */
+function showLocalMessage(text, urls) {
+  const said = ui.appendMessage('user', text);
+  said.message.id = 'local-' + uid();
+  said.message.localPending = true;
+  if (urls.length) said.message.localPictures = urls;
+  attachPictures(said.bubble, urls);
+  return said;
+}
+
+/** Removes a message the host refused, so a failed send leaves no one behind. */
+function discardLocalMessage(message) {
+  if (!message.localPending || !state.messages.includes(message)) return;
+  delete message.localPending;
+  delete message.localPictures;
+  ui.removeMessage(message);
+}
+
+function drawUserMessage(text, originMessageId) {
+  const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
+  let said;
+  if (existing >= 0) {
+    said = { message: state.messages[existing], bubble: ui.els.messages.children[existing].querySelector('.bubble') };
+  } else {
+    const local = state.messages.findIndex(message =>
+      message.role === 'user' && message.localPending && sameLocalText(message, text));
+    if (local < 0) {
+      said = ui.appendMessage('user', text);
+    } else {
+      const message = state.messages[local];
+      said = { message, bubble: ui.els.messages.children[local].querySelector('.bubble') };
+      delete message.localPending;
+      const pictures = message.localPictures || [];
+      delete message.localPictures;
+      if (message.content !== text) {
+        message.content = text;
+        ui.renderAll();
+        said.bubble = ui.els.messages.children[state.messages.indexOf(message)]?.querySelector('.bubble');
+      }
+      attachPictures(said.bubble, pictures);
+    }
+  }
+  if (originMessageId) said.message.id = originMessageId;
+  return said;
+}
+
+/**
+ * Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin.
+ * The bubble is drawn and the composer released before the host call, and the host's acceptance
+ * arrives later, so the page never waits on it. Returns false when there is nothing to send,
+ * otherwise a Promise of acceptance.
+ */
+let submissionQueue = Promise.resolve();
 export function sendText(raw, voiceId) {
   const text = String(raw || '').trim();
   if (state.loadingAttachments) return false;
-  const going = state.pictures;
+  const going = [...state.pictures];
   if (!text && !going.length) return false;
-  if (!going.length) {
-    const accepted = voiceId ? callBridge('submitVoice', voiceId, text, '[]') : callBridge('submitText', text);
+  const picturesToShow = going.filter(attachment => attachment.url).map(attachment => attachment.url);
+  // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
+  const local = showLocalMessage(text, picturesToShow);
+  const payload = going.length ? JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 }))) : null;
+  // One submission at a time keeps two quick sends in the order the user typed them.
+  const sending = submissionQueue.then(async () => {
+    let accepted;
+    try {
+      accepted = !going.length
+        ? await (voiceId ? callBridgeAsync('submitVoice', voiceId, text, '[]') : callBridgeAsync('submitText', text))
+        : await (voiceId ? callBridgeAsync('submitVoice', voiceId, text, payload) : callBridgeAsync('submitPictures', text, payload));
+    } catch (_) {
+      accepted = undefined;
+    }
+    if (accepted !== true) discardLocalMessage(local.message);
     // A rejection from the host already reports the actual route or storage error.
     if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
+    if (accepted === true && going.length) pictures.clear();
     return accepted === true;
-  }
-  // Shown in the bubble of the message they go with, once the app says it has begun.
-  state.sentPictures = going.filter(attachment => attachment.url).map(attachment => attachment.url);
-  const payload = JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 })));
-  const sent = voiceId ? callBridge('submitVoice', voiceId, text, payload) : callBridge('submitPictures', text, payload);
-  if (sent !== true) {
-    state.sentPictures = null;
-    if (sent !== false) ui.toast('消息发送失败');
-    return false;
-  }
-  pictures.clear();
-  return true;
+  });
+  submissionQueue = sending.catch(() => {});
+  return sending;
 }
 
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */
 export function handleBegin(id, text, originMessageId = '') {
   if (state.busy) closeReply();
   state.speaking = false;
-  const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
-  const said = existing < 0 ? ui.appendMessage('user', text) : {
-    message:state.messages[existing], bubble:ui.els.messages.children[existing].querySelector('.bubble')
-  };
-  if (originMessageId) said.message.id = originMessageId;
-  if (state.sentPictures && state.sentPictures.length) {
-    const strip = document.createElement('div');
-    strip.className = 'bubble-pictures';
-    for (const url of state.sentPictures) {
-      const image = document.createElement('img');
-      image.src = url;
-      strip.appendChild(image);
-    }
-    if (!said.message.attachments?.length) said.bubble.appendChild(strip);
-    state.sentPictures = null;
-  }
+  drawUserMessage(text, originMessageId);
   startAssistantReply(id, originMessageId);
 }
 
@@ -94,6 +165,7 @@ function startAssistantReply(id, originMessageId = '') {
   ui.updateControls();
 
   const assistant = ui.appendMessage('assistant', '');
+  assistant.message.id = id;
   placeAssistantAfterOrigin(assistant, originMessageId);
   assistant.bubble.dataset.phase = 'thinking';
   state.assistantMsg = assistant.message;
@@ -207,6 +279,14 @@ export function handleToolFinished(id, name, durationMs, success, result) {
   ui.setStatus(success ? '工具完成，继续回答…' : '工具失败，继续回答…');
 }
 
+export function handleSpeech(id, summary, spoken) {
+  if (id !== state.chatId || !state.assistantMsg) return;
+  state.assistantMsg.speech = String(summary || '');
+  state.assistantMsg.spoken = String(spoken || '');
+  if (state.assistantBubble) ui.renderAssistantSummary(state.assistantBubble, state.assistantMsg);
+  ui.scrollToBottom();
+}
+
 export function handleDone(id, full) {
   if (id !== state.chatId) {
     // A reply that began before this page was showing: take it from the app's history.
@@ -219,13 +299,17 @@ export function handleDone(id, full) {
   const text = cleanLeadingNullToken(String(full || ''), false);
   if (state.assistantMsg) {
     state.assistantMsg.content = text;
-    if (state.assistantBubble && text) ui.renderAssistantContent(state.assistantBubble, text);
+    // The settled reply is drawn once, exactly as a one-shot render would draw it.
+    if (state.assistantBubble && text) {
+      if (state.assistantMsg.speech) ui.renderAssistantSummary(state.assistantBubble, state.assistantMsg);
+      else ui.renderAssistantContent(state.assistantBubble, text);
+    }
   }
   closeReply();
   // Only host-persisted messages carry identities eligible for a render acknowledgement.
-  const persisted = loadHistory();
+  // The history owner already took the app's copy in onHistoryChanged; the page keeps it here.
+  const persisted = state.messages;
   if (persisted.some(message => message.role === 'assistant' && message.content === text && message.diagnostic)) {
-    state.messages = persisted;
     ui.renderAll();
   }
   if (!state.speaking) ui.setStatus('');

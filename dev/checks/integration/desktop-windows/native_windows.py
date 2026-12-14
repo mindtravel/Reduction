@@ -12,7 +12,6 @@ import tempfile
 import zipfile
 
 from native_junit import discover
-from native_picture import picture_status
 
 HERE = Path(__file__).resolve().parent
 RUNNER = "com.mindtravel.reduction.checks.desktopwindows.runner.WindowsNativeSuite"
@@ -169,7 +168,6 @@ def prepare(args):
         suite = discover(stage, classpath, child)
         validate_classes(stage, classpath, suite, baseline)
         baseline_only = resolved.get("baselineOnly", False)
-        picture = None if baseline_only else picture_status(stage, classpath, before["files"], child)
         assets = {}
         for source in sorted(web.rglob("*")):
             if source.is_file():
@@ -181,7 +179,7 @@ def prepare(args):
         source_bytes = canonical(before["files"])
         (stage / "sources.json").write_bytes(source_bytes)
         manifest = {"schema": 2, "git": before["git"], "origin": before["origin"], "sourceVersion": version,
-                    "sourceInputsSha256": digest(source_bytes), "baseline": baseline, "suite": suite, "picture": picture,
+                    "sourceInputsSha256": digest(source_bytes), "baseline": baseline, "suite": suite,
                     "baselineOnly": baseline_only, "installationLib": str(installed),
                     "testClassDirectories": resolved.get("testClassDirectories", {}),
                     "classpath": classpath, "assets": assets}
@@ -220,16 +218,13 @@ def verify(manifest):
         require(sha(child(base, name)) == expected, f"Web asset hash mismatch: {name}")
     require(discover(base, data["classpath"], child) == data["suite"], "Declared cases differ from actual compiled JUnit tests")
     validate_classes(base, data["classpath"], data["suite"], data["baseline"])
-    if not data.get("baselineOnly"):
-        require(sha(child(base, data["picture"]["path"])) == data["picture"]["sha256"] and
-                sha(child(base, data["picture"]["imagePath"])) == data["picture"]["imageSha256"], "Picture evidence hash mismatch")
     return base, data
 
 
 def verify_release(bundle, manifest, extract_helpers=None):
     """Check every JAR in the physical Windows ZIP or extracted release and optionally stage its helpers."""
     expected = {Path(row["path"]).name: row["sha256"] for row in manifest["classpath"] if row["distribution"]}
-    helper_names = ("workspace_command.py", "workspace_stage.py", "ReductionWorkspace.exe", "busybox.exe")
+    helper_names = ("ReductionWorkspace.exe", "busybox.exe")
     archive = None
     try:
         if bundle.is_dir():
@@ -277,8 +272,6 @@ def retain(manifest, output, log):
     require(base.name.encode() in log_data and b"BUILD SUCCESSFUL" in log_data,
             "The Gradle log does not identify this successful native preparation")
     paths = ["manifest.json", "sources.json", *(r["path"] for r in data["classpath"]), *data["assets"]]
-    if data["picture"] is not None:
-        paths.extend([data["picture"]["path"], data["picture"]["imagePath"]])
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -327,13 +320,8 @@ def run_windows(args, scratch):
     helpers = scratch / "shell" if bundle and not args.supervisor else None
     release = verify_release(bundle, manifest, helpers) if bundle else None
     java = executable(args.java, "Java")
-    python = executable(args.workspace_python, "workspace Python")
-    supervisor = executable(args.supervisor or str(helpers / "workspace_command.py"), "workspace supervisor")
-    native = [supervisor, supervisor.with_name("workspace_stage.py"), supervisor.with_name("ReductionWorkspace.exe"),
-              supervisor.with_name("busybox.exe")]
-    for helper in native[:2]:
-        key = "platform/windows/native/" + helper.name
-        require(sha(helper) == sources[key], f"Supervisor source does not match the build: {helper.name}")
+    supervisor = executable(args.supervisor or str(helpers / "ReductionWorkspace.exe"), "workspace supervisor")
+    native = [supervisor, supervisor.with_name("busybox.exe")]
     if bundle:
         for helper in native:
             require(sha(helper) == release["helperHashes"].get(helper.name), f"Supervisor does not match the release: {helper}")
@@ -344,21 +332,20 @@ def run_windows(args, scratch):
         (profile / name).mkdir()
     env = dict(os.environ, REDUCTION_ROOT=str(checkout), REDUCTION_WEB_ASSETS=str(base / "web"),
                REDUCTION_CONFIG_DIR=str(profile / "config"), REDUCTION_DATA_DIR=str(profile / "data"),
-               REDUCTION_TOOLS_DIR=str(profile / "tools"), REDUCTION_WORKSPACE_PYTHON=str(python),
+               REDUCTION_TOOLS_DIR=str(profile / "tools"),
                REDUCTION_WORKSPACE_SUPERVISOR=str(supervisor), REDUCTION_GIT=str(git),
                TMP=str(scratch), TEMP=str(scratch))
     cp = os.pathsep.join(str(child(base, row["path"])) for row in manifest["classpath"])
     java_args = ["-Dfile.encoding=UTF-8", "-Djava.net.preferIPv4Stack=true", "-Duser.home=" + str(profile / "home"),
                  "-Djava.io.tmpdir=" + str(scratch), "-DdesktopSuperAgentEvidence=" + str(profile / "evidence"),
-                 "-DdesktopSuperAgentTraceDirectory=" + str(profile / "traces"),
-                 "-Dreduction.opencodeWorkspaceCheck=" + str(checkout / "dev/checks/plugin/harness/opencode-workspace.mjs")]
-    for prop in ("superagentManagementEvidence", "superagentToolsEvidence", "superagentShellExitEvidence",
-                 "conversationDeliveryEvidence", "superagentDesktopHostEvidence", "workspaceCommandsEvidence"):
+                 "-DdesktopSuperAgentTraceDirectory=" + str(profile / "traces")]
+    for prop in ("superagentManagementEvidence", "superagentToolsEvidence",
+                 "superagentDesktopHostEvidence", "workspaceCommandsEvidence"):
         directory = profile / "evidence" / prop
         directory.mkdir()
         java_args.append("-D" + prop + "=" + str(directory))
-    selected = ["offline", "picture"] if args.lane == "all" else [args.lane]
-    for name in ("REDUCTION_TEST_DEEPSEEK_AUTH_FILE", "DEEPSEEK_API_KEY", "REDUCTION_PICTURE_STATUS"):
+    selected = ["offline"] if args.lane == "all" else [args.lane]
+    for name in ("REDUCTION_TEST_DEEPSEEK_AUTH_FILE", "DEEPSEEK_API_KEY"):
         env.pop(name, None)
     receipt = {"manifestSha256": base.name, "sourceVersion": manifest["sourceVersion"], "git": manifest["git"],
                "installationLib": manifest.get("installationLib"), "testClassDirectories": manifest.get("testClassDirectories", {}),
@@ -371,16 +358,6 @@ def run_windows(args, scratch):
     try:
         for lane in selected:
             local_env = env.copy()
-            if lane == "picture":
-                status = child(base, manifest["picture"]["path"])
-                local_env["REDUCTION_PICTURE_STATUS"] = str(status)
-                if args.auth_file:
-                    local_env["REDUCTION_TEST_DEEPSEEK_AUTH_FILE"] = str(Path(args.auth_file).resolve(strict=True))
-                elif os.environ.get("DEEPSEEK_API_KEY"):
-                    local_env["DEEPSEEK_API_KEY"] = os.environ["DEEPSEEK_API_KEY"]
-                else:
-                    receipt["lanes"][lane] = {"status": "blocked", "reason": "Missing authorized live-test credential"}
-                    continue
             cases_file = profile / (lane + "-cases.json")
             args_file = profile / (lane + "-java.args")
             arguments = [*java_args, "-cp", cp, RUNNER, str(base / "manifest.json"), str(cases_file), lane]
@@ -448,10 +425,9 @@ def main(argv):
         parser.add_argument("--temp-root", help="Short local root for isolated JVM and SQLite temporary paths")
         parser.add_argument("--java", default="java")
         parser.add_argument("--git", default=os.environ.get("REDUCTION_GIT") or "git")
-        parser.add_argument("--workspace-python", default=os.environ.get("REDUCTION_WORKSPACE_PYTHON") or sys.executable)
         parser.add_argument("--supervisor", default=os.environ.get("REDUCTION_WORKSPACE_SUPERVISOR"))
         parser.add_argument("--package", help="The actual Windows release ZIP or a complete extracted release bundle")
-        parser.add_argument("--lane", choices=("all", "offline", "picture", "baseline"), default="all")
+        parser.add_argument("--lane", choices=("all", "offline", "baseline"), default="all")
         parser.add_argument("--auth-file", default=os.environ.get("REDUCTION_TEST_DEEPSEEK_AUTH_FILE"))
         parser.add_argument("--timeout", default=1800, type=int)
         args = parser.parse_args(argv[1:])

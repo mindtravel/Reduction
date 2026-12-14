@@ -43,6 +43,7 @@ class FakeHandle(
     var lastErrorLineValue: String? = null
 
     val awaitTimeouts = CopyOnWriteArrayList<Long>()
+    var beforeAwait: () -> Unit = {}
 
     override val isAlive: Boolean get() = alive
 
@@ -52,6 +53,7 @@ class FakeHandle(
     }
 
     override fun awaitExit(timeoutMillis: Long): Boolean {
+        beforeAwait()
         awaitTimeouts += timeoutMillis
         return if (exitOnTerminate) !alive else false
     }

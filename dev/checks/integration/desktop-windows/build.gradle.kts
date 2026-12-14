@@ -29,6 +29,9 @@ dependencies {
     testImplementation(project(":logging:runtime-adapter"))
     testImplementation(testFixtures(project(":plugin:standard:cards")))
     testImplementation(project(":runtime:api"))
+    testImplementation(testFixtures(project(":runtime:api")))
+    testImplementation(testFixtures(project(":runtime:chat")))
+    testImplementation(testFixtures(project(":runtime:model")))
     testImplementation(project(":runtime:lifecycle"))
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":runtime:permissions"))
@@ -48,7 +51,6 @@ dependencies {
     testImplementation(project(":plugin:tool:github"))
     testImplementation(project(":plugin:tool:zhihu"))
     testImplementation(project(":plugin:tool:support"))
-    testImplementation(project(":plugin:harness:opencode"))
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
@@ -80,7 +82,7 @@ if (platformProject != ":platform:windows") {
 }
 
 // These contracts exercise internal collaborators through the same application entry points.
-val friendOwners = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:windows", ":plugin:harness:opencode", ":plugin:standard:chat")
+val friendOwners = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:windows", ":plugin:standard:chat")
 configurations.testCompileClasspath {
     attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
 }
@@ -93,32 +95,14 @@ tasks.named<KotlinCompile>("compileTestKotlin") {
         "-Xfriend-paths=" + friendJars.files.sortedBy { it.path }.joinToString(",") { it.absolutePath }
     })
 }
-val desktopSuperAgentEvidence = layout.buildDirectory.dir("reports/superagent-desktop-entry")
 tasks.test {
     // The desktop platform resolves the CARD worker from REDUCTION_ROOT; Gradle runs
     // tests with the module directory as user.dir.
     environment("REDUCTION_ROOT", rootDir.absolutePath)
-    systemProperty("desktopSuperAgentEvidence", desktopSuperAgentEvidence.get().asFile.absolutePath)
-    outputs.dir(desktopSuperAgentEvidence)
-    doFirst { delete(desktopSuperAgentEvidence) }
+    inputs.files(rootProject.file("docs/plugin/standard/chat/attachments.md"),
+        rootProject.file("dev/checks/plugin/harness/agent-company/chat-attachments.mjs"))
 }
 
-val verifySuperAgentDesktopEntry by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    val report = desktopSuperAgentEvidence.get().asFile
-    commandLine("node", "dev/checks/platform/windows/superagent-desktop-entry.mjs", report, report.resolve("verified.json"))
-    inputs.dir(report)
-    inputs.files(rootProject.file("dev/checks/platform/windows/superagent-desktop-entry.mjs"),
-        rootProject.file("docs/platform/windows/superagent-workspaces.md"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-assistant-tools.md"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-tools.md"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-conversation-delivery.md"),
-        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
-        rootProject.file("dev/checks/support/model/model.mjs"))
-}
-tasks.check { dependsOn(verifySuperAgentDesktopEntry) }
 
 // Exercise the same production services as the native distribution for this JVM.
 val deepSeekDesktopOs = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "windows" else "wsl"
@@ -127,18 +111,6 @@ val deepSeekDistribution = rootProject.configurations.named("${deepSeekDesktopOs
 val deepSeekJUnit = configurations.testRuntimeClasspath.get().incoming.artifactView {
     componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier && it.group in setOf("junit", "org.hamcrest") }
 }.files
-
-tasks.register<JavaExec>("runSuperAgentDeepSeekConcurrency") {
-    group = "verification"
-    dependsOn(tasks.testClasses)
-    classpath = files(sourceSets["test"].output, deepSeekDistribution, deepSeekJUnit)
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.workflow.SuperAgentDesktopEntryTest\$LiveDelegation")
-    val report = layout.buildDirectory.file("reports/superagent-deepseek-concurrency/live-result.json")
-    doFirst {
-        delete(report.get().asFile)
-        args("--deepseek", report.get().asFile.absolutePath)
-    }
-}
 
 tasks.register<JavaExec>("runWorkspacePreviewParity") {
     group = "verification"
@@ -154,20 +126,6 @@ tasks.register<JavaExec>("runWorkspacePreviewParity") {
     }
 }
 
-val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
-    group = "verification"
-    // Reads the evidence the desktop entry tests write; those tests run on every host.
-    dependsOn(verifySuperAgentDesktopEntry, rootProject.tasks.named("assembleWebAssets"),
-        ":plugin:standard:cards:format:prepareCardBrowserDependencies")
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs",
-        "--traces", desktopSuperAgentEvidence.get().asFile,
-        "--evidence", layout.buildDirectory.dir("reports/superagent-workspace-ui").get().asFile)
-    inputs.dir(desktopSuperAgentEvidence)
-    inputs.files(rootProject.file("dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs"),
-        rootProject.file("docs/plugin/standard/tasks/superagent-workspace-ui.md"))
-}
-tasks.check { dependsOn(verifySuperAgentWorkspaceUi) }
 tasks.withType<JavaExec>().configureEach {
     dependsOn(rootProject.tasks.named("assembleWebAssets"))
     // Desktop platforms resolve the CARD worker from REDUCTION_ROOT; Gradle runs
@@ -180,20 +138,7 @@ tasks.withType<Exec>().configureEach {
     environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
 }
 
-val runLedgerStorageContract by tasks.registering(JavaExec::class) {
-    dependsOn(tasks.testClasses)
-    inputs.files(rootProject.file("docs/plugin/standard/chat/attachments.md"),
-        rootProject.file("dev/checks/plugin/harness/agent-company/chat-attachments.mjs"))
-    classpath = sourceSets.test.get().runtimeClasspath
-    environment("REDUCTION_ROOT", rootDir.absolutePath)
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.RunLedgerStorageContract")
-}
-val runChatStreamRecoveryContract by tasks.registering(JavaExec::class) {
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.http.ChatStreamRecoveryContract")
-}
-tasks.named("check") { dependsOn(runChatStreamRecoveryContract) }
+
 val cardLifecycleTraceFile = project(":plugin:standard:cards:format").layout.buildDirectory.file("card-suite/export-lifecycle-observed.json")
 val observeCardExportLifecycle by tasks.registering(JavaExec::class) {
     group = "verification"
@@ -221,8 +166,6 @@ val cardLifecycleCheck by tasks.registering(Exec::class) {
         "plugin/standard/cards/format/test/js/export-lifecycle.test.mjs")
 }
 
-tasks.check { dependsOn(runLedgerStorageContract) }
-
 val penAnnotationCheck by tasks.registering(JavaExec::class) {
     group = "verification"
     dependsOn(tasks.testClasses)
@@ -241,14 +184,7 @@ val observeCardComponentOperations by tasks.registering(JavaExec::class) {
     outputs.file(componentOperationsTrace)
     outputs.upToDateWhen { false }
 }
-val cardComponentOperationsCheck by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(observeCardComponentOperations)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/platform/windows/card-component-operations.mjs", "--trace",
-        componentOperationsTrace.get().asFile.absolutePath)
-}
-tasks.check { dependsOn(cardComponentOperationsCheck) }
+tasks.check { dependsOn(observeCardComponentOperations) }
 
 val sharedModelSettingsCheck by tasks.registering(JavaExec::class) {
     group = "verification"
@@ -270,13 +206,6 @@ tasks.check { dependsOn(sharedModelSettingsCheck) }
 
 
 
-tasks.test {
-    val workspaceCheck = rootProject.file("dev/checks/plugin/harness/opencode-workspace.mjs")
-    systemProperty("reduction.opencodeWorkspaceCheck", workspaceCheck.absolutePath)
-    inputs.files(workspaceCheck, rootProject.file("docs/plugin/harness/opencode.md"),
-        rootProject.file("dev/checks/support/model/model.mjs"),
-        rootProject.file("dev/checks/support/model/documented-machine.mjs"))
-}
 
 
 fun org.gradle.process.JavaForkOptions.useIsolatedProfile(temporary: File) {

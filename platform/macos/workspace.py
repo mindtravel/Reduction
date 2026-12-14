@@ -10,12 +10,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
+import urllib.request
 
 
 IMAGE = "python:3.12-bookworm"
 RUNTIME = Path("/run/reduction")
-MAX_OUTPUT = {"stdout": 1 << 20, "stderr": 1 << 16}
 
 
 def directory(value):
@@ -25,9 +24,15 @@ def directory(value):
     return path
 
 
-def bind(args, source, target, writable=False):
-    # Docker 按 CSV 读取挂载参数，文件名中的逗号和引号必须保留。
-    fields = ["type=bind", f"src={source}", f"dst={target}"]
+def target(value):
+    path = Path(value)
+    if not path.is_absolute() or path == Path("/") or ".." in path.parts or path.is_relative_to("/run"):
+        raise ValueError("无效的工作区挂载位置")
+    return path
+
+
+def bind(args, source, location, writable=False):
+    fields = ["type=bind", f"src={source}", f"dst={location}"]
     if not writable:
         fields.append("readonly")
     row = io.StringIO()
@@ -35,69 +40,32 @@ def bind(args, source, target, writable=False):
     args.extend(["--mount", row.getvalue().rstrip("\r\n")])
 
 
-def mask(args, staging, source, relative, target):
-    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
-        raise ValueError("无效的工作区排除路径")
-    location = source / relative
-    if location.resolve(strict=True) != location:
-        raise ValueError("排除路径已变化")
-    empty = staging / ("empty-directory" if location.is_dir() else "empty-file")
-    bind(args, empty, target / relative)
-
-
-def shell_command(args, data, staging):
-    inputs = directory(data["input"])
-    work = directory(data["work"])
-    workspace = directory(data["workspace"])
-    writable = data["workspaceWritable"]
-    if not isinstance(writable, bool) or (writable and inputs == workspace):
-        raise ValueError("无效的工作区读写权限")
-    if data["nativeWork"]:
-        tools = directory(data["privateTools"])
-        if inputs.parent != tools or tools.is_relative_to(work) or work.is_relative_to(tools):
-            raise ValueError("工单目录和工具目录重叠")
-    elif inputs.parent != work.parent or work.name != "shell":
-        raise ValueError("无效的工单挂载位置")
-    if not inputs.name.startswith(".shell-input-"):
-        raise ValueError("无效的工单输入目录")
-    bind(args, inputs, "/input")
-    bind(args, work, "/work", True)
-    bind(args, workspace, "/workspace", writable)
-    if data["nativeWork"]:
-        bind(args, work, work, True)
-    for item in data["excluded"]:
-        mask(args, staging, workspace, Path(item["path"]), Path("/workspace"))
-    cwd = ("/workspace" if writable else str(work)) if data["nativeWork"] else "/work"
-    args.extend(["--workdir", cwd])
-    (staging / "task").write_text(data["command"], encoding="utf-8")
-    if "cli" in data:
-        cli = staging / "bin" / "reduction"
-        cli.write_text(data["cli"], encoding="utf-8")
-        cli.chmod(0o500)
-    # 文件描述符 3 和 4 只传递 CARD 请求和回执，执行输出使用单独的管道。
-    return ["/bin/bash", "--noprofile", "--norc", "-c",
-            "exec 3<&0 4>&1; exec </dev/null >&2; printf '%s\\n' \"$1\"; "
-            "echo READY >&4; exec /bin/bash --noprofile --norc /run/reduction/task",
-            "reduction", data["outputMarker"]]
-
-
-def workspace_command(args, data, staging):
-    cwd = directory(data["cwd"])
-    mounts = {directory(item["path"]): item["writable"] for item in data["mounts"]}
-    if len(mounts) != len(data["mounts"]) or not any(cwd.is_relative_to(root) for root in mounts):
+def mount_workspace(args, data, staging):
+    mounts = {}
+    for item in data["mounts"]:
+        root = target(item["path"])
+        if root in mounts or not isinstance(item["writable"], bool):
+            raise ValueError("工作区挂载重复或读写权限无效")
+        mounts[root] = directory(item["source"])
+        bind(args, mounts[root], root, item["writable"])
+    cwd = target(data["cwd"])
+    if not any(cwd.is_relative_to(root) for root in mounts):
         raise ValueError("执行目录超出工作区授权")
-    for root, writable in mounts.items():
-        if not isinstance(writable, bool):
-            raise ValueError("无效的工作区授权")
-        bind(args, root, root, writable)
-    for path in map(Path, data["excluded"]):
-        root = next(root for root in mounts if path.is_relative_to(root))
-        mask(args, staging, root, path.relative_to(root), root)
+    for value in data["excluded"]:
+        path = target(value)
+        roots = [root for root in mounts if path.is_relative_to(root)]
+        if not roots or path in mounts:
+            raise ValueError("无效的排除目录")
+        root = max(roots, key=lambda p: len(p.parts))
+        location = mounts[root] / path.relative_to(root)
+        if location.resolve(strict=True) != location:
+            raise ValueError("排除路径已变化")
+        empty = staging / ("empty-directory" if location.is_dir() else "empty-file")
+        bind(args, empty, path)
     args.extend(["--workdir", str(cwd)])
-    return data["argv"]
 
 
-def create(docker, data, shell, staging):
+def create(docker, data, staging):
     args = [docker, "create", "--pull=never", "--init", "--interactive", "--network=none", "--read-only",
             "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=2g", "--pids-limit=32",
             "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/run/scratch:rw,nosuid,nodev,size=32m,mode=1777"]
@@ -105,12 +73,12 @@ def create(docker, data, shell, staging):
     (staging / "empty-file").touch()
     tools = staging / "bin"
     tools.mkdir()
-    command = shell_command(args, data, staging) if shell else workspace_command(args, data, staging)
+    mount_workspace(args, data, staging)
     env = data["environment"]
     for key, value in env.items():
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or not isinstance(value, str):
             raise ValueError("无效的工作区环境变量")
-        if not re.search("KEY|PASSWORD|SECRET|TOKEN", key, re.I):
+        if not re.search("KEY|PASSWORD|SECRET|TOKEN|REDUCTION_CARD_", key, re.I):
             args.extend(["--env", f"{key}={value}"])
     for name in set(env.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").split()):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", "..", "gh", "git", "lark-cli"):
@@ -118,6 +86,13 @@ def create(docker, data, shell, staging):
         blocked = tools / name
         blocked.write_text("#!/bin/sh\necho 'This command is blocked in this workspace.' >&2\nexit 1\n", encoding="utf-8")
         blocked.chmod(0o500)
+    command = data["argv"]
+    if "callback" in data:
+        cli = tools / "reduction"
+        cli.write_text(data["cli"], encoding="utf-8")
+        cli.chmod(0o500)
+        bind(args, Path(__file__).resolve(), "/run/reduction-channel.py")
+        command = ["python3", "-I", "-B", "/run/reduction-channel.py", "channel", *command]
     bind(args, staging, RUNTIME)
     args.extend(["--env", "HOME=/run/scratch", "--env", "TMPDIR=/run/scratch",
                  "--env", "PATH=/run/reduction/bin:/usr/local/bin:/usr/bin:/bin", IMAGE, *command])
@@ -127,85 +102,90 @@ def create(docker, data, shell, staging):
     return result.stdout.strip()
 
 
-def supervise(docker, container, data, shell):
-    timeout = data["timeoutSeconds"] if shell else data["timeoutMs"] / 1000
-    deadline = None if data.get("managedJob") else time.monotonic() + timeout
-    stopped = timed_out = False
-    chunks = {"stdout": bytearray(), "stderr": bytearray()}
-    truncated = {"stdout": False, "stderr": False}
-    process = subprocess.Popen([docker, "start", "-ai", container], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-    streams = {process.stdout: "stdout", process.stderr: "stderr"}
-    pending = bytearray()
-    while streams or process.poll() is None:
-        if not stopped and deadline is not None and time.monotonic() >= deadline:
-            stopped = timed_out = True
-        readers = list(streams)
-        if not stopped:
-            readers.append(sys.stdin)
-        ready, writable, _ = select.select(readers, [process.stdin] if pending and not stopped else [], [], 0.1)
-        for stream in ready:
-            block = os.read(stream.fileno(), 65536)
-            if stream == sys.stdin:
-                if not block:
-                    stopped = True
-                elif shell:
-                    pending.extend(block)
-                else:
-                    raise ValueError("工作区控制通道收到未知命令")
-                continue
-            if not block:
-                del streams[stream]
-                continue
-            name = streams[stream]
-            if shell:
-                destination = getattr(sys, name).buffer
-                destination.write(block)
-                destination.flush()
+def channel(argv):
+    # 容器内的 CLI 仍通过 3、4 号描述符收发请求。普通输出单独编码，避免被误读为卡片操作。
+    output, writer = os.pipe()
+    requests, sender = os.pipe()
+    actions = [(os.POSIX_SPAWN_DUP2, writer, 1), (os.POSIX_SPAWN_DUP2, 0, 3),
+               (os.POSIX_SPAWN_DUP2, sender, 4), (os.POSIX_SPAWN_OPEN, 0, os.devnull, os.O_RDONLY, 0)]
+    pid = os.posix_spawnp(argv[0], argv, os.environ, file_actions=actions)
+    os.close(writer)
+    os.close(sender)
+    streams = {output: "stdout", requests: "card"}
+    while streams:
+        for fd in select.select(list(streams), [], [])[0]:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                del streams[fd]
+                os.close(fd)
             else:
-                room = MAX_OUTPUT[name] - len(chunks[name])
-                chunks[name].extend(block[:room])
-                if len(block) > room:
-                    truncated[name] = True
-        if writable:
-            del pending[:os.write(process.stdin.fileno(), pending[:4096])]
-        if stopped:
-            break
-    return process, stopped, timed_out, chunks, truncated
+                print(json.dumps({streams[fd]: base64.b64encode(chunk).decode()}), flush=True)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+def relay(process, callback):
+    # 仅宿主持有本次调用的地址和凭据。容器始终禁用网络。
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    pending = bytearray()
+    for line in process.stdout:
+        message = json.loads(line)
+        if "stdout" in message:
+            sys.stdout.buffer.write(base64.b64decode(message["stdout"], validate=True))
+            sys.stdout.buffer.flush()
+            continue
+        pending.extend(base64.b64decode(message["card"], validate=True))
+        if len(pending) > 32 * 1024 * 1024:
+            raise ValueError("卡片请求过大")
+        while b"\n" in pending:
+            raw, _, pending = pending.partition(b"\n")
+            frame = json.loads(raw)
+            frame["token"] = callback["token"]
+            request = urllib.request.Request(callback["url"], json.dumps(frame).encode(),
+                                             {"Content-Type": "application/json"})
+            with opener.open(request, timeout=60) as response:
+                process.stdin.write(response.read() + b"\n")
+                process.stdin.flush()
 
 
 def run():
-    shell = sys.argv[1] == "shell"
     data = json.loads(sys.stdin.buffer.readline())
     docker = shutil.which("docker")
     with tempfile.TemporaryDirectory(prefix="reduction-worker-", dir=os.environ["TMPDIR"]) as folder:
         try:
             if not docker:
                 raise RuntimeError("请安装并启动 Docker Desktop")
-            container = create(docker, data, shell, Path(folder))
+            container = create(docker, data, Path(folder))
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
-            if not shell:
-                raise
-            rejection = dict(supervisorLinuxPid=os.getpid(), stage="before_worker_spawn", error=str(error))
-            print("NOT_STARTED", data["exitToken"], json.dumps(rejection), flush=True)
+            print(json.dumps(dict(stage="prepare", code="prepare_failed", message=str(error))), file=sys.stderr)
             return 125
         try:
-            process, stopped, timed_out, chunks, truncated = supervise(docker, container, data, shell)
+            callback = data.get("callback")
+            process = subprocess.Popen([docker, "start", "-ai", container], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE if callback else None)
+            # SupervisedSandbox 关闭输入表示取消、超时或授权发生变化。
+            if callback:
+                import threading
+                def forward():
+                    try:
+                        relay(process, callback)
+                    finally:
+                        process.stdin.close()
+                pump = threading.Thread(target=forward, daemon=True)
+                pump.start()
+            else:
+                process.stdin.close()
+            while process.poll() is None:
+                if select.select([sys.stdin], [], [], 0.05)[0]:
+                    if os.read(sys.stdin.fileno(), 1):
+                        raise ValueError("工作区控制通道收到未知命令")
+                    break
         finally:
-            # 移除容器得到确认后才能通知宿主该工作区的全部进程已退出。
             subprocess.run([docker, "rm", "--force", container], check=True, stdout=subprocess.DEVNULL, timeout=8)
         status = process.wait(timeout=3)
-        if shell:
-            receipt = dict(supervisorLinuxPid=os.getpid(), observedLinuxPids=[process.pid], timedOut=timed_out)
-            print("EXIT", data["exitToken"], json.dumps(receipt), flush=True)
-            return 124 if timed_out else 125 if stopped else status
-        result = dict(pid=os.getpid(), pids=[process.pid], exitCode=status, cancelled=stopped, treeExited=True)
-        for name in chunks:
-            result[name] = base64.b64encode(chunks[name]).decode()
-            result[name + "Truncated"] = truncated[name]
-        print(json.dumps(result), flush=True)
-        return 0
+        if callback:
+            pump.join(timeout=1)
+        return status
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    sys.exit(channel(sys.argv[2:]) if sys.argv[1:2] == ["channel"] else run())

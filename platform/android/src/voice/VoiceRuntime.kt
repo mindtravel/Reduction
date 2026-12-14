@@ -11,6 +11,7 @@ import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Event
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -47,6 +48,7 @@ class VoiceRuntime(
 
     private val inbox = ArrayDeque<Event>()
     private var handling = false
+    private var prepareTimeout: Job? = null
 
     /** The audio of each recording, available once the microphone has closed. */
     private val recordings = HashMap<Int, CompletableDeferred<TurnListener.Turn>>()
@@ -73,6 +75,8 @@ class VoiceRuntime(
     fun snapshot(): String = JSONObject().put("state", state.phase.name).toString()
 
     fun dispose() {
+        prepareTimeout?.cancel()
+        prepareTimeout = null
         capture.cancel()
         capture.settle()
         cue.stop()
@@ -102,6 +106,10 @@ class VoiceRuntime(
             Logs.add("Voice ${before.phase} + ${describe(event)} -> ${step.state.phase} ${step.effects.map(::describe)}")
         }
         if (step.state.phase != before.phase) emitter.onVoiceState(step.state.phase.name)
+        if (before.phase == VoiceState.PREPARING && step.state.phase != VoiceState.PREPARING) {
+            prepareTimeout?.cancel()
+            prepareTimeout = null
+        }
         step.effects.forEach(::perform)
     }
 
@@ -136,13 +144,20 @@ class VoiceRuntime(
     }
 
     private fun prepare(turn: Int, headsetMic: Boolean) {
+        if (state.turn != turn || state.phase != VoiceState.PREPARING) return
         val settings = settingsRepository.load()
         if (settings.apiKey.isBlank()) {
             dispatch(Event.MicFailed(turn, "语音录入需要配置语音 API Key"))
             return
         }
+        prepareTimeout?.cancel()
+        prepareTimeout = scope.launch {
+            delay(20_000)
+            dispatch(Event.PrepareTimeout(turn))
+        }
         if (!permissions.hasMicPermission()) {
             permissions.requestMicPermission { granted ->
+                if (state.turn != turn || state.phase != VoiceState.PREPARING) return@requestMicPermission
                 if (granted) prepare(turn, headsetMic) else dispatch(Event.MicFailed(turn, "需要麦克风权限"))
             }
             return
@@ -163,11 +178,11 @@ class VoiceRuntime(
             private fun current() = state.turn == turn && state.phase == VoiceState.LISTENING
 
             override fun onSpeechStart() {
-                if (current()) emitter.onVoicePartial("")
+                if (current()) emitter.onVoicePartial("", "")
             }
 
             override fun onPartial(text: String) {
-                if (current()) emitter.onVoicePartial(text)
+                if (current()) emitter.onVoicePartial("", text)
             }
 
             override fun onAlive() {

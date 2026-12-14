@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 
@@ -16,14 +19,16 @@ class WorkspaceMaterialTools(
     private val propose: (JSONObject) -> String
 ) {
     companion object {
-        val organizeSpec = ToolSpec("organize_cards", "生成选定卡片的整理预览，由用户确认后应用。", listOf(
-            ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
-            ToolParam("cards", "需求中点名的卡片；默认使用本任务已选卡片", false, jsonType = JsonType.Array, items = JsonType.Text)
+        val organizeSpec = ToolSpec("organize_cards", ModelText.text("tool/organize_cards/description"), listOf(
+            ToolParam("deliverable", ModelText.text("tool/organize_cards/param/deliverable"), false),
+            ToolParam("cards", ModelText.text("tool/organize_cards/param/cards"), false, jsonType = JsonType.Array, items = JsonType.Text)
         ))
     }
 
     fun register(catalog: WorkspaceToolCatalog, canOrganize: () -> Boolean) {
-        catalog.register(organizeSpec, "builtin", canOrganize, effect = { WorkspaceToolEffect.REPEATABLE }) { args ->
+        catalog.register(organizeSpec, "builtin", canOrganize, effect = { WorkspaceToolEffect.REPEATABLE },
+            metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+                resources = setOf(CapabilityResource.PATHS))) { args ->
             val t = ticket()
             val project = t.getString("project")
             val root = t.getString("root")

@@ -58,6 +58,28 @@ class WindowsRuntimeContract(unittest.TestCase):
 
 
 class WindowsBuildContract(unittest.TestCase):
+    def test_pinned_git_archive_is_official_and_checksummed(self):
+        pin = windows.git_pin()
+        self.assertEqual(pin["file"], pin["name"])
+        self.assertRegex(pin["url"],
+                         r"^https://github\.com/git-for-windows/git/releases/download/v[0-9.]+\.windows\.[0-9]+/"
+                         r"MinGit-[0-9.]+-64-bit\.zip$")
+        self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(pin["entry"], "cmd/git.exe")
+        self.assertEqual(pin["license"], "GPL-2.0-only")
+        self.assertIn(f"{windows.GIT_BUNDLE}/{pin['longestPath']}", windows.bundle_paths())
+        self.assertIn(f"{windows.GIT_BUNDLE}/{pin['entry']}", windows.bundle_paths())
+        self.assertIn(f"{windows.GIT_BUNDLE}/manifest.json", windows.bundle_paths())
+
+    def test_shell_builder_fetches_and_verifies_the_pinned_git(self):
+        builder = (Path(__file__).resolve().parents[0] / "build-windows-shell.ps1").read_text(encoding="utf-8")
+        self.assertIn("git-shell.lock", builder)
+        self.assertIn("$git.url", builder)
+        self.assertIn("$git.sha256", builder)
+        self.assertIn("ExtractToDirectory", builder)
+        self.assertIn("$gitManifestPath", builder)
+        self.assertIn("$gitEntryHash", builder)
+
     def test_generated_programs_are_staged_from_the_distribution(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -97,20 +119,55 @@ class WindowsBuildContract(unittest.TestCase):
             with ZipFile(bundle / "lib/desktop.jar", "w"):
                 pass
             files = {"platform/windows/native/workspace-command.cs": "recorded"}
-            for name in ("workspace_command.py", "workspace_stage.py"):
-                payload = name.encode()
-                files["platform/windows/native/" + name] = windows.digest(payload)
-                (bundle / "shell" / name).write_bytes(payload)
             lock = [{"name": name, "sha256": windows.digest(name.encode())}
                     for name in ("busybox.exe", "busybox-source.tgz")]
+            entry = "cmd/git.exe"
+            git_files = (entry, "ucrt64/bin/git.exe", "LICENSE.txt")
+            for name in git_files:
+                path = bundle / "shell/git" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"MZfixture")
+            git_manifest = {"schema": 1, "version": "2.56.1.2", "release": "v2.56.1.windows.2",
+                            "entry": entry, "sha256": windows.digest(b"MZfixture"),
+                            "archiveSha256": "0" * 64}
+            manifest_path = bundle / "shell/git/manifest.json"
+            manifest_path.write_text(json.dumps(git_manifest), encoding="utf-8")
+            git_lock = [{"entry": entry, "version": "2.56.1.2", "release": "v2.56.1.windows.2",
+                         "longestPath": "ucrt64/bin/git.exe",
+                         "fileCount": len(git_files), "sha256": "0" * 64}]
+
+            def source(hashes, name):
+                return json.dumps(git_lock if name.endswith("git-shell.lock") else lock).encode()
+
             with patch.object(windows, "verified_build", return_value=("version", files)), \
-                    patch.object(windows, "source_bytes", return_value=json.dumps(lock).encode()):
+                    patch.object(windows, "source_bytes", side_effect=source):
                 with self.assertRaisesRegex(ValueError, "compiled Windows workspace supervisor"):
                     windows.seal_bundle(bundle)
                 (bundle / "shell/ReductionWorkspace.exe").write_bytes(b"MZfixture")
                 (bundle / "shell/busybox.exe").write_bytes(b"busybox.exe")
                 (bundle / "shell/busybox-source.tgz").write_bytes(b"wrong source archive")
                 with self.assertRaisesRegex(ValueError, "pinned digest: busybox-source.tgz"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/busybox-source.tgz").write_bytes(b"busybox-source.tgz")
+                (bundle / "shell/git/LICENSE.txt").unlink()
+                with self.assertRaisesRegex(ValueError, "Git runtime lacks its licence"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/git/LICENSE.txt").write_bytes(b"MZfixture")
+                manifest_path.unlink()
+                with self.assertRaisesRegex(ValueError, "Git runtime manifest"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps({**git_manifest, "entry": "../escape"}))
+                with self.assertRaisesRegex(ValueError, "manifest escapes its root"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps({**git_manifest, "sha256": "f" * 64}))
+                with self.assertRaisesRegex(ValueError, "differs from its manifest"):
+                    windows.seal_bundle(bundle)
+                manifest_path.write_text(json.dumps(git_manifest))
+                (bundle / "shell/git/extra.txt").write_text("extra")
+                with self.assertRaisesRegex(ValueError, "runtime is incomplete"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/git/extra.txt").unlink()
+                with self.assertRaisesRegex(ValueError, "recovery helper"):
                     windows.seal_bundle(bundle)
 
     def test_relay_recovery_marker_requires_matching_deployment_files(self):
@@ -137,7 +194,7 @@ class WindowsBuildContract(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Relay payload differs"):
                     windows.seal_bundle(bundle)
                 owner.write_bytes(b"public-sync/owner.ps1")
-                (bundle / "public-sync/serve.py").write_bytes(b"stale adapter")
+                (bundle / "public-sync/supervise.ps1").write_bytes(b"stale adapter")
                 with self.assertRaisesRegex(ValueError, "Relay payload differs"):
                     windows.seal_bundle(bundle)
 
@@ -183,13 +240,14 @@ class WindowsBuildContract(unittest.TestCase):
                               f"{name} loads {loaded} beside itself, so it must be staged with it")
 
     def test_versions_cannot_mix_at_the_packaging_boundary(self):
+        export_routes = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
         with TemporaryDirectory() as directory:
             temp = Path(directory)
             checkout = temp / "checkout"
             bundle = temp / "package/bundle"
             renderer = temp / "sealed"
             paths = (
-                windows.EXPORT_ROUTES,
+                export_routes,
                 *(f"device/windows/{name}" for name in windows.SHELL_FILES),
                 *(f"device/windows/{name}" for name in windows.NATIVE_INPUTS),
                 "device/windows/install-package.ps1",
@@ -219,7 +277,7 @@ class WindowsBuildContract(unittest.TestCase):
             write_jar(config_data)
             with patch.object(windows, "REPO", checkout), ZipFile(jar_file) as jar:
                 windows.stage_build_inputs(bundle, jar, renderer)
-                self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES_BUNDLE).read_bytes(), windows.EXPORT_ROUTES.encode())
+                self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES_BUNDLE).read_bytes(), export_routes.encode())
                 worker = "device/windows/card/files.py"
                 (checkout / worker).write_bytes(b"new version of worker")
                 self.assertEqual((bundle / "card-runtime/desktop/card/files.py").read_bytes(), worker.encode())
@@ -388,19 +446,6 @@ class WindowsRecoverySourceContract(unittest.TestCase):
 
 
 class WindowsResourceOwnershipContract(unittest.TestCase):
-    def test_generated_panel_is_allowed_without_relaxing_renderer_source_ownership(self):
-        renderer = "platform/desktop-common/card/renderer.js"
-        panel = "superagent-panel/frame.html"
-        layout = {"schemaVersion": 1, "assets": [
-            {"url": "renderer.js", "source": renderer},
-            {"url": panel, "source": "build/generated/" + panel},
-        ]}
-        generator = "dev/build/superagent-client/build.mjs"
-        with patch.object(windows, "source_bytes", return_value=json.dumps(layout).encode()):
-            self.assertIn(panel, windows.web_asset_sources({renderer: "digest", generator: "digest"}))
-            with self.assertRaisesRegex(ValueError, "Compiled Web source is not recorded"):
-                windows.web_asset_sources({generator: "digest"})
-
     def classpath(self, root, layout):
         library = root / "lib"
         library.mkdir()

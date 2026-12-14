@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile,writeFile,mkdir,readdir,lstat,realpath} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,readdir,lstat,realpath,rm,rmdir} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -84,7 +84,21 @@ async function existingFiles(directory,prefix=''){
   return result;
 }
 
-/** Writes only the declared URL tree. Unexpected old output is rejected rather than silently packaged. */
+/** Removes output that the current layout no longer declares, so a branch switch rebuilds cleanly. */
+async function clearStale(output,expected){
+  const stale=(await existingFiles(output)).filter(name=>!expected.has(name));
+  for(const name of stale)await rm(path.join(output,name),{force:true});
+  const directories=new Set();
+  for(const name of stale){
+    for(let directory=path.dirname(name);directory!=='.'&&directory!=='';directory=path.dirname(directory))directories.add(directory);
+  }
+  for(const directory of [...directories].sort((a,b)=>b.split(path.sep).length-a.split(path.sep).length)){
+    try{await rmdir(path.join(output,directory));}catch(error){if(error.code!=='ENOTEMPTY'&&error.code!=='ENOENT')throw error;}
+  }
+  return stale.length;
+}
+
+/** Writes only the declared URL tree, clearing old output instead of keeping it. */
 export async function assembleWebAssets(output,options={}){
   assert(output,'An explicit output directory is required');
   const collected=await collectWebAssets(options);
@@ -93,9 +107,7 @@ export async function assembleWebAssets(output,options={}){
   for(const source of collected.inputs){
     assert(!path.resolve(collected.root,source).startsWith(output+path.sep),'Output would overlap input: '+source);
   }
-  for(const name of await existingFiles(output)){
-    assert(collected.assets.has(name),'Unexpected stale output: '+name);
-  }
+  await clearStale(output,new Set(collected.assets.keys()));
   await mkdir(output,{recursive:true});
   const actualOutput=await realpath(output);
   for(const [url,bytes] of collected.assets){

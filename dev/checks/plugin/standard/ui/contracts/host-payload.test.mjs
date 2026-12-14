@@ -1,9 +1,10 @@
+import {importSource} from '../../../../support/browser/source-modules.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test, beforeEach, afterEach } from 'node:test';
-import { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot } from '../../../../../../build/generated/webAssets/js/core/host-payload.js';
-import { bindNativeEvents, events } from '../../../../../../build/generated/webAssets/js/core/native-events.js';
-import { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } from '../../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+const { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot } = await importSource('js/core/host-payload.js');
+const { bindNativeEvents, events } = await importSource('js/core/native-events.js');
+const { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } = await importSource('js/core/settings-defaults.js');
 
 import {modelResolutionCases, installModelResolutionFixture} from '../../settings/model-resolution-fixture.mjs';
 import {openPreview} from '../../../../support/browser/browser-fixture.mjs';
@@ -87,7 +88,7 @@ test('callbacks validate arity and primitive identity before delivery', () => {
 test('settings reject coercions, missing grants and invalid version selections', () => {
   const settings = { ...DEFAULT_SETTINGS, promptLibrary: {versions:[], assistantId:''} };
   assert.equal(decodeSettings(settings).pcPort, 22);
-  for (const change of [{pcPort:'22'}, {pcPort:65536}, {opencodeWriteEnabled:1},
+  for (const change of [{pcPort:'22'}, {pcPort:65536}, {wakeWordEnabled:1},
     {agentDirectories:[{path:'/project'}]}, {roleModels:{...settings.roleModels, orchestrator:{...settings.roleModels.orchestrator,plugin:'../bad'}}},
     {roleModels:{...settings.roleModels, worker:{...settings.roleModels.worker,plugin:'constructor'}}},
     {promptLibrary:{versions:[],assistantId:'missing'}}]) {
@@ -173,6 +174,13 @@ test('history preserves user content verbatim and rejects invalid roles or times
   const row = {id:'one',role:'assistant',at:0,content:'nullnull文本'};
   assert.deepEqual(decodeHistory([row]),[row]);
   for (const change of [{role:'tool'},{at:'0'},{content:false}]) assert.throws(() => decodeHistory([{...row,...change}]),TypeError);
+});
+
+test('history keeps summary and spoken separately while old rows with only speech still decode', () => {
+  const current = {id:'current',role:'assistant',at:2,content:'正文',speech:'摘要',spoken:'口播'};
+  assert.deepEqual(decodeHistory([current]),[current]);
+  const legacy = {id:'legacy',role:'assistant',at:1,content:'正文',speech:'摘要'};
+  assert.deepEqual(decodeHistory([legacy]),[legacy]);
 });
 
 test('history retains only typed host diagnostic identities for persisted render receipts', () => {

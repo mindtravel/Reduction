@@ -1,4 +1,5 @@
 import { callBridge } from '../core/bridge.js';
+import { connectionState } from './device-status.js';
 import { renderText } from '../rendering/text.js';
 import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
@@ -23,6 +24,9 @@ export const els = {
   recordingBar: byId('recordingBar'),
   recordingTime: byId('recordingTime'),
   recordingHint: byId('recordingHint'),
+  voicePartial: byId('voicePartial'),
+  voicePartialFinal: byId('voicePartialFinal'),
+  voicePartialTentative: byId('voicePartialTentative'),
   cancelRecording: byId('cancelRecording'),
   finishRecording: byId('finishRecording'),
   settingsBtn: byId('settingsBtn'),
@@ -35,9 +39,6 @@ export const els = {
   wakeWordInput: byId('wakeWordInput'),
   bargeInInput: byId('bargeInInput'),
   headsetMicInput: byId('headsetMicInput'),
-  opencodeEnabledInput: byId('opencodeEnabledInput'),
-  opencodeWriteInput: byId('opencodeWriteInput'),
-  opencodeSessionInput: byId('opencodeSessionInput'),
   saveSettings: byId('saveSettings'),
   testTts: byId('testTts'),
   clearAudioCache: byId('clearAudioCache'),
@@ -77,8 +78,6 @@ export const els = {
   pcUserInput: byId('pcUserInput'),
   pcTest: byId('pcTest'),
   pcCopyKey: byId('pcCopyKey'),
-  pcCommandInput: byId('pcCommandInput'),
-  pcRunCommand: byId('pcRunCommand'),
   pcStatus: byId('pcStatus'),
   pcOutput: byId('pcOutput'),
   toast: byId('toast'),
@@ -139,6 +138,8 @@ let appliedPaneLayout = null;
 function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
 }
+
+if (isDesktopClient() && els.tabCards) els.tabCards.textContent = '任务';
 
 /** 'single' is the ordinary tabs, the conversation first; 'split' is the conversation beside the cards. */
 export function effectivePaneLayout() {
@@ -319,11 +320,10 @@ export function setStatus(text) {
 }
 
 export function setPcConnection(state, detail) {
-  const desktop = document.documentElement.classList.contains('desktop-client');
-  const connected = (state === 'connected' || state === 'account-connected') &&
-    (desktop || (Number.isFinite(detail?.checkedAt) && detail?.validForMs > 0));
-  const connecting = ['connecting', 'checking', 'account-connecting'].includes(state) ||
-    (!connected && ['connected', 'account-connected'].includes(state));
+  const desktop = isDesktopClient();
+  state = connectionState(state, detail, !desktop);
+  const connected = state === 'connected' || state === 'account-connected';
+  const connecting = ['connecting', 'checking', 'account-connecting'].includes(state);
   const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
   els.pcPill.classList.remove('offline', 'connecting', 'online');
   els.pcPill.classList.add(next);
@@ -331,6 +331,7 @@ export function setPcConnection(state, detail) {
   els.pcPillText.textContent = connected ? (desktop ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
   els.pcPill.title = connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
     detail?.message || els.pcPillText.textContent;
+  return state;
 }
 
 const libraryStatus = new Map([
@@ -595,6 +596,35 @@ export function setRecordingTime(text) {
   els.recordingTime.textContent = text;
 }
 
+/** Keeps the text node so the settled prefix is not redrawn while only the current sentence changes. */
+function setPartialText(element, text) {
+  const node = element.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE) {
+    if (node.nodeValue !== text) node.nodeValue = text;
+  } else {
+    element.textContent = text;
+  }
+}
+
+/**
+ * Shows the finalized prefix and the sentence still being heard, in separate style but one line.
+ * The area is opened once, empty, when listening starts and keeps one size until it is cleared:
+ * words arriving, a sentence being rewritten or settled never move the rest of the page.
+ */
+export function showVoicePartial(finalized, tentative) {
+  setPartialText(els.voicePartialFinal, finalized);
+  setPartialText(els.voicePartialTentative, tentative);
+  els.voicePartial.classList.toggle('waiting', !finalized && !tentative);
+  els.voicePartial.classList.remove('hidden');
+  els.voicePartial.scrollTop = els.voicePartial.scrollHeight;
+}
+
+export function clearVoicePartial() {
+  els.voicePartial.classList.add('hidden');
+  setPartialText(els.voicePartialFinal, '');
+  setPartialText(els.voicePartialTentative, '');
+}
+
 export function hideRecordingBar() {
   state.recording = false;
   clearInterval(state.recTimer);
@@ -619,6 +649,7 @@ export function setAppInfo(text) {
 
 const renderedMessages = new WeakMap();
 const failedMessageImages = new WeakSet();
+const expandedSummaries = new Set();
 
 function createMessageNode(message) {
   const row = document.createElement('div');
@@ -661,32 +692,24 @@ function createMessageNode(message) {
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
-  if (message.retryTaskAnswer) {
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'text-btn';
-    retry.textContent = '重试处理';
-    retry.addEventListener('click', () => {
-      if (state.busy) {
-        toast('请等当前回复结束');
-        return;
-      }
-      retry.disabled = true;
-      if (!callBridge('retryTaskAnswer', message.id)) {
-        retry.disabled = false;
-        toast('暂时无法重试，请稍后再试');
-      }
-    });
-    row.appendChild(retry);
-  }
   return { row, bubble, trace };
 }
 
 /** Shows what was heard first; the full written reply waits behind an explicit expand. */
-function renderAssistantSummary(bubble, message) {
-  const speech = document.createElement('p');
+export function renderAssistantSummary(bubble, message) {
+  const expanded = Boolean(message.id && expandedSummaries.has(message.id));
+  const full = String(message.content ?? '');
+  const hasFull = full !== '' && full !== String(message.speech ?? '');
+  bubble.replaceChildren();
+  const speech = document.createElement('div');
   speech.className = 'assistant-speech';
-  speech.textContent = message.speech;
+  // The summary is written for the eye and may carry light Markdown, so it renders like the body.
+  renderAssistantContent(speech, message.speech);
+  bubble.append(speech);
+  if (!hasFull) {
+    if (message.id) expandedSummaries.delete(message.id);
+    return;
+  }
   const detail = document.createElement('div');
   detail.className = 'assistant-detail hidden';
   detail.id = 'assistant-detail-' + (message.id || Math.random().toString(36).slice(2));
@@ -694,15 +717,23 @@ function renderAssistantSummary(bubble, message) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'bubble-expand';
-  toggle.textContent = '展开详细回答';
+  toggle.textContent = '展开';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', detail.id);
+  if (expanded) {
+    detail.classList.remove('hidden');
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.textContent = '收起';
+  }
   toggle.addEventListener('click', () => {
-    const expanded = detail.classList.toggle('hidden') === false;
-    toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.textContent = expanded ? '收起详细回答' : '展开详细回答';
+    const open = detail.classList.toggle('hidden') === false;
+    if (message.id) {
+      if (open) expandedSummaries.add(message.id); else expandedSummaries.delete(message.id);
+    }
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '收起' : '展开';
   });
-  bubble.append(speech, toggle, detail);
+  bubble.append(toggle, detail);
 }
 
 /** Draws a reply: the text that is read aloud, as Markdown. */
@@ -714,6 +745,65 @@ export function renderAssistantContent(bubble, text) {
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
   }
+}
+
+// Each element is a block already drawn, in order: its boundary key and the nodes that belong to it.
+// scanStart is where the last block begins, so the next update lexes only that block and what followed.
+const assistantStreams = new WeakMap();
+
+function scanBlocks(source) {
+  const markdown = window.ReductionMarkdown;
+  const boundaries = typeof markdown?.blocks === 'function' ? markdown.blocks(source) : [source];
+  const items = [];
+  let offset = 0, lastStart = 0;
+  for (const boundary of boundaries) {
+    const raw = String(boundary ?? '');
+    if (raw.trim()) {
+      items.push({raw, key: raw.replace(/\s+$/, ''), nodes: null});
+      lastStart = offset;
+    }
+    offset += raw.length;
+  }
+  return {items, lastStart, total: offset};
+}
+
+/** Draws a reply in progress: settled blocks keep their nodes, only the changing last block is redrawn. */
+export function renderAssistantStream(bubble, text) {
+  if (!bubble) return;
+  const source = String(text ?? '');
+  let state = assistantStreams.get(bubble);
+  // A tool turn or a restored reply can replace the bubble behind this state; start over.
+  if (state && (state.scanStart > source.length || state.blocks.some(block => block.nodes.some(node => node.parentNode !== bubble)))) {
+    bubble.replaceChildren();
+    state = null;
+  }
+  if (!state) bubble.replaceChildren();
+  let base = state ? state.blocks.slice(0, -1) : [];
+  let scanStart = state ? state.scanStart : 0;
+  let suffix = source.slice(scanStart);
+  let scanned = scanBlocks(suffix);
+  if (scanned.total !== suffix.length) {
+    base = []; scanStart = 0; suffix = source; scanned = scanBlocks(suffix);
+    bubble.replaceChildren();
+  }
+  if (!scanned.items.length) return;
+  const sequence = [...base, ...scanned.items];
+  const drawn = state ? state.blocks : [];
+  let shared = 0;
+  while (shared < drawn.length && shared < sequence.length && drawn[shared].key === sequence[shared].key) {
+    sequence[shared].nodes = drawn[shared].nodes;
+    shared++;
+  }
+  for (let index = shared; index < drawn.length; index++) {
+    for (const node of drawn[index].nodes) node.remove();
+  }
+  for (let index = shared; index < sequence.length; index++) {
+    const holder = document.createElement('div');
+    renderAssistantContent(holder, sequence[index].raw);
+    sequence[index].nodes = [...holder.childNodes];
+    for (const node of sequence[index].nodes) bubble.append(node);
+  }
+  assistantStreams.set(bubble, {blocks: sequence, scanStart: scanStart + scanned.lastStart});
 }
 
 export function appendMessage(role, content) {
@@ -816,32 +906,40 @@ export function removeMessage(message) {
   renderAll();
 }
 
+export function revealReply(id) {
+  const index = state.messages.findIndex(message => message.role === 'assistant' && message.id === id);
+  const row = els.messages.children[index];
+  if (!row) return false;
+  showPage('stream');
+  const toggle = row.querySelector('.bubble-expand[aria-expanded="false"]');
+  if (toggle instanceof HTMLButtonElement) toggle.click();
+  if (bottomScrollFrame) cancelAnimationFrame(bottomScrollFrame);
+  bottomScrollFrame = 0;
+  requestAnimationFrame(() => row.scrollIntoView({block:'start', behavior:'instant'}));
+  return true;
+}
+
 export function renderAll() {
-  // Phone history belongs to the page's fixed personal store. Desktop reconnects
-  // can select another library, so they retain the full-refresh boundary.
-  const phone = !isDesktopClient();
+  // A message keeps its row while its stable id and rendered data stay the same; anything
+  // else (a new library, an edited message) is rebuilt.
   const available = new Map();
-  if (phone) {
-    for (const row of els.messages.children) {
-      const snapshot = renderedMessages.get(row);
-      if (snapshot === undefined) continue;
-      if (!available.has(snapshot)) available.set(snapshot, []);
-      available.get(snapshot).push(row);
-    }
+  for (const row of els.messages.children) {
+    const rendered = renderedMessages.get(row);
+    if (rendered === undefined) continue;
+    if (!available.has(rendered)) available.set(rendered, []);
+    available.get(rendered).push(row);
   }
   const entries = state.messages.map(message => {
     // Include identity, diagnostics and attachment/retry metadata, not just text.
-    const snapshot = JSON.stringify(message);
-    const row = available.get(snapshot)?.shift() || createMessageNode(message).row;
-    if (phone) renderedMessages.set(row, snapshot);
+    const key = JSON.stringify([message.id ?? null, message]);
+    const row = available.get(key)?.shift() || createMessageNode(message).row;
+    renderedMessages.set(row, key);
     for (const image of row.querySelectorAll('img')) {
       if (failedMessageImages.has(image)) {
         failedMessageImages.delete(image);
         image.src = image.currentSrc || image.src;
       }
     }
-    // A fresh host snapshot permits retry again after a rejected/finished attempt.
-    if (message.retryTaskAnswer) row.lastElementChild.disabled = false;
     return { message, row };
   });
   const retained = new Set(entries.map(entry => entry.row));

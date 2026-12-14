@@ -105,7 +105,7 @@ PP08 冻结提交代次；PP09 仅适用于当前草稿仍是该代次。本设�
 
 先补宿主可信目录和独立服务快照，再拆三页与紧凑 row，接入每服务草稿/回执，最后接回硬件状态与现有操作。保留原有插件生命周期、模型角色、Mika、隐私和设备授权测试。
 
-新增[真实浏览器契约](../../../../dev/checks/plugin/standard/ui/plugin-pages-contract.mjs)使用 openPreview({sourceAssets:true})，运行生产 HTML/JS/CSS；只替换宿主接口数据，不插入自制三页或替代表单。
+新增[真实浏览器契约](../../../../dev/checks/plugin/standard/ui/plugin-pages-contract.mjs)使用 openPreview()，运行生产 HTML/JS/CSS；只替换宿主接口数据，不插入自制三页或替代表单。
 
 从仓库根运行：`node dev/checks/plugin/standard/ui/plugin-pages-contract.mjs --evidence D:/Reduction-review/tool-access-refactor-20261130/ui-pages`。证据目录可换成调用者的隔离目录；每次创建唯一子目录，不能覆盖旧回执。
 

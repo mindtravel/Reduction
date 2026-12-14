@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.zhihu
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -30,12 +32,11 @@ class ZhihuTool(
 
     override val spec = ToolSpec(
         name = "zhihu",
-        description = "读取知乎公开内容。check 只访问公开地址做连通检查；hot 读取配置的订阅源；read 读取一篇公开文章。" +
-            "知乎官方 CLI 单独提供给 Windows 桌面 Worker。",
+        description = ModelText.text("tool/zhihu/description"),
         parameters = listOf(
-            ToolParam("action", "要做什么", choices = listOf("status", "check", "hot", "read")),
-            ToolParam("url", "read 时必填：知乎公开文章地址", required = false),
-            ToolParam("limit", "hot 时返回几条，默认 10，最多 20", required = false, jsonType = JsonType.Integer)
+            ToolParam("action", ModelText.text("tool/zhihu/param/action"), choices = listOf("status", "check", "hot", "read")),
+            ToolParam("url", ModelText.text("tool/zhihu/param/url"), required = false),
+            ToolParam("limit", ModelText.text("tool/zhihu/param/limit"), required = false, jsonType = JsonType.Integer)
         )
     )
 

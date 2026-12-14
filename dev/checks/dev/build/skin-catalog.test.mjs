@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { skinAssets } from '../../../build/build-skins.mjs';
+import { currentAssets } from '../../support/browser/read-asset.mjs';
 
 function generated(assets) {
   const script = {};
@@ -16,8 +16,7 @@ function generated(assets) {
 
 const catalog = assets => generated(assets).ReductionSkinCatalog;
 const validControls = JSON.parse(readFileSync(new URL('../../../../plugin/skin/black_minimal/skin.json', import.meta.url),'utf8')).controls;
-const webAssets = process.env.REDUCTION_WEB_ASSETS ? resolve(process.env.REDUCTION_WEB_ASSETS) :
-  fileURLToPath(new URL('../../../../build/generated/webAssets/', import.meta.url));
+const webAssets = await currentAssets();
 
 test('both channels install the three kept skins and map identifiers saved before the rename', () => {
   for (const channel of ['internal', 'release']) {
@@ -58,9 +57,22 @@ test('release assets contain Letter Paper, White Theme and Black Theme', () => {
 
 test('shared application and field styles do not depend on any skin ID', () => {
   for (const file of ['app.css', 'text-field.css']) {
-    const css = readFileSync(join(webAssets, 'css', file), 'utf8');
+    const css = webAssets.get('css/' + file).toString('utf8');
     assert.doesNotMatch(css, /\[\s*data-skin\s*=/, file);
   }
+});
+
+test('the single divider form is declared once and no skin reintroduces doubled or curved rules', () => {
+  const app = webAssets.get('css/app.css').toString('utf8');
+  for (const token of ['--divider-weight: 1px', '--divider-color: var(--border)', '--divider-slant: 0.4deg'])
+    assert.equal(app.split(token).length, 2, 'shared divider token must be declared exactly once: ' + token);
+  for (const id of ['handwritten_letter', 'white_minimal', 'black_minimal']) {
+    const css = readFileSync(new URL('../../../../plugin/skin/' + id + '/skin.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /border[^;]*\bdouble\b/, id + ' must not draw a doubled divider');
+  }
+  const letter = readFileSync(new URL('../../../../plugin/skin/handwritten_letter/skin.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(letter, /\.directory-row\s*\{[^}]*border-bottom:\s*1px solid (?!transparent)/, 'the folder row divider must not use a rounded border again');
+  assert.match(letter, /--letter-writing:[^;]*var\(--divider-slant\)/, 'the writing margin uses the shared slant');
 });
 
 test('an additional package needs only its directory, manifest, stylesheet and resources', context => {
@@ -159,7 +171,7 @@ test('every installed skin explicitly supplies the same validated semantic field
     for(const token of ['surface','ink','border','focus','arrow','disabled-surface','disabled-ink','disabled-border','radius','texture'])
       assert.ok(assets['css/skins.css'].includes('--field-'+token+':'),id+' '+token);
   }
-  const css=readFileSync(join(webAssets,'css','text-field.css'),'utf8');
+  const css=webAssets.get('css/text-field.css').toString('utf8');
   assert.match(css,/:where\(select\)/);
   assert.match(css,/appearance: none/);
   assert.match(css,/forced-colors: active/);

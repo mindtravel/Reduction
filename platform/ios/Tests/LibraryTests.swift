@@ -47,6 +47,32 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(store.card(id.text)?.purpose,"文章模板")
     }
 
+    func testFolderDeleteUsesOneReceipt() throws {
+        let store = try PhoneStore(directory:root)
+        for name in ["template.html","host.html"] {
+            let file = assets.appendingPathComponent("article/"+name)
+            try store.saveCard("article/"+name,purpose:"文章",content:String(contentsOf:file,encoding:.utf8))
+        }
+        let request:JSON = ["folder":"article","scope":.string(store.cardScope),"operationId":.string(UUID().uuidString)]
+        var editing = request.fields
+        editing["editing"] = "article/template.html"
+        editing["operationId"] = .string(UUID().uuidString)
+        XCTAssertEqual(try store.deleteFolder(.object(editing))["status"],"editing")
+        XCTAssertEqual(store.state.cards.count,2)
+        let deleted = try store.deleteFolder(request)
+        XCTAssertEqual(deleted["count"].integer,2)
+        XCTAssertEqual(try PhoneStore(directory:root).deleteFolder(request),deleted)
+        XCTAssertEqual(store.state.trash?.count,2)
+        XCTAssertTrue(store.state.cards.isEmpty)
+    }
+
+    func testRecurrenceBoundaries() throws {
+        XCTAssertEqual(try MemoRepeat.weekdays.occurrence(from:"2026-12-12"),"2026-12-14")
+        XCTAssertEqual(try MemoRepeat.monthly.occurrence(from:"2028-01-31",completing:"2028-01-31"),"2028-02-29")
+        XCTAssertEqual(try MemoRepeat.daily.occurrence(from:"2026-12-31",completing:"2025-04-27"),"2027-01-01")
+        XCTAssertEqual(try MemoRepeat.weekly.occurrence(from:"2026-12-14",completing:"2026-11-30"),"2026-12-21")
+    }
+
     func testLegacyDirectoryUpgrade() throws {
         let initial = try PhoneStore(directory:root)
         let file = assets.appendingPathComponent("article/template.html")
@@ -101,7 +127,7 @@ final class LibraryTests: XCTestCase {
         let id = try XCTUnwrap(store.card(title)?.id)
         let suggestion:JSON = ["id":.string(UUID().uuidString),"note":.string(asset.pathExtension),"quote":.string(asset.lastPathComponent)]
         let note = try store.suggestion("addCardSuggestion",[.string(id),.string(suggestion.encoded())])
-        _ = try store.applyMemo(["action":"add","text":.string(title),"date":"明天"])
+        _ = try store.applyMemo(["action":"add","text":.string(title),"date":"明天","repeat":"每周"])
         let memo = try XCTUnwrap(store.state.memos.first)
         _ = try await store.exchangeLibrary(channel)
         XCTAssertEqual(store.state.replica?.acknowledged,1)
@@ -132,6 +158,10 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(reader.card(id)?.text,document)
         XCTAssertEqual(try Data(contentsOf:XCTUnwrap(reader.mediaURL(key.text))),icon)
         XCTAssertEqual(reader.state.memos.first?.due,memo.due)
+        XCTAssertEqual(reader.state.memos.first?.recurrence,.weekly)
+        let done = try reader.memoDone(try XCTUnwrap(reader.state.memos.first?.id),done:true,today:XCTUnwrap(memo.due))
+        XCTAssertFalse(done.done)
+        XCTAssertEqual(done.due,try MemoDays.parse("七天后",referenceDate:XCTUnwrap(memo.due)))
         XCTAssertEqual(try Data(contentsOf:XCTUnwrap(reader.mediaURL(attachment))),bytes)
         XCTAssertEqual(try JSON(text:reader.suggestion("cardSuggestions",[.string(id)]).text)[0]["quote"],suggestion["quote"])
         XCTAssertEqual(try reader.suggestion("resolveCardSuggestion",[.string(id),note]),true)

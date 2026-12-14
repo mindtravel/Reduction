@@ -2,8 +2,6 @@ package com.mindtravel.reduction.runtime.loading.settings
 
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
-import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
-
 import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import com.mindtravel.reduction.runtime.api.io.UserFile
 import com.mindtravel.reduction.logging.diagnostics.Logs
@@ -17,7 +15,7 @@ import java.util.UUID
 
 /** Version-one packages contain data, interpreted only by their declared host capability. */
 class CapabilityPackages(private val directory: File,
-    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }) : InstalledModelPackages {
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }) {
     data class Entry(val manifest: JSONObject, val enabled: Boolean, val epoch: String) {
         val id get() = manifest.getString("id")
         val kind get() = manifest.getString("kind")
@@ -37,12 +35,7 @@ class CapabilityPackages(private val directory: File,
             .apply {
                 group?.let { put("exclusiveGroup",it) }
                 if (group == "gaze") put("deviceProvider","wasm-gaze").put("epoch",epoch)
-                if (kind == "model") put("modelProvider",modelProvider())
             }
-
-        fun modelProvider() = JSONObject().put("id",id).put("adapter","completions")
-            .put("credential","openai-host").put("profiles",JSONArray().put(JSONObject()
-                .put("id",id).put("label",manifest.getString("name"))))
     }
 
     private val file = File(directory, "capability-packages-v1.json")
@@ -62,14 +55,7 @@ class CapabilityPackages(private val directory: File,
             null
         }
     }.toList()
-    override fun installedModels() = installed().filter { it.kind == "model" }.map {
-        InstalledModelPackages.Model(it.id, it.provider.getString("adapter"), it.enabled, it.epoch)
-    }
-    override fun currentModel(model: InstalledModelPackages.Model): Boolean = installed().singleOrNull {
-        it.kind == "model" && it.id == model.id && it.epoch == model.epoch
-    }?.let(::isCurrent) == true
-
-    fun installed() = entries(state())
+    fun installed() = entries(state()).filter { it.kind != "model" }
     @Volatile var preferences: CapabilityPackagePreferences? = null
         private set
     fun bindLibrary(settings: CapabilityPackagePreferences) {
@@ -265,7 +251,7 @@ class CapabilityPackages(private val directory: File,
             onUnreadableSave = SavePolicy.Refuse,
             report = { Logs.add(it) }
         )
-        val idPattern = InstalledModelPackages.idPattern
+        val idPattern = Regex("ext-[a-z][a-z0-9-]{0,40}")
         private fun JSONObject.exact(vararg names: String) = require(keys().asSequence().toSet() == names.toSet()) { "扩展包字段不匹配" }
         private fun JSONObject.string(key: String,max: Int) = (get(key) as? String)?.takeIf { it.length <= max } ?: error("扩展包文本字段无效")
         private fun JSONObject.number(key: String,range: IntRange) { val n=get(key); require(n is Int && n in range) { "扩展包数值字段无效" } }
@@ -323,7 +309,6 @@ class CapabilityPackages(private val directory: File,
             require(m.string("name",80).isNotBlank() && m.string("description",600).isNotBlank())
             val p=m.getJSONObject("provider")
             when (m.string("kind",10)) {
-                "model" -> { p.exact("adapter"); require(p.getString("adapter") == "completions") }
                 "privacy" -> {
                     p.exact("redact")
                     val words=p.getJSONArray("redact")

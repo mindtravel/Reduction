@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 kotlin {
@@ -8,6 +9,7 @@ kotlin {
     compilerOptions.moduleName.set("runtime-chat")
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 tasks.jar { archiveBaseName.set("runtime-chat") }
@@ -23,4 +25,5 @@ dependencies {
     compileOnly("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation(testFixtures(project(":runtime:model")))
 }

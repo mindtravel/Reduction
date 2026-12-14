@@ -57,7 +57,7 @@ async function compare(page, actual, golden) {
   }, { actual: actual.toString('base64'), golden: golden.toString('base64'), tolerance: channelTolerance });
 }
 
-async function checkImage(page, selector, name, dir, scenario) {
+async function checkImage(page, selector, name, dir, scenario, update) {
   const control = await page.waitForSelector(selector, {visible:true});
   const local = await control.screenshot({path:path.join(dir, name + '.png')});
   // Linux and Windows draw the system text and native focus ring differently.
@@ -67,13 +67,25 @@ async function checkImage(page, selector, name, dir, scenario) {
   scenario.images.push(entry);
   const golden = await fs.readFile(path.join(baselines, entry.baseline)).catch(error => {
     if (error.code !== 'ENOENT') throw error;
-    scenario.failures.push('Missing design baseline: ' + name);
+    if (!update) scenario.failures.push('Missing design baseline: ' + name);
     return null;
   });
+  if (update) {
+    if (!golden) {
+      await fs.writeFile(path.join(baselines, entry.baseline), local);
+      entry.updated = true;
+      return;
+    }
+  }
   if (!golden) return;
   const {diff, ...metrics} = await compare(page, Buffer.from(local), golden);
   Object.assign(entry, metrics);
   const sizesMatch = entry.actualSize.every((size, i) => size === entry.expectedSize[i]);
+  if (update && (!sizesMatch || entry.fraction > maxChangedFraction)) {
+    await fs.writeFile(path.join(baselines, entry.baseline), local);
+    entry.updated = true;
+    return;
+  }
   if (!sizesMatch || entry.fraction > maxChangedFraction) {
     entry.diff = name + '-diff.png';
     entry.expected = name + '-expected.png';
@@ -109,7 +121,7 @@ async function checkRow(page, selectors, scenario, label) {
   }
 }
 
-async function runScenario(preview, viewport, theme, dir, negativeControl, scenario) {
+async function runScenario(preview, viewport, theme, dir, negativeControl, scenario, update) {
   const page = await preview.newPage();
   try {
     page.setDefaultTimeout(10000);
@@ -130,7 +142,11 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.$eval('html', n => n.dataset.skin), theme);
     const click = selector => viewport.touch ? page.tap(selector) : page.click(selector);
-    await checkRow(page, ['#tabStream','#openTasks','#tabCards','#settingsBtn'], scenario, 'navigation');
+    // Desktop has no top-level 任务 tab: a folder row's 管理 opens its task view.
+    const navigation = viewport.touch
+      ? ['#tabStream','#tabCards','#settingsBtn']
+      : ['#tabStream','#tabCards','#settingsBtn'];
+    await checkRow(page, navigation, scenario, 'navigation');
     const inputVisible = await page.$eval('#textInput', node => node.getBoundingClientRect().width > 0);
     if (!inputVisible) await click('#micBtn');
     await page.type('#textInput', 'A');
@@ -139,7 +155,7 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.addStyleTag({content:'#textInput { caret-color: transparent !important; }'});
     await page.mouse.move(0, 0);
     if (negativeControl) await page.addStyleTag({content:'#sendBtn svg {visibility:hidden !important;}'});
-    await checkRow(page, ['#voiceBtn','#pictureBtn','.chief-mention','#textInput','#sendBtn'], scenario, 'composer');
+    await checkRow(page, ['#voiceBtn','#pictureBtn','#textInput','#sendBtn'], scenario, 'composer');
     if (scenario.rows.navigation.some(box => box.y > 64) ||
         scenario.rows.composer.some(box => viewport.height - box.y - box.height > 48))
       scenario.failures.push('The navigation or composer has moved away from its viewport edge');
@@ -147,7 +163,7 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.screenshot({path:path.join(dir, prefix + '-chat.png')});
     scenario.screens.push(prefix + '-chat.png');
     for (const [selector, id] of [['#settingsBtn','settings-control'],['#sendBtn','send-control'],['.composer','composer']])
-      await checkImage(page, selector, prefix + '-' + id, dir, scenario);
+      await checkImage(page, selector, prefix + '-' + id, dir, scenario, update);
     await click('#settingsBtn');
     await page.waitForSelector('#settingsSheet', {visible:true});
     await click('#settings-page-tab-1');
@@ -174,12 +190,14 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 2 || args[0]?.startsWith('--') || (args.length === 2 && args[1] !== '--hide-send-icon'))
-    throw Error('Usage: node design-regression.mjs <empty-output-dir> [--hide-send-icon]');
+  const update = args.includes('--update-baselines');
+  const control = args.find(arg => arg.startsWith('--') && arg !== '--update-baselines');
+  if (args.length > 2 || args[0]?.startsWith('--') || (control && control !== '--hide-send-icon'))
+    throw Error('Usage: node design-regression.mjs <empty-output-dir> [--hide-send-icon|--update-baselines]');
   const dir = args[0] ? path.resolve(args[0]) : await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-design-'));
   await fs.mkdir(dir, {recursive:true});
   assert.equal((await fs.readdir(dir)).length, 0, 'Use a new or empty evidence directory');
-  const negativeControl = args[1] || null;
+  const negativeControl = update ? null : control || null;
   const report = {schema:1, status:'running', host:'shared-web-preview', negativeControl, channelTolerance, maxChangedFraction, scenarios:[]};
   const output = path.join(dir, 'report.json');
   await fs.writeFile(output, JSON.stringify(report), {flag:'wx'});
@@ -191,7 +209,7 @@ async function main() {
     for (const viewport of viewports) for (const theme of themes) {
       const scenario = {id:viewport.name + '-' + theme, viewport, theme, images:[], rows:{}, screens:[], failures:[]};
       report.scenarios.push(scenario);
-      await runScenario(preview, viewport, theme, dir, negativeControl, scenario);
+      await runScenario(preview, viewport, theme, dir, negativeControl, scenario, update);
       if (scenario.failures.length) console.error(scenario.id, scenario.failures.join('\n'));
     }
     assert(report.scenarios.every(s => s.failures.length === 0), 'Design regression failed');

@@ -71,12 +71,14 @@ class ModelProfileResolverTest {
         assertFalse(resolve(unconfigured).pairedCandidate)
     }
 
-    @Test fun uninstalledExtensionsCanBeVerifiedRemotelyButUnknownNamesCannot() {
-        val ext = profile(plugin="ext-fixture")
-        assertFalse(resolve(ext).known)
-        assertEquals("desktop",resolve(ext,facts=paired(plugin="ext-fixture")).route)
-        val unknown = profile(plugin="not-installed")
-        assertEquals("none",resolve(unknown,facts=paired(plugin="not-installed")).route)
+    @Test fun anAddressOutsideTheCatalogueIsACustomCompletionsEndpoint() {
+        val custom = profile(plugin="ext-fixture")
+        assertTrue(resolve(custom).known)
+        assertEquals("local", resolve(custom).route)
+        assertTrue(resolve(custom).canServePaired)
+        val blank = RoleModelProfile("ext-fixture", mapOf("ext-fixture" to ModelApi()))
+        assertEquals("missing_base", resolve(blank).reason)
+        assertFalse(resolve(blank).localReady)
     }
 
     @Test fun changedFactsAndDraftsInvalidatePriorResolution() {
@@ -122,8 +124,8 @@ class ModelProfileResolverTest {
             .put(observed("MR07",profile(),paired()))
             .put(observed("MR06",profile()))
             .put(observed("MR08",profile(base="http://127.0.0.1:8080", key="fixture"))))
-        val output=File(System.getProperty("reduction.modelResolutionTrace","build/model-resolution-trace.json"))
-        output.parentFile.mkdirs();output.writeText(JSONObject().put("traces",traces).toString(2))
+        val output=java.nio.file.Files.createTempFile("model-resolution", ".json").toFile().apply { deleteOnExit() }
+        output.writeText(JSONObject().put("traces",traces).toString(2))
         assertEquals("local", traces.getJSONArray(0).getJSONObject(8).getJSONObject("result").getString("route"))
         val check=ProcessBuilder("node",System.getProperty("reduction.modelResolutionCheck"),output.absolutePath)
             .redirectErrorStream(true).start()

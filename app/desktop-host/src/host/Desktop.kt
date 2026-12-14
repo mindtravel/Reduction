@@ -1,16 +1,16 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.pluginHost
+import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopStartupTiming
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
-import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceStartup
-import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
+import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.WorkspaceStartup
+import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
@@ -20,6 +20,9 @@ import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
 import com.mindtravel.reduction.plugin.device.desktopcapture.SystemAudio
 import com.mindtravel.reduction.app.desktophost.capture.desktopRealtimeVoice
+import com.mindtravel.reduction.app.desktophost.capture.DoubaoStreamingCapture
+import com.mindtravel.reduction.plugin.standard.voice.DoubaoSpeech
+import com.mindtravel.reduction.plugin.standard.voice.model.DoubaoRealtime
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.http.DesktopBridge
@@ -45,7 +48,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 
@@ -64,9 +67,8 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
-import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
@@ -77,7 +79,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -108,9 +110,14 @@ import com.mindtravel.reduction.runtime.model.openModelSession
 import java.util.concurrent.Semaphore
 
 /** The desktop has one workspace harness; the identifier stays stable for stored references. */
-private const val WORKSPACE_HARNESS = "superagent"
+internal val WORKSPACE_HARNESS = DesktopDefaults.taskHarness
 
-class Desktop(private val data: File, val configDir: File, private val port: Int = DesktopDefaults.port) : ToolApprovalHost {
+class Desktop(
+    private val data: File,
+    val configDir: File,
+    private val port: Int = DesktopDefaults.port,
+    private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
+) : ToolApprovalHost {
     private val company = DesktopRuntime.company
     private val accountHandler by lazy {
         val platform = DesktopRuntime.platform
@@ -120,7 +127,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         } else AccountHandler { 404 to "{}" }
     }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
-    private val personalWorkspace = DesktopPersonalWorkspace(data)
+    private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
     internal fun serverReady() = workspaceStartup.serverReady()
@@ -156,11 +163,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val toolPlugins = ToolPlugins(configDir) {
         val connection=integrationConfig.localApi("mika")
         com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint(connection.endpoint, connection.credential)
-    }.also {
-        com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it.packages)
     }
     private val personalStore = data.let { directory ->
-        com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, "personal.sqlite3")) }
+        com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE)) }
     }
     private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)
@@ -184,15 +189,28 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         val handle = personalStore.libraryId.value + "/" + id + "/" + epoch
         return com.mindtravel.reduction.runtime.config.AudioServiceBinding(handle,connection.endpoint,key,legacy)
     }
+    private fun doubaoHandle(): String {
+        val voice = integrationConfig.voiceService()
+        if (!voice.usesDoubao) return ""
+        val epoch = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((voice.doubaoCredential + "\u0000" + voice.doubaoVoice).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return personalStore.libraryId.value + "/doubao/" + epoch
+    }
     private val voiceSettings = object : com.mindtravel.reduction.runtime.config.SettingsGateway {
         override fun load()=settings.load()
-        override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
+        override fun audioHandle(service:String)=
+            if (integrationConfig.voiceService().usesDoubao) doubaoHandle()
+            else audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
-    private val modelHttp = DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+    private val modelHttp = ModelHttp(
+        baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
+        log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
-        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)
+        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(
+            ::audioBinding, voiceSettings::audioHandle, modelHttp)
     private fun modelGateway() = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
         com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
             com.mindtravel.reduction.runtime.model.ModelTransports(), modelHttp
@@ -205,7 +223,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
             pluginOptions = cfg.assistantApi?.pluginOptions ?: ModelPluginOptions()))
     }
-    private val workspaceGateway = modelGateway()
     private val ttsCache = TtsCache(File(data, "tts_cache"))
     private val synthesizer = TtsSynthesizer(audioGateway, ttsCache)
     private val onMain: (() -> Unit) -> Unit = { block -> scope.launch { block() } }
@@ -213,6 +230,27 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
     private val audio = SystemAudio.find(DesktopRuntime.platform.audio)
     private val microphones = DesktopRuntime.platform.audio.microphones(File(configDir, "microphone-input"))
+    private val doubaoRealtime = DoubaoRealtime(client = okhttp3.OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false).build())
+    private val doubaoSpeech = DoubaoSpeech(doubaoRealtime,
+        { integrationConfig.voiceService().doubaoCredential }, { integrationConfig.voiceService().doubaoVoice })
+    private val streamingVoice: DoubaoStreamingCapture? by lazy {
+        val device = audio ?: return@lazy null
+        DoubaoStreamingCapture(
+            realtime = doubaoRealtime,
+            recording = { frames -> device.openCapture(microphones?.captureInput(), frames) },
+            active = { integrationConfig.voiceService().usesDoubao },
+            credential = { integrationConfig.voiceService().doubaoCredential },
+            partial = { owner, finalized, tentative ->
+                if (owner == CaptureOwner.Page) page.onVoicePartial(finalized, tentative)
+                else petSays(finalized + tentative, kind = "partial")
+            },
+            final = { owner, purpose, captureId, text -> deliverStreamingText(owner, purpose, captureId, text) },
+            error = { owner, captureId, message ->
+                if (owner == CaptureOwner.Page) page.onAsrResult(captureId, false, message) else petSays(message)
+            }
+        )
+    }
     private val realtimeVoice by lazy {
         audio?.takeIf { DesktopRuntime.platform.audio.supportsRealtimeVoice }?.let { device ->
             desktopRealtimeVoice({ frames -> device.openCapture(microphones?.captureInput(),frames) },
@@ -222,17 +260,19 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             }
         }
     }
-    private val captures by lazy { CaptureCoordinator(audio?.let { microphone ->
-        { microphone.openCapture(microphones?.captureInput()) }
-    }, ::acceptCapture, realtime = realtimeVoice) }
     private fun releaseFailedVoiceCapture(owner: String, turn: String) {
         main.execute { captures.realtimeFailed(owner,turn) }
     }
     val usesSystemAudio: Boolean get() = audio != null
     private val pageSpeech = PageSpeech(page, onMain)
     private val speech = SpeechController(
-        voiceSettings, ReplyStreamer(synthesizer, audio?.Speech(onMain) ?: pageSpeech, scope), ttsCache, page
+        voiceSettings, ReplyStreamer(synthesizer, audio?.Speech(onMain) ?: pageSpeech, scope,
+            streaming = doubaoSpeech, streamingActive = { integrationConfig.voiceService().usesDoubao }), ttsCache, page
     )
+    private val captures by lazy { CaptureCoordinator(audio?.let { microphone ->
+        { microphone.openCapture(microphones?.captureInput()) }
+    }, ::acceptCapture, realtime = realtimeVoice, streaming = streamingVoice,
+        yieldOutput = { speech.stop(notify = false) }) }
     private val cues = SpokenCues(
         settingsRepository = voiceSettings,
         synthesizer = synthesizer,
@@ -254,58 +294,36 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         privacy = publicCardPrivacy
     )
     private val cardSources = CardSources(File(configDir, "card-sources.json"))
-    /** Optional harnesses on the classpath. The host knows them only through the SideHarness contract. */
-    private val sideHarnesses = pluginHost.all(com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin::class.java)
-        .filterIsInstance<com.mindtravel.reduction.runtime.platform.SideHarnessFactory>()
-        .map { it.create(com.mindtravel.reduction.runtime.platform.SideHarnessContext(data, listOf(data, configDir), company, settings::load, toolPlugins::permits)) }
-        .also { installed -> require(installed.map { it.id }.distinct().size == installed.size) { "重复的 Harness 插件" } }
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
-    private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins, settings::load) }
 
-    private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
+    private val workspacesOwner = TaskHarnessOwner<Unit, TaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
-        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSuperAgentHarness() } },
+        create = { DesktopStartupTiming.measure("createSelectedHarness") { assembly.open() } },
     )
-
-    private fun receiveTaskAnswer(message: String, note: String, deliveryId: String, session: String): Boolean =
-        conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-
-    private fun createSuperAgentHarness(): DesktopTaskHarness {
-        val services = SuperAgentHarnessServices(
-            data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
-            workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
-            object : DesktopPeerAuthority {
-                override fun current(): String? = phoneAssistant.activeSource()
-                override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
-            }, { Logs.add(it) }, company,
-            superAgentTools.researchSettings, superAgentTools::registerNativeTools,
-            { page.onTasksChanged() })
-        val context = com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
-            com.mindtravel.reduction.runtime.api.CancelSignal(),
-            mapOf(SuperAgentHarnessServices::class.java to services))
-        val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
-            "superagent", context) as SuperAgentHarnessPluginContract
-        return desktopSuperAgentHarness(
-            File(data, "native-runtime/assistant-questions.sqlite3"),
-            activePhone = { phoneAssistant.activeSource() },
-            receiveAnswer = ::receiveTaskAnswer,
-        ) { plugin.create(context) }
-    }
-    internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
+    internal val workspaces: TaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
-        require(args.isEmpty() || args.keySet() == setOf("kind") && args.getString("kind") == WORKSPACE_HARNESS) {
+        val requested = args.optString("kind")
+        require(args.isEmpty() || args.keySet() == setOf("kind") &&
+            (requested == WORKSPACE_HARNESS || requested == "superagent")) {
             "The desktop has one workspace harness"
         }
         return JSONObject().put("kind", WORKSPACE_HARNESS)
-            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", "SuperAgent")))
+            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", harnessLabel(WORKSPACE_HARNESS))))
             .put("active", if (workspacesOwner.currentOrNull() == null) JSONObject.NULL else WORKSPACE_HARNESS)
+    }
+
+    /** The label names the harness actually selected, not whichever one used to be the default. */
+    private fun harnessLabel(id: String): String = when (id) {
+        "superagent-beta" -> "SuperAgent Beta"
+        else -> "SuperAgent"
     }
     internal fun closeWorkspaces() {
         workspaceStartup.close()
         workspacesOwner.close()
+        dataLock.close()
     }
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
@@ -317,7 +335,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         sourceLibraryId = { personalStore.libraryId.value },
         pendingNotifications = { workspaces.pending(it) },
         acknowledgeNotification = { source, id, receipt -> workspaces.acknowledge(source, id, receipt) },
-        apiGateway = routingGateway, packages = toolPlugins.packages,
+        apiGateway = routingGateway,
         assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
         harnessActivation = { workspaces; workspacesOwner.activation() },
         cardsThroughWorkspace = { true },
@@ -379,59 +397,38 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         if (expectedScope != null) require(expectedScope == harness.scope(project)) { "查询期间工作区绑定已变化" }
         return result
     }
-    private val chat = ChatController(
-        useNativeWorkspaces = { true },
-        settingsRepository = settings,
-        consultation = { _, project, question -> workspaces.read(project, question) },
-        onWorkspaceQuestion = { _, project, expectedScope, turn, prompt, request ->
-            val harness = workspaces
-            require(harness.scope(project) == expectedScope) { "工作区绑定或任务 Harness 已变化" }
-            pendingQuestion = SpokenQuestion(prompt, emptyList(), harness.ask(project, turn, prompt, emptyList(), request))
-        },
-        capabilities = { _, turn, _, origin, signal ->
-            signal.ensureActive()
-            val harness = workspaces
-            val access = assistantAccess(settings.load(), harness::scope)
-            val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
-            val native = harness.bindAssistant(origin, turn, access, source)
-            com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
-                extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
-                    .flatMap { it.tools().map(toolPlugins::guard) },
-                recordQuestion = { prompt, request ->
-                    if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
-                },
-                workspaceTools = native.tools, completeWorkspaceReply = native.completeReply,
-                cardsThroughWorkspace = true
-            )
-        },
-        chatEngine = ChatSession(routingGateway),
-        speech = speech,
-        say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
-        emitter = page,
-        scope = scope
-    )
-    private val conversation: Conversation = Conversation(
-        settingsRepository = settings,
+    private val assembly: ConversationAssembly = ConversationAssembly(
+        harnessId = WORKSPACE_HARNESS,
+        data = data,
+        settings = settings,
         history = historyRepository,
         cards = cards,
         prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
-        chat = chat,
+        gateway = routingGateway,
         emitter = page,
+        speech = speech,
+        say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
+        scope = scope,
         today = { LocalDate.now().toString() },
-        place = "电脑",
+        services = { conversation, history ->
+            DesktopHarnessServices(
+                data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
+                routingGateway, cardSources, diagnosticLog, conversation, history,
+                object : DesktopPeerAuthority {
+                    override fun current(): String? = phoneAssistant.activeSource()
+                    override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
+                }, { Logs.add(it) }, company,
+                integrationConfig, toolPlugins,
+                { page.onTasksChanged() },
+                memoTool = MemoTool(memos, page))
+        },
+        cardsThroughWorkspace = true,
+        journal = personalLog,
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { "desktop" },
-        summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(routingGateway, settings.load(), request, reply, diagnostic) },
-        journal = personalLog,
-        taskAnswerAuthorization = { version ->
-            val owner = workspacesOwner
-            val harness = workspaces
-            val checkAnswer = harness.answerAuthorization(version)
-            val authorized = { owner.isCurrent(harness) && checkAnswer() }
-            authorized
-        }
     )
+    private val chat: ChatController get() = assembly.chat
+    private val conversation: Conversation get() = assembly.conversation
 
     private val annotationReaders = java.util.concurrent.Semaphore(4)
     private val annotations = PenAnnotations(
@@ -439,10 +436,27 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         instructions = toolPlugins::annotationInstructions,
         launch = { action -> scope.launch(Dispatchers.IO) { action() } },
         transcribe = { audio ->
-            val key = voiceSettings.audioHandle("asr")
-            check(key.isNotBlank()) { "语音录入需要配置语音 API Key" }
-            val heard = audioGateway.transcribe(key, audio)
-            (EndWords.strip(heard) ?: heard).trim()
+            val service = integrationConfig.voiceService()
+            if (service.usesDoubao) {
+                check(service.doubaoCredential.isNotBlank()) { "实时语音需要配置豆包 API 密钥" }
+                val pcm = com.mindtravel.reduction.data.files.media.WavPcm.parse(audio)
+                val listen = doubaoRealtime.listen(service.doubaoCredential) { _, _ -> }
+                try {
+                    var offset = 0
+                    while (offset < pcm.data.size) {
+                        val end = minOf(offset + 640, pcm.data.size)
+                        listen.send(pcm.data.copyOfRange(offset, end))
+                        offset = end
+                    }
+                    val heard = listen.finish()
+                    (EndWords.strip(heard) ?: heard).trim()
+                } catch (failure: Throwable) { listen.cancel(); throw failure }
+            } else {
+                val key = voiceSettings.audioHandle("asr")
+                check(key.isNotBlank()) { "语音录入需要配置语音 API Key" }
+                val heard = audioGateway.transcribe(key, audio)
+                (EndWords.strip(heard) ?: heard).trim()
+            }
         },
         submit = { id, text, png, instructions, authorized ->
             val pictures = JSONArray().put(JSONObject().put("name","圈画.png").put("mediaType","image/png").put("base64",png))
@@ -497,52 +511,66 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val sync = SealedPersonalExchange(personalStore)
 
     // ── the pet: the small figure on the desktop that stands for all this ────
-    @Volatile private var petSpeaking = false
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)
-    @Volatile private var petLine = ""
-    @Volatile private var petLineId = 0L
-
-    private data class SpokenQuestion(val prompt:String,val choices:List<String>,val reference:JSONObject)
-    @Volatile private var pendingQuestion: SpokenQuestion? = null
-    @Volatile private var petQuestion: JSONObject? = null
-    private fun recordSpokenQuestion(project:String,turn:String,prompt:String,choices:List<String>,subjectContext:String=""){
-        pendingQuestion=SpokenQuestion(prompt,choices,workspaces.ask(project,turn,prompt,choices,subjectContext))
-    }
-    private var petChoices = emptyList<String>()
-    @Volatile private var petKind = "say"
+    private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?, val detailId: String? = null)
+    private var petLine = PetLine(0L, "", "say", null)
     @Volatile private var petReview: Pair<String, String>? = null
+    private val petWait = Object()
 
-    /** [kind] is "say" for something to read, "dictation" for text the pet is to put on the clipboard. */
-    @Synchronized private fun petSays(line: String, kind: String = "say", choices: List<String> = emptyList()) {
-        if(kind!="question")petQuestion=null
-        petChoices = choices
-        petLine = line.trim()
-        petKind = kind
-        petLineId++
+    /** [kind] distinguishes replies from speech ("partial", "transcript", or "dictation" for clipboard output). */
+    private fun petSays(line: String, kind: String = "say", replyId: String? = null, detailId: String? = null) = synchronized(petWait) {
+        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId)
+        petWait.notifyAll()
     }
 
-    /** What the pet should look like now, and the last thing worth a speech bubble. */
-    @Synchronized private fun petState(): String {
+    /**
+     * What the pet should look like now, and the last thing worth a speech bubble. With [after] the
+     * caller is waiting for a line newer than that: answer at once if there is one, otherwise when one
+     * arrives or after about 25 seconds.
+     */
+    private fun petState(after: Long? = null): String {
+        val line = synchronized(petWait) {
+            if (after != null) {
+                val deadline = System.currentTimeMillis() + 25_000L
+                while (petLine.id == after) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    petWait.wait(left)
+                }
+            }
+            petLine
+        }
+        val playback = speech.playingId
         val skin = currentPetSkin
-        return JSONObject().put("choices", JSONArray(petChoices))
+        return JSONObject().put("choices", JSONArray())
         .put("state", when {
             petListening -> "listening"
-            petSpeaking -> "speaking"
+            playback != null -> "speaking"
             chat.isBusy() -> "thinking"
             else -> "idle"
         })
-        .put("line", petLine).put("lineId", petLineId).put("kind", petKind).put("skin", skin)
+        .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
+        .putOpt("detailId", line.detailId)
+        .put("readingLine", playback != null && playback == line.replyId)
         .apply {
             installedSkins?.petAppearance(skin)?.let { palette ->
                 fun color(value: Int) = String.format(java.util.Locale.ROOT, "#%06X", value and 0xffffff)
                 put("replyTheme", JSONObject().put("surface", color(palette.surface))
                     .put("ink", color(palette.ink)).put("border", color(palette.border)))
             }
-            petQuestion?.let { put("questionRef",it) }
             petReview?.let { (id, name) -> put("reviewId", id).put("reviewCard", name) }
         }
         .put("ready", voiceSettings.audioHandle("asr").isNotBlank())
         .toString()
+    }
+
+    /** The realtime listen chain's final text: no "识别中", no model tidy, straight to the user. */
+    private fun deliverStreamingText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String) {
+        val submission = java.util.UUID.randomUUID().toString()
+        if (owner == CaptureOwner.Pet) {
+            if (purpose == CapturePurpose.Dictation) petSays(text, kind = "dictation")
+            else { petSays(text, kind = "transcript"); conversation.submitVoice(submission, text, "[]") }
+        } else page.onCaptureText(captureId, submission, text)
     }
 
     /** Only committed capture receipts can enter transcription; UI loss cannot replay this operation. */
@@ -577,7 +605,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     petSays(written.getOrNull()?.takeIf { it.isNotBlank() } ?: text, kind = "dictation")
                 }
                 else -> {
-                    if (pet) petSays("“$text”")
+                    if (pet) petSays(text, kind = "transcript")
                     // Page delivery uses its composer snapshot, including pending attachments.
                     // The same submission ID crosses into the persisted conversation for deduplication.
                     if (pet) conversation.submitVoice(id, text, "[]")
@@ -647,21 +675,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     val name = event.name
                     petReview = java.util.UUID.randomUUID().toString() to name
                 }
-                is NativeEvent.TtsStart -> petSpeaking = true
-                is NativeEvent.TtsDone, is NativeEvent.TtsStopped, is NativeEvent.TtsError -> petSpeaking = false
-                is NativeEvent.ChatAborted -> { pendingQuestion = null; petSpeaking = false }
-                is NativeEvent.ChatDone -> {
-                    val question = pendingQuestion
-                    pendingQuestion = null
-                    if (question == null) petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
-                    else synchronized(this) { petQuestion=question.reference;petSays(question.prompt,"question",question.choices) }
-                }
                 is NativeEvent.ChatError -> {
-                    pendingQuestion = null
-                    petSpeaking = false
                     petSays(event.message)
                 }
-                is NativeEvent.ToolStarted -> petSays(event.summary + "…")
                 else -> Unit
             }
         }
@@ -673,9 +689,11 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         conversation.onWorkspaceDeliveryReady = {
             workspacesOwner.currentOrNull()?.wake()
         }
+        conversation.onReplyPreview = { playbackId, summary, detailId ->
+            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId)
+        }
         conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {
-                if (petQuestion == null) petSays(text)
                 speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
             }
         }
@@ -716,12 +734,12 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     }
     private val http by lazy {
         DesktopHttpRoutes(
-            port = port, accountProvider = { accountHandler }, sync = sync, page = page,
+            port = port, data = data, accountProvider = { accountHandler }, sync = sync, page = page,
             petState = ::petState, resources = httpResources, assistantAuthorization = assistantAuthorization,
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
             captures = captures, settings = settings, speech = speech,
-            routingGateway = routingGateway, cardSources = cardSources, sideHarnesses = sideHarnesses,
+            routingGateway = routingGateway, cardSources = cardSources,
             integrationConfig = integrationConfig, phoneAssistant = phoneAssistant, chat = chat,
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
@@ -740,8 +758,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             committed = settings.save(proposed, current, context, beforeCommit)
         }
         val harness = workspacesOwner.currentOrNull()
-        val saveThroughHarness: () -> Unit = { if (harness == null) save() else harness.updatePermissions(current, proposed, ::save) }
-        sideHarnesses.fold(saveThroughHarness) { next, side -> { side.updatePermissions(current, proposed, next) } }()
+        if (harness == null) save() else harness.updatePermissions(current, proposed, ::save)
         harness?.refresh()
         chat.cancelUnauthorized()
         scope.launch { if (harness != null && workspacesOwner.isCurrent(harness)) harness.deliverQueuedAnswers() }

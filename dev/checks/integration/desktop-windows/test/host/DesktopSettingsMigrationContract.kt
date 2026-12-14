@@ -38,12 +38,16 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     val defaults = AppSettings()
     val provider = ModelApi("https://fixture.invalid/v1", "legacy-model", "fixture-role-secret")
     val old = defaults.copy(apiKey = "fixture-device-secret", assistantName = "Local historical choice",
-        pcHost = "past-endpoint", pcPort = 2222, pcUser = "past-account", opencodeSessionId = "legacy-session",
-        opencodeEnabled = true, opencodeWriteEnabled = true,
+        pcHost = "past-endpoint", pcPort = 2222, pcUser = "past-account",
         agentDirectories = listOf(AgentDirectory("/fixture/project", true, projectId = "fixture")),
         roleModels = defaults.roleModels.copy(orchestrator = defaults.roleModels.orchestrator.copy(plugin = "deepseek",
-            apis = defaults.roleModels.orchestrator.apis + ("deepseek" to provider))))
+            apis = defaults.roleModels.orchestrator.apis + ("deepseek" to provider)),
+            worker = defaults.roleModels.worker.copy(plugin = "ext-legacy",
+                apis = defaults.roleModels.worker.apis + ("ext-legacy" to provider))))
     val aliases = old.toJson()
+        .put("opencodeSessionId", "legacy-session")
+        .put("opencodeEnabled", true)
+        .put("opencodeWriteEnabled", true)
     with(aliases.getJSONObject("roleModels")) {
         put("secretary", remove("assistant"))
         put("chief", remove("orchestrator"))
@@ -71,6 +75,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     fun cipher(path: File) = DesktopSettingsKey.read(path.toPath())
     check(good.library().load(cipher(good.key)) == matched)
     check(DesktopSettings(good.config, good.library()).load().orchestratorApi == matched.orchestratorApi)
+    check(DesktopSettings(good.config, good.library()).load().workerApi == provider)
     check(good.library().selection("public-card") == "block-private")
     good.convert()
     check(good.key.readBytes().contentEquals(keyBefore) && prior.transaction { meta("settings.device.v1") } == ciphertext)

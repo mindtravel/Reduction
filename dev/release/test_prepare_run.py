@@ -179,7 +179,7 @@ atomic_json(seal,dict(channel=channel,version=version,candidate=candidate,code=1
     def test_detached_real_user_service_reattaches_to_same_stage(self):
         # A transient service starts with its manager environment. Pin the fixture home and tools in its checkout.
         allowed=("HOME","PATH","FIXTURE_CALLS","FIXTURE_PUBLIC","FIXTURE_SEAL","FIXTURE_CONTROL",
-                 "REDUCTION_UPDATE_ROUTE_HELPER","REDUCTION_UPDATE_ROUTE_CONFIG_SHA256","REDUCTION_WINDOWS_JAVA_HOME")
+                 "REDUCTION_WINDOWS_JAVA_HOME")
         (self.root/"dev/build/env.sh").write_text("\n".join("export "+k+"="+shlex.quote(self.env[k]) for k in allowed)+"\n")
         self.env.update(XDG_RUNTIME_DIR=f"/run/user/{os.getuid()}",DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{os.getuid()}/bus")
         launched=self.run_entry("background",*self.target)

@@ -46,7 +46,7 @@ class CloudPairingClient(
     }
 
     fun relay(route: String, token: String, packet: JSONObject?, signal: CancelSignal? = null): JSONObject {
-        require(route in setOf("health", "join", "exchange", "parts", "control"))
+        require(route in relayRoutes)
         require((route == "health") == (packet == null))
         val reply = transport("sync/$route", packet, token, signal)
         check(reply.status == 200) {

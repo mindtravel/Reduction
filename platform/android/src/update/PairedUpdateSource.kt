@@ -1,0 +1,140 @@
+package com.mindtravel.reduction.platform.android.update
+
+import com.mindtravel.reduction.platform.android.sync.AccountComputerGateway
+import com.mindtravel.reduction.platform.android.sync.CloudComputerGateway
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendEndpoint
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.pc.PcCommandFailed
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcTransportException
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/** Reads manifests and update files from the paired computer's local service over SSH. */
+class PairedUpdateSource internal constructor(
+    private val gateway: PcGateway,
+    private val endpoint: PhoneBackendEndpoint,
+    private val profile: () -> PcProfile
+) : UpdateSource {
+    constructor(gateway: PcGateway, profile: () -> PcProfile) :
+        this(gateway, PhoneBackendEndpoint.configured, profile)
+
+    override fun available(): Boolean {
+        val target = profile()
+        if (target == CloudComputerGateway.PROFILE || target == AccountComputerGateway.PROFILE) return false
+        if (target.host.isBlank() || target.user.isBlank()) return false
+        if (gateway.pairedHostKey(target) == null) return false
+        return gateway.isConnectedTo(target)
+    }
+
+    override fun fetch(): UpdateManifest? {
+        val target = paired()
+        val result = pinned(target) { key ->
+            gateway.executePinned(target, key,
+                endpoint.updateManifestCommand(), byteArrayOf())
+        }
+        if (result.exitCode != 0) throw UpdateUnavailable("电脑更新服务不可用（退出码 ${result.exitCode}）")
+        val split = result.stdout.lastIndexOf('\n')
+        if (split < 0) throw ApiException("电脑更新清单响应格式错误")
+        val code = result.stdout.substring(split + 1).trim().toIntOrNull()
+            ?: throw ApiException("电脑更新清单响应格式错误")
+        if (code == 404) return null
+        if (code != 200) throw ApiException("更新检查失败（HTTP $code）")
+        val body = result.stdout.substring(0, split)
+        return try {
+            UpdateManifest.decode(JSONObject(body))
+        } catch (error: JSONException) {
+            throw ApiException("电脑更新清单格式错误，无法读取版本信息", error)
+        } catch (error: IllegalArgumentException) {
+            throw ApiException("电脑更新清单中的版本、文件名或校验值无效", error)
+        }
+    }
+
+    override fun downloadFile(
+        name: String,
+        expectedSha256: String,
+        destination: File,
+        onProgress: (Int) -> Unit,
+        minBytes: Long
+    ): File {
+        if (name.isBlank() || !NAME.matches(name)) throw ApiException("下载地址为空")
+        if (!SHA256.matches(expectedSha256)) throw ApiException("更新文件缺少有效的 SHA-256")
+        val target = paired()
+        return synchronized(downloadLock) {
+            val output = destination.absoluteFile
+            output.parentFile?.mkdirs()
+            val partial = File(output.parentFile, ".${output.name}.part")
+            val digest = expectedSha256.lowercase()
+
+            fun discard() {
+                partial.delete()
+            }
+
+            fun finish(): File {
+                if (partial.length() < minBytes) throw ApiException("下载内容大小异常")
+                if (!UpdateInstaller.sha256(partial).equals(digest, ignoreCase = true)) {
+                    throw ApiException("更新文件 SHA-256 校验失败")
+                }
+                Files.move(partial.toPath(), output.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                onProgress(100)
+                return destination
+            }
+
+            if (partial.isFile && partial.length() >= minBytes &&
+                UpdateInstaller.sha256(partial).equals(digest, ignoreCase = true)) {
+                return@synchronized finish()
+            }
+            var offset = if (partial.isFile) partial.length() else 0L
+            repeat(2) {
+                val key = gateway.pairedHostKey(target) ?: throw UpdateUnavailable("请先连接电脑")
+                if (!gateway.isConnectedTo(target)) throw UpdateUnavailable("电脑连接已断开")
+                val result = pinned(target) {
+                    gateway.receivePinned(target, key,
+                        endpoint.updateFileCommand(name, offset),
+                        partial, append = offset > 0)
+                }
+                if (result.exitCode != 0) {
+                    if (result.exitCode != 22) {
+                        throw UpdateUnavailable("电脑更新服务不可用（退出码 ${result.exitCode}）")
+                    }
+                    discard()
+                    if (offset == 0L) throw PcCommandFailed(result)
+                    offset = 0L
+                    return@repeat
+                }
+                if (UpdateInstaller.sha256(partial).equals(digest, ignoreCase = true)) {
+                    return@synchronized finish()
+                }
+                // The computer ignored the range or its file changed: start over once from zero.
+                discard()
+                offset = 0
+            }
+            throw ApiException("更新文件 SHA-256 校验失败")
+        }
+    }
+
+    private fun paired(): PcProfile {
+        if (!available()) throw UpdateUnavailable("请先连接电脑")
+        return profile()
+    }
+
+    private fun <T> pinned(target: PcProfile, block: (String) -> T): T {
+        val key = gateway.pairedHostKey(target) ?: throw UpdateUnavailable("请先连接电脑")
+        return try {
+            block(key)
+        } catch (error: PcTransportException) {
+            throw UpdateUnavailable(error.message ?: "电脑连接不可用", error)
+        }
+    }
+
+    private companion object {
+        val NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+        val SHA256 = Regex("[a-fA-F0-9]{64}")
+        val downloadLock = Any()
+    }
+}

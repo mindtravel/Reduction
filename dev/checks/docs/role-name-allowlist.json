@@ -36,16 +36,10 @@
     "class": "B"
   },
   {
-    "glob": "app/desktop-host/test/host/ProfileTemplateTest.kt",
+    "glob": "app/desktop-common/test/host/ProfileTemplateTest.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Fixture writes the version-1 tools.json shape this release still emits for Stable.",
     "class": "B"
-  },
-  {
-    "glob": "build.gradle.kts",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Build comment explaining an already-archived legacy harness.",
-    "class": "A"
   },
   {
     "glob": "data/src/storage/library/PersonalTypes.kt",
@@ -88,12 +82,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
     "class": "B"
-  },
-  {
-    "glob": "dev/checks/integration/application/build.gradle.kts",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Build comment explaining an already-archived legacy harness.",
-    "class": "A"
   },
   {
     "glob": "dev/checks/integration/application/plugin-tools/github-feedback-card.cjs",
@@ -150,27 +138,9 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/integration/desktop-windows/native_picture.py",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/integration/desktop-windows/test/host/DesktopSettingsMigrationContract.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
-    "class": "A"
-  },
-  {
-    "glob": "dev/checks/integration/desktop-windows/test/integration/workflow/SuperAgentDesktopEntryTest.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Finalised prompt text owned by the user; wording is intentionally not edited.",
-    "class": "A"
-  },
-  {
-    "glob": "dev/checks/integration/desktop-windows/test/integration/workflow/WorkerRoleContract.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Historical session/endpoint retained for already-registered clients; no current launcher is renamed.",
     "class": "A"
   },
   {
@@ -306,19 +276,13 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/platform/windows/PetReplyCheck.cs",
+    "glob": "dev/checks/plugin/standard/ui/divider-contract.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
+    "reason": "Desktop phone assistant status endpoint in the UI fixture.",
     "class": "B"
   },
   {
     "glob": "dev/checks/platform/windows/camera-debug.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/platform/windows/capability-packages.cjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"
@@ -486,12 +450,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/platform/windows/workspace-attempt-history.cjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/platform/windows/workspace-dag.cjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored result id prefix; wire actor/route value mirrored by fixtures.",
@@ -510,12 +468,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/platform/windows/workspace-folder-handoff.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/platform/windows/workspace-paged-continuation.cjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire actor/route value mirrored by fixtures.",
@@ -528,21 +480,9 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/platform/windows/workspace-shell-permissions-contract.cjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/harness/agent-company/management.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/harness/opencode-entry-contract.cjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"
   },
   {
@@ -550,18 +490,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration note naming the retired components it replaces.",
     "class": "A"
-  },
-  {
-    "glob": "dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "stored result id prefix.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/harness/test_opencode_harness.py",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Asserts the retired stored directory name is not created.",
-    "class": "B"
   },
   {
     "glob": "dev/checks/plugin/model/README.md",
@@ -600,18 +528,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/tasks/question-inbox-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/tasks/question-inbox-fixture.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/account-ui-contract.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -624,9 +540,15 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/design-regression.mjs",
+    "glob": "dev/checks/plugin/standard/ui/card-directory-workspaces.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
+    "glob": "dev/checks/plugin/standard/ui/waiting-questions.mjs",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"
   },
   {
@@ -648,37 +570,13 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/refactor-check.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/run.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "served web-bundle filename/selector kept for installed clients.",
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/superagent-management-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/ui/superagent-management-fixture.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients.",
-    "class": "B"
-  },
-  {
-    "glob": "dev/checks/plugin/standard/ui/workspace-originals-contract.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients.",
     "class": "B"
@@ -702,12 +600,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/local/profile-template.example/workflow/tools.json",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Version-1 tools.json template still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys.",
-    "class": "B"
-  },
-  {
     "glob": "dev/maintenance/convert-chief-ledger.py",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Offline converter for the retired chief ledger; the old name is its input domain.",
@@ -720,16 +612,16 @@
     "class": "A"
   },
   {
-    "glob": "dev/release/test_internal_build.py",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "docs/data/storage/card-management.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
     "class": "B"
+  },
+  {
+    "glob": "docs/dev/checks/redundancy-audit.md",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "Read-only audit report cites retired file names while documenting findings.",
+    "class": "A"
   },
   {
     "glob": "docs/logging/diagnostics/README.md",
@@ -774,9 +666,9 @@
     "class": "A"
   },
   {
-    "glob": "docs/plugin/standard/tasks/question-inbox.md",
+    "glob": "docs/plugin/standard/tasks/superagent-workspace-ui.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "served web-bundle filename/selector kept for installed clients.",
+    "reason": "Documents served web-bundle filenames and selectors kept for installed clients.",
     "class": "B"
   },
   {
@@ -831,18 +723,6 @@
     "glob": "platform/windows/public-sync/README.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "platform/windows/src/WindowsAgentLauncher.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Historical session/endpoint retained for already-registered clients; no current launcher is renamed.",
-    "class": "A"
-  },
-  {
-    "glob": "platform/windows/src/WindowsAttemptTermination.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire actor/route value mirrored by fixtures.",
     "class": "B"
   },
   {
@@ -912,12 +792,6 @@
     "class": "B"
   },
   {
-    "glob": "plugin/skill/src/jvm/WorkerSkillCatalog.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "prompt lookup key.",
-    "class": "B"
-  },
-  {
     "glob": "plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
@@ -972,6 +846,24 @@
     "class": "B"
   },
   {
+    "glob": "plugin/standard/settings/ui/voice-service-settings.js",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path shared with deployed desktop/phone clients.",
+    "class": "B"
+  },
+  {
+    "glob": "dev/checks/plugin/standard/voice/voice-service-choice-ui.mjs",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "HTTP path mirrored by the isolated settings fixture.",
+    "class": "B"
+  },
+  {
+    "glob": "docs/plugin/standard/voice/doubao-realtime.md",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "Names the existing desktop settings route for the speech choice.",
+    "class": "B"
+  },
+  {
     "glob": "plugin/standard/settings/ui/settings.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -996,33 +888,9 @@
     "class": "B"
   },
   {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-material-picker.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
     "glob": "plugin/standard/tasks/ui/workspace/workspace-mentions.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-organization-review.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-originals.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/workspace/workspace-reports.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "stored URL fragment; served web-bundle filename/selector kept for installed clients.",
     "class": "B"
   },
   {
@@ -1056,12 +924,6 @@
     "class": "B"
   },
   {
-    "glob": "runtime/api/src/capability/Capability.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Reads the retired actor wire spellings from older clients and traces.",
-    "class": "A"
-  },
-  {
     "glob": "runtime/api/src/io/RetiredNames.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
@@ -1077,30 +939,6 @@
     "glob": "runtime/api/test/workflow/PhoneTaskOperationsTest.kt",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "paired-phone operation name.",
-    "class": "B"
-  },
-  {
-    "glob": "runtime/permissions/resources/workflow/tools.json",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Bundled version-1 tools.json still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys.",
-    "class": "B"
-  },
-  {
-    "glob": "runtime/permissions/src/WorkflowPolicy.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
-    "class": "B"
-  },
-  {
-    "glob": "runtime/permissions/test/workflow/WorkflowPolicyTest.kt",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Migration or policy reader; the old names are the input it must recognise and convert.",
-    "class": "A"
-  },
-  {
-    "glob": "tests/plugin/harness/superagent/panel/superagent-panel-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
     "class": "B"
   }
 ]

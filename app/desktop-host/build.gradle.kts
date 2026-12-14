@@ -1,7 +1,4 @@
 import java.nio.file.Files
-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
-import org.gradle.api.attributes.LibraryElements
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -24,7 +21,8 @@ sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 
 dependencies {
     api(project(":runtime:platform"))
-    implementation(project(":app:desktop-superagent-host"))
+    api(project(":app:desktop-common"))
+    testRuntimeOnly(project(":app:desktop-superagent-host"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
     implementation(project(":runtime:api"))
@@ -43,18 +41,15 @@ dependencies {
     implementation(project(":plugin:model:support"))
     implementation(project(":plugin:device:desktop-capture"))
     runtimeOnly(project(":plugin:model:deepseek"))
+    runtimeOnly(project(":plugin:model:completions"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
-    implementation(project(":plugin:harness:superagent:runtime"))
     implementation(project(":plugin:tool:search"))
     runtimeOnly(project(":plugin:tool:article"))
     runtimeOnly(project(":plugin:tool:calculator"))
     runtimeOnly(project(":plugin:tool:github"))
     implementation(project(":plugin:tool:zhihu"))
-    implementation(project(":plugin:tool:wechat"))
-    implementation(project(":plugin:tool:email"))
     implementation(project(":plugin:tool:support"))
-    runtimeOnly(project(":plugin:harness:opencode"))
     runtimeOnly(project(":plugin:device:mika"))
     runtimeOnly(project(":plugin:device:tailscale"))
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
@@ -72,25 +67,27 @@ dependencies {
     implementation(project(":plugin:harness:shared"))
 }
 
-// The composition entry drives the SuperAgent host through its internal assembly.
-val superAgentFriendJars = configurations.compileClasspath.get().incoming.artifactView {
-    componentFilter { it is ProjectComponentIdentifier && it.projectPath == ":app:desktop-superagent-host" }
-}.files
-tasks.named<KotlinCompile>("compileKotlin") {
-    dependsOn(superAgentFriendJars)
-    compilerOptions.freeCompilerArgs.add(provider {
-        "-Xfriend-paths=" + superAgentFriendJars.files.sortedBy { it.path }.joinToString(",") { it.absolutePath }
-    })
-}
-
 kotlin {
     jvmToolchain(17)
 }
+
+val appVersionFile = rootProject.file("dev/release/version.properties")
+val appDisplayVersion = providers.gradleProperty("appDisplayVersion").orElse(
+    providers.gradleProperty("appVersionName").orElse(providers.provider {
+        appVersionFile.readLines().firstNotNullOfOrNull { line ->
+            line.split("=", limit = 2).takeIf { it.size == 2 && it[0].trim() == "versionName" }?.get(1)?.trim()
+        } ?: error("Missing versionName in ${appVersionFile.name}")
+    })
+)
 
 tasks.processResources {
     filePermissions { unix("rw-r--r--") }
     from(rootProject.tasks.named("buildReleaseSkins"))
     from(rootProject.tasks.named("buildDocumentCatalog"))
+    inputs.property("appDisplayVersion", appDisplayVersion)
+    doLast {
+        destinationDir.resolve("reduction-app-version.txt").writeText(appDisplayVersion.get() + "\n")
+    }
 }
 
 tasks.jar { archiveBaseName.set("desktop-host") }
@@ -105,4 +102,13 @@ tasks.withType<Test>().configureEach {
         }
         systemProperty("user.home", profile.resolve("home").apply { mkdirs() }.absolutePath)
     }
+}
+
+// DesktopUpdateRoutesTest checks the paired-computer update edges in-process, including the
+// install placement receipt it asks the Python preflight to write.
+tasks.test {
+    inputs.files(rootProject.file("dev/checks/dev/release/desktop-update-state.test.mjs"),
+        rootProject.file("docs/platform/android/update.md"),
+        rootProject.file("dev/release/update_placement.py"),
+        rootProject.file("dev/release/test_update_placement.py"))
 }

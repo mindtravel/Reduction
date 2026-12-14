@@ -8,7 +8,7 @@
 {"id":"script-double-escaped","source":"<script><!--<script></script><card-private>literal</card-private>--></script>","valid":true,"hasPrivate":false,"public":"<script><!--<script></script><card-private>literal</card-private>--></script>"},
 {"id":"script-selfclose-is-rawtext","source":"<script/><card-private>literal</card-private>","valid":true,"hasPrivate":false,"public":"<script/><card-private>literal</card-private>"},
 {"id":"tag-prefix","source":"<card-private-example>公开示例</card-private-example>","valid":true,"hasPrivate":false,"public":"<card-private-example>公开示例</card-private-example>"},
-{"id":"legacy-entity-value","source":"<span data-card-privacy='n&#111;te'>秘密</span>","valid":true,"hasPrivate":true,"public":""},
+{"id":"legacy-entity-value","source":"<span data-card-privacy='n&#111;te'>秘密</span>","valid":false},
 {"id":"selfclosed-table-parent","source":"<table/><card-private>秘密</card-private>","valid":false},
 {"id":"markdown-fence","format":"markdown","source":"# 示例\n\n```html\n<card-private>示例</card-private>\n```\n","valid":true,"hasPrivate":false,"public":"# 示例\n\n```html\n<card-private>示例</card-private>\n```\n"},
 {"id":"markdown-inline-code","format":"markdown","source":"使用 `<card-private>示例</card-private>`，以及 `$x+y$`。","valid":true,"hasPrivate":false,"public":"使用 `<card-private>示例</card-private>`，以及 `$x+y$`。"},
@@ -184,28 +184,28 @@
     {
       "id": "legacy-double",
       "source": "<p>A<span data-card-privacy=\"note\">秘密</span>B</p>",
-      "valid": true,
+      "valid": false,
       "hasPrivate": true,
       "public": "<p>AB</p>"
     },
     {
       "id": "legacy-single",
       "source": "A<SPAN DATA-CARD-PRIVACY = 'person' class='note'>秘密</SPAN>B",
-      "valid": true,
+      "valid": false,
       "hasPrivate": true,
       "public": "AB"
     },
     {
       "id": "legacy-unquoted",
       "source": "A<span data-card-privacy=relation>秘密</span>B",
-      "valid": true,
+      "valid": false,
       "hasPrivate": true,
       "public": "AB"
     },
     {
       "id": "legacy-nested",
       "source": "<span data-card-privacy='chat'>外<card-private>内</card-private>外</span>",
-      "valid": true,
+      "valid": false,
       "hasPrivate": true,
       "public": ""
     },

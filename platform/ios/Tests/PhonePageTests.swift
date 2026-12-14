@@ -8,6 +8,33 @@ import Crypto
 
 final class PhonePageTests: XCTestCase {
     @MainActor
+    func testKeyboardSurfaceTracksSkin() async throws {
+        let controller = PhonePageController()
+        controller.loadViewIfNeeded()
+        let web = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? WKWebView }.first)
+        try await ready(web)
+        for (skin,style) in [("handwritten_letter",UIUserInterfaceStyle.light),("black_minimal",.dark),("white_minimal",.light)] {
+            let result = try await web.callAsyncJavaScript("""
+                const appearance = await import('/js/core/appearance.js');
+                appearance.previewSkin(skin);
+                await Promise.resolve();
+                const bar = getComputedStyle(document.querySelector('.composer')).backgroundColor;
+                const bg = bar === 'rgba(0, 0, 0, 0)' ? getComputedStyle(document.body).backgroundColor : bar;
+                return bg.match(/\\d+/g).map(Number);
+                """,arguments:["skin":skin],in:nil,contentWorld:.page)
+            let rgb = try XCTUnwrap(result as? [Int])
+            XCTAssertEqual(controller.overrideUserInterfaceStyle,style)
+            XCTAssertEqual(web.overrideUserInterfaceStyle,style)
+            for color in [controller.view.backgroundColor,web.backgroundColor,web.scrollView.backgroundColor,web.underPageBackgroundColor] {
+                var r:CGFloat = 0, g:CGFloat = 0, b:CGFloat = 0, a:CGFloat = 0
+                XCTAssertTrue(try XCTUnwrap(color).getRed(&r,green:&g,blue:&b,alpha:&a))
+                XCTAssertEqual([r,g,b].map { Int(($0 * 255).rounded()) },rgb,skin)
+                XCTAssertEqual(a,1)
+            }
+        }
+    }
+
+    @MainActor
     func testOpenSSHComputerWhenConfigured() async throws {
         let fm = FileManager.default
         let caches = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

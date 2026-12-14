@@ -4,7 +4,8 @@ extension PhoneStore {
     func phoneSettings() throws -> JSON {
         var values = state.configuration?.fields ?? [:]
         let current = try settings()
-        for (name,value) in current.fields where !["agentEngine","model","pcProject"].contains(name) {
+        for key in ["opencodeEnabled","opencodeWriteEnabled","opencodeSessionId"] { values.removeValue(forKey:key) }
+        for (name,value) in current.fields where !["agentEngine","model","pcProject","opencodeEnabled","opencodeWriteEnabled","opencodeSessionId"].contains(name) {
             values[name] = value
         }
         let credentials = try modelKeys()
@@ -42,7 +43,7 @@ extension PhoneStore {
         return key.isEmpty ? try assistantKey() : key
     }
 
-    func savePhoneSettings(_ request: JSON) throws -> JSON {
+    func savePhoneSettings(_ request: JSON, agent:JSON) throws -> JSON {
         let context = try phoneSettings()["settingsContext"]
         guard request["original"]["settingsContext"] == context else {
             return ["version":1,"ok":false,"code":"revision_conflict","message":"设置已更改，请重新打开。"]
@@ -65,7 +66,12 @@ extension PhoneStore {
         config["roleModels"] = .object(models)
         for field in ["apiKey","settingsContext","modelSettings"] { config.removeValue(forKey:field) }
         var local = try settings().fields
+        local["agentEngine"] = agent["agentEngine"]
         for key in Self.defaults.keys where input[key] != .null { local[key] = input[key] }
+        for key in ["opencodeEnabled","opencodeWriteEnabled"] {
+            guard case .bool = agent[key] else { throw ReductionError("子代理权限无效") }
+            local[key] = agent[key]
+        }
         local["model"] = models["assistant"]?["deepseek"]["model"]
         if local["model"]?.text.isEmpty != false { local["model"] = "deepseek-flash" }
         local["apiKey"] = input["apiKey"]

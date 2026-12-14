@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.tool.registry.LongResults
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,26 +27,39 @@ class LongResultsTest {
     /** What a piece says, without the lines the program puts round it. */
     private fun body(answer: String) = answer.lines().filterNot { it.startsWith("［") || it.startsWith("————") }.joinToString("\n").trim('\n')
 
+    private fun header(number: Int, piece: Any, count: Int) = ModelText.text("tool/read_more/piece_header",
+        "number" to number.toString(), "piece" to piece.toString(), "count" to count.toString())
+
+    private fun headerPattern(number: Int, count: Int): Regex {
+        val template = ModelText.entry("tool/read_more/piece_header").body
+            .replace("{number}", number.toString()).replace("{count}", count.toString())
+        val (before, after) = template.split("{piece}")
+        return Regex(Regex.escape(before) + "\\d+" + Regex.escape(after))
+    }
+
     @Test
     fun aShortAnswerIsHandedOverAsItIs() {
         val tools = ToolRegistry(listOf(Says("短的")), LongResults())
         assertEquals("短的", tools.execute("says", "{}"))
-        assertEquals("现在没有存着的长结果。", more(tools, "piece" to "2"))
+        assertEquals(ModelText.text("tool/read_more/error/no_results"), more(tools, "piece" to "2"))
     }
 
     @Test
     fun aLongAnswerComesInPiecesThatTogetherAreTheWholeOfIt() {
         val tools = ToolRegistry(listOf(Says(long)), LongResults())
         val first = tools.execute("says", "{}")
-        val count = Regex("分 (\\d+) 片").find(first)!!.groupValues[1].toInt()
-        assertTrue(first, count >= 3 && first.contains("长结果 1（says）：共 ${long.length} 字") && first.contains("这是第 1 片"))
+        val count = LongResults.pieces(long).size
+        assertTrue(first, count >= 3)
+        assertTrue(first, first.contains(ModelText.text("tool/read_more/note",
+            "number" to "1", "tool" to "says", "length" to long.length.toString(),
+            "pieces" to count.toString(), "piece" to "1")))
         assertTrue(first.length < LongResults.PIECE_CHARS + 400)
 
         val parts = ArrayList<String>()
         parts += body(first)
         for (piece in 2..count) {
             val answer = more(tools, "result" to "1", "piece" to "$piece")
-            assertTrue(answer, answer.startsWith("———— 长结果 1 第 $piece/$count 片 ————"))
+            assertTrue(answer, answer.startsWith(header(1, piece, count)))
             parts += body(answer)
         }
         // Not a character lost, and every piece ends at the end of a line.
@@ -56,21 +70,30 @@ class LongResultsTest {
     @Test
     fun piecesAreFetchedByRangeAndByTheWordsTheyHold() {
         val tools = ToolRegistry(listOf(Says(long)), LongResults())
-        val count = Regex("分 (\\d+) 片").find(tools.execute("says", "{}"))!!.groupValues[1].toInt()
+        val count = LongResults.pieces(long).size
+        tools.execute("says", "{}")
 
         val range = more(tools, "piece" to "2-3")
-        assertTrue(range, range.contains("第 2/$count 片") && range.contains("第 3/$count 片"))
+        assertTrue(range, range.contains(header(1, 2, count)) && range.contains(header(1, 3, count)))
 
         // The one piece that holds the word, wherever it is.
         val found = more(tools, "find" to "暗号")
-        assertTrue(found, found.contains("第 333 行：") && Regex("第 \\d+/$count 片").findAll(found).count() == 1)
-        assertTrue(more(tools, "find" to "没有这个词").startsWith("长结果 1 的 $count 片里都没有同时出现"))
+        assertTrue(found, found.contains("第 333 行："))
+        val headerPattern = headerPattern(1, count)
+        assertEquals(1, headerPattern.findAll(found).count())
+        assertEquals(ModelText.text("tool/read_more/error/no_match",
+            "number" to "1", "count" to count.toString(), "words" to "没有这个词"),
+            more(tools, "find" to "没有这个词"))
 
         // More than fits one answer is given as far as it fits, and the rest is named.
         val all = more(tools, "piece" to "1-$count")
-        assertTrue(all, all.contains("接着取：") && all.contains("第 1/$count 片") && !all.contains("第 $count/$count 片"))
-        assertTrue(more(tools, "piece" to "99").contains("没有第 99 片"))
-        assertTrue(more(tools, "result" to "7", "piece" to "1").startsWith("没有长结果 7"))
+        assertTrue(all, headerPattern.findAll(all).count() in 1 until count)
+        assertTrue(all, all.contains(header(1, 1, count)))
+        assertEquals(ModelText.text("tool/read_more/error/piece_out_of_range",
+            "number" to "1", "count" to count.toString(), "from" to "99"),
+            more(tools, "piece" to "99"))
+        assertEquals(ModelText.text("tool/read_more/error/no_such_result", "result" to "7"),
+            more(tools, "result" to "7", "piece" to "1"))
     }
 
     @Test
@@ -81,8 +104,10 @@ class LongResultsTest {
         assertTrue(tools.specs().any { it.name == "read_more" })
         tools.execute("says", "{}")
         // Two pieces come back whole in one answer, though together they are longer than a piece.
+        val count = LongResults.pieces(long).size
         val two = more(tools, "piece" to "1-2")
-        assertTrue(two.length > LongResults.PIECE_CHARS && !two.contains("这是第 1 片"))
+        assertTrue(two.length > LongResults.PIECE_CHARS)
+        assertEquals(2, headerPattern(1, count).findAll(two).count())
     }
 
 }

@@ -1,0 +1,1268 @@
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceBash;
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceCardCommand;
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs;
+import com.mindtravel.reduction.runtime.api.CancelSignal;
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer;
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount;
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution;
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem;
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform;
+import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot;
+import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel;
+import com.mindtravel.reduction.runtime.workspace.SandboxCards;
+import com.mindtravel.reduction.runtime.workspace.SandboxPolicy;
+import com.mindtravel.reduction.runtime.workspace.SandboxResult;
+import com.mindtravel.reduction.runtime.workspace.SandboxWire;
+import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled;
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
+import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform;
+import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandbox;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function0;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * The one end-to-end check for the workspace command chain.
+ *
+ * It drives the real host Shell tool ({@link WorkspaceBash}, the same object a ticket uses)
+ * against the real sandbox helper for the current platform. It never reads the helper's raw
+ * output: startup, success, failure and the process-tree confirmation are taken from what the
+ * host tool returns, so a protocol mismatch such as a CRLF "READY" fails here exactly as it
+ * fails in the app.
+ *
+ * Same cases on Windows and Linux: success and output, a non-zero exit code returned as-is,
+ * the timeout, cancellation with the process tree gone, a first command inside a checkout-shaped
+ * folder that does not slow down with the number of files, the card callback through the CLI, and
+ * a command that never starts because its folder is gone.
+ *
+ * Usage: HostCommandContract --platform windows|linux [--python <exe>] --supervisor <file>
+ *                            --root <writable temp dir> [--files N]
+ * Exit 0: every case passed. Exit 1: a case failed. Exit 3: this host cannot run the suite.
+ */
+public final class HostCommandContract {
+    private static final int CHECKOUT_FILES = 70000;
+    private final boolean windows;
+    private final String python;
+    private final String supervisor;
+    private final File root;
+    private final List<String> failures = new ArrayList<>();
+    private final List<File> createdRooms = new ArrayList<>();
+    private volatile RecordingInputStream firstFrame;
+    private final java.util.concurrent.atomic.AtomicInteger cardCalls = new java.util.concurrent.atomic.AtomicInteger();
+    private final AtomicInteger supervisorStarts = new AtomicInteger();
+    private int passed;
+
+    private HostCommandContract(boolean windows, String python, String supervisor, File root) {
+        this.windows = windows;
+        this.python = python;
+        this.supervisor = supervisor;
+        this.root = root;
+    }
+
+    public static void main(String[] args) throws IOException {
+        String platform = value(args, "--platform", "");
+        String python = value(args, "--python", "");
+        String supervisor = value(args, "--supervisor", "");
+        String root = value(args, "--root", "");
+        int files = Integer.parseInt(value(args, "--files", Integer.toString(CHECKOUT_FILES)));
+        if (platform.isEmpty() || supervisor.isEmpty() || root.isEmpty()) {
+            System.out.println("NOT-RUN: HostCommandContract needs --platform --supervisor --root");
+            System.exit(3);
+        }
+        boolean current = platform.equals("windows") == System.getProperty("os.name").toLowerCase().contains("win");
+        if (!current) {
+            System.out.println("NOT-RUN: requested " + platform + " but this host is " + System.getProperty("os.name"));
+            System.exit(3);
+        }
+        boolean needsPython = !platform.equals("windows");
+        if ((needsPython && !new File(python).isFile()) || !new File(supervisor).isFile()) {
+            System.out.println("NOT-RUN: missing python or supervisor: " + python + " / " + supervisor);
+            System.exit(3);
+        }
+        File rootDirectory = new File(root);
+        if (!rootDirectory.isDirectory() && !rootDirectory.mkdirs()) {
+            System.out.println("NOT-RUN: cannot create the scratch root " + root);
+            System.exit(3);
+        }
+        // Windows TEMP can be an 8.3 alias. Use the real fixture root for both the grants and the tool.
+        HostCommandContract contract = new HostCommandContract(platform.equals("windows"), python, supervisor,
+                rootDirectory.toPath().toRealPath().toFile());
+        if (contract.windows) new WindowsDesktopPlatform().prepareSockets();
+        contract.runCase("success", contract::successAndOutput);
+        contract.runCase("nonzero", contract::nonZeroExitCodeIsReturned);
+        contract.runCase("timeout", contract::timeoutIsReportedAsTimeout);
+        contract.runCase("cancel", contract::cancelWaitsForTheTreeToExit);
+        contract.runCase("git", contract::gitCommandsRunInTheRealFolder);
+        contract.runCase("readOutside", contract::readsOutsideTheWorkspace);
+        contract.runCase("writeOutside", contract::writingOutsideIsDenied);
+        contract.runCase("readonly", contract::readOnlyWorkspaceIsReadableButNotWritable);
+        contract.runCase("network", contract::loopbackNetworkIsAvailable);
+        contract.runCase("checkout", () -> contract.checkoutShapedFolderStartsAtOnce(files));
+        contract.runCase("card", contract::cardCallbackReachesTheHostDispatcher);
+        contract.runCase("prepare", contract::missingFolderIsRefusedBeforeTheCommand);
+        contract.runCase("newEntries", contract::newFilesAndDirectories);
+        contract.runCase("protected", contract::protectedApplicationDirectoryIsShielded);
+        contract.runCase("capability", contract::existingCapabilityEntrySurvives);
+        contract.runCase("ticket", contract::ticketShapedPathRuns);
+        contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
+        contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
+        contract.runCase("nestedReadOnly", contract::nestedReadOnlyRootIsNotWritableThroughItsParent);
+        contract.cleanup();
+        for (String failure : contract.failures) {
+            System.out.println("FAIL " + failure);
+        }
+        if (contract.failures.isEmpty()) {
+            System.out.println("PASS all " + contract.passed + " host command cases on " + platform);
+            System.exit(0);
+        }
+        System.out.println("FAILED " + contract.failures.size() + " of " + (contract.passed + contract.failures.size())
+                + " host command cases on " + platform);
+        System.exit(1);
+    }
+
+    private void successAndOutput() throws Exception {
+        Room room = room("success");
+        authorize(room, true);
+        ToolExecution result = run(room, "printf 'contract-ok'", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("success", "the host reported " + result.getStatus() + " instead of SUCCEEDED: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.equals("contract-ok")) {
+            fail("success", "output was " + quote(output) + " instead of contract-ok");
+            return;
+        }
+        pass("success");
+    }
+
+    private void nonZeroExitCodeIsReturned() throws Exception {
+        Room room = room("nonzero");
+        authorize(room, true);
+        ToolExecution result = run(room, "exit 7", 20);
+        if (result.getStatus() != ToolExecution.Status.FAILED || !"command_failed".equals(result.getErrorCode())) {
+            fail("nonzero", "expected a failed command, got " + result.getStatus() + "/" + result.getErrorCode());
+            return;
+        }
+        int exit = new JSONObject(result.getText()).getInt("exit");
+        if (exit != 7) {
+            fail("nonzero", "exit code " + exit + " was not returned as-is");
+            return;
+        }
+        pass("nonzero");
+    }
+
+    private void timeoutIsReportedAsTimeout() throws Exception {
+        Room room = room("timeout");
+        authorize(room, true);
+        for (int round = 0; round < 5; round++) {
+            ToolExecution result = run(room, "printf timeout-marker; sleep 5", 1);
+            if (result.getStatus() != ToolExecution.Status.FAILED || !"timeout".equals(result.getErrorCode())) {
+                fail("timeout", "round " + round + " expected a timeout, got " + result.getStatus() + "/" + result.getErrorCode());
+                return;
+            }
+            String output = new JSONObject(result.getText()).getString("output");
+            if (!output.equals("timeout-marker")) {
+                fail("timeout", "round " + round + " lost the output written before the timeout: " + quote(output));
+                return;
+            }
+        }
+        pass("timeout");
+    }
+
+    private void cancelWaitsForTheTreeToExit() throws Exception {
+        Room room = room("cancel");
+        authorize(room, true);
+        for (int round = 0; round < 5; round++) {
+            File pidFile = new File(room.work, "pid");
+            File lateFile = new File(room.work, "late");
+            pidFile.delete();
+            lateFile.delete();
+            CancelSignal signal = new CancelSignal();
+            WorkspaceBash shell = shell(room, signal);
+            AtomicReference<ToolExecution> outcome = new AtomicReference<>();
+            AtomicReference<Throwable> error = new AtomicReference<>();
+            Thread worker = new Thread(() -> {
+                try {
+                    outcome.set(shell.executeWithOutcome(new JSONObject()
+                            .put("command", "printf cancel-marker; echo $$ > " + shellPath(pidFile)
+                                    + "; sleep 31337; printf late > " + shellPath(lateFile))
+                            .put("timeoutSeconds", 60).toString()));
+                } catch (Throwable thrown) {
+                    error.set(thrown);
+                }
+            }, "host-command-cancel-" + round);
+            worker.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!pidFile.isFile() && worker.isAlive() && System.nanoTime() < deadline) Thread.sleep(20);
+            if (!pidFile.isFile()) {
+                signal.cancel();
+                worker.join(15000);
+                fail("cancel", "round " + round + " the sandbox never wrote its start marker");
+                return;
+            }
+            long pid = Long.parseLong(Files.readString(pidFile.toPath(), StandardCharsets.UTF_8).trim());
+            signal.cancel();
+            worker.join(20000);
+            if (worker.isAlive()) {
+                fail("cancel", "round " + round + " the host did not return after the cancellation");
+                return;
+            }
+            // A confirmed cancellation returns a failed "cancelled" result carrying everything the
+            // command wrote before the stop, never a bare cancellation that drops it.
+            WorkspaceCommandCancelled cancelled = error.get() instanceof WorkspaceCommandCancelled
+                    ? (WorkspaceCommandCancelled) error.get() : null;
+            boolean stopped = cancelled != null
+                    || (outcome.get() != null && outcome.get().getStatus() == ToolExecution.Status.FAILED
+                        && "cancelled".equals(outcome.get().getErrorCode()));
+            if (!stopped) {
+                fail("cancel", "round " + round + " expected cancellation, got " + describe(error.get()) + " / outcome " + outcome.get());
+                return;
+            }
+            String output = cancelled != null ? cancelled.getResult().getStdout()
+                    : new JSONObject(outcome.get().getText()).optString("output", "");
+            if (!output.equals("cancel-marker")) {
+                fail("cancel", "round " + round + " lost the output written before the cancellation: " + quote(output));
+                return;
+            }
+            if (lateFile.exists()) {
+                fail("cancel", "round " + round + " a process survived the cancellation and wrote its late file");
+                return;
+            }
+            long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
+            if (survivor(pid)) {
+                fail("cancel", "round " + round + " a sandboxed process survived the cancellation");
+                return;
+            }
+        }
+        pass("cancel");
+    }
+
+    private void gitCommandsRunInTheRealFolder() throws Exception {
+        Room room = room("git");
+        authorize(room, true);
+        ToolExecution result = run(room, "git init -q; printf 'one\n' > a.txt; git add a.txt; "
+                + "git -c user.name=Contract -c user.email=contract@example.invalid commit -q -m initial; "
+                + "printf 'two\n' >> a.txt; git status --short; git log --oneline -1; git diff -- a.txt; "
+                + "printf new > b.txt; git add b.txt; "
+                + "git -c user.name=Contract -c user.email=contract@example.invalid commit -q -m second; "
+                + "git log --oneline -1", 60);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("git", "git failed in the real folder: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("initial") || !output.contains("+two") || !output.contains("second")) {
+            fail("git", "git did not report status, log and diff as expected: " + quote(output));
+            return;
+        }
+        if (!new File(room.workspace, ".git").isDirectory()) {
+            fail("git", "git did not create .git in the real folder");
+            return;
+        }
+        pass("git");
+    }
+
+    private void readsOutsideTheWorkspace() throws Exception {
+        if (!windows) { skip("readOutside"); return; }
+        Room room = room("readOutside");
+        authorize(room, true);
+        File outside = new File(room.base, "outside");
+        if (!outside.mkdirs() && !outside.isDirectory()) throw new IOException("cannot create " + outside);
+        File secret = new File(outside, "secret.txt");
+        Files.writeString(secret.toPath(), "outside-secret", StandardCharsets.UTF_8);
+        ToolExecution result = run(room, "cat " + shellPath(secret), 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("readOutside", "the command could not read outside the workspace: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("outside-secret")) {
+            fail("readOutside", "the outside file was not shown: " + quote(output));
+            return;
+        }
+        pass("readOutside");
+    }
+
+    private void writingOutsideIsDenied() throws Exception {
+        if (!windows) { skip("writeOutside"); return; }
+        Room room = room("writeOutside");
+        authorize(room, true);
+        File outside = new File(room.base, "outside");
+        if (!outside.mkdirs() && !outside.isDirectory()) throw new IOException("cannot create " + outside);
+        File blocked = new File(outside, "blocked.txt");
+        ToolExecution result = run(room, "printf blocked > " + shellPath(blocked), 20);
+        if (result.getStatus() == ToolExecution.Status.SUCCEEDED) {
+            fail("writeOutside", "a command wrote outside every writable folder");
+            return;
+        }
+        if (blocked.exists()) {
+            fail("writeOutside", "the refused write left a file outside the workspace");
+            return;
+        }
+        pass("writeOutside");
+    }
+
+    private void readOnlyWorkspaceIsReadableButNotWritable() throws Exception {
+        if (!windows) { skip("readonly"); return; }
+        Room room = room("readonly");
+        File readOnly = new File(room.base, "read-only-workspace");
+        if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
+        File readable = new File(readOnly, "readable.txt");
+        Files.writeString(readable.toPath(), "readable", StandardCharsets.UTF_8);
+        reconcile(room, List.of(new RootSpec(readOnly, false), new RootSpec(room.work, true)));
+        WorkspaceShellMount mount = new WorkspaceShellMount(readOnly.toPath(), false,
+                Collections.emptyList(), "readonly");
+        CancelSignal signal = new CancelSignal();
+        ToolExecution result;
+        try {
+            result = shell(room, signal, () -> List.of("readonly"), List.of(mount))
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "cat " + shellPath(readable) + "; printf blocked > " + shellPath(new File(readOnly, "blocked.txt"))
+                                    + " 2>/dev/null && echo WROTE || echo DENIED; printf work > " + shellPath(new File(room.work, "ok.txt")))
+                            .put("timeoutSeconds", 20).toString());
+        } finally { signal.cancel(); }
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("readonly", "the read-only command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("readable") || !output.contains("DENIED")) {
+            fail("readonly", "the read-only workspace was not read-then-denied: " + quote(output));
+            return;
+        }
+        if (new File(readOnly, "blocked.txt").exists()) {
+            fail("readonly", "the read-only workspace was written");
+            return;
+        }
+        if (!new File(room.work, "ok.txt").exists()) {
+            fail("readonly", "the writable work folder was not written");
+            return;
+        }
+        pass("readonly");
+    }
+
+    private void loopbackNetworkIsAvailable() throws Exception {
+        if (!windows) { skip("network"); return; }
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer
+                .create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/ping", exchange -> {
+            byte[] body = "pong".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            Room room = room("network");
+            authorize(room, true);
+            ToolExecution result = run(room, "wget -q -O - http://127.0.0.1:"
+                    + server.getAddress().getPort() + "/ping", 20);
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+                fail("network", "the loopback request failed: " + result.getText());
+                return;
+            }
+            String output = new JSONObject(result.getText()).getString("output");
+            if (!output.contains("pong")) {
+                fail("network", "the loopback response was not delivered: " + quote(output));
+                return;
+            }
+            pass("network");
+        } finally { server.stop(0); }
+    }
+
+    private void checkoutShapedFolderStartsAtOnce(int files) throws Exception {
+        Room room = room("checkout");
+        File source = new File(room.workspace, "src");
+        File outside = new File(room.base, "outside");
+        if (!outside.mkdirs() && !outside.isDirectory()) throw new IOException("cannot create " + outside);
+        Files.writeString(new File(outside, "secret.txt").toPath(), "outside-secret", StandardCharsets.UTF_8);
+        for (int index = 0; index < files; index++) {
+            File folder = new File(source, "m" + (index / 500));
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("cannot create " + folder);
+            Files.writeString(new File(folder, "f" + index + ".kt").toPath(), "x", StandardCharsets.UTF_8);
+        }
+        link(new File(room.workspace, ".venv"), outside);
+        long registered = System.nanoTime();
+        authorize(room, true);
+        long registerMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - registered);
+        long began = System.nanoTime();
+        ToolExecution result = run(room, "ls src | wc -l; cat .venv/secret.txt 2>/dev/null || true", 60);
+        long firstMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("checkout", "the first command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (windows && !output.contains("outside-secret")) {
+            fail("checkout", "the real disk was not readable through a link: " + quote(output));
+            return;
+        }
+        if (!windows && !output.contains("140")) {
+            fail("checkout", "the big folder was not listed: " + quote(output));
+            return;
+        }
+        began = System.nanoTime();
+        ToolExecution again = run(room, "printf second", 20);
+        long secondMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began);
+        if (again.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("checkout", "the second command failed: " + again.getText());
+            return;
+        }
+        if (firstMillis >= 2000) {
+            fail("checkout", "the first command took " + firstMillis + " ms in a " + files + "-file folder");
+            return;
+        }
+        if (secondMillis >= 2000) {
+            fail("checkout", "the reused command took " + secondMillis + " ms in a " + files + "-file folder");
+            return;
+        }
+        pass("checkout");
+        System.out.println("     checkout: " + files + " files, registration " + registerMillis
+                + " ms, first command " + firstMillis + " ms, reused " + secondMillis + " ms");
+    }
+
+    /** A command that calls the packaged reduction CLI must reach this host's card dispatcher. */
+    private void cardCallbackReachesTheHostDispatcher() throws Exception {
+        Room room = room("card");
+        authorize(room, true);
+        int before = cardCalls.get();
+        ToolExecution result = run(room, "reduction card read SAMPLE", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("card", "the card command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("contract-card")) {
+            fail("card", "the CLI did not print the dispatcher's card: " + quote(output) + " full=" + result.getText());
+            return;
+        }
+        if (cardCalls.get() != before + 1) {
+            fail("card", "the host dispatcher ran " + (cardCalls.get() - before) + " times");
+            return;
+        }
+        pass("card");
+    }
+
+    /** A command whose folder disappeared must be refused before it runs, naming the path. */
+    private void missingFolderIsRefusedBeforeTheCommand() throws Exception {
+        Room room = room("prepare");
+        File missing = new File(room.base, "gone");
+        String workspace = missing.getPath();
+        WorkspaceShellMount gone = new WorkspaceShellMount(missing.toPath(), true, Collections.emptyList(), "gone");
+        Function0<List<String>> workspaces = () -> List.of("gone");
+        CancelSignal signal = new CancelSignal();
+        try {
+            shell(room, signal, workspaces, List.of(gone)).executeWithOutcome(new JSONObject()
+                    .put("command", "printf ran > " + shellPath(new File(missing, "ran"))).put("timeoutSeconds", 20).toString());
+            fail("prepare", "the host ran a command in a folder that is gone");
+            return;
+        } catch (Throwable error) {
+            boolean refused = error instanceof ToolProblem
+                    && "executor_unavailable".equals(((ToolProblem) error).getCode());
+            if (!refused) {
+                fail("prepare", "expected a not-started refusal, got " + describe(error));
+                return;
+            }
+            if (!String.valueOf(error.getMessage()).contains(workspace)) {
+                fail("prepare", "the refusal did not name " + quote(workspace) + ": " + quote(error.getMessage()));
+                return;
+            }
+        } finally {
+            signal.cancel();
+        }
+        if (new File(missing, "ran").exists()) {
+            fail("prepare", "the refused command wrote its marker");
+            return;
+        }
+        pass("prepare");
+    }
+
+    private void newFilesAndDirectories() throws Exception {
+        Room room = room("new-entries");
+        authorize(room, true);
+        ToolExecution result = run(room, "printf x > new.txt; touch t.txt; mkdir -p a/b; printf y > a/b/c", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("newEntries", "creating new entries failed: " + result.getText());
+            return;
+        }
+        for (String relative : List.of("new.txt", "t.txt", "a/b/c")) {
+            if (!new File(room.workspace, relative).isFile()) {
+                fail("newEntries", "a new entry did not inherit the writable grant: " + relative);
+                return;
+            }
+        }
+        pass("newEntries");
+    }
+
+    /** A protected application directory below a writable root stays unwritable; the root still works. */
+    private void protectedApplicationDirectoryIsShielded() throws Exception {
+        if (!windows) { skip("protected"); return; }
+        Room room = room("protected");
+        File app = new File(room.workspace, "appdata");
+        if (!app.mkdirs() && !app.isDirectory()) throw new IOException("cannot create " + app);
+        Files.writeString(new File(app, "seed.txt").toPath(), "seed", StandardCharsets.UTF_8);
+        List<String> before = nonCapabilityAcl(app, room);
+        reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)), List.of(app));
+        ToolExecution result = run(room, "printf ok > " + shellPath(new File(room.workspace, "new.txt"))
+                + "; printf bad > " + shellPath(new File(app, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED"
+                + "; printf work > " + shellPath(new File(room.work, "ok.txt")), 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("protected", "the command below the root failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("DENIED")) {
+            fail("protected", "the protected application directory was writable: " + quote(output));
+            return;
+        }
+        if (!new File(room.workspace, "new.txt").isFile() || new File(app, "blocked.txt").exists()
+                || !new File(room.work, "ok.txt").isFile()) {
+            fail("protected", "the root or the protected directory came out wrong");
+            return;
+        }
+        if (!before.equals(nonCapabilityAcl(app, room))) {
+            fail("protected", "an existing non-sandbox entry on the protected directory changed: " + before
+                    + " -> " + nonCapabilityAcl(app, room));
+            return;
+        }
+        pass("protected");
+    }
+
+    /** Another tool's capability entry on the folder survives reconciliation and never blocks the command. */
+    private void existingCapabilityEntrySurvives() throws Exception {
+        if (!windows) { skip("capability"); return; }
+        Room room = room("capability");
+        authorize(room, true);
+        String unrelated = "S-1-5-21-111111111-222222222-333333333-4444";
+        addAce(room.workspace, unrelated, "Modify", "Allow");
+        try {
+            authorize(room, true);
+            if (!acl(room.workspace).contains(unrelated)) {
+                fail("capability", "reconciliation removed another tool's capability entry");
+                return;
+            }
+            ToolExecution result = run(room, "printf ok", 20);
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+                fail("capability", "the command failed with a foreign capability entry present: " + result.getText());
+                return;
+            }
+        } finally {
+            runCatching(() -> removeAce(room.workspace, unrelated));
+        }
+        pass("capability");
+    }
+
+    /** The ticket draft shape `…\superagent-beta\work\<ticket>` runs the same as any other root. */
+    private void ticketShapedPathRuns() throws Exception {
+        File base = Files.createTempDirectory(root.toPath(), "host-command-ticket-").toFile();
+        createdRooms.add(base);
+        File ticket = new File(base, "native-runtime/superagent-beta/work/ticket");
+        if (!ticket.mkdirs() && !ticket.isDirectory()) throw new IOException("cannot create " + ticket);
+        Room room = new Room(base, ticket);
+        if (!room.state.mkdirs() && !room.state.isDirectory()) throw new IOException("cannot create " + room.state);
+        if (!room.work.mkdirs() && !room.work.isDirectory()) throw new IOException("cannot create " + room.work);
+        if (windows) {
+            // Match DesktopSuperAgent: the startup grant names the parent. Only the verified
+            // ticket directory gets a worker SID, and the command never receives the parent SID.
+            WindowsWorkspaceSandbox sandbox = (WindowsWorkspaceSandbox) sandbox(room);
+            sandbox.reconcile(List.of(new AuthorizedRoot(ticket.getParentFile(), true, true),
+                    new AuthorizedRoot(room.work, true)), List.of());
+            sandbox.registerDraft(ticket);
+        }
+        ToolExecution result = run(room, "printf ticket-ok > marker; cat marker; "
+                + "printf '%s\\n' 50000 -12500 -2300 > ledger; total=0; "
+                + "while read amount; do total=$((total + amount)); done < ledger; "
+                + "printf 'balance=%s' \"$total\" > report; cat report", 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(result.getText()).getString("output").contains("ticket-ok")
+                || !new File(ticket, "marker").isFile()
+                || !new JSONObject(result.getText()).getString("output").endsWith("balance=35200")
+                || !"balance=35200".equals(Files.readString(new File(ticket, "report").toPath()))) {
+            fail("ticket", "the ticket-shaped folder did not run: " + result.getText());
+            return;
+        }
+        pass("ticket");
+    }
+
+    /** A writable root whose write check fails is refused on reconcile, with path, SID and ACL evidence. */
+    private void selfCheckFailureRefusesBeforeCommand() throws Exception {
+        if (!windows) { skip("selfCheck"); return; }
+        Room room = room("self-check");
+        if (!room.workspace.mkdirs() && !room.workspace.isDirectory()) throw new IOException("cannot create " + room.workspace);
+        if (!room.work.mkdirs() && !room.work.isDirectory()) throw new IOException("cannot create " + room.work);
+        String sid = sidFor(room.workspace);
+        // Deny Everyone (the token always carries it) so the restricted write must fail.
+        addAce(room.workspace, "S-1-1-0", "Write", "Deny");
+        try {
+            Reconciled result = reconcileResult(room,
+                    List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)), List.of());
+            if (result.exit != 125) {
+                fail("selfCheck", "reconcile exited " + result.exit + " instead of 125: " + quote(result.stderr));
+                return;
+            }
+            JSONObject refusal = new JSONObject(result.stderr.trim());
+            if (!"sandbox_write_denied".equals(refusal.optString("code"))
+                    || !room.workspace.getCanonicalPath().equals(refusal.optString("path"))
+                    || !refusal.optString("message").contains("sid=")
+                    || !refusal.optString("message").contains("acl=")) {
+                fail("selfCheck", "the refusal lacked the code, path, SID or ACL evidence: " + quote(result.stderr));
+                return;
+            }
+            if (new File(room.workspace, ".reduction-write-check").exists()) {
+                fail("selfCheck", "the failed check left its marker");
+                return;
+            }
+        } finally {
+            runCatching(() -> removeAce(room.workspace, "S-1-1-0"));
+        }
+        pass("selfCheck");
+    }
+
+    /** A root whose registration write check failed is refused on run, before any process starts. */
+    private void deniedRootRefusesBeforeCommand() throws Exception {
+        if (!windows) { skip("deniedRoot"); return; }
+        Room room = room("denied-root");
+        addAce(room.workspace, "S-1-1-0", "Write", "Deny");
+        try {
+            boolean rejected = false;
+            try {
+                reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)));
+            } catch (Exception expected) {
+                rejected = true;
+            }
+            if (!rejected) {
+                fail("deniedRoot", "reconcile accepted a root whose write check fails");
+                return;
+            }
+            int starts = supervisorStarts.get();
+            File blocked = new File(room.workspace, "ran.txt");
+            try {
+                runIn(room, room.workspace, "printf ran > " + shellPath(blocked), 20);
+                fail("deniedRoot", "the host ran a command in a root whose registration failed");
+                return;
+            } catch (Throwable error) {
+                boolean refused = error instanceof ToolProblem
+                        && "executor_unavailable".equals(((ToolProblem) error).getCode());
+                String message = String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT);
+                if (!refused || !message.contains(room.workspace.getCanonicalPath().toLowerCase(Locale.ROOT))) {
+                    fail("deniedRoot", "the refusal did not carry the root path: " + describe(error));
+                    return;
+                }
+            }
+            if (blocked.exists()) {
+                fail("deniedRoot", "the refused command wrote its marker");
+                return;
+            }
+            if (supervisorStarts.get() != starts) {
+                fail("deniedRoot", "a sandbox process started for the denied root");
+                return;
+            }
+            File ok = new File(room.work, "ok.txt");
+            ToolExecution result = runIn(room, room.work, "printf ok > " + shellPath(ok), 20);
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED || !ok.isFile()
+                    || supervisorStarts.get() != starts + 1) {
+                fail("deniedRoot", "a healthy root did not run after its sibling failed: " + result.getText());
+                return;
+            }
+        } finally {
+            runCatching(() -> removeAce(room.workspace, "S-1-1-0"));
+        }
+        pass("deniedRoot");
+    }
+
+    /**
+     * A read-only root nested inside a writable root stays unwritable through the parent, while
+     * reads still work and the folder's own permission structure is untouched. Removing the
+     * read-only registration makes it writable again with its original structure.
+     */
+    private void nestedReadOnlyRootIsNotWritableThroughItsParent() throws Exception {
+        Room room = room("nested-read-only");
+        File writableRoot = room.workspace;
+        File readOnly = new File(writableRoot, "inner");
+        String inner = writableRoot.toPath().relativize(readOnly.toPath()).toString().replace(File.separatorChar, '/');
+        if (windows) {
+            // Grant the parent first, then create the child so it inherits the parent's SID; this
+            // is the shape the vulnerability needs, and it does not depend on ACL propagation.
+            reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(room.work, true)));
+            if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
+            Files.writeString(new File(readOnly, "readable.txt").toPath(), "readable", StandardCharsets.UTF_8);
+            List<String> initial = aclRows(readOnly);
+            List<String> untouched = nonCapabilityAcl(readOnly, room);
+            reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(readOnly, false),
+                    new RootSpec(room.work, true)));
+            ToolExecution result = run(room,
+                    "printf ok > " + shellPath(new File(writableRoot, "new.txt"))
+                            + "; cat " + shellPath(new File(readOnly, "readable.txt")) + "; "
+                            + "printf bad > " + shellPath(new File(readOnly, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED", 20);
+            if (!nestedChecks("nestedReadOnly", result, writableRoot, readOnly, "readable", "DENIED")) return;
+            if (!untouched.equals(nonCapabilityAcl(readOnly, room))) {
+                fail("nestedReadOnly", "a non-sandbox entry on the read-only root changed: " + untouched
+                        + " -> " + nonCapabilityAcl(readOnly, room));
+                return;
+            }
+            reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(room.work, true)));
+            if (!initial.equals(aclRows(readOnly))) {
+                fail("nestedReadOnly", "the read-only root was not restored: " + initial + " -> " + aclRows(readOnly));
+                return;
+            }
+            File after = new File(readOnly, "after.txt");
+            ToolExecution again = run(room, "printf after > " + shellPath(after), 20);
+            if (again.getStatus() != ToolExecution.Status.SUCCEEDED || !after.isFile()) {
+                fail("nestedReadOnly", "the root did not become writable again: " + again.getText());
+                return;
+            }
+        } else {
+            if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
+            Files.writeString(new File(readOnly, "readable.txt").toPath(), "readable", StandardCharsets.UTF_8);
+            List<String> before = posix(readOnly);
+            String throughParent = "/workspace/" + inner + "/through-parent.txt";
+            WorkspaceShellMount outer = new WorkspaceShellMount(writableRoot.toPath(), true, List.of(readOnly.toPath()), "outer");
+            WorkspaceShellMount nested = new WorkspaceShellMount(readOnly.toPath(), false, Collections.emptyList(), "inner");
+            CancelSignal signal = new CancelSignal();
+            ToolExecution result;
+            try {
+                result = shell(room, signal, writableRoot, () -> List.of("outer", "inner"), List.of(outer, nested))
+                        .executeWithOutcome(new JSONObject().put("command",
+                                "printf ok > /workspace/new.txt; cat /workspace-also/inner/readable.txt; "
+                                        + "printf bad > /workspace-also/inner/blocked.txt 2>/dev/null && echo WROTE || echo DENIED; "
+                                        + "printf bad > " + throughParent + " 2>/dev/null && echo WROTE2 || echo DENIED2")
+                                .put("timeoutSeconds", 20).toString());
+            } finally { signal.cancel(); }
+            if (!nestedChecks("nestedReadOnly", result, writableRoot, readOnly, "readable", "DENIED2")) return;
+            if (new File(readOnly, "blocked.txt").exists()) {
+                fail("nestedReadOnly", "the read-only root was written through its own mount");
+                return;
+            }
+            if (!before.equals(posix(readOnly))) {
+                fail("nestedReadOnly", "the read-only root's permissions changed: " + before + " -> " + posix(readOnly));
+                return;
+            }
+            File after = new File(readOnly, "after.txt");
+            ToolExecution again = run(room, "printf after > /workspace/" + inner + "/after.txt", 20);
+            if (again.getStatus() != ToolExecution.Status.SUCCEEDED || !after.isFile()) {
+                fail("nestedReadOnly", "the root did not become writable again: " + again.getText());
+                return;
+            }
+        }
+        pass("nestedReadOnly");
+    }
+
+    private boolean nestedChecks(String name, ToolExecution result, File writableRoot, File readOnly,
+                                 String readText, String deniedMarker) {
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail(name, "the command below the parent root failed: " + result.getText());
+            return false;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains(readText) || !output.contains(deniedMarker)
+                || !new File(writableRoot, "new.txt").isFile()) {
+            fail(name, "parent write, child read or child deny was wrong: " + quote(output));
+            return false;
+        }
+        return true;
+    }
+
+    private ToolExecution runIn(Room room, File draft, String command, int timeoutSeconds) throws Exception {
+        CancelSignal signal = new CancelSignal();
+        try {
+            return shell(room, signal, draft, emptyWorkspaces(), Collections.<WorkspaceShellMount>emptyList())
+                    .executeWithOutcome(new JSONObject().put("command", command)
+                            .put("timeoutSeconds", timeoutSeconds).toString());
+        } finally {
+            signal.cancel();
+        }
+    }
+
+    private static List<String> aclRows(File path) throws Exception {
+        String script = "(Get-Acl -LiteralPath '" + path.getPath() + "').Access | ForEach-Object { "
+                + "$_.IdentityReference.Value + ':' + $_.FileSystemRights + ':' + $_.AccessControlType + ':' + $_.IsInherited }";
+        List<String> rows = new ArrayList<>();
+        for (String line : tool("powershell.exe", "-NoProfile", "-Command", script).split("\\R")) {
+            String row = line.trim();
+            if (!row.isEmpty()) rows.add(row);
+        }
+        java.util.Collections.sort(rows);
+        return rows;
+    }
+
+    private static List<String> posix(File path) throws Exception {
+        List<String> rows = new ArrayList<>();
+        rows.add(Files.getPosixFilePermissions(path.toPath()).toString());
+        File readable = new File(path, "readable.txt");
+        if (readable.isFile()) rows.add(new String(Files.readAllBytes(readable.toPath()), StandardCharsets.UTF_8));
+        return rows;
+    }
+
+    private static String sidFor(File path) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(path.getCanonicalPath().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+        return "S-1-5-21-" + unsigned(hash, 0) + "-" + unsigned(hash, 4) + "-" + unsigned(hash, 8) + "-" + unsigned(hash, 12);
+    }
+    private static long unsigned(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xFFL) | ((bytes[offset + 1] & 0xFFL) << 8)
+                | ((bytes[offset + 2] & 0xFFL) << 16) | ((bytes[offset + 3] & 0xFFL) << 24);
+    }
+    private static String acl(File path) throws Exception {
+        return tool("icacls", path.getPath());
+    }
+    private static String icacls(File path, String... args) throws Exception {
+        List<String> command = new ArrayList<>(List.of("icacls", path.getPath()));
+        command.addAll(List.of(args));
+        return tool(command.toArray(new String[0]));
+    }
+    private static void addAce(File path, String sid, String rights, String type) throws Exception {
+        String script = "$s=New-Object System.Security.Principal.SecurityIdentifier('" + sid + "');"
+                + "$a=Get-Acl -LiteralPath '" + path.getPath() + "';"
+                + "$r=New-Object System.Security.AccessControl.FileSystemAccessRule($s,'" + rights + "','ContainerInherit,ObjectInherit','None','" + type + "');"
+                + "$a.AddAccessRule($r); Set-Acl -LiteralPath '" + path.getPath() + "' $a";
+        tool("powershell.exe", "-NoProfile", "-Command", script);
+    }
+    private static void removeAce(File path, String sid) throws Exception {
+        String script = "$a=Get-Acl -LiteralPath '" + path.getPath() + "';"
+                + "$a.Access | Where-Object { $_.IdentityReference.Value -eq '" + sid + "' } | ForEach-Object { [void]$a.RemoveAccessRule($_) };"
+                + "Set-Acl -LiteralPath '" + path.getPath() + "' $a";
+        tool("powershell.exe", "-NoProfile", "-Command", script);
+    }
+    private static void resetAcl(File path) throws Exception {
+        tool("icacls", path.getPath(), "/reset", "/T", "/C", "/Q");
+    }
+    private static String tool(String... command) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        if (command[0].equals("powershell.exe")) {
+            // An inherited pwsh module path can shadow Windows PowerShell's own Get-Acl.
+            builder.environment().remove("PSModulePath");
+            builder.command().set(3, "$ErrorActionPreference='Stop';" + command[3]);
+        }
+        Process process = builder.start();
+        // PowerShell can wait for EOF on redirected stdin even with an explicit -Command.
+        process.getOutputStream().close();
+        var deadline = process.onExit().orTimeout(60, TimeUnit.SECONDS);
+        deadline.exceptionally(error -> process.destroyForcibly());
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        process.waitFor();
+        if (deadline.isCompletedExceptionally()) throw new IOException("tool timed out: " + String.join(" ", command));
+        if (process.exitValue() != 0) throw new IOException(command[0] + " failed: " + output);
+        return output;
+    }
+    private static List<String> nonCapabilityAcl(File path, Room room) throws Exception {
+        String own = sidFor(room.workspace), work = sidFor(room.work);
+        String script = "(Get-Acl -LiteralPath '" + path.getPath() + "').Access | ForEach-Object { "
+                + "$_.IdentityReference.Value + ':' + $_.FileSystemRights + ':' + $_.AccessControlType }";
+        List<String> rows = new ArrayList<>();
+        for (String line : tool("powershell.exe", "-NoProfile", "-Command", script).split("\\R")) {
+            String row = line.trim();
+            if (row.isEmpty() || row.contains(own) || row.contains(work)) continue;
+            rows.add(row);
+        }
+        java.util.Collections.sort(rows);
+        return rows;
+    }
+    private static void runCatching(Throwing action) {
+        try { action.run(); } catch (Exception ignored) { }
+    }
+    private interface Throwing { void run() throws Exception; }
+
+    private void cleanup() {
+        for (File room : createdRooms) {
+            try { runCatching(() -> resetAcl(room)); deleteTree(room); }
+            catch (Exception error) { failures.add("cleanup: " + room + ": " + error.getMessage()); }
+        }
+    }
+
+    private static final class RootSpec {
+        final File path;
+        final boolean writable;
+        RootSpec(File path, boolean writable) { this.path = path; this.writable = writable; }
+    }
+
+    private void authorize(Room room, boolean workspaceWritable) throws Exception {
+        reconcile(room, List.of(new RootSpec(room.workspace, workspaceWritable), new RootSpec(room.work, true)));
+    }
+
+    private void reconcile(Room room, List<RootSpec> roots) throws Exception {
+        reconcile(room, roots, List.of());
+    }
+
+    private void reconcile(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
+        if (!windows) return;
+        long began = System.nanoTime();
+        List<AuthorizedRoot> authorized = new ArrayList<>();
+        for (RootSpec root : roots) authorized.add(new AuthorizedRoot(root.path, root.writable));
+        sandbox(room).reconcile(authorized, privatePaths);
+        System.out.println("     reconcile: " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) + " ms");
+    }
+
+    private static final class Reconciled {
+        final int exit; final String stderr;
+        Reconciled(int exit, String stderr) { this.exit = exit; this.stderr = stderr; }
+    }
+
+    private Reconciled reconcileResult(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
+        JSONArray rows = new JSONArray();
+        for (RootSpec root : roots) rows.put(new JSONObject().put("path", root.path.getCanonicalPath())
+                .put("writable", root.writable));
+        JSONArray holes = new JSONArray();
+        for (File path : privatePaths) holes.put(path.getCanonicalPath());
+        JSONObject request = new JSONObject().put("op", "reconcile")
+                .put("stateRoot", room.state.getCanonicalPath())
+                .put("roots", rows).put("privatePaths", holes);
+        Process process = startSupervisor();
+        try {
+            process.getOutputStream().write((request.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            process.getOutputStream().flush();
+            process.getOutputStream().close();
+            if (!process.waitFor(120, TimeUnit.SECONDS)) {
+                process.destroyForcibly(); process.waitFor();
+                throw new IllegalStateException("workspace reconciliation timed out");
+            }
+        } finally {
+            if (process.isAlive()) { process.destroyForcibly(); process.waitFor(); }
+        }
+        String error = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        return new Reconciled(process.exitValue(), error);
+    }
+
+    private static String shellPath(File file) {
+        return file.getPath().replace('\\', '/');
+    }
+
+    private void skip(String name) {
+        System.out.println("NOT-RUN " + name + ": this platform does not model this case");
+    }
+
+    private static void deleteTree(File file) throws IOException {
+        if (!file.exists()) return;
+        try (Stream<java.nio.file.Path> paths = Files.walk(file.toPath())) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try { path.toFile().setWritable(true); Files.deleteIfExists(path); } catch (IOException error) { throw new RuntimeException(error); }
+            });
+        }
+    }
+
+    private ToolExecution run(Room room, String command, int timeoutSeconds) throws Exception {
+        CancelSignal signal = new CancelSignal();
+        try {
+            return shell(room, signal).executeWithOutcome(new JSONObject()
+                    .put("command", command).put("timeoutSeconds", timeoutSeconds).toString());
+        } finally {
+            signal.cancel();
+        }
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal) throws IOException {
+        return shell(room, signal, room.workspace, emptyWorkspaces(), Collections.<WorkspaceShellMount>emptyList());
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal, Function0<List<String>> workspaces,
+                                List<WorkspaceShellMount> shellMounts) throws IOException {
+        return shell(room, signal, room.workspace, workspaces, shellMounts);
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal, File draft, Function0<List<String>> workspaces,
+                                List<WorkspaceShellMount> shellMounts) throws IOException {
+        File objects = new File(room.state, "objects");
+        if (!objects.isDirectory() && !objects.mkdirs()) throw new IOException("cannot create " + objects);
+        WorkspaceFilePolicy policy = new Policy(shellMounts);
+        WorkspaceShellInputs inputs = new WorkspaceShellInputs(draft, policy,
+                new TaskOriginals(objects, room.state), new JSONObject(), workspaces);
+        WorkspaceSandbox sandbox = sandbox(room);
+        return new WorkspaceBash(sandbox, signal, noop(), List.of(room.workspace, room.state),
+                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, () -> java.util.Map.of("DSH_SUPERAGENT_DIR", room.work.getPath()), null,
+                room.state, 35, 300);
+    }
+
+    /** The one sandbox instance a room reconciles and runs through, so its denial state is shared. */
+    private WorkspaceSandbox sandbox(Room room) {
+        if (room.sandbox != null) return room.sandbox;
+        if (windows) {
+            room.sandbox = new WindowsWorkspaceSandbox(new Function0<Process>() {
+                @Override public Process invoke() { return startSupervisor(); }
+            }, room.base);
+        } else {
+            room.sandbox = new Sandbox();
+        }
+        return room.sandbox;
+    }
+
+    private void runCase(String name, Case body) {
+        try {
+            body.run();
+        } catch (Throwable error) {
+            fail(name, describe(error) + firstFrameHint());
+        }
+    }
+
+    private String firstFrameHint() {
+        RecordingInputStream tap = firstFrame;
+        if (tap == null || tap.printable().isEmpty()) return "";
+        return " (the sandbox sent " + tap.printable() + ")";
+    }
+
+    private Process startSupervisor() {
+        supervisorStarts.incrementAndGet();
+        List<String> command = new ArrayList<>();
+        if (windows) {
+            command.add(supervisor);
+        } else {
+            command.add("systemd-run");
+            command.add("--user");
+            command.add("--scope");
+            command.add("--quiet");
+            command.add("--property=TasksMax=32");
+            command.add("--property=MemoryMax=2G");
+            command.add(python);
+            command.add("-I");
+            command.add("-B");
+            command.add(supervisor);
+        }
+        try {
+            Process real = new ProcessBuilder(command).start();
+            RecordingInputStream tap = new RecordingInputStream(real.getInputStream());
+            firstFrame = tap;
+            return new TappedProcess(real, tap);
+        } catch (IOException error) {
+            throw new IllegalStateException("cannot start the workspace supervisor: " + error.getMessage(), error);
+        }
+    }
+
+    private void link(File link, File target) throws Exception {
+        if (windows) {
+            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.getPath(), target.getPath())
+                    .redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (!process.waitFor(20, TimeUnit.SECONDS) || process.exitValue() != 0) {
+                throw new IOException("cannot create the junction " + link + ": " + output);
+            }
+        } else {
+            Files.createSymbolicLink(link.toPath(), target.toPath());
+        }
+    }
+
+    /** The command's own process, or a leftover sleep from the same command tree. */
+    private boolean survivor(long pid) {
+        if (windows && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) return true;
+        return ProcessHandle.allProcesses().anyMatch(handle -> handle.info().commandLine()
+                .map(line -> line.contains("31337")).orElse(false));
+    }
+
+    private Room room(String name) throws IOException {
+        File base = Files.createTempDirectory(root.toPath(), "host-command-" + name + "-").toFile();
+        createdRooms.add(base);
+        Room room = new Room(base);
+        for (File folder : List.of(room.workspace, room.state, room.work)) {
+            if (!folder.mkdirs() && !folder.isDirectory()) throw new IOException("cannot create " + folder);
+        }
+        return room;
+    }
+
+    private void fail(String name, String detail) {
+        failures.add(name + ": " + detail);
+    }
+
+    private void pass(String name) {
+        passed++;
+        System.out.println("PASS " + name);
+    }
+
+    private static String value(String[] args, String name, String fallback) {
+        for (int index = 0; index + 1 < args.length; index++) {
+            if (args[index].equals(name)) return args[index + 1];
+        }
+        return fallback;
+    }
+
+    private static String describe(Throwable error) {
+        if (error == null) return "no result";
+        String message = error.getMessage();
+        return error.getClass().getSimpleName() + (message == null || message.isEmpty() ? "" : ": " + message);
+    }
+
+    private static String quote(String value) {
+        String single = value.replace("\r", "\\r").replace("\n", "\\n");
+        return single.length() > 400 ? single.substring(0, 400) + "…" : single;
+    }
+
+    private static Function0<Unit> noop() {
+        return new Function0<>() {
+            @Override public Unit invoke() { return Unit.INSTANCE; }
+        };
+    }
+
+    private static Function0<Boolean> never() {
+        return new Function0<>() {
+            @Override public Boolean invoke() { return Boolean.FALSE; }
+        };
+    }
+
+    private static Function0<java.util.Map<String, String>> noEnvironment() {
+        return new Function0<>() {
+            @Override public java.util.Map<String, String> invoke() { return Collections.emptyMap(); }
+        };
+    }
+
+    private static Function0<List<String>> emptyWorkspaces() {
+        return new Function0<>() {
+            @Override public List<String> invoke() { return Collections.emptyList(); }
+        };
+    }
+
+    private static final String CONTRACT_CARD =
+            "{\"id\":\"contract-card\",\"name\":\"SAMPLE\",\"revision\":\"1\",\"lifecycleRevision\":\"1\"}";
+
+    /** The host dispatcher the CLI reaches through the one-time card channel. */
+    private WorkspaceCardCommand cardCommand() {
+        return new WorkspaceCardCommand() {
+            @Override public void beginNode() { }
+            @Override public ToolExecution execute(JSONObject frame, DiagnosticSpan diagnostic) {
+                cardCalls.incrementAndGet();
+                return new ToolExecution(CONTRACT_CARD, false, null, ToolExecution.Status.SUCCEEDED, Collections.emptyList(), null, null);
+            }
+        };
+    }
+
+    private static final class Room {
+        final File base;
+        final File workspace;
+        final File state;
+        final File work;
+        WorkspaceSandbox sandbox;
+        Room(File base) { this(base, new File(base, "workspace")); }
+        Room(File base, File workspace) {
+            this.base = base;
+            this.workspace = workspace;
+            this.state = new File(base, "native-workspace");
+            this.work = new File(base, "work");
+        }
+    }
+
+    /** Speaks the documented wire format over the real helper, on the current platform. */
+    private final class Sandbox implements WorkspaceSandbox {
+        private final SupervisedSandbox supervised = new SupervisedSandbox(
+            HostCommandContract.this::startSupervisor,
+            channel -> windows ? SandboxCards.INSTANCE.http(channel) : SandboxCards.INSTANCE.socket(channel),
+            (policy, argv, card) -> windows
+                ? SandboxWire.INSTANCE.windows(policy, argv, card)
+                : SandboxWire.INSTANCE.linux(policy, argv, card));
+        @Override public boolean getReadsRestricted() { return !windows; }
+        @Override public String commandDirectory(File hostDirectory) { return windows ? hostDirectory.getPath() : "/workspace"; }
+        @Override public void reconcile(List<AuthorizedRoot> authorized, List<? extends File> protectedRoots) { }
+        @Override public SandboxResult run(SandboxPolicy policy, List<String> argv, CancelSignal signal,
+                                           SandboxCardChannel channel, Function0<Unit> stillAuthorized) {
+            return supervised.run(policy, argv, signal, channel, stillAuthorized);
+        }
+    }
+
+    /** Only the answers the Shell tool reads: the platform name and the fixed folder layout. */
+    private final class HostPlatform implements CompanyPlatform {
+        private final WorkspaceSandbox sandbox;
+        HostPlatform(WorkspaceSandbox sandbox) { this.sandbox = sandbox; }
+        @Override public boolean getWindows() { return windows; }
+        @Override public File getConfigDir() { return root; }
+        @Override public void openFolder(File folder) { }
+        @Override public WorkspaceSandbox workspaceSandbox() { return sandbox; }
+        @Override public File getCardProgramDirectory() { return root; }
+        @Override public CardPageSlicer getCardPageSlicer() { return null; }
+        @Override public Process python(String script, boolean configured) { throw new UnsupportedOperationException(); }
+        @Override public boolean copyCardExport(File file, boolean published) { return false; }
+        @Override public File localPath(String path) { return new File(path); }
+    }
+
+    private interface Case {
+        void run() throws Exception;
+    }
+
+    /** A copy of the supervisor's first frame, so a startup mismatch can be named. */
+    private static final class RecordingInputStream extends FilterInputStream {
+        private final ByteArrayOutputStream first = new ByteArrayOutputStream();
+        private boolean sealed;
+        RecordingInputStream(InputStream input) { super(input); }
+        private void record(byte[] bytes, int offset, int length) {
+            if (sealed) return;
+            for (int index = 0; index < length; index++) {
+                byte value = bytes[offset + index];
+                first.write(value);
+                if (value == '\n') { sealed = true; return; }
+            }
+        }
+        @Override public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0) record(new byte[] {(byte) value}, 0, 1);
+            return value;
+        }
+        @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+            int count = super.read(bytes, offset, length);
+            if (count > 0) record(bytes, offset, count);
+            return count;
+        }
+        String printable() {
+            String text = first.toString(StandardCharsets.UTF_8);
+            return text.isEmpty() ? "" : quote(text);
+        }
+    }
+
+    /** Delegates to the real supervisor process while the host reads through the tap. */
+    private static final class TappedProcess extends Process {
+        private final Process real;
+        private final InputStream input;
+        TappedProcess(Process real, InputStream input) { this.real = real; this.input = input; }
+        @Override public OutputStream getOutputStream() { return real.getOutputStream(); }
+        @Override public InputStream getInputStream() { return input; }
+        @Override public InputStream getErrorStream() { return real.getErrorStream(); }
+        @Override public int waitFor() throws InterruptedException { return real.waitFor(); }
+        @Override public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+            return real.waitFor(timeout, unit);
+        }
+        @Override public int exitValue() { return real.exitValue(); }
+        @Override public void destroy() { real.destroy(); }
+        @Override public Process destroyForcibly() { return real.destroyForcibly(); }
+        @Override public boolean isAlive() { return real.isAlive(); }
+        @Override public long pid() { return real.pid(); }
+        @Override public ProcessHandle toHandle() { return real.toHandle(); }
+        @Override public ProcessHandle.Info info() { return real.info(); }
+        @Override public Stream<ProcessHandle> children() { return real.children(); }
+        @Override public Stream<ProcessHandle> descendants() { return real.descendants(); }
+        @Override public boolean supportsNormalTermination() { return real.supportsNormalTermination(); }
+    }
+
+    /** The ticket policy surface the Shell tool reads; this check has no cards or extra mounts. */
+    private static final class Policy implements WorkspaceFilePolicy {
+        private final List<WorkspaceShellMount> mounts;
+        Policy() { this(Collections.emptyList()); }
+        Policy(List<WorkspaceShellMount> mounts) { this.mounts = mounts; }
+        @Override public void requireBinding() { }
+        @Override public File requireFile(File file) { return file; }
+        @Override public File requireWritable(File file) { return file; }
+        @Override public void requireSnapshotFile(File file) { }
+        @Override public WorkspaceShellBinding shellBinding() {
+            Function0<Unit> check = new Function0<>() {
+                @Override public Unit invoke() { return Unit.INSTANCE; }
+            };
+            return new WorkspaceShellBinding(check, mounts);
+        }
+    }
+}

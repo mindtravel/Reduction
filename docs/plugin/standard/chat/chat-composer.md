@@ -39,13 +39,65 @@ stateDiagram-v2
 - 宿主拒绝提交时，输入框停在原处，保留当前文字和其他草稿。重试成功只产生一次已发送条目。没有可发送内容时，按 Enter 保持当前状态。
 - 普通 ↑ 在首个视觉行、↓ 在最后一个视觉行且没有选区时才翻历史。输入法选词、带修饰键的方向键和多行内的光标移动沿用编辑器行为。Shift+Enter 插入换行。已在最早一项时继续按 ↑，保留该项正在编辑的内容。
 - `Append` 表示一次提交被接受的动作，可以通过新用户消息和随后的空输入框来观察；无需等待助手生成回复。
+- 按 Enter 或点击发送后，用户消息先画在对话里，再等宿主回执；输入框在消息画出的同时清空，可以接着写下一句。宿主延迟回执时复用这一条，不重复插入。宿主拒绝时撤掉这条消息，输入框恢复原文并提示原因。
+- 回复流式进行中或工单执行中仍可继续发送。发送按钮只跟随输入内容和附件加载状态，不跟随是否正在回复；宿主是否排队或中断由引擎决定，界面不静默丢弃这次提交。
+
+## 发送状态图
+
+打字、语音和附件三种发送共用这一条交接路径。用户按下发送后，气泡先进入对话，输入框同时清空，提交异步发出；宿主回执回来后决定这条消息留下还是撤回。等待回执期间页面仍可滚动、继续输入，下一次提交按发送顺序排队。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "输入框里有要发送的内容" as Ready
+    state "气泡已显示，等宿主回执" as Sending
+    state "宿主已接受" as Accepted
+
+    [*] --> Ready
+    Ready --> Sending: S01 发送，气泡先画到屏幕上
+    Sending --> Accepted: S02 宿主接受回执
+    Sending --> Ready: S03 宿主拒绝，撤回气泡并恢复草稿
+    Accepted --> [*]
+```
+
+| 图上的路径 | 用户能核对的结果 | 证据 |
+| --- | --- | --- |
+| S01 | 回车后 100 ms 内这句话已经出现在对话里，输入框已清空 | 动作后第一次 `requestAnimationFrame` 的时间差，以及该帧里气泡中心点的 `elementFromPoint` 命中 |
+| S02 | 延迟回执复用同一个气泡，不重复插入，随后出现助手回复 | 已发送记录、气泡数量和助手气泡 |
+| S03 | 宿主拒绝时气泡消失，原文回到输入框并提示原因 | 用户气泡数量、输入框正文和提示文字 |
+
+宿主回执的延迟由浏览器夹具在提交入口异步等待来模拟：页面在等待期间仍可继续输入，回归同时检查主线程没有超过 100 ms 的长任务，并在回执后核对同一个气泡被复用。验收入口见[立即显示与忙时发送](../../../../dev/checks/plugin/standard/ui/chat-send-immediate.mjs)。
+
+## 实时语音暂定文字
+
+设置里选「实时语音」后按住说话，输入框上方立刻出现一块三行高的区域，先写着「在听…」，随后随说随出当前这一句的暂定文字。这块区域从按下到松手高度不变：字变多、一句被改写或定稿时，上面的对话和下面的按钮都不动；超过三行时在区域内滚动，始终露出最新的字。已经定稿的句子留在前面不再变；当前句每来一条新的整句就整句替换，用较弱的次要文字颜色，不重画已经定稿的部分。松手时最终文字直接作为一条用户消息发出，暂定显示清空，不出现「识别中」「整理中」。录音前已经在输入框里打好的草稿始终保持原样，暂定文字只显示在它上方的单独区域。取消或失败清空暂定显示；失败另提示原因。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "没有暂定文字" as Idle
+    state "录音中，暂定文字显示在输入区" as Listening
+    [*] --> Idle
+    Idle --> Listening: V01 按住开始录音
+    Listening --> Listening: V02 新的一条整句替换当前暂定句
+    Listening --> Listening: V03 一句定稿，已定稿前缀增加
+    Listening --> Idle: V04 松手发送，清空暂定文字
+    Listening --> Idle: V05 取消录音，清空暂定文字
+    Listening --> Idle: V06 识别失败，清空暂定文字并提示原因
+```
+
+| 图上的路径 | 用户能核对的结果 | 验证入口 |
+| --- | --- | --- |
+| V01–V04 | 暂定文字在按住期间逐步出现在输入区；同一句被改写时只替换当前句，已定稿部分的 DOM 节点身份不变；松手发出的消息等于定稿拼接；全程没有「识别中」「整理中」 | [实时语音暂定文字浏览器回归](../../../../dev/checks/plugin/standard/ui/realtime-partial-ui.mjs) |
+| V05、V06 | 取消后暂定文字消失、不留在输入框；失败后暂定文字消失并提示原因，录音前的草稿仍在 | 同上 |
+| RTV17（实时链路） | 录音前已有草稿时，暂定文字单独显示，不覆盖草稿 | [实时语音暂定文字浏览器回归](../../../../dev/checks/plugin/standard/ui/realtime-partial-ui.mjs) · [豆包适配器契约](../../../../plugin/standard/voice/test/model/DoubaoRealtimeTest.kt) |
 
 ## 从图定位和验证变更
 
 | 图上的路径 | 用户能核对的结果 | 验证入口 |
 | --- | --- | --- |
 | E01–E06、E12 | 输入、逐项编辑、上下切换、回到新草稿和刷新后的文字 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) |
-| E07–E09 | 两个发送入口均只追加一条，旧记录的 ID、正文和顺序保持原样，发送后回空 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) · [真实桌面宿主](../../../../dev/checks/platform/windows/chat-roundtrip-ui.mjs) |
+| E07–E09 | 两个发送入口均只追加一条，旧记录的 ID、正文和顺序保持原样，发送后回空 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) · [立即显示与忙时发送](../../../../dev/checks/plugin/standard/ui/chat-send-immediate.mjs) · [真实桌面宿主](../../../../dev/checks/platform/windows/chat-roundtrip-ui.mjs) |
 | E10、E11 | 宿主拒绝时保留当前草稿，再次发送可以成功 | [浏览器状态图测试](../../../../dev/checks/plugin/standard/ui/chat-composer-contract.mjs) |
 | 方向键边界与输入法 | 换行、软换行、选区和输入法确认键的实际行为 | [键盘用例](../../../../dev/checks/plugin/standard/ui/history-arrows.mjs) |
 
@@ -86,4 +138,4 @@ stateDiagram-v2
 
 每条边从实际页面、浏览器存储与隔离宿主回执读取结果。坏 JSON、未来版本、读取抛错分别运行；正常启动作为对照。断线与丢确认分别测试，确认摘要由 Node 独立计算，并检查旧稿、中文和末尾标记。测试夹具的宿主只模拟协议，不代表真实手机或真实宿主磁盘验收。
 
-运行 `npm run test:chat-resilience --prefix dev/checks -- <隔离证据目录>`。该检查同时进入 UI quick/full 流程；失败记录包含 CR 边号、预期和实际。修复评审可设置 `REDUCTION_TEST_SOURCE_ASSETS=1`，从当前源码在内存装配网页，不改动共享构建产物；默认检查构建后的网页资源。
+运行 `npm run test:chat-resilience --prefix dev/checks -- <隔离证据目录>`。该检查同时进入 UI quick/full 流程；失败记录包含 CR 边号、预期和实际。测试服务用构建同一段脚本在内存装配当前源码，不改动共享构建产物。

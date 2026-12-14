@@ -12,8 +12,47 @@ object ModelToolLimits {
     const val MAX_ARGUMENT_CHARS = 64000
 }
 
+/** One declared call whose arguments cannot make it executable; the model receives it as that tool's failure. */
+data class InvalidToolCall(val call: ToolCall, val failure: ModelFailure)
+
 /** Required output absence is the caller's correction policy; invalid calls are never executable. */
 fun validateModelCalls(calls: List<ToolCall>, tools: List<ToolSpec>, requirement: ToolRequirement, previousMessages: List<ChatMessage> = emptyList()) {
+    inspectModelCalls(calls, tools, requirement, previousMessages).firstOrNull()?.let { throw it.failure }
+}
+
+/**
+ * Reject response-level protocol violations and collect per-call argument problems instead of
+ * throwing on the first one. A declared tool with unusable arguments is that tool's error.
+ */
+fun inspectModelCalls(calls: List<ToolCall>, tools: List<ToolSpec>, requirement: ToolRequirement,
+                      previousMessages: List<ChatMessage> = emptyList()): List<InvalidToolCall> {
+    validateModelCallEnvelope(calls, tools, requirement, previousMessages)
+    val declarations = tools.associateBy { it.name }
+    val invalid = mutableListOf<InvalidToolCall>()
+    for (call in calls) {
+        val schema = declarations.getValue(call.name).toJson().getJSONObject("function").optJSONObject("parameters")
+        ToolArguments.checkSchema(schema)
+        val value = try {
+            val reader = JSONTokener(call.arguments)
+            (reader.nextValue() as? JSONObject)?.takeIf { reader.nextClean() == '\u0000' }
+                ?: throw IllegalArgumentException("Expected one JSON object")
+        } catch (failure: Exception) {
+            invalid += InvalidToolCall(call, ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具参数必须是完整 JSON 对象", failure))
+            continue
+        }
+        try {
+            ToolArguments.validate(schema, value, call.name)
+        } catch (failure: ModelFailure) {
+            if (failure.kind != ModelFailureKind.INVALID_OUTPUT) throw failure
+            invalid += InvalidToolCall(call, failure)
+        }
+    }
+    return invalid
+}
+
+/** Violations that belong to the whole response and cannot be attributed to one call. */
+fun validateModelCallEnvelope(calls: List<ToolCall>, tools: List<ToolSpec>, requirement: ToolRequirement,
+                              previousMessages: List<ChatMessage> = emptyList()) {
     if (calls.size > ModelToolLimits.MAX_CALLS || calls.sumOf { it.arguments.length.toLong() } > ModelToolLimits.MAX_ARGUMENT_CHARS)
         throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型工具调用超过本轮数量或参数长度限制")
     val declarations = tools.associateBy { it.name }
@@ -22,15 +61,7 @@ fun validateModelCalls(calls: List<ToolCall>, tools: List<ToolSpec>, requirement
     val seen = previousMessages.flatMap { it.toolCalls }.mapTo(mutableSetOf()) { it.id }
     for (call in calls) {
         if (!seen.add(call.id)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型返回重复的工具调用 ID")
-        val spec = declarations[call.name] ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型调用了未声明的工具：${call.name}")
-        val value = try {
-            val reader = JSONTokener(call.arguments)
-            (reader.nextValue() as? JSONObject)?.takeIf { reader.nextClean() == '\u0000' }
-                ?: throw IllegalArgumentException("Expected one JSON object")
-        } catch (failure: Exception) { throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具参数必须是完整 JSON 对象", failure) }
-        val schema = spec.toJson().getJSONObject("function").optJSONObject("parameters")
-        ToolArguments.checkSchema(schema)
-        ToolArguments.validate(schema, value, call.name)
+        if (call.name !in declarations) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型调用了未声明的工具：${call.name}")
     }
 }
 

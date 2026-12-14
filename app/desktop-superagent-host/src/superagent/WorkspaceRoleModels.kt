@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.services.RoleModelSelector
-import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
@@ -18,6 +17,7 @@ import com.mindtravel.reduction.runtime.lifecycle.model.SelectingModelSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import org.json.JSONObject
 
@@ -26,12 +26,13 @@ class WorkspaceRoleModels(
     private val selector: RoleModelSelector,
     private val gateway: ChatGateway,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
-    observe: (SessionInfo?, String, JSONObject) -> Unit
+    observe: (SessionInfo?, String, JSONObject) -> Unit,
+    private val failures: HostFailures = HostFailures(),
 ) {
     private val diagnostics = WorkspaceModelDiagnostics(roles, observe)
 
     private fun configuredRole(role: SessionRole): RoleModelProfile = roles().let {
-        if (role == SessionRole.orchestrator) it.orchestrator else it.worker
+        if (role == SessionRole.orchestrator) it.assistant else it.worker
     }
 
     private fun selected(runtime: WorkspaceRuntime?, role: SessionRole): RoleModelProfile {
@@ -43,14 +44,27 @@ class WorkspaceRoleModels(
     fun configured(runtime: WorkspaceRuntime?) =
         !selected(runtime, SessionRole.orchestrator).missingApi() && !selected(runtime, SessionRole.worker).missingApi()
 
+    /**
+     * The role models a beta chat cannot start without, named for the person. The runtime stays
+     * paused while either is missing, so no master session exists and a turn would otherwise
+     * fail with an internal "Session not found" instead of saying what to fix.
+     */
+    fun configurationProblem(runtime: WorkspaceRuntime?): String? {
+        val missing = listOf(
+            SessionRole.orchestrator to "助手",
+            SessionRole.worker to "执行者",
+        ).filter { (role, _) -> selected(runtime, role).missingApi() }
+        if (missing.isEmpty()) return null
+        return "未配置${missing.joinToString("和") { it.second }}的模型，请在设置中填写后再试。"
+    }
+
     fun validate(role: SessionRole, candidate: RoleModel) {
         val selected = selector.select(configuredRole(role), candidate.provider, candidate.model, candidate.reasoningEffort)
         check(!selected.missingApi()) { "Workspace model is not configured: " + ModelProfileResolver.resolve(selected).reason }
-        ModelPlugins.checkBinding(selected.plugin).invoke()
     }
 
     fun catalog(provider: String?): JSONObject = roles().let {
-        selector.catalog(linkedMapOf("orchestrator" to it.orchestrator, "worker" to it.worker), provider)
+        selector.catalog(linkedMapOf("orchestrator" to it.assistant, "worker" to it.worker), provider)
     }
 
     fun failureDetail(failure: Throwable) = diagnostics.failureDetail(failure)
@@ -67,8 +81,15 @@ class WorkspaceRoleModels(
                 pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
             val model = gateway.openModelSession(request)
             object : ModelSession by model {
-                override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) =
-                    model.stream(input.copy(diagnostic = context), emit)
+                override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
+                    try {
+                        model.stream(input.copy(diagnostic = context), emit)
+                    } catch (failure: Throwable) {
+                        val ticketId = if (info.role == SessionRole.worker) ticketOfSession(info.id) else null
+                        if (ticketId == null) throw failure
+                        throw failures.model(runtime, ticketId, failure, diagnostics.failureDetail(failure))
+                    }
+                }
             }
         }, checkActive)
 }

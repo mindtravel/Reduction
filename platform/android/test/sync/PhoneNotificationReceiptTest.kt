@@ -5,11 +5,10 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
-import com.mindtravel.reduction.runtime.api.events.EventSink
-import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.chat.ChatSession
@@ -19,12 +18,11 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspac
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
-import com.mindtravel.reduction.runtime.model.ChatGateway
-import com.mindtravel.reduction.runtime.model.ChatRequest
-import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.mindtravel.reduction.data.storage.library.MessageId
@@ -77,8 +75,8 @@ class PhoneNotificationReceiptTest {
         val root=folder.newFolder()
         val h=Fixture(root)
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
-        val settings=object:SettingsGateway { override fun load()=AppSettings(autoSpeak=false) }
-        val events=object:EventSink { override fun emit(event:NativeEvent)=Unit }
+        val settings=TestSettingsGateway(AppSettings(autoSpeak=false))
+        val events=TestEventSink()
         val cache=TtsCache(File(root,"speech"))
         val audio=object:AudioGateway {
             override fun transcribe(apiKey:String,wav:ByteArray):String=error("No transcription in this receive test")
@@ -91,9 +89,7 @@ class PhoneNotificationReceiptTest {
             override fun stop()=Unit
         }
         val speech=SpeechController(settings,ReplyStreamer(TtsSynthesizer(audio,cache),output,scope),cache,events)
-        val gateway=object:ChatGateway {
-            override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit)=error("Mirror and precomputed summary need no model")
-        }
+        val gateway=TestChatGateway { _, _ -> error("Mirror and precomputed summary need no model") }
         val chat=ChatController(settings,ChatSession(gateway),speech=speech,say={},emitter=events,scope=scope)
         val conversation=Conversation(settings,h.history,CardRepository(h.personal,File(root,"cards")),com.mindtravel.reduction.plugin.skill.PromptPack,chat,events,{"2026-12-01"})
         val announcements=mutableListOf<Pair<String,String>>()
@@ -139,7 +135,7 @@ class PhoneNotificationReceiptTest {
         assertEquals(1,h.acks.size); assertFalse(h.acks.single().has("receipt")); assertNull(h.readReceipt(h.event))
     }
 
-    private class Fixture(root:File):PcGateway {
+    private class Fixture(root:File):TestPcGateway() {
         val profile=PcProfile("notification.fixture",22,"reduction-sync")
         val personal=PersonalStore(JdbcLedger(File(root,"phone.sqlite")))
         val desktopStore=PersonalStore(JdbcLedger(File(root,"desktop.sqlite")))
@@ -155,14 +151,14 @@ class PhoneNotificationReceiptTest {
         var realAcceptance: ((JSONObject)->Boolean)? = null
         val control=PhoneWorkspaceControl(client,this,{profile},File(root,"questions"),::accept,{},
             notificationReceipt={ message ->
-                if(message.optString("protocol")!="superagent-conversation-v1")null else readReceipt(message).also{afterReceipt()}
+                if(message.optString("protocol")!=ConversationDeliveryProtocol.PROTOCOL)null else readReceipt(message).also{afterReceipt()}
             })
         init {
             pair()
             client.transfer(requireNotNull(client.controlPairing(phone)),{true}) {packet,part->desktop.acceptTransfer(packet,part).payload}
             personal.transaction {put(PersonalMessage(MessageId("origin"),"user","Original request",123))}
             writer=history.load {snapshot=it}
-            event.put("protocol","superagent-conversation-v1").put("id","a".repeat(64)).put("sourceMessageId","core-message")
+            event.put("protocol",ConversationDeliveryProtocol.PROTOCOL).put("id","a".repeat(64)).put("sourceMessageId","core-message")
                 .put("workspaceId","lab").put("workspaceBinding","binding").put("libraryId",personal.libraryId.value).put("conversationId","assistant-main")
                 .put("originMessageId","origin").put("originAt",123).put("targetSource","phone/fixture").put("recipientSource","phone/fixture")
                 .put("turn","turn").put("summary","Inbound raw result").put("kind","reply")
@@ -216,6 +212,5 @@ class PhoneNotificationReceiptTest {
         override fun info(profile:PcProfile):PcInfo=error("Unexpected info")
         override fun exec(profile:PcProfile,command:String)=error("Unpinned exec")
         override fun send(profile:PcProfile,command:String,input:ByteArray)=error("Unpinned send")
-        override fun watchUpdates(profile:PcProfile,manifestUrl:String,onLine:(String)->Unit):AutoCloseable=error("Unexpected watch")
     }
 }

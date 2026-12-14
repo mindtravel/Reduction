@@ -1,116 +1,142 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
-import com.mindtravel.reduction.runtime.platform.PlatformPaths
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel
+import com.mindtravel.reduction.runtime.workspace.SandboxGuardFailure
+import com.mindtravel.reduction.runtime.workspace.SandboxMount
+import com.mindtravel.reduction.runtime.workspace.SandboxPolicy
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.InputStream
-import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.util.Base64
-import java.util.concurrent.*
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CancellationException
 
-/** Native process execution and confirmed process-tree shutdown, independent of the task engine. */
+/** One sandbox mount: the sandbox name and the real folder it exposes. */
+data class WorkspaceMountRequest(val path: String, val source: File, val writable: Boolean)
+
+/** One card channel. The host answers a one-shot request and returns the reply the CLI prints. */
+data class WorkspaceCardChannel(val name: String, val token: String, val cli: String?,
+                                val dispatch: (JSONObject) -> JSONObject)
+
+/**
+ * The single runner shared by the worker Shell and the directory checks.
+ *
+ * It only builds the policy — real working folder, writable and read-only roots, named mounts,
+ * scratch, environment and deadline — and hands it to the platform's one [WorkspaceSandbox]. The
+ * sandbox's helper owns identity, ACLs and the process tree; its exit code is the command's exit
+ * code. The host alone caps output and records the outcome.
+ */
 class WorkspaceProcessRunner(
-    private val platform:PlatformPaths,
-    private val recordResult:(WorkspaceCommandResult)->Unit,
-    private val supervisor: WorkspaceCommandSupervisor,
+    private val sandbox: WorkspaceSandbox,
+    private val recordResult: (WorkspaceCommandResult) -> Unit,
     private val recordTransport: (JSONObject) -> Unit = {},
 ) {
-    fun execute(kind:String,directory:String,argv:List<String>,environment:Map<String,String>,signal:CancelSignal,timeout:Long,access:WorkspaceCommandAccess):WorkspaceCommandResult {
+    fun execute(kind: String, directory: String, argv: List<String>, environment: Map<String, String>,
+                signal: CancelSignal, timeout: Long, access: WorkspaceCommandAccess): WorkspaceCommandResult {
         signal.ensureActive()
-        access.checkCurrent();signal.ensureActive()
-        val cwd=platform.localPath(directory).toPath().toRealPath()
-        require(Files.isDirectory(cwd,NOFOLLOW_LINKS)) { "Workspace cwd is not a directory" }
-        val mounts=access.mounts.map { it.directory.toPath().toAbsolutePath().normalize().let { path->
-            require(Files.isDirectory(path,NOFOLLOW_LINKS)&&path.toRealPath()==path) { "Command mount must be a real directory" }
-            path to it.writable
-        } }.sortedBy{it.first.nameCount}
-        require(mounts.isNotEmpty()&&mounts.any{cwd.startsWith(it.first)}) { "Command cwd is outside its approved mounts" }
-        require(mounts.map{it.first}.distinct().size==mounts.size) { "Duplicate command mount" }
-        val excluded=access.excluded.map { file->file.toPath().toAbsolutePath().normalize().also { path->
-            require(mounts.any{path.startsWith(it.first)}&&!cwd.startsWith(path)) { "Invalid excluded command path" }
-        } }
-        // Upstream infra/environment.ts documents DSH's credential-shaped name filter.
-        val env=(access.environment+environment).filterKeys { name->
-            require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) { "Invalid environment variable name" }
-            !Regex("KEY|PASSWORD|SECRET|TOKEN",RegexOption.IGNORE_CASE).containsMatchIn(name)
-        }.also { values->require(values.values.none{it.contains('\u0000')}) }
-        val payload=JSONObject().put("argv",JSONArray(argv)).put("cwd",cwd.toString()).put("environment",JSONObject(env))
-            .put("mounts",JSONArray(mounts.map{JSONObject().put("path",it.first.toString()).put("writable",it.second)}))
-            .put("excluded",JSONArray(excluded.map{it.toString()})).put("timeoutMs",timeout)
-        access.checkCurrent();signal.ensureActive()
-        val process = supervisor.start()
-        val output=Capture(process.inputStream,2*1024*1024);val diagnostic=Capture(process.errorStream,64*1024)
-        val reason=AtomicReference<Throwable?>()
-        fun stop(failure:Throwable) { reason.compareAndSet(null,failure);runCatching { process.outputStream.close() } }
-        val subscription=signal.onCancel { stop(CancellationException("Cancelled")) }
-        val began=System.nanoTime()
-        var submissionFailure: Exception? = null
+        access.checkCurrent()
+        val cwd = File(directory).toPath().toRealPath()
+        require(Files.isDirectory(cwd, NOFOLLOW_LINKS)) { "Workspace cwd is not a directory" }
+        val mounts = access.mounts.map { mount ->
+            val path = mount.directory.toPath().toAbsolutePath().normalize().let { path ->
+                require(Files.isDirectory(path, NOFOLLOW_LINKS) && path.toRealPath() == path) { "Command mount must be a real directory" }
+                path
+            }
+            SandboxMount(path.toString(), path.toFile(), mount.writable)
+        }.sortedBy { it.source.path }
+        require(mounts.isNotEmpty() && mounts.any { cwd.startsWith(it.source.toPath()) }) { "Command cwd is outside its approved mounts" }
+        require(mounts.map { it.source.path }.distinct().size == mounts.size) { "Duplicate command mount" }
+        val writable = mounts.filter { it.writable }.map { it.source.canonicalFile }
+        val policy = SandboxPolicy(
+            cwd = cwd.toFile(),
+            writableRoots = writable,
+            readOnlyRoots = mounts.filterNot { it.writable }.map { it.source.canonicalFile },
+            mounts = mounts,
+            excluded = access.excluded.map { it.canonicalFile },
+            scratch = (writable.firstOrNull() ?: cwd.toFile()).resolve(".reduction-tmp"),
+            environment = sandboxEnvironment(access.environment + environment),
+            timeoutMillis = timeout,
+            cardBin = access.stateRoot?.let { File(it, "bin") },
+        )
+        return complete(kind, cwd.toString(), policy, argv, signal, null, access.checkCurrent)
+    }
+
+    /** Run a Shell command in [cwd] with the named mounts the command sees. */
+    fun executeShell(kind: String, mounts: List<WorkspaceMountRequest>, excluded: List<File>, cwd: String,
+                     argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
+                     timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
+                     onStarted: ((Long) -> Unit)?): WorkspaceCommandResult {
+        val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable) }
+        val writable = named.filter { it.writable }.map { it.source }
+        require(writable.isNotEmpty()) { "命令没有可写工作目录" }
+        val scratchRoot = named.firstOrNull { it.target == "/work" && it.writable }?.source ?: writable.first()
+        val policy = SandboxPolicy(
+            cwd = File(cwd),
+            writableRoots = writable,
+            readOnlyRoots = named.filterNot { it.writable }.map { it.source },
+            mounts = named,
+            excluded = excluded.map { it.canonicalFile },
+            scratch = scratchRoot.resolve(".reduction-tmp"),
+            environment = sandboxEnvironment(environment),
+            timeoutMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis(timeout),
+            onSupervisorStarted = onStarted,
+            cardBin = stateRoot?.let { File(it, "bin") },
+        )
+        val cards = channel?.let { SandboxCardChannel(it.token, it.cli, it.dispatch) }
+        return complete(kind, cwd, policy, argv, signal, cards, checkCurrent)
+    }
+
+    private fun complete(kind: String, directory: String, policy: SandboxPolicy, argv: List<String>,
+                         signal: CancelSignal, channel: SandboxCardChannel?, checkCurrent: () -> Unit): WorkspaceCommandResult {
+        val result = try {
+            sandbox.run(policy, argv, signal, channel, checkCurrent)
+        } catch (failure: SandboxGuardFailure) {
+            finish(kind, directory, failure.result, argv, checkCurrent, signal)
+            throw failure.cause ?: failure
+        }
+        return finish(kind, directory, result, argv, checkCurrent, signal)
+    }
+
+    private fun finish(kind: String, directory: String, result: com.mindtravel.reduction.runtime.workspace.SandboxResult,
+                       argv: List<String>, checkCurrent: () -> Unit, signal: CancelSignal): WorkspaceCommandResult {
+        fun outcome(cancelled: Boolean) = WorkspaceCommandResult(kind, directory, result.exitCode, result.stdout,
+            result.stderr, result.stdoutTruncated, result.stderrTruncated, cancelled, result.processTreeExited,
+            result.supervisorPid, result.observedPids, result.timedOut)
+        fun record(outcome: WorkspaceCommandResult) {
+            recordTransport(JSONObject().put("kind", kind).put("argv", JSONArray(argv)).put("cwd", directory)
+                .put("launcherExit", result.exitCode).put("stdoutPrefix", result.stdout.take(4096))
+                .put("stderrPrefix", result.stderr.take(4096)))
+            recordResult(outcome)
+        }
+        // The stopped command's result is the one built after both pipes reached EOF, so a
+        // cancellation carries the output the command actually wrote instead of a bare stop.
+        if (result.cancelled || result.timedOut || signal.isCancelled) {
+            val stopped = outcome(cancelled = true)
+            record(stopped)
+            throw WorkspaceCommandCancelled(stopped)
+        }
+        val completed = outcome(cancelled = false)
         try {
-            try {process.outputStream.write((payload.toString()+"\n").toByteArray(UTF_8));process.outputStream.flush()}
-            catch(failure:Exception){
-                submissionFailure = failure
-                runCatching { process.outputStream.close() }
-            }
-            while(!process.waitFor(100,TimeUnit.MILLISECONDS)) {
-                try {signal.ensureActive();access.checkCurrent()}catch(failure:Throwable){stop(failure)}
-                if(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-began)>timeout+10_000)stop(TimeoutException("Workspace command supervisor exceeded its deadline"))
-                if(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-began)>timeout+20_000) {
-                    process.destroyForcibly();process.waitFor()
-                    throw IllegalStateException("Command supervisor failed to confirm complete process-tree shutdown")
-                }
-            }
-            output.join();diagnostic.join()
-            runCatching {
-                recordTransport(JSONObject().put("kind", kind).put("argv", JSONArray(argv)).put("cwd", cwd.toString())
-                    .put("launcherExit", process.exitValue()).put("stdoutPrefix", output.prefix())
-                    .put("stderrPrefix", diagnostic.prefix()))
-            }
-            require(!output.truncated) { "Command supervisor result was truncated" }
-            val raw=output.text()
-            val record=try {JSONObject(raw)}catch(error:Exception){
-                reason.get()?.let{throw it}
-                val detail = workspaceLauncherDiagnostic(diagnostic.bytes())
-                val message = "Isolated workspace command unavailable (launcher exit ${process.exitValue()})"
-                throw IllegalStateException(if (detail.isEmpty()) message else "$message: $detail", submissionFailure ?: error)
-            }
-            require(record.getBoolean("treeExited")) { "Workspace process tree did not stop" }
-            val pids=record.getJSONArray("pids").let { a->(0 until a.length()).map{a.getLong(it)} }
-            val result=WorkspaceCommandResult(kind,directory,
-                record.getInt("exitCode"),decode(record,"stdout"),decode(record,"stderr"),record.getBoolean("stdoutTruncated"),
-                record.getBoolean("stderrTruncated"),record.getBoolean("cancelled")||signal.isCancelled,true,record.getLong("pid"),pids)
-            recordResult(result)
-            if(result.cancelled&&signal.isCancelled)throw WorkspaceCommandCancelled(result)
-            reason.get()?.let{throw it}
-            submissionFailure?.let { throw it }
-            if(result.cancelled)throw WorkspaceCommandCancelled(result)
-            access.checkCurrent();signal.ensureActive()
-            return result
-        } finally {
-            subscription.close();runCatching{process.outputStream.close()}
-            if(process.isAlive) {process.destroyForcibly();process.waitFor()}
-            output.join();diagnostic.join()
+            checkCurrent()
+        } catch (cancelled: CancellationException) {
+            val stopped = outcome(cancelled = true)
+            record(stopped)
+            throw WorkspaceCommandCancelled(stopped)
+        } catch (failure: Throwable) {
+            record(completed)
+            throw failure
         }
+        record(completed)
+        return completed
     }
-    private fun decode(record:JSONObject,name:String)=String(Base64.getDecoder().decode(record.getString(name)),UTF_8)
-    private class Capture(input:InputStream,private val maximum:Int) {
-        private val bytes=java.io.ByteArrayOutputStream();@Volatile var truncated=false;private var error:Throwable?=null
-        private val thread=kotlin.concurrent.thread(isDaemon=true,name="workspace-command-output") {
-            try {input.use {stream->val buffer=ByteArray(8192);while(true){val count=stream.read(buffer);if(count<0)break
-                val keep=minOf(count,maximum-bytes.size());if(keep>0)bytes.write(buffer,0,keep);if(keep<count)truncated=true}}}
-            catch(failure:Throwable){error=failure}
-        }
-        fun join(){thread.join(5000);check(!thread.isAlive){"Command output reader did not exit"};error?.let{throw IllegalStateException("Command output failed",it)}}
-        fun text()=bytes.toString(UTF_8)
-        fun bytes(): ByteArray = bytes.toByteArray()
-        fun prefix() = String(bytes(), 0, minOf(bytes.size(), 4096), UTF_8)
-    }
+
+    private fun sandboxEnvironment(source: Map<String, String>): Map<String, String> = source.filterKeys { name ->
+        require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) { "Invalid environment variable name" }
+        !Regex("KEY|PASSWORD|SECRET|TOKEN", RegexOption.IGNORE_CASE).containsMatchIn(name)
+    }.also { values -> require(values.values.none { it.contains('\u0000') }) }
 }

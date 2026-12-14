@@ -4,12 +4,13 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 /** One ticket's guarded tool handles. Lookups and retained handles share the same authorization. */
-interface WorkspaceToolCatalog : CompanyToolCatalog, WorkspaceCardCatalog, WorkspaceToolAuthority {
+interface WorkspaceToolCatalog : CompanyToolCatalog, WorkspaceCardCatalog, WorkspaceToolAuthority, ToolGroupRegistrar {
     fun register(tool: ChatTool, origin: String = "builtin",
                  effect: (JSONObject) -> WorkspaceToolEffect = { WorkspaceToolEffect.UNKNOWN },
                  enabled: () -> Boolean = { true })
     fun register(spec: ToolSpec, origin: String, enabled: () -> Boolean,
                  effect: (JSONObject) -> WorkspaceToolEffect = { WorkspaceToolEffect.UNKNOWN },
+                 metadata: CapabilityMetadata = CapabilityMetadata(),
                  call: (JSONObject) -> String)
     val tools: List<ChatTool>
     fun invokeWithOutcome(name: String, arguments: JSONObject): ToolExecution

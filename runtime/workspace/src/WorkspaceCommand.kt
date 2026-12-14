@@ -10,6 +10,10 @@ data class WorkspaceCommandAccess(
     val mounts: List<WorkspaceCommandMount>,
     val excluded: List<File>,
     val environment: Map<String, String> = emptyMap(),
+    /** The application-owned directory holding the grant manifests reconciled on settings changes. */
+    val stateRoot: File? = null,
+    /** The folder whose path names the stable sandbox identity (the ticket's primary workspace). */
+    val identityRoot: File? = null,
     val checkCurrent: () -> Unit,
 )
 
@@ -25,9 +29,13 @@ data class WorkspaceCommandResult(
     val processTreeExited: Boolean,
     val supervisorPid: Long,
     val observedPids: List<Long>,
+    val timedOut: Boolean = false,
 )
 
 class WorkspaceCommandFailed(val result: WorkspaceCommandResult, message: String) : IllegalStateException(message)
+
+/** The helper refused before it ran the command (folder missing, identity/authorization failed). */
+class WorkspaceCommandRefused(val code: String, val path: String?, message: String) : IllegalStateException(message)
 class WorkspaceCommandCancelled(val result: WorkspaceCommandResult) :
     CancellationException("Workspace command cancelled after its process tree exited")
 

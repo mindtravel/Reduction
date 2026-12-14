@@ -1,7 +1,9 @@
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge;
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes;
 import com.mindtravel.reduction.runtime.config.AppSettings;
+import com.mindtravel.reduction.platform.windows.WindowsCardExportKt;
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardBlocksTool;
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardExportResult;
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles;
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary;
 import org.apache.pdfbox.Loader;
@@ -248,6 +250,72 @@ public class CardPackageCheck {
     }
 
     /** The public file must match a separately authored public baseline, including image pixels. */
+    private static void checkPrivateJpg(Path work, CardFiles files,
+            com.mindtravel.reduction.plugin.standard.cards.CardRepository cards) throws Exception {
+        var name = "个人/Private JPG";
+        var html = "<!doctype html><html><body><p>VISIBLE</p><card-private><p>CANARY</p></card-private></body></html>";
+        require(cards.save(name, html, null) && cards.privateForSharing(name), "EJ01 missing private fixture");
+        var copied = new java.util.ArrayList<Path>();
+        var runtime = com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime.INSTANCE.getCompany();
+        var type = com.mindtravel.reduction.runtime.platform.CardRuntime.class;
+        var testRuntime = (com.mindtravel.reduction.runtime.platform.CardRuntime) java.lang.reflect.Proxy.newProxyInstance(
+                type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+                    if (!method.getName().equals("copyCardExport")) return method.invoke(runtime, args);
+                    require(Boolean.valueOf(copied.size() < 2).equals(args[1]), "EJ08 wrong file delivery policy");
+                    copied.add(((java.io.File) args[0]).toPath());
+                    return copied.size() != 2;
+                });
+        var target = work.resolve("private-exports");
+        var cases = new JSONArray();
+        var desktop = new CardFiles(testRuntime, cards, target.toFile());
+        require(desktop.exportFromDesktop(name, "pdf", path -> { throw new AssertionError(); }) instanceof CardExportResult.Private, "EJ03");
+        require(desktop.exportFromDesktop(name, "jpg", path -> false) instanceof CardExportResult.Cancelled, "EJ04");
+        cases.put("Private").put("Cancelled");
+        try {
+            desktop.exportFromDesktop(name, "jpg", path -> {
+                cards.save(name, html.replace("VISIBLE", "CHANGED"), null);
+                return true;
+            });
+            throw new AssertionError("EJ06 consent survived edit");
+        } catch (IllegalStateException expected) { require(expected.getMessage().contains("变化"), "EJ06"); }
+        require(copied.isEmpty() && !Files.exists(target), "EJ04/EJ06 side effects");
+        cases.put("Changed");
+        cards.save(name, html, null);
+        var confirmations = new java.util.ArrayList<String>();
+        for (int i = 0; i < 2; i++) {
+            var response = desktop.exportFromDesktop(name, "jpg", path -> confirmations.add(path));
+            require(response instanceof CardExportResult.Saved saved && saved.getCopied() == (i == 0) && saved.getFile().toPath().equals(copied.get(i)), "EJ08/EJ09 " + response);
+            require(copied.size() == i + 1 && confirmations.size() == i + 1 && name.equals(confirmations.get(i)), "EJ05");
+            require(cards.privateForSharing(name) && cards.document(name).contains("CANARY"), "EJ07 changed source");
+            require(Files.isRegularFile(copied.get(i)), "EJ07 missing published file");
+            cases.put(((CardExportResult.Saved) response).getCopied() ? "Copied" : "FileOnly");
+        }
+        try {
+            export(files, name, "jpg");
+            throw new AssertionError("EJ03 consent leaked to card_files");
+        } catch (IllegalArgumentException expected) { require(expected.getMessage().contains("私人"), "EJ03"); }
+        cards.save("Public Twin", html.replace("<card-private><p>CANARY</p></card-private>", ""), null);
+        var twin = desktop.exportFromDesktop("Public Twin", "jpg", path -> { throw new AssertionError("EJ02 unexpected prompt"); });
+        require(twin instanceof CardExportResult.Saved saved && saved.getCopied() && copied.size() == 3 &&
+                saved.getFile().toPath().equals(copied.get(2)), "EJ02 public desktop delivery");
+        cases.put("PublicCopied");
+        var baseline = ImageIO.read(copied.get(2).toFile());
+        var jpg = copied.get(0);
+        var actual = ImageIO.read(jpg.toFile());
+        int w = baseline.getWidth(), h = baseline.getHeight();
+        require(jpg.getFileName().toString().endsWith(".jpg") && actual.getWidth() == w && actual.getHeight() == h &&
+                Arrays.equals(actual.getRGB(0,0,w,h,null,0,w), baseline.getRGB(0,0,w,h,null,0,w)), "EJ07 unredacted picture");
+        // Exercise the actual WinForms formats and readback without writing to the user's clipboard.
+        var script = WindowsCardExportKt.windowsExportData(jpg.toFile(), true) + WindowsCardExportKt.verifyWindowsExportData()
+                + "\nif (!$image) { throw 'EJ08 no image' }\n$image.Dispose()";
+        var command = Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
+        var process = new ProcessBuilder(System.getenv("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", command).inheritIO().start();
+        require(process.waitFor() == 0, "EJ08 WinForms bitmap and file list");
+        System.out.println("JPG receipts " + cases);
+        System.out.println("PASS private JPG consent, redaction and delivery");
+    }
+
     private static void checkPrivacyProjection(CardFiles files,
             com.mindtravel.reduction.plugin.standard.cards.CardRepository cards) throws Exception {
         var beginning = "<!doctype html><html><body><p>PUBLIC_PRIVACY_START</p><pre>data-card-privacy &lt;card-private&gt;example&lt;/card-private&gt;</pre>";
@@ -333,7 +401,7 @@ public class CardPackageCheck {
 
     private static void verifyPackage(Path work, Path report, int repetitions) throws Exception {
         var cards = DesktopCardLibrary.open(work.toFile());
-        var files = new CardFiles(com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime.INSTANCE.getCompany(), cards, work.resolve("exports").toFile());
+        var files = new CardFiles(com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime.INSTANCE.getCompany(), cards, work.resolve("exports").toFile());
         var name = "Package check";
         var png = samplePng();
         var wave = Base64.getDecoder().decode("UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==");
@@ -412,6 +480,7 @@ public class CardPackageCheck {
         }
         checkArchives(work, files, cards);
         checkUnattachedMarkdown(work, files, cards);
+        checkPrivateJpg(work, files, cards);
         checkPrivacyProjection(files, cards);
         checkTallPng(files, cards);
         System.out.println("PASS shared ZIP and Markdown archives");

@@ -29,7 +29,8 @@ class SpeechDiagnosticsTest {
         var observer:((SpeechPlaybackFact)->Unit)?=null
         val finishRequested=CountDownLatch(1)
         var bytes:ByteArray?=null
-        override fun start(onStart:()->Unit,onDone:()->Unit):Long { done=onDone;return ++token }
+        var started:()->Unit={}
+        override fun start(onStart:()->Unit,onDone:()->Unit):Long { started=onStart;done=onDone;return ++token }
         override suspend fun send(pcm:ByteArray,token:Long):Boolean { bytes=pcm.copyOf();return true }
         override fun finish(token:Long) { finishRequested.countDown() }
         override fun stop() { token++ }
@@ -46,6 +47,48 @@ class SpeechDiagnosticsTest {
         override fun synthesize(apiKey:String,text:String,voice:String)=generate()
     }
     private fun awaitJobs(scope:CoroutineScope)=runBlocking { withTimeout(5000) { scope.coroutineContext[Job]!!.children.toList().forEach { it.join() } } }
+    @Test fun playbackIdentitySurvivesLateCallbacksButNotSilentStop() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val output = Output()
+        val cache = TtsCache(temporary.newFolder())
+        val streamer = ReplyStreamer(TtsSynthesizer(api { error("fixture synthesis failed") }, cache), output, scope)
+        val settings = object : com.mindtravel.reduction.runtime.config.SettingsGateway {
+            override fun load() = com.mindtravel.reduction.runtime.config.AppSettings(apiKey="fixture", autoSpeak=true, voice="stella")
+        }
+        val controller = SpeechController(settings, streamer, cache, object : com.mindtravel.reduction.runtime.api.events.EventSink {
+            override fun emit(event: com.mindtravel.reduction.runtime.api.events.NativeEvent) {}
+        })
+        val trace = org.json.JSONArray()
+        fun observe(edge: String, expected: String?) {
+            val actual = controller.playingId
+            assertEquals("pet-reply.md $edge", expected, actual)
+            trace.put(JSONObject().put("event", edge).put("state", if (actual == null) "quiet" else "playing"))
+        }
+        fun begin(id: String) {
+            controller.open(id, null) {}
+            controller.push(id, "unfinished")
+            assertNull(controller.playingId)
+            output.started()
+            observe("PA01", id)
+        }
+        try {
+            begin("old")
+            val stale = output.started
+            controller.stop(notify=false)
+            observe("PA03", null)
+            begin("new")
+            stale()
+            observe("PA05", "new")
+            output.completed()
+            observe("PA02", null)
+            begin("failed")
+            controller.close("failed")
+            awaitJobs(scope)
+            observe("PA04", null)
+            val check = ProcessBuilder("node", "pet-playback.mjs", trace.toString()).redirectErrorStream(true).start()
+            assertEquals(check.inputStream.bufferedReader().readText(), 0, check.waitFor())
+        } finally { controller.dispose(); scope.cancel() }
+    }
     @Test fun automaticDeliverySpeechKeepsTheSuppliedConversationOriginInsteadOfTheUiOwnerId() {
         val log=DiagnosticLog(temporary.newFolder());val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
         val output=Output();val cache=TtsCache(temporary.newFolder())

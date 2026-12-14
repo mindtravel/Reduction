@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.plugin.tool.search
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
 import com.mindtravel.reduction.runtime.api.stringOrNull
@@ -8,10 +11,11 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.runtime.api.search.SearchResult>) : ChatTool {
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, resources = setOf(CapabilityResource.NETWORK))
     constructor(searchApi: SearchGateway, apiKey: String) : this({query->searchApi.search(apiKey,query)})
     override val spec = ToolSpec(
         name = "web_search",
-        description = "查找公开网页，返回每个结果的标题、网址、摘要和网页正文。正文是搜索服务读到的原文，可以直接引用；标明「没有读到正文」的结果只有摘要。",
+        description = ModelText.text("tool/web_search/description"),
         parameterName = "query",
         parameterDescription = "搜索关键词，1 到 128 个字符"
     )

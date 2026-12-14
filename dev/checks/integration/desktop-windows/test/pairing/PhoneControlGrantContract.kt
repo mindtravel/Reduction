@@ -28,7 +28,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     packages.install(manifest,false)
     packages.enable("ext-phone-parity",true)
     fun open() = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
-        diagnosticLog={diagnostics},packages=packages, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
+        diagnosticLog={diagnostics}, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
             views++
             when (action) {
                 "chief-question-scope" -> workspace

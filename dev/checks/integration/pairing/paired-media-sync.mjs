@@ -341,9 +341,10 @@ async function checkSettingsUi() {
   assert.equal(await phone('document.getElementById("autoSpeakInput").checked'), !original);
   await language('en');
   await until('English settings', () => phone('document.getElementById("settingsTitle").textContent.trim() === "Settings"'));
-  assert.deepEqual(await roleLabels(), ['Assistant · Reporting and chat', 'Chief · Workspace management', 'Staff · Execution']);
+  assert.deepEqual(await roleLabels(), ['Assistant · Chat and dispatch', 'Worker · Does the work']);
   assert.equal(await phone('document.getElementById("assistantName").value'), '中文 fixture');
-  assert.equal(await phone('document.getElementById("petLongPress").value'), 'show-tools');
+  assert.equal(await phone('document.getElementById("petLongPress").value'),
+    (await phone('JSON.parse(Android.getPetLongPressSettings())')).selected);
   assert.deepEqual(await phone('Array.from(document.getElementById("petLongPress").options, option => option.value)'),
     (await phone('JSON.parse(Android.getPetLongPressSettings())')).options.map(option=>option.id));
   await phone(`(() => {
@@ -381,7 +382,7 @@ async function checkSettingsUi() {
   assert.equal(await phone('document.getElementById("autoSpeakInput").checked'), !original);
   await language('zh');
   await until('Chinese settings', () => phone('document.getElementById("settingsTitle").textContent.trim() === "设置"'));
-  assert.deepEqual(await roleLabels(), ['助手 · 汇报和对话', '主管 · 总管工作区', '员工 · 执行']);
+  assert.deepEqual(await roleLabels(), ['助手 · 对话和派活', '执行者 · 动手做事']);
   assert.equal(await phone('JSON.parse(Android.loadAppearance()).language.value'), 'zh');
   console.log('PASS Android settings switched Chinese and English, preserved the typed name and saved the voice toggle across activity restart');
 
@@ -616,10 +617,10 @@ async function checkSync() {
           await fs.mkdir(workspace);
           const settings = JSON.parse(await desktop('loadSettings', []));
           settings.agentDirectories = [{projectId:project, path:workspace, writable:false}];
-          settings.roleModels.orchestrator.plugin = 'dot-sol';
+          settings.roleModels.assistant.plugin = 'dot-sol';
           settings.autoSpeak = false;
           assert(await desktop('saveSettings', [JSON.stringify(settings)]));
-          assert(await phone('(() => {const s=JSON.parse(Android.loadSettings());s.roleModels.orchestrator.plugin="dot-sol";return Android.saveSettings(JSON.stringify(s));})()'));
+          assert(await phone('(() => {const s=JSON.parse(Android.loadSettings());s.roleModels.assistant.plugin="dot-sol";return Android.saveSettings(JSON.stringify(s));})()'));
           const asked = await send('@' + project + ' 核对隔离验收样本');
           assert.match(asked.text||'',/^使用哪份验收样本？$/,asked.error);
           const questions = async () => {

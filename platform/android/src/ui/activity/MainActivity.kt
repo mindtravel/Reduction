@@ -64,13 +64,16 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
     private var launcherEntry = false
     private var petPromptShown = false
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var micCallback: ((Boolean) -> Unit)? = null
+    private val micCallbacks = mutableListOf<(Boolean) -> Unit>()
+    private var micPermissionPending = false
     private var bluetoothCallback: ((Boolean) -> Unit)? = null
 
     private val micPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            micCallback?.invoke(granted)
-            micCallback = null
+            val callbacks = micCallbacks.toList()
+            micCallbacks.clear()
+            micPermissionPending = false
+            callbacks.forEach { it(granted) }
         }
 
     private val updateInstaller =
@@ -294,8 +297,11 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
                 callback(true)
                 return@runOnUiThread
             }
-            micCallback = callback
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            micCallbacks += callback
+            if (!micPermissionPending) {
+                micPermissionPending = true
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
     }
 
@@ -458,7 +464,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
         if (Settings.canDrawOverlays(this)) return
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("桌宠")
-            .setMessage("允许 Reduction 显示在其他应用上层后，桌宠会浮在屏幕上：单击输入，双击看卡片。长按拖到语音或截屏，停稳后松手选中。")
+            .setMessage("允许 Reduction 显示在其他应用上层后，桌宠会浮在屏幕上：单击输入，双击看卡片。默认按住说话，松开发送，上滑取消，横滑附图。从右侧拉出菜单可单独截屏。")
             .setPositiveButton("去授权") { _, _ -> askToAllowOverlay() }
             .setNegativeButton("稍后", null)
             .show()

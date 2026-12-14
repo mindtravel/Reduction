@@ -109,25 +109,23 @@ class LiveConversationTest {
     }
 
     @Test
-    fun readsToolCallsFromTheRetainedModelResponseData() {
+    fun readsTheMasterSessionsToolCallsAndAttributesTheNewOnesToTheTurn() {
         val directory = Files.createTempDirectory("live-tools-").toFile()
         val log = DiagnosticLog(directory)
         try {
-            val trace = "live-tools-trace"
-            // Recorded shape from a real model.response: the envelope keeps the stream rows in dataRef.
-            val data = JSONObject(
-                """
-                {"boundary":"gateway.output","events":[
-                  {"sequence":1,"elapsedNs":10,"type":"tool_call_delta","index":0,"callId":"call_0_read","name":"read_card","arguments":"{\"card_ref\":\"报销流程\"}"},
-                  {"sequence":2,"elapsedNs":20,"type":"tool_call_delta","index":0,"arguments":""},
-                  {"sequence":3,"elapsedNs":30,"type":"finished","reason":"tool_calls"}
-                ],"content":"","streamComplete":true,"doneObserved":true,"elapsedNs":40}
-                """.trimIndent(),
-            )
-            log.context(trace, "model", JSONObject().put("requestId", "request-1").put("model", "deepseek-flash")
-                .put("provider", "deepseek").put("providerVersion", "fixture").put("adapterVersion", "fixture"))
-                .event("model.response", data, "ok", eventId = "response-1")
-            assertEquals(listOf("read_card"), AssistantTurnTools.read(log, trace))
+            fun started(session: String, id: String, tool: String) =
+                log.context("trace-$session", "workspace", JSONObject().put("sessionId", session))
+                    .event("workspace.tool.started", JSONObject().put("call", JSONObject().put("id", id)
+                        .put("function", JSONObject().put("name", tool).put("arguments", "{}"))), eventId = id)
+            started("orchestrator-1", "call-1", "search_cards")
+            started("worker-1", "call-2", "card")
+            val first = AssistantTurnTools.read(log)
+            assertEquals(listOf("search_cards"), first)
+            // Between two user turns the master reads the worker's result back; the next turn relies on it.
+            started("orchestrator-1", "call-3", "read_card")
+            started("orchestrator-1", "call-4", "search_cards")
+            assertEquals(listOf("read_card", "search_cards"),
+                AssistantTurnTools.since(first, AssistantTurnTools.read(log)).sorted())
         } finally {
             log.close()
             directory.deleteRecursively()

@@ -32,7 +32,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `app/desktop-host/src/http/DesktopHttpRoutes.kt` | B | HTTP path shared with deployed desktop/phone clients. |
 | `app/desktop-host/src/integrations/ZhihuStaffMcp.kt` | A | Historical session/endpoint retained for already-registered clients; no current launcher is renamed. |
 | `app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt` | B | paired-phone operation name. |
-| `app/desktop-host/test/host/ProfileTemplateTest.kt` | B | Fixture writes the version-1 tools.json shape this release still emits for Stable. |
+| `app/desktop-common/test/host/ProfileTemplateTest.kt` | B | Fixture writes the version-1 tools.json shape this release still emits for Stable. |
 | `build.gradle.kts` | A | Build comment explaining an already-archived legacy harness. |
 | `data/src/storage/library/PersonalTypes.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `data/src/storage/library/RoleNameMigration.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
@@ -77,9 +77,8 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/integration/task-management/README.md` | A | Sealed historical test name recorded as evidence; renaming it would falsify the record. |
 | `dev/checks/integration/workspace-tool-wire.mjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/integration/workspace-tool-wire.test.mjs` | B | wire actor/route value mirrored by fixtures. |
-| `dev/checks/platform/windows/PetReplyCheck.cs` | B | served web-bundle filename/selector kept for installed clients. |
+| `dev/checks/plugin/standard/ui/divider-contract.mjs` | B | Desktop phone assistant status endpoint in the UI fixture. |
 | `dev/checks/platform/windows/camera-debug.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/capability-packages.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/card-cli.cjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/card-delivery-links.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/card-organization-approval.cjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
@@ -107,19 +106,13 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/windows-microphones-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/windows-settings-upgrade.ps1` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/windows-workspace-upgrade.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/workspace-attempt-history.cjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/platform/windows/workspace-dag.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored result id prefix; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-delivery-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-dot-budget.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/workspace-folder-handoff.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/workspace-paged-continuation.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/workspace-permissions-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument. |
-| `dev/checks/platform/windows/workspace-shell-permissions-contract.cjs` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/harness/agent-company/management.mjs` | B | wire actor/route value mirrored by fixtures. |
-| `dev/checks/plugin/harness/opencode-entry-contract.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/harness/superagent/README.md` | A | Migration note naming the retired components it replaces. |
-| `dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs` | B | stored result id prefix. |
-| `dev/checks/plugin/harness/test_opencode_harness.py` | B | Asserts the retired stored directory name is not created. |
 | `dev/checks/plugin/model/README.md` | A | Dev note about the already-archived legacy harness and removed observation script. |
 | `dev/checks/plugin/model/model-combinations.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/skill/prompt-pack.test.mjs` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
@@ -148,6 +141,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/maintenance/test_chief_papers.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
 | `dev/release/test_internal_build.py` | B | wire or stored name exercised by fixtures. |
 | `docs/data/storage/card-management.md` | B | HTTP path shared with deployed desktop/phone clients. |
+| `docs/dev/checks/redundancy-audit.md` | A | Read-only audit report cites retired file names while documenting findings. |
 | `docs/logging/diagnostics/README.md` | B | Diagnostic event and field names recorded by older traces. |
 | `docs/overview/engineering-contracts.md` | B | wire or stored name exercised by fixtures. |
 | `docs/overview/mermaid.min.js` | A | Vendored third-party bundle; the English word staff refers to parser threads, not a role. |
@@ -165,8 +159,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `platform/android/test/sync/PhoneTaskAuthorityTest.kt` | B | paired-phone operation name. |
 | `platform/windows/native/pet.cs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `platform/windows/public-sync/README.md` | B | wire or stored name exercised by fixtures. |
-| `platform/windows/src/WindowsAgentLauncher.kt` | A | Historical session/endpoint retained for already-registered clients; no current launcher is renamed. |
-| `platform/windows/src/WindowsAttemptTermination.kt` | B | wire actor/route value mirrored by fixtures. |
 | `plugin/skill/alphaxiv-research/SKILL.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/skill/prompt-pack.json` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `plugin/skill/prompts/roles/staff.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
@@ -178,7 +170,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/skill/prompts/workflow/work.txt` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/skill/src/common/PromptPack.kt` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `plugin/skill/src/jvm/PromptSources.kt` | B | prompt lookup key. |
-| `plugin/skill/src/jvm/WorkerSkillCatalog.kt` | B | prompt lookup key. |
 | `plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt` | B | wire or stored name exercised by fixtures. |
 | `plugin/skill/test/kotlin/harness/prompts/PromptSourcesConfigureTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `plugin/standard/cards/ui/cards.js` | B | stored URL fragment. |
@@ -202,11 +193,9 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/standard/ui/resources/js/app.js` | B | stored URL fragment. |
 | `plugin/standard/ui/resources/js/core/appearance.js` | B | served web-bundle filename/selector kept for installed clients. |
 | `plugin/standard/ui/resources/js/core/workspace-client.js` | B | HTTP path shared with deployed desktop/phone clients. |
-| `runtime/api/src/capability/Capability.kt` | A | Reads the retired actor wire spellings from older clients and traces. |
 | `runtime/api/src/io/RetiredNames.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
 | `runtime/api/src/workflow/PhoneTaskOperations.kt` | B | paired-phone operation name. |
 | `runtime/api/test/workflow/PhoneTaskOperationsTest.kt` | B | paired-phone operation name. |
 | `runtime/permissions/resources/workflow/tools.json` | B | Bundled version-1 tools.json still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys. |
 | `runtime/permissions/src/WorkflowPolicy.kt` | B | wire or stored name exercised by fixtures. |
 | `runtime/permissions/test/workflow/WorkflowPolicyTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
-| `tests/plugin/harness/superagent/panel/superagent-panel-contract.mjs` | B | wire or stored name exercised by fixtures. |

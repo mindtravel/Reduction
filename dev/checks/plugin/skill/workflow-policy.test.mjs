@@ -11,7 +11,9 @@ test('packaged role capabilities match the intended trust boundaries',()=>{
   const roles=JSON.parse(readFileSync(new URL('tools.json',policy),'utf8'));
   assert.deepEqual(roles.assistant,['delegate_task']);
   assert.deepEqual(roles.orchestrator,['web_search']);
-  assert.deepEqual(roles.worker,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover']);
+  assert.deepEqual(roles.worker,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover',
+    'read','shell','bash','card','workspace_summary','subagent','list_agents','send_message','interrupt_agent',
+    'job_list','job_output','job_kill','search_cards','read_card']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);
   assert.deepEqual(roles.windowsApiStaff,['zhihu_cli']);
   assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover','organize_cards']);
@@ -26,6 +28,11 @@ test('all model roles have portable nonempty default prompts',()=>{
     assert(!readdirSync(directory,{recursive:true}).some(name=>/\.(sqlite3?|log|db)$/i.test(name)));
   }
 });
-test('the workspace selection prompt uses the approved sentence',()=>{
-  assert.equal(readFileSync(prompts.get('delegate'),'utf8').trim(),'先根据用户的目标选择负责的工作区。');
+// Prompt wording belongs to the user. Keep the structural contract only: the role must be
+// declared in the manifest, bound to its source file, and packaged as non-empty text.
+test('the workspace selection prompt is declared and packaged as workflow data',()=>{
+  const entry=sourceManifest.workflowPrompts.find(entry=>entry.name==='delegate');
+  assert(entry,'delegate prompt must be declared in the workflow manifest');
+  assert.equal(entry.source,'plugin/skill/prompts/workflow/delegate.txt');
+  assert(readFileSync(prompts.get('delegate'),'utf8').trim().length>0);
 });

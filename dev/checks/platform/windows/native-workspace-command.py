@@ -1,60 +1,71 @@
-"""Exercise the packaged Windows workspace command using isolated, disposable files."""
+"""Exercise the packaged Windows workspace helper using isolated, disposable files.
+
+``ReductionWorkspace.exe`` records the folder grants at settings reconciliation and runs
+each command under a restricted token. Its stdout/stderr are the command's pipes and its
+exit code is the command's exit code.
+
+Shell success, non-zero, timeout, cancellation, Git, real-path read/write, the read-only
+workspace, the loopback network and the card callback live in ``HostCommandContract.java``.
+This file keeps the grant/revoke and restricted-token cases the helper owns.
+"""
 import argparse
 import base64
-import http.server
-import threading
-import uuid
-import contextlib
 import ctypes
-from ctypes import wintypes
+import hashlib
 import json
-import msvcrt
 import os
 from pathlib import Path
-import subprocess
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import uuid
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--shell", type=Path, required=True)
-parser.add_argument("--git", type=Path, required=True)
+parser.add_argument("--git", type=Path)
 parser.add_argument("--trace", type=Path)
 args, remaining = parser.parse_known_args()
-dispatcher = args.shell.resolve() / "workspace_command.py"
-os.environ["REDUCTION_GIT"] = str(args.git.resolve())
-
-if args.trace:
-    # Count real broker content opens and directory enumerations. The Git executable, PID and Job are real.
-    sys.path.insert(0, str(dispatcher.parent))
-    import workspace_command
-    import workspace_stage
-    data = json.loads(sys.stdin.buffer.readline())
-    roots = [Path(m["path"]) for m in data["mounts"]]
-    opened, enumerated = [], []
-    checked_file = workspace_stage.checked_file
-    def watched(path):
-        return isinstance(path, (str, os.PathLike)) and any(Path(path).is_relative_to(root) for root in roots)
-    @contextlib.contextmanager
-    def observed_file(path):
-        if watched(path):
-            opened.append(str(path))
-        with checked_file(path) as stream:
-            yield stream
-    workspace_stage.checked_file = observed_file
-    def audit(event, values):
-        if event in ("os.listdir", "os.scandir") and watched(values[0]):
-            enumerated.append(str(values[0]))
-        if event == "open" and watched(values[0]):
-            opened.append(str(values[0]))
-    sys.addaudithook(audit)
+HELPER = args.shell.resolve() / "ReductionWorkspace.exe"
+def _run(op, request, cancel_marker=None, timeout=30):
+    """Send one control request and return (exit code, stdout bytes, stderr bytes)."""
+    child = subprocess.Popen([str(HELPER), op], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = [], []
+    readers = [
+        threading.Thread(target=lambda: out.append(child.stdout.read())),
+        threading.Thread(target=lambda: err.append(child.stderr.read())),
+    ]
+    for reader in readers:
+        reader.start()
+    child.stdin.write(json.dumps(request).encode() + b"\n")
+    child.stdin.flush()
+    if cancel_marker is not None:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not Path(cancel_marker).exists() and child.poll() is None:
+            time.sleep(0.02)
+        child.stdin.close()
     try:
-        print(json.dumps(workspace_command.run(data)))
+        code = child.wait(timeout=timeout)
     finally:
-        args.trace.write_text(json.dumps(dict(opens=opened, enumerations=enumerated)), encoding="utf-8")
-    sys.exit(0)
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        try:
+            child.stdin.close()
+        except OSError:
+            pass
+        for reader in readers:
+            reader.join(5)
+        for stream in (child.stdout, child.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    return code, (out[0] if out else b""), (err[0] if err else b"")
 
 
 class NativeWorkspaceContract(unittest.TestCase):
@@ -62,6 +73,12 @@ class NativeWorkspaceContract(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.base = Path(folder.name).resolve()
+        # Python's tempfile creates an OWNER RIGHTS-only DACL. A real user folder carries the
+        # user's ACE, and the restricted token reads through that; give the fixture the same shape.
+        icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
+        user = os.environ.get("USERDOMAIN", "") + "\\" + os.environ.get("USERNAME", "")
+        subprocess.run([icacls, str(self.base), "/grant", user + ":(OI)(CI)F"], check=True,
+                       stdout=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         self.work = self.base / "工单"
         self.work.mkdir()
         self.readonly = self.base / "read only"
@@ -70,291 +87,270 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.private.mkdir()
         (self.private / "only.txt").write_text("excluded")
         (self.readonly / "only.txt").write_text("readable")
+        self.workspace = self.base / "主工作区"
+        self.workspace.mkdir()
+        (self.workspace / "alpha.txt").write_text("alpha", encoding="utf-8")
+        self.also = self.base / "旁 边"
+        self.also.mkdir()
+        (self.also / "beta.txt").write_text("beta", encoding="utf-8")
+        self.state = self.base / "state"
+        self.state.mkdir()
+        self.input = self.state / ".shell-input-1"
+        self.input.mkdir()
 
-    def command(self, argv, env=None, cwd=None, cancel=False, timeout=8000, entry=dispatcher, mounts=None, trace=None):
-        request = dict(argv=argv, cwd=str(cwd or self.work), environment=env or {},
-                       mounts=mounts or [dict(path=str(self.work), writable=True),
-                               dict(path=str(self.readonly), writable=False)],
-                       excluded=[str(self.private)], timeoutMs=timeout)
-        launcher = [__file__, "--shell", args.shell, "--git", args.git, "--trace", trace] if trace else [entry]
-        child = subprocess.Popen([sys.executable, "-I", "-B", *launcher], stdin=subprocess.PIPE,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            child.stdin.write(json.dumps(request).encode() + b"\n")
-            child.stdin.flush()
-            if cancel:
-                # Wait for the native process to start before revoking the grant.
-                deadline = time.monotonic() + 12
-                filter_child = f"ParentProcessId={child.pid} AND Name='ReductionWorkspace.exe'"
-                query = f'Get-CimInstance Win32_Process -Filter "{filter_child}" | Select-Object -ExpandProperty CommandLine'
-                powershell = Path(os.environ["SystemRoot"], "System32/WindowsPowerShell/v1.0/powershell.exe")
-                while time.monotonic() < deadline:
-                    row = subprocess.check_output([powershell, "-NoProfile", "-NonInteractive", "-Command", query])
-                    if b"run-spec" in row:
-                        break
-                    time.sleep(0.05)
-                else:
-                    self.fail("The native command never reached its AppContainer job")
-                child.stdin.close()
-            child.wait(timeout=20)
-            out, err = child.stdout.read(), child.stderr.read()
-            if child.returncode:
-                raise RuntimeError(err.decode("utf-8", "replace"))
-            receipt = json.loads(out)
-            self.assertTrue(receipt["treeExited"])
-            self.assertTrue(receipt["pids"])
-            return receipt
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-            child.stdin.close()
-            child.stdout.close()
-            child.stderr.close()
+    # ---- Stable capability identity of a real path ----
 
-    def test_git_verifies_both_roots_and_reports_local_credentials(self):
-        ticket = self.work / "ticket"
-        ticket.mkdir()
-        argv = ["reduction-verify-git", str(self.work), "write"]
-        empty = self.command(argv, cwd=ticket)
-        self.assertEqual(empty["exitCode"], 1)
-        for root in (self.work, ticket):
-            self.assertTrue((root / ".git/HEAD").is_file())
-        with (ticket / ".git/config").open("a") as stream:
-            stream.write("\n[credential]\n helper = example\n")
-        credential = self.command(argv, cwd=ticket)
-        self.assertEqual(credential["exitCode"], 0)
-        self.assertEqual(base64.b64decode(credential["stdout"]), b"local\0credential.helper\nexample\0")
+    def sid_for(self, path):
+        digest = hashlib.sha256(str(Path(path).resolve()).lower().encode("utf-8")).digest()
+        parts = [int.from_bytes(digest[index:index + 4], "little") for index in (0, 4, 8, 12)]
+        return "S-1-5-21-" + "-".join(str(part) for part in parts)
 
-    def test_git_verification_can_run_without_a_shell_binary(self):
-        git_only = self.base / "git-only"
-        git_only.mkdir()
-        for name in ("workspace_command.py", "workspace_stage.py", "ReductionWorkspace.exe"):
-            shutil.copy2(dispatcher.parent / name, git_only / name)
-        verified = self.command(["reduction-verify-git", str(self.work), "write"],
-                                entry=git_only / dispatcher.name)
-        self.assertEqual(verified["exitCode"], 1)
-        self.assertTrue((self.work / ".git/HEAD").exists())
-
-    def test_git_verification_never_reads_or_enumerates_large_project_contents(self):
-        size = 17 << 30
-        large = self.readonly / "unopened.bin"
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_int64, ctypes.c_void_p, wintypes.DWORD]
-        kernel.SetEndOfFile.argtypes = [wintypes.HANDLE]
-        kernel.GetCompressedFileSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
-        kernel.GetCompressedFileSizeW.restype = wintypes.DWORD
-        with large.open("wb") as file:
-            native = wintypes.HANDLE(msvcrt.get_osfhandle(file.fileno()))
-            returned = wintypes.DWORD()
-            ok = kernel.DeviceIoControl(native,
-                0x900c4, None, 0, None, 0, ctypes.byref(returned), None)  # FSCTL_SET_SPARSE
-            self.assertTrue(ok, "The fixture requires an NTFS sparse file")
-            # Windows CRT truncate may fill the extension with zeros even after FSCTL_SET_SPARSE.
-            for logical_size in (1 << 20, size):
-                self.assertTrue(kernel.SetFilePointerEx(native, logical_size, None, 0))
-                self.assertTrue(kernel.SetEndOfFile(native))
-                high = wintypes.DWORD()
-                low = kernel.GetCompressedFileSizeW(str(large), ctypes.byref(high))
-                self.assertLess((high.value << 32) | low, 1 << 20)
-        self.assertEqual(large.stat().st_size, size)
-        self.assertTrue(large.stat().st_file_attributes & 0x200)
-
-        ticket = self.work / "ticket"
-        ticket.mkdir()
-        # A read attempt on the 17-GiB fixture immediately fails on the exclusive file handle.
-        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-        kernel.CreateFileW.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel.CreateFileW(str(large), 0x80000000, 0, None, 3, 0, None)
-        self.assertNotEqual(handle, ctypes.c_void_p(-1).value)
-        self.addCleanup(kernel.CloseHandle, handle)
-
-        for mode in ("read", "write", "reuse"):
-            writable = mode != "read"
-            mounts = [dict(path=str(self.work), writable=True), dict(path=str(self.readonly), writable=writable)]
-            report = self.base / (mode + ".json")
-            prior = (ticket / ".git/HEAD").stat().st_ino if mode != "read" else None
-            rec = self.command(["reduction-verify-git", str(self.readonly), "write" if writable else "read"],
-                               cwd=ticket, mounts=mounts, trace=report)
-            self.assertEqual(rec["exitCode"], 1, rec)
-            self.assertTrue((ticket / ".git/HEAD").is_file())
-            if prior is not None:
-                self.assertEqual((ticket / ".git/HEAD").stat().st_ino, prior)
-            self.assertEqual((self.readonly / ".git/HEAD").is_file(), writable)
-            observed = json.loads(report.read_text(encoding="utf-8"))
-            self.assertEqual(observed["enumerations"], [])
-            content = [p for p in observed["opens"] if ".git" not in Path(p).parts]
-            self.assertEqual(content, [], observed)
-            if mode == "read":
-                self.assertFalse(any(Path(p).is_relative_to(self.readonly) for p in observed["opens"]))
-            print(f"{mode}: {size} logical bytes, {len(content)} body opens, 0 enumerations, "
-                  f"{len(observed['opens'])} Git metadata opens, {len(rec['pids'])} observed PIDs")
-
-    def test_included_ticket_credentials_are_verified(self):
-        argv = ["reduction-verify-git", str(self.work), "write"]
-        self.assertEqual(self.command(argv)["exitCode"], 1)
-        with (self.work / ".git/config").open("a") as config:
-            config.write("\n[include]\n path = credential.cfg\n")
-        (self.work / ".git/credential.cfg").write_text("[http]\n extraHeader = synthetic\n")
-        rec = self.command(argv)
-        self.assertEqual(rec["exitCode"], 0, rec)
-        self.assertIn(b"local\0http.extraheader\nsynthetic\0", base64.b64decode(rec["stdout"]))
-
-    def test_linked_ticket_reads_worktree_scoped_credentials(self):
-        git = str(args.git.resolve())
-        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "NUL"}
-        def run(*arguments):
-            subprocess.run([git, *arguments], check=True, capture_output=True, env=env)
-        run("init", "--quiet", "--template=", str(self.readonly))
-        run("-C", str(self.readonly), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-            "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "fixture")
-        ticket = self.work / "linked-ticket"
-        run("-C", str(self.readonly), "worktree", "add", "--quiet", "--detach", str(ticket), "HEAD")
-        run("-C", str(self.readonly), "config", "extensions.worktreeConfig", "true")
-        run("-C", str(ticket), "config", "--worktree", "credential.helper", "synthetic")
-        pointer = (ticket / ".git").read_bytes()
-        rec = self.command(["reduction-verify-git", str(self.readonly), "read"], cwd=ticket)
-        self.assertEqual(rec["exitCode"], 0, rec)
-        self.assertIn(b"worktree\0credential.helper\nsynthetic\0", base64.b64decode(rec["stdout"]))
-        self.assertEqual((ticket / ".git").read_bytes(), pointer)
-
-    def test_excluded_config_and_readonly_initialization_are_denied(self):
-        argv = ["reduction-verify-git", str(self.work), "write"]
-        self.assertEqual(self.command(argv)["exitCode"], 1)
-        with (self.work / ".git/config").open("a") as config:
-            config.write("\n[include]\n path = ../private/only.txt\n")
-        with self.assertRaisesRegex(RuntimeError, "excluded"):
-            self.command(argv)
-        with self.assertRaisesRegex(RuntimeError, "current grant"):
-            self.command(["reduction-verify-git", str(self.readonly), "write"])
-        self.assertFalse((self.readonly / ".git").exists())
-
-    def test_metadata_change_or_revocation_invalidates_snapshot(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("workspace_stage", dispatcher.with_name("workspace_stage.py"))
-        stage = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(stage)
-        metadata = self.work / ".git"
-        metadata.mkdir()
-        config = metadata / "config"
-        config.write_bytes(b"[core]\n bare = false\n")
-        active = True
-        def check():
-            if not active:
-                raise InterruptedError("Grant withdrawn")
-        snapshot = stage.GitMetadataMount(self.work, self.base / "metadata-stage", True, set(), check)
-        snapshot.capture(config)
-        config.write_bytes(b"[credential]\n helper = synthetic\n")
-        with self.assertRaisesRegex(ValueError, "Concurrent Git metadata change"):
-            snapshot.changes()
-        active = False
-        with self.assertRaisesRegex(InterruptedError, "Grant withdrawn"):
-            snapshot.changes()
-
-    def test_writable_readonly_and_excluded_mounts(self):
-        env = dict(READ_DIR=str(self.readonly))
-        ok = self.command(["/bin/sh", "-ec",
-            'test ! -e private/only.txt && test -f "$READ_DIR/only.txt" && printf completed > result'], env)
-        self.assertEqual(ok["exitCode"], 0, ok)
-        self.assertEqual((self.work / "result").read_text(), "completed")
-        denied = self.command(["/bin/sh", "-ec", 'printf modified > "$READ_DIR/only.txt"'], env)
-        self.assertNotEqual(denied["exitCode"], 0)
-        self.assertEqual((self.readonly / "only.txt").read_text(), "readable")
-
-    def test_cancelled_work_is_not_published(self):
-        result = self.command(["/bin/sh", "-ec", "echo pending > transient; while :; do :; done"], cancel=True)
-        self.assertTrue(result["cancelled"])
-        self.assertFalse((self.work / "transient").exists())
-
-    def test_interrupted_publication_restores_previous_file_bytes(self):
-        import importlib.util
-        module = importlib.util.spec_from_file_location("workspace_stage", dispatcher.with_name("workspace_stage.py"))
-        stage = importlib.util.module_from_spec(module)
-        module.loader.exec_module(stage)
-        first, second = self.work / "first.txt", self.work / "second.txt"
-        for item in (first, second):
-            item.write_bytes(b"original")
-        def check():
-            if first.read_bytes() == b"after":
-                raise InterruptedError("Grant revoked during publication")
-        snapshot = stage.Mount(self.work, self.base / "staged", True, {self.private}, check)
-        for item in (first, second):
-            (snapshot.stage / item.name).write_bytes(b"after")
-        with self.assertRaisesRegex(InterruptedError, "Grant revoked"):
-            stage.publish_all([(snapshot, *snapshot.changes())], self.base / "backups")
-        self.assertEqual(first.read_bytes(), b"original")
-        self.assertEqual(second.read_bytes(), b"original")
-
-    def test_native_job_denies_loopback_and_owns_no_live_process_after_exit(self):
-        hits = []
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                hits.append(self.path)
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"reachable")
-
-            def log_message(self, *_):
-                pass
-
-        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        helper = dispatcher.with_name("ReductionWorkspace.exe")
-        applet = self.work / "busybox.exe"
-        shutil.copyfile(dispatcher.with_name("busybox.exe"), applet)
-        url = f"http://127.0.0.1:{server.server_port}"
-        args = ["wget", "-Y", "off", "-q", "-O", "-"]
-        control = subprocess.run([applet, *args, url + "/control"], capture_output=True, timeout=8)
-        self.assertEqual(control.stdout, b"reachable", control.stderr)
-        identity = str(uuid.uuid4())
-        sid = subprocess.check_output([helper, "--sid", identity], text=True).strip()
+    def acl(self, path):
         icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
-        subprocess.run([icacls, self.work, "/grant", "*" + sid + ":(OI)(CI)RX"],
-                       check=True, stdout=subprocess.DEVNULL)
-        with subprocess.Popen([helper, "run", identity, "6000", self.work, applet, *args, url + "/job"],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
-            try:
-                child.wait(timeout=15)
-                self.assertEqual(child.returncode, 0, child.stderr.read())
-                receipt = json.load(child.stdout)
-            finally:
-                if child.poll() is None:
-                    child.kill()
-                    child.wait()
-        self.assertTrue(receipt["treeExited"])
-        self.assertFalse(receipt["cancelled"])
-        self.assertNotEqual(receipt["exitCode"], 0)
-        self.assertTrue(hits)
-        self.assertEqual(set(hits), {"/control"})
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        for pid in receipt["pids"]:
-            handle = kernel.OpenProcess(0x100000, False, pid)
-            if handle:
-                try:
-                    self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0, f"Job PID {pid} is still active")
-                finally:
-                    kernel.CloseHandle(handle)
-            else:
-                self.assertEqual(ctypes.get_last_error(), 87, f"Could not verify job PID {pid}")
+        return subprocess.check_output([icacls, str(path)], text=True)
 
-    def test_multicommand_preserves_child_launch_diagnostic(self):
-        result = self.command(["/bin/sh", "-ec", "git --version; echo completed"])
-        if result["exitCode"] == 0:
-            self.assertIn(b"git version", base64.b64decode(result["stdout"]))
-            self.assertIn(b"completed", base64.b64decode(result["stdout"]))
-        else:
-            self.assertIn(b"unable to spawn shell", base64.b64decode(result["stderr"]))
-            self.assertNotIn(b"completed", base64.b64decode(result["stdout"]))
+    def reconcile(self, roots, private=None):
+        request = {"op": "reconcile", "stateRoot": str(self.state),
+                   "roots": roots, "privatePaths": private or []}
+        code, out, err = _run("reconcile", request)
+        self.assertEqual(0, code, err.decode("utf-8", "replace"))
+        return json.loads(out) if out.strip() else {}
+
+    def execute(self, command, cwd=None, writable=None, environment=None,
+                timeout_ms=20000, cancel_marker=None):
+        writable = writable if writable is not None else [str(self.workspace), str(self.work)]
+        request = {"op": "execute", "cwd": str(cwd or self.workspace),
+                   "argv": ["/bin/sh", "-c", command], "environment": environment or {},
+                   "timeoutMs": timeout_ms, "outputLimitBytes": 1048576,
+                   "writable": writable, "stateRoot": str(self.state),
+                   "bin": str(self.state / "bin"), "scratch": str(self.work / ".tmp")}
+        return _run("execute", request, cancel_marker=cancel_marker)
+
+    def shell(self, command, **options):
+        code, out, err = self.execute(command, **options)
+        self.assertEqual(0, code, err.decode("utf-8", "replace"))
+        return (out + err).decode("utf-8", "replace")
+
+    # ---- restricted-token grant and command cases through the helper ----
+
+    def protected_child(self):
+        # Simulate a protected system file inside a read-only drive, entirely in the fixture.
+        child = self.readonly / "protected.txt"
+        child.write_bytes(b"original")
+        # Generic read also asks for READ_CONTROL. Keep the original handle for verification.
+        original = child.open("rb")
+        self.addCleanup(original.close)
+        acl = Path(os.environ["SystemRoot"], "System32/icacls.exe")
+        subprocess.run([acl, str(child), "/deny", "*S-1-3-4:(RC)"], check=True,
+                       stdout=subprocess.DEVNULL)
+        self.assertNotEqual(0, subprocess.run([acl, str(child)], capture_output=True).returncode)
+        return original
+
+    def test_readonly_root_with_unreadable_child_does_not_block_registration(self):
+        original = self.protected_child()
+        roots = [{"path": str(self.readonly), "writable": False},
+                 {"path": str(self.workspace), "writable": True},
+                 {"path": str(self.work), "writable": True}]
+        self.reconcile(roots)
+        manifest = json.loads((self.state / "grants.json").read_text(encoding="utf-8"))
+        self.assertIn(str(self.workspace), manifest["verified"], "windows-workspace-sandbox.md WW01")
+        self.shell("printf saved > proof.txt")
+        self.reconcile(roots[2:])
+        code, _, _ = self.execute("printf changed > proof.txt")
+        self.assertNotEqual(0, code, "windows-workspace-sandbox.md WW09")
+        self.assertEqual(b"saved", (self.workspace / "proof.txt").read_bytes())
+        self.assertEqual(b"original", original.read())
+
+    def test_readonly_drive_with_project_and_ticket_survives_restart_and_revocation(self):
+        original = self.protected_child()
+        project = self.readonly / "项目 A"
+        project.mkdir()
+        draft = self.work / "ticket-1"
+        draft.mkdir()
+        roots = [{"path": str(self.readonly), "writable": False},
+                 {"path": str(project), "writable": True},
+                 {"path": str(self.work), "writable": True, "draftParent": True}]
+        self.reconcile(roots)
+        registration = {"op": "register-draft", "stateRoot": str(self.state), "cwd": str(draft)}
+        code, _, err = _run("register-draft", registration)
+        self.assertEqual(0, code, err)
+        self.reconcile(roots)  # Fresh helper reopens the persisted grants.
+        self.work = draft
+        access = dict(cwd=project, writable=[str(project), str(draft)])
+        self.shell('printf saved > result && printf draft > "' + draft.as_posix() + '/note"', **access)
+        self.assertEqual(b"draft", (draft / "note").read_bytes())
+        self.assertNotEqual(0, self.execute("printf leaked > ../outside", **access)[0])
+        self.assertFalse((self.readonly / "outside").exists())
+        self.reconcile([roots[0]])
+        self.assertEqual(125, _run("register-draft", registration)[0])
+        self.assertNotEqual(0, self.execute("printf changed > result", **access)[0])
+        self.assertEqual(b"saved", (project / "result").read_bytes())
+        self.assertEqual(b"original", original.read())
+
+    def test_readonly_child_becomes_writable_only_after_explicit_change(self):
+        child = self.workspace / "reference"
+        child.mkdir()
+        note = child / "note"
+        note.write_bytes(b"baseline")
+        roots = [{"path": str(self.workspace), "writable": True},
+                 {"path": str(self.work), "writable": True},
+                 {"path": str(child), "writable": False}]
+        self.reconcile(roots)
+        self.shell("printf ok > own")
+        self.assertNotEqual(0, self.execute("printf leaked > reference/note")[0])
+        self.assertEqual(b"baseline", note.read_bytes())
+        self.reconcile(roots[:2])
+        self.shell("printf changed > reference/note")
+        self.assertEqual(b"changed", note.read_bytes())
+        self.reconcile(roots)
+        self.assertNotEqual(0, self.execute("printf leaked > reference/note")[0])
+        self.assertEqual(b"changed", note.read_bytes())
+
+    def test_repeat_reconcile_keeps_existing_grant_without_acl_rewrite(self):
+        # Watch only security changes. The registration probe may create/delete its own file.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        watch = kernel.FindFirstChangeNotificationW
+        watch.argtypes = (ctypes.c_wchar_p, ctypes.c_int, ctypes.c_uint)
+        watch.restype = ctypes.c_void_p
+        handle = watch(str(self.base), False, 0x100)  # FILE_NOTIFY_CHANGE_SECURITY
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        notification = ctypes.c_void_p(handle)
+        self.addCleanup(kernel.FindCloseChangeNotification, notification)
+        roots = [{"path": str(self.workspace), "writable": True}]
+        self.reconcile(roots)
+        self.assertEqual(0, kernel.WaitForSingleObject(notification, 2000), "WW01 no ACL change")
+        self.assertTrue(kernel.FindNextChangeNotification(notification))
+        self.reconcile(roots)
+        self.assertEqual(258, kernel.WaitForSingleObject(notification, 200),
+                         "windows-workspace-sandbox.md WW06: repeated grant rewrote the ACL")
+        self.assertIn(self.sid_for(self.workspace), self.acl(self.workspace))
+
+    def test_reconcile_registers_and_revokes_without_a_command(self):
+        sid = self.sid_for(self.workspace)
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        self.assertIn(sid, self.acl(self.workspace))
+        self.shell('printf one > "' + str(self.workspace / "one.txt").replace("\\", "/") + '"')
+        self.reconcile([])
+        self.assertNotIn(sid, self.acl(self.workspace))
+        self.assertEqual("one", (self.workspace / "one.txt").read_text(encoding="utf-8"))
+        self.assertEqual([], json.loads((self.state / "grants.json").read_text(encoding="utf-8"))["roots"])
+
+    def test_ticket_draft_registration_and_revocation(self):
+        draft = self.work / "ticket-a"
+        other = self.work / "ticket-b"
+        draft.mkdir()
+        other.mkdir()
+        sid = self.sid_for(draft)
+
+        def register(path):
+            return _run("register-draft", {"op": "register-draft", "stateRoot": str(self.state),
+                                           "cwd": str(path)})
+
+        traces = [[], []]
+        def observe(index, event, state, expected):
+            traces[index].append({"event": event, "state": state})
+            self.assertEqual(expected, state, "windows-workspace-sandbox.md " + event)
+
+        self.reconcile([{"path": str(self.work), "writable": True}])
+        code, _, err = register(draft)
+        observe(0, "WD02", "Refused" if code == 125 and sid not in self.acl(draft)
+                and json.loads(err)["code"] == "draft_not_authorized" else "Created", "Refused")
+        roots = [{"path": str(self.work), "writable": True, "draftParent": True}]
+        self.reconcile(roots)
+        code, _, _ = register(draft)
+        observe(1, "WD01", "Ready" if code == 0 and sid in self.acl(draft) else "Created", "Ready")
+        self.assertEqual(0, register(other)[0])
+        self.reconcile(roots)
+        self.assertIn(sid, self.acl(draft))
+        self.assertEqual(0, register(draft)[0])
+        # The shell receives only this ticket's SID, never the parent's.
+        self.work = draft
+        def write(relative):
+            return self.execute("printf ok > " + relative, cwd=draft, writable=[str(draft)])[0]
+
+        observe(1, "WD03", "Ready" if write("own") == 0 and (draft / "own").read_bytes() == b"ok"
+                else "Refused", "Ready")
+        observe(1, "WD04", "Ready" if write("../ticket-b/foreign") == 1
+                and not (other / "foreign").exists() else "Leaked", "Ready")
+        self.reconcile([])
+        other.rmdir()
+        other.mkdir()
+        self.assertEqual(125, register(other)[0], "windows-workspace-sandbox.md WD05")
+        self.assertNotIn(self.sid_for(other), self.acl(other))
+        observe(1, "WD05", "Revoked" if sid not in self.acl(draft) and write("late") == 1
+                and not (draft / "late").exists() else "Ready", "Revoked")
+        if args.trace:
+            args.trace.write_text(json.dumps(traces), encoding="utf-8")
+
+    def test_readonly_workspace_reads_but_does_not_write(self):
+        self.reconcile([{"path": str(self.workspace), "writable": False},
+                        {"path": str(self.work), "writable": True}])
+        output = self.shell('cat "' + str(self.workspace / "alpha.txt").replace("\\", "/") + '"; '
+                            'printf blocked > "' + str(self.workspace / "blocked.txt").replace("\\", "/") + '" 2>/dev/null && echo WROTE || echo DENIED; '
+                            'printf work > "' + str(self.work / "ok.txt").replace("\\", "/") + '"')
+        self.assertIn("alpha", output)
+        self.assertIn("DENIED", output)
+        self.assertFalse((self.workspace / "blocked.txt").exists())
+        self.assertEqual("work", (self.work / "ok.txt").read_text(encoding="utf-8"))
+
+    def test_host_path_and_packaged_document_conversion(self):
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        tools = self.base / "host tools"
+        tools.mkdir()
+        shutil.copyfile(Path(os.environ["SystemRoot"], "System32/whoami.exe"), tools / "host-probe.exe")
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"PATH": str(tools), "HOST_PRIVATE_VALUE": "must-stay-out"}):
+            expected = subprocess.check_output([tools / "host-probe.exe"]).strip()
+            code, out, err = self.execute('test -z "$HOST_PRIVATE_VALUE" && host-probe.exe')
+            self.assertEqual(0, code, "windows-workspace-sandbox.md WP01 " + repr(err))
+            self.assertEqual(expected, out.strip())
+            self.shell("printf '# Report' | pandoc -f markdown -t html -o result.html")
+            self.assertIn(">Report</h1>", (self.workspace / "result.html").read_text(), "WP02")
+            self.assertNotEqual(0, self.execute('printf x > "' + (tools / "fail").as_posix() + '"')[0])
+            self.assertFalse((tools / "fail").exists(), "WP03")
+
+    def test_outside_read_is_allowed_and_outside_write_is_denied(self):
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("outside-secret", encoding="utf-8")
+        output = self.shell('cat "' + str(outside / "secret.txt").replace("\\", "/") + '"; '
+                            'printf x > "' + str(outside / "blocked.txt").replace("\\", "/") + '" 2>/dev/null && echo WROTE || echo DENIED')
+        self.assertIn("outside-secret", output)
+        self.assertIn("DENIED", output)
+        self.assertFalse((outside / "blocked.txt").exists())
+
+    def test_missing_workspace_is_refused_with_its_path(self):
+        missing = self.base / "gone"
+        code, out, err = self.execute("printf ran", cwd=missing, writable=[str(missing)])
+        self.assertEqual(125, code, err.decode("utf-8", "replace"))
+        receipt = json.loads(err.decode("utf-8", "replace").strip().splitlines()[-1])
+        self.assertEqual("prepare", receipt["stage"])
+        self.assertEqual("folder_missing", receipt["code"])
+        self.assertIn(str(missing), receipt.get("path", ""))
+
+    def test_multicommand_runs_each_child_to_completion(self):
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        output = self.shell("printf first; echo; printf second; echo; echo completed")
+        self.assertIn("first", output)
+        self.assertIn("second", output)
+        self.assertIn("completed", output)
+
+    def test_cancelled_command_tree_exits(self):
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        marker = self.workspace / "started"
+        code, out, err = self.execute(
+            'printf started > "' + str(marker).replace("\\", "/") + '"; while :; do :; done',
+            timeout_ms=60000, cancel_marker=str(marker))
+        self.assertNotEqual(0, code)
+        self.assertTrue(marker.exists())
 
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0], *remaining])
-

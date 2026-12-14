@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.platform.android.pc.ui
 
-import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.config.SettingsGateway
@@ -25,7 +24,6 @@ class PcController(
     private val emitter: EventSink,
     private val scope: CoroutineScope,
     private val verifyRelay: (PcProfile, CancelSignal) -> ComputerAccess,
-    private val updateManifestUrl: String,
     private val configuredProfile: () -> PcProfile = {
         settingsRepository.load().let { PcProfile(it.pcHost, it.pcPort, it.pcUser) }
     },
@@ -36,9 +34,9 @@ class PcController(
     private val retryDelayMs: Long = 5_000,
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 ) {
-    /** Called when the computer reports a newer version. Set by whoever can act on it. */
+    /** Called whenever the paired computer has just been verified. */
     @Volatile
-    var onUpdateSignal: () -> Unit = {}
+    var onVerified: () -> Unit = {}
     var onConnectionReady: () -> Unit = {}
 
 
@@ -59,10 +57,6 @@ class PcController(
 
     @Volatile
     private var connectionState = "disconnected"
-
-    private val watchLock = Any()
-    private var watch: AutoCloseable? = null
-    private var watchStarting = false
 
     @Synchronized fun state(): String {
         if (!connectionAllowed) return "stopped"
@@ -100,17 +94,11 @@ class PcController(
     }
 
     private fun setState(next: String) {
-        if (connectionState == next) {
-            if (next == "connected") startConnectedWork()
-            return
-        }
+        if (connectionState == next) return
         connectionState = next
-        when (next) {
-            "connected" -> {
-                startConnectedWork()
-                onConnectionReady()
-            }
-            "disconnected", "unavailable", "stopped", "pairing-required", "authorization-required" -> stopWatch()
+        if (next == "connected") {
+            onConnectionReady()
+            onVerified()
         }
         emitter.onPcConnection(next)
     }
@@ -314,31 +302,6 @@ class PcController(
         startConnection(requestId)
     }
 
-    fun exec(requestId: String, command: String) {
-        if (command.isBlank()) {
-            emitter.onPcError(requestId, "命令为空")
-            return
-        }
-        val profile = profile()
-        val generation = generation(profile)
-        if (profile.syncOnly) { emitter.onPcError(requestId, "该账号只支持同步"); return }
-        Logs.add("PC SSH exec length=${command.length}")
-        emitter.onPcStatus(requestId, "执行中…")
-        scope.launch(ioDispatcher) {
-            runCatching { pcGateway.exec(profile, command) }
-                .onSuccess {
-                    emitter.onPcExec(requestId, it)
-                }
-                .onFailure {
-                    if (it is com.mindtravel.reduction.runtime.api.pc.PcTransportException ||
-                        it is com.mindtravel.reduction.runtime.api.NetworkException || it is java.io.IOException) {
-                        requestFailed(profile, generation, it)
-                    }
-                    emitter.onPcError(requestId, it.message ?: "命令执行失败")
-                }
-        }
-    }
-
     fun confirmHostKey(requestId: String, profile: PcProfile, expected: String) {
         scope.launch(Dispatchers.IO) {
             runCatching { pcGateway.confirmHostKey(profile, expected) }
@@ -356,65 +319,8 @@ class PcController(
         abandonCheck()
         monitor?.cancel()
         monitor = null
-        stopWatch()
         try { pcGateway.close() } finally { setState("stopped") }
     }
-
-    /** Everything that runs for as long as the computer is reachable. Safe to call again. */
-    private var workProfile: PcProfile? = null
-
-    @Synchronized
-    private fun startConnectedWork() {
-        val profile = profile()
-        if (workProfile != profile) {
-            stopWatch()
-            workProfile = profile
-        }
-        if (profile.syncOnly) return
-        startWatch(profile)
-    }
-
-    private fun startWatch(profile: PcProfile) {
-        if (profile.host.isBlank() || profile.user.isBlank()) return
-        synchronized(watchLock) {
-            if (watch != null || watchStarting) return
-            watchStarting = true
-        }
-        scope.launch(Dispatchers.IO) {
-            try {
-                val handle = pcGateway.watchUpdates(profile, updateManifestUrl) { line ->
-                    val code = line.removePrefix("UPDATE ").trim()
-                    if (line.startsWith("UPDATE ") && code.isNotEmpty()) {
-                        Logs.add("PC update signal: $code")
-                        onUpdateSignal()
-                    }
-                }
-                synchronized(watchLock) {
-                    if (connectionState == "connected" && profile() == profile) {
-                        watch = handle
-                    } else {
-                        runCatching { handle.close() }
-                    }
-                }
-            } catch (t: Throwable) {
-                Logs.add("PC update watch failed: ${t.message}")
-            } finally {
-                synchronized(watchLock) { watchStarting = false }
-                val selected = profile()
-                if (connectionState == "connected" && selected != profile) startWatch(selected)
-            }
-        }
-    }
-
-    private fun stopWatch() {
-        val current = synchronized(watchLock) {
-            val active = watch
-            watch = null
-            active
-        }
-        runCatching { current?.close() }
-    }
-
 
     private fun profile(): PcProfile = configuredProfile()
 }

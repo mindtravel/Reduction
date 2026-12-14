@@ -1,5 +1,7 @@
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,11 +10,15 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
+import installed_http_check as httpcheck
 import internal_build as builder
+import run_release_gate
 import source_archive
 from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
 
@@ -20,16 +26,38 @@ from source_archive import inventory, unpack_source, write_ci_inputs, write_sour
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGMUibrDwMDAxMDAwMDAAAAO2gFO12e/OwAAAABJRU5ErkJggg==")
 
 
-def quick_ui_fixture(schema=3):
-    historical = ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility")
-    matrices = {
-        1: historical,
-        2: (*historical, "chat-composer"),
-        3: ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "question-inbox",
-            "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply"),
-    }
+def quick_ui_fixture(schema=None):
+    manifest = builder.quick_stage_manifest()
+    schema = manifest["current"] if schema is None else schema
     return {"schema": schema, "mode": "quick", "status": "passed",
-            "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
+            "stages": [{"id": name, "status": "passed"} for name in manifest["versions"][str(schema)]]}
+
+
+def http_frontend_fixture(jar_sha, assets):
+    return {
+        "schema": 3, "status": "passed", "negativeControl": None, "desktopJarSha256": jar_sha,
+        "assetManifestSha256": httpcheck.manifest_digest(assets),
+        "scenarios": [{
+            "id": "installed-http", "status": "passed",
+            "steps": [{"label": "fixture http check", "status": "passed"}],
+            "assets": assets, "assetManifestSha256": httpcheck.manifest_digest(assets),
+            "settings": {"autoSpeakBefore": True, "autoSpeakAfter": False, "saved": True},
+            "card": {"cardId": "fixture-card", "createdStatus": "created", "savedStatus": "saved",
+                     "path": "regression/path-sample", "resolvedId": "fixture-card", "listed": True,
+                     "seededText": "first body", "editedText": "edited body",
+                     "documentSha256": "a" * 64, "editedDocumentSha256": "b" * 64},
+            "history": {"before": [], "after": [], "reload": [], "ids": []},
+            "reload": {"indexSha256": assets["index.html"], "historySame": True},
+            "host": {"pid": 4321, "ready": True},
+            "shutdown": {"pid": 4321, "state": "gone"},
+        }],
+    }
+
+
+def write_http_evidence(snapshot, distribution, evidence):
+    manifest, jar_sha = httpcheck.write_manifest(snapshot, distribution, evidence)
+    (evidence / "report.json").write_text(json.dumps(http_frontend_fixture(jar_sha, manifest["assets"])))
+    return jar_sha
 
 
 def frontend_fixture(jar_sha, schema=1):
@@ -50,6 +78,14 @@ def frontend_fixture(jar_sha, schema=1):
 
 
 class InternalBuildEnvironmentTest(unittest.TestCase):
+    def test_wsl_build_resets_only_the_windows_module_path(self):
+        with patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu", "PSModulePath": "pwsh7",
+                                    "WSLENV": "PRIVATE/w:PSModulePath/p", "PRIVATE": "secret"}, clear=True):
+            env = builder.build_environment(Path("/candidate/work"), Path("/candidate"))
+        self.assertEqual(env["WSLENV"], "PSModulePath/w")
+        self.assertEqual(env["PSModulePath"], "")
+        self.assertNotIn("PRIVATE", env)
+
     def test_workspace_scope_can_find_user_bus_without_inheriting_credentials(self):
         with patch.dict(os.environ, {
             "XDG_RUNTIME_DIR": "/run/user/1000",
@@ -78,87 +114,53 @@ class FrontendReportTest(unittest.TestCase):
         for scenario in frontend_fixture(self.jar_sha)["scenarios"]:
             (self.evidence / scenario["screenshots"][0]).write_bytes(PNG)
 
-    def test_quick_report_requires_the_complete_passing_matrix(self):
-        passing = quick_ui_fixture()
+    @unittest.skipUnless(shutil.which("node"), "requires Node")
+    def test_pipeline_and_verifier_share_the_one_stage_list(self):
+        manifest = builder.quick_stage_manifest()
+        current = str(manifest["current"])
+        extended = json.loads(json.dumps(manifest))
+        extended["versions"][current] = [*manifest["versions"][current], "added-check"]
+        shared = self.root / "ui-stages.json"
+        shared.write_text(json.dumps(extended))
+        pipeline = Path(builder.__file__).resolve().parents[2] / "dev/checks/integration/ui-pipeline.mjs"
+        listed = subprocess.check_output(
+            ["node", str(pipeline), "--list", "--manifest", str(shared)], text=True).split()
+        self.assertEqual(listed, extended["versions"][current])
+
+        passing = {"schema": manifest["current"], "mode": "quick", "status": "passed",
+                   "stages": [{"id": name, "status": "passed"} for name in listed]}
         self.report.write_text(json.dumps(passing))
-        self.assertEqual(builder.verify_quick_report(self.evidence), builder.sha(self.report))
+        self.assertEqual(builder.sha(self.report),
+                         builder.verify_quick_report(self.evidence, manifest_path=shared))
         stages = passing["stages"]
+        # A report that leaves out the added check is as wrong as one with an extra, duplicate or failed check.
         for override in [
-            {"schema": True}, {"mode": "full"}, {"status": "running"}, {"status": "failed"},
-            {"stages": stages[1:]}, {"stages": stages + stages[:1]},
-            {"stages": stages[:-1] + stages[:1]}, {"stages": stages[:-1] + [{"id":"unknown","status":"passed"}]},
-            {"stages": stages[:-1] + [{**stages[-1], "status":"failed"}]}
+            {"stages": [row for row in stages if row["id"] != "added-check"]},
+            {"stages": stages[1:]},
+            {"stages": stages + stages[-1:]},
+            {"stages": stages[:-1] + [{"id": "unknown", "status": "passed"}]},
+            {"stages": stages[:-1] + [{**stages[-1], "status": "failed"}]},
+            {"schema": True}, {"schema": "3"}, {"schema": 3.0}, {"schema": 0}, {"schema": None},
+            {"schema": 3}, {"mode": "full"}, {"status": "running"}, {"status": "failed"},
         ]:
             with self.subTest(override=override):
                 self.report.write_text(json.dumps({**passing, **override}))
                 with self.assertRaises(ValueError):
-                    builder.verify_quick_report(self.evidence)
+                    builder.verify_quick_report(self.evidence, manifest_path=shared)
+        # Order is not part of the contract; membership and uniqueness are.
+        self.report.write_text(json.dumps({**passing, "stages": list(reversed(stages))}))
+        self.assertEqual(builder.sha(self.report),
+                         builder.verify_quick_report(self.evidence, manifest_path=shared))
+
+    def test_quick_report_must_be_a_regular_file(self):
+        passing = quick_ui_fixture()
         real = self.root / "old-report.json"
         real.write_text(json.dumps(passing))
+        self.report.write_text(json.dumps(passing))
         self.report.unlink()
         self.report.symlink_to(real)
         with self.assertRaisesRegex(ValueError, "Missing or linked quick UI report"):
             builder.verify_quick_report(self.evidence)
-
-    def test_sealed_quick_reports_use_only_their_original_schema_matrices(self):
-        for schema in (1, 2):
-            with self.subTest(schema=schema):
-                report = quick_ui_fixture(schema)
-                raw = json.dumps(report, indent=2).encode()
-                self.report.write_bytes(raw)
-                self.assertEqual(builder.verify_quick_report(self.evidence, allow_legacy=True), builder.sha(self.report))
-                self.assertEqual(raw, self.report.read_bytes())  # Reading an archive never rewrites its report.
-                with self.assertRaises(ValueError):
-                    builder.verify_quick_report(self.evidence)
-                stages = report["stages"]
-                for change in [
-                    {"stages": stages[1:]},
-                    {"stages": stages + stages[:1]},
-                    {"stages": stages[:-1] + stages[:1]},
-                    {"stages": stages[:-1] + [{"id": "unknown", "status": "passed"}]},
-                    {"stages": stages[:-1] + [{**stages[-1], "status": "failed"}]},
-                    {"stages": stages + [{"id": "shared-model-settings", "status": "passed"}]},
-                ]:
-                    with self.subTest(change=change):
-                        self.report.write_text(json.dumps({**report, **change}))
-                        with self.assertRaises(ValueError):
-                            builder.verify_quick_report(self.evidence, allow_legacy=True)
-        self.report.write_text(json.dumps(quick_ui_fixture()))
-        with self.assertRaises(ValueError):
-            builder.verify_quick_report(self.evidence, allow_legacy=True)
-
-    def test_current_schema_requires_every_current_stage_and_rejects_a_retired_or_downgraded_matrix(self):
-        current = quick_ui_fixture()
-        for stage in current["stages"]:
-            for mutation in ("missing", "failed", "duplicate"):
-                with self.subTest(stage=stage["id"], mutation=mutation):
-                    report = json.loads(json.dumps(current))
-                    if mutation == "missing":
-                        report["stages"] = [row for row in report["stages"] if row["id"] != stage["id"]]
-                    elif mutation == "failed":
-                        next(row for row in report["stages"] if row["id"] == stage["id"])["status"] = "failed"
-                    else:
-                        report["stages"].append(stage)
-                    self.report.write_text(json.dumps(report))
-                    with self.assertRaises(ValueError):
-                        builder.verify_quick_report(self.evidence)
-        for schema in (1, 2):
-            report = {**quick_ui_fixture(schema), "schema": 3}
-            self.report.write_text(json.dumps(report))
-            with self.assertRaises(ValueError):
-                builder.verify_quick_report(self.evidence)
-        report = json.loads(json.dumps(current))
-        next(row for row in report["stages"] if row["id"] == "shared-model-settings")["id"] = "remote-chief-settings"
-        self.report.write_text(json.dumps(report))
-        with self.assertRaises(ValueError):
-            builder.verify_quick_report(self.evidence)
-        for invalid in (True, "3", 3.0, 0, 4, None):
-            self.report.write_text(json.dumps({**current, "schema": invalid}))
-            with self.assertRaises(ValueError):
-                builder.verify_quick_report(self.evidence)
-        # Historical producers did not promise a stage order; strict membership and uniqueness remain sufficient.
-        self.report.write_text(json.dumps({**current, "stages": list(reversed(current["stages"]))}))
-        self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
 
     def sealed_quick_fixture(self, candidate_schema, report_schema):
         identity = hashlib.sha256(f"sealed-{candidate_schema}-{report_schema}".encode()).hexdigest()
@@ -251,6 +253,42 @@ class FrontendReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "screenshot"):
             verify(current)
 
+    def test_browserless_report_binds_assets_history_and_the_stopped_host(self):
+        assets = {name: hashlib.sha256(name.encode()).hexdigest() for name in httpcheck.ASSETS}
+        manifest = {"schema": 1, "assets": assets, "assetManifestSha256": httpcheck.manifest_digest(assets),
+                    "desktopJarSha256": self.jar_sha}
+        (self.evidence / "asset-manifest.json").write_text(json.dumps(manifest))
+        current = http_frontend_fixture(self.jar_sha, assets)
+        self.report.write_text(json.dumps(current))
+        self.assertEqual(builder.verify_frontend_report(self.evidence, self.jar_sha, require_schema=3),
+                         builder.sha(self.report))
+        command = [sys.executable, "-B", str(Path(builder.__file__).with_name("verify_frontend_report.py")),
+                   "--require-schema", "3", "--evidence", str(self.evidence), "--jar", str(self.jar)]
+        self.assertEqual(subprocess.check_output(command, text=True).strip(), builder.sha(self.report))
+        for location, value in [
+            (("scenarios", 0, "id"), "desktop-mouse"),
+            (("scenarios", 0, "card", "savedStatus"), "created"),
+            (("scenarios", 0, "card", "resolvedId"), "another-card"),
+            (("scenarios", 0, "card", "editedDocumentSha256"), "a" * 64),
+            (("scenarios", 0, "history", "after"), [{"id": "1", "role": "user", "content": "x"}]),
+            (("scenarios", 0, "reload", "historySame"), False),
+            (("scenarios", 0, "reload", "indexSha256"), "0" * 64),
+            (("scenarios", 0, "shutdown", "state"), "alive"),
+            (("assetManifestSha256",), "0" * 64),
+        ]:
+            with self.subTest(location=location):
+                result = json.loads(json.dumps(current))
+                item = result
+                for key in location[:-1]:
+                    item = item[key]
+                item[location[-1]] = value
+                self.report.write_text(json.dumps(result))
+                with self.assertRaises(ValueError):
+                    builder.verify_frontend_report(self.evidence, self.jar_sha, require_schema=3)
+        self.report.write_text(json.dumps(frontend_fixture(self.jar_sha, 2)))
+        with self.assertRaisesRegex(ValueError, "schema 3"):
+            builder.verify_frontend_report(self.evidence, self.jar_sha, require_schema=3)
+
     def test_rejects_incomplete_results_and_cross_batch_evidence(self):
         for location, value in [
             (("negativeControl",), "reject-move"), (("scenarios",), []),
@@ -300,6 +338,82 @@ class FrontendReportTest(unittest.TestCase):
             builder.verify_frontend_report(self.evidence, self.jar_sha)
 
 
+class FrontendPlatformTest(unittest.TestCase):
+    def test_the_windows_desktop_host_requires_a_runnable_windows_java(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            runnable = root / "java"
+            runnable.write_text("#!/bin/sh\nexit 0\n")
+            runnable.chmod(0o755)
+            broken = root / "broken-java"
+            broken.write_text("#!/bin/sh\nexit 1\n")
+            broken.chmod(0o755)
+            self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, builder.frontend_platform_reason({}))
+            self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN,
+                             builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": ""}))
+            self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN,
+                             builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": str(root / "missing")}))
+            self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN,
+                             builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": str(broken)}))
+            self.assertIsNone(builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA": str(runnable)}))
+            home = root / "jdk"
+            (home / "bin").mkdir(parents=True)
+            (home / "bin/java.exe").write_text(runnable.read_text())
+            (home / "bin/java.exe").chmod(0o755)
+            self.assertIsNone(builder.frontend_platform_reason({"REDUCTION_WINDOWS_JAVA_HOME": str(home)}))
+
+    def test_a_missing_windows_java_is_recorded_before_any_npm_command_runs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            evidence = root / "attempt" / "journey"
+            evidence.mkdir(parents=True)
+            distribution = root / "distribution"
+            (distribution / "lib").mkdir(parents=True)
+            (distribution / "lib/desktop.jar").write_bytes(b"frozen jar")
+            with patch.object(builder.subprocess, "run", side_effect=AssertionError("npm must not run")):
+                with self.assertRaises(builder.FrontendNotRun) as raised:
+                    builder.verify_frontend(root, distribution, evidence, {"REDUCTION_WINDOWS_JAVA": ""})
+            receipt = raised.exception.receipt
+            self.assertEqual(root / "attempt" / "frontend-platform.json", receipt)
+            self.assertEqual("not-run", json.loads(receipt.read_text())["status"])
+            self.assertFalse((evidence / "report.json").exists())
+
+
+class ReleaseGateFrontendTest(unittest.TestCase):
+    def test_the_gate_runs_the_shared_http_check_under_the_windows_java(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            java = root / "java"
+            java.write_text("#!/bin/sh\nexit 0\n")
+            java.chmod(0o755)
+            calls, checks = [], []
+
+            def fake_run(command, **kwargs):
+                calls.append((list(command), kwargs.get("env", {})))
+                return subprocess.CompletedProcess(command, 0)
+
+            def fake_http(source, distribution, evidence, selected_java, **kwargs):
+                checks.append((source, distribution, evidence, selected_java, kwargs.get("env", {})))
+
+            with patch.dict(os.environ, {"REDUCTION_WINDOWS_JAVA": str(java)}, clear=True), \
+                    patch.object(run_release_gate.installed_http_check, "run", side_effect=fake_http), \
+                    patch("run_release_gate.subprocess.run", side_effect=fake_run):
+                status = run_release_gate.frontend(
+                    root, Path("platform/windows/build/install/reduction"), root / "frontend", False)
+            self.assertEqual(0, status)
+            self.assertEqual(1, len(checks))
+            source, distribution, evidence, selected_java, env = checks[0]
+            self.assertEqual(root, source)
+            self.assertEqual((root / "platform/windows/build/install/reduction").resolve(), distribution)
+            self.assertEqual(root / "frontend", evidence)
+            self.assertEqual(str(java), selected_java)
+            self.assertEqual(str(java), env["REDUCTION_TEST_JAVA"])
+            self.assertEqual(str(java), env["REDUCTION_WINDOWS_JAVA"])
+            verify = [command for command, _ in calls if "--require-schema" in command]
+            self.assertEqual(1, len(verify))
+            self.assertEqual("3", verify[0][verify[0].index("--require-schema") + 1])
+
+
 class InternalBuildTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -314,7 +428,8 @@ class InternalBuildTest(unittest.TestCase):
             "settings.gradle.kts": "fixture\n",
             "version.properties": "versionName=1.2.3\nversionCode=73\n",
             "shared/application/src/main/A.kt": "before\n",
-            ".gitignore": "ignored.kt\n",
+            ".gitignore": "ignored.kt\nbuild/\n!/dev/checks/dev/build/\nnode_modules/\nlocal.env\nkeystore.properties\n/.local/\n"
+                          "screenshots/\nevidence/\n/dev/verification/\n",
         }.items():
             self.write(name, data)
         self.git("add", ".")
@@ -332,10 +447,10 @@ class InternalBuildTest(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(content.encode())
 
-    def test_freeze_captures_worktree_bytes_without_keys_ignored_assets_or_links(self):
+    def test_freeze_captures_worktree_bytes_without_ignored_files_or_links(self):
         self.write("shared/application/src/main/A.kt", "dirty\r\n")
         self.write("device/android/src/main/New.kt", "new\n")
-        for path in ["device/android/src/main/assets/token.key", "device/android/src/main/ignored.kt", "device/android/build/report.kt",
+        for path in ["device/android/src/main/ignored.kt", "device/android/build/report.kt",
                      "local.env", "keystore.properties", ".local/share/reduction/profile.json",
                      "dev/checks/node_modules/module/index.js", "dev/checks/shared/web/screenshots/old.png",
                      "dev/checks/device/windows/evidence/report.json",
@@ -352,7 +467,7 @@ class InternalBuildTest(unittest.TestCase):
                           "dev/checks/dev/build/skin-catalog.test.mjs", "shared/web/contracts/bridge-contract.ts"]
         for name in frontend_files:
             self.write(name, "frozen frontend input")
-        self.git("add", "-f", "device/android/src/main/assets/token.key")
+        self.git("add", "-f", "local.env")  # Forcing an ignored file into the index does not make it source.
         src = self.root/"snapshot"
         records = inventory(self.repo)
         archive = self.root/"source.tar"
@@ -424,7 +539,7 @@ class InternalBuildTest(unittest.TestCase):
         with patch.dict(os.environ, {"REDUCTION_INTERNAL_BRANCH":"other"}):
             self.assertEqual("other", builder.trusted_branch(self.repo))
 
-    def fake_gradle(self, snapshot, version, code, env, log):
+    def fake_gradle(self, snapshot, version, code, env, log, **kwargs):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
@@ -471,7 +586,7 @@ class InternalBuildTest(unittest.TestCase):
                 info.compress_type = 8
                 archive.writestr(info, data)
 
-    def stable_gradle(self, snapshot, version, code, env, log):
+    def stable_gradle(self, snapshot, version, code, env, log, **kwargs):
         names = ("device/android/build.gradle.kts", "version.properties")
         manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
         fingerprint = hashlib.sha256(manifest).hexdigest()
@@ -494,12 +609,13 @@ class InternalBuildTest(unittest.TestCase):
         (out/"windows-receipt.json").write_text(json.dumps({"sourceVersion":source_version}))
         return package
 
-    def build_resumable(self, state, fail_windows, calls):
+    def build_resumable(self, state, fail_windows, calls, fingerprint="a"*64):
         def materialize(snapshot, repo):
             calls["materialize"] += 1
             return {}
-        def gradle(snapshot, version, code, env, log):
+        def gradle(snapshot, version, code, env, log, **kwargs):
             calls["gradle"] += 1
+            calls.setdefault("verifyGate", []).append(kwargs.get("verify_gate", True))
             self.fake_gradle(snapshot, version, code, env, log)
         def verify_android(*args):
             calls["platformVerification"] += 1
@@ -512,7 +628,9 @@ class InternalBuildTest(unittest.TestCase):
             if fail_windows[0]:
                 raise RuntimeError("Windows check failed")
             return self.fake_windows(*args, **kwargs)
-        with patch.object(builder, "materialize_inputs", side_effect=materialize), \
+        with patch.object(builder, "gate_fingerprint",
+                          return_value={"fingerprint": fingerprint, "inputs": {"fixture": True}}), \
+                patch.object(builder, "materialize_inputs", side_effect=materialize), \
                 patch.object(builder, "gradle", side_effect=gradle), \
                 patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
                 patch.object(builder, "verify_frontend", side_effect=frontend), \
@@ -520,10 +638,9 @@ class InternalBuildTest(unittest.TestCase):
             return builder.build_internal(self.repo, state)
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
-    def test_frontend_runs_frozen_npm_entry_in_empty_evidence_directory(self):
+    def test_frontend_runs_quick_ui_and_browserless_check_in_empty_evidence_directory(self):
         self.write("dev/checks/package.json", json.dumps({
-            "name": "fixture", "scripts": {"test:ui": "node integration/ui-pipeline.mjs",
-                                          "test:frontend": "node integration/frontend-journey.mjs"}}))
+            "name": "fixture", "scripts": {"test:ui": "node integration/ui-pipeline.mjs"}}))
         self.write("dev/checks/device/windows/quick-template.json", json.dumps(quick_ui_fixture()))
         self.write("dev/checks/integration/ui-pipeline.mjs", '''
 import assert from "node:assert/strict";
@@ -535,45 +652,37 @@ mkdirSync(dir);
 copyFileSync(new URL("../device/windows/quick-template.json", import.meta.url), join(dir, "report.json"));''')
         self.write("dev/checks/package-lock.json", json.dumps({
             "name": "fixture", "lockfileVersion": 3, "packages": {"": {"name": "fixture"}}}))
-        self.write("dev/checks/device/windows/report-template.json", json.dumps(frontend_fixture("0" * 64, 2)))
-        (self.repo / "dev/checks/device/windows/fixture.png").write_bytes(PNG)
-        self.write("dev/checks/integration/frontend-journey.mjs", '''
-import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const { REDUCTION_UI_EVIDENCE, REDUCTION_TEST_JAVA, REDUCTION_TEST_LIBRARY, CHROME_PATH } = process.env;
-assert.deepEqual(readdirSync(REDUCTION_UI_EVIDENCE), []);
-const report = JSON.parse(readFileSync(new URL("../device/windows/report-template.json", import.meta.url)));
-for (const scene of report.scenarios) {
-    for (const image of scene.screenshots) {
-        writeFileSync(join(REDUCTION_UI_EVIDENCE, image), readFileSync(new URL("../device/windows/fixture.png", import.meta.url)));
-    }
-}
-writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
-    ...report, cwd: process.cwd(), REDUCTION_TEST_JAVA, REDUCTION_TEST_LIBRARY, CHROME_PATH,
-    desktopJarSha256: createHash("sha256").update(readFileSync(join(REDUCTION_TEST_LIBRARY, "desktop.jar"))).digest("hex")
-}));''')
         snapshot = self.root / "frozen"
         archive = self.root / "source.tar"
         write_source_archive(self.repo, archive, inventory(self.repo))
         snapshot.mkdir()
         unpack_source(archive, snapshot, builder.sha(archive))
-        self.write("dev/checks/integration/frontend-journey.mjs", "process.exit(23);")
+        for name in httpcheck.ASSETS:
+            target = snapshot / "build/generated/webAssets" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("fixture content " + name + "\n")
         evidence = self.root / "batch" / "journey"
         evidence.mkdir(parents=True)
         distribution = snapshot / "device/windows/build/install/reduction"
         jar = distribution / "lib/desktop.jar"
         jar.parent.mkdir(parents=True)
         jar.write_bytes(b"frozen fixture jar")
-        env = {**os.environ, "HOME": str(self.root), "NPM_CONFIG_OFFLINE": "true",
+        fake_java = self.root / "fake-java"
+        fake_java.write_text("#!/bin/sh\nexit 0\n")
+        fake_java.chmod(0o755)
+        env = {**os.environ, "HOME": str(self.root), "REDUCTION_WINDOWS_JAVA": str(fake_java),
+               "NPM_CONFIG_OFFLINE": "true",
                "NPM_CONFIG_CACHE": str(self.root / "npm-cache"), "NPM_CONFIG_USERCONFIG": os.devnull}
-        with patch.dict(os.environ, {"REDUCTION_TEST_JAVA": "/fixture/java", "CHROME_PATH": "/fixture/chrome"}):
+
+        def fake_http(source, selected, target, java, **kwargs):
+            return write_http_evidence(source, selected, target)
+
+        with patch.dict(os.environ, {"CHROME_PATH": "/fixture/chrome"}), \
+                patch.object(httpcheck, "run", side_effect=fake_http):
             builder.verify_frontend(snapshot, distribution, evidence, env)
-        self.assertEqual(json.loads((evidence / "report.json").read_text()), {
-            **frontend_fixture(builder.sha(jar), 2),
-            "cwd": str(snapshot / "dev/checks"), "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
-            "REDUCTION_TEST_JAVA": "/fixture/java", "CHROME_PATH": "/fixture/chrome"})
+        expected = http_frontend_fixture(builder.sha(jar), httpcheck.asset_manifest(snapshot))
+        self.assertEqual(json.loads((evidence / "report.json").read_text()), expected)
+        self.assertEqual(json.loads((evidence / "asset-manifest.json").read_text())["assets"], expected["scenarios"][0]["assets"])
         self.assertTrue((evidence.parent / "npm.log").is_file())
         self.assertEqual(json.loads((evidence.parent / "ui-regression/report.json").read_text()), quick_ui_fixture())
         # Even an exit code of zero cannot admit a missing or failing quick report.
@@ -590,17 +699,47 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         with self.assertRaises(subprocess.CalledProcessError):
             builder.verify_frontend(snapshot, distribution, retry, env)
         self.assertFalse((retry / "report.json").exists())
-        with patch("internal_build.subprocess.run"):
-            jar.write_bytes(b"another build")
+        def mutating_http(source, selected, target, java, **kwargs):
+            write_http_evidence(source, selected, target)
+            (selected / "lib/desktop.jar").write_bytes(b"another build")
+
+        with patch("internal_build.subprocess.run"), patch.object(builder, "windows_java_runs", return_value=True), \
+                patch.object(httpcheck, "run", side_effect=mutating_http):
             with self.assertRaisesRegex(ValueError, "frozen desktop JAR"):
                 builder.verify_frontend(snapshot, distribution, evidence, env)
+
+    def test_frontend_not_run_is_recorded_and_the_candidate_stays_unsealed(self):
+        # Keep the real platform decision but give it the environment of a host that cannot
+        # start the Windows distribution. It must record the reason before npm, not crash.
+        real_frontend = builder.verify_frontend
+
+        def without_windows_host(snapshot, distribution, evidence, env):
+            return real_frontend(snapshot, distribution, evidence,
+                                 {**env, "REDUCTION_WINDOWS_JAVA": "", "REDUCTION_WINDOWS_JAVA_HOME": ""})
+
+        with patch.object(builder, "materialize_inputs", return_value={}), \
+                patch.object(builder, "gradle", side_effect=self.fake_gradle), \
+                patch.object(builder, "verify_android_desktop", return_value="a" * 64), \
+                patch.object(builder, "verify_frontend", side_effect=without_windows_host):
+            with self.assertRaisesRegex(builder.FrontendNotRun, "not-run: Windows Java required"):
+                builder.build_internal(self.repo, self.state)
+        failure = json.loads((self.state / "internal/last-failure.json").read_text())
+        self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, failure["error"])
+        self.assertEqual("not-run", failure["frontend"]["status"])
+        self.assertEqual(builder.FRONTEND_PLATFORM_NOT_RUN, failure["frontend"]["reason"])
+        receipt = self.state / "internal" / failure["frontend"]["receipt"]
+        self.assertTrue(receipt.is_file())
+        self.assertEqual("not-run", json.loads(receipt.read_text())["status"])
+        self.assertNotIn("frontendEvidence", failure)
+        self.assertNotIn("frontendLog", failure)
+        self.assertFalse((self.state / "internal" / failure["candidate"]).exists())
 
     def test_publish_reuse_fail_backoff_retry_new_source_and_restart(self):
         self.write("shared/application/src/main/A.kt", "dirty before sealing\r\n")
         self.write("dev/checks/device/windows/extra.ps1", "untracked verification fixture\n")
         ci_distribution = self.root / "ci-distribution"
 
-        def compile_fixture(snapshot, version, code, env, log):
+        def compile_fixture(snapshot, version, code, env, log, **kwargs):
             self.fake_gradle(snapshot, version, code, env, log)
             if not ci_distribution.exists():
                 shutil.copytree(snapshot / "device/windows/build/install/reduction", ci_distribution)
@@ -727,7 +866,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.assertEqual(second,builder.build_internal(self.repo,self.state))
             self.assertEqual(second,json.loads(current.read_bytes()))
             self.assertEqual(3,gradle.call_count)
-            windows_calls = windows.call_count
             def failed_frontend(*args):
                 frontend_gate(*args)
                 raise subprocess.CalledProcessError(17, "test:frontend")
@@ -746,7 +884,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             for attempt in [failed, retried]:
                 self.assertTrue((self.state / "internal" / attempt["frontendEvidence"] / "desktop-mouse-restored.png").is_file())
                 self.assertTrue((self.state / "internal" / attempt["uiRegressionEvidence"] / "report.json").is_file())
-            self.assertEqual(windows_calls, windows.call_count)
             self.assertEqual(second, json.loads(current.read_text()))
 
             def failed_quick_gate(snapshot, distribution, evidence, env):
@@ -764,7 +901,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.assertTrue((self.state / "internal" / failed["frontendLog"]).is_file())
             self.assertEqual("failed", builder.receipt(self.state / "internal" / failed["uiRegressionEvidence"] / "report.json")["status"])
             self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
-            self.assertEqual(windows_calls, windows.call_count)
             self.assertEqual(second, json.loads(current.read_text()))
 
     def test_abrupt_exit_resumes_frozen_source_and_rejects_a_damaged_checkpoint(self):
@@ -773,7 +909,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         context = multiprocessing.get_context("fork")
         def interrupted():
             with patch.object(builder, "materialize_inputs", return_value={}), \
-                    patch.object(builder, "gradle", side_effect=lambda *args: os._exit(23)):
+                    patch.object(builder, "gradle", side_effect=lambda *args, **kwargs: os._exit(23)):
                 builder.build_internal(self.repo, self.state)
         worker = context.Process(target=interrupted)
         worker.start()
@@ -788,7 +924,6 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         self.assertFalse(previous["workerRunning"])
         self.assertEqual(previous["workerPid"], worker.pid)
         self.assertEqual(previous["phase"], "materialize")
-        self.write("shared/application/src/main/A.kt", "edited after interruption")
         internal = self.state / "internal"
         archive, = internal.glob(".frozen-*/source.tar")
         original = archive.read_bytes()
@@ -802,8 +937,18 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         with self.assertRaisesRegex(ValueError, "checkpoint inventory changed"):
             builder.build_internal(self.repo, self.state)
         manifest.write_bytes(manifest_bytes)
+        stage_path = archive.parent / "stage.json"
+        stage_bytes = stage_path.read_bytes()
+        stage = json.loads(stage_bytes)
+        stage_path.write_text(json.dumps({**stage, "checkout": str(self.root / "elsewhere")}))
+        with self.assertRaisesRegex(ValueError, "different checkout"):
+            builder.build_internal(self.repo, self.state)
+        stage_path.write_text(json.dumps({**stage, "branch": "other"}))
+        with self.assertRaisesRegex(ValueError, "different checkout"):
+            builder.build_internal(self.repo, self.state)
+        stage_path.write_bytes(stage_bytes)
 
-        def check_recovered(snapshot, *args):
+        def check_recovered(snapshot, *args, **kwargs):
             self.assertEqual((snapshot / "shared/application/src/main/A.kt").read_text(), "before\n")
             recovered, = builder.pending_internal(self.state)
             self.assertEqual(recovered["candidate"], previous["candidate"])
@@ -822,6 +967,86 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         self.assertEqual(failed["exitCode"], 29)
         self.assertTrue(Path(failed["log"]).samefile(internal / "last-build.log"))
         self.assertFalse(Path(previous["log"]).samefile(internal / "last-build.log"))
+
+    def checkpoint_fixture(self, name, inputs):
+        folder = self.root / name
+        folder.mkdir()
+        (folder / "source.tar").write_bytes(b"frozen source")
+        stage = {"candidate": builder.source_id(inputs), "sourceTarSha256": builder.sha(folder / "source.tar"),
+                 "checkout": str(self.repo), "branch": "main"}
+        (folder / "stage.json").write_text(json.dumps(stage))
+        (folder / "inputs.json").write_text(json.dumps(inputs))
+        return folder, stage
+
+    def test_recoverable_checkpoint_requires_the_live_inventory_candidate(self):
+        inputs_a = {"shared/application/src/main/A.kt": ["a" * 64, 0o644]}
+        inputs_b = {"shared/application/src/main/A.kt": ["b" * 64, 0o644]}
+        folder, stage = self.checkpoint_fixture("checkpoint", inputs_a)
+        self.assertTrue(builder.recoverable_checkpoint(folder, inputs_a, stage))
+        self.assertFalse(builder.recoverable_checkpoint(folder, inputs_b, stage))
+
+    def test_recoverable_checkpoint_fails_closed_on_damage(self):
+        inputs = {"shared/application/src/main/A.kt": ["a" * 64, 0o644]}
+        for case, message in (("missing-file", "Invalid internal checkpoint files"),
+                              ("changed-archive", "frozen source archive changed"),
+                              ("changed-inventory", "checkpoint inventory changed")):
+            with self.subTest(case=case):
+                folder, stage = self.checkpoint_fixture("checkpoint-" + case, inputs)
+                if case == "missing-file":
+                    (folder / "source.tar").unlink()
+                elif case == "changed-archive":
+                    (folder / "source.tar").write_bytes(b"other")
+                else:
+                    (folder / "inputs.json").write_text("{}")
+                with self.assertRaisesRegex(ValueError, message):
+                    builder.recoverable_checkpoint(folder, inputs, stage)
+
+    def test_recoverable_checkpoint_follows_the_inventory_candidate_not_the_head(self):
+        inputs = {"shared/application/src/main/A.kt": ["a" * 64, 0o644]}
+        other = {"shared/application/src/main/A.kt": ["b" * 64, 0o644]}
+        folder, stage = self.checkpoint_fixture("checkpoint-head", inputs)
+        stage["head"] = "new-head"
+        self.assertFalse(builder.recoverable_checkpoint(folder, other, stage))
+        stage["head"] = "old-head"
+        self.assertTrue(builder.recoverable_checkpoint(folder, inputs, stage))
+
+    def test_checkpoint_from_older_source_is_abandoned_and_the_live_source_is_frozen(self):
+        import multiprocessing
+        context = multiprocessing.get_context("fork")
+        def interrupted():
+            with patch.object(builder, "materialize_inputs", return_value={}), \
+                    patch.object(builder, "gradle", side_effect=lambda *args, **kwargs: os._exit(23)):
+                builder.build_internal(self.repo, self.state)
+        worker = context.Process(target=interrupted)
+        worker.start()
+        try:
+            worker.join(15)
+            self.assertEqual(worker.exitcode, 23)
+        finally:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        previous, = builder.pending_internal(self.state)
+        internal = self.state / "internal"
+        checkpoint, = internal.glob(".frozen-*")
+        self.write("shared/application/src/main/A.kt", "newer source\n")
+        live_inputs = inventory(self.repo)
+        live_candidate = builder.source_id(live_inputs)
+        self.assertNotEqual(previous["candidate"], live_candidate)
+        self.assertFalse(builder.recoverable_checkpoint(checkpoint, live_inputs, previous))
+        self.assertTrue(builder.recoverable_checkpoint(
+            checkpoint, builder.receipt(checkpoint / "inputs.json"), previous))
+        calls = {"materialize": 0, "gradle": 0, "platformVerification": 0, "frontend": 0, "windows": 0}
+        result = self.build_resumable(self.state, [False], calls)
+        self.assertEqual(live_candidate, result["candidate"])
+        self.assertNotEqual(previous["sourceTarSha256"], result["sourceTarSha256"])
+        self.assertFalse(checkpoint.exists())
+        self.assertEqual(builder.pending_internal(self.state), [])
+        sealed = internal / live_candidate / "source.tar"
+        unpacked = self.root / "unpacked"
+        unpacked.mkdir()
+        unpack_source(sealed, unpacked, builder.sha(sealed))
+        self.assertEqual("newer source\n", (unpacked / "shared/application/src/main/A.kt").read_text())
 
     def test_materialize_uses_recipe_checksums_and_isolates_unpack(self):
         import io
@@ -953,7 +1178,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         def materialize(snapshot, repo):
             calls["materialize"] += 1
             return {}
-        def gradle(snapshot, version, code, env, log):
+        def gradle(snapshot, version, code, env, log, **kwargs):
             calls["gradle"] += 1
             self.stable_gradle(snapshot, version, code, env, log)
         def verify_android(*args):
@@ -967,7 +1192,9 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             if fail_windows[0]:
                 raise RuntimeError("Windows check failed")
             return self.stable_windows(*args, **kwargs)
-        with patch.object(builder, "materialize_inputs", side_effect=materialize), \
+        with patch.object(builder, "gate_fingerprint",
+                          return_value={"fingerprint": "a"*64, "inputs": {"fixture": True}}), \
+                patch.object(builder, "materialize_inputs", side_effect=materialize), \
                 patch.object(builder, "gradle", side_effect=gradle), \
                 patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
                 patch.object(builder, "verify_frontend", side_effect=frontend), \
@@ -979,12 +1206,168 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             fail_windows[0] = False
             resumed = builder.build_internal(self.repo, self.root/"resume-state")
         self.assertEqual(clean["candidate"], resumed["candidate"])
-        volatile = {"buildRun", "frontendEvidence", "uiRegressionEvidence"}
+        volatile = {"buildRun", "frontendEvidence", "uiRegressionEvidence", "gateReused"}
         def fields(receipt):
             return {name:value for name,value in receipt.items() if name not in volatile}
         self.assertEqual(fields(clean), fields(resumed))
         self.assertEqual(json.dumps(fields(clean), sort_keys=True, separators=(",", ":")),
                          json.dumps(fields(resumed), sort_keys=True, separators=(",", ":")))
+
+    def gate_calls(self):
+        return {"materialize": 0, "gradle": 0, "platformVerification": 0, "frontend": 0, "windows": 0}
+
+    def gate_receipt(self, receipt_fingerprint, **changes):
+        candidate = builder.source_id(inventory(self.repo))
+        path = builder.gate_receipt_path(self.state, candidate, receipt_fingerprint)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {"schema": 1, "candidate": candidate, "fingerprint": receipt_fingerprint,
+                  "status": "passed", "task": ":verifyRelease"}
+        record.update(changes)
+        path.write_text(json.dumps(record))
+        return candidate, path
+
+    def test_matching_gate_receipt_skips_verify_release_and_is_named_by_the_candidate_and_run(self):
+        fingerprint = "b" * 64
+        candidate, path = self.gate_receipt(fingerprint)
+        calls = self.gate_calls()
+        result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
+        self.assertEqual(calls["verifyGate"], [False])
+        self.assertEqual(str(path), result["gateReused"])
+        sealed = json.loads((self.state / "internal" / candidate / "candidate.json").read_text())
+        self.assertEqual(str(path), sealed["gateReused"])
+        run = json.loads((self.state / "internal" / result["buildRun"]).read_text())
+        self.assertEqual(str(path), run["gateReused"])
+        # The matching receipt still lets the build tasks run.
+        self.assertEqual(1, calls["gradle"])
+
+    def test_only_a_matching_passed_receipt_skips_the_gate(self):
+        cases = {
+            "fingerprint": {"fingerprint": "c" * 64},
+            "candidate": {"candidate": "0" * 64},
+            "failed": {"status": "failed"},
+            "other-task": {"task": ":other"},
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                fingerprint = hashlib.sha256(name.encode()).hexdigest()
+                state = self.root / ("gate-state-" + name)
+                self.gate_receipt(fingerprint, **change)
+                calls = self.gate_calls()
+                result = self.build_resumable(state, [False], calls, fingerprint=fingerprint)
+                self.assertEqual([True], calls["verifyGate"])
+                self.assertNotIn("gateReused", result)
+                written = json.loads(builder.gate_receipt_path(
+                    state, builder.source_id(inventory(self.repo)), fingerprint).read_text())
+                self.assertEqual("passed", written["status"])
+                self.assertEqual(":verifyRelease", written["task"])
+
+    def test_no_gate_reuse_forces_a_gate_run_and_still_records_the_new_receipt(self):
+        fingerprint = "d" * 64
+        _, path = self.gate_receipt(fingerprint)
+        calls = self.gate_calls()
+        with patch.dict(os.environ, {"REDUCTION_NO_GATE_REUSE": "1"}):
+            result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
+        self.assertEqual([True], calls["verifyGate"])
+        self.assertNotIn("gateReused", result)
+        self.assertEqual("passed", json.loads(path.read_text())["status"])
+
+    def test_a_passed_gate_run_records_every_fingerprint_input_and_the_log(self):
+        fingerprint = "e" * 64
+        calls = self.gate_calls()
+        result = self.build_resumable(self.state, [False], calls, fingerprint=fingerprint)
+        self.assertEqual([True], calls["verifyGate"])
+        candidate = builder.source_id(inventory(self.repo))
+        record = json.loads(builder.gate_receipt_path(self.state, candidate, fingerprint).read_text())
+        self.assertEqual({"schema": 1, "candidate": candidate, "fingerprint": fingerprint},
+                         {key: record[key] for key in ("schema", "candidate", "fingerprint")})
+        self.assertEqual("passed", record["status"])
+        self.assertEqual(":verifyRelease", record["task"])
+        self.assertIsInstance(record["durationSeconds"], (int, float))
+        self.assertIn("at", record)
+        self.assertLessEqual({"head", "dirty", "sourceTarSha256"}, set(record["sourceIdentity"]))
+        self.assertTrue(record["log"].endswith("gradle.log"))
+        self.assertEqual({"fixture": True}, record["inputs"])
+        self.assertNotIn("gateReused", result)
+
+    def test_gradle_reuse_still_requests_both_build_tasks(self):
+        with patch.object(builder.subprocess, "run") as execute:
+            builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=False)
+        reused = execute.call_args.args[0]
+        self.assertNotIn(":verifyRelease", reused)
+        self.assertIn("--continue", reused)
+        layout = builder.source_layout(self.repo)
+        self.assertIn(layout.android_task + ":assembleInternal", reused)
+        self.assertIn(layout.windows_task + ":installDist", reused)
+        with patch.object(builder.subprocess, "run") as execute:
+            builder.gradle(self.repo, "1.2.3", 73, {"PATH": "/bin"}, None, verify_gate=True)
+        self.assertIn(":verifyRelease", execute.call_args.args[0])
+        self.assertIn("--continue", execute.call_args.args[0])
+
+    def test_gate_summary_reads_and_prints_every_failed_and_blocked_task(self):
+        record = {"passed": 4,
+                  "failed": [{"task": ":a:test", "message": "first"}, {"task": ":b:test", "message": "second"}],
+                  "notRun": [{"task": ":c:verify", "reason": "blocked by :a:test"}]}
+        path = self.repo / "build/reports/verify-release/summary.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(record))
+        self.assertEqual(record, builder.gate_summary(self.repo))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            builder.print_gate_summary(record)
+        text = output.getvalue()
+        self.assertIn("gate summary: 4 passed, 2 failed, 1 not run", text)
+        self.assertIn("FAILED :a:test: first", text)
+        self.assertIn("FAILED :b:test: second", text)
+        self.assertIn("NOT RUN :c:verify: blocked by :a:test", text)
+        self.assertIsNone(builder.gate_summary(self.repo / "missing"))
+
+    def test_frontend_and_windows_packaging_overlap_in_the_internal_build(self):
+        spans = {}
+        def materialize(snapshot, repo):
+            return {}
+        def gradle(snapshot, version, code, env, log, **kwargs):
+            self.fake_gradle(snapshot, version, code, env, log)
+        def verify_android(*args):
+            return "a" * 64
+        # Each step waits inside itself until the other has started. Run one after the other, the
+        # first would wait out its limit alone and record that it never saw the second.
+        entered = {"frontend": threading.Event(), "windows": threading.Event()}
+        def together(name, other):
+            entered[name].set()
+            spans[name] = entered[other].wait(20)
+        def frontend(snapshot, distribution, evidence, env):
+            together("frontend", "windows")
+            return self.frontend_evidence(snapshot, distribution, evidence, env)
+        def windows(*args, **kwargs):
+            together("windows", "frontend")
+            return self.fake_windows(*args, **kwargs)
+        with patch.object(builder, "gate_fingerprint",
+                          return_value={"fingerprint": "a" * 64, "inputs": {}}), \
+                patch.object(builder, "materialize_inputs", side_effect=materialize), \
+                patch.object(builder, "gradle", side_effect=gradle), \
+                patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
+                patch.object(builder, "verify_frontend", side_effect=frontend), \
+                patch("windows_candidate.build_windows", side_effect=windows):
+            builder.build_internal(self.repo, self.state)
+        self.assertEqual({"frontend": True, "windows": True}, spans)
+
+    def test_gate_fingerprint_fails_closed_when_an_input_cannot_be_measured(self):
+        snapshot = self.root / "snapshot"
+        (snapshot / "dev/build/gradle/wrapper").mkdir(parents=True)
+        (snapshot / "dev/build/gradle/wrapper/gradle-wrapper.properties").write_text(
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\n")
+        env = {"PATH": "/bin", "JAVA_HOME": "/missing", "ANDROID_HOME": "/missing"}
+        with patch.object(builder, "_java_version", return_value={"version": "fixture"}):
+            self.assertIsNone(builder.gate_fingerprint(snapshot, env, {}))
+        with patch.object(builder, "_java_version", return_value={"version": "fixture"}), \
+                patch.object(builder, "_android_sdk", return_value={"path": "/sdk"}), \
+                patch.object(builder, "_node_version", return_value={"version": "v22"}), \
+                patch.object(builder, "_python_version", return_value={"version": "3.12"}):
+            first = builder.gate_fingerprint(snapshot, env, {"model.onnx": "1" * 64})
+            second = builder.gate_fingerprint(snapshot, env, {"model.onnx": "1" * 64})
+        self.assertEqual(first["fingerprint"], second["fingerprint"])
+        self.assertIn("gradleWrapper", first["inputs"])
+        self.assertIn("environment", first["inputs"])
 
 
 if __name__ == "__main__":

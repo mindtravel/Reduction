@@ -1,66 +1,53 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
-import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
-import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
+import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
+import com.mindtravel.reduction.plugin.skill.PromptPack
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
-import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
-import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
-import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.audio.SpeechController
-import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.audio.TestSpeechController
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
-import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
+import com.mindtravel.reduction.runtime.http.ModelHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
-import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.TestCompanyToolPlugins
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.runtime.model.ChatRequest
-import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The benchmark has no plugin switches; it only needs the installed search plugin to be reachable. */
-private class BenchmarkToolPlugins(config: File) : CompanyToolPlugins {
-    override val packages = CapabilityPackages(config)
-    override fun permits(tool: String): Boolean = true
-    override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
-}
-
 /**
- * The desktop SuperAgent chain exactly as the host assembles it: one Conversation as the chat entry,
- * the DesktopSuperAgent workspace host behind it, and the real DeepSeek transport underneath.
- * Only the platform-specific UI, audio and phone pairing are left out.
+ * The desktop conversation and harness chain exactly as the host assembles it, with the real
+ * DeepSeek transport underneath. Only the platform-specific UI, audio and phone pairing are left out.
  */
 internal class BenchmarkChain(
     root: File,
@@ -71,15 +58,14 @@ internal class BenchmarkChain(
     val data = File(root, "data").apply { mkdirs() }
     val config = File(root, "config").apply { mkdirs() }
     val workspace = File(root, "workspace").apply { mkdirs() }
-    /** Where the desktop keeps its built-in personal workspace. */
-    val personalRoot get() = File(data.parentFile, data.name + "-personal-workspace")
     val log = DiagnosticLog(File(data, "diagnostics"), "delivery-benchmark", freeSpace = { Long.MAX_VALUE })
     val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
     val cards = CardRepository(store, File(data, "cards"))
     val history = HistoryRepository(store, File(data, "context")) { log }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
-    private val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp().withoutRedirects()))
+    private val gateway = DiagnosticChatGateway(CompletionsGateway(
+        ModelHttp(baseUrl = ModelPlugins.defaultBase("deepseek")).withoutRedirects()))
     private val errors = CopyOnWriteArrayList<String>()
     private val deliveries = CopyOnWriteArrayList<Delivery>()
     private val closed = AtomicBoolean()
@@ -97,61 +83,58 @@ internal class BenchmarkChain(
      * than the desktop's per-machine key. It never leaves the isolated profile or reaches an artefact.
      */
     private val integrationConfig = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
-    private val toolPlugins = BenchmarkToolPlugins(config)
-    private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins) { settings } }
+    private val toolPlugins = TestCompanyToolPlugins(CapabilityPackages(config))
+    private val settingsGateway = TestSettingsGateway(settings)
 
     private val simulatedUser = checkNotNull(com.mindtravel.reduction.runtime.api.settings.ModelPlugins.provider("deepseek"))
     private val simulatedUserModel get() = simulatedUser.defaultModel
     private val simulatedUserBase get() = simulatedUser.defaultBaseUrl
 
-    lateinit var conversation: Conversation
-    lateinit var owner: DesktopSuperAgent
-    lateinit var taskHarness: DesktopTaskHarness
+    /** Which task harness this run assembles; blank in Gradle follows the shipped desktop default. */
+    val harnessId = selectedHarness()
 
-    private val events = object : EventSink {
-        override fun emit(event: NativeEvent) = Unit
-        override fun onError(id: String, message: String) { errors.add(message) }
-    }
+    private val events = TestEventSink(onEvent = { event ->
+        if (event is NativeEvent.Error) errors.add(event.message)
+    })
+
+    private val peer = TestDesktopPeerAuthority()
+
+    private val assembly = ConversationAssembly(
+        harnessId = harnessId,
+        data = data,
+        settings = settingsGateway,
+        history = history,
+        cards = cards,
+        prompts = PromptPack,
+        gateway = gateway,
+        emitter = events,
+        speech = speech,
+        say = {},
+        scope = scope,
+        today = { java.time.LocalDate.now().toString() },
+        services = { conversation, history ->
+            DesktopHarnessServices(
+                data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), gateway,
+                CardSources(File(config, "mounts.json")), log, conversation, history,
+                peer, { message -> errors.add(message) }, DesktopRuntime.company,
+                integrationConfig, toolPlugins, {},
+            )
+        },
+        cardsThroughWorkspace = true,
+    )
+
+    lateinit var conversation: Conversation
+    lateinit var taskHarness: TaskHarness
 
     init {
         // The benchmark profile starts from the same template the Windows preview uses.
         ProfileTemplate.materializeConfig(template, config, key)
         WorkspaceSnapshots.ensureAgents(workspace)
-        openOwner()
-        val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        val chat = ChatController(
-            settingsGateway,
-            ChatSession(gateway),
-            capabilities = { current, turn, _, origin, _ ->
-                taskHarness.bindAssistant(origin, turn, owner.assistantAccess(current), SuperAgentConversationDelivery.DESKTOP).let {
-                    AssistantTurnCapabilities(workspaceTools = it.tools, completeWorkspaceReply = it.completeReply,
-                        cardsThroughWorkspace = true)
-                }
-            },
-            nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope,
-        )
-        conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { java.time.LocalDate.now().toString() })
-        conversation.onWorkspaceDeliveryReady = { if (!closed.get()) owner.wake() }
+        taskHarness = assembly.open()
+        conversation = assembly.conversation
+        conversation.onWorkspaceDeliveryReady = { if (!closed.get()) taskHarness.wake() }
         conversation.onWorkspaceDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
-        owner.refresh()
-    }
-
-    private fun openOwner() {
-        owner = DesktopSuperAgent(data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), gateway,
-            CardSources(File(config, "mounts.json")), log, { conversation }, { history },
-            object : DesktopPeerAuthority {
-                override fun current(): String? = null
-                override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            }, { message -> errors.add(message) }, platform = DesktopRuntime.company,
-            researchSettings = superAgentTools.researchSettings,
-            registerNativeTools = superAgentTools::registerNativeTools)
-        taskHarness = desktopSuperAgentHarness(
-            File(data, "native-runtime/assistant-questions.sqlite3"),
-            activePhone = { null },
-            receiveAnswer = { message, note, deliveryId, session ->
-                conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-            },
-        ) { owner }
+        taskHarness.refresh()
     }
 
     /**
@@ -219,24 +202,42 @@ internal class BenchmarkChain(
         return saved!!.entries
     }
 
-    fun projects(): List<String> = owner.workspaces().getJSONArray("workspaces").let { rows ->
-        (0 until rows.length()).map { rows.getJSONObject(it).getString("project") }
-    }
+    /**
+     * The projects whose tickets this run reads. Beta keeps one hidden internal workspace, which the
+     * product hides from the folder list but still reads by id; the old harness lists its folders.
+     */
+    fun projects(): List<String> = listOf(DesktopBetaWorkspace.ID)
 
-    fun read(project: String): JSONObject = owner.read(project)
+    fun read(project: String): JSONObject = taskHarness.read(project)
 
-    fun wake() { if (!closed.get()) owner.wake() }
+    /** One workspace resource, such as a ticket's triggers, through the same read the host exposes. */
+    fun read(project: String, query: String): JSONObject = taskHarness.read(project, query)
+
+    fun refresh() = taskHarness.refresh()
+
+    fun wake() { if (!closed.get()) taskHarness.wake() }
 
     fun pause(millis: Long) { Thread.sleep(millis) }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { owner.close() }
+        runCatching { taskHarness.close() }
         scope.cancel()
         runCatching { log.close() }
     }
 
     companion object {
+        const val BETA_HARNESS = "superagent-beta"
+
+        /** A Gradle property may name the harness; the old value maps to the one beta harness. */
+        fun selectedHarness(): String {
+            val id = System.getProperty("deliveryBenchmarkHarness").orEmpty().trim().ifBlank { DesktopDefaults.taskHarness }
+            require(id == "superagent" || id == BETA_HARNESS) {
+                "Unknown harness '$id'; expected $BETA_HARNESS"
+            }
+            return BETA_HARNESS
+        }
+
         fun millis(since: Long): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - since)
     }
 }
@@ -245,17 +246,8 @@ internal class BenchmarkChain(
  * No device and no synthesis: an utterance ends when it is closed, exactly as with speech turned
  * off. Every push is kept in order so a turn can be checked against what it said before its reply.
  */
-internal class RecordingSpeech : SpeechController {
-    private val endings = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
-    private val pushes = CopyOnWriteArrayList<String>()
-
+internal class RecordingSpeech : TestSpeechController() {
     fun mark(): Int = pushes.size
 
-    fun since(mark: Int): List<String> = pushes.drop(mark)
-
-    override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { endings[id] = onEnd }
-    override fun push(id: String, text: String) { pushes.add(text) }
-    override fun restart(id: String) = Unit
-    override fun close(id: String) { endings.remove(id)?.invoke() }
-    override fun stop(notify: Boolean) { endings.clear() }
+    fun since(mark: Int): List<String> = pushes.drop(mark).map { it.second }
 }

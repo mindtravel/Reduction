@@ -8,27 +8,26 @@ from zipfile import ZipFile
 from android_transport import sha
 
 CHECKS_FILE = Path(__file__).resolve().parents[2] / "dev/checks/platform/windows/checks.json"
-SUITES = ("Package", "Interactive")
 
 
-def load_check_definitions():
+def load_check_definitions(path=CHECKS_FILE):
     """Read the one Windows acceptance list shared with the PowerShell runner."""
-    definitions = json.loads(CHECKS_FILE.read_text(encoding="utf-8"))
+    definitions = json.loads(Path(path).read_text(encoding="utf-8"))
     ids = set()
     for definition in definitions:
         check_id, suite = definition.get("id"), definition.get("suite")
         if not isinstance(check_id, str) or not check_id or check_id in ids:
             raise ValueError("Invalid or duplicate Windows check id: " + str(check_id))
-        if suite not in SUITES:
+        if not isinstance(suite, str) or not suite:
             raise ValueError("Unknown Windows check suite: " + str(suite))
         ids.add(check_id)
     return definitions
 
 
 def _required_checks(definitions):
-    required = {suite: set() for suite in SUITES}
+    required = {}
     for definition in definitions:
-        required[definition["suite"]].add(definition["id"])
+        required.setdefault(definition["suite"], set()).add(definition["id"])
     return required
 
 

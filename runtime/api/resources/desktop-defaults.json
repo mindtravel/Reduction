@@ -7,7 +7,7 @@
     "posixCurl": "curl"
   },
   "mikaPhonePort": 8765,
-  "taskHarness": "superagent",
+  "taskHarness": "superagent-beta",
   "pcHost": "localhost",
   "wakeWordEnabled": false,
   "localApi": {

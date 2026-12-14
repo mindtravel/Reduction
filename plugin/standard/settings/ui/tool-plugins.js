@@ -1,19 +1,16 @@
 import { callBridge } from '../../core/bridge.js';
 import { renderText } from '../../rendering/text.js';
-import { refreshModelProfiles } from '../../core/settings-defaults.js';
-import { MODEL_PLUGIN_CATALOG } from '../../core/settings-template.js';
+import { DESKTOP_DEFAULTS } from '../../core/settings-template.js';
 
 const mikaId = 'mika-phone';
-const mikaDefaultUrl = 'http://127.0.0.1:8765';
+const mikaDefaultUrl = `http://127.0.0.1:${
+  Number.isSafeInteger(DESKTOP_DEFAULTS?.mikaPhonePort) &&
+  DESKTOP_DEFAULTS.mikaPhonePort >= 1024 && DESKTOP_DEFAULTS.mikaPhonePort <= 65535
+    ? DESKTOP_DEFAULTS.mikaPhonePort : 8765}`;
 const penAutoStartLabel = 'M6 落笔自动启动';
-const workspaceHarnessDetails = {
-  superagent: { name:'SuperAgent', mark:'SA', description:'按工作区编排任务、派工，并把结果送回原对话。' },
-  legacy: { name:'旧版 Chief', mark:'LC', description:'处理旧版 Chief 工单、待答和交付。' },
-  hermes: { name:'Hermes', mark:'HE', description:'规划中的任务 Harness。' },
-};
+const desktopClient = document.documentElement.classList.contains('desktop-client');
 
 async function readWorkspaceHarnesses() {
-  let state;
   try {
     const response = await fetch('/task-harness', {
       method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
@@ -25,35 +22,18 @@ async function readWorkspaceHarnesses() {
     const ids = new Set(value.providers.map(item => item.id));
     if (ids.size !== value.providers.length || !ids.has(value.kind) ||
         value.active !== null && !ids.has(value.active)) throw Error();
-    state = value;
+    return value.providers.map(({id, label}) => ({
+      id, kind:'harness', name:label, mark:'SA', readOnly:true,
+      description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',
+      availability:value.active === id ? '已运行' : value.kind === id ? '已选用，尚未启动' : '可选用',
+      enabled:value.active === id,
+    }));
   } catch { /* Display the rest of the catalog if the workspace-status route is unavailable. */ }
-  const providers = new Map(state?.providers.map(provider => [provider.id, provider.label]) ||
-    [['superagent',workspaceHarnessDetails.superagent.name],['legacy',workspaceHarnessDetails.legacy.name]]);
-  const rows = [];
-  if (!providers.has('hermes')) providers.set('hermes',workspaceHarnessDetails.hermes.name);
-  for (const [id, label] of providers) {
-    const details = workspaceHarnessDetails[id];
-    const known = state?.providers.some(provider => provider.id === id);
-    const availability = id === 'hermes' && !known ? '未接入' : !state ? '状态待确认' :
-      state.active === id ? '已运行' : state.kind === id ? '已选用，尚未启动' : '可选用';
-    rows.push({id,kind:'harness', name:details?.name || label, mark:details?.mark || 'H',
-      description:id === 'hermes' && known ? '通过任务 Harness 设置选用。' :
-        details?.description || '通过任务 Harness 设置选用。', availability, readOnly:true,
-      enabled:state?.active === id});
-  }
-  return rows;
-}
-
-function builtinModels() {
-  return MODEL_PLUGIN_CATALOG.providers.map(({id, profiles}) => ({
-    id, kind:'model', name:profiles.length === 1 ? profiles[0].label : (profiles[0]?.group || id),
-    mark:'AI', description:profiles.map(profile => profile.label).join('、'),
-    availability:'内置', readOnly:true, builtIn:true, enabled:true,
-  }));
+  return [];
 }
 
 function catalogGroup(item) {
-  if (item.kind === 'harness' || item.kind === 'agent' || item.kind === 'model' || item.id === mikaId) return 'agent';
+  if (item.kind === 'harness' || item.kind === 'agent' || item.id === mikaId) return 'agent';
   if (item.kind === 'device' || item.id === 'pen-annotation') return 'interaction';
   return 'tools';
 }
@@ -68,7 +48,7 @@ function mikaSettings(change = {action:'status'}) {
   return state;
 }
 
-// The library carries provider choices. Each host grants its installed packages access locally.
+// The library carries tool/device choices. Each host grants its installed packages access locally.
 export function bindToolPlugins(section, research, desktop) {
   const groups = new Map(Array.from(section.querySelectorAll('[data-catalog-group]'),
     group => [group.dataset.catalogGroup, group]));
@@ -108,7 +88,7 @@ export function bindToolPlugins(section, research, desktop) {
           ...item, kind, enabled:mika.enabled, mika,
           description:'从 Reduction 对话交办这部手机上的 Mika 任务，查询进度、回答追问或取消任务。',
         } : {...item,kind,enabled:item.builtIn === true || kind === 'privacy' && item.id === selection});
-      }))).flat().concat(additions, builtinModels());
+      }))).flat().concat(additions);
     }
     const url = '/chief/tool-plugins';
     const options = {method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'},
@@ -123,7 +103,7 @@ export function bindToolPlugins(section, research, desktop) {
       throw Error('插件清单格式无效');
     }
     const catalog = new Map(entries.map(item => [item.id,item]));
-    for (const item of [...await readWorkspaceHarnesses(), ...builtinModels()]) {
+    for (const item of await readWorkspaceHarnesses()) {
       const packagedHermes = item.id === 'hermes' && item.availability === '未接入' && catalog.has('ext-hermes');
       if (!catalog.has(item.id) && !packagedHermes) catalog.set(item.id,item);
     }
@@ -239,13 +219,6 @@ export function bindToolPlugins(section, research, desktop) {
     if (item.availability) {
       row.availability = element('span','catalog-availability',item.availability);
       actions.append(row.availability);
-    }
-    if (desktop && item.id === 'opencode') {
-      const settings = document.getElementById('opencodeSessionSettings');
-      if (settings) {
-        settings.hidden = false;
-        info.append(settings);
-      }
     }
     if (!item.package && item.setupUrl) {
       const guide = element('a','catalog-action','安装与连接指南');
@@ -409,8 +382,6 @@ export function bindToolPlugins(section, research, desktop) {
       if (!current.has(id)) { row.card.remove(); rows.delete(id); }
     }
     known = true;
-    refreshModelProfiles(entries.filter(item => item.enabled && item.modelProvider).map(item => item.modelProvider));
-    window.dispatchEvent(new Event('reduction-model-catalog'));
     if (desktop) {
       if (gazeStatus && !rows.get(gazeStatus.id)?.enabled) gazeStatus = undefined;
       renderGazeStatus();

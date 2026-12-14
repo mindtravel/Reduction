@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.PairedApiModel
 import com.mindtravel.reduction.runtime.model.PairedModelRole
+import com.mindtravel.reduction.runtime.model.TestChatGateway
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -15,14 +16,14 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.PcTransportException
 import com.mindtravel.reduction.runtime.api.pc.PcTransportPhase
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
@@ -64,15 +65,12 @@ class PhoneControlRetryIntegrationTest {
             try {
                 val gateway = requireNotNull(fixture.control.apiGateway(fixture.profile, fixture.model))
                 if (outer) {
-                    ChatSession(gateway, networkAttempts = 2, pause = {}).run(fixture.request, ToolRegistry(emptyList()),
-                        object : ChatCallbacks {
-                            override fun onToken(text: String) = Unit
-                            override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
-                            override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
-                            override fun onRetrying(attempt: Int, attempts: Int) { retries++ }
-                            override fun onCompleted(text: String) { completed = text }
-                            override fun onFailed(message: String) { error(message) }
-                        })
+                    val callbacks = object : TestChatCallbacks() {
+                        override fun onRetrying(attempt: Int, attempts: Int) { retries++ }
+                    }
+                    ChatSession(gateway, networkAttempts = 2, pause = {}).run(fixture.request, ToolRegistry(emptyList()), callbacks)
+                    completed = callbacks.completed.lastOrNull().orEmpty()
+                    callbacks.failed.singleOrNull()?.let { error(it) }
                 } else {
                     gateway.stream(fixture.request) {
                         if (it is ChatStreamEvent.Content) completed += it.text
@@ -120,7 +118,7 @@ class PhoneControlRetryIntegrationTest {
         }
     }
 
-    private class Fixture(val folder: File, mode: String) : PcGateway, AutoCloseable {
+    private class Fixture(val folder: File, mode: String) : TestPcGateway(), AutoCloseable {
         val profile = PcProfile("fixture.invalid", 22, "reduction-sync")
         val model = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture")
         val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "deepseek")
@@ -207,7 +205,6 @@ class PhoneControlRetryIntegrationTest {
         override fun info(profile: PcProfile): PcInfo = error("Unexpected info")
         override fun exec(profile: PcProfile, command: String): String = error("Unpinned command")
         override fun send(profile: PcProfile, command: String, input: ByteArray): String = error("Unpinned command")
-        override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable = error("Unexpected watch")
         override fun close() {
             try {
                 if (process.isAlive) runCatching { rpc(JSONObject().put("action", "stop")) }
@@ -255,7 +252,7 @@ object PhoneControlRetryDesktopMain {
                 }
             }
         }
-        val upstream = object : ChatGateway {
+        val upstream = object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 repeat(if (doubleEffect) 2 else 1) {
                     DriverManager.getConnection("jdbc:sqlite:" + effects.absolutePath).use { connection ->

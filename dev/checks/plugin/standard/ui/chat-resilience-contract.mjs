@@ -169,8 +169,8 @@ async function latestConfirmed(text, requireAcknowledgement = true) {
   return {digest, receiptId:receipt.eventId};
 }
 try {
-  preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
-  report.browser = await preview.browser.version(); report.assetMode = preview.assetMode;
+  preview = await openPreview();
+  report.browser = await preview.browser.version();
   await scenario('healthy-startup', async () => {
     page = await open();
     await step('CR01', async () => { await ready(page); return {text:original}; }, 'Ready');

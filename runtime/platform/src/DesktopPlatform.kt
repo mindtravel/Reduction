@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.runtime.platform
 
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import org.json.JSONObject
 import java.io.File
 
@@ -12,8 +11,7 @@ interface DesktopPlatform {
     val execution: DesktopExecution
     val account: AccountRuntime
     val browser: BrowserRuntime
-    val git: GitRuntime
-    fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform
+    fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform
     val ui: DesktopPresentation
 }
 
@@ -41,6 +39,7 @@ interface DesktopFiles {
     fun openFolder(folder: File)
     fun reveal(file: File)
     fun chooseFolder(initial: String, ownerWindow: Long?): String?
+    fun confirmPrivateJpg(path: String): Boolean = false
     fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean
 }
 
@@ -53,8 +52,11 @@ interface DesktopAudio {
 interface DesktopExecution {
     val nativeWorkspacePaths: Boolean
     fun python(script: String, useConfiguredReader: Boolean = false): Process
+}
+
+/** Linux/WSL-only process entry points; the Windows launcher must not implement this. */
+interface LinuxDesktopExecution : DesktopExecution {
     fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
-    fun nativeWorkerExecutor(data: File): WorkerExecutor?
 }
 
 interface DesktopPresentation {

@@ -14,7 +14,7 @@ object CardTableProtocol {
     val batch = CardAction.TABLE_BATCH.field
     val query = CardAction.TABLE_RECONCILE.field
     val describe=CardAction.TABLE_DESCRIBE.field
-    val actions = listOf(single,batch,query,describe,CardAction.TABLE_MERGE.field,CardAction.TABLE_UNMERGE.field)
+    val actions = CardAction.entries.filter { it.field.startsWith("table.") }.map { it.field }
     private val text = JSONObject().put("type","string")
     private val reference = JSONObject().put("type","string").put("minLength",1)
     private val index = JSONObject().put("type","integer").put("minimum",1)

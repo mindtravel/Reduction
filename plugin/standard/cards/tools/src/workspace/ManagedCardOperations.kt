@@ -24,6 +24,9 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.save
 import com.mindtravel.reduction.runtime.api.card.CardAction
 import com.mindtravel.reduction.runtime.api.card.CardEffect
 
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityResource
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.CardOperationProof
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -40,7 +43,8 @@ import com.mindtravel.reduction.data.storage.library.TrashedCardInfo
 import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
-class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
+class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
+                            private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT) {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -94,7 +98,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 throw ToolProblem("permission","导入源文件的绑定已变化")
             if (action.effect == CardEffect.EDIT) {
                 if (cards.isProgramCard(actual) || cards.isProgramCard(path)) throw ToolProblem("permission","程序卡只读")
-                WorkflowPromptCards.requireAgentEditable(path, creatingDraft = action == CardAction.CREATE)
+                WorkflowPromptCards.requireEditable(path, writer, creatingDraft = action == CardAction.CREATE)
             }
         }
     }
@@ -103,6 +107,8 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                  delivery: (String,CardSnapshot?) -> Unit, reconcile: (String,String?) -> Unit, requireAttempt: () -> Unit = {}) {
         val boundTool = lazy(openTool)
         catalog.registerCard(object : ChatTool {
+            override val metadata = CapabilityMetadata(provider = CapabilityProvider.CARD,
+                resources = setOf(CapabilityResource.PATHS))
             override val spec = CardTool.workspaceDeclaration(prompts)
             override fun pictures() = if (boundTool.isInitialized()) boundTool.value.pictures() else emptyList()
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
@@ -210,35 +216,9 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         val destination = request.to ?: target.path
         policy.requireEdit(destination)
         if (cards.isProgramCard(target.id.value) || cards.isProgramCard(destination)) throw ToolProblem("permission","程序卡只读")
-        WorkflowPromptCards.requireAgentEditable(target.path)
-        WorkflowPromptCards.requireAgentEditable(destination)
     }
 
     fun currentPath(id: String): String? = cardById(id)?.path
-
-    override fun normalizePlanSubject(item: JSONObject): Boolean {
-        val raw = item.getString("subject")
-        val boundId = item.optString("subjectCardId").takeIf(String::isNotEmpty)
-        val trash = item.optString("trashId")
-        if (item.optString("action") == "card.restore" && trash.isNotEmpty()) {
-            val info = cards.cardTransaction { restoreSource(trash) }
-            require(raw in setOf(trash, info.cardId.value, info.path)) { "恢复计划的源卡与删除回执不一致" }
-            require(boundId == null || boundId == info.cardId.value) { "恢复计划的卡片 ID 与删除回执不一致" }
-            item.put("subject",info.path).put("subjectCardId",info.cardId.value)
-            return false
-        }
-        val row = cards.cardTransaction {
-            if (boundId != null) return@cardTransaction requireNotNull(card(CardId(boundId))) { "目标卡片已不存在" }
-            card(CardId(raw)) ?: findByTitle(raw.substringAfterLast('/')).filter { it.path == raw }.let { matches ->
-                require(matches.size <= 1) { "计划中的卡名不唯一，请指定卡片 ID" }
-                matches.singleOrNull()
-            }
-        } ?: return false
-        policy.requireRead(row.path)
-        item.put("subject",row.path)
-        item.put("subjectCardId",row.id.value)
-        return true
-    }
 
     fun authorize(args: JSONObject, operationId: String) {
         val op = cardOperation(args) ?: JSONObject().put("source",true)

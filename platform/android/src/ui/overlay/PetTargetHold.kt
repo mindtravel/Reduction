@@ -33,3 +33,11 @@ internal class PetTargetHold(private val drift: Float, private val delayMs: Long
         action = null
     }
 }
+
+internal enum class HoldIntent { SEND, CANCEL, SCREEN }
+
+internal fun holdIntent(dx: Float, dy: Float, threshold: Int): HoldIntent = when {
+    dy <= -threshold -> HoldIntent.CANCEL
+    kotlin.math.abs(dx) >= threshold -> HoldIntent.SCREEN
+    else -> HoldIntent.SEND
+}

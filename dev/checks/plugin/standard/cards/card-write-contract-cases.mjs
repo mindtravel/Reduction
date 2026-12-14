@@ -1,8 +1,9 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {parseCardWriteReceipt,classifyCardWriteReceipt} from '../../../../../build/generated/webAssets/js/features/cards/card-write-contract.js';
-import {CardWriteQueue} from '../../../../../build/generated/webAssets/js/features/cards/card-write-queue.js';
+const {parseCardWriteReceipt,classifyCardWriteReceipt} = await importSource('js/features/cards/card-write-contract.js');
+const {CardWriteQueue} = await importSource('js/features/cards/card-write-queue.js');
 const cases=JSON.parse(readFileSync(process.argv[2],'utf8'));
 const observed=[];
 let retained=0;

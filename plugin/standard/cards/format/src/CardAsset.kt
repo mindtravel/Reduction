@@ -71,9 +71,6 @@ data class CardAsset(
             if (pinnedAt != null) put("pinnedAt", pinnedAt)
         }
 
-    /** The storage identity used by the existing PersonalStore attachment mechanism. */
-    fun attachmentStoreId(): String? = storeId
-
     fun availability(resolver: CardAssetWorkspace?): CardAssetWorkspaceResolution {
         if (state == State.MISSING) return CardAssetWorkspaceResolution.Missing
         if (kind == Kind.ATTACHMENT) return CardAssetWorkspaceResolution.Available("media:$storeId")
@@ -122,15 +119,6 @@ data class CardAsset(
             relativePath = CardAssetPaths.normalize(relativePath), displayName = displayName,
             mediaType = mediaType, size = size, sha256 = sha256, state = state, pinnedAt = pinnedAt)
 
-        /** Historical `data-attachment="media:<id>"` references map one-to-one onto an asset ID. */
-        fun fromLegacyAttachment(
-            mediaId: String,
-            displayName: String,
-            mediaType: String,
-            size: Long,
-            sha256: String? = null,
-            state: State = State.AVAILABLE
-        ): CardAsset = attachment(mediaId, displayName, mediaType, size, sha256, state)
     }
 }
 
@@ -153,8 +141,6 @@ object CardAssetIds {
 
     /** Reverse of [forStore] for attachment assets generated before a manifest was stored. */
     fun storeId(assetId: String): String? = if (isValid(assetId)) assetId.removePrefix("a_") else null
-
-    fun fromLegacyMedia(mediaId: String): String = forStore(mediaId)
 }
 
 /** A card's asset manifest. The document body refers to [CardAsset.id]; the manifest owns the rest. */

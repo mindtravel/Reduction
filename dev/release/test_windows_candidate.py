@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import windows_candidate as windows
 import windows_checks
@@ -106,14 +106,10 @@ class WindowsCandidateTest(unittest.TestCase):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b"committed verification input")
-        excluded = self.root / "dev/checks/support/browser/evidence/report.json"
-        excluded.parent.mkdir(parents=True)
-        excluded.write_bytes(b"historical output omitted from source archive")
         git("init", "-q")
         git("add", "device", "dev")
         git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
         commit = git("rev-parse", "HEAD")
-        excluded.unlink()
         with patch.object(windows, "run_native", side_effect=self.run_checker):
             self.build(commit=commit, source_version=self.fingerprint)
             for name in verification_inputs:
@@ -163,8 +159,8 @@ class WindowsCandidateTest(unittest.TestCase):
             manifest = json.dumps(dict(schema=2, releaseId=release_id, sourceVersion=source_version,
                                        channel="internal", files={"lib/desktop.jar": windows.sha(self.jar)})).encode()
             with ZipFile(path, "w") as archive:
-                archive.writestr("bundle/release-manifest.json", manifest)
-                archive.writestr("install-package.ps1", self.zip_installer)
+                archive.writestr(ZipInfo("bundle/release-manifest.json"), manifest)
+                archive.writestr(ZipInfo("install-package.ps1"), self.zip_installer)
                 archive.write(self.jar, "bundle/lib/desktop.jar")
 
         def build(command, **kwargs):

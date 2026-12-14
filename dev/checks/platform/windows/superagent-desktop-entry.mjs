@@ -27,7 +27,8 @@ const reference = await readDocumentedMachine(new URL('../../../../docs/plugin/h
 const toolsDocument = new URL('../../../../docs/plugin/harness/agent-company/superagent-tools.md', import.meta.url);
 const childLabels = {SA01:'创建会话和保存委托',SA02:'拒绝越权委托',SA03:'向归属子会话补充消息',SA04:'模型返回或收到停止',SA05:'确认资源释放',SA06:'资源退出未确认'};
 const shellLabels = {SJ01:'沙箱已启动',SJ02:'启动失败',SJ03:'前台读回结果',SJ04:'同一进程转入后台',SJ05:'回读结果并通知原会话',
-  SJ06:'请求停止',SJ07:'核验进程树退出',SJ08:'拒绝其他会话访问',SJ09:'退出尚未确认'};
+  SJ06:'请求停止',SJ07:'核验进程树退出',SJ08:'拒绝其他会话访问',SJ09:'退出尚未确认',
+  SJ10:'等待预算耗尽或要求后台',SJ11:'监督进程已创建',SJ12:'准备期间取消',SJ13:'准备失败并保留原因'};
 const children = await readDocumentedMachine(toolsDocument,{section:'Worker 调度子 Agent',labels:childLabels});
 const shell = await readDocumentedMachine(toolsDocument,{section:'SuperAgent 后台 Shell',labels:shellLabels});
 const deliveryDocument=new URL('../../../../docs/plugin/harness/agent-company/superagent-conversation-delivery.md',import.meta.url);
@@ -289,9 +290,15 @@ function validate(data) {
     return states;
   });
   assert(childTraces.some(trace=>trace.some(row=>row.event==='SA03')));
+  const preparing=job.phase==='preparing';
   const jobTrace=[
-    step(shell,'SJ01',()=>{assert(Number.isSafeInteger(jobReady.pid));return 'Foreground';}),
-    step(shell,'SJ04',()=>{assert(job.job_id);assert.equal(job.status,'running');assert.equal(jobReady.pid,jobExit.pid);return 'Background';}),
+    ...(preparing ? [
+      step(shell,'SJ10',()=>{assert(job.job_id);assert.equal(job.status,'running');return 'Preparing';}),
+      step(shell,'SJ11',()=>{assert(Number.isSafeInteger(jobReady.pid));assert.equal(jobReady.pid,jobExit.pid);return 'Background';}),
+    ] : [
+      step(shell,'SJ01',()=>{assert(Number.isSafeInteger(jobReady.pid));return 'Foreground';}),
+      step(shell,'SJ04',()=>{assert(job.job_id);assert.equal(job.status,'running');assert.equal(jobReady.pid,jobExit.pid);return 'Background';}),
+    ]),
     step(shell,'SJ05',()=>{
       assert.equal(jobExit.processTreeExited,true);
       assert(parentMessages.some(text=>text.includes('Shell job '+job.job_id+' ended.') && text.includes('source-marker 42')));
@@ -414,7 +421,7 @@ const counterexamples=[
   ['AR02',x=>{delete x['result-reference'].revoked}],
   ['SA01',x=>{x['delegated-result'].otherTickets=1}],
   ['SA05',x=>{x['delegated-result'].releasedAgents=[]}],
-  ['SJ04',x=>{x['delegated-result'].jobReady.pid=0}],
+  [observed['delegated-result'].job.phase==='preparing'?'SJ11':'SJ04',x=>{x['delegated-result'].jobReady.pid=0}],
   ['SJ05',x=>{delete x['delegated-result'].jobExit.processTreeExited}],
   ['CX01',x=>{x['voice-result'].summaryRequest['用户需求']='另一个原消息'}],
   ['CX05',x=>{x['voice-result'].pcmBytes=[]}],

@@ -13,6 +13,7 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import org.json.JSONArray
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.api.workflow.PhoneTaskOperations
@@ -262,7 +263,7 @@ internal class PhoneWorkspaceControl(
         for (index in 0 until events.length()) {
             if (configuredProfile() != profile || pcGateway.pairedHostKey(profile) != hostKey || library(profile, hostKey)?.identity != pair.identity) return
             val event = events.getJSONObject(index)
-            val native = event.opt("protocol") == "superagent-conversation-v1"
+            val native = event.opt("protocol") == ConversationDeliveryProtocol.PROTOCOL
             if (native) require(event.opt("libraryId") == pair.library.value && event.opt("libraryId") == localLibraryId() &&
                 event.opt("conversationId") == ASSISTANT_MAIN_CONVERSATION) { "通知不属于当前个人库或会话" }
             if (!deliver(event)) return

@@ -9,6 +9,6 @@ object CardAssetReferences {
 
     fun storeId(element: Element): String? = CardAssetIds.storeId(element.attr("data-asset"))
 
-    /** Internal compatibility for APIs that still address originals as media:<storeId>. */
+    /** Bridges canonical data-asset to the existing media:<storeId> resource API. */
     fun mediaAddress(element: Element): String? = storeId(element)?.let { "media:$it" }
 }

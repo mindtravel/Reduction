@@ -1,13 +1,37 @@
-        <fieldset class="settings-group">
+        <fieldset class="settings-group" data-local-api-root>
           <legend>语音</legend>
           <div class="settings-fields">
-            <label class="field"><span>语音 API Key</span><input id="apiKeyInput" type="password" autocomplete="off" /></label>
-            <label class="field">
+            <label class="field settings-wide" data-platform="desktop">
+              <span>语音服务</span>
+              <select id="voiceServiceSelect" aria-describedby="voiceServiceStatus">
+                <option value="separate">语音与朗读</option>
+                <option value="doubao">实时语音</option>
+              </select>
+            </label>
+            <p id="voiceServiceStatus" class="settings-help settings-wide" data-platform="desktop" role="status" aria-live="polite"></p>
+            <label class="field" data-voice-separate><span>语音 API Key</span><input id="apiKeyInput" type="password" autocomplete="off" /></label>
+            <label class="field" data-voice-separate>
               <span>朗读音色</span>
               <select id="voiceSelect">
                 <option value="stella">DS TTS · 女声 Stella</option>
                 <option value="tide">DS TTS · 男声 Tide</option>
               </select>
+            </label>
+            <details data-local-api="asr" data-platform="desktop" data-voice-separate><summary>语音识别地址</summary></details>
+            <details data-local-api="tts" data-platform="desktop" data-voice-separate><summary>语音朗读地址</summary></details>
+            <div class="settings-wide" data-voice-service-panel="doubao" data-platform="desktop" hidden>
+              <div class="settings-fields">
+                <label class="field"><span>豆包 API 密钥</span><input id="doubaoApiKey" type="password" autocomplete="off" spellcheck="false" /></label>
+                <label class="field"><span>音色</span><input id="doubaoVoice" placeholder="留空使用默认音色" spellcheck="false" /></label>
+              </div>
+              <div class="settings-actions">
+                <button type="button" class="text-btn" id="clearDoubaoKey" hidden>移除豆包密钥</button>
+              </div>
+              <small class="settings-help">密钥只保存在本机，不进日志或设置同步。</small>
+            </div>
+            <label class="field" data-platform="desktop">
+              <span>语音对话模型</span>
+              <select id="voiceModelPicker" hidden aria-label="语音对话模型" title="语音对话模型"></select>
             </label>
             <label class="switch-row"><span>自动朗读</span><input id="autoSpeakInput" type="checkbox" /></label>
             <label data-platform="android" class="switch-row"><span>免按住（实验）</span><input id="wakeWordInput" type="checkbox" /></label>

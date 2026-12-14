@@ -44,6 +44,10 @@ class PackageInputsTest(unittest.TestCase):
         repo = Path(__file__).resolve().parents[2]
         self.assertEqual(package_inputs.check_runtime_dependencies(repo), [])
 
+    def test_every_windows_runtime_requirement_has_an_import_name(self):
+        missing = package_inputs.requirement_names(package_inputs.ROOT) - set(package_inputs.DISTRIBUTION_MODULES)
+        self.assertEqual(missing, set())
+
     def test_requirements_and_bundle_must_describe_the_same_packages(self):
         self.write("dev/release/windows-runtime-requirements.txt", "beautifulsoup4==4\nPillow==13\npypandoc_binary==1\n")
         self.assertIn("copies pymupdf", "\n".join(package_inputs.check_runtime_dependencies(self.root)))

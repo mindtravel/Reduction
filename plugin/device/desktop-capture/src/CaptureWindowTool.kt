@@ -2,8 +2,10 @@ package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
 
 import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -27,14 +29,15 @@ class CaptureWindowTool(
     private val outputDir: File,
     private val chrome: String?
 ) : ChatTool {
+    override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.DEVICE, resources = setOf(CapabilityResource.SCREEN))
+
     /** Uses the browser [platform] finds on this machine. */
     constructor(baseUrl: () -> String, outputDir: File, platform: BrowserRuntime) : this(baseUrl, outputDir, findChrome(platform))
 
 
     override val spec = ToolSpec(
         name = "capture_window",
-        description = "截取 Reduction 自己正在运行的窗口，把画面交给主助手看：只渲染这个应用自己的页面（对话、卡片或其中一张卡片），" +
-            "不截屏幕、不截别的窗口。适合核对界面在窄屏、深色和不同状态下的样子。截不到时返回原因，不给假图。",
+        description = ModelText.text("tool/capture_window/description"),
         parameters = listOf(
             ToolParam("view", "要看的页面：stream（朗读/对话）、cards（卡片页，含子任务卡）或 card（打开某张卡片）", required = false, choices = listOf("stream", "cards", "card")),
             ToolParam("card", "view=card 时填：卡片名称，与目录中的一致", required = false),

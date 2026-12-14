@@ -8,6 +8,10 @@ elif [ -f "$ROOT/local.env" ]; then
 fi
 # The repo-local interpreter is the normal path. It also makes `python3` in
 # Gradle/Exec and release helpers point at the same version as CI.
+if ! command -v uv >/dev/null && [ -x "${HOME:-}/.local/bin/uv" ]; then
+  # wsl.exe -e bash skips the login profile that normally exposes uv.
+  export PATH="$PATH:$HOME/.local/bin"
+fi
 if [ -x "$ROOT/.venv/bin/python3" ]; then
   PYTHON="$ROOT/.venv/bin/python3"
 elif [ -z "${PYTHON:-}" ]; then
@@ -36,7 +40,5 @@ fi
 # executable only for an explicit experiment.
 GRADLE="${GRADLE:-$ROOT/gradlew}"
 export GRADLE
-# Where the phone app looks for updates; empty means it does not look.
-export REDUCTION_UPDATE_MANIFEST="${REDUCTION_UPDATE_MANIFEST:-}"
 # A native Windows JDK compiles acceptance fixtures; the packaged Windows runtime can be a JRE.
 export REDUCTION_WINDOWS_JAVA_HOME="${REDUCTION_WINDOWS_JAVA_HOME:-}"

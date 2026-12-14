@@ -1,7 +1,6 @@
 import com.mindtravel.reduction.buildlogic.GenerateWebAssets
 import com.mindtravel.reduction.buildlogic.StageWebAssets
 import com.mindtravel.reduction.buildlogic.GenerateLauncherIcons
-import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -50,17 +49,6 @@ tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.
     dependsOn(writeTraceVersion)
 }
 
-// Explicitly passing an empty value builds without an update channel.
-val updateManifestUrl = providers.gradleProperty("updateManifestUrl").orNull
-    ?: "https://ai.7-sunday.com/Reduction/manifest.json"
-if (updateManifestUrl.isNotEmpty()) {
-    val uri = runCatching { URI(updateManifestUrl) }.getOrNull()
-    require(uri?.host != null && uri.scheme.equals("https", true) &&
-        uri.rawUserInfo == null && uri.rawFragment == null) {
-        "updateManifestUrl must be an HTTPS URL"
-    }
-}
-
 android {
     sourceSets.getByName("main").java.setSrcDirs(listOf("src"))
     sourceSets.getByName("main").manifest.srcFile("AndroidManifest.xml")
@@ -86,7 +74,6 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
         buildConfigField("String", "PHONE_BACKEND_HOST", "\"$phoneBackendHost\"")
         buildConfigField("int", "PHONE_BACKEND_PORT", phoneBackendPort.toString())
         buildConfigField("int", "RELAY_ALTERNATE_PORT", relayAlternatePort.toString())
@@ -120,10 +107,6 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".beta"
             matchingFallbacks += "release"
-            val betaUrl = updateManifestUrl.takeIf { it.isNotEmpty() }?.let {
-                URI(it).resolve("beta/manifest.json").toASCIIString()
-            }.orEmpty()
-            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$betaUrl\"")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -133,7 +116,6 @@ android {
             applicationIdSuffix = ".internal"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "debug"
-            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"\"")
         }
     }
 
@@ -227,6 +209,7 @@ dependencies {
     // The Android assembly root binds prompt data the way the desktop assembly does.
     implementation(project(":plugin:skill"))
     runtimeOnly(project(":plugin:model:deepseek"))
+    runtimeOnly(project(":plugin:model:completions"))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
@@ -246,6 +229,10 @@ dependencies {
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("org.ow2.asm:asm-tree:9.6")
     testImplementation("org.json:json:20240303")
+    testImplementation(testFixtures(project(":runtime:api")))
+    testImplementation(testFixtures(project(":runtime:config")))
+    testImplementation(testFixtures(project(":runtime:chat")))
+    testImplementation(testFixtures(project(":runtime:model")))
     // Unit-test desktop subprocesses exercise the production sealed-control receiver.
     testImplementation(testFixtures(project(":dev:checks:integration:phone-control")))
     testImplementation(project(":plugin:harness:superagent:runtime"))
@@ -253,16 +240,18 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     val updateEvidence = layout.buildDirectory.dir("reports/update-controller/$name")
-    val updateReceipts = listOf("controller.json", "assets.json", "manual-feedback.json").map { filename ->
+    val updateReceipts = listOf("controller.json", "assets.json", "manual-feedback.json", "paired-source.json").map { filename ->
         updateEvidence.map { it.file(filename) }
     }
     environment("REDUCTION_UPDATE_EVIDENCE_DIR", updateEvidence.get().asFile.absolutePath)
     systemProperty("reduction.updateEvidenceTask", path)
+    val petVoiceCheck = rootProject.file("dev/checks/platform/android/pet-voice.mjs")
+    inputs.files(petVoiceCheck, rootProject.file("docs/platform/android/pet-voice.md"))
+    systemProperty("reduction.petVoiceCheck", petVoiceCheck.absolutePath)
     val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
     val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
     val workspaceEvidence = layout.buildDirectory.dir("reports/phone-workspaces/$name")
-    val workspaceTraces = listOf("send","read","sync-failed-false","sync-failed-true","changed-scope","changed-peer",
-        "legacy","host-refused","saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer")
+    val workspaceTraces = listOf("saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer")
         .map { workspaceEvidence.get().file("traces/$it.json").asFile }
     systemProperty("reduction.phoneWorkspaceEvidence", workspaceEvidence.get().dir("traces").asFile.absolutePath)
     val retryEvidence = providers.gradleProperty("phoneControlRetryEvidence").orNull?.let(::File)

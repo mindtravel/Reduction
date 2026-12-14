@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
@@ -79,7 +79,7 @@ object CardExportLifecycleFixtures {
             <a href="media:${hiddenAlias.id.value}">author-only duplicate</a></body></html>"""
         val settings = AppSettings()
         var grant = WorkspaceGrant(card = setOf("read", "export"), cardNames = setOf(title))
-        val policy = WorkspaceCardPolicy(DesktopRuntime.company, "fixture", folder, { settings }, CardSources(File(folder, "mounts")), emptyList()) { grant }
+        val policy = WorkspaceCardPolicy(DesktopRuntime.company, "fixture", folder, { settings }, CardSources(File(folder, "mounts")), emptyList(), permissions = { grant })
         val operation = JSONObject().put("do", JSONObject().put("export", "zip"))
         var profile = "redact-private"
         val productionPrivacy = desktopPublicPrivacy(selected = { profile })

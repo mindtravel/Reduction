@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.runtime.platform
 
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 import java.net.URI
 
@@ -9,13 +9,7 @@ fun interface PlatformPaths {
     fun localPath(path: String): File
 }
 
-interface PlatformProcesses : PlatformPaths {
-    fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
-}
-
-interface GitRuntime {
-    fun gitVerification(root: String, writable: Boolean, config: List<String>): List<String>
-}
+interface PlatformProcesses : PlatformPaths
 
 interface CardRuntime : PlatformPaths {
     val cardProgramDirectory: File
@@ -36,16 +30,24 @@ interface AccountRuntime {
     fun protectSettings(value: String, decrypt: Boolean): String
 }
 
-fun interface WorkspaceSupervisorFactory {
-    fun create(startLinuxScope: (String) -> Process): WorkspaceCommandSupervisor
+fun interface WorkspaceSandboxFactory {
+    fun create(startLinuxScope: (String) -> Process, configDir: File): WorkspaceSandbox
 }
 
-interface CompanyPlatform : PlatformProcesses, CardRuntime, GitRuntime {
+interface CompanyPlatform : PlatformProcesses, CardRuntime {
     val windows: Boolean
     val configDir: File
     fun openFolder(folder: File)
+    fun workspaceSandbox(): WorkspaceSandbox
+}
+
+/**
+ * The Linux/WSL execution entry points. A Windows host must never implement this interface,
+ * so no Windows code path can borrow a Linux command runner or workspace scope.
+ */
+interface LinuxCompanyPlatform : CompanyPlatform {
+    fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
     fun startLinuxWorkspaceScope(bootstrap: String): Process
-    fun workspaceSupervisor(): WorkspaceCommandSupervisor
 }
 
 /** Resolve native execution paths before a Ticket directory has been created. */

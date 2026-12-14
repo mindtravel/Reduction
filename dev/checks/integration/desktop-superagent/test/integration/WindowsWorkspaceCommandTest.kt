@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.desktopsuperagent.integration
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 
@@ -34,8 +34,6 @@ class WindowsWorkspaceCommandTest {
 
     private val windows = object : CompanyPlatform by CompanyTestPlatform(DesktopRuntime.company) {
         override val windows = true
-        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> =
-            error("Native Windows path resolution and workspace commands cannot launch Linux")
     }
 
     @Test fun windowsPathsRequireLocalDriveAuthority() {
@@ -55,9 +53,9 @@ class WindowsWorkspaceCommandTest {
         val receipts = mutableListOf<WorkspaceCommandResult>()
         val commands = SuperAgentWorkspaceCommands(Executor { it.run() },
             { WorkspaceCommandAccess(listOf(WorkspaceCommandMount(root, true)), emptyList(), checkCurrent = {}) },
-            { receipts += it }, windows, workspaceCommandRunner(windows), workspaceRoot = root)
+            { receipts += it }, workspaceCommandRunner(windows))
         commands.verifyDirectory(ticket.path, CancelSignal()).toCompletableFuture().join()
-        assertTrue(File(root, ".git/HEAD").isFile)
+        assertFalse(File(root, ".git").exists())
         assertTrue(File(ticket, ".git/HEAD").isFile)
         File(ticket, ".git/config").appendText("\n[credential]\n helper = sample\n")
         val failure = assertThrows(CompletionException::class.java) {

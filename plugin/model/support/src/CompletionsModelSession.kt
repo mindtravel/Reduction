@@ -16,14 +16,15 @@ import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** A configured completion session. It owns reasoning continuation, never tools or host settings. */
 class CompletionsModelSession(
     binding: ModelBinding,
-    private val http: DeepSeekHttp,
+    private val http: ModelHttp,
     private val apiKey: String,
     private val options: ModelPluginOptions = ModelPluginOptions(),
     private val parser: ChatStreamParser = ChatStreamParser()
@@ -32,12 +33,14 @@ class CompletionsModelSession(
     private var reasoning = linkedMapOf<String, Reasoning>()
     private var imported = emptySet<String>()
 
+    private val provider = ModelPlugins.provider(binding.provider)
+
     override fun negotiate(input: ModelInput): ModelPlan {
         validate(input)
         val fields = validatedCompletionOptions(binding.provider, options)
         if (input.requirement == ToolRequirement.NONE || input.tools.isEmpty()) return ModelPlan(ToolEnforcement.NONE)
         if (input.requirement == ToolRequirement.AUTO) return ModelPlan(ToolEnforcement.AUTO)
-        val thinking = replaysReasoning(fields)
+        val thinking = thinkingMode(fields)
         return if (thinking) ModelPlan(ToolEnforcement.HOST_VALIDATED, "当前思考模式使用普通工具选择，由宿主核验必需调用")
         else ModelPlan(ToolEnforcement.NATIVE_REQUIRED)
     }
@@ -121,13 +124,18 @@ class CompletionsModelSession(
 
     override fun release() { reasoning.clear(); imported = emptySet() }
 
-    private fun replaysReasoning(fields: JSONObject): Boolean = binding.provider == "deepseek" &&
+    /** Thinking mode cannot force a tool choice, so the host verifies the required call. */
+    private fun thinkingMode(fields: JSONObject): Boolean = provider?.thinking == true &&
+        fields.optJSONObject("thinking")?.optString("type") != "disabled"
+
+    private fun replaysReasoning(fields: JSONObject): Boolean = provider?.reasoningContent == true &&
         fields.optJSONObject("thinking")?.optString("type") != "disabled"
 }
 
 /** Options are checked per provider before any transport is opened. */
 fun validatedCompletionOptions(provider: String, options: ModelPluginOptions): JSONObject {
     val fields = options.fieldsFor(provider)
+    val declared = ModelPlugins.provider(provider)
     fun single(value: Any, key: String): Any? = (value as? JSONObject)?.takeIf { it.length() == 1 && it.has(key) }?.get(key)
     fun sequence(value: Any?) = value is String && value.isNotEmpty() && value.toByteArray(Charsets.UTF_8).size <= 512
     for (key in fields.keys()) {
@@ -138,8 +146,8 @@ fun validatedCompletionOptions(provider: String, options: ModelPluginOptions): J
             "stop" -> sequence(value) || value is JSONArray && value.length() in 1..16 && (0 until value.length()).all { sequence(value.get(it)) }
             "stream_options" -> single(value, "include_usage") is Boolean
             "response_format" -> single(value, "type") in setOf("json_object", "text")
-            "thinking" -> provider == "deepseek" && single(value, "type") in setOf("enabled", "disabled")
-            "reasoning_effort" -> provider == "deepseek" && value in setOf("low", "high", "max")
+            "thinking" -> declared?.thinking == true && single(value, "type") in setOf("enabled", "disabled")
+            "reasoning_effort" -> value in declared?.reasoningEfforts.orEmpty()
             else -> false
         }
         if (!valid) throw ModelFailure(ModelFailureKind.UNSUPPORTED, "$provider 不支持该插件参数或参数值：$key")

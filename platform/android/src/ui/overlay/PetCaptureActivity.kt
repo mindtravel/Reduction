@@ -12,6 +12,7 @@ import com.mindtravel.reduction.platform.android.app.AppCore
 
 class PetCaptureActivity : ComponentActivity() {
     companion object {
+        const val TOKEN = "captureToken"
         private var closingWindow: WeakReference<View>? = null
 
         internal fun afterConsentWindowCloses(action: () -> Unit) {
@@ -24,12 +25,14 @@ class PetCaptureActivity : ComponentActivity() {
     private var handedOff = false
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val permission = result.data
-        if (result.resultCode == RESULT_OK && permission != null) {
+        val token = intent.getStringExtra(TOKEN)
+        if (result.resultCode == RESULT_OK && permission != null && AppCore.get(this).petOverlay.hasCapture(token)) {
             closingWindow = WeakReference(window.decorView)
             handedOff = runCatching {
                 startForegroundService(Intent(this, PetCaptureService::class.java)
+                    .putExtra(TOKEN, token)
                     .putExtra(PetCaptureService.CONSENT, permission))
-            }.isSuccess
+            }.getOrNull() != null
         }
         finishAndRemoveTask()
         @Suppress("DEPRECATION")
@@ -45,7 +48,7 @@ class PetCaptureActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing && !handedOff) AppCore.get(this).petOverlay.finishCapture()
+        if (isFinishing && !handedOff) AppCore.get(this).petOverlay.finishCapture(intent.getStringExtra(TOKEN))
         super.onDestroy()
     }
 }

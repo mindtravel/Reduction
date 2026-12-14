@@ -350,16 +350,6 @@ final class PhoneComputer {
                 "time": .string(fields[3]), "ips":[], "hostKey": .string(key)]
     }
 
-    func command(_ id: String, command: String) {
-        Task {
-            do {
-                guard !command.trimmed.isEmpty else { throw ReductionError("请填写电脑命令") }
-                let output = try await exec(command, client: connection(), limit: 1024 * 1024)
-                emit("onPcExec", [.string(id), .string(output)])
-            } catch { emit("onPcError", [.string(id), .string(error.localizedDescription)]) }
-        }
-    }
-
     func sessionStatus() async throws -> String {
         try await runScript(harness("session-status.py"), with: "python3 -", client: connection())
     }

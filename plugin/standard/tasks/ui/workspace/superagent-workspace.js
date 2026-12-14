@@ -15,28 +15,39 @@ const button = (text, action) => {
   return result;
 };
 
-/** Native Core records and real Session facts; no legacy Plan or review inference. */
-export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail}) {
+function ensureStyles(target){
   // These controls belong to the native resource view, not the directory's horizontal row.
-  if(!target.ownerDocument.getElementById('native-workspace-style')){
-    const style=node('style',`
-      .native-workspace {overflow-wrap:anywhere}
-      .native-workspace [data-native-ticket] {display:block;padding:12px 0;min-width:0}
-      .native-workspace [data-native-ticket] p {white-space:pre-wrap;margin:8px 0}
-      .native-workspace .chief-actions {margin:10px 0 0}
-      .native-workspace button {flex:none;height:auto;min-height:36px;min-width:64px;padding:6px 10px;
-        border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
-      .native-workspace button:enabled:hover {background:var(--panel-2)}
-      .native-workspace button:focus-visible {outline:2px solid var(--field-focus,var(--accent));outline-offset:-2px}
-    `);
-    style.id='native-workspace-style';target.ownerDocument.head.append(style);
-  }
+  if(target.ownerDocument.getElementById('native-workspace-style'))return;
+  const style=node('style',`
+    .native-workspace {overflow-wrap:anywhere}
+    .native-workspace [data-native-ticket] {display:block;padding:12px 0;min-width:0}
+    .native-workspace [data-native-ticket] p {white-space:pre-wrap;margin:8px 0}
+    .native-workspace .chief-actions {margin:10px 0 0}
+    .native-workspace button {flex:none;height:auto;min-height:36px;min-width:64px;padding:6px 10px;
+      border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
+    .native-workspace button:enabled:hover {background:var(--panel-2)}
+    .native-workspace button:focus-visible {outline:2px solid var(--field-focus,var(--accent));outline-offset:-2px}
+    .native-workspace .waiting-question {display:block;padding:14px 0;min-width:0;border-top:1px solid var(--border)}
+    .native-workspace .waiting-question:first-of-type {border-top:0}
+    .native-workspace .waiting-question-title {display:block;font-weight:600;margin-bottom:6px}
+    .native-workspace .waiting-question-text {white-space:pre-wrap;margin:8px 0;overflow-wrap:anywhere}
+    .native-workspace .waiting-answer {display:block;width:100%;min-height:64px;resize:vertical;margin:0}
+    .native-workspace .waiting-question-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+    .native-workspace .waiting-status {color:var(--muted);font-size:.9em}
+    .native-workspace .waiting-empty {padding:24px 0;color:var(--muted)}
+  `);
+  style.id='native-workspace-style';target.ownerDocument.head.append(style);
+}
+
+/** Native Core records and real Session facts; no legacy Plan or review inference. */
+export function renderSuperAgentWorkspace(target, data, {read, change, page, back, fail, waiting, desktop=false}) {
+  ensureStyles(target);
   target.classList.add('native-workspace');
   target.replaceChildren();
   const master=data.master || {}, status=master.turnStatus?.state;
   const summary=node('p', master.running ? '主会话正在处理' :
     master.lastError && status==='failed' ? '主会话执行失败' :
-    master.needsResume ? '主会话等待恢复' : master.exists ? '主会话空闲' : '等待工作区模型配置');
+    master.needsResume ? '主会话等待恢复' : master.exists ? '主会话空闲' : (desktop?'等待模型配置':'等待工作区模型配置'));
   summary.dataset.nativeSessionStatus=master.running?'running':status || 'unavailable';
   target.append(summary);
   if(master.lastError?.message)target.append(node('p','最近一次错误：'+master.lastError.message,'chief-error'));
@@ -68,13 +79,16 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
     if(ticket.attention?.question)item.append(node('p',ticket.attention.question));
     const actions=node('div',undefined,'chief-actions');
     const act=(name,fn)=>button(name,async()=>{try{await fn();}catch(error){fail(error);}});
+    if(!ticket.ended && ticket.attention && waiting)actions.append(act('回答',()=>waiting(ticket.ticket_id)));
     actions.append(act('查看结果',()=>read(ticket.read || 'ticket/'+ticket.ticket_id+'/result')));
     if(!ticket.ended)actions.append(act('停止',()=>change('cancel',ticket.ticket_id)));
     if(ticket.ended || ticket.state==='idle' || ticket.state.startsWith('person/'))
       actions.append(act('重试',()=>change('retry',ticket.ticket_id)));
     item.append(actions);target.append(item);
   }
-  if(!tickets.length)target.append(node('p','暂无工单。可以在对话中点名这个工作区并说明需求。'));
+  if(!tickets.length)target.append(node('p',desktop?
+    '暂无工单。可以在对话中点名这个文件夹并说明需求。':
+    '暂无工单。可以在对话中点名这个工作区并说明需求。'));
   const offset=Number(data.offset || 0);
   if(offset>0 || data.has_more){
     const navigation=node('div',undefined,'chief-pager');
@@ -82,5 +96,47 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
     previous.disabled=offset===0;
     const next=button('下一页',()=>page(offset+30));next.disabled=!data.has_more;
     navigation.append(previous,node('span','共 '+data.tickets_total+' 项'),next);target.append(navigation);
+  }
+}
+
+/** The 等你 list. It is the same task panel, one form per waiting ticket. */
+export function renderWaitingQuestions(target, data, {draftOf, statusOf, onDraft, onSend, onBack}) {
+  ensureStyles(target);
+  target.classList.add('native-workspace');
+  target.replaceChildren();
+  const entries=Array.isArray(data?.waiting)?data.waiting:[];
+  if(!entries.length){
+    target.append(node('p','没有等你回答的问题','waiting-empty'));
+    target.append(button('回到全部任务',onBack));
+    return;
+  }
+  for(const entry of entries){
+    const id=String(entry.ticket_id || '');
+    const state=statusOf(id), title=entry.title || '任务';
+    const item=node('article',undefined,'waiting-question');
+    item.dataset.waitingTicket=id;
+    if(state?.status)item.dataset.waitingStatus=state.status;
+    item.append(node('strong',title,'waiting-question-title'));
+    const question=node('p',entry.question || '','waiting-question-text');
+    question.dataset.waitingQuestion=id;
+    item.append(question);
+    const input=node('textarea',undefined,'waiting-answer');
+    input.rows=2;input.value=draftOf(id) || '';input.placeholder='写下你的回答';
+    input.setAttribute('aria-label','回答「'+title+'」的问题');
+    input.disabled=state?.status==='sending' || state?.status==='sent';
+    input.addEventListener('input',()=>onDraft(id,input.value));
+    item.append(input);
+    const actions=node('div',undefined,'waiting-question-actions');
+    const send=node('button','发送','secondary-btn waiting-send');
+    send.type='button';
+    send.disabled=input.disabled || !input.value.trim();
+    send.onclick=()=>{if(!send.disabled)onSend(id);};
+    actions.append(send);
+    if(state?.status==='sending')actions.append(node('span','发送中…','waiting-status'));
+    else if(state?.status==='sent')actions.append(node('span','已发送，等待处理','waiting-status'));
+    else if(state?.status==='failed')actions.append(node('span',state.reason || '发送失败，请重试','waiting-status'));
+    if(actions.children.length>1)actions.lastChild.setAttribute('role','status');
+    item.append(actions);
+    target.append(item);
   }
 }

@@ -12,12 +12,6 @@ import java.nio.file.Files
 class CompanyTestPlatform(real: CompanyPlatform) : CompanyPlatform by real {
     override val windows = File.separatorChar == 92.toChar()
     override val configDir: File by lazy { Files.createTempDirectory("company-test-config").toFile().apply { deleteOnExit() } }
-    override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> {
-        if (!windows) return arguments
-        val launcher = File(System.getenv("SystemRoot"), "System32/wsl.exe")
-        val directory = if (rootDirectory) listOf("--cd", "/") else emptyList()
-        return listOf(launcher.path) + directory + "--exec" + arguments
-    }
     override fun localPath(path: String): File = File(path)
     override val cardProgramDirectory: File get() = error("Card rendering requires its integration fixture")
     override val cardPageSlicer: CardPageSlicer = SinglePageSlicer

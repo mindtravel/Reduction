@@ -68,6 +68,6 @@ stateDiagram-v2
 
 ## 实现归属与验收
 
-面板状态、唯一挂载点和问题草稿由[待答组件](../../../../plugin/standard/tasks/ui/workspace/workspace-questions.js)管理。[工作区与任务入口](../../../../plugin/standard/tasks/ui/workspace/workspace-chief.js)只负责选题并打开同一面板，不再创建独立答题表单。现有 `questions`／`answer` 接口、宿主问题身份校验和审批规则保持。
+待答收件箱界面已随旧链路删除；beta harness 的工单状态和任务明细在“全部任务”里查看，待回答的问题从“全部任务”行上的“等你”进入，见[卡片目录的“等你回答的问题”](../cards/card-directory.md#等你回答的问题)。
 
 浏览器验收按[通用状态机测试约定](../../../../dev/checks/support/model/README.md)读取上述 QI01–QI10，直接记录 DOM 可见状态、焦点、实际请求及回执、草稿存储和卡片 ID。至少覆盖多题切换、失败后重试、归档取消与确认、审批不可接受、后台数量变化、旧版本冲突、卡片选择器与浮层边界，以及桌面和软键盘打开后的窄屏布局。单凭按钮文字、截图或日志中的“成功”不能证明已收回答复。

@@ -120,8 +120,10 @@ extension PhoneStore {
         }
         for id in replica.cardIDs.subtracting(before.cards.values.map(\.id)) { cards.append([.string(id),.null]) }
         var memos: [JSON] = before.memos.map { m in
-            [.string(m.uid),[.string(m.text),m.due.map(JSON.string) ?? .null,m.part.map(JSON.string) ?? .null,
-                .bool(m.done),.number(Double(m.createdAt)),.number(Double(m.doneAt)),.number(Double(m.updatedAt))]]
+            var fields: [JSON] = [.string(m.text),m.due.map(JSON.string) ?? .null,m.part.map(JSON.string) ?? .null,
+                .bool(m.done),.number(Double(m.createdAt)),.number(Double(m.doneAt)),.number(Double(m.updatedAt))]
+            if let rule = m.recurrence { fields.append(.string(rule.rawValue)) }
+            return [.string(m.uid),.array(fields)]
         }
         for uid in before.memoDeletions.keys where !before.memos.contains(where: { $0.uid == uid }) {
             memos.append([.string(uid),.null])
@@ -206,11 +208,13 @@ extension PhoneStore {
         }
         incoming.memos = []
         for (id,row) in try Replica.rows(remote,"memos") where row != .null {
+            guard (7...8).contains(row.values.count) else { throw ReductionError("电脑待办格式不兼容") }
+            let rule = row.values.count == 8 ? try JSONDecoder().decode(MemoRepeat.self,from:row[7].data()) : nil
             let local = before.memos.first { $0.uid == id }
             if local == nil { incoming.nextMemo += 1 }
             incoming.memos.append(PhoneMemo(id:local?.id ?? incoming.nextMemo-1,uid:id,text:row[0].text,
                 due:row[1] == .null ? nil : row[1].text,part:row[2] == .null ? nil : row[2].text,done:row[3].flag,
-                createdAt:row[4].integer,updatedAt:row[6].integer,doneAt:row[5].integer,remindedOn:local?.remindedOn ?? ""))
+                createdAt:row[4].integer,updatedAt:row[6].integer,doneAt:row[5].integer,remindedOn:local?.remindedOn ?? "",recurrence:rule))
             incoming.memoDeletions.removeValue(forKey:id)
         }
         incoming.memos.sort { $0.id < $1.id }

@@ -10,11 +10,12 @@ const model=await readDocumentedMachine(document,{section:'模型调用状态机
   MA04:'发送宿主校验请求',MA05:'收到完整合法工具调用',MA06:'返回未满足约束的输出',
   MA07:'在剩余预算内纠正',MA08:'纠正预算耗尽',MA09:'流未完整结束',MA10:'取消并结束本地请求',
   MA11:'回传实际工具回执',MA12:'接受允许的最终答复',MA13:'接受已验证的终态表单',
+  MA14:'收到参数不可用的已声明调用',MA15:'回传非法参数的失败回执',MA16:'非法参数回执达到每轮上限',
 }});
 const session=await readDocumentedMachine(document,{section:'会话状态机',labels:{
   MS01:'建立并绑定会话',MS02:'提交完整响应的私有状态',MS03:'导入匹配的续接信息',MS04:'跨查询分页与纠正复用',
   MS05:'丢弃失败或截断的候选状态',MS06:'拒绝不匹配的续接信息',MS07:'结束失败或取消后关闭',
-  MS08:'重复关闭不重复释放',MS09:'拒绝关闭后调用',
+  MS08:'重复关闭不重复释放',MS09:'拒绝关闭后调用',MS10:'提交答复非法参数调用的续接状态',
 }});
 const step=(event,state)=>({event,state});
 const acceptedInput=()=>[step('MA01','Ready'),step('MA03','Awaiting')];
@@ -88,9 +89,32 @@ export function verifyGeneric(data) {
   sessions.push([step('MS01','Active'),step('MS02','Active'),step('MS05','Active')]);
   const invalid=group('invalid-output');
   assert.deepEqual(invalid.map(row=>row.fault).sort(),['bad-json','duplicate','missing-required','unknown','wrong-type']);
-  for(const row of invalid) at(session,'MS05',()=>{
-    assert(row.rejected);assert.equal(row.toolExecutions,0);assert.equal(row.candidateStateCommitted,false);
-  });
+  const perCall=new Set(['bad-json','missing-required','wrong-type']);
+  for(const row of invalid) {
+    assert.equal(row.toolExecutions,0);
+    if(perCall.has(row.fault)) {
+      at(model,'MA14',()=>{
+        assert(row.rejected);assert(row.sessionContinued);assert(row.toolResultAnswered);
+        assert.equal(row.answeredInvalidCalls,3);
+      });
+      at(model,'MA15',()=>assert.equal(row.httpCalls,4));
+      at(model,'MA16',()=>assert(row.boundExceededRejected));
+      at(session,'MS10',()=>{
+        assert(row.candidateStateCommitted);assert(row.stateCommittedConsistently);
+      });
+    } else {
+      at(session,'MS05',()=>{
+        assert(row.rejected);assert.equal(row.answeredInvalidCalls,0);assert.equal(row.toolResultAnswered,false);
+        assert.equal(row.candidateStateCommitted,false);
+      });
+    }
+  }
+  models.push([step('MA01','Ready'),step('MA03','Awaiting'),
+    step('MA14','Tools'),step('MA15','Ready'),
+    step('MA03','Awaiting'),step('MA14','Tools'),step('MA15','Ready'),
+    step('MA03','Awaiting'),step('MA14','Tools'),step('MA15','Ready'),
+    step('MA03','Awaiting'),step('MA14','Tools'),step('MA16','Correction'),step('MA08','Rejected')]);
+  sessions.push([step('MS01','Active'),step('MS10','Active')]);
   const [preflight]=group('preflight');assert.equal(group('preflight').length,1);
   at(model,'MA02',()=>{assert.equal(preflight.httpCalls,0);assert(preflight.unsupportedRejected&&preflight.cancelledRejected);});
   models.push([step('MA02','Rejected')]);
@@ -107,7 +131,7 @@ export function verifyGeneric(data) {
 
 export const machines={model,session};
 
-// The legacy Chief production observation moved to archive/ with that harness. This
+// The legacy Chief production observation was removed with the archived harness. This
 // checker now verifies only the generic adapter/shared-loop observations, which run on
 // every host. SuperAgent supplies the replacement evidence: the desktop Windows suite
 // (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry) records real
@@ -125,7 +149,9 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
   assert.throws(()=>verifyGeneric(leaked),error=>error.message.startsWith(session.location('MS05')));
   const duplicated=structuredClone(input);duplicated.observations.find(row=>row.case==='shared-loop').toolExecutions=2;
   assert.throws(()=>verifyGeneric(duplicated),error=>error.message.startsWith(model.location('MA11')));
-  const negativeControls=['illegal-thinking-required','truncated-state-leak','duplicate-tool-effect'];
+  const uncommitted=structuredClone(input);uncommitted.observations.find(row=>row.case==='invalid-output'&&row.fault==='wrong-type').candidateStateCommitted=false;
+  assert.throws(()=>verifyGeneric(uncommitted),error=>error.message.startsWith(session.location('MS10')));
+  const negativeControls=['illegal-thinking-required','truncated-state-leak','duplicate-tool-effect','invalid-args-state-leak'];
   const report={status:'passed',observations:input.observations.length,
     modelEdges:[...new Set(traces.models.flat().map(row=>row.event))].sort(),
     sessionEdges:[...new Set(traces.sessions.flat().map(row=>row.event))].sort(),negativeControls:negativeControls.length,

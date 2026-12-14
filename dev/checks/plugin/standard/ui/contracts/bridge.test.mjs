@@ -1,6 +1,7 @@
+import {importSource} from '../../../../support/browser/source-modules.mjs';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callBridge } from '../../../../../../build/generated/webAssets/js/core/bridge.js';
+const { callBridge } = await importSource('js/core/bridge.js');
 
 afterEach(() => {
   delete globalThis.window;

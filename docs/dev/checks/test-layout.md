@@ -9,3 +9,7 @@
 - 静态检查 [window-rule.test.mjs](../../../dev/checks/support/window-rule.test.mjs) 读取已跟踪文件；例外必须带原因登记在测试的 allow-list 中。
 
 A check starts every process without a window. A check that needs a real window runs it on a private desktop or on a CI machine, never in the session of the person running the checks.
+
+## 模块边界规则
+
+边界规则的编号、每条规则为什么读文字、哪些已经有结构替代，登记在 [模块边界检查清单](boundary-rules.md)。新增或替换规则时同步更新那张盘点表。

@@ -2,9 +2,8 @@ package com.mindtravel.reduction.platform.macos
 
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
-import com.mindtravel.reduction.platform.desktopcommon.PosixGitRuntime
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.platform.AccountRuntime
 import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
@@ -14,11 +13,17 @@ import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
-import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
+import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
+import com.mindtravel.reduction.runtime.workspace.SandboxCardChannel
+import com.mindtravel.reduction.runtime.workspace.SandboxCardServer
+import com.mindtravel.reduction.runtime.workspace.SandboxCards
+import com.mindtravel.reduction.runtime.workspace.SandboxPolicy
+import com.mindtravel.reduction.runtime.workspace.SandboxWire
+import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
@@ -31,7 +36,6 @@ class MacDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
     override val execution: DesktopExecution get() = this
     override val account: AccountRuntime get() = this
     override val browser: BrowserRuntime get() = this
-    override val git: GitRuntime get() = PosixGitRuntime
     override val ui: DesktopPresentation get() = this
     override val accountSupported = true
     override val nativeWorkspacePaths = false
@@ -40,12 +44,8 @@ class MacDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
     private val nativeExecutable: String
         get() = checkNotNull(System.getenv("REDUCTION_MAC_EXECUTABLE")) { "请通过 Reduction.app 启动桌面服务" }
 
-    override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform {
-        val services = DesktopCompanyPlatform(this, supervisors)
-        return object : CompanyPlatform by services {
-            override fun startLinuxWorkspaceScope(bootstrap: String): Process = workspaceProcess("shell")
-        }
-    }
+    override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform =
+        DesktopCompanyPlatform(this, supervisors)
 
     override fun python(script: String, useConfiguredReader: Boolean): Process {
         val program = if (script.startsWith("desktop/card/")) {
@@ -61,12 +61,6 @@ class MacDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
             }.start()
     }
 
-    override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> {
-        require(arguments.firstOrNull() == "/usr/bin/python3" && !rootDirectory) { "此命令需要 Linux 工作区" }
-        return listOf(pythonExecutable()) + arguments.drop(1)
-    }
-
-    override fun nativeWorkerExecutor(data: File): WorkerExecutor? = null
     override fun localPath(path: String) = File(path)
 
     private fun open(vararg args: String) {
@@ -120,13 +114,33 @@ class MacDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
 
 private fun pythonExecutable() = System.getenv(PYTHON_EXECUTABLE_VARIABLE) ?: "python3"
 
-private fun workspaceProcess(operation: String): Process {
+private fun workspaceProcess(): Process {
     val root = File(System.getenv("REDUCTION_ROOT") ?: System.getProperty("user.dir"))
     val script = root.resolve("platform/macos/workspace.py")
     check(script.isFile) { "缺少 macOS 工作区执行组件" }
-    return ProcessBuilder(pythonExecutable(), "-I", "-B", script.path, operation).directory(root).start()
+    return ProcessBuilder(pythonExecutable(), "-I", "-B", script.path).directory(root).start()
 }
 
-class MacWorkspaceSupervisorFactory : WorkspaceSupervisorFactory {
-    override fun create(startLinuxScope: (String) -> Process) = WorkspaceCommandSupervisor { workspaceProcess("command") }
+class MacWorkspaceSandboxFactory : WorkspaceSandboxFactory {
+    override fun create(startLinuxScope: (String) -> Process, configDir: File): WorkspaceSandbox = MacWorkspaceSandbox()
+}
+
+private class MacWorkspaceSandbox : WorkspaceSandbox {
+    override val readsRestricted = true
+    override fun commandDirectory(hostDirectory: File) = "/workspace"
+    override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
+
+    // Docker Desktop 的容器与 Mac 分属两个系统，宿主用本机回环接口处理卡片请求。
+    private val sandbox = SupervisedSandbox(::workspaceProcess, { channel ->
+        object : SandboxCardServer by SandboxCards.http(channel) {
+            override val cli = channel.cli
+        }
+    }) { policy, argv, cards ->
+        SandboxWire.linux(policy, argv, cards).apply {
+            if (cards != null) put("callback", JSONObject().put("url", cards.location).put("token", cards.token))
+        }
+    }
+    override fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
+                     channel: SandboxCardChannel?, stillAuthorized: () -> Unit) =
+        sandbox.run(policy, argv, signal, channel, stillAuthorized)
 }

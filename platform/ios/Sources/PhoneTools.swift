@@ -60,7 +60,8 @@ enum PhoneTools {
             specification("search_cards", "按词搜索卡片名称和正文。", [("query", "string", "用空格分隔的关键词"), ("folder", "string", "可选文件夹"), ("match", "string", "all 或 any")], required: ["query"]),
             specification("todo", "登记、改动或查询用户自己的待办。date 用 yyyy-MM-dd，未指定时可留空。part 可填早上、上午、下午、晚上、none。", [
                 ("action", "string", "add、update、done、delete 或 list"), ("id", "integer", "待办编号"), ("text", "string", "待办内容"),
-                ("date", "string", "具体日期 yyyy-MM-dd"), ("part", "string", "时段"), ("done", "boolean", "是否完成")
+                ("date", "string", "具体日期 yyyy-MM-dd"), ("part", "string", "时段"), ("done", "boolean", "是否完成"),
+                ("repeat", "string", "每天、工作日、每周、每月，取消周期填 none")
             ], required: ["action"]),
             specification("read_more", "读取分片的长结果。", [("id", "integer", "长结果编号"), ("piece", "integer", "片号")], required: ["id"])
         ]

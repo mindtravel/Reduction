@@ -5,7 +5,6 @@ type Signature = readonly [result: Result, ...args: Argument[]];
 export const bridgeMethods = {
   loadAppearance: ['string'],
   setAppearance: ['boolean', 'string', 'string'],
-  installedModelProviders: ['string'],
   resolveModelProfile: ['string', 'string', 'string'],
   capabilitySettings: ['string', 'string'],
   mikaPhoneSettings: ['string', 'string'],
@@ -60,6 +59,7 @@ export const bridgeMethods = {
   cardEditorSnapshot: ['string', 'string'],
   submitCardWrite: ['string', 'string'],
   resolveCardLink: ['string', 'string'],
+  deleteCardFolder: ['string', 'string'],
   listTrashedCards: ['string'],
   attachCardFile: ['boolean', 'string', 'string', 'string'],
   stageCardAttachment: ['string', 'string', 'string', 'string'],
@@ -79,7 +79,6 @@ export const bridgeMethods = {
   floatCard: ['boolean', 'string'],
   submitVoice: ['boolean', 'string', 'string', 'string'],
   submitText: ['boolean', 'string'],
-  retryTaskAnswer: ['boolean', 'string'],
   submitPictures: ['boolean', 'string', 'string'],
   pcConnect: ['void'],
   pcConnected: ['boolean'],
@@ -88,7 +87,6 @@ export const bridgeMethods = {
   pcLibraryState: ['string'],
   pcLibraryStatus: ['string'],
   pcInfo: ['void', 'string'],
-  pcExec: ['void', 'string', 'string'],
   pcPublicKey: ['string'],
   pcConfirmHostKey: ['void', 'string', 'string', 'int', 'string', 'string'],
   checkUpdate: ['void'],
@@ -119,7 +117,7 @@ export type BridgeResult<M extends BridgeMethod> = Field<typeof bridgeMethods[M]
 
 /** Methods shared by the two JVM desktops and absent from the Android WebView. */
 export const desktopOnlyMethods = [
-    'agentActivity', 'agentActivityHistory', 'agentActivityDetail', 'retryTaskAnswer',
+    'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
   'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
   'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
 ] as const satisfies readonly BridgeMethod[];
@@ -128,7 +126,7 @@ export const desktopOnlyMethods = [
 export const androidOnlyMethods = [
   'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
   'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
-  'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcExec', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
+  'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ] as const satisfies readonly BridgeMethod[];
 
 function isField(value: unknown, type: Result): boolean {

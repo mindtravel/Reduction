@@ -1,6 +1,7 @@
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
+const submitReply = require('../../support/model/submit-reply-packet.cjs');
 const assert = require('node:assert/strict');
-const {createHash} = require('node:crypto');
+const {createHash,randomUUID} = require('node:crypto');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const fs = require('node:fs');
@@ -32,6 +33,7 @@ function scannedPdf() {
 
 async function main() {
   const {verifyAttachmentSaveTraces}=await import('../../plugin/standard/ui/attachment-save.mjs');
+  const {currentAssets}=await import('../../support/browser/read-asset.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'reduction-markdown-host-'));
   const library = process.env.REDUCTION_TEST_LIBRARY || path.join(repo,'platform/windows/build/install/reduction/lib');
   const java = process.env.REDUCTION_TEST_JAVA || 'java';
@@ -53,8 +55,8 @@ async function main() {
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
       const data=JSON.parse(Buffer.concat(chunks).toString());
       requests.push(data);
-      const delta={content:'MARKDOWN-HOST-RECEIPT-'+requests.length};
-      res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+      const full='MARKDOWN-HOST-RECEIPT-'+requests.length;
+      res.writeHead(200,{'Content-Type':'text/event-stream'}).end(submitReply.frame(randomUUID(),'附件已接收。',full));
     }catch(error){providerError=error;res.writeHead(400).end('{}');}
   });
   async function wait(check,description) {
@@ -98,7 +100,7 @@ async function main() {
       const response = await fetch(base+'/'+file);
       assert.equal(response.status,200);
       const served = hash(Buffer.from(await response.arrayBuffer()));
-      assert.equal(served,hash(fs.readFileSync(path.join(repo,'build/generated/webAssets',file))));
+      assert.equal(served,hash((await currentAssets()).get(file)));
       evidence.servedComposerAssets[file] = served;
     }
     const settings=JSON.parse(await bridge('loadSettings'));

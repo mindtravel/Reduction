@@ -1,36 +1,45 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
+import { currentAssets } from '../../../support/browser/read-asset.mjs';
 
-function moduleSource(path, exports) {
-  return readFileSync(new URL(path,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'')
+async function moduleSource(url, exports) {
+  return (await currentAssets()).get(url).toString('utf8').replace(/^import .*;\r?\n/gm,'')
     .replace(/^export /gm,'') + '\nglobalThis.api = {' + exports.join(',') + '};';
 }
 
-test('captured Page speech submits current image and Markdown attachments once and retains them on rejection',()=>{
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('captured Page speech submits current image and Markdown attachments once and retains them on rejection',async()=>{
   const markdown = '\uFEFF# 资料\r\n原始文字 <sample> 🐈';
   const original = [{name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID',url:'blob:fixture'}];
-  const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{}};
+  const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{},messages:[]};
   let accepted=false,cleared=0;
   const calls=[];
-  const ui={hideRecordingBar(){},toast(){}};
-  const chatContext={state,ui,assistantConfigured:()=>true,
-    callBridge:(...args)=>{calls.push(args);return accepted;},
+  const ui={hideRecordingBar(){},clearVoicePartial(){},toast(){},
+    appendMessage(role,content){const message={role,content};state.messages.push(message);return {message,bubble:{}};},
+    removeMessage(message){const index=state.messages.indexOf(message);if(index>=0)state.messages.splice(index,1);}};
+  let local=0;
+  const chatContext={state,ui,uid:()=>'local-'+(++local),assistantConfigured:()=>true,
+    requestAnimationFrame:callback=>{callback(0);return 1;},
+    setTimeout:callback=>{callback();return 0;},
+    callBridgeAsync:(...args)=>{calls.push(args);return Promise.resolve(accepted);},
     pictures:{clear(){cleared++;state.pictures=[];}}};
-  runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/chat/chat.js',['sendText']),chatContext);
+  runInNewContext(await moduleSource('js/features/chat/chat.js',['sendText']),chatContext);
   const voiceContext={state,ui,chat:chatContext.api};
-  runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/voice/voice.js',['handleCaptureText']),voiceContext);
+  runInNewContext(await moduleSource('js/features/voice/voice.js',['handleCaptureText']),voiceContext);
   voiceContext.api.handleCaptureText('other-capture','submission-id','spoken words');
   assert.equal(calls.length,0);
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  await tick();
   assert.equal(cleared,0);
   assert.equal(state.recId,'capture-id');
   assert.deepEqual(state.pictures,original);
   accepted=true;
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  await tick();
   assert.equal(calls.length,2);
   assert.deepEqual(calls[0],calls[1]);
   assert.deepEqual(calls[1].slice(0,3),['submitVoice','submission-id','spoken words']);

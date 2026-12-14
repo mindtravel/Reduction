@@ -37,6 +37,33 @@ flowchart LR
 
 面板与桌宠共用录音协调器。录音开始、取消和松开发送是不同操作；取消时只检查状态和进程退出，保留用户对发送的控制。Windows 后端通过子进程标准输入管道维持录音助手生命周期，管道关闭后助手自行退出。
 
+### 录音的所有权与期限
+
+Windows 桌宠默认按住 `Ctrl+空格` 说话，松开发送。按住 `Ctrl+Shift+空格` 使用智能输入法，松开后把整理好的文字放进剪贴板。按 `Ctrl+Alt+空格` 开关面板。桌宠优先读取已有的 `keys.txt`。单独长按空格不启动录音。
+
+按住语音快捷键时，面板和桌宠只登记一次录音意图就立即收到回执，不会卡在“先停掉上一段朗读”上。停扬声器和打开麦克风都在开始阶段按固定顺序完成：先停扬声器（最多等 3 秒），再打开麦克风。开始阶段只占用设备 5 秒预留，到期后自动还给空闲；停扬声器超时则以 `SpeakerBusy` 失败并释放，不会打开麦克风。进入录音后由 owner 租约、epoch 和回执继续管理。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "空闲" as Free
+    state "已预留" as Reserved
+    state "打开中" as Opening
+    state "录音中" as Held
+
+    [*] --> Free
+    Free --> Reserved: CAP01 Begin 登记意图并立即回执
+    Reserved --> Opening: CAP02 OutputStopped 扬声器已停
+    Opening --> Held: CAP03 InputOpened 麦克风就绪
+    Reserved --> Free: CAP04 5 秒预留到期
+    Opening --> Free: CAP05 SpeakerBusy 停不下扬声器
+    Opening --> Free: CAP06 预留到期或打开失败
+    Held --> Free: CAP07 提交或取消并确认释放
+    Held --> Free: CAP08 owner 租约过期
+```
+
+规则：一个协调器独占设备。命令只登记意图；慢设备动作在开始阶段按顺序执行并带期限。停扬声器超过 3 秒、或开始阶段超过 5 秒预留，都释放设备且不打开麦克风。已经开始的录音只在用户提交、取消或 owner 租约过期时结束。
+
 ### 手写板
 
 在屏幕内容上圈画并同时提问，确认后把带笔迹的截图和语音交给助手。支持板键快捷启动；M6 可选落笔自动启动。圈画层与语音采集由协调器管理 owner 租约，第二个入口在设备忙时收到拒绝。

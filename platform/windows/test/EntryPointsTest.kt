@@ -26,4 +26,27 @@ class EntryPointsTest {
             }
         }
     }
+
+    /** The packaged desktop finds the beta harness through ServiceLoader, not through a host name. */
+    @Test fun distributionCarriesTheBetaHarnessInItsServiceFile() {
+        val configured = System.getProperty("reduction.distribution")
+            ?: throw AssertionError("reduction.distribution is not configured")
+        val lib = File(File(configured), "lib")
+        val service = "META-INF/services/com.mindtravel.reduction.runtime.loading.plugin.Plugin"
+        val declarations = lib.listFiles { file -> file.extension == "jar" }.orEmpty().mapNotNull { jar ->
+            ZipFile(jar).use { archive ->
+                val entry = archive.getEntry(service) ?: return@use null
+                val text = archive.getInputStream(entry).bufferedReader().readText()
+                if (text.isBlank()) null else jar to text
+            }
+        }
+        assertTrue("the packaged desktop carries a harness service file", declarations.isNotEmpty())
+        val text = declarations.joinToString("\n") { it.second }
+        val beta = "com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentBetaHarnessPlugin"
+        assertTrue("beta harness is declared in $service", beta in text)
+        val jar = declarations.first { beta in it.second }.first
+        ZipFile(jar).use { archive ->
+            assertTrue("$beta is in ${jar.name}", archive.getEntry(beta.replace('.', '/') + ".class") != null)
+        }
+    }
 }

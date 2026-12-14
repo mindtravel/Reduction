@@ -1,7 +1,8 @@
+import {importSource} from '../../../support/browser/source-modules.mjs';
 import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DEFAULT_SETTINGS } from '../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+const { DEFAULT_SETTINGS } = await importSource('js/core/settings-defaults.js');
 import { openPreview } from '../../../support/browser/browser-fixture.mjs';
 
 const fixtureCard = {id:'optional-model-card', name:'Keyless fixture card', purpose:'', label:'',
@@ -31,7 +32,7 @@ async function open(route = '', speechReady = false) {
       voiceState: () => '{"state":"IDLE"}',
       pcConnect: () => { calls.connect++; },
       pcConnected: () => route === 'desktop',
-      pcState: () => route === 'desktop' ? 'connected' : 'disconnected',
+      pcState: () => { calls.pcStateReads = (calls.pcStateReads || 0) + 1; return route === 'desktop' ? 'connected' : 'disconnected'; },
       submitText: text => {
         calls.submissions.push(text);
         if (route) return true;
@@ -63,7 +64,11 @@ async function sendText(page, text) {
   await page.click('#micBtn');
   await page.waitForSelector('#textInput', {visible:true});
   await page.type('#textInput', text);
+  const submitted = await page.evaluate(() => window.fixtureCalls.submissions.length);
   await page.click('#sendBtn');
+  // The bubble is painted first; the host submit happens on the next frame.
+  await page.waitForFunction(count => window.fixtureCalls.submissions.length > count, {}, submitted);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))));
   assert.deepEqual(await page.evaluate(() => window.fixtureCalls.submissions), [text]);
 }
 
@@ -71,11 +76,9 @@ try {
   const fresh = await open();
   await fresh.click('#tabCards');
   await fresh.waitForFunction(name => document.querySelector('#cardsPage')?.textContent.includes(name), {}, fixtureCard.name);
-  await fresh.click('#openTasks');
-  await fresh.waitForSelector('#runProgress', {visible:true});
   await fresh.click('#pcBtn');
   await fresh.waitForSelector('#pcSheet', {visible:true});
-  assert.equal(await fresh.evaluate(() => window.fixtureCalls.connect), 1);
+  assert((await fresh.evaluate(() => window.fixtureCalls.pcStateReads)) >= 1);
   await fresh.click('#closePc');
   await fresh.click('#tabStream');
 
@@ -105,7 +108,7 @@ try {
     assert.deepEqual(page.previewErrors, []);
     await page.close();
   }
-  console.log('PASS optional setup, keyless card/task/PC access, voice-only notice, draft retention, and text submission');
+  console.log('PASS optional setup, keyless card/PC access, voice-only notice, draft retention, and text submission');
 } finally {
   await preview.close();
 }

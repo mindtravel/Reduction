@@ -85,6 +85,7 @@ struct PhoneMemo: Codable, Equatable {
     var updatedAt: Int
     var doneAt: Int = 0
     var remindedOn: String = ""
+    var recurrence: MemoRepeat?
 }
 
 struct PhoneSnapshot: Codable, Equatable {

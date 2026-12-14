@@ -1,9 +1,11 @@
 package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.desktopDisplayVersion
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardExportResult
 
 
 
@@ -106,7 +108,6 @@ internal class DesktopBridge(
         "loadSettings" -> settings.loadForUi()
         "modelSettingsConflict" -> modelSettingsConflict { args.getString(0) }
         "resolveModelProfile" -> com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(args.getString(0), args.getString(1))
-        "installedModelProviders" -> JSONArray(toolPlugins.packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
         "saveSettings" -> saveSettings { args.getString(0) }
         "loadAppearance" -> appearance.export().toString()
         "setAppearance" -> appearance.set(args.getString(0), args.getString(1))
@@ -114,7 +115,6 @@ internal class DesktopBridge(
         "chatPageState" -> conversation.chatPageState(args.getString(0))
         "acknowledgeChatRender" -> conversation.acknowledgeChatRender(args.getString(0))
         "recordChatDraft" -> conversation.recordChatDraft(args.getString(0))
-        "retryTaskAnswer" -> conversation.retryTaskAnswer(args.getString(0))
         "clearHistory" -> conversation.clear()
         "voiceStart" -> VoiceTrace.start(args.getString(0))
         "voiceRelease" -> VoiceTrace.mark(args.getString(0), "release")
@@ -136,12 +136,17 @@ internal class DesktopBridge(
             Unit
         }
         "cardExportFormats" -> CardExportRoutes.menu(CardExportRoutes.Host.WINDOWS).toString()
-        "exportCard" -> {
-            val format = args.getString(1)
-            val (path, copied) = cardFiles.exportToClipboard(settings.load(), args.getString(0), format)
-            if (copied) {
-                "已复制到剪贴板：" + path
-            } else "剪贴板写入失败，文件已导出到 " + path
+        "exportCard" -> try {
+            when (val result = cardFiles.exportFromDesktop(args.getString(0), args.getString(1),
+                DesktopRuntime.platform.files::confirmPrivateJpg)) {
+                CardExportResult.Cancelled -> "已取消导出，剪贴板未更改"
+                CardExportResult.Private -> "整卡私密，仅支持确认后导出脱敏 JPG"
+                is CardExportResult.Saved -> if (result.copied) "已复制到剪贴板：" + result.file.path
+                    else "剪贴板写入失败，文件已导出到 " + result.file.path
+            }
+        } catch (failure: Exception) {
+            Logs.add("card export failed: ${failure.javaClass.simpleName}")
+            "导出未完成，请检查卡片内容和隐私设置后重试"
         }
         "revealCardPath" -> revealCardPath(args.getString(0))
         "cardSourceShortcuts" -> cardSources.shortcuts()
@@ -188,6 +193,7 @@ internal class DesktopBridge(
             }
         }
         "resolveCardLink" -> cards.resolveLink(args.getString(0))
+        "deleteCardFolder" -> cards.deleteFolderRequest(args.getString(0))
         "listTrashedCards" -> cards.trashListJson()
         "attachCardFile", "attachTextFile" -> { cards.attachFile(args.getString(0),args.getString(1),Base64.getDecoder().decode(args.getString(2))); true }
         "stageCardAttachment" -> cards.stageAttachment(args.getString(0), args.getString(1), Base64.getDecoder().decode(args.getString(2)))
@@ -202,7 +208,7 @@ internal class DesktopBridge(
         "previewVoice" -> speech.previewVoice(args.getString(0), args.getString(1), args.getString(2))
         "stopSpeaking" -> speech.stop(notify = true)
         "clearAudioCache" -> speech.clearCache()
-        "getAppInfo" -> "Reduction 电脑端 · 朗读缓存 %.1f MB".format(speech.cacheSizeMb())
+        "getAppInfo" -> "Reduction 电脑端 · %s · 朗读缓存 %.1f MB".format(desktopDisplayVersion(), speech.cacheSizeMb())
         // Sound and microphone belong to this machine when it has them; the page asks before using its own.
         "nativeAudio" -> nativeAudio()
         "requestMicPermission" -> page.onMicPermission(true)
@@ -256,7 +262,6 @@ internal class DesktopBridge(
         if (id.isNotBlank()) personalLog.begin(id)
         if (method !in LOGGED_BRIDGE_CALLS) return
         val detail = when (method) {
-            "pcExec" -> "chars=" + args.optString(1).length
             "floatCard", "readCard",
             "exportCard", "attachCardFile", "attachTextFile", "showCardSource", "listCardSource" -> args.optString(0)
             else -> ""
@@ -270,7 +275,7 @@ internal class DesktopBridge(
             "saveSettings", "modelSettingsConflict", "clearHistory", "voiceStart", "voiceRelease", "voiceAsrFailed",
             "addCardSuggestion", "resolveCardSuggestion", "speak", "stopSpeaking",
             "attachCardFile", "attachTextFile", "stageCardAttachment",
-            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "pcExec", "reviewCardConflict",
+            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "reviewCardConflict",
             "checkUpdate", "installUpdate", "importCard", "showCardSource", "setWakeWordEnabled"
         )
 

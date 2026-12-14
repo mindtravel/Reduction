@@ -1,11 +1,12 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 
 
 
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
@@ -27,7 +28,7 @@ import java.util.UUID
 
 /** Builds a fresh local developer profile through the same card and settings APIs as the desktop. */
 object DesktopPreviewProfile {
-    private const val databaseName = "personal.sqlite3"
+    private const val databaseName = PERSONAL_LIBRARY_FILE
     private const val receiptName = "preview-profile.json"
 
     @JvmStatic fun main(args: Array<String>) {
@@ -123,7 +124,7 @@ object DesktopPreviewProfile {
         val roleModels = importedSettings.roleModels
         val settings = importedSettings.copy(
             agentDirectories = if (managed) importedSettings.agentDirectories else emptyList(),
-            opencodeSessionId = "", opencodeWriteEnabled = false, wakeWordEnabled = false,
+            wakeWordEnabled = false,
             apiKey = if (desktopSnapshot) "" else importedSettings.apiKey,
             roleModels = if (desktopSnapshot) RoleModels(withoutCredential(roleModels.assistant),
                 withoutCredential(roleModels.orchestrator), withoutCredential(roleModels.worker)) else roleModels

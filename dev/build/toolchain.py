@@ -11,14 +11,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "dev/build/toolchain.json"
-IMPORT_NAMES = {
-    "beautifulsoup4": "bs4",
-    "pillow": "PIL",
-    "pymupdf": "fitz",
-    "pypandoc-binary": "pypandoc",
-    "pyyaml": "yaml",
-    "python-dateutil": "dateutil",
-}
+sys.path.insert(0, str(ROOT / "dev/release"))
+from package_inputs import DISTRIBUTION_MODULES, normalize_distribution  # noqa: E402
 
 
 def load():
@@ -64,7 +58,7 @@ def import_name(value):
     if isinstance(value, dict) and value.get("import"):
         return str(value["import"])
     name = package_name(value)
-    return IMPORT_NAMES.get(name.lower(), re.sub(r"[-.]+", "_", name))
+    return DISTRIBUTION_MODULES.get(normalize_distribution(name), re.sub(r"[-.]+", "_", name))
 
 
 def command_args(entry):

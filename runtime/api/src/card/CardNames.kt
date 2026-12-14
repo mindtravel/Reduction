@@ -13,4 +13,7 @@ object CardNames {
         if (parts.any { it.isEmpty() || it == "." || it == ".." || '\\' in it }) return null
         return parts.joinToString("/")
     }
+
+    /** Directory-boundary match: "工作" covers "工作" and "工作/...", never "工作区/x". */
+    fun isWithin(path: String, prefix: String): Boolean = path == prefix || path.startsWith("$prefix/")
 }

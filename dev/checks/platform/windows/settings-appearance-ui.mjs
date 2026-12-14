@@ -1,11 +1,16 @@
+import {importSource} from '../../support/browser/source-modules.mjs';
+import {currentAssets} from '../../support/browser/read-asset.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+const { MODEL_PLUGIN_CATALOG } = await importSource('js/core/settings-template.js');
+
+const providerChoices = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles)
+  .map(profile => [profile.id, profile.label]), ['custom', '自定义']];
 
 // Exercise the shipped phone HTML without the desktop host's injected CSS and scripts.
 // The isolated host supplies persisted settings, appearance and activity records.
 async function usePhonePage(page, host) {
-  const html = await readFile(new URL('../../../../build/generated/webAssets/index.html', import.meta.url), 'utf8');
+  const html = (await currentAssets()).get('index.html').toString('utf8');
   await page.setRequestInterception(true);
   page.on('request', request => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame() && new URL(request.url()).origin === host) {
@@ -136,9 +141,9 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await accessibleName('#saveSettings'),labels.save);
       assert.equal(await accessibleName('#closeSettings'),labels.close);
       assert((await accessibleName('#languageSelect')).includes(labels.language));
-      for(const selector of ['#assistantProfile','#orchestratorProfile','#workerPlugin']) {
+      for(const selector of ['#assistantProfile','#workerPlugin']) {
         const values=await page.$$eval(selector+' option',os=>os.map(o=>[o.value,o.textContent]));
-        assert.deepEqual(values,[['deepseek','DeepSeek · API']]);
+        assert.deepEqual(values,providerChoices);
       }
     }
     async function openSkinPlugin() {
@@ -233,7 +238,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await page.click('#settings-page-tab-0');
       assert.equal(await page.$eval(advanced,d=>d.open),false);
       assert.deepEqual(await page.$$eval('[data-model-role]',ds=>ds.map(d=>[d.dataset.modelRole,d.open])),
-        [['assistant',true],['orchestrator',false],['worker',false]]);
+        [['assistant',true],['worker',false]]);
       await page.select('#languageSelect','en');
       await checkLanguage('en');
       await checkPalette('white_minimal');

@@ -22,6 +22,8 @@ class SpeechController(
 ) : com.mindtravel.reduction.runtime.api.audio.SpeechController {
     private val lock = Any()
     private var activeId: String? = null
+    @Volatile var playingId: String? = null
+        private set
     private var onEnd: (() -> Unit)? = null
     private var streaming = false
     private var openedAt = 0L
@@ -70,6 +72,7 @@ class SpeechController(
             if (id != activeId || !streaming) return
             Logs.add("Speech restart id=$id after=${System.currentTimeMillis() - openedAt}ms")
             streamer.stop()
+            playingId = null
             streaming = false
         }
     }
@@ -154,6 +157,7 @@ class SpeechController(
                 )
             }
             streamer.stop()
+            playingId = null
             streaming = false
             activeId
         }
@@ -186,7 +190,11 @@ class SpeechController(
                 VoiceTrace.mark(id, "audio")
             }
             override fun onStart() {
-                if (isActive(id)) emitter.onTtsStart(id)
+                synchronized(lock) {
+                    if (id != activeId || !streaming) return
+                    playingId = id
+                }
+                emitter.onTtsStart(id)
             }
 
             override fun onDone() {
@@ -207,6 +215,7 @@ class SpeechController(
         val callback = synchronized(lock) {
             if (id != activeId) return
             activeId = null
+            playingId = null
             diagnosticContext = null
             streaming = false
             onEnd.also { onEnd = null }

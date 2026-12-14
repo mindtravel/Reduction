@@ -74,6 +74,24 @@ internal class HostPins(private val directory: File) {
     fun expected(previous: String?, supplied: String?): String = (supplied ?: previous)?.let(::normalize)
         ?: error("尚未核对该 SSH 主机，请在电脑面板输入可信 SHA256 指纹并配对")
 
+    /** Restores the pin an interrupted pairing started with; null removes a new pin. */
+    @Synchronized
+    fun restore(profile: PcProfile, key: String?) {
+        val out = file(profile)
+        if (key == null) {
+            out.delete()
+            return
+        }
+        val normalized = normalize(key)
+        if (out.isFile && out.readText().trim() == normalized) return
+        check(files.isDirectory || files.mkdirs()) { "无法创建 SSH 配对目录" }
+        val tmp = File.createTempFile("host-", ".tmp", files)
+        try {
+            tmp.outputStream().use { stream -> stream.write(normalized.toByteArray(Charsets.US_ASCII)); stream.fd.sync() }
+            out.installFrom(tmp)
+        } finally { tmp.delete() }
+    }
+
     @Synchronized
     fun recordVerified(profile: PcProfile, previous: String?, expected: String, key: ByteArray) {
         require(PinnedHostKeyRepository.fingerprint(key) == expected) { "服务器主机密钥与可信指纹不符" }

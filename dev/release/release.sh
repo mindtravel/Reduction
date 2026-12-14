@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One release entry point: doctor -> internal -> prepare -> desktop install -> promote -> public readback.
+# One release entry point: doctor -> internal -> prepare -> desktop install.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$ROOT/dev/build/env.sh"
@@ -110,7 +110,6 @@ env_require() {
 }
 ENV_INTERNAL=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL)
 ENV_PREPARE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL)
-ENV_PROMOTE=(REDUCTION_POWERSHELL)
 ENV_INSTALL=(REDUCTION_POWERSHELL REDUCTION_WINDOWS_TEMP)
 ENV_RELEASE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL REDUCTION_WINDOWS_TEMP)
 seal_path() { printf '%s/%s/%s/seal.json' "$STATE" "$1" "$2"; }
@@ -123,13 +122,6 @@ validate_channel() {
 validate_target() {
     validate_channel "$1"
     [[ "$2" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "version must be explicit X.Y.Z"
-}
-channel_prefix() {
-    case "$1" in
-        beta) printf 'beta/' ;;
-        stable) printf '' ;;
-        *) die "channel must be beta or stable" ;;
-    esac
 }
 promotion_args() {
     [ "$#" -ge 5 ] && [ "$4" = --candidate ] ||
@@ -152,18 +144,6 @@ promotion_args() {
             *) die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE]" ;;
         esac
     done
-}
-public_manifest() {
-    local prefix
-    prefix="$(channel_prefix "$1")"
-    curl -fsS --proto '=https' --proto-redir '=https' --max-time 30 -H 'Cache-Control: no-cache' \
-        "https://ai.7-sunday.com/Reduction/${prefix}manifest.json"
-}
-public_download_contract() {
-    local prefix
-    prefix="$(channel_prefix "$1")"
-    curl -fsS --proto '=https' --proto-redir '=https' --max-time 30 \
-        "https://ai.7-sunday.com/Reduction/${prefix}downloads-contract.json"
 }
 lock_free() { flock -n "$ROOT/dist/.publish.lock" -c true >/dev/null 2>&1; }
 seal_candidate() {
@@ -210,6 +190,20 @@ for line in reversed(lines):
     candidate=record.get("candidate") if isinstance(record, dict) else None
     if isinstance(candidate, str) and re.fullmatch(r"[a-f0-9]{64}", candidate):
         print(candidate)
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+log_gate_reused() {
+    python3 -B - "$1" <<'PY'
+import json,sys
+from pathlib import Path
+for line in reversed(Path(sys.argv[1]).read_text(errors="replace").splitlines()):
+    try: record=json.loads(line)
+    except ValueError: continue
+    reused=record.get("gateReused") if isinstance(record, dict) else None
+    if isinstance(reused, str) and reused:
+        print(reused)
         raise SystemExit(0)
 raise SystemExit(1)
 PY
@@ -262,7 +256,7 @@ ship_run() {
     [ -n "$reason" ] || reason="exit status $status"
     suffix=""
     if [ "$stage" = install ]; then
-        suffix="; nothing was published"
+        suffix="; nothing was installed"
     fi
     printf 'ship: %s failed: %s%s; resume: bash %s ship %s %s\n' \
         "$stage" "${reason:0:2000}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
@@ -273,25 +267,12 @@ ship_run() {
 doctor() {
     local channel="${1:-beta}"
     validate_channel "$channel"
-    command -v curl >/dev/null || die "curl is required"
     command -v unzip >/dev/null || die "unzip is required"
     command -v python3 >/dev/null || die "python3 is required"
-    if [ "${REDUCTION_UPDATE_PUBLISH:-}" != files ]; then
-        [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
-        [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
-        # The helper normally lives on the update host; publishing then needs that host's interpreter.
-        [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
-            die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
-    fi
     [ -f "${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/dev/local/keystore.properties}" ] ||
         die "missing configured Android keystore properties"
     mkdir -p "$ROOT/dist" || die "cannot create release lock directory: $ROOT/dist"
     lock_free || die "another release or local build holds dist/.publish.lock"
-    public_manifest "$channel" >/dev/null || die "public $channel manifest is unreachable"
-    if [ "${REDUCTION_UPDATE_PUBLISH:-}" != files ]; then
-        public_download_contract "$channel" >/dev/null ||
-            die "public $channel download contract is unreachable; deploy the frozen route bundle first"
-    fi
     [ -n "${REDUCTION_WINDOWS_JAVA_HOME:-}" ] || die "set REDUCTION_WINDOWS_JAVA_HOME for Windows acceptance"
     bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null ||
         die "toolchain check failed; run bash dev/build/check-toolchain.sh or bash dev/build/bootstrap-dev.sh"
@@ -310,20 +291,6 @@ prepare_phase() {
     python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
 }
 
-windows_environment() {
-    # A WSL shell started without interop variables still needs the Windows locations
-    # that the Windows distribution and its checks read.
-    [ -n "${SystemRoot:-}" ] && return
-    local cmd="${REDUCTION_WINDOWS_CMD}" values
-    [ -x "$cmd" ] || return
-    values="$(cd /tmp && "$cmd" /c 'echo %SystemRoot%^|%USERPROFILE%^|%APPDATA%^|%LOCALAPPDATA%' 2>/dev/null | tr -d '\r' | tail -1)"
-    IFS='|' read -r SystemRoot USERPROFILE APPDATA LOCALAPPDATA <<<"$values"
-    # The release JVM runs on Linux; give it the mounted paths it can open.
-    SystemRoot="$(wslpath -u "$SystemRoot")"; USERPROFILE="$(wslpath -u "$USERPROFILE")"
-    APPDATA="$(wslpath -u "$APPDATA")"; LOCALAPPDATA="$(wslpath -u "$LOCALAPPDATA")"
-    export SystemRoot USERPROFILE APPDATA LOCALAPPDATA
-}
-
 background() {
     local phase="$1" digest unit state
     local -a branch_env=()
@@ -340,24 +307,18 @@ background() {
             fi ;;
         *) die "usage: release.sh background {internal|prepare CHANNEL VERSION --candidate SHA256}" ;;
     esac
-    windows_environment
     # systemd --user does not inherit the developer shell PATH. Carry the
     # resolved toolchain and the machine-specific release settings into the
     # worker so every child sees the same tools. Only variables the build and
     # publication scripts actually read are forwarded; unset ones are skipped.
     for name in PATH PYTHON NODE JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT GRADLE GRADLE_USER_HOME \
-                REDUCTION_MODEL_CACHE REDUCTION_TEST_JAVA CHROME_PATH \
+                REDUCTION_MODEL_CACHE REDUCTION_TEST_JAVA CHROME_PATH REDUCTION_TEST_CADDY \
                 REDUCTION_WINDOWS_JAVA_HOME REDUCTION_WINDOWS_JAVA_RUNTIME \
                 REDUCTION_WINDOWS_POWERSHELL REDUCTION_WINDOWS_CARD_PYTHON REDUCTION_WINDOWS_CARD_NODE \
                 REDUCTION_WINDOWS_WEBVIEW2_PACKAGE REDUCTION_WINDOWS_WORK_DIR \
                 REDUCTION_POWERSHELL REDUCTION_WINDOWS_CMD REDUCTION_WINDOWS_TEMP \
-                REDUCTION_SANDBOX_PYTHON \
-                REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_HOST REDUCTION_UPDATE_DIR REDUCTION_UPDATE_PUBLIC_DIR \
-                REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
                 REDUCTION_ANDROID_CERT_SHA256 REDUCTION_ANDROID_KEYSTORE_PROPERTIES \
-                REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 \
-                REDUCTION_UPDATE_PUBLISH \
-                SystemRoot USERPROFILE APPDATA LOCALAPPDATA WSL_INTEROP WSL_DISTRO_NAME; do
+                WSL_INTEROP WSL_DISTRO_NAME; do
         [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
     done
     digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
@@ -374,37 +335,25 @@ background() {
     say "background: submitted $unit"
 }
 
-promote_phase() {
-    local channel="$1" version="$2"
-    shift 2
-    if [ ! -f "$(seal_path "$channel" "$version")" ]; then
-        die "no seal for $channel $version; run prepare first"
-    fi
-    say "promote: publishing $channel $version"
-    bash "$ROOT/dev/release/channels.sh" promote "$channel" "$version" "$@"
+desktop_data_directory() {
+    local install_name="$1" windows
+    windows="$("$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -Command "
+        \$configPath=Join-Path (Join-Path \$env:LOCALAPPDATA '$install_name') 'installation.json'
+        if(!(Test-Path -LiteralPath \$configPath -PathType Leaf)){ exit 1 }
+        (Get-Content -LiteralPath \$configPath -Raw | ConvertFrom-Json).DataDir
+    ")" || return 1
+    # PowerShell ends its line with CR LF; a kept CR would name a different directory.
+    windows="${windows//$'\r'/}"
+    [ -n "$windows" ] || return 1
+    wslpath -u "$windows"
 }
 
-verify_phase() {
-    local channel="$1" version="$2"
-    # Preserve the complete response bytes, including trailing newlines. This is
-    # an identity check; promote still owns the full public artifact readback.
-    public_manifest "$channel" | python3 -c '
-import hashlib,json,sys
-seal=json.load(open(sys.argv[1], encoding="utf-8"))
-raw=sys.stdin.buffer.read()
-public=json.loads(raw)
-checks=(
-    (seal["channel"]==sys.argv[2], "seal channel differs from request"),
-    (seal["version"]==sys.argv[3], "seal version differs from request"),
-    (hashlib.sha256(raw).hexdigest()==seal["manifest"], "public manifest digest differs from seal"),
-    (public["versionName"]==seal["version"], "public version differs from seal"),
-    (public["versionCode"]==seal["code"], "public code differs from seal"),
-    (public["sha256"]==seal["android"], "public APK digest differs from seal"),
-)
-for valid,message in checks:
-    if not valid: raise SystemExit(message)
-' "$(seal_path "$channel" "$version")" "$channel" "$version"
-    say "verify: public $channel $version matches seal"
+place_update_files() {
+    local channel="$1" version="$2" install_name="$3" data
+    data="$(desktop_data_directory "$install_name")" || die "cannot read the desktop data directory"
+    python3 -B "$ROOT/dev/release/update_placement.py" --seal "$(seal_path "$channel" "$version")" \
+        --source "$STATE/$channel/$version" --destination "$data/updates/$channel" ||
+        die "cannot place the phone update files"
 }
 
 desktop_probe() {
@@ -433,11 +382,47 @@ desktop_probe() {
     "
 }
 
+resolve_quick_windows() {
+    # Print the Windows ZIP of an unsealed quick candidate after checking its receipt.
+    python3 -B - "$STATE" "$1" "$2" "$3" <<'PY'
+import hashlib,json,sys
+from pathlib import Path
+state,candidate,channel,version=sys.argv[1:5]
+folder=Path(state)/"internal"/"quick"/candidate
+try: record=json.loads((folder/"candidate.json").read_bytes())
+except (OSError,ValueError): raise SystemExit(f"unknown quick candidate: {candidate}")
+if not (isinstance(record,dict) and record.get("candidate")==candidate and record.get("quick") is True):
+    raise SystemExit(f"not a quick candidate: {candidate}")
+if record.get("channel","internal")!=channel:
+    raise SystemExit(f"quick candidate packaged for {record.get('channel')}, not {channel}")
+if record.get("versionName")!=version:
+    raise SystemExit(f"quick candidate version differs: {record.get('versionName')}")
+windows=record.get("windows")
+if not isinstance(windows,dict) or not isinstance(windows.get("name"),str) or not isinstance(windows.get("sha256"),str):
+    raise SystemExit("quick candidate has no Windows package")
+package=folder/windows["name"]
+if not package.is_file() or package.is_symlink(): raise SystemExit(f"missing quick Windows ZIP: {package}")
+digest=hashlib.sha256()
+with package.open("rb") as stream:
+    for block in iter(lambda: stream.read(1024*1024), b""): digest.update(block)
+if digest.hexdigest()!=windows["sha256"]: raise SystemExit("quick Windows ZIP digest differs from its receipt")
+print(package)
+PY
+}
+
 install_desktop() {
-    local channel="$1" version="$2"
-    local zip temp installer install_name health sealed_release sealed_manifest release
-    zip="$STATE/$channel/$version/Reduction-Windows-x64-v$version.zip"
-    [ -f "$zip" ] || die "missing Windows ZIP: $zip"
+    local channel="$1" version="$2" source="${3:-sealed}"
+    local zip temp installer install_name health sealed_release sealed_manifest release install_release
+    if [ "$source" = sealed ]; then
+        zip="$STATE/$channel/$version/Reduction-Windows-x64-v$version.zip"
+        [ -f "$zip" ] || die "missing Windows ZIP: $zip"
+    else
+        # An unsealed candidate comes from the quick directory; everything below it
+        # still uses the same installer, health check and recovery as a sealed install.
+        zip="$(resolve_quick_windows "$source" "$channel" "$version")" ||
+            die "cannot use quick candidate $source for $channel"
+    fi
+    if [ "$source" = sealed ]; then
     python3 - "$(seal_path "$channel" "$version")" "$zip" "$channel" "$version" "$STATE" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
@@ -458,6 +443,7 @@ with open(sys.argv[2], "rb") as package:
     for block in iter(lambda: package.read(1024*1024), b""): digest.update(block)
 if digest.hexdigest()!=seal["windows"]: raise SystemExit("Windows ZIP digest differs from seal")
 PY
+    fi
     install_name="Reduction"
     [ "$channel" = stable ] || install_name="Reduction-$channel"
     # The seal pins the ZIP digest; read the release identity and manifest digest
@@ -497,7 +483,12 @@ if not sealed_manifest or manifest!=sealed_manifest: raise SystemExit(1)
 print(installed)
 PY
         )"; then
+            INSTALLED_RELEASE="$release"
             say "install: skipped ($release is installed and running)"
+            if [ "$source" = sealed ]; then
+                place_update_files "$channel" "$version" "$install_name"
+                rm -f "$STATE/$channel/try.json"
+            fi
             return 0
         fi
     fi
@@ -531,7 +522,7 @@ PY
         die "desktop activation failed; recovery completed but target installation is not complete"
     fi
     health="$(desktop_probe "$install_name" 60)" || die "desktop backend health check failed"
-    python3 - "$version" "$health" <<'PY' || exit 1
+    install_release="$(python3 - "$version" "$health" <<'PY'
 import json,sys
 version=sys.argv[1]
 try: payload=json.loads(sys.argv[2])
@@ -544,13 +535,112 @@ if not installed.startswith(version+"-"):
 if running!=installed:
     raise SystemExit(f"running backend release {running or '<unknown>'} does not match "
                      f"installed release {installed}; expected version {version}")
+print(installed)
+PY
+    )" || exit 1
+    INSTALLED_RELEASE="$install_release"
+    if [ "$source" = sealed ]; then
+        place_update_files "$channel" "$version" "$install_name"
+        rm -f "$STATE/$channel/try.json"
+    fi
+}
+
+write_try_receipt() {
+    local channel="$1" candidate="$2" version="$3" release="$4" outcome="$5" log="$6"
+    python3 -B - "$STATE/$channel/try.json" "$channel" "$candidate" "$version" "$release" "$outcome" "$log" <<'PY'
+import json,os,sys,tempfile
+from datetime import datetime,timezone
+from pathlib import Path
+path=Path(sys.argv[1])
+channel,candidate,version,release,outcome,log=sys.argv[2:8]
+payload={"schema":1,"channel":channel,"candidate":candidate,"version":version,
+         "quick":True,"sealed":False,"releaseId":release or None,
+         "gate":{"task":":verifyRelease","outcome":outcome},
+         "status":"installed-unsealed","at":datetime.now(timezone.utc).isoformat()}
+if log:
+    payload["gate"]["log"]=log
+path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+fd,name=tempfile.mkstemp(dir=str(path.parent))
+try:
+    with os.fdopen(fd,"w",encoding="utf-8") as stream:
+        json.dump(payload,stream,ensure_ascii=False);stream.write("\n")
+    os.chmod(name,0o600);os.replace(name,path)
+finally:
+    Path(name).unlink(missing_ok=True)
 PY
 }
 
+previous_sealed_version() {
+    python3 -B - "$STATE/$1" <<'PY'
+import json,sys
+from pathlib import Path
+rows=[]
+for seal in Path(sys.argv[1]).glob("*/seal.json"):
+    try: record=json.loads(seal.read_bytes())
+    except (OSError,ValueError): continue
+    if isinstance(record,dict) and isinstance(record.get("version"),str):
+        rows.append((seal.stat().st_mtime_ns,record["version"]))
+print(max(rows)[1] if rows else "")
+PY
+}
+
+try_candidate() {
+    local channel=beta quick_json candidate version="" outcome log reason previous doctor_log
+    say "try: quick desktop candidate -> $channel install -> gate"
+    mkdir -p "$STATE"
+    doctor_log="$STATE/ship-doctor.log"
+    if ! doctor "$channel" >"$doctor_log" 2>&1; then
+        reason="$(awk 'NF{line=$0} END{print line}' "$doctor_log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+        [ -n "$reason" ] || reason="doctor failed"
+        printf 'try: doctor failed: %s; fix it and rerun: bash %s try\n' \
+            "${reason:0:2000}" "$ROOT/dev/release/release.sh" >&2
+        exit 1
+    fi
+    say "doctor: ok"
+    if ! quick_json="$(bash "$ROOT/dev/release/channels.sh" quick --desktop-only --channel "$channel")"; then
+        die "try: quick build failed"
+    fi
+    # Tools the build starts may print their own lines first; the receipt is the last line.
+    quick_json="$(printf '%s\n' "$quick_json" | tail -n 1)"
+    candidate="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["candidate"])')" ||
+        die "try: quick build returned no candidate"
+    version="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["versionName"])')" ||
+        die "try: quick build returned no version"
+    say "try: quick candidate $candidate"
+    if ! bash "$ROOT/dev/release/channels.sh" quick-check "$channel" "$candidate"; then
+        die "try: quick candidate $candidate cannot be installed into $channel; nothing was installed"
+    fi
+    say "try: installing unsealed candidate $candidate"
+    install_desktop "$channel" "$version" "$candidate"
+    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" not-run ""
+    log="$STATE/ship-try-gate.log"
+    say "try: running the release gate after install"
+    if bash "$ROOT/dev/release/channels.sh" quick-gate "$candidate" >"$log" 2>&1; then
+        outcome=passed
+    else
+        outcome=failed
+    fi
+    write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" "$outcome" "$log"
+    if [ "$outcome" = passed ]; then
+        say "try: gate passed; ${INSTALLED_RELEASE:-the unsealed candidate} remains installed"
+        return 0
+    fi
+    reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+    [ -n "$reason" ] || reason="release gate failed"
+    previous="$(previous_sealed_version "$channel" || true)"
+    if [ -n "$previous" ]; then
+        printf 'try: gate failed: %s; the unsealed install is kept; restore: bash %s install %s %s\n' \
+            "${reason:0:2000}" "$ROOT/dev/release/release.sh" "$channel" "$previous" >&2
+    else
+        printf 'try: gate failed: %s; the unsealed install is kept; no sealed %s version is available to restore\n' \
+            "${reason:0:2000}" "$channel" >&2
+    fi
+    exit 1
+}
+
 ship() {
-    local channel="$1" version="$2" seal candidate current verified
+    local channel="$1" version="$2" seal candidate current
     seal="$(seal_path "$channel" "$version")"
-    verified="$STATE/$channel/$version/verified.json"
     candidate=""
     timing_root
     say "ship: $channel $version"
@@ -559,6 +649,14 @@ ship() {
 
     if [ -f "$seal" ]; then
         candidate="$(seal_candidate "$seal" || true)"
+        if [ -n "$candidate" ]; then
+            # A seal belongs to one source tree. Reusing it after the tree moved would publish
+            # content that was never gated for this version; that needs a new version instead.
+            current="$(current_internal_candidate || true)"
+            if [ -n "$current" ] && [ "$current" != "$candidate" ]; then
+                die "ship: $channel $version is already sealed from candidate $candidate, but this tree is $current; bump the version instead of reusing a stale seal"
+            fi
+        fi
     fi
     if [ -n "$candidate" ]; then
         say "internal: skipped (seal already names candidate $candidate)"
@@ -601,21 +699,6 @@ ship() {
         ship_write_receipt install "$STATE/$channel/$version/ship-install.json" "$seal"
         say "install: ok"
     fi
-    if ship_receipt_matches promote "$verified" "$seal"; then
-        say "promote: skipped (verified receipt matches seal)"
-        timing_skip promote
-    else
-        ship_run promote promote_phase "$channel" "$version" --candidate "$candidate"
-        say "promote: ok"
-    fi
-    if ship_receipt_matches verify "$STATE/$channel/$version/ship-verify.json" "$seal"; then
-        say "verify: skipped (receipt matches seal)"
-        timing_skip verify
-    else
-        ship_run verify verify_phase "$channel" "$version"
-        ship_write_receipt verify "$STATE/$channel/$version/ship-verify.json" "$seal"
-        say "verify: ok"
-    fi
     timing_table
 }
 
@@ -631,20 +714,31 @@ require_clean_tree() {
 }
 
 check() {
-    local log="$STATE/check-internal.log" started status reason candidate
+    local log="$STATE/check-internal.log" started status reason candidate gate_reused no_reuse="${1:-}"
     require_clean_tree
     env_require "${ENV_INTERNAL[@]}"
-    windows_environment
     mkdir -p "$STATE" || exit 1
     started="$(now_ns)"
     timing_root
     REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/check"
     export REDUCTION_TIMING_EVIDENCE
     say "check: gating the current clean source"
-    if ! bash "$ROOT/dev/release/channels.sh" internal >"$log" 2>&1; then
-        status=$?
+    local check_status
+    if [ -n "$no_reuse" ]; then
+        check_status=0
+        bash "$ROOT/dev/release/channels.sh" internal --no-gate-reuse >"$log" 2>&1 || check_status=$?
+    else
+        check_status=0
+        bash "$ROOT/dev/release/channels.sh" internal >"$log" 2>&1 || check_status=$?
+    fi
+    if [ "$check_status" -ne 0 ]; then
+        status="$check_status"
         timing_record check "$started"
-        reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+        if grep -q '^verifyRelease summary:' "$log" 2>/dev/null; then
+            awk '/^verifyRelease summary:/{found=1} found' "$log" >&2
+        fi
+        reason="$(grep -m1 '^verifyRelease summary:' "$log" 2>/dev/null | tr -d '\r')"
+        [ -n "$reason" ] || reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
         [ -n "$reason" ] || reason="exit status $status"
         printf 'check: failed: %s; log: %s\n' "${reason:0:500}" "$log" >&2
         timing_table
@@ -654,6 +748,9 @@ check() {
     candidate="$(log_candidate "$log" || true)"
     [ -n "$candidate" ] || die "check finished without a candidate receipt"
     say "check: candidate $candidate sealed; a following ship reuses it"
+    if gate_reused="$(log_gate_reused "$log" || true)" && [ -n "$gate_reused" ]; then
+        say "check: gate reused $gate_reused"
+    fi
     timing_table
 }
 
@@ -662,7 +759,7 @@ check() {
 
 cmd=${1:-status}
 case "$cmd" in
-    check|internal|quick|ship|prepare|promote|verify|install|release|rollback) acquire_release_lock ;;
+    check|internal|quick|ship|try|prepare|install) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -680,7 +777,6 @@ case "$cmd" in
     internal)
         [ "$#" -eq 1 ] || die "usage: release.sh internal"
         env_require "${ENV_INTERNAL[@]}"
-        windows_environment
         with_build_lock bash "$ROOT/dev/release/channels.sh" internal ;;
     quick)
         [ "$#" -le 2 ] || die "usage: release.sh quick [--desktop-only]"
@@ -690,53 +786,32 @@ case "$cmd" in
             desktop_only=(--desktop-only)
         fi
         env_require "${ENV_INTERNAL[@]}"
-        windows_environment
         with_build_lock bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
     check)
-        [ "$#" -eq 1 ] || die "usage: release.sh check"
-        with_build_lock check ;;
+        case "$#" in
+            1) with_build_lock check ;;
+            2) [ "$2" = --no-gate-reuse ] || die "usage: release.sh check [--no-gate-reuse]"
+               with_build_lock check --no-gate-reuse ;;
+            *) die "usage: release.sh check [--no-gate-reuse]" ;;
+        esac ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
         env_require "${ENV_RELEASE[@]}"
-        # The frontend journey starts the Windows desktop host; a foreground run needs the
-        # same Windows locations the background submitter passes to its unit.
-        windows_environment
         with_build_lock ship "$channel" "$version" ;;
-    release)
-        promotion_args "$@"
+    try)
+        [ "$#" -eq 1 ] || die "usage: release.sh try"
         env_require "${ENV_RELEASE[@]}"
-        say "release: $channel $version"
-        with_build_lock prepare_phase "$channel" "$version" "${prepare_options[@]}"
-        install_desktop "$channel" "$version"
-        promote_phase "$channel" "$version" "${promotion_options[@]}"
-        verify_phase "$channel" "$version"
-        ;;
+        with_build_lock try_candidate ;;
     prepare)
         promotion_args "$@"
         env_require "${ENV_PREPARE[@]}"
         with_build_lock prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
-    promote)
-        promotion_args "$@"
-        env_require "${ENV_PROMOTE[@]}"
-        doctor "$channel"
-        promote_phase "$channel" "$version" "${promotion_options[@]}" ;;
-    verify|install)
-        [ "$#" -eq 3 ] || die "usage: release.sh $cmd CHANNEL VERSION"
+    install)
+        [ "$#" -eq 3 ] || die "usage: release.sh install CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
-        if [ "$cmd" = verify ]; then
-            env_require
-            verify_phase "$channel" "$version"
-        else
-            env_require "${ENV_INSTALL[@]}"
-            install_desktop "$channel" "$version"
-        fi
-        ;;
-    rollback)
-        [ "$#" -eq 2 ] || die "usage: release.sh rollback CHANNEL"
-        channel="$2"; validate_channel "$channel"
-        env_require
-        bash "$ROOT/dev/release/channels.sh" rollback "$channel" ;;
+        env_require "${ENV_INSTALL[@]}"
+        install_desktop "$channel" "$version" ;;
     prune)
         [ "$#" -le 2 ] || die "usage: release.sh prune [--apply]"
         prune_args=()
@@ -746,5 +821,21 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|rollback|prune|background}" ;;
+    stage)
+        # Run any stage from the one manifest the same way the release does.
+        [ "$#" -ge 2 ] || die "usage: release.sh stage {--list|NAME [--frozen] [ARGS...]}"
+        stage_request="$2"
+        shift 2
+        case "$stage_request" in
+            --list) exec "${PYTHON:-python3}" -B "$ROOT/dev/release/stages.py" list ;;
+        esac
+        stage_frozen=0
+        if [ "${1:-}" = --frozen ]; then stage_frozen=1; shift; fi
+        if [ "${1:-}" = -- ]; then shift; fi
+        if [ "$stage_frozen" -eq 1 ]; then
+            exec "${PYTHON:-python3}" -B "$ROOT/dev/release/check_frozen_source.py" --stage "$stage_request" -- "$@"
+        else
+            exec "${PYTHON:-python3}" -B "$ROOT/dev/release/stages.py" run "$stage_request" -- "$@"
+        fi ;;
+    *) die "usage: release.sh {doctor|status|check|internal|quick|try|ship|prepare|install|prune|stage|background}" ;;
 esac

@@ -63,6 +63,11 @@ class RelaySupervisorFakeTest {
                 launcher.listenerHandles.size == 1 && launcher.tunnelHandles.size == 1
             }
             val handles = launcher.listenerHandles + launcher.tunnelHandles
+            handles.forEach { handle ->
+                handle.beforeAwait = {
+                    assertTrue("relay-supervisor.md RL05: waited before signaling every child", handles.all { it.terminated })
+                }
+            }
 
             source.intent = stopped
 

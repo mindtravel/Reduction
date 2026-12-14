@@ -3,13 +3,13 @@ package com.mindtravel.reduction.platform.android.pc.ui
 import com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.TestPcGateway
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.json.JSONArray
@@ -38,35 +38,36 @@ class PcControllerReadinessTest {
         private val records = ArrayList<JSONObject>()
         private var eventCursor = 0
         @Volatile var pinSuffix = ""
-        @Volatile var settings = AppSettings(pcHost = "fixture.invalid", pcUser = "reduction-sync")
+        private val settingsGateway = TestSettingsGateway(
+            AppSettings(pcHost = "fixture.invalid", pcUser = "reduction-sync"))
+        var settings: AppSettings
+            get() = settingsGateway.settings
+            set(value) { settingsGateway.settings = value }
         @Volatile var transportAlive = true
         @Volatile var verify: (PcProfile, CancelSignal) -> ComputerAccess = { _, _ ->
             throw IllegalStateException("fixture relay unavailable")
         }
-        val gateway = object : PcGateway {
+        val gateway = object : TestPcGateway() {
             override fun isConnected() = transportAlive
             override fun connect(profile: PcProfile) { transportAlive = true }
             override fun info(profile: PcProfile) = PcInfo(hostname = "fixture")
             override fun exec(profile: PcProfile, command: String) = "command output"
             override fun send(profile: PcProfile, command: String, input: ByteArray) = error("unexpected send")
-            override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit) = AutoCloseable {}
             override fun publicKey() = "fixture-phone"
             override fun pairedHostKey(profile: PcProfile) = "fixture-pin-" + profile.host + pinSuffix
             override fun close() { transportAlive = false }
         }
         fun profile() = PcProfile(settings.pcHost, settings.pcPort, settings.pcUser)
-        val controller = PcController(object : SettingsGateway { override fun load() = settings }, gateway,
-            object : EventSink {
-                override fun emit(event: NativeEvent) {
-                    if (event is NativeEvent.PcError) failed.countDown()
-                    if (event is NativeEvent.PcConnection) events += event.state
-                }
-            }, scope, { profile, signal ->
+        val controller = PcController(settingsGateway, gateway,
+            TestEventSink(onEvent = { event ->
+                if (event is NativeEvent.PcError) failed.countDown()
+                if (event is NativeEvent.PcConnection) events += event.state
+            }), scope, { profile, signal ->
                 calls.incrementAndGet()
                 signals += signal
                 checked.countDown()
                 verify(profile, signal)
-            }, "", configuredProfile = ::profile, cloudSelected = { account }, clock = time::get,
+            }, configuredProfile = ::profile, cloudSelected = { account }, clock = time::get,
             checkTimeoutMs = timeout, ioDispatcher = dispatcher)
         private val initialObservation = JSONObject(controller.statusJson())
         fun observe(event: String, details: JSONObject = JSONObject()) {
@@ -228,17 +229,6 @@ class PcControllerReadinessTest {
             assertEquals(2, f.calls.get())
         }
     }
-
-    @Test fun shellCommandSuccessCannotGrantReadiness() {
-        Fixture().use { f ->
-            f.settings = f.settings.copy(pcUser = "ordinary")
-            f.controller.exec("command", "echo fixture")
-            f.idle()
-            assertFalse(f.controller.isConnected())
-            assertFalse(f.events.contains("connected"))
-        }
-    }
-
 
     private class Probe(
         private val access: ComputerAccess = ComputerAccess.READY,

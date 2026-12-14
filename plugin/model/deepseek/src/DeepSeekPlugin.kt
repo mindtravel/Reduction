@@ -6,9 +6,10 @@ import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 import com.mindtravel.reduction.plugin.model.support.validatedCompletionOptions
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.SearchGateway
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ModelPlugin
-import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 
 /**
@@ -17,15 +18,14 @@ import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 class DeepSeekPlugin : ModelPlugin {
     override val id = "deepseek"
     override val providers = setOf("deepseek")
-    override val adapters = setOf("completions")
 
     override fun gateway(provider: String, context: PluginContext): ChatGateway {
-        if (provider != id) return CompletionsEndpointGateway()
-        val http = context.find(DeepSeekHttp::class.java) ?: DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
-        return CompletionsEndpointGateway(CompletionsGateway(http))
+        val base = ModelPlugins.defaultBase(id)
+        val http = context.find(ModelHttp::class.java) ?: ModelHttp(baseUrl = base,
+            log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+        return CompletionsEndpointGateway(CompletionsGateway(http), sharedBase = base)
     }
 
-    override fun reasoningEfforts(provider: String) = if (provider in providers) setOf("low", "high", "max") else emptySet()
     override fun validateOptions(provider: String, options: ModelPluginOptions) { validatedCompletionOptions(provider, options) }
-    override fun search(endpoint: String): SearchGateway = DeepSeekSearchApi(DeepSeekHttp(baseUrl = endpoint))
+    override fun search(endpoint: String): SearchGateway = DeepSeekSearchApi(ModelHttp(baseUrl = endpoint))
 }

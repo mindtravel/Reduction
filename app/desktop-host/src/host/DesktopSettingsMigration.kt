@@ -3,6 +3,7 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -19,7 +20,7 @@ import kotlin.system.exitProcess
 /** Explicit installation operation. The running host never imports old settings. */
 object DesktopSettingsMigration {
     private const val LEGACY = "settings.json"
-    private const val DATABASE = "personal.sqlite3"
+    private const val DATABASE = PERSONAL_LIBRARY_FILE
     private const val RECEIPT = "settings-conversion.json"
     private val digestPattern = Regex("[a-f0-9]{64}")
 

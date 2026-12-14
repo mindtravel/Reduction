@@ -5,7 +5,7 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 import org.json.JSONObject
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -28,6 +28,9 @@ class WorkspaceFileToolProvider(
     private val summaries: WorkspaceSummaries
 ) : ToolProvider {
     companion object {
+        /** The Shell declaration the host registers, for declaration snapshots outside this module. */
+        val shellSpecification get() = WorkspaceBash.specification
+
         fun cardCommand(dispatch: (JSONObject, DiagnosticSpan?) -> ToolExecution): WorkspaceCardCommand = ReductionCardCli(dispatch)
 
         fun discardInputs(folder: File) = WorkspaceBash.discardInputs(folder)
@@ -36,17 +39,19 @@ class WorkspaceFileToolProvider(
             platform: CompanyPlatform, cancellation: CancelSignal, checkAccess: () -> Unit,
             privateRoots: List<File>, ticketFolder: File, originals: WorkspaceShellInputs,
             cardsAvailable: () -> Boolean, cardCall: (JSONObject, DiagnosticSpan?) -> ToolExecution,
+            workingDirectory: File,
             mayManageWorkspace: () -> Boolean = { false }, updateWorkspaceAccess: ((Boolean) -> Unit)? = null,
-            workingDirectory: File? = null, environmentVariables: () -> Map<String, String> = { emptyMap() },
-            onUnconfirmedStop: (() -> Unit)? = null, supervisor: WorkspaceCommandSupervisor = WorkspaceBash.supervisor(platform),
+            environmentVariables: () -> Map<String, String> = { emptyMap() },
+            onUnconfirmedStop: (() -> Unit)? = null, stateDirectory: File? = null,
+            sandbox: WorkspaceSandbox = WorkspaceBash.sandbox(platform),
             shellDefaultTimeoutSeconds: Int = 35, shellMaximumTimeoutSeconds: Int = 300
-        ): WorkspaceShellTool = WorkspaceBash(platform, cancellation, checkAccess, privateRoots, ticketFolder,
+        ): WorkspaceShellTool = WorkspaceBash(sandbox, cancellation, checkAccess, privateRoots, ticketFolder,
             originals, cardsAvailable, cardCommand(cardCall), mayManageWorkspace, updateWorkspaceAccess, workingDirectory,
-            environmentVariables, onUnconfirmedStop, supervisor, shellDefaultTimeoutSeconds, shellMaximumTimeoutSeconds)
+            environmentVariables, onUnconfirmedStop, stateDirectory, shellDefaultTimeoutSeconds, shellMaximumTimeoutSeconds)
     }
 
     override fun tools(context: ToolContext): List<ChatTool> {
-        catalog.registerFileTools(shell, read, context.binding.grants)
+        catalog.registerFileTools(shell, read)
         // The personal profile's description is fixed, so only the other workspaces keep a summary.
         val summary = if (context.binding.grants().personal) null else WorkspaceSummaryTool(summaries, context.binding.project)
         summary?.let { catalog.register(it, "workspace", effect = { WorkspaceToolEffect.REPEATABLE }) }

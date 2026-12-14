@@ -1,0 +1,1 @@
+issues、pulls 分页列出全部状态的 Issue、PR，条目的 status 区分草稿和已合并；pull 按编号读取单个 PR

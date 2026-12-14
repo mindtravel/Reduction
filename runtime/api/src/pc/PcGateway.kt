@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.runtime.api.pc
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import java.io.File
 
 interface PcGateway {
     fun connect(profile: PcProfile)
@@ -10,6 +11,8 @@ interface PcGateway {
         cancellation.ensureActive()
     }
     fun confirmHostKey(profile: PcProfile, expected: String) { error("本机未提供 SSH 主机配对") }
+    /** Puts a pending pairing back on the host key it had before an attempt. Null forgets it. */
+    fun restoreHostKey(profile: PcProfile, key: String?) = Unit
     fun isConnectedTo(profile: PcProfile): Boolean = isConnected()
     fun isConnected(): Boolean
     val requiresPairedHostKey: Boolean get() = false
@@ -29,11 +32,14 @@ interface PcGateway {
         cancellation.ensureActive()
         return send(profile,command,input).also { cancellation.ensureActive() }
     }
-    fun watchUpdates(
-        profile: PcProfile,
-        manifestUrl: String,
-        onLine: (String) -> Unit
-    ): AutoCloseable
+
+    /**
+     * Runs [command] on the verified paired host and streams its standard output into
+     * [destination]. [append] continues an interrupted download at the file's size.
+     */
+    fun receivePinned(profile: PcProfile, hostKey: String, command: String, destination: File,
+                      append: Boolean = false, cancellation: CancelSignal? = null): PcCommandResult =
+        error("当前连接不支持从电脑下载文件")
     fun publicKey(): String
     fun close()
 }

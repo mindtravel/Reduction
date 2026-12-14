@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
@@ -23,7 +22,7 @@ class SuperAgentChildren(
     private val stopJobs: (String) -> CompletionStage<Unit>
 ) : WorkerChildren {
     fun executeTool(intent: SessionToolIntent, info: SessionInfo, rootSessionId: String, assignment: String?,
-                      cancel: CancelSignal, roleGrants: () -> WorkspaceGrant, assignmentActive: () -> Unit): HarnessToolResult {
+                      cancel: CancelSignal, subagentAllowed: () -> Boolean, assignmentActive: () -> Unit): HarnessToolResult {
         val args=JSONObject(intent.call.arguments)
         return try {
             val answer=when(intent.call.name) {
@@ -32,11 +31,11 @@ class SuperAgentChildren(
                     val title=args.optString("title").ifBlank { task.lineSequence().first().take(80) }
                     require(task.isNotBlank()) { "task 不能为空" }
                     require(title.length<=120) { "title 最多 120 个字符，实际 ${title.length} 个" }
-                    val grant=roleGrants()
+                    require(subagentAllowed()) { "Subagent authorization changed" }
                     launch("subagent-"+key("native-child",intent.executionId),info,rootSessionId,
                         requireNotNull(assignment),title,task,cancel) {
                         assignmentActive()
-                        if(roleGrants()!=grant || !grant.permitsTool("subagent"))
+                        if(!subagentAllowed())
                             throw ToolProblem("permission","Subagent authorization changed")
                     }
                 }

@@ -22,10 +22,11 @@ internal class WorkspaceModelDiagnostics(
 
     fun failureDetail(failure: Throwable): String {
         runCatching { roles() }.getOrNull()?.let { roles ->
-            listOf(roles.assistant, roles.orchestrator, roles.worker).flatMap { it.apis.values }
+            listOf(roles.assistant, roles.worker).flatMap { it.apis.values }
                 .map { it.key }.filter(String::isNotBlank).forEach(modelSecrets::add)
         }
-        val detail = failure.message ?: failure.javaClass.simpleName
+        val detail = (failure as? HostFailureException)?.failure?.detail
+            ?: failure.message ?: failure.javaClass.simpleName
         return (listOf("") + modelSecrets.sortedByDescending(String::length)).fold(detail) { text, secret ->
             TurnReplay.Redactor(secret).safe(text) as String
         }

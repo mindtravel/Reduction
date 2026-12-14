@@ -19,7 +19,9 @@ class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelecto
         require(provider==null || provider.isNotBlank()) { "Provider must not be blank" }
         val providers=ModelPlugins.providers
         val requestedProfile=provider?.let(ModelPlugins::profile)
-        val known=provider==null || requestedProfile!=null || providers.any{it.id==provider}
+        val requestedCustom=provider!=null && ModelPlugins.custom(provider)!=null &&
+            roles.values.any{it.plugin==provider || provider in it.apis}
+        val known=provider==null || requestedProfile!=null || providers.any{it.id==provider} || requestedCustom
         val profileIds=ModelPlugins.configurable+providers.flatMap{ModelPlugins.hostedModels(it.id).keys}+
             roles.values.flatMap{it.apis.keys+it.plugin}
         val models=JSONArray();val unavailable=JSONArray()
@@ -32,10 +34,10 @@ class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelecto
             val selection=RoleModelProfile(id,current.apis)
             val resolution=ModelProfileResolver.resolve(selection)
             val reason=when {
-                profile==null->"not_installed"
-                profile.model==null && saved==null->"no_role_configuration"
+                profile==null && saved==null->"not_installed"
+                profile?.model==null && saved==null->"no_role_configuration"
                 !resolution.localReady->resolution.reason
-                runCatching { select(current,id,name);ModelPlugins.checkBinding(id).invoke() }.isFailure->"invalid_local_configuration"
+                runCatching { select(current,id,name) }.isFailure->"invalid_local_configuration"
                 else->""
             }
             val row=JSONObject().put("role",role).put("provider",providerId).put("profile",id)
@@ -56,24 +58,27 @@ class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelecto
         val exact=ModelPlugins.profile(provider)
         val profile=exact ?: ModelPlugins.hostedModels(provider).entries.singleOrNull { it.value==model }
             ?.key?.let(ModelPlugins::profile) ?: ModelPlugins.profile(current.plugin)?.takeIf { it.provider.id==provider }
-            ?: error("Workspace model provider is not installed or has no matching profile: "+provider)
-        if(profile.model!=null) {
+        if(profile?.model!=null) {
             require(profile.model==model) { "Workspace model does not match the hosted profile" }
             require(reasoningEffort==null) { "This hosted adapter does not expose a reasoning-effort option" }
             return RoleModelProfile(profile.id,current.apis)
         }
-        val api=requireNotNull(current.apis[profile.id]) { "No role-specific API configuration for "+profile.id }
-        val options=api.pluginOptions.fieldsFor(profile.provider.id)
+        val declared=profile?.provider ?: requireNotNull(ModelPlugins.custom(provider)) {
+            "Workspace model provider is not installed or has no matching profile: "+provider
+        }
+        val id=profile?.id ?: declared.id
+        val api=requireNotNull(current.apis[id]) { "No role-specific API configuration for "+id }
+        val options=api.pluginOptions.fieldsFor(declared.id)
         reasoningEffort?.let { effort->
-            require(effort in owner(profile.provider)?.reasoningEfforts(profile.provider.id).orEmpty()) {
+            require(effort in declared.reasoningEfforts) {
                 "The selected Reduction adapter does not support this reasoning effort"
             }
             options.put("reasoning_effort",effort)
         }
-        return RoleModelProfile(profile.id,current.apis+(profile.id to api.copy(model=model,
-            pluginOptions=ModelPluginOptions(profile.provider.id,options)))).also {
+        return RoleModelProfile(id,current.apis+(id to api.copy(model=model,
+            pluginOptions=ModelPluginOptions(declared.id,options)))).also {
             check(!it.missingApi()) { "Workspace model override is not configured: "+ModelProfileResolver.resolve(it).reason }
-            owner(profile.provider)?.validateOptions(profile.provider.id,it.api()!!.pluginOptions)
+            owner(declared)?.validateOptions(declared.id,it.api()!!.pluginOptions)
         }
     }
 }

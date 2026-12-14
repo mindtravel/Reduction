@@ -19,23 +19,10 @@ import uuid
 from zipfile import ZipFile
 
 import dependency_preparation as dependencies
+from release_protocol import sha256_bytes
 from source_layout import recorded_layout
 
 REPO = Path(__file__).resolve().parents[2]
-
-# Packaged JARs the packager reads resources out of. The values say what each one
-# contributes, so these names live in one table instead of scattered literals.
-RESOURCE_JARS = {
-    "application.jar": "grouped-layout release settings and model catalog",
-    "config.jar": "standard-layout release settings",
-    "api.jar": "standard-layout model catalog and desktop defaults",
-    "core.jar": "workflow resources, prompts and skills",
-    "permissions.jar": "permission workflow resources",
-    "ui.jar": "compiled Web renderer assets",
-    "desktop.jar": "recorded source manifest and legacy configuration",
-    "desktop-host.jar": "separated desktop host recovery implementation",
-    "desktop-common.jar": "grouped desktop-common recovery implementation",
-}
 ENTRY_POINTS_BUNDLE = "entry-points.json"
 RELAY_BUNDLE = "relay"
 RELAY_PROGRAM_JARS = ("relay-supervisor.jar", "api.jar", "json-20240303.jar",
@@ -361,7 +348,6 @@ CARD_FILES = (
     "files.py", "privacy.py", "card_privacy.py", "markdown_export.py",
     "render/export.mjs", "render/modules.json",
 )
-EXPORT_ROUTES = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
 # Installed bundles keep a short path; Windows paths must stay under MAX_PATH.
 EXPORT_ROUTES_BUNDLE = "card/export-routes.json"
 RENDER_INPUTS = ("package.json", "package-lock.json", "bundle.cjs")
@@ -386,7 +372,22 @@ PACKAGING_INPUTS = ("dev/release/build-windows-package.ps1", "dev/release/bundle
 CARD_RUNTIME_BUNDLE = "card-runtime"
 CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
 SHELL_BUNDLE = "shell"
-WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py")
+GIT_BUNDLE = SHELL_BUNDLE + "/git"
+GIT_LOCK = "platform/windows/git-shell.lock"
+
+
+def git_pin():
+    """Read the one pinned MinGit archive the Windows shell stages."""
+    rows = json.loads((REPO / GIT_LOCK).read_text(encoding="utf-8"))
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise ValueError("The Git runtime lock must name exactly one archive")
+    row = rows[0]
+    for name in ("file", "url", "sha256", "version", "release", "entry", "longestPath"):
+        if not isinstance(row.get(name), str) or not row[name]:
+            raise ValueError(f"Git runtime lock lacks {name}")
+    if not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
+        raise ValueError("Git runtime lock has an invalid SHA-256")
+    return row
 
 
 def bundle_paths():
@@ -395,6 +396,7 @@ def bundle_paths():
     Preflight imports this list instead of keeping a second copy of the staging
     layout, so a new bundled file cannot silently escape the MAX_PATH budget.
     """
+    pin = git_pin()
     paths = {
         "release-id.txt", "release-manifest.json", ENTRY_POINTS_BUNDLE,
         f"{CARD_RUNTIME_BUNDLE}/{EXPORT_ROUTES_BUNDLE}",
@@ -406,8 +408,12 @@ def bundle_paths():
         f"{CARD_RUNTIME_BUNDLE}/pandoc/pandoc.exe", f"{CARD_RUNTIME_BUNDLE}/pandoc/COPYRIGHT.txt",
         f"{CARD_RUNTIME_BUNDLE}/python/python.exe", f"{CARD_RUNTIME_BUNDLE}/node/node.exe",
         *[f"{SHELL_BUNDLE}/{name}" for name in SHELL_OUTPUTS],
-        *[f"{SHELL_BUNDLE}/{name}" for name in WORKSPACE_HELPERS],
         f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
+        f"{GIT_BUNDLE}/LICENSE.txt",
+        f"{GIT_BUNDLE}/manifest.json",
+        *[f"{GIT_BUNDLE}/{name}" for name in
+          {pin["entry"], "cmd/git.exe", "ucrt64/bin/git.exe", "mingw64/bin/git.exe",
+           pin["longestPath"]}],
     }
     return paths
 
@@ -445,7 +451,7 @@ def stage_program_files(bundle, distribution):
 
 
 def digest(data):
-    return hashlib.sha256(data).hexdigest()
+    return sha256_bytes(data)
 
 
 def source_bytes(hashes, name, root=None):
@@ -488,12 +494,7 @@ def web_asset_sources(hashes):
         if (not isinstance(name, str) or name.startswith("/") or ".." in name.split("/")
                 or "\\" in name or ":" in name or name in result):
             raise ValueError("Invalid or duplicate compiled Web URL")
-        generated_panel = (
-            "dev/build/superagent-client/build.mjs" in hashes
-            and name.startswith("superagent-panel/")
-            and source == "build/generated/" + name
-        )
-        if source not in hashes and not generated_panel:
+        if source not in hashes:
             raise ValueError(f"Compiled Web source is not recorded: {source}")
         result[name] = row
     return result
@@ -600,9 +601,8 @@ def stage_build_inputs(bundle, jar, source):
         targets[supervisor] = source / supervisor
         lock = layout.windows + "/workspace-shell.lock"
         targets[lock] = source / lock
-        for name in WORKSPACE_HELPERS:
-            helper = Path(supervisor).parent.as_posix() + "/" + name
-            targets[helper] = source / helper
+        git_lock = layout.windows + "/git-shell.lock"
+        targets[git_lock] = source / git_lock
     # Copy only the exact bytes bound by the compiled manifest.
     for name, target in targets.items():
         data = source_bytes(hashes, name)
@@ -737,10 +737,6 @@ def seal_bundle(bundle, channel="stable"):
             supervisor = bundle / "shell/ReductionWorkspace.exe"
             if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
                 raise ValueError("Missing compiled Windows workspace supervisor")
-            for name in ("workspace_command.py", "workspace_stage.py"):
-                owner = layout.windows + "/native/" + name
-                if digest((bundle / "shell" / name).read_bytes()) != hashes.get(owner):
-                    raise ValueError(f"Windows workspace helper and recorded source disagree: {name}")
             lock = json.loads(source_bytes(hashes, layout.windows + "/workspace-shell.lock"))
             if {row["name"] for row in lock} != {"busybox.exe", "busybox-source.tgz"}:
                 raise ValueError("Invalid Windows workspace shell dependencies")
@@ -748,6 +744,52 @@ def seal_bundle(bundle, channel="stable"):
                 dependency = bundle / "shell" / row["name"]
                 if not dependency.is_file() or digest(dependency.read_bytes()) != row["sha256"]:
                     raise ValueError(f"Windows workspace dependency differs from its pinned digest: {row['name']}")
+            git_lock = json.loads(source_bytes(hashes, layout.windows + "/git-shell.lock"))
+            if (not isinstance(git_lock, list) or len(git_lock) != 1 or not isinstance(git_lock[0], dict)
+                    or not isinstance(git_lock[0].get("entry"), str) or not git_lock[0]["entry"]):
+                raise ValueError("Invalid Windows workspace Git dependencies")
+            pin = git_lock[0]
+            for name in ("version", "release", "sha256", "longestPath"):
+                if not isinstance(pin.get(name), str) or not pin[name]:
+                    raise ValueError("Invalid Windows workspace Git dependencies")
+            git_root = bundle / GIT_BUNDLE
+            git_executable = git_root / pin["entry"]
+            if not git_executable.is_file() or git_executable.read_bytes()[:2] != b"MZ":
+                raise ValueError("Missing compiled Windows workspace Git runtime")
+            if not (git_root / "LICENSE.txt").is_file():
+                raise ValueError("Windows workspace Git runtime lacks its licence")
+            manifest_path = git_root / "manifest.json"
+            if not manifest_path.is_file():
+                raise ValueError("Missing Windows workspace Git runtime manifest")
+            try:
+                git_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise ValueError("Invalid Windows workspace Git runtime manifest") from error
+            if not isinstance(git_manifest, dict) or git_manifest.get("schema") != 1:
+                raise ValueError("Invalid Windows workspace Git runtime manifest")
+            for name in ("entry", "version", "release", "sha256", "archiveSha256"):
+                if not isinstance(git_manifest.get(name), str) or not git_manifest[name]:
+                    raise ValueError("Windows workspace Git runtime manifest lacks " + name)
+            entry = git_manifest["entry"]
+            if (entry.startswith("/") or "\\" in entry or ":" in entry or
+                    any(part in ("", ".", "..") for part in entry.split("/"))):
+                raise ValueError("Windows workspace Git runtime manifest escapes its root")
+            if entry != pin["entry"]:
+                raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned entry")
+            for name in ("version", "release"):
+                if git_manifest[name] != pin[name]:
+                    raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned " + name)
+            if git_manifest["archiveSha256"] != pin["sha256"]:
+                raise ValueError("Windows workspace Git runtime manifest disagrees with the pinned archive")
+            if digest(git_executable.read_bytes()) != git_manifest["sha256"]:
+                raise ValueError("Windows workspace Git executable differs from its manifest")
+            git_files = [path.relative_to(git_root).as_posix() for path in git_root.rglob("*")
+                         if path.is_file() and path != manifest_path]
+            if len(git_files) != pin.get("fileCount"):
+                raise ValueError("Windows workspace Git runtime is incomplete")
+            longest = max(git_files, key=len)
+            if len(longest) != len(pin["longestPath"]):
+                raise ValueError("Windows workspace Git runtime exceeds its recorded path budget")
         helper = layout.recorded_recovery_source(hashes)
         if helper == "app/desktop-host/src/host/LibraryRecovery.kt":
             source_bytes(hashes, helper, REPO)

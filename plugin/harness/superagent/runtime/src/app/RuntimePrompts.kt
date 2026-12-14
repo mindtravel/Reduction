@@ -152,7 +152,6 @@ val TEAM_PROMPT_SECTIONS = listOf("communication", "scope", "delivery")
 fun promptFile(name: String) = RuntimePromptResources.bundled.promptFile(name)
 fun defaultPrompts() = RuntimePromptResources.bundled.defaultPrompts()
 fun builtInParts() = RuntimePromptResources.bundled.builtInParts()
-fun builtInPart(part: String) = builtInParts()[part]
 fun builtInBase(text: String) = key("prompt-built-in", text)
 private fun builtIn(config: PromptConfig, part: String, parts: Map<String, BuiltInPromptPart>) = config.overrides?.get(part)?.text ?: parts.getValue(part).text
 private fun fill(template: String, values: Map<String, String>) = Regex("\\{(\\w+)\\}").replace(template) { match -> values[match.groupValues[1]] ?: match.value }

@@ -21,12 +21,28 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform") version "2.0.21" apply false
 }
 
+// One data manifest lists every release stage and the command that runs it. The
+// Gradle gate, release.sh, the frozen-source check and the Windows runner all read
+// dev/release/stages.json instead of keeping their own lists.
+val stageManifestFile = file("dev/release/stages.json")
+val stageRows = ((groovy.json.JsonSlurper().parse(stageManifestFile) as Map<*, *>)["stages"] as List<*>)
+    .map { it as Map<*, *> }
+fun stageEntry(id: String, surface: String): List<String> {
+    val row = stageRows.firstOrNull { it["id"] == id }
+        ?: error("Release stage $id is missing from dev/release/stages.json")
+    val entries = row["entries"] as Map<*, *>
+    return (entries[surface] as? List<*>)?.map { it.toString() }
+        ?: error("Release stage $id has no $surface executor")
+}
+val gateStageTasks: List<String> = stageRows.mapNotNull { it["gradleTask"] as? String }
+
 // The everyday gate: the SuperAgent suites and both hosts still package. Everything else waits for verifyRelease.
+val superAgentSuites = listOf(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test",
+    ":app:desktop-superagent-host:test", ":dev:checks:integration:superagent-runtime:test")
 tasks.register("verifyDaily") {
     group = "verification"
     description = "Run the SuperAgent suites and package the desktop and Android debug builds."
-    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":app:desktop-superagent-host:test",
-        ":dev:checks:integration:superagent-runtime:test", ":platform:windows:installDist", ":platform:android:assembleDebug")
+    dependsOn(superAgentSuites, ":platform:windows:installDist", ":platform:android:assembleDebug")
 }
 
 // Compile every source set without running anything. The release pipeline finds a broken
@@ -50,17 +66,19 @@ gradle.projectsEvaluated {
 
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
-    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
+    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts")
+    dependsOn(gateStageTasks)
+    dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
-    dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
+    dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",
-        ":platform:windows:check", ":plugin:standard:cards:format:modelCheck", ":plugin:harness:superagent:core:verifyCoreBoundary",
+        ":platform:windows:check", ":dev:checks:integration:desktop-windows:check", ":plugin:standard:cards:format:modelCheck",
+        ":plugin:standard:cards:format:verifyChartValues", ":plugin:standard:cards:format:verifyRoutes",
+        ":plugin:standard:cards:checkCardEditorWeb", ":plugin:harness:superagent:core:verifyCoreBoundary",
         ":dev:checks:integration:superagent-runtime:verifyNativeSessions", ":dev:checks:integration:superagent-runtime:verifyWorkspaceRuntimeShutdown",
         ":dev:checks:integration:superagent-runtime:verifyManagementApi",
-        ":dev:checks:integration:desktop-superagent:verifyConversationDelivery",
         ":dev:checks:integration:desktop-superagent:verifyFrozenMaterials",
-        ":dev:checks:integration:desktop-superagent:verifyShellExit",
         ":dev:checks:integration:desktop-superagent:verifyWorkspaceManagement")
 }
 gradle.projectsEvaluated {
@@ -69,6 +87,80 @@ gradle.projectsEvaluated {
         dependsOn(subprojects.filter { it.path != ":platform:android" }
             .flatMap { project -> project.tasks.matching { it.name == "test" || it.name == "jvmTest" }.toList() })
     }
+}
+
+val verificationSummaryFile = layout.buildDirectory.file("reports/verify-release/summary.json")
+val verificationDependencies = mutableMapOf<String, List<String>>()
+
+gradle.taskGraph.whenReady {
+    verificationDependencies.clear()
+    gradle.taskGraph.allTasks.forEach { task ->
+        verificationDependencies[task.path] = gradle.taskGraph.getDependencies(task).map { it.path }
+    }
+}
+
+fun isVerificationTask(task: Task): Boolean {
+    val name = task.name
+    if (task.path == ":verifyRelease") return false
+    if (name.startsWith("checkKotlinGradlePluginConfigurationErrors")) return false
+    return task.group == "verification" || name.startsWith("verify")
+}
+
+fun failedBlocker(path: String, failed: Set<String>, seen: MutableSet<String>): String? {
+    if (!seen.add(path)) return null
+    val dependencies = verificationDependencies[path].orEmpty()
+    dependencies.firstOrNull { it in failed }?.let { return it }
+    dependencies.forEach { dependency ->
+        failedBlocker(dependency, failed, seen)?.let { return it }
+    }
+    return null
+}
+
+val buildGradle = gradle
+gradle.buildFinished {
+    if (buildGradle.startParameter.isDryRun) return@buildFinished
+    val graphTasks = try {
+        buildGradle.taskGraph.allTasks
+    } catch (error: Throwable) {
+        return@buildFinished
+    }
+    val tasks = graphTasks.filter(::isVerificationTask).sortedBy { it.path }
+    if (tasks.isEmpty()) return@buildFinished
+    val failed = tasks.filter { it.state.failure != null }
+    val failedPaths = graphTasks.filter { it.state.failure != null }.map { it.path }.toSet()
+    val passed = tasks.count { it.state.failure == null && (it.state.executed || it.state.upToDate) }
+    val failedRows = failed.map { task ->
+        linkedMapOf("task" to task.path,
+            "message" to (task.state.failure?.message?.lineSequence()?.firstOrNull()?.take(500) ?: ""))
+    }
+    val notRunRows = tasks.filter {
+        it.state.failure == null && !it.state.executed && !it.state.upToDate
+    }.map { task ->
+        val reason = when {
+            task.state.noSource -> "no source"
+            else -> failedBlocker(task.path, failedPaths, mutableSetOf())?.let { "blocked by $it" }
+                ?: if (task.state.skipped) "skipped" else "not run"
+        }
+        linkedMapOf("task" to task.path, "reason" to reason)
+    }
+    val status = if (failedRows.isEmpty()) "passed" else "failed"
+    val summary = linkedMapOf("schema" to 1, "task" to ":verifyRelease", "status" to status,
+        "passed" to passed, "failed" to failedRows, "notRun" to notRunRows)
+    val file = verificationSummaryFile.get().asFile
+    file.parentFile.mkdirs()
+    file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(summary)) + "\n")
+    println(buildString {
+        appendLine("verifyRelease summary: $passed passed, ${failedRows.size} failed, ${notRunRows.size} not run (${tasks.size} validation tasks)")
+        if (failedRows.isNotEmpty()) {
+            appendLine("FAILED:")
+            failedRows.forEach { appendLine(" - ${it["task"]}: ${it["message"]}") }
+        }
+        if (notRunRows.isNotEmpty()) {
+            appendLine("NOT RUN:")
+            notRunRows.forEach { appendLine(" - ${it["task"]}: ${it["reason"]}") }
+        }
+        append("summary: ${file.absolutePath}")
+    })
 }
 
 tasks.register("compileCiInputs") {
@@ -81,21 +173,6 @@ tasks.register("compileCiDebugInputs") {
     group = "build"
     description = "Compile the debug and instrumentation APKs with the CI-selected empty update channel property."
     dependsOn(":platform:android:assembleDebug", ":platform:android:assembleDebugAndroidTest")
-}
-
-val verifyModelHarnessStates by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check generic adapter/shared-loop model and session observations against the documented state machines."
-    // The legacy Chief harness and its production observation task were archived, so this
-    // gate keeps only the offline generic adapter/shared-loop observations that run on every
-    // host. SuperAgent is now the only task harness: its desktop Windows suite records real
-    // session/resource evidence (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry),
-    // and release prepare runs the live DeepSeek acceptance through
-    // :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency.
-    dependsOn(":dev:checks:integration:application:modelHarnessCombinationCheck")
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/model/model-combinations.mjs", "--observed",
-        project(":dev:checks:integration:application").layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath)
 }
 
 fun productionSources(module: Project): Pair<List<String>, List<String>> {
@@ -296,7 +373,7 @@ val verifyDesktopDistributionResources by tasks.registering {
     doLast {
         val requiredServices = setOf(
             "com.mindtravel.reduction.runtime.platform.DesktopPlatform",
-            "com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory"
+            "com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory"
         )
         val observations = platforms.map { id ->
             val platform = project(id)
@@ -333,9 +410,10 @@ val verifyDesktopDistributionResources by tasks.registering {
 
 val verifyTestLayout by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Verify repository discovery from a checkout or frozen source archive."
+    description = "Verify repository discovery and Windows script encoding from a checkout or frozen source archive."
     workingDir(rootProject.projectDir)
-    commandLine("node", "--test", "dev/checks/support/repository.test.mjs")
+    commandLine("node", "--test", "dev/checks/support/repository.test.mjs",
+        "dev/checks/platform/windows/windows-script-contract.test.mjs")
 }
 
 apply(from = "dev/build/source-manifest.gradle.kts")
@@ -346,7 +424,6 @@ val webInputs = listOf("assets", "fragments").flatMap { key ->
     (webLayout[key] as List<*>).map { row -> file((row as Map<*, *>)["source"] as String) }
 }.distinct()
 val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
-    dependsOn(":plugin:harness:superagent:panel:bundle")
     inputs.files(webLayoutFile, file("dev/build/assemble-web-assets.mjs"))
     inputs.files(webInputs).withPathSensitivity(PathSensitivity.RELATIVE)
     outputDirectory.set(layout.buildDirectory.dir("generated/webAssets"))
@@ -354,6 +431,70 @@ val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
     workingDir(rootProject.projectDir)
     commandLine("node", "dev/build/assemble-web-assets.mjs")
     argumentProviders.add(CommandLineArgumentProvider { listOf(outputDirectory.get().asFile.absolutePath) })
+}
+
+// The release pipeline runs these checks outside :verifyRelease. The gate calls the same
+// commands through dev/release/run_release_gate.py, so exit 0 means the same candidate checks
+// passed. Quick UI needs only Chrome; the installed-package check starts the packaged host on
+// Windows and calls its loopback bridge without a browser, decided by
+// internal_build.frontend_platform_reason. A missing host prints "not-run: <reason>" and fails
+// unless -PallowFrontendNotRun=true explicitly acknowledges it.
+val releaseGate = file("dev/release/run_release_gate.py")
+val releaseGatePython = providers.environmentVariable("PYTHON").orElse(HostTools.python())
+val releaseGateChecks = ":plugin:standard:cards:format:prepareCardBrowserDependencies"
+
+val verifyReleaseQuickUi by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Run the release quick UI regression."
+    dependsOn(releaseGateChecks)
+    workingDir(rootProject.projectDir)
+    inputs.file(releaseGate)
+    inputs.file(stageManifestFile)
+    outputs.upToDateWhen { false }
+    val evidence = layout.buildDirectory.dir("reports/release-quick-ui")
+    val stage = stageEntry("quick-ui", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath,
+        *stage.drop(1).toTypedArray(), "--evidence", evidence.get().asFile.absolutePath)
+}
+
+val verifyReleaseFrontend by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check the packaged desktop host over its loopback HTTP bridge without a browser."
+    dependsOn(assembleWebAssets, ":platform:windows:installDist")
+    workingDir(rootProject.projectDir)
+    inputs.file(releaseGate)
+    inputs.file(stageManifestFile)
+    outputs.upToDateWhen { false }
+    val evidence = layout.buildDirectory.dir("reports/release-frontend")
+    val distribution = layout.projectDirectory.dir("platform/windows/build/install/reduction")
+    val stage = stageEntry("frontend", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath,
+        *stage.drop(1).toTypedArray(), "--distribution", distribution.asFile.absolutePath,
+        "--evidence", evidence.get().asFile.absolutePath)
+    if (providers.gradleProperty("allowFrontendNotRun").orNull == "true") args("--allow-not-run")
+}
+
+val verifyReleasePythonTests by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Run the release tooling Python tests."
+    workingDir(rootProject.projectDir)
+    inputs.file(releaseGate)
+    inputs.file(stageManifestFile)
+    outputs.upToDateWhen { false }
+    val stage = stageEntry("python-tests", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath, *stage.drop(1).toTypedArray())
+}
+
+// The packaging preflight refuses a committed generated file that no longer matches its source.
+// The gate asks the same list, so the mismatch is found here rather than at packaging time.
+val verifyGeneratedSources by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check that committed generated files match their sources."
+    workingDir(rootProject.projectDir)
+    inputs.file(stageManifestFile)
+    outputs.upToDateWhen { false }
+    val stage = stageEntry("generated-sources", "gate")
+    commandLine(releaseGatePython.get(), rootProject.file(stage[0]).absolutePath, *stage.drop(1).toTypedArray())
 }
 
 // Pure JVM suites run their classes in parallel; suites that bind ports, drive a browser or

@@ -12,7 +12,7 @@ const screenshots = process.env.REDUCTION_UI_EVIDENCE || path.resolve(here, '../
 
 fs.mkdirSync(screenshots, { recursive: true });
 
-const preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+const preview = await openPreview();
 try {
 const page = await preview.newPage();
 await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -114,7 +114,6 @@ await page.evaluateOnNewDocument(settings => {
       hostKey: 'SHA256:preview-host-key',
       relay: {checkedAt: Date.now()}
     })), 10); },
-    pcExec: (id, command) => { setTimeout(() => window.Native.onPcExec(id, `ok: ${command}`), 10); },
     pcPublicKey: () => 'ssh-rsa AAAAB3NzaC1yc2E preview Reduction@android',
     pcConnect: () => {},
     pcConnected: () => true,
@@ -206,44 +205,20 @@ const cardsShown = await page.evaluate(async activity => {
     if (draft.value !== '跨页草稿' || !draft.getBoundingClientRect().height || !document.querySelector('.composer').getBoundingClientRect().height)
       throw new Error('聊天草稿或输入框丢失');
   };
-  window.Native.onTtsStart('preview-speech');
-  checkDraft();
-  window.Native.onTtsDone('preview-speech');
-  const streamFirst = !hidden('streamPage') && hidden('cardsPage');
-  document.getElementById('tabCards').click();
-  checkDraft();
-  // The current task tab owns runProgress and reads directory → tasks → record.
-  // Keep task 7 and its visible name/state, and verify a completed readback without dispatching work.
-  const taskFixture = window.previewTaskFixture;
-  taskFixture.activity = JSON.parse(activity);
-  const sample = taskFixture.activity.runs[0];
-  const progress = document.getElementById('runProgress');
-  const waitFor = async (condition, description = '当前任务入口') => {
+  const waitFor = async (condition, description = '界面') => {
     for (let i=0; i<100; i++) {
       if (condition()) return;
       await new Promise(resolve => setTimeout(resolve,50));
     }
     throw new Error(description + '未返回预期回执');
   };
-  document.getElementById('openTasks').click();
-  await waitFor(() => progress.querySelector('[data-task-target="task/7"]'));
+  window.Native.onTtsStart('preview-speech');
   checkDraft();
-  const row = progress.querySelector('[data-task-target="task/7"]');
-  if (!progress.getBoundingClientRect().height || !row.textContent.includes(sample.title) ||
-      row.dataset.status !== sample.status || row.querySelector('[role="img"]')?.getAttribute('aria-label') !== sample.status)
-    throw new Error('任务页没有显示原任务名称和运行状态');
-  taskFixture.completed = true;
-  [...document.querySelectorAll('#runRows button')].find(button => button.textContent === '刷新').click();
-  await waitFor(() => progress.querySelector('[data-task-target="task/7"]')?.dataset.status === '完成');
-  progress.querySelector('[data-task-target="task/7"]').click();
-  await waitFor(() => progress.querySelector('.chief-content')?.textContent.includes('核对完成'));
-  const detail = taskFixture.reads.find(request => request.action === 'record');
-  if (JSON.stringify(detail?.args) !== JSON.stringify({kind:'task',number:7,project:'preview',scope:'scope-preview'}) ||
-      taskFixture.reads.some(request => !['questions','directory','tasks','record'].includes(request.action)))
-    throw new Error('任务详情没有按原任务和授权工作区只读核对');
+  window.Native.onTtsDone('preview-speech');
+  const streamFirst = !hidden('streamPage') && hidden('cardsPage');
+  document.getElementById('tabCards').click();
   checkDraft();
   document.getElementById('tabCards').click();
-  if (progress.getBoundingClientRect().height) throw new Error('返回卡片后任务页仍显示');
   checkDraft();
   const onCards = hidden('streamPage') && !hidden('cardsPage');
   const before = names().slice().sort();
@@ -379,7 +354,6 @@ if (!cardsShown.streamFirst || !cardsShown.onCards || cardsShown.before.join() !
 // Original PNG and text files wait in the strip; sending keeps their bytes and the image preview.
 const sentPicture = await page.evaluate(async () => {
   const pictures = await import('./js/features/chat/pictures.js');
-  document.getElementById('tabChat') && document.getElementById('tabChat').click();
   const canvas = document.createElement('canvas');
   canvas.width = 3200; canvas.height = 1600;
   const ctx = canvas.getContext('2d'); ctx.fillStyle = '#c33'; ctx.fillRect(0, 0, 3200, 1600);
@@ -516,7 +490,7 @@ await page.evaluate(() => {
   window.__plan = {
     today: [
       { id: 4, text: '交周报', done: false, due: '11-16', overdue: true },
-      { id: 7, text: '给医生打电话', done: false, due: '今天', overdue: false },
+      { id: 7, text: '给医生打电话', done: false, due: '今天', overdue: false, repeat: '每周' },
       { id: 2, text: '回邮件', done: true, due: '今天', overdue: false }
     ],
     future: [
@@ -529,7 +503,7 @@ await page.evaluate(() => {
     reminders: {exact:false, notify:false}
   };
   for (const group of ['today','future','undated']) {
-    window.__plan[group] = window.__plan[group].map(item => ({part:'', empty:false, ...item}));
+    window.__plan[group] = window.__plan[group].map(item => ({part:'', repeat:'', empty:false, ...item}));
   }
   window.Native.onCardsChanged('计划');
 });
@@ -570,6 +544,7 @@ const planQuiet = await page.evaluate(async () => {
 console.log('plan:', JSON.stringify(plan), JSON.stringify(planQuiet));
 if (!plan.degraded.shown || plan.heads.join() !== '今天,未来,没日期' || plan.rows.length !== 6 ||
     plan.rows[0].text !== '交周报' || !plan.rows[0].overdue || plan.rows[2].done !== true ||
+    plan.rows[1].when !== '今天 · 每周' ||
     !plan.degraded.warning.includes('通知权限') || !plan.degraded.warning.includes('精确闹钟') ||
     plan.degraded.buttons.join() !== '打开通知权限,允许精确闹钟' || !plan.tapped || !plan.finished ||
     planQuiet.warning || planQuiet.rows !== 6 ||
@@ -656,7 +631,7 @@ await page.click('#closePc');
 await page.evaluate(() => {
   window.Native.onVoiceState('PREPARING');
   window.Native.onVoiceState('LISTENING');
-  window.Native.onVoicePartial('帮我查一下明天的天气');
+  window.Native.onVoicePartial('', '帮我查一下明天的天气');
 });
 await new Promise((resolve) => setTimeout(resolve, 100));
 await shot('05-wake-listening.png');

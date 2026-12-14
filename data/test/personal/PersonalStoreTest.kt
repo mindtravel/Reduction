@@ -8,7 +8,6 @@ import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMemo
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalPreferences
-import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.Record
 import com.mindtravel.reduction.data.storage.library.SharingPolicy
@@ -165,13 +164,31 @@ class PersonalStoreTest {
                 }
             }
             assertTrue(halfway.await(5, TimeUnit.SECONDS))
-            val read = pool.submit<PersonalSnapshot> { reader.snapshot() }
+            assertEquals(emptySet<CardId>(), reader.snapshot().cards.keys)
             finish.countDown()
             write.get(5, TimeUnit.SECONDS)
-            assertEquals(setOf(first.id, second.id), read.get(5, TimeUnit.SECONDS).cards.keys)
+            assertEquals(setOf(first.id, second.id), reader.snapshot().cards.keys)
         } finally {
             finish.countDown()
             pool.shutdownNow()
         }
+    }
+
+    @Test fun aMemoRepeatRuleSurvivesSnapshotAndAnOldRowReadsAsNonRepeating() {
+        val lib = open()
+        lib.transaction {
+            put(PersonalMemo(MemoId("weekly"), "交周报", "2026-11-17", repeat = "WEEKLY"))
+            put(PersonalMemo(MemoId("old"), "换灯泡", "2026-11-18"))
+        }
+        val saved = open().snapshot()
+        val weekly = (saved.memos.getValue(MemoId("weekly")) as Record.Present).value
+        val old = (saved.memos.getValue(MemoId("old")) as Record.Present).value
+        assertEquals("WEEKLY", weekly.repeat)
+        assertNull(old.repeat)
+        val peer = PersonalStore(JdbcLedger(db("peer.sqlite")), saved.libraryId)
+        peer.transaction { replace(saved) }
+        val copied = peer.snapshot()
+        assertEquals("WEEKLY", (copied.memos.getValue(MemoId("weekly")) as Record.Present).value.repeat)
+        assertNull((copied.memos.getValue(MemoId("old")) as Record.Present).value.repeat)
     }
 }

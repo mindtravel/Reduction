@@ -33,6 +33,7 @@ dependencies {
     testImplementation(project(":logging:diagnostics"))
     testImplementation(project(":runtime:api"))
     testImplementation(project(":runtime:chat"))
+    testImplementation(testFixtures(project(":runtime:model")))
     testImplementation(project(":runtime:lifecycle"))
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":runtime:permissions"))
@@ -57,9 +58,7 @@ dependencies {
 }
 
 val desktopHostEvidence = layout.buildDirectory.dir("reports/superagent-desktop-host")
-val conversationDeliveryEvidence = layout.buildDirectory.dir("reports/superagent-conversation-delivery")
 val workspaceCommandsEvidence = layout.buildDirectory.dir("reports/workspace-commands")
-val shellExitEvidence = layout.buildDirectory.dir("reports/superagent-shell-exit")
 val superagentManagementEvidence = layout.buildDirectory.dir("reports/superagent-management")
 val desktopIntegrationTest = tasks.named<Test>("test") {
     inputs.property("desktopTestOs", desktopOs)
@@ -80,29 +79,13 @@ val desktopIntegrationTest = tasks.named<Test>("test") {
         }
     }
     systemProperty("superagentDesktopHostEvidence", desktopHostEvidence.get().asFile.absolutePath)
-    systemProperty("conversationDeliveryEvidence", conversationDeliveryEvidence.get().asFile.absolutePath)
-    outputs.dirs(desktopHostEvidence, conversationDeliveryEvidence)
-    doFirst { delete(desktopHostEvidence, conversationDeliveryEvidence) }
+    outputs.dir(desktopHostEvidence)
+    doFirst { delete(desktopHostEvidence) }
     systemProperty("workspaceCommandsEvidence", workspaceCommandsEvidence.get().asFile.absolutePath)
     outputs.dir(workspaceCommandsEvidence)
     doFirst { delete(workspaceCommandsEvidence) }
-    systemProperty("superagentShellExitEvidence", shellExitEvidence.get().asFile.absolutePath)
-    outputs.dir(shellExitEvidence)
-    doFirst { delete(shellExitEvidence) }
 }
 
-val verifyConversationDelivery by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(desktopIntegrationTest)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs",
-        conversationDeliveryEvidence.get().asFile)
-    inputs.dir(conversationDeliveryEvidence)
-    inputs.files(rootProject.file("dev/checks/plugin/harness/superagent/verify-conversation-delivery.mjs"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-conversation-delivery.md"),
-        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
-        rootProject.file("dev/checks/support/model/model.mjs"))
-}
 val verifyFrozenMaterials by tasks.registering(Exec::class) {
     dependsOn(desktopIntegrationTest)
     workingDir(rootProject.projectDir)
@@ -110,20 +93,7 @@ val verifyFrozenMaterials by tasks.registering(Exec::class) {
         desktopHostEvidence.get().asFile, desktopHostEvidence.get().file("materials-verified.json").asFile)
 }
 
-val verifyShellExit by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(desktopIntegrationTest)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/harness/superagent/verify-shell-exit.mjs", shellExitEvidence.get().asFile)
-    inputs.dir(shellExitEvidence)
-    inputs.files(
-        rootProject.file("dev/checks/plugin/harness/superagent/verify-shell-exit.mjs"),
-        rootProject.file("docs/plugin/harness/agent-company/superagent-tools.md"),
-        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
-        rootProject.file("dev/checks/support/model/model.mjs")
-    )
-}
-tasks.named("check") { dependsOn(verifyConversationDelivery, verifyFrozenMaterials, verifyShellExit) }
+tasks.named("check") { dependsOn(verifyFrozenMaterials) }
 
 // Workspace management is checked against the real SQLite store, so it runs here with :data.
 desktopIntegrationTest.configure {

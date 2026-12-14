@@ -1,8 +1,9 @@
 // Each connection is a local settings transaction. Reads and writes never probe the endpoint.
-const root = document.getElementById('localApiSettings');
-if (root && document.documentElement.classList.contains('desktop-client')) {
-  for (const details of root.querySelectorAll('[data-local-api]')) bind(details);
-  for (const details of root.querySelectorAll('[data-integration-api]')) bindIntegration(details);
+if (document.documentElement.classList.contains('desktop-client')) {
+  for (const root of document.querySelectorAll('[data-local-api-root]')) {
+    for (const details of root.querySelectorAll('[data-local-api]')) bind(details);
+    for (const details of root.querySelectorAll('[data-integration-api]')) bindIntegration(details);
+  }
 }
 
 function bind(details) {

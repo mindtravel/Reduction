@@ -1,21 +1,24 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 import com.mindtravel.reduction.runtime.loading.plugin.StandardPlugin
-import com.mindtravel.reduction.runtime.platform.SideHarnessFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PluginHostTest {
-    @Test fun theHostDiscoversTheMainAndSideHarnesses() {
+    @Test fun theHostDiscoversTheOneMainHarness() {
         val host = PluginHost.shared()
-        assertEquals("superagent", host.require(PluginKind.HARNESS, "superagent").id)
-        assertTrue(host.require(PluginKind.HARNESS, "superagent") is SuperAgentHarnessPluginContract)
-        val side = host.all(HarnessPlugin::class.java).filterIsInstance<SideHarnessFactory>()
-        assertTrue(side.any { it.id == "opencode" })
+        assertEquals("superagent-beta", host.require(PluginKind.HARNESS, "superagent-beta").id)
+        assertTrue(host.require(PluginKind.HARNESS, "superagent-beta") is DesktopHarnessPlugin)
+    }
+
+    @Test fun theShippedDefaultIsTheOnlyInstalledHarness() {
+        val id = WORKSPACE_HARNESS
+        assertEquals("superagent-beta", id)
+        assertEquals(id, PluginHost.shared().require(PluginKind.HARNESS, id).id)
     }
 
     @Test fun theHostDiscoversEveryStandardComponent() {

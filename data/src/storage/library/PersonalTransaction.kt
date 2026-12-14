@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
+import com.mindtravel.reduction.runtime.api.card.CardNames
 import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
@@ -307,21 +308,50 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
 
     fun trashCard(id: CardId, expectedRevision: String, operationId: String): CardLifecycleReceipt =
         cardOperation(operationId, JSONArray(listOf("delete",id.value,expectedRevision))) {
-            trashCardRecord(id, expectedRevision, operationId)
+            trashCardsRecord(listOf(id), mapOf(id to expectedRevision), operationId).single()
         }
 
-    private fun trashCardRecord(id: CardId, expectedRevision: String, operationId: String): CardLifecycleReceipt {
-        val previous = currentCard(id, expectedRevision)
-        verifyOriginals(previous)
+    /**
+     * Trashes every live card under a folder prefix in one transaction and returns one receipt.
+     * The caller records the surrounding operation so a repeated operation ID returns this result
+     * and the folder is never deleted twice.
+     */
+    fun trashFolder(folder: String, operationId: String, request: JSONArray,
+                    before: () -> JSONObject? = { null }): JSONObject =
+        recordCardOperation(operationId, request) {
+            before()?.let { return@recordCardOperation it }
+            val ids = cards().filter { CardNames.isWithin(it.fullPath(), folder) }.map { it.id }
+            val receipts = trashCardsRecord(ids, emptyMap(), operationId)
+            JSONObject().put("status", "deleted-folder").put("folder", folder)
+                .put("count", receipts.size)
+                .put("cardIds", JSONArray(receipts.map { it.cardId.value }))
+                .put("trashIds", JSONArray(receipts.map { it.trashId }))
+        }.first
+
+    private fun trashCardsRecord(ids: List<CardId>, revisions: Map<CardId, String>,
+                                 operationId: String): List<CardLifecycleReceipt> {
+        val rows = ids.map { id ->
+            currentCard(id, revisions[id] ?: card(id)?.lifecycleRevision()
+                ?: throw CardLifecycleException("not_found", "卡片不存在"))
+        }
+        rows.forEach(::verifyOriginals)
+        return rows.map { trashCardRecord(it, operationId) }
+    }
+
+    private fun trashCardRecord(id: CardId, expectedRevision: String, operationId: String): CardLifecycleReceipt =
+        trashCardRecord(currentCard(id, expectedRevision).also(::verifyOriginals), operationId)
+
+    private fun trashCardRecord(previous: Card, operationId: String): CardLifecycleReceipt {
         rememberPath(previous)
+        val revision = previous.lifecycleRevision()
         val trashId = UUID.randomUUID().toString()
         db.execute("INSERT INTO card_trash(trash_id,card_id,path,revision,deleted_at) VALUES(?,?,?,?,?)",
-            trashId, id.value, previous.fullPath(), expectedRevision, System.currentTimeMillis().toString())
+            trashId, previous.id.value, previous.fullPath(), revision, System.currentTimeMillis().toString())
         // References live only in device-local, chunked trash. Content-addressed originals remain in SQLite.
         setText("card-trash", trashId, PersonalWire.card(previous).toString())
-        remove("card", id.value)
-        db.execute("DELETE FROM card_names WHERE id=?", id.value)
-        return CardLifecycleReceipt(operationId, "delete", id, previous.fullPath(), null, expectedRevision, null,
+        remove("card", previous.id.value)
+        db.execute("DELETE FROM card_names WHERE id=?", previous.id.value)
+        return CardLifecycleReceipt(operationId, "delete", previous.id, previous.fullPath(), null, revision, null,
             trashId, previous.fullPath())
     }
 

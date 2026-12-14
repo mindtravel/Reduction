@@ -20,6 +20,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Tests drive real turns through the chat session; production code depends on runtime/model only.
     testImplementation(project(":runtime:chat"))
+    testImplementation(testFixtures(project(":runtime:model")))
+    testImplementation(testFixtures(project(":runtime:chat")))
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation(project(":logging:runtime-adapter"))

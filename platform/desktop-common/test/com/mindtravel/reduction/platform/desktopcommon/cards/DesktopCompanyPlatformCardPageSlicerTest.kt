@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.platform.desktopcommon.cards
 
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.platform.AccountRuntime
 import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
@@ -11,10 +10,9 @@ import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
-import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -36,7 +34,7 @@ class DesktopCompanyPlatformCardPageSlicerTest {
     @Test fun thePortHostsUseSlicesATallPngIntoMoreThanOnePage() {
         val file = temporary.newFile("card.png")
         file.writeBytes(png(8, 3200))
-        val platform = DesktopCompanyPlatform(FakeDesktop(temporary.newFolder("desktop")), WorkspaceSupervisorFactory { error("unused") })
+        val platform = DesktopCompanyPlatform(FakeDesktop(temporary.newFolder("desktop")), WorkspaceSandboxFactory { _, _ -> error("unused") })
 
         assertTrue(platform.cardPageSlicer.pageCount(file) > 1)
         assertNotNull(platform.cardPageSlicer.slice(file, 1, 1600))
@@ -76,8 +74,6 @@ class DesktopCompanyPlatformCardPageSlicerTest {
         override val execution: DesktopExecution = object : DesktopExecution {
             override val nativeWorkspacePaths = false
             override fun python(script: String, useConfiguredReader: Boolean): Process = unused()
-            override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = arguments
-            override fun nativeWorkerExecutor(data: File): WorkerExecutor? = unused()
         }
         override val account: AccountRuntime = object : AccountRuntime {
             override val accountSupported = false
@@ -89,10 +85,7 @@ class DesktopCompanyPlatformCardPageSlicerTest {
             override fun isHostBrowser(file: File) = false
             override fun openBrowser(uri: URI) = unused()
         }
-        override val git: GitRuntime = object : GitRuntime {
-            override fun gitVerification(root: String, writable: Boolean, config: List<String>) = emptyList<String>()
-        }
-        override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
+        override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
         override val ui: DesktopPresentation = object : DesktopPresentation {
             override fun prepareSockets() = unused()
             override fun checkStartup() = unused()

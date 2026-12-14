@@ -9,7 +9,7 @@ release pipeline used to discover one at a time:
 * packaged Python dependencies that fail to import or write to stdout, which
   corrupts the card worker's JSON protocol;
 * the Android signing keystore, alias and certificate expiry;
-* PowerShell scripts that Windows PowerShell 5.1 cannot parse;
+* missing Windows PowerShell SHA-256 support and script syntax errors;
 * packaged files whose installed path would exceed the Windows MAX_PATH budget.
 
 Usage: python3 dev/release/preflight.py [--distribution DIR] [--skip-powershell]
@@ -25,7 +25,8 @@ import sys
 from pathlib import Path
 
 import bundle_windows_cards
-from requirements import load_requirements
+from package_inputs import DISTRIBUTION_MODULES, normalize_distribution
+from requirements import load_requirements, windows_environment
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DISTRIBUTION = ROOT / "platform/windows/build/install/reduction"
@@ -151,15 +152,6 @@ def check_signing(failures, properties_path=None, keytool=None, now=None):
     return f"{values['keyAlias']} valid until {expiry:%Y-%m-%d}"
 
 
-# Distribution names -> the module that must import cleanly in the packaged Python runtime.
-RUNTIME_MODULES = {
-    "beautifulsoup4": "bs4",
-    "soupsieve": "soupsieve",
-    "typing_extensions": "typing_extensions",
-    "pillow": "PIL",
-    "pypandoc_binary": "pypandoc",
-    "pymupdf": "pymupdf",
-}
 REQUIREMENTS = ROOT / "dev/release/windows-runtime-requirements.txt"
 
 
@@ -175,9 +167,10 @@ def check_runtime_imports(failures):
         return
     modules = []
     for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
-        name = re.split(r"[=<>!\[; ]", line.strip(), maxsplit=1)[0].lower()
-        if name in RUNTIME_MODULES:
-            modules.append(RUNTIME_MODULES[name])
+        name = normalize_distribution(re.split(r"[=<>!\[; ]", line.strip(), maxsplit=1)[0])
+        module = DISTRIBUTION_MODULES.get(name)
+        if module:
+            modules.append(module)
     for module in modules:
         result = subprocess.run([sys.executable, "-c", f"import {module}"],
                                 capture_output=True, text=True, timeout=120)
@@ -190,7 +183,7 @@ def check_runtime_imports(failures):
 
 
 def check_powershell(failures):
-    powershell = (os.environ.get("REDUCTION_POWERSHELL")
+    powershell = (os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or os.environ.get("REDUCTION_POWERSHELL")
                   or load_requirements(ROOT)["REDUCTION_POWERSHELL"]
                   or shutil.which("powershell.exe"))
     if not powershell or (not Path(powershell).exists() and not shutil.which(powershell)):
@@ -204,17 +197,22 @@ def check_powershell(failures):
     listing = ";".join("'" + path.replace("'", "''") + "'" for path in windows)
     command = (
         "$ErrorActionPreference='Stop';"
-        f"foreach($f in @({listing})){{$e=$null;"
+        f"$files=@({listing});"
+        "try {$hash=Get-FileHash -Algorithm SHA256 -LiteralPath $files[0];"
+        "if($hash.Hash -notmatch '^[0-9a-f]{64}$'){throw 'invalid SHA256'}}"
+        "catch {Write-Output ('Get-FileHash failed: '+$_.Exception.Message);exit 1};"
+        "foreach($f in $files){$e=$null;"
         "[void][System.Management.Automation.Language.Parser]::ParseFile($f,[ref]$null,[ref]$e);"
         "foreach($x in $e){Write-Output ($f+':'+$x.Extent.StartLineNumber+' '+$x.Message)}}"
     )
     output = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command", command],
+                            env={**os.environ, **windows_environment(os.environ)},
                             capture_output=True, text=True, encoding="utf-8", errors="replace")
     for line in output.stdout.splitlines():
         if line.strip():
             failures.append("powershell: " + line.strip())
-    if output.returncode:
-        failures.append(f"powershell: parser exited {output.returncode}: {output.stderr.strip()[:200]}")
+    if output.returncode and not output.stdout.strip():
+        failures.append(f"powershell: preflight exited {output.returncode}: {output.stderr.strip()[:200]}")
 
 
 def check_path_budget(distribution, failures, extra_roots=()):
@@ -262,9 +260,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--distribution", type=Path, default=DEFAULT_DISTRIBUTION)
     parser.add_argument("--skip-powershell", action="store_true")
+    parser.add_argument("--generated-only", action="store_true",
+                        help="only check that committed generated files match their sources")
     args = parser.parse_args()
     failures = []
     check_generated(failures)
+    if args.generated_only:
+        # The daily gate runs this part, so a stale generated file is found before packaging.
+        for failure in failures:
+            print(failure)
+        print(f"generated: {'ok' if not failures else str(len(failures)) + ' problem(s)'}")
+        return 1 if failures else 0
     check_runtime_imports(failures)
     signing = check_signing(failures)
     if signing and not failures:

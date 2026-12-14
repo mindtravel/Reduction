@@ -105,6 +105,12 @@ extension PhoneStore {
         }).encoded()
     }
 
+    func deleteFolder(_ request: JSON) throws -> JSON {
+        var fields = request.fields
+        fields["action"] = "delete-folder"
+        return try writeCard(.object(fields))
+    }
+
     func writeCard(_ request: JSON) throws -> JSON {
         let op = request["operationId"].text
         guard UUID(uuidString: op) != nil else { return ["status": "invalid"] }
@@ -131,6 +137,23 @@ extension PhoneStore {
         var row: PhoneCard
         var status: String
         switch action {
+        case "delete-folder":
+            guard let path = try? Self.cleanName(request["folder"].text),
+                  !path.split(separator:"/").contains(where:{ $0 == "." || $0 == ".." }) else { return ["status":"invalid"] }
+            func within(_ name:String) -> Bool { name == path || name.hasPrefix(path+"/") }
+            guard !within(request["editing"].text) else { return ["status":"editing"] }
+            let rows = next.cards.values.filter { within($0.name) }
+            guard !Self.managedCards.contains(where:within), !rows.contains(where:\.prompt) else { return ["status":"locked"] }
+            guard !rows.isEmpty else { return ["status":"not_found"] }
+            var receipts: [JSON] = []
+            for card in rows {
+                let deletion:JSON = ["action":"delete","cardId":.string(card.id),"revision":.string(card.revision)]
+                let receipt = try apply(deletion,to:&next)
+                guard receipt["status"].text == "deleted" else { throw ReductionError("文件夹已发生变化，删除已取消") }
+                receipts.append(receipt)
+            }
+            return ["status":"deleted-folder","folder":.string(path),"count":.number(Double(rows.count)),
+                    "cardIds":.array(receipts.map { $0["cardId"] }),"trashIds":.array(receipts.map { $0["trashId"] })]
         case "create":
             row = PhoneCard(name: "", text: "", purpose: "", prompt: false, at: now, stableID: UUID().uuidString.lowercased())
             status = "created"

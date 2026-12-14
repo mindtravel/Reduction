@@ -27,7 +27,10 @@ internal object WindowsFolderPicker {
 
     fun choose(initial: String, ownerWindow: Long?, localPath: (String) -> File, powershell: File): String? = guarded {
         val start = initial.takeIf(String::isNotBlank)?.let(localPath)?.takeIf { it.isAbsolute && it.isDirectory }
-        val script = checkNotNull(javaClass.getResourceAsStream("/choose-workspace-folder.ps1")).bufferedReader().use { it.readText() }
+        // The shipped script starts with a UTF-8 BOM so Windows PowerShell reads its Chinese
+        // title correctly; the encoded command does not need the marker in front of the text.
+        val script = checkNotNull(javaClass.getResourceAsStream("/choose-workspace-folder.ps1")).bufferedReader()
+            .use { it.readText() }.removePrefix("\uFEFF")
         val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
         val builder = ProcessBuilder(powershell.path, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-STA", "-EncodedCommand", encoded)
             .apply {

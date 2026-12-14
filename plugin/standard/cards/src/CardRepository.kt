@@ -6,9 +6,9 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
+import com.mindtravel.reduction.runtime.api.card.CardNames
 import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
-import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
 import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
@@ -287,6 +287,7 @@ class CardRepository(
         val title = path?.substringAfterLast('/')
         if ((request.purpose?.length ?: 0) > MAX_PURPOSE) return editorWriteResult("limit")
         if (request.action == "create") {
+            WorkflowPromptCards.requireEditable(requireNotNull(path), WorkflowPromptCards.Writer.USER)
             val id = CardId.new()
             if (request.rejectExistingPath && cardDestinationOccupied(id, requireNotNull(folder), requireNotNull(title)))
                 return editorWriteResult("path_conflict")
@@ -298,11 +299,13 @@ class CardRepository(
         if (request.action == "restore") {
             val info = trashInfo(requireNotNull(request.trashId)) ?: return editorWriteResult("not_found")
             if (isProgramCard(info.cardId.value) || isProgramCard(info.path)) return editorWriteResult("invalid")
+            WorkflowPromptCards.requireEditable(path ?: info.path, WorkflowPromptCards.Writer.USER)
             return applyEditorLifecycle(request.action, request.operationId, null, null, request.trashId, folder, title)
         }
         val current = card(requireNotNull(request.cardId)) ?: return editorWriteResult("not_found")
         if (isProgramCard(current.id.value) || isProgramCard(current.path)) return editorWriteResult("invalid")
         if (request.revision != current.lifecycleRevision()) return editorWriteResult("version_conflict")
+        WorkflowPromptCards.requireEditable(path ?: current.path, WorkflowPromptCards.Writer.USER)
         if (request.action != "save") {
             return applyEditorLifecycle(request.action, request.operationId, current.id, request.revision, null, folder, title)
         }
@@ -331,6 +334,7 @@ class CardRepository(
     @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null): Boolean {
         val path = cleanName(to) ?: return false
         if (isProgramCard(from) || isProgramCard(path)) return false
+        WorkflowPromptCards.requireEditable(path, WorkflowPromptCards.Writer.USER)
         val receipt = try {
             store.transaction {
                 val row = findCard(from) ?: return@transaction null
@@ -347,12 +351,60 @@ class CardRepository(
 
     @JvmOverloads fun delete(name: String, expectedRevision: String? = null): Boolean {
         if (isProgramCard(name)) return false
+        WorkflowPromptCards.requireEditable(name, WorkflowPromptCards.Writer.USER)
         val receipt = store.transaction {
             val row = findCard(name) ?: return@transaction null
             trashCard(row.id,expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
         } ?: return false
         notifyChanges(listOf(receipt.cardId.value))
         return true
+    }
+
+    /**
+     * Moves every card under [folder] to the trash in one write transaction and one receipt.
+     * A repeated [operationId] returns the original receipt instead of deleting again.
+     */
+    @JvmOverloads fun deleteFolder(folder: String, operationId: String, writePrefix: String? = null,
+                                   editing: String? = null): JSONObject {
+        val path = cleanName(folder) ?: return folderDeleteResult("invalid")
+        val prefix = writePrefix?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty)
+        val editingPath = editing?.let(::cleanName)
+        val request = JSONArray(listOf("delete-folder", path, prefix ?: JSONObject.NULL, editingPath ?: JSONObject.NULL))
+        val result = store.writeTransaction {
+            trashFolder(path, operationId, request) {
+                when {
+                    prefix != null && !CardNames.isWithin(path, prefix) ->
+                        folderDeleteResult("outside_scope").put("folder", path)
+                    editingPath != null && CardNames.isWithin(editingPath, path) ->
+                        folderDeleteResult("editing").put("folder", path).put("path", editingPath)
+                    else -> list().firstOrNull { isProgramCard(it.id) && CardNames.isWithin(it.name, path) }
+                        ?.let { folderDeleteResult("locked").put("folder", path).put("name", it.name) }
+                }
+            }
+        }
+        if (result.optString("status") == "deleted-folder") {
+            val ids = result.getJSONArray("cardIds")
+            notifyChanges((0 until ids.length()).map { ids.getString(it) })
+        }
+        return result
+    }
+
+    private fun folderDeleteResult(status: String) = JSONObject().put("status", status)
+
+    /** The bridge entry: parse the folder request, check the current library, then delete the folder. */
+    fun deleteFolderRequest(raw: String): String {
+        val request = runCatching { JSONObject(raw) }.getOrNull()
+            ?: return folderDeleteResult("invalid").toString()
+        val folder = request.optString("folder").takeIf(String::isNotEmpty)
+            ?: return folderDeleteResult("invalid").toString()
+        val operationId = request.optString("operationId")
+        val uuid = runCatching { UUID.fromString(operationId) }.getOrNull()
+        if (uuid == null || uuid.toString() != operationId) return folderDeleteResult("invalid").toString()
+        val scope = request.optString("scope").takeIf(String::isNotEmpty)
+        if (scope != null && scope != cardWriteScope()) return folderDeleteResult("scope_changed").toString()
+        val writePrefix = request.optString("writePrefix").takeIf(String::isNotEmpty)
+        val editing = request.optString("editing").takeIf(String::isNotEmpty)
+        return deleteFolder(folder, operationId, writePrefix, editing).toString()
     }
 
     fun trashListJson(): String = JSONArray(store.transaction { trashIndex() }.map {
@@ -363,76 +415,11 @@ class CardRepository(
         val receipt = store.transaction {
             val entry = trashedCard(trashId) ?: return@transaction null
             if (isProgramCard(entry.card.path)) return@transaction null
+            WorkflowPromptCards.requireEditable(entry.card.path, WorkflowPromptCards.Writer.USER)
             restoreCard(trashId,UUID.randomUUID().toString())
         } ?: return false
         notifyChanges(listOf(receipt.cardId.value))
         return true
-    }
-
-    fun patch(text: String): List<String> {
-        val ops = CardPatch.parse(text)
-        val summary = mutableListOf<String>()
-        val changed = store.transaction {
-            val before = cards().associateBy { it.id }
-            val after = before.toMutableMap()
-            val aliases = mutableMapOf<String,CardId>()
-            val moved = mutableSetOf<CardId>()
-            for (op in ops) {
-                val ref = CardId(op.name)
-                val row = when {
-                    op is CardPatch.Add -> null
-                    ref in after || hasCardId(ref) -> after[ref]
-                    else -> aliases[op.name]?.let(after::get) ?: resolve(op.name,after.values.toList())
-                }
-                val path = row?.path ?: op.name
-                WorkflowPromptCards.requireAgentEditable(path, creatingDraft = op is CardPatch.Add)
-                if (isProgramCard(path)) throw CardPatch.Invalid("这张卡片由程序写入，只读")
-                val at = System.currentTimeMillis()
-                when (op) {
-                    is CardPatch.Add -> {
-                        val card = Card(CardId.new(),path.substringAfterLast('/'),path.substringBeforeLast('/',""),
-                            op.text.trimEnd().let { if(it.isEmpty()) "" else it + "\n" },normalize(op.purpose),updatedAt = at)
-                        after[card.id] = card
-                        aliases[path] = card.id
-                        summary += "新建“$path” [" + card.id.value + "]"
-                    }
-                    is CardPatch.Update -> {
-                        row ?: throw CardPatch.Invalid("没有名为“$path”的卡片")
-                        val next = CardPatch.apply(path,row.document,op.hunks)
-                        if (next == row.document && op.purpose == null) throw CardPatch.Invalid("补丁没有改变任何内容")
-                        after[row.id] = row.copy(document=next,purpose=op.purpose?.let(::normalize) ?: row.purpose,updatedAt=at)
-                        summary += "修改“$path”（" + op.hunks.size + " 处）"
-                    }
-                    is CardPatch.Move -> {
-                        row ?: throw CardPatch.Invalid("没有名为“$path”的卡片")
-                        WorkflowPromptCards.requireAgentEditable(op.to)
-                        if (isProgramCard(op.to)) throw CardPatch.Invalid("这张卡片由程序写入，只读")
-                        if (row.path != op.to) moved += row.id
-                        after[row.id] = row.withPath(op.to).copy(updatedAt = at)
-                        aliases.remove(path, row.id)
-                        aliases[op.to] = row.id
-                        summary += "“$path”改名为“" + op.to + "”"
-                    }
-                    is CardPatch.Delete -> {
-                        row ?: throw CardPatch.Invalid("没有名为“$path”的卡片")
-                        after.remove(row.id)
-                        aliases.values.removeAll { it == row.id }
-                        summary += "删除“$path”"
-                    }
-                }
-            }
-            // All operations commit together. An intermediate name can be occupied as long as the final destination is free.
-            for (id in moved) {
-                val final = after[id] ?: continue
-                if (before[id]?.path != final.path && after.values.any { it.id != id && it.path == final.path })
-                    throw CardPatch.Invalid("目标路径已有另一张卡片")
-            }
-            val changed = (before.keys + after.keys).filter { before[it] != after[it] }
-            for (id in changed) after[id]?.let { putWithMedia(it) } ?: deleteCard(id)
-            changed.map { it.value }
-        }
-        notifyChanges(changed)
-        return summary
     }
 
     fun addSuggestion(name: String, args: JSONObject): String = suggestions.add(name,args).also { notifyChanges(listOf(idOf(name).value)) }
@@ -450,41 +437,47 @@ class CardRepository(
      * Removes one attachment reference and every authored reference to it. The original
      * bytes remain content-addressed; no shared bytes are rewritten here.
      */
-    fun deleteAttachment(reference: String, attachment: String): AttachmentRef {
+    fun deleteAttachment(reference: String, attachment: String, revision: String, operationId: String): JSONObject {
         require(!isProgramCard(reference))
-        val (cardId, removed) = store.transaction {
-            val row = findCard(reference) ?: error("卡片不存在")
-            val ref = row.attachments.singleOrNull { it.id.value == attachment || it.filename == attachment }
-                ?: error("附件不在此卡片")
-            put(row.copy(
-                document = removeAttachmentReferences(row.document, ref.id.value),
-                attachments = row.attachments.filterNot { it.id == ref.id },
-                updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1)
-            ))
-            row.id to ref
+        val cardId = idOf(reference)
+        val result = store.writeTransaction {
+            retryableCardWrite("attachment-delete:${cardId.value}:$operationId",
+                JSONArray().put(cardId.value).put(attachment).put(revision)) {
+                val row = findCard(reference) ?: throw CardLifecycleException("not_found", "卡片不存在")
+                if (row.lifecycleRevision() != revision)
+                    throw CardLifecycleException("version_conflict", "卡片已变化，请重新读取")
+                val ref = row.attachments.singleOrNull { it.id.value == attachment }
+                    ?: throw CardLifecycleException("not_found", "附件 ID 不在此卡片")
+                val next = row.copy(
+                    document = removeAttachmentReferences(row.document, ref.id.value),
+                    attachments = row.attachments.filterNot { it.id == ref.id },
+                    updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1)
+                )
+                put(next)
+                JSONObject().put("status", "deleted").put("id", ref.id.value).put("name", ref.filename)
+                    .put("cardId", cardId.value).put("revision", next.lifecycleRevision())
+            }.first
         }
         notifyChanges(listOf(cardId.value))
-        return removed
+        return result
     }
 
     private fun removeAttachmentReferences(document: String, id: String): String {
-        if (!document.contains("media:$id") && !document.contains("a_$id")) return document
+        if (!document.contains("a_$id")) return document
         val doc = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
-        fun attachmentOf(element: org.jsoup.nodes.Element): String? =
-            CardAssetIds.storeId(element.attr("data-asset")) ?:
-                listOf("data-attachment", "src", "href").firstNotNullOfOrNull { CardResourceAddress.attachmentId(element.attr(it)) }
-        fun owns(element: org.jsoup.nodes.Element): Boolean = attachmentOf(element) == id
+        fun owns(element: org.jsoup.nodes.Element): Boolean =
+            CardAssetIds.storeId(element.attr("data-asset")) == id
         fun refersToAnother(element: org.jsoup.nodes.Element): Boolean =
-            attachmentOf(element)?.let { it != id } == true
+            CardAssetIds.storeId(element.attr("data-asset"))?.let { it != id } == true
         fun hasAuthoredText(block: org.jsoup.nodes.Element): Boolean =
             block.select("blockquote[data-pdf-note], [data-pdf-note], p:not([data-pdf-version]), li, td")
                 .any { it.text().isNotBlank() }
-        val targets = doc.select("[data-asset],[data-attachment],[src],[href]").filter(::owns)
+        val targets = doc.select("[data-asset]").filter(::owns)
         if (targets.isEmpty()) return document
         for (target in targets) {
             val parent = target.parent()
             val block = target.closest("figure, section[data-card-attachment-block], section[data-pdf-group]")
-            val keepsOthers = block?.select("[data-asset],[data-attachment],[src],[href]")
+            val keepsOthers = block?.select("[data-asset]")
                 ?.any { it !== target && refersToAnother(it) } == true
             if (block != null && !keepsOthers && !hasAuthoredText(block)) {
                 block.remove()
@@ -495,6 +488,8 @@ class CardRepository(
             }
         }
         doc.select("figure:empty, section[data-card-attachment-block]:empty, section[data-pdf-group]:empty, p:empty, figcaption:empty").remove()
+        if (doc.select("[data-asset]").any(::owns))
+            throw CardLifecycleException("invalid", "正文仍引用此附件，未删除")
         return doc.outerHtml()
     }
     // Imports can precede an editor's save. Draft bytes stay local until the card transaction takes ownership.
@@ -558,6 +553,24 @@ class CardRepository(
         return urls.mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.distinct()
     }
 
+    /** Rewrite only authored anchors, never literal text or code examples. */
+    private fun PersonalTransaction.normalizeCardLinks(document: String): String {
+        if (!document.contains("#card=")) return document
+        val parsed = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
+        var changed = false
+        for (link in parsed.select("a[href^=#card=]")) {
+            val raw = link.attr("href").removePrefix("#card=")
+            val reference = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: continue
+            val target = findCard(reference) ?: continue
+            val next = "#card=" + java.net.URLEncoder.encode(target.id.value, "UTF-8")
+            if (link.attr("href") != next) {
+                link.attr("href", next)
+                changed = true
+            }
+        }
+        return if (changed) parsed.outerHtml() else document
+    }
+
     private fun PersonalTransaction.putWithMedia(row: Card) {
         val references = mediaIn(row.document)
         val attachments = row.attachments.toMutableList()
@@ -581,12 +594,7 @@ class CardRepository(
             attachments += ref
             setMeta("card-draft-attachment:" + key, null)
         }
-        val links = Regex("""((?:href=["']|\]\()#card=)([^"'()<>\s]+)""")
-        val document = links.replace(row.document) { link ->
-            val reference = java.net.URLDecoder.decode(link.groupValues[2],"UTF-8")
-            val target = findCard(reference) ?: return@replace link.value
-            link.groupValues[1] + java.net.URLEncoder.encode(target.id.value,"UTF-8")
-        }
+        val document = normalizeCardLinks(row.document)
         put(row.copy(document=document, attachments=attachments))
     }
     override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)
@@ -665,12 +673,6 @@ class CardRepository(
         /** Pictures a model can be handed as they are. A drawing is not one: it is lines to be drawn, not a picture of them. */
         val RASTER_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif")
 
-        /** The media type a picture of this kind is served and embedded as. */
-        fun pictureType(kind: String): String = when (kind) {
-            "jpg" -> "image/jpeg"
-            "svg" -> "image/svg+xml"
-            else -> "image/$kind"
-        }
         const val MAX_PDF_PAGES = 200
         private const val MAX_PAGE_BYTES = 4 * 1024 * 1024
         private val PAGE_NAME = Regex("^(?:m[0-9a-f]{12}\\.pdf|[0-9a-f]{32})\\.p(\\d{1,3})\\.jpg$")

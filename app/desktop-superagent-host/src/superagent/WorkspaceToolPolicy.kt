@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.runtime.api.prompt.ModelText
+
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolCall
@@ -30,33 +32,33 @@ object WorkspaceToolPolicy {
     // Pinned app/sessions.ts SLEEP: only a command position, not a quoted mention in another command.
     private val MAIN_SLEEP=Regex("""(?:^|[;&|({!`\n]|\b(?:do|then|else|elif|if|while|until|time|exec|nohup|command|env)\s)\s*(?:\S*\/)?sleep\b""")
     val JOB_TOOLS=listOf(
-        ToolSpec("job_list","列出本会话和当前派工的 Shell 作业。",emptyList()),
-        ToolSpec("job_output","读取 Shell 作业状态和结束后的输出。",listOf(
-            ToolParam("job_id","后台作业 ID。"),ToolParam("wait","等待结束。",false,jsonType=JsonType.Boolean),
-            ToolParam("timeout_ms","最多等待 5000 毫秒。",false,jsonType=JsonType.Integer))),
-        ToolSpec("job_kill","请求停止本会话的 Shell 作业。",listOf(ToolParam("job_id","后台作业 ID。")))
+        ToolSpec("job_list",ModelText.text("tool/job_list/description"),emptyList()),
+        ToolSpec("job_output",ModelText.text("tool/job_output/description"),listOf(
+            ToolParam("job_id",ModelText.text("tool/job_output/param/job_id")),ToolParam("wait",ModelText.text("tool/job_output/param/wait"),false,jsonType=JsonType.Boolean),
+            ToolParam("timeout_ms",ModelText.text("tool/job_output/param/timeout_ms"),false,jsonType=JsonType.Integer))),
+        ToolSpec("job_kill",ModelText.text("tool/job_kill/description"),listOf(ToolParam("job_id",ModelText.text("tool/job_kill/param/job_id"))))
     )
     val CHILD_TOOLS=listOf(
-        ToolSpec("subagent","派一个独立子 Agent 处理当前工作区内的子任务。结论会自动回到本会话。",listOf(
-            ToolParam("task","子任务和预期结果。"),ToolParam("title","子任务名称。",false))),
-        ToolSpec("list_agents","查看本会话直接委托的子 Agent。",emptyList()),
-        ToolSpec("send_message","向仍在运行的子 Agent 补充任务信息。",listOf(
-            ToolParam("agent_id","子 Agent ID。"),ToolParam("message","补充信息。"))),
-        ToolSpec("interrupt_agent","请求停止本会话委托的子 Agent。",listOf(ToolParam("agent_id","子 Agent ID。")))
+        ToolSpec("subagent",ModelText.text("tool/subagent/description"),listOf(
+            ToolParam("task",ModelText.text("tool/subagent/param/task")),ToolParam("title",ModelText.text("tool/subagent/param/title"),false))),
+        ToolSpec("list_agents",ModelText.text("tool/list_agents/description"),emptyList()),
+        ToolSpec("send_message",ModelText.text("tool/send_message/description"),listOf(
+            ToolParam("agent_id",ModelText.text("tool/send_message/param/agent_id")),ToolParam("message",ModelText.text("tool/send_message/param/message")))),
+        ToolSpec("interrupt_agent",ModelText.text("tool/interrupt_agent/description"),listOf(ToolParam("agent_id",ModelText.text("tool/interrupt_agent/param/agent_id"))))
     )
     fun mainRefusal(call:ToolCall,managed:Boolean):String? {
         val args=JSONObject(call.arguments)
         if(call.name=="shell") {
-            if(MAIN_SLEEP.containsMatchIn(args.optString("command")))return "Reports and new candidates arrive as messages; end the turn instead of sleeping"
+            if(MAIN_SLEEP.containsMatchIn(args.optString("command")))return ModelText.text("harness/superagent-beta/tool/refusal/sleep")
             val timeout=args.opt("timeoutSeconds")
             val maximum=shellLimit(child = false).maximumSeconds
             if((!managed || timeout!=null) && (timeout !is Int || !acceptsShellTimeout(child = false, timeout)))
-                return "The main session requires timeoutSeconds between 1 and $maximum; end the turn instead of waiting"
+                return ModelText.text("harness/superagent-beta/tool/refusal/timeout", "maximum" to maximum.toString())
         }
         if(call.name=="job_output" && args.optBoolean("wait")) {
             val timeout=args.opt("timeout_ms")
             if((!managed || timeout!=null) && (timeout !is Number || timeout.toDouble()>5000))
-                return "The main session cannot wait longer than 5 seconds for a job"
+                return ModelText.text("harness/superagent-beta/tool/refusal/job_wait")
         }
         return null
     }

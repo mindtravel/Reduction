@@ -22,7 +22,8 @@
 }
 #pcSheet #joinDesktopStatus { line-height:1.6; overflow-wrap:anywhere; }
 #pcSheet #joinDesktopStatus:empty { display:none; }
-#pcSheet .pc-connection-settings { border-top:1px solid var(--border); }
+#pcSheet .pc-connection-settings { position:relative; border-top:1px solid transparent; }
+#pcSheet .pc-connection-settings::before { content:""; position:absolute; inset-inline:0; inset-block-start:0; block-size:var(--divider-weight); background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center; pointer-events:none; }
 #pcSheet .pc-connection-settings > summary { min-height:44px; padding-block:12px; cursor:pointer; }
 #pcSheet .pc-connection-fields { padding-top:8px; }
 html.desktop-client #phoneInvitationForm { display:none; }
@@ -49,9 +50,11 @@ html.desktop-client #phoneInvitationForm { display:none; }
   gap:4px 12px;
   min-width:0;
   padding:6px 0;
-  border-bottom:1px solid var(--border);
+  border-bottom:1px solid transparent;
   overflow-wrap:anywhere;
+  position:relative;
 }
+.catalog-card::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; block-size:var(--divider-weight); background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center; pointer-events:none; }
 #settingsSheet .catalog-card .catalog-heading { display:flex; gap:8px; align-items:center; min-width:0; }
 .catalog-heading::after { content:""; width:5px; height:5px; flex:none; border:solid var(--muted); border-width:0 1px 1px 0; transform:rotate(45deg); }
 .catalog-info[open] .catalog-heading::after { transform:rotate(225deg); }
@@ -90,7 +93,8 @@ html.desktop-client #phoneInvitationForm { display:none; }
 .card-lifecycle-dialog { background:var(--bg); color:var(--fg); border:1px solid var(--border); border-radius:.75rem; max-width:min(92vw,40rem); max-height:80vh; }
 .card-lifecycle-dialog header, .card-lifecycle-dialog > div > div { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 .card-lifecycle-dialog header h2 { margin:0; }
-.card-lifecycle-dialog > div > div { padding:.6rem 0; border-bottom:1px solid var(--border); }
+.card-lifecycle-dialog > div > div { position:relative; padding:.6rem 0; border-bottom:1px solid transparent; }
+.card-lifecycle-dialog > div > div::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; block-size:var(--divider-weight); background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center; pointer-events:none; }
 .card-lifecycle-dialog small { display:block; opacity:.7; }
 .card-lifecycle-dialog select { max-width:100%; margin-top:1rem; }
 .catalog-paper { background: linear-gradient(145deg, #4480c3, #214e89); }
@@ -197,4 +201,38 @@ html.desktop-client #phoneInvitationForm { display:none; }
   position:absolute; width:26px; height:26px; transform:translate(-50%,-50%);
   border-radius:50%; border:2px solid #75ffab; box-shadow:0 0 10px #75ffab40;
   pointer-events:none;
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.device-row:hover { background: var(--panel-2); }
+.device-row svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.device-row span {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: .86em;
+}
+.device-row::after {
+  content: "›";
+  color: var(--muted);
 }

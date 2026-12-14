@@ -26,21 +26,21 @@ class CardAssetTest {
     @Test fun newComponentsCarryOnlyTheOpaqueAssetId() {
         val source = generated(attachment())
         val link = Jsoup.parse(source).selectFirst("a")!!
-        assertEquals(CardAssetIds.fromLegacyMedia(storeId), link.attr("data-asset"))
+        assertEquals(CardAssetIds.forStore(storeId), link.attr("data-asset"))
         assertEquals("", link.attr("data-attachment"))
         val directory = CardComponents.apply(JSONObject().put("source", source)).getJSONArray("blocks").getJSONObject(0)
-        assertEquals(CardAssetIds.fromLegacyMedia(storeId), directory.getString("asset"))
+        assertEquals(CardAssetIds.forStore(storeId), directory.getString("asset"))
         assertEquals(storeId, directory.getString("storeId"))
 
         val asset = CardAsset.attachment(storeId, "原件.txt", "text/plain", 0, sha)
-        assertEquals(CardAssetIds.fromLegacyMedia(storeId), asset.id)
+        assertEquals(CardAssetIds.forStore(storeId), asset.id)
         assertEquals(storeId, asset.storeId)
         assertEquals(CardAsset.Kind.ATTACHMENT, asset.kind)
     }
 
     @Test fun manifestRoundTripsBothKindsAndMapsLegacyIdsOneToOne() {
         val workspace = CardAsset.workspace("ws-1", "notes/report.txt", "报告.txt", "text/plain", 12, sha)
-        val attachment = CardAsset.fromLegacyAttachment(storeId, "原件.txt", "text/plain", 0, sha)
+        val attachment = CardAsset.attachment(storeId, "原件.txt", "text/plain", 0, sha)
         val manifest = CardAssetManifest(listOf(workspace, attachment))
         val parsed = CardAssetManifest.parse(manifest.toString())
         assertEquals(2, parsed.assets().size)

@@ -9,10 +9,9 @@ import com.mindtravel.reduction.runtime.platform.DesktopFiles
 import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPresentation
-import com.mindtravel.reduction.runtime.platform.GitRuntime
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
-import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.runtime.platform.WorkspaceSandboxFactory
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
@@ -22,7 +21,6 @@ import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
 
-import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
@@ -31,7 +29,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, DesktopExecution, AccountRuntime, BrowserRuntime, GitRuntime, DesktopPresentation {
+class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles, DesktopAudio, DesktopExecution, AccountRuntime, BrowserRuntime, DesktopPresentation {
     override val paths: DesktopPaths get() = this
     override val files: DesktopFiles get() = this
     override val audio: DesktopAudio get() = this
@@ -39,10 +37,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     override val account: AccountRuntime get() = this
     override val accountSupported = true
     override val browser: BrowserRuntime get() = this
-    override val git: GitRuntime get() = this
-    override fun company(supervisors: WorkspaceSupervisorFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
-    override fun gitVerification(root: String, writable: Boolean, config: List<String>) =
-        listOf("reduction-verify-git", root, if (writable) "write" else "read")
+    override fun company(supervisors: WorkspaceSandboxFactory): CompanyPlatform = DesktopCompanyPlatform(this, supervisors)
     override val ui: DesktopPresentation get() = this
 
     override val nativeWorkspacePaths = true
@@ -135,6 +130,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
     override fun microphones(directory: File): MicrophoneInput = WindowsMicrophones(directory)
     override val supportsRealtimeVoice = true
 
+    override fun confirmPrivateJpg(path: String) = confirmWindowsPrivateJpg(path, powershell)
     override fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean = copyWindowsExport(file, usePublishedFile, powershell)
     override fun chooseFolder(initial: String, ownerWindow: Long?): String? = WindowsFolderPicker.choose(initial, ownerWindow, ::localPath, powershell)
 
@@ -152,13 +148,6 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
             return process.inputStream.bufferedReader().use { it.readText().trim() }.also { require(it.isNotEmpty()) }
         } finally { if (process.isAlive) process.destroyForcibly() }
     }
-
-    override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> =
-        listOf(File(windowsDir, "System32/wsl.exe").path) +
-            (if (rootDirectory) listOf("--cd", "/") else emptyList()) + "--exec" + arguments
-
-    override fun nativeWorkerExecutor(data: File): WorkerExecutor =
-        WindowsAgentLauncher(File(data, "native-agent-runs"), this)
 
     override fun packageIdentity(): JSONObject? = WindowsPackage.identity
 

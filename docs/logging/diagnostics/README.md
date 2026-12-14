@@ -1,5 +1,7 @@
 # 诊断事件与完整性规范
 
+评审稿见[从一次空格录音到一份代码交付](./operation-diagnostics.md)，涵盖操作时间线、释放证据、隐私和导出。
+
 状态：组件与接入已实现，自动回归及隔离合成、真实两轮对话验收完成。本文规定采集与验收的共同契约；实际验证范围以文末证据与边界为准。
 
 用户在手机上提交一段话，电脑调用模型与工具，工具失败后重试，最后把结果写回原对话。诊断必须保留各次尝试及可读取的证据，并分别说明业务结果、记录完整性、远端观察范围和页面显示结果。应用重启后仍能核对；不能用最终成功补造中途丢失的输出。
@@ -79,6 +81,7 @@ stateDiagram-v2
 | 提交校验 | conversation.submission.started / parsed / finished；原始附件请求证据、submissionAttemptId、解析结果与原因 | 解析前就记录实际请求；accepted/rejected/duplicate 各自是提交尝试的终态 |
 | 上下文续接 | conversation.resumed；前序 event/span/process 身份与 resumed_from link | 新进程或新上下文使用新 span，不伪造旧父子关系 |
 | 会话异常 | chat.exception；实际异常原因链与发生 phase | 只观察模型准备或答复装配失败，不自行产生模型、工具或业务终态 |
+| 图片退回 | conversation.image.fallback；会话身份与退回原因 | 只记录图片消息改走纯文本的实际原因，不表示文本没有送达 |
 | 回复 | conversation.reply.persisted / failed；来源消息、回复身份、正文与保存结果 | 保存失败不能记作交付 |
 | 模型 | model.request / first_output / response；实际消息、工具声明、模型配置、材料来源及版本、结束原因与分片范围 | model.response 为唯一收尾；exception 是异常观察 |
 | 模型执行计划 | execution.model.planned / aborted；独立 requestId、provider、model、attempt 与准备边界 | 每个计划必须有同身份 request/response，或准备失败且 invocationStarted=false；两条路互斥 |

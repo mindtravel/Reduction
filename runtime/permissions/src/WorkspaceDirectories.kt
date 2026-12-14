@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.runtime.permissions
 
 
-import org.json.JSONArray
 import java.util.Locale
 
 /** Select the declared project and its permission overrides before choosing a host executor. */
@@ -22,27 +21,3 @@ fun workspaceDirectories(root: String, directories: List<AgentDirectory>): List<
     }
     return scoped.sortedBy { key(it.path) }
 }
-
-/** A remote home directory is resolved by the executor. Check a mixed spelling conservatively on revocation. */
-fun mayBeHomeAlias(root: String, other: String): Boolean {
-    val rootPath = root.replace('\\', '/').trimEnd('/')
-    val path = other.replace('\\', '/').trimEnd('/')
-    val relative: String
-    val absolute: String
-    if (rootPath.startsWith("~/") && !path.startsWith("~/")) {
-        relative = rootPath.removePrefix("~/")
-        absolute = path
-        return ("/" + absolute.lowercase(Locale.ROOT).trim('/') + "/").contains("/" + relative.lowercase(Locale.ROOT) + "/")
-    }
-    if (!rootPath.startsWith("~/") && path.startsWith("~/")) {
-        relative = path.removePrefix("~/").lowercase(Locale.ROOT)
-        absolute = rootPath.lowercase(Locale.ROOT)
-        return relative.split('/').indices.any { index ->
-            absolute.endsWith("/" + relative.split('/').take(index + 1).joinToString("/"))
-        }
-    }
-    return false
-}
-
-fun directoryBinding(directories: List<AgentDirectory>): String =
-    JSONArray(directories.map { JSONArray(listOf(it.path, it.projectId, it.writable && it.hasWriteFlag)) }).toString()

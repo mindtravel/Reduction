@@ -65,4 +65,3 @@ stateDiagram-v2
 - 新建卡片保存时可能已经有一张被恢复的卡在阅读，所以 `start-new` 同时存在于关闭和阅读两个起点。
 - 打开原件和打开卡片共用一套入口（`openDocument`），所以阅读或编辑中也能落到原件；来源不改变目标状态。
 - 从目录里的原件点路径上的文件夹再选卡，会回到阅读；这是 PM04。
-- 检查入口：`node --test dev/checks/plugin/standard/cards/card-page-mode.test.mjs`。

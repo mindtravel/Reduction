@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -24,8 +25,11 @@ class WorkspaceFileAccessTest {
             override var agentDirectories = listOf(AgentDirectory("bound", true, projectId = "work"))
         }
         val roots = mapOf("bound" to first, "other" to other)
-        val original = WorkspaceFileAccess(roots::getValue, "work", first, { grants }, listOf(privateRoot))
-        val separate = WorkspaceFileAccess({ second }, "work", second, { grants }, emptyList())
+        val original = WorkspaceFileAccess(roots::getValue, "work", first, { grants }, listOf(privateRoot),
+            roots = { listOf(first.toPath().toRealPath() to true) },
+            bindingRoots = { grants.agentDirectories.map { roots.getValue(it.path).toPath().toRealPath() to it.writable } })
+        val separate = WorkspaceFileAccess({ second }, "work", second, { grants }, emptyList(),
+            roots = { listOf(second.toPath().toRealPath() to true) })
 
         assertEquals(source, original.requireFile(File("file")))
         assertEquals(mirror, separate.requireFile(File("file")))
@@ -39,5 +43,93 @@ class WorkspaceFileAccessTest {
         grants.agentDirectories = emptyList()
         assertThrows(ToolProblem::class.java) { original.requireFile(source) }
         assertThrows(ToolProblem::class.java) { separate.requireFile(mirror) }
+    }
+
+    @Test fun everyAuthorizedRootIsReadableAndOnlyWritableRootsAcceptWrites() {
+        val writableRoot = temporary.newFolder("writable").canonicalFile
+        val readOnlyRoot = temporary.newFolder("read-only").canonicalFile
+        val writableFile = File(writableRoot, "a.txt").apply { writeText("a") }
+        val readOnlyFile = File(readOnlyRoot, "b.txt").apply { writeText("b") }
+        val paths = mapOf(writableRoot.path to writableRoot, readOnlyRoot.path to readOnlyRoot)
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(writableRoot.path, true, projectId = "work"),
+                AgentDirectory(readOnlyRoot.path, false, projectId = "study")
+            )
+        }
+        var roots = listOf(
+            writableRoot.toPath().toRealPath() to true,
+            readOnlyRoot.toPath().toRealPath() to false
+        )
+        val access = WorkspaceFileAccess(paths::getValue, "work", writableRoot, { grants }, emptyList(), roots = { roots })
+
+        assertEquals(writableFile, access.requireFile(writableFile))
+        assertEquals(readOnlyFile, access.requireFile(readOnlyFile))
+        assertEquals(writableFile, access.requireWritable(writableFile))
+        assertThrows(ToolProblem::class.java) { access.requireWritable(readOnlyFile) }
+        assertEquals(listOf(true, false), access.shellBinding().mounts.map { it.writable })
+
+        // A writable flip, an added root and a removed root all invalidate the binding.
+        val shell = access.shellBinding()
+        roots = listOf(
+            writableRoot.toPath().toRealPath() to true,
+            readOnlyRoot.toPath().toRealPath() to true
+        )
+        assertThrows(ToolProblem::class.java) { shell.check() }
+        assertThrows(ToolProblem::class.java) { access.requireFile(writableFile) }
+
+        roots = listOf(writableRoot.toPath().toRealPath() to true)
+        assertThrows(ToolProblem::class.java) { access.requireFile(writableFile) }
+
+        roots = listOf(
+            writableRoot.toPath().toRealPath() to true,
+            readOnlyRoot.toPath().toRealPath() to false
+        )
+        assertEquals(readOnlyFile, access.requireFile(readOnlyFile))
+    }
+
+    @Test fun aNestedAuthorizedRootIsReachedOnlyThroughItsOwnRoot() {
+        val outer = temporary.newFolder("outer").canonicalFile
+        val inner = File(outer, "inner").apply { mkdir() }.canonicalFile
+        val innerFile = File(inner, "secret.txt").apply { writeText("secret") }
+        val paths = mapOf(outer.path to outer, inner.path to inner)
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(outer.path, true, projectId = "outer"),
+                AgentDirectory(inner.path, true, projectId = "inner")
+            )
+        }
+        val roots = listOf(outer.toPath().toRealPath() to true, inner.toPath().toRealPath() to true)
+        val access = WorkspaceFileAccess(paths::getValue, "outer", outer, { grants }, emptyList(), roots = { roots })
+
+        assertEquals(innerFile, access.requireFile(innerFile))
+        assertEquals(innerFile, access.requireWritable(innerFile))
+        val outerMount = access.shellBinding().mounts.single { it.path == outer.toPath().toRealPath() }
+        assertTrue(outerMount.excluded.any { innerFile.toPath().startsWith(it) })
+
+        // The outer root alone cannot reach the nested workspace, exactly as the single-root path does.
+        val outerOnly = WorkspaceFileAccess(paths::getValue, "outer", outer, { grants }, emptyList(),
+            roots = { listOf(outer.toPath().toRealPath() to true) })
+        assertThrows(ToolProblem::class.java) { outerOnly.requireFile(innerFile) }
+    }
+
+    @Test fun readAllCarriesEachRootWritableFlagAndNestedExclusion() {
+        val outer = temporary.newFolder("all-outer").canonicalFile
+        val inner = File(outer, "all-inner").apply { mkdir() }.canonicalFile
+        val sibling = temporary.newFolder("all-sibling").canonicalFile
+        val paths = mapOf(outer.path to outer, inner.path to inner, sibling.path to sibling)
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(outer.path, true, projectId = "outer"),
+                AgentDirectory(inner.path, false, projectId = "inner"),
+                AgentDirectory(sibling.path, true, projectId = "sibling")
+            )
+        }
+        val all = WorkspaceAccess.readAll(grants, paths::getValue)
+        assertEquals(setOf(outer.path, inner.path, sibling.path), all.map { it.root }.toSet())
+        assertTrue(all.single { it.root == outer.path }.excluded.contains(inner.path))
+        assertTrue(all.single { it.root == inner.path }.excluded.isEmpty())
+        assertEquals(false, all.single { it.root == inner.path }.writable)
+        assertEquals(true, all.single { it.root == sibling.path }.writable)
     }
 }

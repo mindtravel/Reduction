@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -21,6 +21,11 @@ internal data class BenchmarkCase(
     val workspace: BenchmarkWorkspace?,
     /** Who the user of this case is and what they want; the simulated user answers questions from it. */
     val persona: String = "",
+    /**
+     * What the simulated user says when a ticket's latest report stops and waits for confirmation
+     * without a registered question. On by default for every case that has a persona.
+     */
+    val questionReply: String = "继续",
     /** A conversation case: the ordered turns of a live dialogue instead of one request. */
     val turns: List<BenchmarkTurn> = emptyList(),
     val cards: List<BenchmarkCardSeed> = emptyList(),
@@ -30,8 +35,20 @@ internal data class BenchmarkCase(
     val confirmationTurn: Int = 0,
     /** A pre-confirmation turn slower than this is reported as slow (speed is not model-judged). */
     val liveTurnBudgetSeconds: Long = 20,
+    /**
+     * For the beta rule set: every rule the user stated that the ticket's worker inputs must carry.
+     * The old chain has no such list; the checks read its rewritten briefs instead.
+     */
+    val workerRules: List<String> = emptyList(),
+    val requiredFiles: List<String> = emptyList(),
     val note: String = "",
 ) {
+    fun missingFiles(root: File) = requiredFiles.filterNot { name ->
+        val file = File(root, name)
+        java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            file.canRead() && file.length() > 0
+    }
+
     fun matches(selector: String): Boolean = id == selector || id.startsWith(selector) || id.substringBefore('-') == selector
 }
 
@@ -66,6 +83,9 @@ internal object BenchmarkCases {
                     BenchmarkCardSeed(card.getString("title"), card.getString("document"))
                 }
             }.orEmpty()
+            val workerRules = row.optJSONArray("workerRules")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            }.orEmpty()
             val request = row.opt("request") as? String
             val confirmationTurn = row.optInt("confirmationTurn", 0)
             require(turns.isEmpty() || request.isNullOrBlank()) { "${row.getString("id")}: use either request or turns, not both" }
@@ -80,11 +100,18 @@ internal object BenchmarkCases {
                 attachment = attachment,
                 workspace = workspace,
                 persona = row.optString("persona"),
+                questionReply = row.optString("questionReply", "继续"),
                 turns = turns,
                 cards = cards,
                 promptDraft = row.optString("promptDraft").takeIf(String::isNotBlank),
                 confirmationTurn = confirmationTurn,
                 liveTurnBudgetSeconds = row.optLong("liveTurnBudgetSeconds", 20),
+                workerRules = workerRules,
+                requiredFiles = if (!row.has("requiredFiles")) emptyList() else row.getJSONArray("requiredFiles").let { files ->
+                    List(files.length()) { files.getString(it).also { name ->
+                        require(name.matches(Regex("[A-Za-z0-9_-]+[.][A-Za-z0-9]+"))) { "Expected a root file name" }
+                    } }
+                },
                 note = row.optString("note"),
             )
         }

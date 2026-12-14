@@ -1,5 +1,7 @@
 # GPT Realtime 语音接入需求
 
+> 本页的 Realtime 指 OpenAI 的“整通电话”：远端模型直接听、想、答，入口是对话顶部的语音模型选择器。语音设置里的「实时语音」是另一条独立链路（豆包实时听写 + 逐句朗读，助手仍是本机的对话模型），两条各用各的地址和凭据，互不切换，详见 [豆包实时语音](doubao-realtime.md)。
+
 在 Windows 的语音设置中明确开启 Realtime 后，用户仍通过现有入口按住说话或开始录音，再松开或点击结束提交；GPT Realtime 直接听取音频并生成语音回答。用户取消录音时不提交，打断回答时立即停播。需要读卡或操作工作区时，工具继续由 Reduction 当前授权的工具流程执行，结果回到同一个 Realtime 会话。
 
 Windows 实验入口位于对话顶部的语音模型选择器。默认「普通语音」沿用 ASR、当前对话模型和 TTS。选择「GPT Realtime」会打开双向语音会话，连接成功后长按原麦克风按钮说话，松手提交。按住开始下一轮可以打断当前播放。切回普通语音后，下一次录音使用常规链路。
@@ -269,8 +271,6 @@ val isReady: Boolean
 ```
 
 Linux/WSL 使用相同参数的 `./gradlew`。生产类尚未实现时，预期在 `compileTestKotlin` 因该类型缺失而 RED；环境、依赖下载或无效命令失败不能冒充这个 RED。执行结果和完整嵌套类型以本轮测试交接清单为准。
-
-协议资产检查入口为 [realtime-assets.test.mjs](../../../../dev/checks/plugin/standard/voice/realtime-assets.test.mjs)，运行 `node --test dev/checks/plugin/standard/voice/realtime-assets.test.mjs`。它检查合成事件、图结构和负对照；即使 GREEN，也不代表生产会话或全部 RT 行为已通过。
 
 其余已存在的基础任务包括 `:plugin:model:support:test`、`:runtime:lifecycle:test`、`:dev:checks:integration:application:test` 和 `:platform:windows:runLedgerStorageContract`；它们本身不代表新增 Realtime 或 Windows 真实验收。本页不虚构尚未注册的任务。
 

@@ -5,7 +5,7 @@ import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureRecording
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSource
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSubmission
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.plugin.device.desktopcapture.ProcessCaptureRecording
 import com.mindtravel.reduction.platform.windows.WindowsPcm
 
@@ -16,8 +16,12 @@ import com.mindtravel.reduction.runtime.workspace.objects
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 private class CaptureWork : Executor {
     val pending = java.util.ArrayDeque<Runnable>()
@@ -48,6 +52,9 @@ private fun fixtureWav(): ByteArray = ByteArray(6444).apply {
 
 internal fun verifyCaptureSessions() {
     verifyCaptureDiagnosticRelease()
+    verifyCaptureOutputYield()
+    verifyCaptureYieldDeadline()
+    verifyCaptureDiscardDuringYield()
     var now = 100L
     var opened = 0
     var released = 0
@@ -92,7 +99,8 @@ internal fun verifyCaptureSessions() {
         check(runCatching { page.state(current) }.isFailure)
         val disconnected = pet.begin()
         now += CaptureCoordinator.LEASE_MS+1; coordinator.expire(); work.drain()
-        check(released == 3 && sent.size == 1)
+        // The reservation lapsed before the worker opened anything, so the device is freed without a microphone.
+        check(released == 2 && opened == 2 && sent.size == 1)
         check(runCatching { pet.send("CommitSend",disconnected) }.isFailure)
         val browser = CaptureClientFixture(coordinator,CaptureOwner.Page)
         val browserId = browser.begin(source=CaptureSource.BrowserStream)
@@ -122,6 +130,107 @@ internal fun verifyCaptureSessions() {
         println("PASS capture/v2 ownership, pending startup cancellation, commit races, idempotency, lease expiry, delayed uploads and closed-owner receipts")
     } finally { coordinator.close(); work.drain() }
     verifyCaptureProcessRelease()
+}
+
+private fun verifyCaptureOutputYield() {
+    val work = CaptureWork()
+    var now = 100L
+    var opened = 0
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
+    val coordinator = CaptureCoordinator(
+        openHost = { opened++; object : CaptureRecording {
+            override fun awaitReady() = true
+            override fun release(): ByteArray = fixtureWav()
+        } },
+        submit = {}, clock = { now }, worker = work,
+        yieldOutput = { now += CaptureCoordinator.YIELD_MS },
+        yieldExecutor = Executor { it.run() })
+    try {
+        val pet = CaptureClientFixture(coordinator)
+        val start = System.nanoTime()
+        val id = pet.begin()
+        val elapsed = (System.nanoTime()-start)/1_000_000
+        check(elapsed < 300) { "Begin waited $elapsed ms for the speaker stop" }
+        work.drain()
+        check(opened == 1)
+        check(pet.state(id).getString("state") == "Recording")
+        pet.send("Discard",id); work.drain()
+        println("PASS Begin returns before a 3 s speaker stop and the capture still reaches Recording")
+    } finally { coordinator.close(); work.drain() }
+}
+
+private fun verifyCaptureYieldDeadline() {
+    val worker = Executors.newSingleThreadExecutor { Thread(it,"capture-test-worker").apply { isDaemon=true } }
+    val yields = Executors.newCachedThreadPool { Thread(it,"capture-test-yield").apply { isDaemon=true } }
+    val now = AtomicLong(100L)
+    val calls = AtomicInteger(0)
+    val started = CountDownLatch(1)
+    val opened = AtomicInteger(0)
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
+    val coordinator = CaptureCoordinator(
+        openHost = { opened.incrementAndGet(); object : CaptureRecording {
+            override fun awaitReady() = true
+            override fun release(): ByteArray = fixtureWav()
+        } },
+        submit = {}, clock = { now.get() }, worker = worker,
+        yieldOutput = { if (calls.getAndIncrement() == 0) { started.countDown(); CountDownLatch(1).await() } },
+        yieldExecutor = yields)
+    try {
+        val pet = CaptureClientFixture(coordinator)
+        val first = UUID.randomUUID().toString()
+        val begin = pet.request("Begin",first).put("source","HostMicrophone").put("purpose","Chat")
+        coordinator.command(begin)
+        check(started.await(2,TimeUnit.SECONDS)) { "the speaker stop never started" }
+        now.addAndGet(CaptureCoordinator.RESERVATION_MS+1)
+        coordinator.expire()
+        // The lease lapsed with the reservation, so read the closed owner's receipt instead of renewing it.
+        val failed = coordinator.command(pet.request("GetReceipt").put("receiptFor",begin.getString("commandId")))
+            .getJSONObject("capture")
+        check(failed.getString("state") == "Released")
+        check(failed.getString("decision") == "Discarded")
+        check(failed.getString("reason") == "SpeakerBusy") { "unexpected failure ${failed.getString("reason")}" }
+        check(failed.getString("error") == "SpeakerBusy")
+        // The next press registers a fresh owner and must get the device back.
+        val next = CaptureClientFixture(coordinator)
+        val second = next.begin()
+        val deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline && next.state(second).getString("state") != "Recording") Thread.sleep(10)
+        check(next.state(second).getString("state") == "Recording") { "the device did not return after the reservation deadline" }
+        check(opened.get() == 1)
+        println("PASS a speaker stop that never finishes fails with SpeakerBusy and frees the device for the next Begin")
+    } finally { coordinator.close(); worker.shutdownNow(); yields.shutdownNow() }
+}
+
+private fun verifyCaptureDiscardDuringYield() {
+    val worker = Executors.newSingleThreadExecutor { Thread(it,"capture-test-worker").apply { isDaemon=true } }
+    val yields = Executors.newCachedThreadPool { Thread(it,"capture-test-yield").apply { isDaemon=true } }
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val calls = AtomicInteger(0)
+    val opened = AtomicInteger(0)
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
+    val coordinator = CaptureCoordinator(
+        openHost = { opened.incrementAndGet(); object : CaptureRecording {
+            override fun awaitReady() = true
+            override fun release(): ByteArray = fixtureWav()
+        } },
+        submit = {}, clock = { System.nanoTime()/1_000_000 }, worker = worker,
+        yieldOutput = { if (calls.getAndIncrement() == 0) { started.countDown(); release.await() } },
+        yieldExecutor = yields)
+    try {
+        val pet = CaptureClientFixture(coordinator)
+        val id = pet.begin()
+        check(started.await(2,TimeUnit.SECONDS)) { "the speaker stop never started" }
+        pet.send("Discard",id)
+        val discarded = pet.state(id)
+        check(discarded.getString("state") == "Released")
+        check(discarded.getString("decision") == "Discarded")
+        check(discarded.getString("reason") == "UserCancelled")
+        release.countDown()
+        Thread.sleep(200)
+        check(opened.get() == 0) { "a capture discarded during the speaker stop opened the microphone" }
+        println("PASS a Discard during the speaker stop releases the reservation and never opens the microphone")
+    } finally { release.countDown(); coordinator.close(); worker.shutdownNow(); yields.shutdownNow() }
 }
 
 private fun verifyCaptureDiagnosticRelease() {

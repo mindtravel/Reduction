@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
+import com.mindtravel.reduction.app.desktopcommon.host.installedPlugins
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -12,8 +14,6 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.SearchToolService
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
-import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
 /**
  * The worker tool assembly a SuperAgent runtime expects from this desktop: research permissions,
@@ -25,10 +25,8 @@ class SuperAgentTools(
     private val toolPlugins: CompanyToolPlugins,
     private val settings: () -> AppSettings,
 ) {
-    val researchSettings = WorkspaceResearchSettings({ project, name ->
-        toolPlugins.permits(name) && (WorkflowPolicy.allows(WorkflowRole.WORKER, name) ||
-            WorkflowPolicy.personalProject(project) && WorkflowPolicy.allows(WorkflowRole.PERSONAL, name))
-    }) {
+    /** Research tools are enabled by their plugin; a ticket's groups decide who may call them. */
+    val researchSettings = WorkspaceResearchSettings({ _, name -> toolPlugins.permits(name) }) {
         integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY)
     }
 
@@ -48,7 +46,7 @@ class SuperAgentTools(
         val saved = integrationConfig.localApi("search")
         if (saved.credential.isNotBlank()) return SearchConnection(saved.endpoint, saved.credential, "search:" + saved.revision)
         val roles = settings().roleModels
-        for (profile in listOf(roles.worker, roles.orchestrator, roles.assistant)) {
+        for (profile in listOf(roles.worker, roles.assistant)) {
             val api = profile.api() ?: continue
             if (api.key.isBlank() || api.baseUrl.isBlank()) continue
             val plugin = installedModelPlugins.firstOrNull { it.id == profile.plugin } ?: continue
@@ -82,7 +80,7 @@ class SuperAgentTools(
         ).single()
         return object : WorkspaceSearchBinding {
             override val tool = tool
-            override val origin = "deepseek"
+            override val origin = "search"
             override val available = { !signal.isCancelled }
         }
     }

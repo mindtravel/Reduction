@@ -157,9 +157,8 @@ async function run(id,{storageDelay=0,hostDelay=0,ime=false,negative=false}={}) 
 
 try {
   diagram=await readDocumentedMachine(spec,{section:'输入响应状态',labels});
-  preview=await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS==='1'});
+  preview=await openPreview();
   report.browser=await preview.browser.version();
-  report.sourceAssets=process.env.REDUCTION_TEST_SOURCE_ASSETS==='1';
   report.detectionControl=await run('detect-blocking',{negative:true});
   assert.equal(report.detectionControl.status,'rejected-as-expected',report.detectionControl.error || 'Negative control did not reject blocking');
   for(const [id,options] of [['long-draft',{}],['slow-storage',{storageDelay:8}],['slow-diagnostics',{hostDelay:120}],['chinese-ime',{ime:true,storageDelay:8}]]){

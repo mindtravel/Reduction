@@ -12,6 +12,22 @@
   const unsafeTags = ['script', 'style', 'meta', 'base', 'link', 'iframe', 'frame', 'embed', 'object',
     'form', 'button', 'select', 'textarea', 'foreignObject'];
   let parser;
+  let katexAttempted = false;
+
+  // Fetch KaTeX the first time a formula is drawn. A synchronous request keeps the renderer's
+  // return-an-HTML-string contract, so the formula appears in the same paint as its Markdown.
+  function loadKatex() {
+    if (root.katex) return true;
+    if (katexAttempted) return false;
+    katexAttempted = true;
+    try {
+      const request = new root.XMLHttpRequest();
+      request.open('GET', new root.URL('vendor/katex/katex.min.js', root.document.baseURI).href, false);
+      request.send(null);
+      if (request.status >= 200 && request.status < 300) (0, root.eval)(request.responseText);
+    } catch (_) {}
+    return Boolean(root.katex);
+  }
 
   function escapeHtml(text) {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -200,7 +216,7 @@
         element.removeAttribute(formulaAttribute);
         if (!token) continue;
         formulas.delete(token.placeholder);
-        if (!root.katex) {
+        if (!root.katex && !loadKatex()) {
           element.replaceWith(token.raw.trim());
           continue;
         }
@@ -227,5 +243,19 @@
     }
   }
 
-  root.ReductionMarkdown = {render, clean};
+  // Top-level block boundaries as Marked already sees them: a blank line inside a fence,
+  // a list's continuation lines and an unclosed formula stay inside one token.
+  function blocks(source) {
+    const text = String(source ?? '');
+    if (!text || !root.marked?.Marked) return [];
+    try {
+      parser ??= createParser();
+      return parser.lexer(text).map(token => String(token.raw ?? ''));
+    } catch (error) {
+      root.console.warn('Markdown block scan failed', error);
+      return [text];
+    }
+  }
+
+  root.ReductionMarkdown = {render, clean, blocks};
 })(globalThis);

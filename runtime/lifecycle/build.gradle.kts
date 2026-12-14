@@ -18,19 +18,8 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-val modelSelectionEvidence = layout.buildDirectory.dir("reports/model-selection")
 tasks.test {
-    systemProperty("modelSelectionEvidence", modelSelectionEvidence.get().asFile.absolutePath)
-    outputs.dir(modelSelectionEvidence)
-    doFirst { delete(modelSelectionEvidence) }
-}
-val verifyModelSelection by tasks.registering(Exec::class) {
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/plugin/model/verify-model-selection.mjs",
-        modelSelectionEvidence.get().asFile, modelSelectionEvidence.get().file("verified.json").asFile)
-    inputs.dir(modelSelectionEvidence)
+    // The test verifies the documented model-selection state machine in-process.
     inputs.files(rootProject.file("dev/checks/plugin/model/verify-model-selection.mjs"),
         rootProject.file("docs/plugin/model/model-selection.md"))
 }
-tasks.check { dependsOn(verifyModelSelection) }

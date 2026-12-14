@@ -4,6 +4,8 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
+import {randomUUID} from 'node:crypto';
+import submitReply from '../../support/model/submit-reply-packet.cjs';
 
 export async function checkPetCapture(phone,adb,until,pkg) {
   assert.match(adb('get-serialno'), /^emulator-\d+$/, 'Use a disposable emulator');
@@ -32,8 +34,8 @@ export async function checkPetCapture(phone,adb,until,pkg) {
         'print(str(im.width)+"x"+str(im.height))'
       ].join('\n');
       const size=execFileSync('python3',['-c',verify],{input:bytes,encoding:'utf8'}).trim();
-      const reply=JSON.stringify({choices:[{delta:{content:'fixture capture received'},finish_reason:'stop'}]});
-      res.writeHead(200,{'Content-Type':'text/event-stream'}).end('data: '+reply+'\n\ndata: [DONE]\n\n');
+      const reply=submitReply.frame(randomUUID(),'截图已收到。','fixture capture received');
+      res.writeHead(200,{'Content-Type':'text/event-stream'}).end(reply);
       receipt={size,length:bytes.length};
     } catch(e){
       const focus=adb('shell','dumpsys','window','windows').split('\n').filter(line=>/mCurrentFocus|mFocusedApp/.test(line));
@@ -123,6 +125,12 @@ export async function checkPetCapture(phone,adb,until,pkg) {
       'Early release should not open a capture consent dialog or reach the local fixture model');
     await chooseCapture(true);
     await until('system capture consent',consentShowing,20);
+    adb('shell','input','keyevent','KEYCODE_BACK');
+    await until('PV10 dismissed consent restores pet', () => overlay(68*.38,68), 15);
+    assert(!consentShowing() && !captureServiceActive() && requests === 0 && !failure,
+      'pet-voice.md PV10 rejected consent must not submit or retain the foreground service');
+    await chooseCapture(true);
+    await until('system capture consent after rejection',consentShowing,20);
     const single=dialog().find(n=>/single app|one app/i.test(n.text));
     if(single){
       tap(single);

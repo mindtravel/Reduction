@@ -41,6 +41,14 @@ object WorkflowPromptCards {
         return body.wholeText().trimEnd() + "\n"
     }
 
+    /** The user owns the formal prompt cards; an agent may only add a new draft under 提示词/草稿. */
+    enum class Writer { USER, AGENT }
+
+    fun requireEditable(name:String,writer:Writer,creatingDraft:Boolean=false) {
+        if (writer == Writer.USER) return
+        requireAgentEditable(name,creatingDraft)
+    }
+
     fun requireAgentEditable(name:String,creatingDraft:Boolean=false) {
         val clean=CardRepository.cleanName(name) ?: return
         require(!clean.startsWith("提示词/") || (creatingDraft && clean.startsWith("提示词/草稿/"))) {

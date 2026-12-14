@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile
 
 from android_transport import require, sha
 from bundle_windows_cards import normalize_windows_libraries, verified_build
-from requirements import load_requirements
+from requirements import load_requirements, windows_environment
 from source_layout import source_path, recorded_layout
 from source_archive import selected as selected_source
 from verify_windows_receipts import verify
@@ -157,15 +157,11 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
             command.extend(["-" + flag, native(value) if value.startswith("/") else value])
     env = dict(os.environ)
     cache = env.get("REDUCTION_WINDOWS_SHELL_CACHE", "").strip()
+    forwarded = {}
     if cache:
-        # WSL forwards a variable to a Windows process only when WSLENV names it; /w keeps the
-        # value as written, so give PowerShell the Windows form of the directory.
         require(Path(cache).is_dir(), "REDUCTION_WINDOWS_SHELL_CACHE is not a directory: " + cache)
-        env["REDUCTION_WINDOWS_SHELL_CACHE"] = native(cache) if cache.startswith("/") else cache
-        names = [name for name in env.get("WSLENV", "").split(":") if name]
-        if not any(name.split("/")[0] == "REDUCTION_WINDOWS_SHELL_CACHE" for name in names):
-            names.append("REDUCTION_WINDOWS_SHELL_CACHE/w")
-        env["WSLENV"] = ":".join(names)
+        forwarded["REDUCTION_WINDOWS_SHELL_CACHE"] = native(cache) if cache.startswith("/") else cache
+    env.update(windows_environment(env, **forwarded))
     if os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic":
         subprocess.run(command, cwd=source, check=True, env=env)
         return

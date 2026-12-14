@@ -7,12 +7,12 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceProcessRunner
 import com.mindtravel.reduction.app.desktopsuperagent.host.registerWorkspaceBusiness
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
-import com.mindtravel.reduction.runtime.tool.ProviderToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolBinding
 import com.mindtravel.reduction.runtime.tool.ToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolContext
 import com.mindtravel.reduction.runtime.tool.ToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolProvider
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
 class DesktopWorkspaceProviders(
@@ -29,21 +29,21 @@ class DesktopWorkspaceToolFactory(
 ) : ToolFactory {
     override fun create(binding: ToolBinding): ToolCatalog {
         val context = ToolContext(binding, platform)
-        val catalog = WorkspaceTools(binding.grants) {
+        val catalog = WorkspaceTools(binding.grants, {
             binding.signal.ensureActive()
             binding.checkActive()
-        }
+        }, binding.ticketGrant ?: { com.mindtravel.reduction.runtime.permissions.TicketGrant.legacy(binding.grants()) })
         val installed = install(context, catalog)
         val business = ToolProvider {
             val previous = catalog.tools.map { it.spec.name }.toSet()
             registerWorkspaceBusiness(catalog, installed.resources, installed.registerBusiness)
             catalog.tools.filter { it.spec.name !in previous }
         }
-        return ProviderToolCatalog(context, listOf(installed.card, installed.files, business), catalog)
+        return ToolRegistry(context, listOf(installed.card, installed.files, business), catalog)
     }
 }
 
 fun workspaceCommandRunner(platform: CompanyPlatform) = WorkspaceCommandRunnerFactory { result, transport ->
-    val runner = WorkspaceProcessRunner(platform, result, platform.workspaceSupervisor(), transport)
+    val runner = WorkspaceProcessRunner(platform.workspaceSandbox(), result, transport)
     WorkspaceCommandRunner(runner::execute)
 }

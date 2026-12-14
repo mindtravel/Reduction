@@ -5,12 +5,12 @@ internal enum class PetCardAccess { OPENED, EMPTY, NO_PERMISSION }
 
 internal interface PetHost {
     fun openPinnedCard(): PetCardAccess
-    fun requestCapture()
+    fun requestCapture(token: String)
     fun microphoneAccess(): PetMicrophoneAccess
     fun requestMicrophone(id: String)
     fun startRecording(id: String, captureEnded: () -> Unit): Boolean
     fun stopAndTranscribe(id: String)
-    fun cancelRecording()
+    fun cancelRecording(id: String)
     fun sendVoice(id: String, text: String): Boolean
     fun sendText(text: String): Boolean
 }

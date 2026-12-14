@@ -133,8 +133,10 @@ internal fun verifyPetDock(test: Instrumentation): String {
         val event=MotionEvent.obtain(downAt,SystemClock.uptimeMillis(),action,pet.width*.5f,pet.height*.5f,0)
         try { pet.dispatchTouchEvent(event) } finally { event.recycle() }
     }
-    touch(MotionEvent.ACTION_DOWN)
+    val savedGesture = org.json.JSONObject(app.petGestures.longPressSettings()).getString("selected")
+    check(app.petGestures.setLongPress("show-tools"))
     try {
+        touch(MotionEvent.ACTION_DOWN)
         val record=until("long-press actions") { ui {
             val menu=WindowInspector.getGlobalWindowViews().filterIsInstance<LinearLayout>().find { group ->
                 (0 until group.childCount).map { (group.getChildAt(it) as? TextView)?.text.toString() }.toSet()==setOf("语音","截屏")
@@ -147,7 +149,10 @@ internal fun verifyPetDock(test: Instrumentation): String {
             check(centerX > bounds[0]+4*density && centerX < bounds[0]+record.width-4*density &&
                 bounds[1]+record.height <= restored.center.y) { "Straight upward slide missed the record button" }
         }
-    } finally { touch(MotionEvent.ACTION_CANCEL) }
+    } finally {
+        touch(MotionEvent.ACTION_CANCEL)
+        check(app.petGestures.setLongPress(savedGesture))
+    }
     val metrics = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics
     val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
         android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.systemGestures() or

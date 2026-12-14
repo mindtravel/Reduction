@@ -1,8 +1,11 @@
+import {importSource} from '../../support/browser/source-modules.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { verifySettingsAppearance } from './settings-appearance-ui.mjs';
+const { MODEL_PLUGIN_CATALOG } = await importSource('js/core/settings-template.js');
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
+const providerIds = [...MODEL_PLUGIN_CATALOG.providers.flatMap(({ profiles }) => profiles).map(profile => profile.id), 'custom'];
 
 export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
   const puppeteer = require('puppeteer-core');
@@ -13,7 +16,6 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
   });
   const roles = [
     ['assistant', 'assistantProfile', 'https://same.example/v1', 'assistant-demo', 'fixture-assistant-key'],
-    ['orchestrator', 'orchestratorProfile', 'https://same.example/v1', 'orchestrator-demo', 'fixture-orchestrator-key'],
     ['worker', 'workerPlugin', 'https://worker.example/v1', 'worker-demo', 'fixture-worker-key']
   ];
   try {
@@ -40,6 +42,7 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
       await page.waitForSelector('#settingsSheet', {hidden:true});
     }
 
+    const before = await loadSettings();
     await openSettings();
     await page.click('#advancedSettings > summary');
     for (const [role, select, baseUrl, model, key] of roles) {
@@ -49,8 +52,6 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
       await setField(role + 'Key', key);
     }
     await setField('promptText', 'Fixture assistant instructions');
-    await page.select('#orchestratorProfile', 'deepseek');
-    assert.equal(await page.$eval('#orchestratorModel', input => input.value), 'orchestrator-demo');
     await save();
 
     let settings = await loadSettings();
@@ -58,6 +59,7 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
       assert.equal(settings.roleModels[role].plugin, 'deepseek');
       assert.deepEqual(settings.roleModels[role].deepseek, {baseUrl, model, key});
     }
+    assert.deepEqual(settings.roleModels.orchestrator, before.roleModels.orchestrator);
     const assistantVersion = settings.promptLibrary.assistantId;
     assert(assistantVersion);
     await page.reload({waitUntil:'domcontentloaded'});
@@ -71,13 +73,13 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
     await save();
     settings = await loadSettings();
     assert.equal(settings.roleModels.assistant.deepseek.model, 'assistant-demo-updated');
-    assert.equal(settings.roleModels.orchestrator.deepseek.model, 'orchestrator-demo');
+    assert.deepEqual(settings.roleModels.orchestrator, before.roleModels.orchestrator);
     assert.equal(settings.roleModels.worker.deepseek.model, 'worker-demo');
     assert.equal(settings.promptLibrary.assistantId, assistantVersion);
     await openSettings();
     for (const [role, select] of roles) {
       const options = await page.$$eval('#' + select + ' option', entries => entries.map(option => option.value));
-      assert.deepEqual(options, ['deepseek']);
+      assert.deepEqual(options, providerIds);
       await page.select('#' + select, 'deepseek');
     }
     await save();
