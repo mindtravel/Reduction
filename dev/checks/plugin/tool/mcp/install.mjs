@@ -21,6 +21,8 @@ machine.verifyCoverage(traces);
 assert.throws(()=>machine.verifyTrace([{event:'I03',state:'Installed'}]),/I03/);
 const script = await readFile(new URL('plugin/tool/mcp/install.ps1',root),'utf8');
 assert.ok(!/\bwsl(?:\.exe)?\b/i.test(script),'install.ps1 must not fall back to WSL');
+assert.ok(!/\[string\]\$Home\b/i.test(script),'install.ps1 must not bind the read-only Windows PowerShell $HOME variable');
+assert.ok(!/\b1>&2\b/.test(script),'install.ps1 must parse under Windows PowerShell 5.1');
 const catalog = JSON.parse(await readFile(new URL(
   'plugin/standard/ui/resources/plugins/tool-catalog.json',root),'utf8'));
 assert.ok(catalog.every(item => !Object.hasOwn(item,'optIn')),'catalog keeps no per-plugin opt-in switch');
