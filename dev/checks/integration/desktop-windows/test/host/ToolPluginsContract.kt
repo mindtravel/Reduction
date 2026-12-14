@@ -1,22 +1,17 @@
 package com.mindtravel.reduction.checks.desktopwindows.host
 
 import com.mindtravel.reduction.checks.desktopwindows.host.tools.verifyAssistantToolBinding
-
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
-
 import com.mindtravel.reduction.runtime.workspace.objects
-
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
-
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
-
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.File
 
@@ -29,60 +24,50 @@ internal fun verifyToolPlugins(temp: File) {
     val phoneTools = setOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
     val expected = mapOf("zhihu" to setOf("zhihu", "zhihu_cli"), "arxiv" to setOf("arxiv_pdf"),
         "github" to setOf("github_repository"), "alphaxiv" to setOf("alphaxiv_discover"), "mika-phone" to phoneTools,
-        "tailscale" to setOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"))
+        "tailscale" to setOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"),
+        "mcp-xhs" to setOf("xhs_search_feeds", "xhs_list_feeds", "xhs_get_feed_detail"),
+        "mcp-demo" to setOf("demo_echo"),
+        "mcp-outlook" to setOf("outlook_list_mail_messages", "outlook_get_mail_message"),
+        "mcp-rss" to setOf("rss_search_rss", "rss_get_latest_rss"))
     val entries = plugins.settings(JSONObject()).getJSONArray("plugins").objects().toList()
     check(entries.filter { it.getJSONArray("tools").length() > 0 }
         .associate { item -> item.getString("id") to item.getJSONArray("tools").let { names ->
             (0 until names.length()).map(names::getString).toSet()
         } } == expected)
     check(entries.filter { it.getString("kind") == "device" }.all { it.getString("deviceProvider").isNotEmpty() })
-    fun toggle(id: String, enabled: Boolean) = plugins.settings(JSONObject().put("id",id).put("enabled",enabled))
+    check(entries.filter { it.getString("id").startsWith("mcp-") }.all { !it.getBoolean("installed") && !it.getBoolean("enabled") })
+    fun groupToggle(id: String, enabled: Boolean) = plugins.settings(JSONObject().put("id",id).put("enabled",enabled))
     val pen = entries.single { it.getString("id") == "pen-input" }
     val annotation = entries.single { it.getString("id") == "pen-annotation" }
     check(pen.getString("kind") == "device" && annotation.getString("kind") == "skill")
     val skill = com.mindtravel.reduction.plugin.skill.PromptPack.resource(annotation.getString("resource"))
     check(skill.isSkill && skill.id == "skill/pen-annotation" && skill.body.isNotBlank())
-    // Exercise the same binding the host uses for submission, with an independent config read each time.
     fun setAutoStart(value: Boolean) = plugins.settings(JSONObject().put("id","pen-input").put("autoStart",value))
-    fun verifyAnnotation(expected: Boolean, autoStart: Boolean = false) {
+    fun verifyAnnotation(autoStart: Boolean) {
         val restored = openPlugins()
-        check(restored.annotationAvailable() == expected)
-        check(restored.annotationAccess() == PenAnnotationAccess(expected, autoStart))
+        check(restored.annotationAvailable())
+        check(restored.annotationAccess() == PenAnnotationAccess(true, autoStart))
         val penRow = restored.settings(JSONObject()).getJSONArray("plugins").objects().single { it.getString("id") == "pen-input" }
         check(penRow.getBoolean("autoStart") == autoStart)
-        if (expected) check(restored.annotationInstructions() == skill.body)
-        else check(runCatching { restored.annotationInstructions() }.exceptionOrNull() is IllegalStateException)
+        check(restored.annotationInstructions() == skill.body)
     }
     verifyAnnotation(false)
     check(!pen.getBoolean("autoStart") && !annotation.has("autoStart"))
-    check(runCatching { setAutoStart(true) }.isFailure)
-    toggle("pen-input", true)
-    verifyAnnotation(false)
-    check(runCatching { setAutoStart(true) }.isFailure)
-    toggle("pen-annotation", true)
-    verifyAnnotation(true)
     for (invalid in listOf(
         JSONObject().put("id","pen-input").put("autoStart","true"),
         JSONObject().put("id","pen-input").put("enabled",true).put("autoStart",true),
         JSONObject().put("id","pen-annotation").put("autoStart",true)
     )) check(runCatching { plugins.settings(invalid) }.isFailure)
     setAutoStart(true)
-    verifyAnnotation(true,true)
+    verifyAnnotation(true)
     setAutoStart(false)
-    verifyAnnotation(true)
-    setAutoStart(true)
-    toggle("pen-input", false)
     verifyAnnotation(false)
-    toggle("pen-input", true)
-    verifyAnnotation(true)
-    setAutoStart(true)
-    toggle("pen-annotation", false)
-    verifyAnnotation(false)
-    toggle("pen-annotation", true)
-    verifyAnnotation(true)
-    toggle("pen-annotation", false)
-    setAutoStart(false)
-    toggle("pen-input", false)
+    for (id in listOf("zhihu","arxiv","pen-input","pen-annotation","mika-phone","tailscale","mcp-xhs","mcp-demo")) {
+        check(runCatching { groupToggle(id, false) }.isFailure)
+    }
+    // An old switch file is not read; installed plugins stay enabled.
+    File(config, "tool-plugins.json").writeText("""["arxiv"]""")
+    check(openPlugins().permits("arxiv_pdf"))
     val gazeIds = setOf("eyetrax", "eyegestures", "webgazer")
     fun activeGaze(state: JSONObject) = state.getJSONArray("plugins").objects()
         .filter { it.optString("exclusiveGroup") == "gaze" && it.getBoolean("enabled") }
@@ -91,32 +76,18 @@ internal fun verifyToolPlugins(temp: File) {
         .map { it.getString("id") }.toSet() == gazeIds)
     check(activeGaze(plugins.settings(JSONObject())).isEmpty())
     for (id in gazeIds) {
-        check(activeGaze(toggle(id, true)) == setOf(id))
+        check(activeGaze(groupToggle(id, true)) == setOf(id))
         check(activeGaze(openPlugins().settings(JSONObject())) == setOf(id))
     }
-    check(activeGaze(toggle("eyetrax", false)) == setOf("webgazer"))
-    check(activeGaze(toggle("webgazer", false)).isEmpty())
+    check(activeGaze(groupToggle("eyetrax", false)) == setOf("webgazer"))
+    check(activeGaze(groupToggle("webgazer", false)).isEmpty())
     check(activeGaze(openPlugins().settings(JSONObject())).isEmpty())
-
-    for ((id, tools) in expected.filterKeys { it !in setOf("mika-phone", "tailscale") }) {
+    for ((id, tools) in expected.filterKeys { !it.startsWith("mcp-") }) {
         check(tools.all(plugins::permits))
-        toggle(id, false)
-        check(tools.none(openPlugins()::permits))
-        check(plugins.permits("read_workspace"))
-        toggle(id, true)
     }
-    val tailscaleTools = expected.getValue("tailscale")
-    check(tailscaleTools.none(plugins::permits))
-    toggle("tailscale", true)
-    check(tailscaleTools.all(openPlugins()::permits))
-    toggle("tailscale", false)
-    // Upgrading a pre-Mika config must keep its old switches and require the phone opt-in.
-    File(config, "tool-plugins.json").writeText("""["arxiv"]""")
-    check(!openPlugins().permits("arxiv_pdf") && openPlugins().nativeTools().map { it.spec.name }.toSet() == phoneTools + tailscaleTools)
-    check(phoneTools.none(plugins::permits))
-    toggle("mika-phone", true)
+    check(plugins.permits("read_workspace"))
     val inFlight = openPlugins().nativeTools()
-    check(inFlight.map { it.spec.name }.toSet() == phoneTools + tailscaleTools)
+    check(inFlight.map { it.spec.name }.toSet() == phoneTools + expected.getValue("tailscale"))
     val localAssistant = plugins.assistantTools(AssistantToolExposure.LOCAL)
     val pairedAssistant = plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)
     check(localAssistant.registry.specs().map { it.name }.toSet().containsAll(phoneTools))
@@ -125,23 +96,14 @@ internal fun verifyToolPlugins(temp: File) {
     val previousDeclarations = org.json.JSONArray(com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(
         plugins.packages.tools() + plugins.nativeTools()).specs().map { it.toResponsesJson() })
     check(previousDeclarations.similar(org.json.JSONArray(localAssistant.registry.specs().map { it.toResponsesJson() })))
-    check(!plugins.permits("arxiv_pdf") && phoneTools.all(openPlugins()::permits))
     MikaRegistryContract.verify(config)
     val pendingWorkspace = WorkspaceTools({ com.mindtravel.reduction.runtime.permissions.WorkspaceGrant() }, {})
     plugins.registerNativeTools(pendingWorkspace)
-    val pendingStatus = pendingWorkspace.tools.single { it.spec.name == "mika_phone_status" }
-    toggle("mika-phone", false)
-    check(openPlugins().nativeTools().map { it.spec.name }.toSet() == phoneTools + tailscaleTools)
     check(pendingWorkspace.tools.map { it.spec.name }.toSet().containsAll(phoneTools))
-    for (tool in inFlight + pendingStatus + localAssistant.tools.filter { it.spec.name in phoneTools }) {
-        val failure = runCatching { tool.execute("{}") }.exceptionOrNull()
-        check(failure is com.mindtravel.reduction.runtime.loading.tool.ToolProblem && failure.code == "permission")
-    }
-    toggle("arxiv", true)
     val updates = java.util.concurrent.Executors.newFixedThreadPool(gazeIds.size)
     try {
         val switches = gazeIds.map { id ->
-            updates.submit<Boolean> { activeGaze(toggle(id, true)) == setOf(id) }
+            updates.submit<Boolean> { activeGaze(groupToggle(id, true)) == setOf(id) }
         }
         check(switches.all { it.get() })
         check(activeGaze(plugins.settings(JSONObject())).single() in gazeIds)
@@ -158,15 +120,10 @@ internal fun verifyToolPlugins(temp: File) {
     var calls = 0
     val native = plugins.guard(object : ChatTool {
         override val spec = ToolSpec("zhihu_cli","test",emptyList())
-        override fun execute(argumentsJson: String): String {
-            calls++
-            toggle("zhihu", false)
-            return "result after revocation"
-        }
+        override fun execute(argumentsJson: String): String { calls++; return "result" }
     })
-    check(runCatching { native.execute("{}") }.isFailure && calls == 1)
-    check(runCatching { native.execute("{}") }.isFailure && calls == 1)
-    check(runCatching { toggle("read_workspace", false) }.isFailure)
+    check(native.execute("{}") == "result" && calls == 1)
+    check(runCatching { groupToggle("read_workspace", false) }.isFailure)
     check(runCatching { plugins.settings(JSONObject().put("id","arxiv").put("enabled","false")) }.isFailure)
     check(plugins.publicCardPrivacy() == "redact-private")
     val privacy = desktopPublicPrivacy(plugins::publicCardPrivacy)
@@ -177,14 +134,13 @@ internal fun verifyToolPlugins(temp: File) {
     check(PublicCardPrivacy.hasMediaReference("<img data-asset=\"a_$attachment\">", attachment))
     check(PublicCardPrivacy.hasMediaReference("<img src=\"/card-media/file/$attachment\">", attachment))
     check(!PublicCardPrivacy.hasMediaReference("<p>media:${attachment}2</p>", attachment))
-    toggle("block-private", true)
+    groupToggle("block-private", true)
     val restored = openPlugins()
     check(restored.publicCardPrivacy() == "block-private")
     check(runCatching { privacy.project(original) }.isFailure)
     check(privacy.project("<p>public text</p>") == "<p>public text</p>")
-    check(runCatching { toggle("block-private", false) }.isFailure)
-    toggle("redact-private", true)
+    check(runCatching { groupToggle("block-private", false) }.isFailure)
+    groupToggle("redact-private", true)
     check(restored.publicCardPrivacy() == "redact-private")
     verifyCapabilityPackages(config)
-
 }

@@ -28,8 +28,7 @@
     "name": "屏幕圈画输入",
     "mark": "笔",
     "description": "在 Windows 桌宠中用数位笔圈出屏幕局部，落笔开始录音。配合「圈画批注」，点圈旁的确认键发送。",
-    "deviceProvider": "windows-pen",
-    "optIn": true
+    "deviceProvider": "windows-pen"
   },
   {
     "id": "tailscale",
@@ -38,7 +37,6 @@
     "description": "通过 Tailscale 连接电脑；只提供 SSH 路由配置，不经过 Reduction 云中继。",
     "classpathProvider": true,
     "deviceProvider": "tailscale",
-    "optIn": true,
     "tools": [
       "tailscale_status",
       "tailscale_config_read",

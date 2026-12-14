@@ -52,7 +52,6 @@ class PluginHost internal constructor(
                 if (plugin.tools.isNotEmpty()) item.put("tools", JSONArray(plugin.tools))
                 if (plugin.capabilities.isNotEmpty()) item.put("capabilities", JSONArray(plugin.capabilities.sorted()))
                 plugin.exclusiveGroup?.let { item.put("exclusiveGroup", it) }
-                if (!plugin.defaultEnabled && !item.optBoolean("builtIn")) item.put("optIn", true)
             } else if (base == null) {
                 array.put(JSONObject().put("id", plugin.id).put("kind", plugin.kind.name.lowercase())
                     .put("capabilities", JSONArray(plugin.capabilities.sorted()))

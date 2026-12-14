@@ -24,7 +24,6 @@
     "mark": "M",
     "description": "在 Android 上安装 Mika，配置模型并开启手机控制。在电脑上安装官方 Mika CLI，用 mika connect --device SERIAL 检查连接（SERIAL 为 ADB 序列号）。连接多台设备时，通过 ANDROID_SERIAL 指定目标。启用后可在桌面对话和工作区中交办手机任务、查询进度、答复或取消。",
     "setupUrl": "https://github.com/wangzan101/Mika/blob/v0.1.50/docs/computer.md",
-    "optIn": true,
     "tools": [
       "mika_phone_task",
       "mika_phone_status",
@@ -64,7 +63,6 @@
     "name": "小红书",
     "mark": "红",
     "description": "搜索、浏览首页和查看笔记详情。需要在本机扫码登录。",
-    "optIn": false,
     "tools": [
       "xhs_search_feeds",
       "xhs_list_feeds",
@@ -88,8 +86,49 @@
         "description": "查看小红书笔记详情。",
         "inputs": {
           "feed_id": "笔记 ID",
-          "xsec_token": "搜索结果中的笔记令牌"
+          "xsec_token": "搜索结果中的笔记令牌",
+          "picture_start": "从第几张配图开始看，默认 1，每次最多 4 张"
+        },
+        "optional": [
+          "picture_start"
+        ],
+        "integers": [
+          "picture_start"
+        ]
+      }
+    },
+    "mcpServer": {
+      "adapter": "xhs",
+      "methods": [
+        "search_feeds",
+        "list_feeds",
+        "get_feed_detail"
+      ],
+      "defaults": {},
+      "assets": [
+        {
+          "name": "server",
+          "file": "xhs/xiaohongshu-mcp-windows-amd64.exe",
+          "url": "https://github.com/xpzouying/xiaohongshu-mcp/releases/download/v2.8.0/xiaohongshu-mcp-windows-amd64.exe",
+          "sha256": "b687e45f5368c419b8657f93e3247bbec49cd6b11a71c6629b128365f53e54b2"
+        },
+        {
+          "name": "login",
+          "file": "xhs/xiaohongshu-login-windows-amd64.exe",
+          "url": "https://github.com/xpzouying/xiaohongshu-mcp/releases/download/v2.8.0/xiaohongshu-login-windows-amd64.exe",
+          "sha256": "d1038eca3624c9b308dc65eb25ccba5c047d7346613a54c52463e61dcd4f13a1"
         }
+      ],
+      "account": {
+        "mode": "login",
+        "files": {
+          "cookies": "cookies.json"
+        }
+      },
+      "localArguments": {
+        "get_feed_detail": [
+          "picture_start"
+        ]
       }
     }
   },
@@ -98,7 +137,6 @@
     "name": "MCP 回声",
     "mark": "声",
     "description": "用一句话测试桌面语音与工具的连接。",
-    "optIn": false,
     "tools": [
       "demo_echo"
     ],
@@ -110,6 +148,17 @@
           "message": "要回读的话"
         }
       }
+    },
+    "mcpServer": {
+      "methods": [
+        "echo"
+      ],
+      "defaults": {},
+      "launch": {
+        "type": "worker",
+        "module": "@modelcontextprotocol/server-everything",
+        "arguments": []
+      }
     }
   },
   {
@@ -117,7 +166,6 @@
     "name": "Outlook 邮件",
     "mark": "邮",
     "description": "查询邮件列表或读取一封邮件，需要先授权微软账号。",
-    "optIn": true,
     "tools": [
       "outlook_list_mail_messages",
       "outlook_get_mail_message"
@@ -135,6 +183,39 @@
           "messageId": "邮件 ID"
         }
       }
+    },
+    "mcpServer": {
+      "adapter": "outlook",
+      "methods": [
+        "list-mail-messages",
+        "get-mail-message"
+      ],
+      "defaults": {
+        "list-mail-messages": {
+          "top": 3,
+          "select": "id,subject,receivedDateTime"
+        }
+      },
+      "launch": {
+        "type": "worker",
+        "module": "@softeria/ms-365-mcp-server",
+        "arguments": [
+          "--read-only",
+          "--enabled-tools",
+          "^(list-mail-messages|get-mail-message)$"
+        ],
+        "environment": {
+          "MS365_MCP_TOKEN_CACHE_PATH": "account.tokenCache",
+          "MS365_MCP_SELECTED_ACCOUNT_PATH": "account.selectedAccount"
+        }
+      },
+      "account": {
+        "mode": "login",
+        "files": {
+          "tokenCache": "cache.json",
+          "selectedAccount": "account.json"
+        }
+      }
     }
   },
   {
@@ -142,7 +223,6 @@
     "name": "公众号订阅",
     "mark": "订",
     "description": "通过本机 TrendRadar 搜索已采集的订阅文章。",
-    "optIn": true,
     "tools": [
       "rss_search_rss",
       "rss_get_latest_rss"
@@ -159,6 +239,20 @@
         "method": "get_latest_rss",
         "description": "列出最新订阅文章。",
         "inputs": {}
+      }
+    },
+    "mcpServer": {
+      "methods": [
+        "search_rss",
+        "get_latest_rss"
+      ],
+      "defaults": {},
+      "launch": {
+        "type": "http",
+        "url": "http://127.0.0.1:3333/mcp"
+      },
+      "account": {
+        "mode": "connection"
       }
     }
   }

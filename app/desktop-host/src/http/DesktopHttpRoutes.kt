@@ -8,6 +8,7 @@ import com.mindtravel.reduction.app.desktophost.host.AccountHandler
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.McpInstallFailure
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
@@ -451,7 +452,10 @@ internal class DesktopHttpRoutes(
                 if (e.message == null) {
                     System.err.println("Orchestrator $action failed: ${e.javaClass.simpleName}, ${e.stackTrace.take(4).joinToString()}")
                 }
-                replyJson(exchange, 400, JSONObject().put("error", workspaceErrorMessage(e)).toString())
+                val body = JSONObject().put("error", workspaceErrorMessage(e))
+                val failure = sequenceOf(e, e.cause).filterIsInstance<McpInstallFailure>().firstOrNull()
+                failure?.url?.let { body.put("url", it) }
+                replyJson(exchange, 400, body.toString())
             }
         }
         val body = if (path == "/bridge/submitPictures" || path == "/bridge/submitVoice") {

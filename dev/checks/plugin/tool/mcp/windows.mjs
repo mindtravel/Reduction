@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtempSync, mkdirSync, readFileSync, rmSync} from 'node:fs';
 import {dirname, join} from 'node:path';
@@ -8,6 +8,11 @@ const local = process.env.LOCALAPPDATA;
 const {Node:node} = JSON.parse(readFileSync(join(local,'Reduction-beta','installation.json'),'utf8').replace(/^\uFEFF/,''));
 const shell = join(dirname(node),'..','..','shell','ReductionWorkspace.exe');
 const cli = join(local,'ReductionMCP','mcp.mjs');
+const root = new URL('../../../../../', import.meta.url);
+const catalog = JSON.parse(readFileSync(new URL('plugin/standard/ui/resources/plugins/tool-catalog.json',root),'utf8'));
+const demo = catalog.find(item => item.id === 'mcp-demo').mcpServer;
+const home = join(local,'ReductionMCP');
+const accounts = join(process.env.USERPROFILE,'.reduction-mcp-accounts');
 const base = mkdtempSync(join(local,'mcp-ticket-'));
 const work = join(base,'work'), cwd = join(work,'mcp-queries'), stateRoot = join(base,'state');
 async function request(op, fields) {
@@ -21,17 +26,22 @@ async function request(op, fields) {
   return out.trim();
 }
 try {
-  mkdirSync(cwd,{recursive:true});
-  mkdirSync(stateRoot);
-  await request('reconcile',{roots:[{path:work,writable:true,draftParent:true}],privatePaths:[]});
-  await request('register-draft',{cwd});
-  const invoke = (...args) => request('execute',{cwd,argv:[node,cli,...args],environment:{},
-    timeoutMs:35000,outputLimitBytes:65536,writable:[cwd],bin:join(stateRoot,'bin'),scratch:join(cwd,'.tmp')});
-  const result = await invoke('demo','echo',JSON.stringify({message:'ticket-echo'}));
-  assert.equal(result,'Echo: ticket-echo');
-  console.log(result);
+  const config = {home, probe:{path:join(accounts,'probe'),value:'account-isolation'},
+    servers:{demo:{...demo,id:'demo'}}};
+  const result = spawnSync(node,[cli],{
+    input:JSON.stringify({config,request:{action:'query',server:'demo',method:'echo',arguments:{message:'ticket-echo'}}}),
+    encoding:'utf8',timeout:35000,windowsHide:true
+  });
+  assert.equal(result.status,0,result.stdout+result.stderr);
+  const reply = JSON.parse(result.stdout.trim());
+  assert.equal(reply.text,'Echo: ticket-echo');
+  console.log(reply.text);
   if (process.argv.includes('--accounts')) {
-    const probe=join(process.env.USERPROFILE,'.reduction-mcp-accounts','probe');
+    mkdirSync(cwd,{recursive:true});
+    mkdirSync(stateRoot);
+    await request('reconcile',{roots:[{path:work,writable:true,draftParent:true}],privatePaths:[]});
+    await request('register-draft',{cwd});
+    const probe=join(accounts,'probe');
     assert.equal(readFileSync(probe,'ascii').trim(),'account-isolation');
     const code="try{require('node:fs').readFileSync(process.argv[1]);console.log('accessible')}catch(e){console.log(e.code)}";
     const denial=await request('execute',{cwd,argv:[node,'-e',code,probe],environment:{},

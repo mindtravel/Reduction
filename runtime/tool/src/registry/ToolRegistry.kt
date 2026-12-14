@@ -135,14 +135,16 @@ class ToolRegistry(
         val context = context
         if (context == null) {
             val outcome = executeWithOutcome(call.name, call.arguments, call.id, executionId, diagnostic, requestId)
-            val pictures = if (outcome.status == ToolExecution.Status.SUCCEEDED) pictures(call.name) else emptyList()
+            val pictures = if (outcome.status == ToolExecution.Status.SUCCEEDED)
+                outcome.pictures.ifEmpty { pictures(call.name) } else emptyList()
             return ToolResult(outcome, pictures, emptyList())
         }
         val invocation = ToolInvocation(executionId, requestId, call.id, call.name)
         return context.withInvocation(invocation) { active ->
             val outcome = executeWithOutcome(call.name, call.arguments, if (active.nestedCall) null else call.id,
                 executionId, diagnostic ?: context.binding.diagnostic, requestId)
-            val pictures = if (active.executed && outcome.status == ToolExecution.Status.SUCCEEDED) pictures(call.name) else emptyList()
+            val pictures = if (active.executed && outcome.status == ToolExecution.Status.SUCCEEDED)
+                outcome.pictures.ifEmpty { pictures(call.name) } else emptyList()
             val result = ToolResult(outcome, pictures, active.snapshots.toList())
             context.binding.recordOutcome?.invoke(invocation, result)
             result

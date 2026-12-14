@@ -236,7 +236,6 @@ async function main(){
         role.deepseek={model:'fixture-model',baseUrl:'http://127.0.0.1:'+model.address().port+'/'+name+'/v1',key:'fixture-key'};
       }
       assert(await saveSettings(h.call.bind(h), settings));
-      if (i === 0) await h.post('/chief/tool-plugins',{id:'mika-phone',enabled:true});
       await h.call('voiceStart',['fixture-'+name]);
       assert(await hostCards(h).put('card-'+name, 'test', 'fixture body '+name));
     }

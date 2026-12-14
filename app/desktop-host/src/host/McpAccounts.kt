@@ -3,164 +3,220 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 
-/** One attempt per local connection. Only a local user action can buy a new prompt. */
+/** One attempt per local connection, owned by the request that started it and gone when it ends. */
 internal class McpAccounts(
-    private val command: (String,String,CancelSignal) -> String,
-    private val observe: (String,String) -> Unit = { _,_ -> }
+    private val command: (String, String, CancelSignal) -> String,
+    private val observe: (String, String) -> Unit = { _, _ -> }
 ) {
-    private class Connection {
-        @Volatile var identity = "unknown"
-        @Volatile var health = "unknown"
-        @Volatile var generation = 0L
-        @Volatile var checked = 0L
-        var prompted = 0L
-        var attempt: Attempt? = null
-    }
-    private class Attempt(val generation:Long) {
+    private class Attempt(val id: String, val generation: Long) {
         val signal = CancelSignal()
         val result = CompletableFuture<String>()
         @Volatile var prompting = false
         var readers = 0
         var explicit = false
     }
-    private val connections = ConcurrentHashMap<String,Connection>()
-    private fun connection(id:String) = connections.computeIfAbsent(id) { Connection() }
+    private val lock = Any()
+    private val active = HashMap<String, Attempt>()
+    private val generations = HashMap<String, Long>()
+    private val prompted = HashMap<String, Long>()
     private val interaction = AtomicLong()
+
     fun foreground() { interaction.set(System.nanoTime()) }
-    fun generation(id:String) = connection(id).generation
-    fun close() { connections.keys.forEach(::invalidate) }
-    fun invalidate(id:String) {
-        val c=connection(id)
-        synchronized(c) {
-            c.generation++
-            c.checked=0
-            c.identity="unknown"
-            c.attempt?.signal?.cancel()
-            c.attempt?.result?.complete("changed")
-            c.attempt=null
+    fun generation(id: String): Long = synchronized(lock) { generations[id] ?: 0L }
+    fun close() {
+        val ids = synchronized(lock) { active.keys.toList() }
+        ids.forEach(::invalidate)
+    }
+    fun invalidate(id: String) {
+        synchronized(lock) {
+            generations[id] = (generations[id] ?: 0L) + 1
+            active.remove(id)?.let { attempt ->
+                attempt.signal.cancel()
+                attempt.result.complete("changed")
+            }
         }
     }
 
-    fun status(id:String):JSONObject {
-        val c=connection(id)
-        return synchronized(c) {
-            JSONObject().put("identity",c.identity).put("health",c.health)
-                .put("checked",c.checked).put("busy",c.attempt!=null)
-                .put("waiting",c.attempt?.prompting==true)
-        }
-    }
-    fun mark(id:String,health:String) {
-        val c=connection(id)
-        c.health=health
-        if(health!="ready") c.checked=0
-        if(health=="expired") c.identity="required"
+    fun status(id: String): JSONObject = synchronized(lock) {
+        val attempt = active[id]
+        JSONObject().put("identity", "unknown").put("health", "unknown")
+            .put("busy", attempt != null).put("waiting", attempt?.prompting == true)
     }
 
-    fun action(id:String,action:String):JSONObject {
-        if(action=="cancel") invalidate(id)
-        else if(action!="status") {
-            require(action in setOf("check","login","logout"))
-            if(action=="logout") invalidate(id)
-            begin(id,action,false)
+    fun action(id: String, action: String): JSONObject {
+        if (action == "cancel") {
+            invalidate(id)
+            return status(id)
         }
-        return status(id)
+        if (action == "status") return status(id)
+        require(action in setOf("check", "login", "logout"))
+        if (action == "logout") invalidate(id)
+        val state = try {
+            runAttempt(id, action, interactive = false, signal = CancelSignal()).state
+        } catch (_: Exception) {
+            "offline"
+        }
+        val identity = when (state) {
+            "ready", "completed" -> "ready"
+            "required" -> "required"
+            "cancelled" -> "cancelled"
+            "changed" -> "changed"
+            else -> "unknown"
+        }
+        val health = when (state) {
+            "offline", "failed" -> "offline"
+            "ready", "completed", "required" -> "ready"
+            else -> "unknown"
+        }
+        return JSONObject().put("identity", identity).put("health", health).put("busy", false).put("waiting", false)
     }
 
-    fun ensure(id:String,interactive:Boolean,signal:CancelSignal):Long {
+    fun ensure(id: String, interactive: Boolean, signal: CancelSignal): Long {
         signal.ensureActive()
-        val a=begin(id,"use",interactive)
-        try {
-          while(true) {
-            signal.ensureActive()
-            val state=try { a.result.get(150,TimeUnit.MILLISECONDS) } catch (_:TimeoutException) { continue }
-            if(generation(id)!=a.generation) throw ToolProblem("permission","连接已变化，请重新发起查询")
-            return when(state) {
-                "ready" -> a.generation
-                "required" -> throw ToolProblem("login_required","需要本人在桌面插件设置中登录，请勿重复调用")
-                "cancelled" -> throw ToolProblem("login_cancelled","登录已取消或超时，本次查询已结束")
-                "changed" -> throw ToolProblem("permission","账号或授权已变化，请重新确认")
-                else -> throw ToolProblem("unavailable","插件服务或浏览器无法连接，请在插件设置中检查连接")
-            }
-          }
-        } finally {
-            val c=connection(id)
-            synchronized(c) {
-                if(c.attempt===a && --a.readers==0 && !a.explicit) invalidate(id)
-            }
+        val outcome = runAttempt(id, "use", interactive, signal)
+        if (generation(id) != outcome.generation) throw ToolProblem("permission", "连接已变化，请重新发起查询")
+        return when (outcome.state) {
+            "ready" -> outcome.generation
+            "required" -> throw ToolProblem("login_required", "需要本人在桌面插件设置中登录，请勿重复调用")
+            "cancelled" -> throw ToolProblem("login_cancelled", "登录已取消或超时，本次查询已结束")
+            "changed" -> throw ToolProblem("permission", "账号或授权已变化，请重新确认")
+            else -> throw ToolProblem("unavailable", "插件服务或浏览器无法连接，请在插件设置中检查连接")
         }
     }
 
-    private fun begin(id:String,action:String,interactive:Boolean):Attempt {
-        val c=connection(id)
-        synchronized(c) {
-            c.attempt?.let {
-                if(action=="use") it.readers++ else if(action=="login") it.explicit=true
-                if(it.prompting) observe("AU07","Pending")
-                return it
+    private data class Outcome(val generation: Long, val state: String)
+
+    private fun runAttempt(id: String, action: String, interactive: Boolean, signal: CancelSignal): Outcome {
+        signal.ensureActive()
+        val attempt: Attempt
+        val owner: Boolean
+        synchronized(lock) {
+            val existing = active[id]
+            if (existing != null) {
+                if (action == "use") existing.readers++ else existing.explicit = true
+                if (existing.prompting) observe("AU07", "Pending")
+                attempt = existing
+                owner = false
+            } else {
+                val created = Attempt(id, generations[id] ?: 0L)
+                if (action == "use") created.readers++ else created.explicit = true
+                active[id] = created
+                attempt = created
+                owner = true
             }
-            val a=Attempt(c.generation)
-            if(action=="use" && c.identity=="ready" && c.checked>0 &&
-                System.currentTimeMillis()-c.checked in 0..30000) {
-                a.result.complete("ready")
-                return a
-            }
-            if(action=="use") a.readers++ else a.explicit=true
-            c.attempt=a
-            val turn=interaction.get()
-            // Do not run a blocking provider on a waiting caller’s common pool.
-            kotlin.concurrent.thread(name="mcp-account-$id",isDaemon=true) {
-                val state=runCatching { resolve(c,id,action,a,interactive,turn) }.getOrDefault("offline")
-                synchronized(c) {
-                    if(c.attempt!==a) return@thread
-                    c.attempt=null
-                    c.health=if(state=="offline") "offline" else "ready"
-                    if(state!="offline") c.identity=state
-                    c.checked=if(state=="ready") System.currentTimeMillis() else 0
-                    a.result.complete(state)
+        }
+        if (!owner) return Outcome(attempt.generation, awaitShared(attempt, action, signal))
+        val callerHook = signal.onCancel {
+            var cancelAttempt = false
+            synchronized(lock) {
+                if (action == "use" && attempt.readers > 0) attempt.readers--
+                if (active[id] === attempt && attempt.readers <= 0 && !attempt.explicit) {
+                    active.remove(id)
+                    cancelAttempt = true
                 }
             }
-            return a
+            if (cancelAttempt) {
+                attempt.signal.cancel()
+                attempt.result.complete("cancelled")
+            }
         }
+        var state = "offline"
+        try {
+            state = try {
+                resolve(id, action, attempt, interactive)
+            } catch (_: CancellationException) {
+                "cancelled"
+            } catch (_: Exception) {
+                "offline"
+            }
+        } finally {
+            callerHook.close()
+            synchronized(lock) {
+                if (active[id] === attempt) {
+                    active.remove(id)
+                    attempt.result.complete(state)
+                }
+            }
+        }
+        return Outcome(attempt.generation, attempt.result.getNow(state))
     }
 
-    private fun resolve(c:Connection,id:String,action:String,a:Attempt,interactive:Boolean,turn:Long):String {
-        fun run(op:String):String {
-            a.signal.ensureActive()
-            return command(id,op,a.signal)
+    private fun awaitShared(attempt: Attempt, action: String, signal: CancelSignal): String {
+        val wake = CompletableFuture<String>()
+        attempt.result.whenComplete { value, error ->
+            if (error != null) wake.completeExceptionally(error) else wake.complete(value)
         }
-        if(action=="logout") return run("logout")
-        val initial=run("check")
-        if(initial=="ready") { observe("AU01","Ready"); return initial }
-        if(initial!="required") { observe("AU03","Fault"); return initial }
-        observe("AU02","Needed")
-        synchronized(c) {
-            if(c.attempt!==a) return "changed"
-            c.identity="required"
-            if(action!="login" && (!interactive || turn==0L || turn==c.prompted ||
-                    System.nanoTime()-turn !in 0..TimeUnit.SECONDS.toNanos(90))) {
-                observe("AU05","Paused")
-                return "required"
+        val hook = signal.onCancel {
+            var cancelAttempt = false
+            synchronized(lock) {
+                if (action == "use" && attempt.readers > 0) attempt.readers--
+                if (active[attempt.id] === attempt && attempt.readers <= 0 && !attempt.explicit) {
+                    active.remove(attempt.id)
+                    cancelAttempt = true
+                }
             }
-            c.prompted=turn
-            a.prompting=true
-            observe("AU04","Pending")
+            if (cancelAttempt) {
+                attempt.signal.cancel()
+                attempt.result.complete("cancelled")
+            }
+            wake.complete("__cancelled")
         }
-        val login=run("login")
-        if(login=="failed" || login=="offline") { observe("AU06","Fault"); return "offline" }
-        if(login!="completed" || a.signal.isCancelled) { observe("AU09","End"); return "cancelled" }
-        observe("AU08","Verify")
-        val result=run("check")
-        when(result) {
-            "ready" -> observe("AU10","Ready")
-            "changed" -> observe("AU11","End")
-            "required" -> observe("AU13","Paused")
-            else -> observe("AU12","Fault")
+        val value = try {
+            try { wake.get() } catch (error: Exception) { throw error.cause ?: error }
+        } finally {
+            hook.close()
+        }
+        if (value == "__cancelled") signal.ensureActive()
+        return value
+    }
+
+    private fun resolve(id: String, action: String, attempt: Attempt, interactive: Boolean): String {
+        fun run(operation: String): String {
+            attempt.signal.ensureActive()
+            return command(id, operation, attempt.signal)
+        }
+        if (action == "logout") return run("logout")
+        val initial = run("check")
+        if (initial == "ready") {
+            observe("AU01", "Ready")
+            return initial
+        }
+        if (initial != "required") {
+            observe("AU03", "Fault")
+            return initial
+        }
+        observe("AU02", "Needed")
+        val turn = interaction.get()
+        val last = synchronized(lock) { prompted[id] }
+        if (action != "login" && (!interactive || turn == 0L || turn == last ||
+                System.nanoTime() - turn !in 0..TimeUnit.SECONDS.toNanos(90))) {
+            observe("AU05", "Paused")
+            return "required"
+        }
+        synchronized(lock) { prompted[id] = turn }
+        attempt.prompting = true
+        observe("AU04", "Pending")
+        val login = run("login")
+        if (login == "failed" || login == "offline") {
+            observe("AU06", "Fault")
+            return "offline"
+        }
+        if (login != "completed" || attempt.signal.isCancelled) {
+            observe("AU09", "End")
+            return "cancelled"
+        }
+        observe("AU08", "Verify")
+        val result = run("check")
+        when (result) {
+            "ready" -> observe("AU10", "Ready")
+            "changed" -> observe("AU11", "End")
+            "required" -> observe("AU13", "Paused")
+            else -> observe("AU12", "Fault")
         }
         return result
     }

@@ -1,212 +1,206 @@
-import {existsSync, readFileSync, unlinkSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
-import {spawn} from 'node:child_process';
-import {createServer} from 'node:net';
-import {randomBytes,createHash} from 'node:crypto';
-import {setTimeout as pause} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {getDefaultEnvironment} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {contentPictures} from './media.mjs';
 
-const home = import.meta.dirname;
-const accounts = join(process.env.USERPROFILE || process.env.HOME,'.reduction-mcp-accounts');
-const cookies = join(accounts,'xhs','cookies.json');
-const mailEnv = {
-  MS365_MCP_TOKEN_CACHE_PATH:join(accounts,'outlook','cache.json'),
-  MS365_MCP_SELECTED_ACCOUNT_PATH:join(accounts,'outlook','account.json')
-};
+const adapters = new Map();
+async function adapter(name) {
+  if (!adapters.has(name)) adapters.set(name, (await import('./adapters/' + name + '.mjs')).default);
+  return adapters.get(name);
+}
+
 // Windows restricted tokens cannot create Node's named child-process pipes.
 // The SDK's stream codec is bidirectional. Give it the worker's reversed streams.
-function local(pkg, argv=[],env={}) {
-  return () => {
-    const worker = new Worker(join(import.meta.dirname,'node_modules',pkg,'dist','index.js'), {
-      argv, stdin:true, stdout:true, stderr:true, env:{...getDefaultEnvironment(),...env}, execArgv:[]
-    });
-    worker.stderr.resume();
-    const transport = new StdioServerTransport(worker.stdout,worker.stdin);
-    worker.once('error',()=>{}); // exit also fires on startup errors
-    worker.once('exit',()=>transport.close());
-    return {transport, dispose:()=>worker.terminate()};
-  };
-}
-const http = (port,headers) => ({transport:new StreamableHTTPClientTransport(
-  new URL('http://127.0.0.1:' + port + '/mcp'), {
-    requestInit:{redirect:'error',headers}, fetch:(url,init)=>fetch(url,{...init,redirect:'error',
-      signal:AbortSignal.any([AbortSignal.timeout(20000), ...(init.signal ? [init.signal] : [])])})
-  }
-)});
-const read = path => JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
-const catalog = read(join(home,'tool-catalog.json')).filter(plugin=>plugin.mcp);
-const servers = Object.fromEntries(catalog.map(plugin=>[
-  plugin.id.slice(4),{plugin,tools:Object.values(plugin.mcp).map(item=>item.method)}
-]));
-const mailArgs = ['--read-only','--enabled-tools','^('+servers.outlook.tools.join('|')+')$'];
-const open = {
-  demo:local('@modelcontextprotocol/server-everything'),
-  outlook:local('@softeria/ms-365-mcp-server',mailArgs,mailEnv),
-  async xhs() {
-    // Each call owns its loopback service. No persistent listener or token on disk.
-    const cwd = join(home,'xhs');
-    const binary = join(cwd,'xiaohongshu-mcp-windows-amd64.exe');
-    if (createHash('sha256').update(readFileSync(binary)).digest('hex') !==
-        'b687e45f5368c419b8657f93e3247bbec49cd6b11a71c6629b128365f53e54b2') throw Error();
-    const listener = createServer();
-    await new Promise((resolve,reject)=>listener.once('error',reject).listen(0,'127.0.0.1',resolve));
-    const {port} = listener.address();
-    await new Promise(resolve=>listener.close(resolve));
-    const token = randomBytes(32).toString('hex');
-    const child = spawn(binary,['-port','127.0.0.1:'+port],{
-      cwd,stdio:'ignore',windowsHide:true,env:{...getDefaultEnvironment(),AUTH_TOKEN:token,COOKIES_PATH:cookies}
-    });
-    const closed = new Promise(resolve=>child.once('close',resolve));
-    child.on('error',()=>{});
-    const dispose = async()=>{ child.kill(); await closed; };
-    try {
-      for (let attempt=0; attempt<60 && child.exitCode===null; attempt++) {
-        await pause(100);
-        const ready = await fetch('http://127.0.0.1:'+port+'/',{
-          redirect:'error',signal:AbortSignal.timeout(500)
-        }).catch(()=>null);
-        if (ready && child.exitCode===null) {
-          await ready.body?.cancel();
-          const headers={Authorization:'Bearer '+token};
-          const status=async()=>{
-            const res=await fetch('http://127.0.0.1:'+port+'/api/v1/login/status',
-              {headers,redirect:'error',signal:AbortSignal.timeout(25000)});
-            if(!res.ok) return 'offline';
-            const {data,success}=await res.json();
-            if(!success || typeof data?.is_logged_in!=='boolean') return 'offline';
-            return data.is_logged_in?'ready':'required';
-          };
-          return {...http(port,headers),status,dispose};
-        }
-      }
-      throw Error();
-    } catch (error) { await dispose(); throw error; }
-  },
-  rss:()=>http(3333)
-};
-// A manual invocation observes the desktop's existing plugin preferences too.
-function enabled(id) {
-  try {
-    const {ConfigDir} = read(join(process.env.LOCALAPPDATA,'Reduction-beta','installation.json'));
-    const path = join(ConfigDir,'tool-plugins.json');
-    const overrides = existsSync(path) ? read(path) : [];
-    const {plugin} = servers[id];
-    return Array.isArray(overrides) && overrides.includes(plugin.id) === !!plugin.optIn;
-  } catch { return false; }
-}
-// Only return coarse evidence. Login pages, token caches and provider output stay local.
-async function account(id,action) {
-  if (!['check','login','logout'].includes(action)) return 'failed';
-  if (readFileSync(join(accounts,'probe'),'ascii').trim()!=='account-isolation') return 'offline';
-  if (id==='xhs') {
-    if(action==='logout') {
-      if(existsSync(cookies)) unlinkSync(cookies);
-      return 'required';
-    }
-    if(action==='check') {
-      if(!existsSync(cookies)) return 'required';
-      const session=await open.xhs();
-      try {return await session.status();} finally {await session.dispose();}
-    }
-    const cwd=join(accounts,'xhs');
-    const binary=join(home,'xhs','xiaohongshu-login-windows-amd64.exe');
-    if(createHash('sha256').update(readFileSync(binary)).digest('hex')!==
-        'd1038eca3624c9b308dc65eb25ccba5c047d7346613a54c52463e61dcd4f13a1') return 'failed';
-    const child=spawn(binary,[],{cwd,stdio:'ignore',windowsHide:true,
-      env:{...getDefaultEnvironment(),COOKIES_PATH:cookies}});
-    return await new Promise(resolve=>{
-      child.once('error',()=>resolve('failed'));
-      child.once('close',code=>resolve(code===0?'completed':code===2?'failed':'cancelled'));
-    });
-  }
-  if(id==='outlook') {
-    if(action==='check'&&!existsSync(mailEnv.MS365_MCP_TOKEN_CACHE_PATH)) return 'required';
-    const flags=action==='login'?['--login','--auth-browser']:action==='check'?['--verify-login']:['--logout'];
-    const child=spawn(process.execPath,[join(home,'node_modules/@softeria/ms-365-mcp-server/dist/index.js'),...mailArgs,...flags],
-      {cwd:join(accounts,'outlook'),windowsHide:true,stdio:['ignore','pipe','ignore'],env:{...getDefaultEnvironment(),...mailEnv}});
-    let output='';
-    child.stdout.on('data',chunk=>{ if(output.length<65536) output+=chunk; });
-    const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);});
-    if(code!==0) return action==='login'?'cancelled':'offline';
-    if(action!=='check') return action==='login'?'completed':'required';
-    const status=JSON.parse(output);
-    return status.success?'ready':/no token|interaction_required|invalid_grant|not logged/i.test(status.message)?'required':'offline';
-  }
-  return 'failed';
+function workerTransport(home, launch) {
+  const environment = {...getDefaultEnvironment()};
+  for (const [name, source] of Object.entries(launch.environment || {})) environment[name] = source;
+  const worker = new Worker(join(home, 'node_modules', launch.module, launch.entry || 'dist/index.js'), {
+    argv: launch.arguments || [], stdin: true, stdout: true, stderr: true,
+    env: environment, execArgv: []
+  });
+  worker.stderr.resume();
+  const transport = new StdioServerTransport(worker.stdout, worker.stdin);
+  worker.once('error', () => {});
+  worker.once('exit', () => transport.close());
+  return {transport, dispose: () => worker.terminate()};
 }
 
-const [id, name, ...args] = process.argv.slice(2);
-const emit = code => console.error(code);
-async function query() {
-  if (!id) {
-    for (const [key, server] of Object.entries(servers))
-      console.log(key, enabled(key) ? 'on' : 'off', server.tools.join(' '));
-    return;
+function httpTransport(url) {
+  return {
+    transport: new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: {redirect: 'error'},
+      fetch: (target, init) => fetch(target, {
+        ...init, redirect: 'error',
+        signal: AbortSignal.any([AbortSignal.timeout(20000), ...(init.signal ? [init.signal] : [])])
+      })
+    }),
+    dispose: async () => {}
+  };
+}
+
+async function openSession(server, context) {
+  if (server.adapter) {
+    const selected = await adapter(server.adapter);
+    if (selected.open) return selected.open({server, declaration: server, context});
   }
-  if (name?.startsWith('@') && ['xhs','outlook'].includes(id)) {
-    if(name!=='@logout'&&!enabled(id)) return console.log('disabled');
-    return console.log(await account(id,name.slice(1)).catch(()=>'offline'));
+  const launch = server.launch;
+  if (!launch) throw Error('missing launch');
+  if (launch.type === 'worker') {
+    const environment = {};
+    for (const [name, source] of Object.entries(launch.environment || {})) {
+      environment[name] = source.startsWith('account.') ? server.account.files[source.slice(8)] : source;
+    }
+    return workerTransport(context.home, {...launch, environment});
   }
-  if (!Object.hasOwn(servers,id) || !enabled(id) || (name && !(name==='@check' && id==='rss') && !servers[id].tools.includes(name))) {
-    emit('M03');
-    process.exitCode = 1;
-    return;
-  }
-  const client = new Client({name:'reduction',version:'1.0.0'});
+  if (launch.type === 'http') return httpTransport(launch.url);
+  throw Error('unknown launch');
+}
+
+async function connect(server, context) {
+  const client = new Client({name: 'reduction', version: '1.0.0'});
   let session;
-  const options = {timeout:15000, signal:AbortSignal.timeout(30000)};
-  let failure = 'M04';
+  const options = {timeout: 15000, signal: AbortSignal.timeout(30000)};
   try {
-    process.chdir(import.meta.dirname);
-    session = await open[id]();
-    await client.connect(session.transport,options);
+    session = await openSession(server, context);
+    await client.connect(session.transport, options);
     const available = [];
     let cursor;
     do {
-      const page = await client.listTools({cursor},options);
-      available.push(...page.tools.filter(t=>servers[id].tools.includes(t.name)));
+      const page = await client.listTools({cursor}, options);
+      available.push(...page.tools.filter(tool => server.methods.includes(tool.name)));
       cursor = page.nextCursor;
     } while (cursor && !options.signal.aborted);
-    if (!available.some(tool=>!name || name==='@check' || tool.name===name) || !enabled(id)) throw Error();
-    emit('M01');
-    failure = 'M05';
-    if (name==='@check' && id==='rss') {
-      console.log('ready');
-    } else if (!name) {
-      console.log(JSON.stringify(available.map(({name,inputSchema})=>({name,inputSchema}))));
-    } else {
-      const input = args[0] === '-' ? await process.stdin.toArray().then(parts=>Buffer.concat(parts).toString()) : args.join(' ');
-      const params=JSON.parse(input || '{}');
-      const first=id==='xhs' && name==='get_feed_detail' ? params.picture_start ?? 1 : 1;
-      if (id==='xhs' && name==='get_feed_detail') delete params.picture_start;
-      const result = await client.callTool({name,arguments:params},undefined,options);
-      const text = result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n');
-      const media = process.env.REDUCTION_TOOL_MEDIA==='1';
-      if (result.isError || (!text && !(media && result.content?.some(item=>item.type==='image'))) || !enabled(id)) {
-        if (result.isError && /未登录|请先登录|登录过期|interaction_required|invalid_grant|not logged in/i.test(text||'')) failure='AUTH_REQUIRED';
-        throw Error();
-      }
-      const body=text.slice(0,32000) + (text.length>32000 ? '\n[内容已截断]' : '');
-      if (!media) console.log(body);
-      else {
-        const {mediaReply}=await import('./media.mjs');
-        const reply=await mediaReply(id,name,result.content,body,first);
-        if (!enabled(id)) throw Error();
-        console.log(reply);
-      }
-    }
-    emit('M02');
-  } catch {
-    emit(failure);
-    process.exitCode = 1;
-  } finally {
-    if (session?.transport.sessionId) await session.transport.terminateSession().catch(()=>{});
-    await client.close().catch(()=>{});
+    return {client, session, available, options};
+  } catch (error) {
+    if (session?.transport?.sessionId) await session.transport.terminateSession().catch(() => {});
+    await client.close().catch(() => {});
     await session?.dispose?.();
+    throw error;
   }
 }
-await query();
+
+async function close(session) {
+  if (session?.session?.transport?.sessionId) await session.session.transport.terminateSession().catch(() => {});
+  await session?.client?.close().catch(() => {});
+  await session?.session?.dispose?.();
+}
+
+function reply(value, code = 0) {
+  process.stdout.write(JSON.stringify(value) + '\n');
+  process.exitCode = code;
+}
+
+async function query(request, config) {
+  const server = config.servers?.[request.server];
+  const events = [];
+  if (!server || !request.method || !server.methods?.includes(request.method)) {
+    return reply({ok: false, events: ['M03'], code: 'M03'}, 1);
+  }
+  let connected;
+  let failure = 'M04';
+  try {
+    connected = await connect(server, {home: config.home, config});
+    if (!connected.available.some(tool => tool.name === request.method)) throw Error('missing tool');
+    events.push('M01');
+    failure = 'M05';
+    const modelArgs = {...(server.defaults?.[request.method] || {}), ...(request.arguments || {})};
+    const args = {...modelArgs};
+    for (const key of server.localArguments?.[request.method] || []) delete args[key];
+    const result = await connected.client.callTool({name: request.method, arguments: args}, undefined, connected.options);
+    const selected = server.adapter ? await adapter(server.adapter) : null;
+    let output = {pictures: contentPictures(result.content), textSuffix: ''};
+    if (selected?.result) {
+      output = await selected.result({
+        server, declaration: server, method: request.method, arguments: modelArgs,
+        content: result.content || [], context: {home: config.home, config}
+      });
+    }
+    let text = (result.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n');
+    const pictures = output.pictures || [];
+    if (result.isError || (!text && pictures.length === 0)) throw Error('empty result');
+    text = text.slice(0, 32000) + (text.length > 32000 ? '\n[内容已截断]' : '') + (output.textSuffix || '');
+    events.push('M02');
+    return reply({ok: true, events, text, pictures});
+  } catch {
+    return reply({ok: false, events: [...events, failure], code: failure}, 1);
+  } finally {
+    await close(connected);
+  }
+}
+
+async function list(request, config) {
+  const server = config.servers?.[request.server];
+  if (!server) return reply({ok: false, code: 'M03'}, 1);
+  let connected;
+  try {
+    connected = await connect(server, {home: config.home, config});
+    return reply({ok: true, tools: connected.available.map(({name, inputSchema}) => ({name, inputSchema}))});
+  } catch {
+    return reply({ok: false, code: 'M04'}, 1);
+  } finally {
+    await close(connected);
+  }
+}
+
+async function account(request, config) {
+  const server = config.servers?.[request.server];
+  if (!server?.account) return reply({ok: false, state: 'failed'}, 1);
+  const operation = request.operation;
+  if (!['check', 'login', 'logout'].includes(operation)) return reply({ok: false, state: 'failed'}, 1);
+  const probe = config.probe;
+  try {
+    if (!probe || readFileSync(probe.path, 'ascii').trim() !== probe.value) return reply({ok: true, state: 'offline'}, 1);
+  } catch {
+    return reply({ok: true, state: 'offline'}, 1);
+  }
+  if (server.account.mode === 'connection') {
+    if (operation !== 'check') return reply({ok: false, state: 'failed'}, 1);
+    let connected;
+    try {
+      connected = await connect(server, {home: config.home, config});
+      return reply({ok: true, state: 'ready'});
+    } catch {
+      return reply({ok: true, state: 'offline'}, 1);
+    } finally {
+      await close(connected);
+    }
+  }
+  if (!server.adapter) return reply({ok: false, state: 'failed'}, 1);
+  try {
+    const selected = await adapter(server.adapter);
+    if (!selected.account) return reply({ok: false, state: 'failed'}, 1);
+    const state = await selected.account({server, declaration: server, operation, context: {home: config.home, config}});
+    const known = ['ready', 'offline', 'required', 'completed', 'cancelled', 'failed', 'changed'];
+    const value = known.includes(state) ? state : 'offline';
+    return reply({ok: value !== 'offline' && value !== 'failed', state: value}, value === 'offline' || value === 'failed' ? 1 : 0);
+  } catch {
+    return reply({ok: true, state: 'offline'}, 1);
+  }
+}
+
+async function main() {
+  let document;
+  try {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    document = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return reply({ok: false, code: 'invalid_request'}, 1);
+  }
+  const config = document.config || {};
+  const request = document.request || {};
+  try {
+    if (request.action === 'query') return await query(request, config);
+    if (request.action === 'list') return await list(request, config);
+    if (request.action === 'account') return await account(request, config);
+    return reply({ok: false, code: 'invalid_request'}, 1);
+  } catch {
+    return reply({ok: false, code: request.action === 'query' ? 'M04' : 'invalid_request'}, 1);
+  }
+}
+
+await main();

@@ -23,7 +23,6 @@ const labels = {
   PEN03: '收到对应答复',
   PEN04: '转写失败',
   PEN05: '保留原图并补字',
-  PEN06: '缺少已启用的设备或 Skill',
 };
 
 // Valid mono PCM16. The loopback ASR recognises this fixture by its bytes.
@@ -135,7 +134,6 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
     await savedApi.saveAudio(host.post.bind(host),origin,'synthetic-voice-key');
     const annotation = request => host.post('/pet/annotation', request);
     const available = () => annotation({action:'available'});
-    const enable = (id, enabled) => host.post('/chief/tool-plugins', {id, enabled});
     const setAutoStart = autoStart => host.post('/chief/tool-plugins', {id:deviceId, autoStart});
     const penSettings = async () => {
       const catalog = await host.post('/chief/tool-plugins', {});
@@ -163,34 +161,14 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
       return seen.length === count;
     }, 'image + text at model');
 
-    assert.deepEqual(await available(), {enabled:false, autoStart:false}, 'A fresh profile must opt in');
-    await assert.rejects(setAutoStart(true), /HTTP 4\d\d/);
-    assert.equal((await penSettings()).autoStart, false, 'A missing plugin must block auto-start');
-    for (const [on, off] of [[deviceId, skillId], [skillId, deviceId]]) {
-      await enable(on, true);
-      await enable(off, false);
-      assert.equal((await annotation({action:'available'})).enabled, false);
-      await assert.rejects(confirm(randomUUID()), /HTTP 403/);
-      assert.equal(asrCalls, 0);
-      assert.equal(seen.length, 0);
-      traces.push([{event:'PEN06', state:'Denied'}]);
-    }
-    await enable(deviceId, true);
-    await enable(skillId, true);
     assert.deepEqual(await available(), {enabled:true, autoStart:false});
+    assert.equal((await penSettings()).autoStart, false);
     await setAutoStart(true);
     assert.deepEqual(await available(), {enabled:true, autoStart:true});
     assert.equal((await penSettings()).autoStart, true);
     await host.close();
     host = await openHost();
     assert.deepEqual(await available(), {enabled:true, autoStart:true}, 'Auto-start must survive host restart');
-    for (const id of [deviceId, skillId]) {
-      await enable(id, false);
-      assert.deepEqual(await available(), {enabled:false, autoStart:false});
-      await enable(id, true);
-      assert.deepEqual(await available(), {enabled:true, autoStart:false}, 'Revocation must require a new opt-in');
-      await setAutoStart(true);
-    }
     await setAutoStart(false);
     assert.deepEqual(await available(), {enabled:true, autoStart:false}, 'Manual annotation must stay available');
     assert.equal(asrCalls, 0);
@@ -245,7 +223,7 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
     assert.deepEqual(machine.verifyCoverage(traces).sort(), Object.keys(labels).sort());
     assert.throws(() => machine.verifyTrace([{event:'PEN04',state:'Sent'}]), /PEN04/);
     assert.equal(providerError, undefined);
-    console.log('PASS ' + seen.length + ' correlated annotations, ' + asrCalls + ' ASR calls, PEN01–PEN06, PNG ' +
+    console.log('PASS ' + seen.length + ' correlated annotations, ' + asrCalls + ' ASR calls, PEN01–PEN05, PNG ' +
       createHash('sha256').update(png).digest('hex'));
   } finally {
     if (host) await host.close();
