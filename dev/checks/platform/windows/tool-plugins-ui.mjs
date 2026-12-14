@@ -321,9 +321,6 @@ export async function verifyToolPlugins(firstHost, restart) {
         if (selection) phonePrivacy=selection;
         return request.respond({contentType:'application/json',body:JSON.stringify({result:phonePrivacy})});
       }
-      if(request.url().endsWith('/bridge/getPetLongPressSettings')) {
-        return request.respond({contentType:'application/json', body:JSON.stringify({result:JSON.stringify({selected:'',options:[]})})});
-      }
       if(request.url().endsWith('/desktop.js')){
         const code=await (await fetch(request.url())).text();
         const marker="document.documentElement.classList.add('desktop-client');";

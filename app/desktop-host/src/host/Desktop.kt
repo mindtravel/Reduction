@@ -81,10 +81,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.http.ModelHttp
-import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
-import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
-import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.sun.net.httpserver.HttpExchange
@@ -643,34 +640,8 @@ class Desktop(
      * Dictation: what was said, as one would have written it. It is not part of the conversation — no
      * history, no cards, no tools — and nothing in it is answered.
      */
-    private fun tidy(settings: AppSettings, spoken: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): String {
-        require(!settings.missingAssistantApi) { "请先配置助手的对话模型" }
-        val written = StringBuilder()
-        val api = settings.assistantApi
-        val messages = listOf(ChatMessage(Role.SYSTEM, DICTATION), ChatMessage(Role.USER, spoken))
-        routingGateway.stream(
-            ChatRequest(
-                apiKey = api?.key.orEmpty(),
-                model = settings.assistantModel,
-                messages = messages,
-                tools = emptyList(),
-                temperature = 0.2,
-                modelPlugin = settings.assistantProfile,
-                apiBase = api?.baseUrl.orEmpty(),
-                pluginOptions = api?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions(),
-                diagnostic = diagnostic,
-                diagnosticSources = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.snapshot(messages,
-                    "dictation_assembly", diagnostic?.traceId ?: "dictation")
-            )
-        ) { event ->
-            when (event) {
-                is ChatStreamEvent.Content -> written.append(event.text)
-                is ChatStreamEvent.Failure -> throw IllegalStateException(event.message)
-                else -> Unit
-            }
-        }
-        return written.toString().trim().replace(Regex("\\s*\\n+\\s*"), " ")
-    }
+    private fun tidy(settings: AppSettings, spoken: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): String =
+        com.mindtravel.reduction.runtime.model.tidyDictation(routingGateway, settings, DICTATION, spoken, diagnostic)
 
     private val approvals = ConcurrentHashMap<String, (Boolean) -> Unit>()
     private val approvalIds = AtomicLong()
@@ -815,7 +786,8 @@ class Desktop(
         const val SAMPLE_RATE = 24_000
 
         /** What the model is asked to do with a dictation. */
-        val DICTATION get() = com.mindtravel.reduction.plugin.skill.PromptPack.resource("workflow/dictation").body
+        val DICTATION get() = com.mindtravel.reduction.plugin.skill.PromptPack.resource(
+            com.mindtravel.reduction.runtime.model.DICTATION_PROMPT_ID).body
 
     }
 }

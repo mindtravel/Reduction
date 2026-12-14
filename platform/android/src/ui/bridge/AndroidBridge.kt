@@ -23,9 +23,7 @@ class AndroidBridge(
     private val alarms: com.mindtravel.reduction.plugin.standard.tasks.MemoReminders,
     private val manageCapabilities: (String) -> String,
     private val manageMika: (String) -> String,
-    private val journal: PersonalLog,
-    private val petLongPressSettings: () -> String,
-    private val savePetLongPress: (String) -> Boolean
+    private val journal: PersonalLog
 ) {
     @JavascriptInterface
     fun loadAppearance(): String = settings.loadAppearance()
@@ -49,12 +47,6 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun modelSettingsConflict(raw: String): String = settings.modelSettingsConflict(raw)
-
-    @JavascriptInterface
-    fun getPetLongPressSettings(): String = petLongPressSettings()
-
-    @JavascriptInterface
-    fun setPetLongPress(action: String): Boolean = savePetLongPress(action)
 
     @JavascriptInterface
     fun loadHistory(): String = settings.loadHistory()

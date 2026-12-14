@@ -113,7 +113,6 @@ function installHost({settings,skin,desktop,activity}) {
   publicCardPrivacy:()=> 'redact-private',capabilitySettings:raw=>JSON.stringify(catalog(JSON.parse(raw))),
   serviceSettings:raw=>JSON.stringify(service(JSON.parse(raw))),
   mikaPhoneSettings:()=>JSON.stringify({enabled:false,configured:false,baseUrl:''}),
-  getPetLongPressSettings:()=> '{"selected":"","options":[]}',
   taskRead:(id)=>setTimeout(()=>window.Native?.onTaskRead(id,'{"value":[]}'),0)};
  if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{state.media++;return Promise.reject(Error('Real media is prohibited in this fixture'));};
  localStorage.setItem('reduction.skin',skin);localStorage.setItem('reduction.lang','zh');
