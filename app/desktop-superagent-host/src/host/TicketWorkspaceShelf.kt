@@ -66,8 +66,7 @@ internal class TicketWorkspaceShelf(
                 requested[trigger] = parsed.getOrDefault(emptyList())
                 stage(trigger, requested.getValue(trigger))
             }
-            decision.remove("workspaces")
-            delegated.put(decision)
+            delegated.put(engineDecision(decision))
         }
         val raw = if (delegated.length() == 0) null
             else wrapped.execute(call.copy(arguments = arguments.put("decisions", delegated).toString()),
@@ -99,6 +98,8 @@ internal class TicketWorkspaceShelf(
         }
         for (result in byTrigger.values) merged.put(result)
         val body = (output ?: JSONObject()).put("results", merged)
+        if (merged.length() > 0 && (0 until merged.length()).all { merged.getJSONObject(it).has("refused") })
+            return HarnessToolResult(body.toString(), false, "route_refused")
         return raw?.copy(text = body.toString()) ?: HarnessToolResult(body.toString(), true)
     }
 
@@ -128,13 +129,19 @@ internal class TicketWorkspaceShelf(
     private fun refusal(trigger: String, reason: String) =
         JSONObject().put("trigger_id", trigger).put("kind", "accept").put("refused", reason)
 
-    /** The field is host-owned: the wrapped engine never receives it. */
+    /** The engine appends the stable ticket id. */
+    private fun engineDecision(item: JSONObject): JSONObject {
+        item.remove("workspaces")
+        if (item.optString("kind") == "accept") item.put("worktree_name", "ticket")
+        return item
+    }
+
     private fun strip(call: ToolCall): ToolCall {
         if (call.name != ROUTE && call.name != NOTE) return call
         val arguments = runCatching { JSONObject(call.arguments) }.getOrNull() ?: return call
         val decisions = arguments.optJSONArray("decisions")
         if (decisions != null) for (index in 0 until decisions.length())
-            decisions.getJSONObject(index).remove("workspaces")
+            engineDecision(decisions.getJSONObject(index))
         arguments.remove("add_workspaces")
         return call.copy(arguments = arguments.toString())
     }
@@ -146,6 +153,7 @@ internal class TicketWorkspaceShelf(
         val properties = parameters.getJSONObject("properties")
         if (decisions) {
             val item = properties.getJSONObject("decisions").getJSONObject("items")
+            item.getJSONObject("properties").remove("worktree_name")
             item.getJSONObject("properties").put("workspaces", JSONObject().put("type", "array")
                 .put("description", "accept：这张工单涉及的工作区名，第一个是主工作区；省略或空数组表示与文件夹无关。")
                 .put("items", JSONObject().put("type", "string")))

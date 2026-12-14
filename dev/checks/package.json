@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "compare:harness": "node app/desktop-superagent-host/harness-replay.mjs",
+    "test:task-progress": "node plugin/standard/ui/task-progress.mjs",
     "test:components": "node --test integration/test-components.test.mjs",
     "preview": "node plugin/standard/ui/run.js && node plugin/standard/ui/card-first-click.mjs",
     "test:ui": "node integration/ui-pipeline.mjs",

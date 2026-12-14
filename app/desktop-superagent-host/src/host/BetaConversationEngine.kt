@@ -8,6 +8,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.receiveConversation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.withdrawsPrevious
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -48,7 +50,7 @@ internal class BetaConversationRuntime(
  *
  * Before the prompt it records the user message as one engine trigger carrying only its own
  * thread, so the engine never hands the message to a running ticket on its own. The prompt lists
- * the open tickets as facts; only the master's orchestrator_route decides their fate. No
+ * the open tickets as facts. An explicit withdrawal invalidates the prior request on intake. No
  * evaluation pass is requested: the stored trigger is removed from the thread's pending list in
  * the same command.
  */
@@ -60,6 +62,19 @@ internal class BetaConversationEngine(
     private val diagnostics: DiagnosticLog? = null,
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
+    override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String) {
+        if (relay == null || origin.attachments.isNotEmpty() || !withdrawsPrevious(text) ||
+            origin.libraryId != previous.libraryId || origin.conversationId != previous.conversationId) return
+        val runtime = open()
+        val workspace = runtime.workspace ?: return
+        workspace.command {
+            val prior = betaUserTrigger(workspace,previous,"").id
+            if (workspace.store.triggers.get(prior) != null) workspace.quietly {
+                record(workspace,betaUserTrigger(workspace, origin, text.trim()),prior)
+            }
+        }.get()
+    }
+
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
         val userMessage = request.messages.lastOrNull { it.role == Role.USER }
         val text = userMessage?.content?.trim().orEmpty()
@@ -85,11 +100,11 @@ internal class BetaConversationEngine(
         }
         val origin = request.origin
         val prompt = if (origin != null && workspace != null && relay != null) {
-            val message = try { receive(runtime, workspace, origin, text) } catch (failure: Throwable) {
+            val message = try { receive(workspace, origin, text) } catch (failure: Throwable) {
                 callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
                 return
             }
-            betaPrompt(message.first, message.second, runtime.workspaces)
+            betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress)
         } else text
         relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
         if (relay != null) runThroughRelay(runtime, relay, request, prompt, images, callbacks)
@@ -97,22 +112,26 @@ internal class BetaConversationEngine(
     }
 
     /** One quiet engine command: receive, keep the trigger out of eval, and read the open tickets. */
-    private fun receive(runtime: BetaConversationRuntime, workspace: WorkspaceRuntime,
+    private fun receive(workspace: WorkspaceRuntime,
                         origin: DispatchOrigin, text: String): Pair<Trigger, List<Ticket>> {
         return workspace.command {
             workspace.quietly {
                 val trigger = betaUserTrigger(workspace, origin, text)
-                workspace.engine.receive(trigger)
-                val stored = workspace.store.triggers.get(trigger.id) ?: trigger
-                val key = threadKey(stored.threads.first())
-                workspace.store.atomic {
-                    workspace.store.threads.get(key)?.let { thread ->
-                        if (thread.pending.remove(stored.id)) workspace.store.threads.save(thread)
-                    }
-                }
-                stored to betaOpenTickets(workspace)
+                record(workspace,trigger) to betaOpenTickets(workspace)
             }
         }.get()
+    }
+
+    private fun record(workspace: WorkspaceRuntime, trigger: Trigger, previous: String? = null): Trigger {
+        workspace.store.receiveConversation(workspace.engine, trigger, previous)
+        val stored = workspace.store.triggers.get(trigger.id) ?: trigger
+        val key = threadKey(stored.threads.first())
+        workspace.store.atomic {
+            workspace.store.threads.get(key)?.let { thread ->
+                if (thread.pending.remove(stored.id)) workspace.store.threads.save(thread)
+            }
+        }
+        return stored
     }
 
     private fun runThroughRelay(runtime: BetaConversationRuntime, relay: BetaConversationRelay,

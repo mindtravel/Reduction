@@ -9,6 +9,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.triggerCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.requireCurrentRequest
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
@@ -51,7 +52,10 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
         }
         host.effects.handle(EffectKind.delivery,EffectOptions(limit={if(host.paused())0 else 4},quiet=true)) { payload,_->deliverQueued(payload.getString("ticketId")) }
     }
-    fun prepare(ticket:Ticket,outcome:Outcome.Accept):Ticket = ticket.copy(execution=ticketExecution(ticket,outcome,host.settings(),host.stateDirectory))
+    fun prepare(ticket:Ticket,outcome:Outcome.Accept):Ticket {
+        host.store.requireCurrentRequest(ticket)
+        return ticket.copy(execution=ticketExecution(ticket,outcome,host.settings(),host.stateDirectory))
+    }
     override fun start(ticket:Ticket,assignment:Assignment) {
         host.effects.enqueue(EffectKind.launch,assignment.id,JSONObject().put("ticketId",ticket.id).put("assignmentId",assignment.id))
     }
@@ -83,6 +87,7 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
         val workspace=ticket.execution?.directory.orEmpty()
         val sessionId=workerSessionId(ticket.id)
         return host.directories.exists(workspace).thenComposeAsync({exists->
+            if(!current())return@thenComposeAsync completedExecutor(Unit)
             if (exists) host.directories.verifyExisting(workspace, host.lifetime)
             else host.directories.prepare(workspace, host.settings().executor.prepare.trim(), host.environment(ticket), host.lifetime, timing.prepareTimeoutMs)
         },host.control).thenComposeAsync({

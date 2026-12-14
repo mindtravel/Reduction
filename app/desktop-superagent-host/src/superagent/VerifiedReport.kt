@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardDeliveryEvidence
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -118,6 +119,7 @@ internal class ReportDeliverables(
 internal class VerifiedReportTools(
     private val core: HarnessTools,
     private val deliverables: ReportDeliverables,
+    private val checkCards: (List<ReportDeliverables.Verified>) -> Unit = {},
     private val readyTools: (List<ReportDeliverables.Verified>) -> HarnessTools = { core }
 ) : HarnessTools by core {
     override fun declarations(): List<ToolSpec> = core.declarations().map { if (it.name == REPORT) declared(it) else it }
@@ -130,7 +132,7 @@ internal class VerifiedReportTools(
         if (arguments.optString("state") == "ready") {
             if (declared == null) return HarnessToolResult(
                 "state=ready 必须带 deliverables：列出这次交付的文件、卡片或附件；只有文字答复时传 []。", false, "invalid_arguments")
-            val verified = try { deliverables.verify(declared) } catch (refused: ReportDeliverables.Refused) {
+            val verified = try { deliverables.verify(declared).also(checkCards) } catch (refused: ReportDeliverables.Refused) {
                 return HarnessToolResult(refused.message.orEmpty() + "。报告没有提交，工作仍在进行。", false, "deliverable_missing")
             }
             arguments.put("summary", arguments.optString("summary") + ReportDeliverables.listing(verified))
@@ -165,4 +167,20 @@ internal class VerifiedReportTools(
     }
 
     companion object { const val REPORT = "orchestrator_report" }
+}
+
+/** Interpret only explicit format requests in human messages, never the worker's promise. */
+internal fun requestedCardFormats(text: String, attachedHtml: Boolean): Set<CardDeliveryEvidence> = buildSet {
+    val ask = text.lowercase().replace(Regex("""\s+"""), "")
+    if (Regex("只要文字|只写说明|仅讨论|只讨论|讨论如何|分析如何|只需分析").containsMatchIn(ask)) return@buildSet
+    val card = "卡" in ask || "card" in ask
+    if (("paperhelper" in ask || card && Regex("论文|arxiv|pdf|paper").containsMatchIn(ask)) &&
+        Regex("(中英|英中|双语)(文)?(逐页|分页|对照|并排|左右|标注)|逐页(中英|双语)").containsMatchIn(ask) &&
+        !Regex("不(需要|用|要)(中英|对照|双语)").containsMatchIn(ask))
+        add(CardDeliveryEvidence.PAPER)
+    if ((attachedHtml || Regex("演示|幻灯|ppt|html|动画|slides").containsMatchIn(ask)) &&
+        Regex("卡片?(里|中|内|上)|在card|incard").containsMatchIn(ask) &&
+        Regex("编辑|修改|改字|edit").containsMatchIn(ask) &&
+        !Regex("不(需要|用|要).{0,8}(编辑|播放)|讨论如何|分析如何").containsMatchIn(ask))
+        add(CardDeliveryEvidence.SLIDES)
 }

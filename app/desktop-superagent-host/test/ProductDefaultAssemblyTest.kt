@@ -88,7 +88,7 @@ class ProductDefaultAssemblyTest {
                 "orchestrator_route" in tools && masterRounds.incrementAndGet() == 1 ->
                     onEvent(ChatStreamEvent.ToolCallDelta(0, "route", "orchestrator_route", JSONObject()
                         .put("decisions", org.json.JSONArray().put(JSONObject().put("kind", "accept")
-                            .put("trigger_id", trigger).put("title", "整理卡片").put("worktree_name", "organize-cards")
+                            .put("trigger_id", trigger).put("title", "整理卡片")
                             .put("acknowledgement", "先整理一份清单。"))).toString()))
                 SUBMIT_REPLY in tools -> {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, "reply", SUBMIT_REPLY,

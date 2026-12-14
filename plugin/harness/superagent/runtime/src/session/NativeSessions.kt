@@ -45,6 +45,7 @@ class NativeSessions(
         val lock = Any()
         @Volatile var run: CompletableFuture<Unit>? = null
         @Volatile var signal: CancelSignal? = null
+        @Volatile var progress: WorkerProgress? = null
         @Volatile var idle: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
         var scheduled = false
         var suspended = false
@@ -102,6 +103,12 @@ class NativeSessions(
             inbox.messages(sessionId,SessionBox.nextTurn).isNotEmpty() || inbox.messages(sessionId,SessionBox.nextStep).isNotEmpty()
     }
     override fun running(sessionId: String) = bindings[sessionId]?.run?.isDone == false
+    fun progress(sessionId:String):JSONObject? {
+        val binding=bindings[sessionId] ?: return null
+        val turn=binding.progress ?: return null
+        val step=turn.snapshot()
+        return step.takeIf { binding.signal?.isCancelled==false && binding.progress===turn }
+    }
     override fun lastAssistantText(sessionId: String) = bindings[sessionId]?.lastText ?: ""
     override fun subscribe(listener: NativeSessionListener): AutoCloseable { listeners.add(listener);return AutoCloseable { listeners.remove(listener) } }
     override fun cancel(sessionId: String, keepInbox: Boolean) {
@@ -182,6 +189,8 @@ class NativeSessions(
                     if(owner==model.binding)model.importContinuation(ModelContinuation(owner,saved.getString("payload")))
                 }
                 val tools=host.tools(binding.info,signal)
+                val progress=if(binding.info.role==SessionRole.worker) WorkerProgress() else null
+                binding.progress=progress
                 val durableTools=object:HarnessTools {
                     override fun declarations()=tools.declarations()
                     override fun prepare(calls:List<ToolCall>)=tools.prepare(calls)
@@ -190,6 +199,7 @@ class NativeSessions(
                         signal.ensureActive();host.checkActive(binding.info)
                         val intent=JSONObject().put("executionId",executionId).put("requestId",requestId).put("call",call.toJson()).put("phase","started")
                         synchronized(binding.lock) { inbox.saveState(binding.info.id,"tool-intent:${call.id}",intent.toString()) }
+                        progress?.record(call.name)
                         host.observe(binding.info,"tool.started",JSONObject().put("executionId",executionId).put("requestId",requestId)
                             .put("call",call.toJson()))
                         val answer=tools.execute(call,executionId,requestId)
@@ -199,6 +209,7 @@ class NativeSessions(
                                 "tool_result",executionId,call.id,requestId)
                             inbox.saveState(binding.info.id,"tool-intent:${call.id}",intent.put("phase","returned").put("succeeded",answer.succeeded).toString())
                         } }
+                        progress?.record(call.name,answer)
                         host.observe(binding.info,"tool.completed",JSONObject().put("executionId",executionId).put("callId",call.id)
                             .put("succeeded",answer.succeeded).put("result",answer.text).put("errorCode",answer.errorCode))
                         return answer
@@ -337,7 +348,7 @@ class NativeSessions(
         var terminalFailure=failure
         synchronized(binding.lock) {
             if(binding.run!==completion)return
-            binding.run=null;binding.signal=null
+            binding.run=null;binding.signal=null;binding.progress=null
             if(failure!=null || cancelled)binding.suspended=true
             if(result!=null)binding.lastText=result
         }

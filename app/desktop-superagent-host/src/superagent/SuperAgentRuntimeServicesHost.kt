@@ -39,8 +39,10 @@ class SuperAgentRuntimeServicesHost(
     override fun workerSystemPrompt(info: SessionInfo): String { checkWorkspace(); return workerPrompt(info) }
     override fun modelRetry(sessionId: String?): NativeData {
         if (sessionId == null || !runtime.sessions.running(sessionId)) return emptyMap()
-        val state = runtime.inbox.state(sessionId, "model-retry")?.let(::JSONObject) ?: return emptyMap()
-        return mapOf("model_retry" to state.toMap())
+        return buildMap {
+            runtime.inbox.state(sessionId, "model-retry")?.let { put("model_retry", JSONObject(it).toMap()) }
+            runtime.sessions.progress(sessionId)?.let { put("progress", it.toMap()) }
+        }
     }
     override fun modelCatalog(signal: CancelSignal): CompletionStage<ResourceModelCatalog> = checked(signal) {
         val view = workspace.modelsView()

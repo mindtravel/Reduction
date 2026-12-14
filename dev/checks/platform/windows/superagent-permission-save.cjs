@@ -130,7 +130,7 @@ class Provider{
       const candidate=packets.findLast(p=>p.kind==='candidate');
       if(candidate&&!calls.some(c=>c.name==='orchestrator_route'&&c.args.decisions?.some(d=>d.trigger_id===candidate.trigger_id)))
         return this.call(body,'orchestrator_route',{decisions:[{kind:'accept',trigger_id:candidate.trigger_id,
-          title:'权限保存回归',worktree_name:'permission-run',acknowledgement:'已收到隔离回归请求。'}]});
+          title:'权限保存回归',acknowledgement:'已收到隔离回归请求。'}]});
       return{content:'等待实际执行结果。'};
     }
     assert.equal(body.model,'permission-worker');

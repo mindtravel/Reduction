@@ -9,6 +9,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCardState
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
@@ -78,11 +79,16 @@ private fun ticketFact(ticket: Ticket): JSONObject =
         .put("state", ticketCardState(ticket)).put("started_at", ticket.createdAt)
 
 /** One card-shaped prompt: the message, the open tickets it may attach to, and the workspaces it may name. */
-internal fun betaPrompt(trigger: Trigger, openTickets: List<Ticket>, workspaces: List<JSONObject> = emptyList()): String {
+internal fun betaPrompt(trigger: Trigger, openTickets: List<Ticket>, workspaces: List<JSONObject> = emptyList(),
+                        progress: (String) -> JSONObject? = { null }): String {
     val value = triggerMessage(trigger).put("kind", "message")
     val attachments = betaAttachmentNames(trigger)
     if (attachments.isNotEmpty()) value.put("attachments", JSONArray(attachments))
-    value.put("open_tickets", JSONArray(openTickets.map(::ticketFact)))
+    value.put("open_tickets", JSONArray(openTickets.map { ticket ->
+        ticketFact(ticket).also { fact ->
+            if (fact.getString("state") == "working") fact.put("progress", progress(workerSessionId(ticket.id)))
+        }
+    }))
     value.put("workspaces", JSONArray(workspaces))
     return jsonText(value)
 }

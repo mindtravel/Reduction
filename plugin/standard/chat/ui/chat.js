@@ -70,6 +70,27 @@ function discardLocalMessage(message) {
   ui.removeMessage(message);
 }
 
+// An accepted message can wait behind a different reply. Clear only its own receipt.
+let activeReceipt;
+function markReceived(bubble) {
+  const row = bubble?.closest?.('.msg-row.user');
+  if (!row) return;
+  const receipt = row.querySelector('[data-received]') || document.createElement('small');
+  if (!receipt.parentElement) {
+    receipt.dataset.received = '';
+    receipt.setAttribute('role', 'status');
+    receipt.style.color = 'var(--muted)';
+    receipt.textContent = '已收到';
+    row.append(receipt);
+  }
+  return receipt;
+}
+
+function clearReceipt() {
+  activeReceipt?.remove();
+  activeReceipt = null;
+}
+
 function drawUserMessage(text, originMessageId) {
   const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
   let said;
@@ -125,6 +146,7 @@ export function sendText(raw, voiceId) {
       accepted = undefined;
     }
     if (accepted !== true) discardLocalMessage(local.message);
+    else if (local.message.localPending) markReceived(local.bubble);
     // A rejection from the host already reports the actual route or storage error.
     if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
     if (accepted === true && going.length) pictures.clear();
@@ -138,7 +160,7 @@ export function sendText(raw, voiceId) {
 export function handleBegin(id, text, originMessageId = '') {
   if (state.busy) closeReply();
   state.speaking = false;
-  drawUserMessage(text, originMessageId);
+  activeReceipt = markReceived(drawUserMessage(text, originMessageId).bubble);
   startAssistantReply(id, originMessageId);
 }
 
@@ -177,6 +199,7 @@ function startAssistantReply(id, originMessageId = '') {
 
 /** Replace only the transcript from the host's atomic display snapshot. Drafts and uploads stay local. */
 export function restoreSnapshot(snapshot) {
+  clearReceipt();
   const box = ui.els.messages;
   const top = box.scrollTop;
   const atBottom = box.scrollHeight - top - box.clientHeight < 120;
@@ -192,6 +215,10 @@ export function restoreSnapshot(snapshot) {
   ui.renderAll();
   const active = snapshot.active;
   if (active) {
+    if (active.phase === 'thinking' && active.originMessageId && !active.tools.length && !active.content) {
+      const origin = state.messages.findIndex(message => message.id === active.originMessageId && message.role === 'user');
+      if (origin >= 0) activeReceipt = markReceived(box.children[origin]?.querySelector('.bubble'));
+    }
     const assistant = ui.appendMessage('assistant', active.content);
     placeAssistantAfterOrigin(assistant, active.originMessageId);
     state.assistantMsg = assistant.message;
@@ -223,6 +250,7 @@ export function handleStatus(id, status) {
 
 /** Ends the reply being drawn. An empty assistant bubble is removed. */
 function closeReply() {
+  clearReceipt();
   if (state.assistantBubble) state.assistantBubble.classList.remove('streaming');
   ui.settleToolTrace(state.assistantTrace);
   if (state.assistantMsg && !state.assistantMsg.content.trim()) {
@@ -246,6 +274,7 @@ export function handleToken(id, token) {
   if (id !== state.chatId || !state.assistantMsg) return;
   const text = cleanLeadingNullToken(token, state.assistantMsg.content.length > 0);
   if (!text) return;
+  clearReceipt();
   state.assistantMsg.content += text;
   if (state.assistantBubble) {
     state.assistantBubble.classList.add('streaming');
@@ -258,6 +287,7 @@ export function handleToken(id, token) {
 
 export function handleToolStarted(id, name, summary, argumentsJson) {
   if (id !== state.chatId) return;
+  clearReceipt();
   // What came before a tool call is a preamble; the answer starts over after the tool.
   state.speaking = false;
   if (state.assistantMsg) {
@@ -281,6 +311,7 @@ export function handleToolFinished(id, name, durationMs, success, result) {
 
 export function handleSpeech(id, summary, spoken) {
   if (id !== state.chatId || !state.assistantMsg) return;
+  clearReceipt();
   state.assistantMsg.speech = String(summary || '');
   state.assistantMsg.spoken = String(spoken || '');
   if (state.assistantBubble) ui.renderAssistantSummary(state.assistantBubble, state.assistantMsg);

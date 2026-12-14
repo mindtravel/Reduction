@@ -76,7 +76,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** One scripted master turn: optional route decisions, then the reply it submits. */
-private data class MasterTurn(
+internal data class MasterTurn(
     val decisions: String? = null,
     val summary: String,
     val spoken: String,
@@ -138,7 +138,8 @@ class BetaDispatchIntegrationTest {
         override fun pid() = ProcessHandle.current().pid() + 10_000
     }
 
-    private class Gateway : TestChatGateway() {
+    internal class Gateway : TestChatGateway() {
+        @Volatile var routeFields = emptySet<String>()
         val masterSystemPrompts = CopyOnWriteArrayList<String>()
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
         /** Every message a worker's request carried, so a test can see what the worker was told. */
@@ -177,6 +178,11 @@ class BetaDispatchIntegrationTest {
                 masterMessages += lastUser
                 masterImages += request.messages.lastOrNull { it.role == Role.USER }?.images.orEmpty()
                 masterTools += request.tools.map { it.name }
+                request.tools.firstOrNull { it.name == "orchestrator_route" }?.let { tool ->
+                    routeFields = tool.toJson().getJSONObject("function").getJSONObject("parameters")
+                        .getJSONObject("properties").getJSONObject("decisions").getJSONObject("items")
+                        .getJSONObject("properties").keySet()
+                }
                 val first = masterCallsFirst
                 if (first != null && masterRounds.incrementAndGet() == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
@@ -261,7 +267,8 @@ class BetaDispatchIntegrationTest {
         private fun routeAccept(onEvent: (ChatStreamEvent) -> Unit, triggerId: String) {
             val decision = JSONObject()
                 .put("kind", "accept").put("trigger_id", triggerId)
-                .put("title", "整理卡片").put("worktree_name", "organize-cards")
+                .put("title", "整理卡片")
+                .putOpt("worktree_name", "organize-cards".takeIf { "worktree_name" in routeFields })
                 .put("acknowledgement", "先给你一份整理清单。")
             acceptWorkspaces?.let { decision.put("workspaces", JSONArray(it)) }
             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route",
@@ -282,7 +289,7 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
+    internal inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
                                 directories: List<AgentDirectory>? = null,
         private val nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }) : AutoCloseable {
         val data = folder.newFolder(name)
@@ -385,6 +392,7 @@ class BetaDispatchIntegrationTest {
         fun assistantRows(): List<JSONObject> = rows().filter { it.getString("role") == "assistant" }
 
         fun tickets() = runtime().store.tickets.list()
+        fun taskRows() = owner.read(DesktopBetaWorkspace.ID, null, 0L).getJSONArray("tickets")
 
         /** Every tool result the master turn received, so a refusal reason can be read. */
         fun masterToolResults(): List<String> {
@@ -429,9 +437,9 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    private class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.TaskHarness)
+    internal class DesktopTaskHarnessHolder(val value: com.mindtravel.reduction.app.desktopcommon.host.TaskHarness)
 
-    private fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
+    internal fun fixture(name: String, authorized: Boolean = true, writable: Boolean = true,
                         directories: List<AgentDirectory>? = null,
                         nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }): Fixture =
         Fixture(name, authorized, writable, directories, nativeTools)
@@ -457,10 +465,10 @@ class BetaDispatchIntegrationTest {
     private fun triggerOf(h: Fixture, messageId: String): String =
         AssistantIngress.triggerId(AssistantMessageRef(h.store.libraryId.value, ASSISTANT_MAIN_CONVERSATION, messageId))
 
-    private fun acceptDecision(prompt: JSONObject, title: String, worktree: String): String =
+    private fun acceptDecision(prompt: JSONObject, title: String): String =
         JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "accept")
             .put("trigger_id", prompt.getString("trigger_id"))
-            .put("title", title).put("worktree_name", worktree).put("acknowledgement", "先给你一份清单。"))).toString()
+            .put("title", title).put("acknowledgement", "先给你一份清单。"))).toString()
 
     private fun attachDecision(prompt: JSONObject, ticketId: String): String =
         JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "attach")
@@ -1427,8 +1435,8 @@ class BetaDispatchIntegrationTest {
         fixture("followup-parallel").use { h ->
             h.gateway.scriptedTurn = { prompt ->
                 when (prompt.optString("text")) {
-                    "整理学习卡" -> MasterTurn(acceptDecision(prompt, "整理学习卡", "study-cards"), "已派工。", "已派工。")
-                    "整理生活卡" -> MasterTurn(acceptDecision(prompt, "整理生活卡", "life-cards"), "已派工。", "已派工。")
+                    "整理学习卡" -> MasterTurn(acceptDecision(prompt, "整理学习卡"), "已派工。", "已派工。")
+                    "整理生活卡" -> MasterTurn(acceptDecision(prompt, "整理生活卡"), "已派工。", "已派工。")
                     "重试一下" -> MasterTurn(attachDecision(prompt, openTicketId(prompt, "整理学习卡")), "已追加到整理学习卡。", "已追加。")
                     else -> null
                 }
@@ -1545,11 +1553,11 @@ class BetaDispatchIntegrationTest {
             h.gateway.scriptedTurn = { prompt ->
                 when (prompt.optString("text")) {
                     "记入 12-13 课程考试" ->
-                        MasterTurn(acceptDecision(prompt, "整理课程考试", "exam-cards"), "已派工。", "已派工。")
+                        MasterTurn(acceptDecision(prompt, "整理课程考试"), "已派工。", "已派工。")
                     "把汇报顺序表也整理一下" ->
-                        MasterTurn(acceptDecision(prompt, "整理汇报顺序表", "report-order"), "已派工。", "已派工。")
+                        MasterTurn(acceptDecision(prompt, "整理汇报顺序表"), "已派工。", "已派工。")
                     "帮我确认 12 月 19–20 号有什么事" ->
-                        MasterTurn(acceptDecision(prompt, "确认12月19-20日安排", "date-check"), "已派工。", "已派工。")
+                        MasterTurn(acceptDecision(prompt, "确认12月19-20日安排"), "已派工。", "已派工。")
                     "课程考试那张按新顺序重排" ->
                         MasterTurn(attachDecision(prompt, openTicketId(prompt, "整理课程考试")), "已追加。", "已追加。")
                     "汇报顺序表再补一列" ->

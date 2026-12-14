@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 3,
+      "version": 4,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "45ef1fc0509d3651943b584798a69b393ddff10f67ad0b7fd36be3443ac143b1",
+      "sha256": "6e4c2e3c791a5643f78de6f328fa803785e7a37904bb155ed281ede4ea2d5c25",
       "status": "referenced"
     },
     {
@@ -640,9 +640,9 @@
     },
     {
       "id": "tool/workspace_summary/description",
-      "version": 1,
+      "version": 2,
       "file": "tool/workspace_summary/description.txt",
-      "sha256": "41bebc07c5e18540d05bf4193343a6594f9b269e1bac9b2395be450436537010",
+      "sha256": "3806c54d1bb6e4326a3c021b9e0949d45ab466b16caca99996b4e36ad3e5dea9",
       "status": "referenced"
     },
     {
@@ -650,6 +650,13 @@
       "version": 1,
       "file": "tool/workspace_summary/param/text.txt",
       "sha256": "88689727c94fd589ab41269a0402647181986d2e4affdba333bced8d99cb5693",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/workspace_summary/too_long",
+      "version": 1,
+      "file": "tool/workspace_summary/too_long.txt",
+      "sha256": "8eb371fd43e34cc05d886167e4c5f38a1ab61ac6b75bff5634f2b570a709c362",
       "status": "referenced"
     },
     {

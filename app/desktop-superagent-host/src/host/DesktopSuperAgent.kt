@@ -36,7 +36,6 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeHttpHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeServicesHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.HostFailures
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostDiagnostics
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostExecution
@@ -67,8 +66,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsAuthority
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.inputLine
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ManagementApi
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngressHost
@@ -79,7 +76,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.superAgentResultRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -233,16 +229,20 @@ internal class DesktopSuperAgent(
         val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyMap()
         val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyMap()
         checkBinding(binding)
+        return visibleCards(binding,ticket,items,storage.personalCards.list().associate { it.id to it.name })
+    }
+
+    private fun visibleCards(binding: DesktopWorkspaceBinding, ticket: Ticket, items: JSONArray,
+                             names: Map<String,String>): Map<String,String> {
         val current = cardGrant(binding.project)
         val granted = ticketGrant(binding, ticket)
-        val cards = storage.personalCards.list().associateBy { it.id }
         return buildMap {
             for (index in 0 until items.length()) {
                 val item = items.getJSONObject(index)
                 if (item.optString("kind") != ReportDeliverables.CARD) continue
                 val id = item.optString("cardId").takeIf { it.isNotBlank() } ?: continue
-                val card = cards[id] ?: continue
-                if (current.permits("read", card.name) && granted.permitsCard("read", card.name)) put(id, card.name)
+                val name = names[id] ?: continue
+                if (current.permits("read", name) && granted.permitsCard("read", name)) put(id, name)
             }
         }
     }
@@ -615,33 +615,11 @@ internal class DesktopSuperAgent(
             .put("offset", offset).put("has_more", false)
         val registered = binding(project)
         val reference = registered.workspace
-        val value = manager.read(reference, query).join().put("protocol", "superagent-workspace-v1")
-        if (query == null) {
-            val runtime = open(reference).join()
-            runtime.command {
-                val tickets = runtime.store.tickets.list()
-                val first = offset.coerceAtMost(tickets.size.toLong()).toInt()
-                val selected = tickets.drop(first).take(30)
-                value.put("tickets", JSONArray(selected.map { ticket ->
-                    val id = com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId(ticket.id)
-                    ticketCard(ticket).put("resultReference",reference.superAgentResultRef("ticket/${ticket.id}/result").toJson())
-                        .put("origin_trigger_id", ticket.origin.triggerId)
-                        .also { card -> HostFailures.read(runtime, ticket)?.let { failure ->
-                            card.put("failure", JSONObject().put("code", failure.optString("code"))
-                                .put("user_message", failure.optString("user_message"))
-                                .put("detail_read", "ticket/${ticket.id}/failure-detail"))
-                        } }
-                        // What the worker was handed, in the runtime's own input projection: a reader
-                        // can check the ticket's inputs rather than trusting the user's sentence.
-                        .put("inputs", JSONArray(ticket.inputs.map { inputLine(ticket, it, worker = true) }))
-                        .put("worker", JSONObject().put("running", runtime.sessions.running(id))
-                        .put("exists", runtime.sessions.exists(id))
-                        .put("turnStatus", runtime.inbox.state(id, "turn-status")?.let(::JSONObject) ?: JSONObject.NULL)
-                        .put("lastError", runtime.inbox.state(id, "last-error")?.let(::JSONObject) ?: JSONObject.NULL))
-                })).put("tickets_total", tickets.size)
-                    .put("offset", offset).put("has_more", first + selected.size < tickets.size)
-            }.join()
-        }
+        val names by lazy { storage.personalCards.list().associate { it.id to it.name } }
+        val value = manager.read(reference, query, if (query == null) offset else null) { ticket, items ->
+            visibleCards(registered, ticket, items, names)
+        }.join()
+            .put("protocol", "superagent-workspace-v1")
         checkBinding(registered)
         return value.put("workspaceIdentity",reference.bindingId).put("workspaceBinding",registered.authorizationId)
     }

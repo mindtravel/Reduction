@@ -36,6 +36,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.validateModelCalls
 import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
@@ -119,6 +120,34 @@ internal class WorkspaceToolBindings(
         val core = if (child == null) VerifiedReportTools(orchestrationTools(runtime, info, cancel, null),
             ReportDeliverables(workspace, if (main) null else executionFile(info.directory)) { name ->
                 if (roleGrants().permits("read", name) && grants().permits("read", name)) cardId(name) else null
+            }, checkCards = { items ->
+                if (!main && initial != null) {
+                    active()
+                    // Trigger.text may be a delegated brief. Only the original user message fixes the format.
+                    val origins = materialTriggers(runtime,info).filter { it.human }
+                    val required = originalStore.transaction {
+                        check(libraryId.value == binding.libraryId)
+                        origins.flatMap { trigger ->
+                            val id = trigger.meta["originMessageId"] as? String
+                            val original = id?.let { message(MessageId(it)) }
+                            val named = (trigger.meta["attachments"] as? List<*>).orEmpty()
+                            val deck = named.any { file ->
+                                val name = (file as? Map<*, *>)?.get("name") as? String
+                                name?.endsWith(".html",true)==true || name?.endsWith(".htm",true)==true
+                            }
+                            requestedCardFormats(original?.content ?: trigger.text,deck)
+                        }.toSet()
+                    }
+                    for (format in required) {
+                        val found = items.any { item ->
+                            val id = item.cardId ?: return@any false
+                            val card = originalStore.card(CardId(id)) ?: return@any false
+                            format.matches(card, originalStore::openOriginal)
+                        }
+                        if (!found) throw ReportDeliverables.Refused(format.missing)
+                    }
+                    active()
+                }
             }) { items ->
             orchestrationTools(runtime, info, cancel) { stored, relayId ->
                 val report = requireNotNull(com.mindtravel.reduction.plugin.harness.superagent.core.latestReport(stored))

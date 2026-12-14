@@ -68,7 +68,7 @@ class ChatController(
 ) {
     var observer: ReplyObserver? = null
 
-    private class Reply(val id: String, val record: (String, String) -> Unit, val authorized: () -> Boolean,
+    private class Reply(val id: String, val origin: DispatchOrigin, val record: (String, String) -> Unit, val authorized: () -> Boolean,
                         val recordFailure: (Throwable, String) -> Unit) {
         @Volatile var cancellationRequested = false
         val cancellation = com.mindtravel.reduction.runtime.api.CancelSignal()
@@ -100,11 +100,15 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Unit, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
+            val ahead = (waiting.lastOrNull() ?: current)?.origin
             waiting.add(reply)
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                if (previous != null && ahead != null && reply.authorized()) {
+                    try { queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
+                }
                 previous?.join()
                 synchronized(lock) {
                     if (!waiting.remove(reply)) return@launch
@@ -169,7 +173,7 @@ class ChatController(
             org.json.JSONObject().put("turnId", requestId).put("originMessageId", origin.messageId).put("originAt", origin.at))
         diagnostic?.event("chat.queued", org.json.JSONObject().put("text", userText).put("shown", visibleUserText).put("role", role.name))
         var toolInFlight = false
-        val reply = Reply(requestId, { stage, detail ->
+        val reply = Reply(requestId, origin, { stage, detail ->
             if (stage == "chat.tool.started") toolInFlight = true
             if (stage == "chat.tool.succeeded" || stage == "chat.tool.failed") toolInFlight = false
             val data = org.json.JSONObject().put("detail", detail)
@@ -189,7 +193,7 @@ class ChatController(
                 outcome = if (error is CancellationException) "cancelled" else "failed") }
         })
 
-        enqueue(reply, onFinished) {
+        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText) }) {
             var receivedReply = false
             try {
                 reply.cancellation.ensureActive()

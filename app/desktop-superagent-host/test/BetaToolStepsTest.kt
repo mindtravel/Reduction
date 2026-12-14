@@ -117,7 +117,7 @@ class BetaToolStepsTest {
             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", JSONObject()
                 .put("decisions", JSONArray().put(JSONObject()
                     .put("kind", "accept").put("trigger_id", prompt.optString("trigger_id"))
-                    .put("title", "整理卡片").put("worktree_name", "organize-cards")
+                    .put("title", "整理卡片")
                     .put("acknowledgement", "先给你一份整理清单。"))).toString()))
         }
 

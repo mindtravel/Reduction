@@ -73,11 +73,28 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
       labels[ticket.state] || ticket.state;
     header.append(node('strong',ticket.title),node('span',status,'chief-count'));
     item.append(header);
+    const progress=ticket.worker?.progress;
+    if(!ticket.ended && ticket.state==='working' && ticket.worker?.running && progress){
+      const time=new Date(progress.at);
+      const when=Number.isFinite(time.getTime())?' · '+time.toTimeString().slice(0,5):'';
+      const repeats=progress.attempts>1?'（连续 '+progress.attempts+' 次）':'';
+      const phase=progress.phase==='started'?'等待结果':progress.phase==='returned'?'已返回':
+        (progress.reason || '执行失败')+repeats;
+      const step=node('p',progress.step+' · '+phase+when,'waiting-status');
+      step.dataset.workerProgress='';
+      item.append(step);
+    }
     if(!ticket.ended && ticket.worker?.turnStatus?.state==='failed' && ticket.worker.lastError?.message)
       item.append(node('p',ticket.worker.lastError.message,'chief-error'));
     if(ticket.preview)item.append(node('p',ticket.preview));
     if(ticket.attention?.question)item.append(node('p',ticket.attention.question));
     const actions=node('div',undefined,'chief-actions');
+    for(const [id,name] of Object.entries(ticket.resultCards || {})){
+      const link=node('a',name,'card-link');
+      link.href='#card='+encodeURIComponent(id);
+      link.dataset.cardId=id;
+      actions.append(link);
+    }
     const act=(name,fn)=>button(name,async()=>{try{await fn();}catch(error){fail(error);}});
     if(!ticket.ended && ticket.attention && waiting)actions.append(act('回答',()=>waiting(ticket.ticket_id)));
     actions.append(act('查看结果',()=>read(ticket.read || 'ticket/'+ticket.ticket_id+'/result')));

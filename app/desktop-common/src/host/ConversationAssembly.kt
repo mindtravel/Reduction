@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.app.desktopcommon.host
 
 import com.mindtravel.reduction.logging.audit.PersonalLog
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
@@ -84,7 +85,7 @@ class ConversationAssembly(
         return opened
     }
 
-    private fun capabilities(): (AppSettings, String, String, com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, CancelSignal) -> AssistantTurnCapabilities =
+    private fun capabilities(): (AppSettings, String, String, DispatchOrigin, CancelSignal) -> AssistantTurnCapabilities =
         { snapshot, _, _, _, signal ->
             signal.ensureActive()
             AssistantTurnCapabilities(extensions = extensions(), cardsThroughWorkspace = cardsThroughWorkspace)
@@ -95,6 +96,9 @@ class ConversationAssembly(
     val chat: ChatController = ChatController(
         settingsRepository = settings,
         chatEngine = object : ChatEngine {
+            override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String) {
+                current?.conversation()?.queued(previous, origin, text)
+            }
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
                 (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
         },

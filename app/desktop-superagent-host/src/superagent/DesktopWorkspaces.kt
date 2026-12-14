@@ -8,6 +8,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceR
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.preview
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.inputLine
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCardState
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.triggerCard
@@ -113,7 +114,8 @@ class DesktopWorkspaces(
     }
 
     /** Actual committed records only. A query never creates a request or converts a legacy Ticket. */
-    fun read(workspace:AssistantWorkspaceRef,query:String?=null):CompletableFuture<JSONObject> {
+    fun read(workspace:AssistantWorkspaceRef,query:String?=null,panelOffset:Long?=null,
+             resultCards: ((Ticket, JSONArray) -> Map<String,String>)? = null):CompletableFuture<JSONObject> {
         if(query!=null && query.length>MAX_QUERY_CHARS)return CompletableFuture.failedFuture(IllegalArgumentException("Workspace query exceeds $MAX_QUERY_CHARS characters"))
         return runtime(workspace).thenCompose { runtime->runtime.command {
         val search=query?.trim()?.takeIf{it.isNotEmpty()}
@@ -124,9 +126,11 @@ class DesktopWorkspaces(
         val triggers=foundTriggers.take(READ_LIMIT)
         val matching=triggers.map{it.id}.toSet()
         val allTickets=runtime.store.tickets.list()
-        val foundTickets=allTickets.filter { ticket-> search==null || ticket.id==search ||
+        val foundTickets=if(search==null) allTickets else allTickets.filter { ticket-> ticket.id==search ||
             ticket.origin.triggerIds.any{it in matching} || ticket.inputs.any{it.triggerId in matching} || ticket.title.contains(search,ignoreCase=true) }
-        val tickets=foundTickets.take(READ_LIMIT)
+        val first=(panelOffset ?: 0L).coerceIn(0L,foundTickets.size.toLong()).toInt()
+        val tickets=foundTickets.subList(first,minOf(first+READ_LIMIT,foundTickets.size))
+        if(panelOffset!=null) envelope.put("offset",panelOffset).put("has_more",first+tickets.size<foundTickets.size)
         val evaluations=runtime.store.threads.active().mapNotNull{it.evaluating}
         val pendingReplies=runtime.store.receipts.waiting().filter{search==null || it.message.ticketId in tickets.map{ticket->ticket.id}}
         envelope
@@ -136,7 +140,16 @@ class DesktopWorkspaces(
             .put("triggers",JSONArray(triggers.map { triggerCard(it).also { card->
                 it.url?.let{url->card.put("source_url",preview(url)).put("source_url_chars",url.length).put("source_url_read","trigger/${it.id}/url")}
             } }))
-            .put("tickets",JSONArray(tickets.map { compactTicket(runtime, it, workspace) })).put("tickets_total",allTickets.size)
+            .put("tickets",JSONArray(tickets.map { ticket ->
+                projectTicket(runtime, ticket, workspace, panelOffset!=null).also { row ->
+                    if (panelOffset!=null && resultCards!=null) verifiedItems(runtime,ticket)?.let { items ->
+                        if (items.any { (it as? JSONObject)?.has("cardId")==true }) {
+                            val cards = resultCards(ticket,items)
+                            if (cards.isNotEmpty()) row.put("resultCards",JSONObject(cards))
+                        }
+                    }
+                }
+            })).put("tickets_total",allTickets.size)
             .put("receipt",search?.let{runtime.store.receipts.get(it)?.let(::compactReceipt)})
             .put("waiting",JSONArray(pendingReplies.take(READ_LIMIT).map(::compactReceipt))).put("waiting_total",pendingReplies.size)
             .put("limits",JSONObject().put("recordsPerList",READ_LIMIT).put("queryCharacters",MAX_QUERY_CHARS)
@@ -160,13 +173,17 @@ class DesktopWorkspaces(
         }
     }
 
+    private fun verifiedItems(runtime: WorkspaceRuntime, ticket: Ticket): JSONArray? {
+        val report = latestReport(ticket)?.takeIf { it.state == "ready" } ?: return null
+        return runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray
+    }
+
     /** A ticket result lists the files it delivered, each with the reference a hand-over names. */
     private fun resultDeliverables(runtime: WorkspaceRuntime, resource: String): JSONArray? {
         val parts = resource.substringBefore('#').split('/')
         if (parts.size != 3 || parts[0] != "ticket" || parts[2] != "result") return null
         val ticket = runtime.store.tickets.get(parts[1]) ?: return JSONArray()
-        val report = latestReport(ticket)?.takeIf { it.state == "ready" } ?: return JSONArray()
-        val stored = runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray ?: return JSONArray()
+        val stored = verifiedItems(runtime,ticket) ?: return JSONArray()
         return JSONArray((0 until stored.length()).map { index ->
             val item = stored.getJSONObject(index)
             if (item.optString("kind") == ReportDeliverables.CARD)
@@ -176,34 +193,41 @@ class DesktopWorkspaces(
         })
     }
 
-    private fun compactTicket(runtime:WorkspaceRuntime,ticket:Ticket,workspace:AssistantWorkspaceRef)=ticketCard(ticket).also { card->
-        val worker=workerSnapshot(runtime,ticket)
-        card.put("title",preview(ticket.title)).put("title_chars",ticket.title.length).put("title_read","ticket/${ticket.id}/title")
-            .put("read","ticket/${ticket.id}/result").put("result_chars",latestReport(ticket)?.summary?.length ?: 0)
+    private fun projectTicket(runtime:WorkspaceRuntime,ticket:Ticket,workspace:AssistantWorkspaceRef,panel:Boolean)=ticketCard(ticket).also { card->
+        val worker=workerSnapshot(runtime,ticket,panel)
+        card.put("worker",worker)
             .put("resultReference",workspace.superAgentResultRef("ticket/${ticket.id}/result").toJson())
-            .put("inputs_total",ticket.inputs.size).put("assignments_total",ticket.assignments.size)
-            .put("worker",worker)
-            .put("state",viewState(ticket,worker))
         HostFailures.read(runtime,ticket)?.let { failure->
             card.put("failure",JSONObject().put("code",failure.optString("code"))
                 .put("user_message",failure.optString("user_message"))
                 .put("detail_read","ticket/${ticket.id}/failure-detail"))
         }
+        if(panel) {
+            card.put("origin_trigger_id",ticket.origin.triggerId)
+                .put("inputs",JSONArray(ticket.inputs.map { inputLine(ticket,it,worker=true) }))
+            return@also
+        }
+        card.put("title",preview(ticket.title)).put("title_chars",ticket.title.length).put("title_read","ticket/${ticket.id}/title")
+            .put("read","ticket/${ticket.id}/result").put("result_chars",latestReport(ticket)?.summary?.length ?: 0)
+            .put("inputs_total",ticket.inputs.size).put("assignments_total",ticket.assignments.size)
+            .put("state",viewState(ticket,worker))
         ticket.attention?.let { value->card.getJSONObject("attention").put("question",preview(value.question))
             .put("chars",value.question.length).put("read","ticket/${ticket.id}/attention") }
         ticket.ended?.let { value->val reason=value.reason ?: value.outcome
             card.getJSONObject("ended").put("reason",preview(reason)).put("chars",reason.length).put("read","ticket/${ticket.id}/end-reason") }
     }
     /** Worker facts are projected with the ticket so a stale assignment cannot masquerade as running. */
-    private fun workerSnapshot(runtime:WorkspaceRuntime,ticket:Ticket):JSONObject = runtime.inbox.atomic {
+    private fun workerSnapshot(runtime:WorkspaceRuntime,ticket:Ticket,panel:Boolean):JSONObject = runtime.inbox.atomic {
         val sessionId=workerSessionId(ticket.id)
         val running=runtime.sessions.running(sessionId)
         val turnStatus=runtime.inbox.state(sessionId,"turn-status")?.let(::JSONObject)
-        val lastError=runtime.inbox.state(sessionId,"last-error")?.let(::JSONObject)
-        val needsResume=!running && runtime.sessions.needsResume(sessionId)
-        JSONObject().put("sessionId",sessionId).put("exists",runtime.sessions.exists(sessionId))
+        val lastError=if(turnStatus?.optString("state")=="failed") runtime.inbox.state(sessionId,"last-error")?.let(::JSONObject) else null
+        val worker=JSONObject().put("exists",runtime.sessions.exists(sessionId))
             .put("running",running).put("turnStatus",turnStatus ?: JSONObject.NULL)
-            .put("lastError",lastError ?: JSONObject.NULL).put("needsResume",needsResume)
+            .put("lastError",lastError ?: JSONObject.NULL)
+        if(!panel) worker.put("sessionId",sessionId).put("needsResume",!running && runtime.sessions.needsResume(sessionId))
+        if(running && ticket.ended==null && ticketCardState(ticket)=="working") worker.put("progress",runtime.sessions.progress(sessionId))
+        worker
     }
     private fun viewState(ticket:Ticket,worker:JSONObject):String {
         val base=ticketCardState(ticket)
