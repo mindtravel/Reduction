@@ -4,7 +4,7 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import java.util.UUID
 
 /** The foreground service owns the microphone only until release. The talk survives through ASR. */
-internal class PetTalk(val id: String) {
+internal class PetTalk(val id: String, private val haptic: (PetHaptic) -> Unit = {}) {
     enum class Phase { STARTING, SPEAKING, RECOGNIZING, IDLE }
 
     var phase = Phase.STARTING
@@ -15,6 +15,7 @@ internal class PetTalk(val id: String) {
     fun started(session: String): Boolean {
         if (session != id || phase != Phase.STARTING) return false
         phase = Phase.SPEAKING
+        haptic(PetHaptic.RECORDING_START)
         return true
     }
 

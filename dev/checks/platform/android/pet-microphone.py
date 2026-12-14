@@ -177,7 +177,7 @@ def check(adb, serial, port, check_send):
             angle = i * math.tau / 40
             red, green, blue = rgb(round(cx + math.cos(angle)*radius), round(cy + math.sin(angle)*radius))
             halo += green >= red + 14 and green >= blue + 8
-        assert halo >= 24, f"Recording halo not visible at expected radius ({halo}/40 points)"
+        assert halo < 24, f"Recording halo must not be drawn ({halo}/40 points)"
         x0, y0, x1, y1 = notice
         readable = 0
         for y in range(y0 + (y1-y0)//4, y1 - (y1-y0)//4, 2):
@@ -217,7 +217,7 @@ def check(adb, serial, port, check_send):
             print("PASS releasing the hold sent the synthetic take and released microphone and foreground notification")
         assert all(samples >= 16000 and peak >= amplitude for amplitude, samples, peak in takes), takes
         assert takes[1][2] > takes[0][2] * 1.7, f"Captured amplitudes did not track the fixture: {takes}"
-        print("PASS recording halo and prompt displayed; synthetic peaks matched")
+        print("PASS recording prompt displayed without halo; synthetic peaks matched")
 
     finally:
         if recording() or foreground():

@@ -19,11 +19,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -368,6 +366,10 @@ class PetOverlay internal constructor(
         main.post { handle(event) }
     }
 
+    private fun haptic(kind: PetHaptic) {
+        pet?.performHapticFeedback(kind.feedback)
+    }
+
     private fun setRecordingVisible(value: Boolean) {
         pet?.setRecording(value)
         if (!value) {
@@ -475,7 +477,7 @@ class PetOverlay internal constructor(
 
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         val longPressDelay = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(400L)
-        val petTouch = PetTouch(slop.toFloat()).also { touch = it }
+        val petTouch = PetTouch(slop.toFloat(), ::haptic).also { touch = it }
         var downX = 0f
         var downY = 0f
         var startX = 0
@@ -785,7 +787,7 @@ class PetOverlay internal constructor(
             return
         }
         val id = "pet-" + java.util.UUID.randomUUID()
-        talk = PetTalk(id)
+        talk = PetTalk(id, ::haptic)
         val timeout=Runnable { interruptTalk(id) }
         launchTimeout=timeout
         main.postDelayed(timeout,7000)
@@ -859,10 +861,8 @@ class PetOverlay internal constructor(
 
     private class PetView(context: Context, initialSkin: PetAppearance, private val reposition: () -> Unit) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
         private val logo = requireNotNull(context.getDrawable(com.mindtravel.reduction.R.drawable.ic_launcher_foreground)).mutate()
         private var talking = false
-        private var recordingGlow = false
         private var skin = initialSkin
         private var illustration: Bitmap? = null
         private val illustrationBounds = RectF()
@@ -927,8 +927,6 @@ class PetOverlay internal constructor(
         }
 
         fun setRecording(value: Boolean) {
-            if (recordingGlow == value) return
-            recordingGlow = value
             talking = value
             if (value) thinking = false
             contentDescription = if (value) "桌宠，录制中，点此停止" else "Reduction 桌宠"
@@ -973,12 +971,6 @@ class PetOverlay internal constructor(
             val hitOutline = Path()
             paperOutline.transform(matrix, hitOutline)
             paperHit.setPath(hitOutline, Region(0, 0, w, h))
-            val radius = h / 2f
-            halo.shader = if (radius > 0f) RadialGradient(
-                radius, radius, radius,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.rgb(140, 232, 190), Color.TRANSPARENT),
-                floatArrayOf(0f, .64f, .90f, 1f), Shader.TileMode.CLAMP
-            ) else null
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 systemGestureExclusionRects = if (w < h) listOf(Rect(0, 0, w, h)) else emptyList()
             }
@@ -999,10 +991,6 @@ class PetOverlay internal constructor(
             }
 
             val pulse = (sin(angle * 5f) + 1f) / 2f
-            if (recordingGlow) {
-                halo.alpha = (142 + 86 * pulse).toInt()
-                canvas.drawCircle(cx, cy, radius, halo)
-            }
             val saved = canvas.save()
             if (skin.paper) {
                 canvas.scale(PAPER_SCALE, PAPER_SCALE, cx, cy)

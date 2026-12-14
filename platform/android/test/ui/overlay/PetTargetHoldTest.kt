@@ -9,13 +9,16 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.tidyDictation
+import android.view.HapticFeedbackConstants
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PetTargetHoldTest {
     @Test fun petVoiceMatchesDocumentedTransitions() {
@@ -192,6 +195,47 @@ class PetTargetHoldTest {
         assertFalse(touch.longPress())
         assertEquals(PetTouchPhase.IDLE, touch.phase)
         assertTrue(touch.dx == 0f && touch.dy == 0f)
+    }
+
+    @Test fun pullingPetOutTriggersLightHapticFeedbackOnce() {
+        val feedback = mutableListOf<PetHaptic>()
+        val touch = PetTouch(10f) { feedback.add(it) }
+        assertTrue(touch.down(100f, 100f, parked = true, armLongPress = true))
+        assertFalse(touch.move(95f, 100f, armLongPress = true))
+        assertTrue(feedback.isEmpty())
+        assertTrue(touch.move(70f, 100f, armLongPress = true))
+        assertEquals(listOf(PetHaptic.PULL_OUT), feedback)
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, feedback.single().feedback)
+        touch.move(60f, 100f, armLongPress = true)
+        assertTrue(touch.longPress())
+        touch.up()
+        assertEquals(1, feedback.size)
+    }
+
+    @Test fun recordingStartTriggersStrongerHapticFeedbackOnce() {
+        val feedback = mutableListOf<PetHaptic>()
+        val touch = PetTouch(10f) { error("Pressing the pet must not trigger $it") }
+        assertTrue(touch.down(100f, 100f, parked = false, armLongPress = true))
+        assertTrue(touch.longPress())
+        assertTrue(feedback.isEmpty())
+        val talk = PetTalk("voice") { feedback.add(it) }
+        assertTrue(talk.started("voice"))
+        assertEquals(listOf(PetHaptic.RECORDING_START), feedback)
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, feedback.single().feedback)
+        assertNotEquals(PetHaptic.PULL_OUT.feedback, PetHaptic.RECORDING_START.feedback)
+        assertFalse(talk.started("voice"))
+        assertTrue(talk.stop(HoldIntent.SEND))
+        assertEquals(1, feedback.size)
+        val cancelled = PetTalk("cancel") { feedback.add(it) }
+        assertFalse(cancelled.stop(HoldIntent.CANCEL))
+        assertEquals(1, feedback.size)
+    }
+
+    @Test fun recordingStateNoLongerHasAGreenHalo() {
+        val source = File(requireNotNull(System.getProperty("reduction.petOverlaySource"))).readText()
+        listOf("halo", "RadialGradient", "recordingGlow", "140, 232, 190").forEach { removed ->
+            assertFalse("Recording halo remnant must be removed: $removed", source.contains(removed))
+        }
     }
 
     @Test fun pullingOutThenHoldingEntersRecording() {

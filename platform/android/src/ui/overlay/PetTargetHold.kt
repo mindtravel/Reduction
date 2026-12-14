@@ -1,6 +1,12 @@
 package com.mindtravel.reduction.platform.android.ui.overlay
 
+import android.view.HapticFeedbackConstants
 import kotlin.math.abs
+
+internal enum class PetHaptic(val feedback: Int) {
+    PULL_OUT(HapticFeedbackConstants.CLOCK_TICK),
+    RECORDING_START(HapticFeedbackConstants.LONG_PRESS)
+}
 
 internal enum class HoldIntent(val mark: String, val word: String) {
     SEND("●", "发送"), CANCEL("↑", "取消"), SCREEN("↔", "附图"), TIDY("↓", "整理");
@@ -19,7 +25,7 @@ internal fun holdIntent(dx: Float, dy: Float, threshold: Int): HoldIntent {
 internal enum class PetTouchPhase { IDLE, PRESS, DRAG, TALK }
 
 /** One finger on the pet: pressing, pulling it out by dragging, or holding to talk. */
-internal class PetTouch(private val slop: Float) {
+internal class PetTouch(private val slop: Float, private val haptic: (PetHaptic) -> Unit = {}) {
     var phase = PetTouchPhase.IDLE
         private set
     var parked = false
@@ -57,6 +63,7 @@ internal class PetTouch(private val slop: Float) {
                 phase = PetTouchPhase.DRAG
                 if (parked) {
                     pulledOut = true
+                    haptic(PetHaptic.PULL_OUT)
                     armLongPress
                 } else false
             } else false
