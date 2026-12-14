@@ -20,17 +20,17 @@ data class SandboxMount(val target: String, val source: File, val writable: Bool
 /**
  * What one command may do.
  *
- * The host names the real working folder, the folders it may write, the folders it only reads,
- * the named layout a read-restricting sandbox exposes, the folders it must hide, the scratch
- * folder and the environment. It never derives an identity, edits an ACL, or knows where staging
- * lives; those belong to the one [WorkspaceSandbox] the platform provides.
+ * The host names the real working folder, the folders it may write, the mounts it exposes, the
+ * folders it must hide from both reads and writes, the scratch folder and the environment. It never
+ * derives an identity, edits an ACL, or knows where staging lives; those belong to the one
+ * [WorkspaceSandbox] the platform provides.
  */
 data class SandboxPolicy(
     val cwd: File,
     val writableRoots: List<File>,
-    val readOnlyRoots: List<File>,
     val mounts: List<SandboxMount>,
     val excluded: List<File>,
+    val hiddenRoots: List<File> = emptyList(),
     val scratch: File,
     val environment: Map<String, String>,
     val timeoutMillis: Long,
@@ -81,9 +81,9 @@ class SandboxGuardFailure(
  * Shell, the Git check nor a directory check prepares the command path separately, so the first
  * command costs the same as the next.
  *
- * Both platforms make the whole disk readable; writes are limited to the authorized writable
- * folders. A full-permission primary workspace is one policy value on the same [run] entry, not a
- * second execution path.
+ * Both platforms make the whole disk readable except the application's own hidden roots; writes
+ * are limited to the authorized writable folders. A full-permission primary workspace is one policy
+ * value on the same [run] entry, not a second execution path.
  */
 interface WorkspaceSandbox {
     /** The path [hostDirectory] has when the command runs. */

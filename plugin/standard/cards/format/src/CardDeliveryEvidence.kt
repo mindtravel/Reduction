@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.standard.cards.tools
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.BlobHash

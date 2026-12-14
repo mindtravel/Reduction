@@ -142,6 +142,7 @@ tasks.assemble { dependsOn(rendererZip) }
 
 dependencies {
     implementation(project(":runtime:api"))
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     api(fileTree(rootProject.file("dev/build/vendor/markdown")) { include("*.jar") })
     compileOnly("org.json:json:20240303")
     testImplementation("org.json:json:20240303")

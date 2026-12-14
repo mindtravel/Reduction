@@ -121,6 +121,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     private companion object {
         const val REQUEST_BRIEF = "把这次对话里用户要的原始报告完整复制到工作区，并核对原文没有改动。"
     }
+    private fun shellQuote(value: String) = "'" + value.replace("'", "'\\''") + "'"
     private val emptyTools=object:HarnessTools {
         override fun declarations()=emptyList<ToolSpec>()
         override fun execute(call:ToolCall,executionId:String,requestId:String)=error("No fixture core tool")
@@ -207,6 +208,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     repository = repository,
                     toolFactory = factory,
                     cardId = { null },
+                    cardLibrary = cards,
                 ),
                 diagnostics = WorkspaceHostDiagnostics(
                     span = { info -> log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
@@ -293,8 +295,10 @@ class DesktopSuperAgentWorkspaceHostTest {
         val foreground=call(worker,"short","shell",JSONObject().put("command","printf short"))
         assertTrue(foreground.text,foreground.succeeded)
         assertEquals("short",JSONObject(foreground.text).getString("output"))
+        val latePath=File(info.directory,"late").path
+        val startedPath=File(info.directory,"started").path
         val started=call(worker,"background","shell",JSONObject().put("run_in_background",true)
-            .put("command","printf before-stop; /bin/bash -c '/bin/sleep 20; printf late > /work/late' & printf ready > /work/started; wait"))
+            .put("command","printf before-stop; /bin/bash -c '/bin/sleep 20; printf late > "+latePath+"' & printf ready > "+startedPath+"; wait"))
         assertTrue(started.text,started.succeeded)
         val jobId=JSONObject(started.text).getString("job_id")
         val marker=File(info.directory,"started")
@@ -842,30 +846,33 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertEquals("prepared-root-sentinel",File(info.directory,"prepared-tree.txt").readText())
         }
     }
-    /** docs/plugin/harness/superagent-delivery.md DV08: the worker always starts at /workspace; a read-only primary refuses writes and /work stays writable. */
+    /** docs/plugin/harness/superagent-delivery.md DV08: the worker starts at the real primary workspace; a read-only primary refuses writes and its draft stays writable. */
     @Test fun dv08ShellStartsInThePrimaryWorkspaceAndReadOnlyWritesAreRefused() {
         Fixture(beta=true).use { h->
             val runtime=h.open();val info=h.worker(runtime)
+            val primary=h.workspace.canonicalPath
             val command="printf 'made here' > made.txt; printf 'CWD=%s\\n' \"\$PWD\""
             val writable=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
                 ToolCall("dv08-writable","shell",JSONObject().put("command",command).toString()),"dv08-writable-execution","request")
             assertTrue(writable.text,writable.succeeded)
-            assertEquals("/workspace",JSONObject(writable.text).getString("cwd"))
-            assertTrue(writable.text,JSONObject(writable.text).getString("output").contains("CWD=/workspace"))
+            assertEquals(primary,JSONObject(writable.text).getString("cwd"))
+            assertTrue(writable.text,JSONObject(writable.text).getString("output").contains("CWD=$primary"))
             assertEquals("made here",File(h.workspace,"made.txt").readText())
             assertFalse(File(info.directory,"made.txt").exists())
         }
         Fixture("two", beta=true, userWritable=false).use { h->
             val runtime=h.open();val info=h.worker(runtime)
-            val command="cd /workspace; printf 'CWD=%s\\n' \"\$PWD\"; "+
+            val primary=h.workspace.canonicalPath
+            val made=File(info.directory,"made.txt").path
+            val command="cd "+shellQuote(primary)+"; printf 'CWD=%s\\n' \"\$PWD\"; "+
                 "if printf 'made here' > made.txt 2>/dev/null; then echo WORKSPACE_WRITE_SUCCEEDED; else echo WORKSPACE_WRITE_REFUSED; fi; "+
-                "printf 'made in work' > /work/made.txt"
+                "printf 'made in work' > "+shellQuote(made)
             val readOnly=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
                 ToolCall("dv08-read-only","shell",JSONObject().put("command",command).toString()),"dv08-read-only-execution","request")
             assertTrue(readOnly.text,readOnly.succeeded)
-            assertEquals("/workspace",JSONObject(readOnly.text).getString("cwd"))
+            assertEquals(primary,JSONObject(readOnly.text).getString("cwd"))
             assertFalse(readOnly.text,JSONObject(readOnly.text).getJSONObject("workspace").getBoolean("writable"))
-            assertTrue(readOnly.text,JSONObject(readOnly.text).getString("output").contains("CWD=/workspace"))
+            assertTrue(readOnly.text,JSONObject(readOnly.text).getString("output").contains("CWD=$primary"))
             assertTrue(readOnly.text,JSONObject(readOnly.text).getString("output").contains("WORKSPACE_WRITE_REFUSED"))
             assertEquals("made in work",File(info.directory,"made.txt").readText())
             assertFalse(File(h.workspace,"made.txt").exists())
@@ -875,10 +882,10 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun aChatAttachmentDoesNotReplaceOrLockTheWorkspaceFolder() {
         Fixture(beta=true).use { h->
             val bytes="Attached original".toByteArray()
-            h.source.transaction {
+            val attachment=h.source.transaction {
                 val digest=putBlob(bytes.inputStream())
-                put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
-                    listOf(AttachmentRef(AttachmentId("attachment"),"attached.txt","text/plain",digest))))
+                val value=AttachmentRef(AttachmentId("attachment"),"attached.txt","text/plain",digest)
+                put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,listOf(value)));value
             }
             File(h.workspace,"own.txt").writeText("workspace-own-file")
             val runtime=h.open()
@@ -888,14 +895,22 @@ class DesktopSuperAgentWorkspaceHostTest {
                 runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!
                     .copy(origin=Origin(received.triggerId,listOf(received.triggerId))))
             }.get(5,TimeUnit.SECONDS)
-            val command="set -eu; cat /workspace/own.txt; printf written > /workspace/made.txt; printf '\\nINPUTS=%s\\n' \"\$(find /input -type f | wc -l)\""
+            val primary=h.workspace.canonicalPath
+            val relative=TaskOriginals.attachmentPath(h.reference.messageId,
+                com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(attachment.id.value,attachment.filename,attachment.mediaType,attachment.content.value))
+            val command="set -eu; cat "+shellQuote(File(h.workspace,"own.txt").path)+"; printf written > "+shellQuote(File(h.workspace,"made.txt").path)+"; "+
+                "printf '\\nINPUTS=%s\\n' \"\$(find \"\$DSH_SUPERAGENT_INPUT\" -type f | wc -l)\"; "+
+                "test \"\$(cat \"\$DSH_SUPERAGENT_INPUT/$relative\")\" = 'Attached original'; "+
+                "if printf damaged > \"\$DSH_SUPERAGENT_INPUT/$relative\" 2>/dev/null; then exit 71; fi"
             val result=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
                 ToolCall("attached","shell",JSONObject().put("command",command).put("timeoutSeconds",20).toString()),"attached-execution","request")
             assertTrue(result.text,result.succeeded)
             val shell=JSONObject(result.text)
             assertTrue(result.text,shell.getString("output").contains("workspace-own-file"))
+            assertEquals(primary,shell.getString("cwd"))
             assertTrue(result.text,shell.getJSONObject("workspace").getBoolean("writable"))
             assertEquals("written",File(h.workspace,"made.txt").readText())
+            assertEquals("Attached original",File(File(JSONObject(result.text).getJSONObject("input").getString("path")),relative).readText())
             assertTrue(result.text,Regex("INPUTS=(\\d+)").find(shell.getString("output"))!!.groupValues[1].toInt()>=1)
         }
     }
@@ -972,10 +987,11 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertEquals("sample|ticket|curl wget",File(info.directory,"prepared.txt").readText())
                 val privateFile=File(runtime.config.stateDirectory,"private-env-receipt").apply{writeText("private-original")}
                 val hidden="'"+DesktopRuntime.company.shellPath(privateFile.path).replace("'","'\"'\"'")+"'"
-                val command="set -eu; test \"\$PWD\" = /workspace; cd \"\$DSH_SUPERAGENT_DIR\"; cat prepared.txt; "+
+                val primary=h.workspace.canonicalPath
+                val command="set -eu; test \"\$PWD\" = "+shellQuote(primary)+"; cd \"\$DSH_SUPERAGENT_DIR\"; cat prepared.txt; "+
                     "test ! -e $hidden; if printf damaged > $hidden; then exit 91; fi; "+
-                    "test ! -e /input/source.txt; if printf damaged > /input/source.txt; then exit 92; fi; "+
-                    "test \"\$(cat /workspace/source.txt)\" = input-original; "+
+                    "test ! -e \"\$DSH_SUPERAGENT_INPUT/source.txt\"; if printf damaged > \"\$DSH_SUPERAGENT_INPUT/source.txt\"; then exit 92; fi; "+
+                    "test \"\$(cat "+shellQuote(File(h.workspace,"source.txt").path)+")\" = input-original; "+
                     "printf '\\nDIR=%s\\nNAME=%s\\nTICKET=%s\\nBLOCKED=%s\\nPUBLIC=%s\\nAMBIENT=%s\\nTOKEN=%s\\n' \"\$DSH_SUPERAGENT_DIR\" \"\$DSH_SUPERAGENT_NAME\" \"\$DSH_SUPERAGENT_TICKET\" \"\$DSH_SUPERAGENT_BLOCKED_COMMANDS\" \"\$DECLARED_PUBLIC\" \"\$ALLOWED_AMBIENT\" \"\${PRIVATE_TOKEN-}\""
                 val result=bridge.tools(info,CancelSignal()).execute(ToolCall("after-prepare","shell",JSONObject().put("command",command).toString()),"after-prepare-execution","request")
                 assertTrue(result.text,result.succeeded)
@@ -987,7 +1003,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertTrue(output,output.contains("AMBIENT=ambient-value"));assertTrue(output,output.contains("TOKEN=\n"))
                 assertEquals("private-original",privateFile.readText());assertEquals("input-original",File(h.workspace,"source.txt").readText())
                 val displayed=host.publicEnvironment(runtime,ticket)
-                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_WORKSPACE","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
+                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_INPUT","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_WORKSPACE","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
                 assertTrue(displayed.all{environment[it.key]==it.value})
                 assertFalse(environment.containsKey("PRIVATE_TOKEN"));assertFalse(displayed.any{it.key=="ALLOWED_AMBIENT"})
                 assertFalse(displayed.any{it.key=="UNDECLARED_PRIVATE"})
@@ -1020,18 +1036,31 @@ class DesktopSuperAgentWorkspaceHostTest {
                 it.relativeTo(privateDirectory).path to java.security.MessageDigest.getInstance("SHA-256").digest(it.readBytes()).toList()
             }
             val before=frozen();assertTrue(before.isNotEmpty())
+            val configSecret=File(h.state,"config/settings-key.v1").apply{parentFile.mkdirs();writeText("CONFIG-SECRET")}
+            val sessionLibrary=File(h.state,"personal.sqlite3")
+            val otherTask=File(h.state,"superagent-beta/work/other/secret.txt").apply{parentFile.mkdirs();writeText("OTHER-TASK-SECRET")}
             java.nio.file.Files.createSymbolicLink(File(info.directory,"private-link").toPath(),sentinel.toPath())
             runtime.store.set("private-work-test","unchanged")
             fun quote(text:String)="'"+text.replace("'","'\"'\"'")+"'"
             val hidden=quote(DesktopRuntime.company.shellPath(sentinel.path))
             val database=quote(DesktopRuntime.company.shellPath(File(runtime.config.stateDirectory,"orchestrator.sqlite").path))
-            val command="set -eu\ncd \"\$DSH_SUPERAGENT_DIR\"\ntest ! -e $hidden\nif printf damaged > $hidden; then exit 71; fi\n"+
-                "if printf damaged > private-link; then exit 72; fi\nif printf damaged > /input/source.txt; then exit 73; fi\n"+
-                "if printf damaged > $database; then exit 74; fi\ntest ! -e /input/source.txt\n"+
-                "test \"\$(cat /workspace/source.txt)\" = input-original\nprintf work-ok > produced.txt\nprintf private-isolated"
+            val config=quote(configSecret.path)
+            val library=quote(sessionLibrary.path)
+            val other=quote(otherTask.path)
+            val workspaceSource=quote(File(h.workspace,"source.txt").path)
+            val command="set -eu\ncd \"\$DSH_SUPERAGENT_DIR\"\n"+
+                "if cat $hidden >/dev/null 2>&1; then exit 70; fi\ntest ! -e $hidden\nif printf damaged > $hidden; then exit 71; fi\n"+
+                "if cat private-link >/dev/null 2>&1; then exit 72; fi\nif printf damaged > private-link; then exit 73; fi\n"+
+                "if printf damaged > \"\$DSH_SUPERAGENT_INPUT/source.txt\"; then exit 74; fi\ntest ! -e \"\$DSH_SUPERAGENT_INPUT/source.txt\"\n"+
+                "if cat $database >/dev/null 2>&1; then exit 75; fi\nif printf damaged > $database; then exit 76; fi\n"+
+                "if cat $config >/dev/null 2>&1; then exit 77; fi\nif printf damaged > $config; then exit 78; fi\n"+
+                "if cat $library >/dev/null 2>&1; then exit 79; fi\nif printf damaged > $library; then exit 80; fi\n"+
+                "if cat $other >/dev/null 2>&1; then exit 81; fi\nif printf damaged > $other; then exit 82; fi\n"+
+                "test \"\$(cat $workspaceSource)\" = input-original\nprintf work-ok > produced.txt\nprintf private-isolated"
             val result=tools.execute(ToolCall("private-attempt","shell",JSONObject().put("command",command).toString()),"private-attempt-execution","request")
             assertTrue(result.text,result.succeeded);assertTrue(JSONObject(result.text).getString("output").contains("private-isolated"))
             assertEquals("private-original",sentinel.readText());assertEquals(before,frozen())
+            assertEquals("CONFIG-SECRET",configSecret.readText());assertEquals("OTHER-TASK-SECRET",otherTask.readText())
             assertEquals("unchanged",runtime.store.get("private-work-test"));assertEquals("work-ok",File(info.directory,"produced.txt").readText())
             assertEquals("input-original",File(h.workspace,"source.txt").readText())
             assertFalse(File(info.directory,"deliveries").exists());assertFalse(File(info.directory,"originals").exists())
@@ -1055,10 +1084,11 @@ class DesktopSuperAgentWorkspaceHostTest {
             val info=SessionInfo("worker-ticket",logical,"External",SessionRole.worker)
             val host=h.host();val bridge=host.modelHost(runtime)
             assertTrue(host.directories(runtime).exists(logical).toCompletableFuture().get(5,TimeUnit.SECONDS))
-            val command="set -eu; test \"\$PWD\" = /workspace; cd \"\$DSH_SUPERAGENT_DIR\"; cat external-prepared.txt; printf '\\nDIR=%s\\n' \"\$DSH_SUPERAGENT_DIR\""
+            val expected=actual.canonicalPath
+            val command="set -eu; test \"\$PWD\" = "+shellQuote(expected)+"; cd \"\$DSH_SUPERAGENT_DIR\"; cat external-prepared.txt; printf '\\nDIR=%s\\n' \"\$DSH_SUPERAGENT_DIR\""
             val result=bridge.tools(info,CancelSignal()).execute(ToolCall("external-root","shell",JSONObject().put("command",command).toString()),"external-root-execution","request")
             assertTrue(result.text,result.succeeded)
-            assertEquals("/workspace",JSONObject(result.text).getString("cwd"))
+            assertEquals(expected,JSONObject(result.text).getString("cwd"))
             assertTrue(JSONObject(result.text).getString("output").contains("external-prepared-sentinel"))
             snapshotEvidence("external-execution-root",JSONObject().put("logical",logical).put("actual",actual.path).put("shell",JSONObject(result.text)))
         }
@@ -1082,10 +1112,15 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertNull(h.source.transaction{message(MessageId(h.reference.messageId))})
             val relative=TaskOriginals.attachmentPath(h.reference.messageId,com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(
                 attachment.id.value,attachment.filename,attachment.mediaType,attachment.content.value))
-            val result=bridge.tools(info,CancelSignal()).execute(ToolCall("read-frozen","shell",JSONObject().put("command","cat /input/$relative").toString()),"read-frozen-execution","request")
+            val command="set -eu; cat \"\$DSH_SUPERAGENT_INPUT/$relative\"; if printf damaged > \"\$DSH_SUPERAGENT_INPUT/$relative\" 2>/dev/null; then exit 71; fi"
+            val result=bridge.tools(info,CancelSignal()).execute(ToolCall("read-frozen","shell",JSONObject().put("command",command).toString()),"read-frozen-execution","request")
             assertTrue("FM02: deleted chat must not invalidate an independently verified frozen object: "+result.text,result.succeeded)
-            assertTrue(JSONObject(result.text).getString("output").contains(bytes.toString(Charsets.UTF_8)))
-            trace("frozen-cleared",listOf("FM02" to "Ready"),JSONObject().put("sourceMissing",true).put("output",JSONObject(result.text).getString("output")))
+            val output=JSONObject(result.text).getString("output")
+            assertTrue(output.contains(bytes.toString(Charsets.UTF_8)))
+            val inputDirectory=JSONObject(result.text).getJSONObject("input").getString("path")
+            assertTrue(inputDirectory,File(inputDirectory).isAbsolute)
+            assertEquals(bytes.toString(Charsets.UTF_8),File(inputDirectory,relative).readText())
+            trace("frozen-cleared",listOf("FM02" to "Ready"),JSONObject().put("sourceMissing",true).put("output",output))
         }
     }
     @Test fun missingUnfrozenHistoricalMaterialDoesNotDisableMainButRefusesItsWorker() {

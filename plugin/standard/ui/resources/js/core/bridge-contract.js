@@ -35,9 +35,9 @@ export const bridgeMethods = {
     personalLogLocation: ['string'],
     listCards: ['string'],
     startPdfTranslation: ['string', 'string'],
-      cancelPdfTranslation: ['void', 'string'],
+    cancelPdfTranslation: ['void', 'string'],
     startCardRewrite: ['string', 'string'],
-      cancelCardRewrite: ['void', 'string'],
+    cancelCardRewrite: ['void', 'string'],
     importCard: ['string', 'string'],
     cardComponents: ['string', 'string'],
     cardSuggestions: ['string', 'string'],
@@ -112,8 +112,8 @@ export const desktopOnlyMethods = [
 ];
 /** Android capabilities with no equivalent desktop action. */
 export const androidOnlyMethods = [
-  'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
-  'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
+    'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
+    'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
     'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ];
 function isField(value, type) {

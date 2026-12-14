@@ -73,7 +73,7 @@ class SuperAgentShellExitTest {
     }
 
     @Test fun naturalExitConfirmsTheLinuxTreeAndPreservesOutput() = Fixture().use { h ->
-        val result = h.run("printf ready > /work/started; /bin/sleep 1; printf result")
+        val result = h.run("printf ready > " + File(h.work, "started").path + "; /bin/sleep 1; printf result")
         assertEquals(result.text, ToolExecution.Status.SUCCEEDED, result.status)
         assertEquals("ready", File(h.work, "started").readText())
         val output = JSONObject(result.text)
@@ -83,7 +83,7 @@ class SuperAgentShellExitTest {
     }
 
     @Test fun wallTimeoutReturnsOnlyAfterTheLinuxTreeExits() = Fixture().use { h ->
-        val result = h.run("printf ready > /work/started; printf before-timeout; /bin/sleep 25; printf late > /work/late", timeoutSeconds = 2)
+        val result = h.run("printf ready > " + File(h.work, "started").path + "; printf before-timeout; /bin/sleep 25; printf late > " + File(h.work, "late").path, timeoutSeconds = 2)
         assertEquals(ToolExecution.Status.FAILED, result.status)
         assertEquals("timeout", result.errorCode)
         assertEquals("ready", File(h.work, "started").readText())
@@ -95,7 +95,9 @@ class SuperAgentShellExitTest {
         val pool = Executors.newSingleThreadExecutor()
         try {
             val call = pool.submit<ToolExecution> {
-                h.run("/bin/bash -c '/bin/sleep 25; printf late > /work/late' & printf ready > /work/started; wait")
+                val late = File(h.work, "late")
+                val started = File(h.work, "started")
+                h.run("/bin/bash -c '/bin/sleep 25; printf late > " + late.path + "' & printf ready > " + started.path + "; wait")
             }
             val started = File(h.work, "started")
             val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
@@ -143,11 +145,14 @@ class SuperAgentShellExitTest {
                 workspaces = { listOf("personal", "readonly", "writable") }),
             { false }, { _, _ -> error("Card CLI was not enabled") }, workingDirectory = work)
         try {
+            val readOnlySeed = File(readOnly, "seed.txt").path
+            val writableCreated = File(writable, "created.txt").path
             val result = shell.executeWithOutcome(JSONObject().put("command", listOf(
                 "set -eu",
-                "test \"$(cat /workspace-also/readonly/seed.txt)\" = seed",
-                "if (printf CHANGED > /workspace-also/readonly/seed.txt) 2>/dev/null; then exit 7; fi",
-                "printf WORKS > /workspace-also/writable/created.txt",
+                "test \"$(cat '$readOnlySeed')\" = seed",
+                "if (printf CHANGED > '$readOnlySeed') 2>/dev/null; then exit 7; fi",
+                "if rm -f '$readOnlySeed' 2>/dev/null; then exit 8; fi",
+                "printf WORKS > '$writableCreated'",
                 "printf MOUNT_OK"
             ).joinToString("\n")).toString())
             assertEquals(result.text, ToolExecution.Status.SUCCEEDED, result.status)

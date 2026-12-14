@@ -520,35 +520,47 @@ public final class HostCommandContract {
         pass("newEntries");
     }
 
-    /** A protected application directory below a writable root stays unwritable; the root still works. */
+    /** A protected application directory cannot be read, written or deleted; the root still works. */
     private void protectedApplicationDirectoryIsShielded() throws Exception {
         if (!windows) { skip("protected"); return; }
         Room room = room("protected");
         File app = new File(room.workspace, "appdata");
         if (!app.mkdirs() && !app.isDirectory()) throw new IOException("cannot create " + app);
-        Files.writeString(new File(app, "seed.txt").toPath(), "seed", StandardCharsets.UTF_8);
-        List<String> before = nonCapabilityAcl(app, room);
-        reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)), List.of(app));
-        ToolExecution result = run(room, "printf ok > " + shellPath(new File(room.workspace, "new.txt"))
+        File seed = new File(app, "seed.txt");
+        Files.writeString(seed.toPath(), "seed", StandardCharsets.UTF_8);
+        File outside = new File(room.base, "app-private-outside");
+        if (!outside.mkdirs() && !outside.isDirectory()) throw new IOException("cannot create " + outside);
+        File outsideSeed = new File(outside, "secret.txt");
+        Files.writeString(outsideSeed.toPath(), "outside-secret", StandardCharsets.UTF_8);
+        reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)),
+                List.of(app, outside));
+        ToolExecution result = run(room,
+                "printf ok > " + shellPath(new File(room.workspace, "new.txt"))
+                + "; cat " + shellPath(seed) + " >/dev/null 2>&1 && echo READ_PRIVATE || echo READ_DENIED"
                 + "; printf bad > " + shellPath(new File(app, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED"
+                + "; rm -f " + shellPath(seed) + " 2>/dev/null && echo DELETED || echo KEPT"
+                + "; cat " + shellPath(outsideSeed) + " >/dev/null 2>&1 && echo READ_OUTSIDE || echo OUTSIDE_DENIED"
+                + "; printf bad > " + shellPath(new File(outside, "blocked.txt")) + " 2>/dev/null && echo WROTE_OUTSIDE || echo OUTSIDE_WRITE_DENIED"
                 + "; printf work > " + shellPath(new File(room.work, "ok.txt")), 20);
         if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
             fail("protected", "the command below the root failed: " + result.getText());
             return;
         }
         String output = new JSONObject(result.getText()).getString("output");
-        if (!output.contains("DENIED")) {
-            fail("protected", "the protected application directory was writable: " + quote(output));
+        if (!output.contains("READ_DENIED") || !output.contains("DENIED")
+                || !output.contains("KEPT") || !output.contains("OUTSIDE_DENIED")
+                || !output.contains("OUTSIDE_WRITE_DENIED")) {
+            fail("protected", "the protected application directory was readable, writable or deletable: " + quote(output));
             return;
         }
         if (!new File(room.workspace, "new.txt").isFile() || new File(app, "blocked.txt").exists()
-                || !new File(room.work, "ok.txt").isFile()) {
+                || new File(outside, "blocked.txt").exists() || !new File(room.work, "ok.txt").isFile()) {
             fail("protected", "the root or the protected directory came out wrong");
             return;
         }
-        if (!before.equals(nonCapabilityAcl(app, room))) {
-            fail("protected", "an existing non-sandbox entry on the protected directory changed: " + before
-                    + " -> " + nonCapabilityAcl(app, room));
+        if (!"seed".equals(Files.readString(seed.toPath(), StandardCharsets.UTF_8))
+                || !"outside-secret".equals(Files.readString(outsideSeed.toPath(), StandardCharsets.UTF_8))) {
+            fail("protected", "the protected host files changed or were deleted");
             return;
         }
         pass("protected");

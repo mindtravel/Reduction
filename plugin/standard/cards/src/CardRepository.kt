@@ -10,7 +10,9 @@ import com.mindtravel.reduction.runtime.api.card.CardNames
 import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDeliveryEvidence
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.format.missingCardDelivery as missingDeclaredCardDelivery
 import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.runtime.loading.article.ArticleCards
@@ -426,6 +428,18 @@ class CardRepository(
     fun resolveSuggestion(name: String, id: String): Boolean = suggestions.resolve(name,id).also { if(it) notifyChanges(listOf(idOf(name).value)) }
     override fun listAttachments(card: String): List<AttachmentRef> = resolve(card)?.attachments.orEmpty()
     override fun openOriginal(id: AttachmentId): InputStream = store.openOriginal(id)
+    override val deliverableKinds: List<String>
+        get() = CardDeliveryEvidence.entries.map { it.declared }
+    override fun deliverableProblem(kinds: List<String>): String? {
+        val seen = mutableSetOf<String>()
+        for (kind in kinds) {
+            CardDeliveryEvidence.of(kind) ?: return "deliverables 只能填 " + deliverableKinds.joinToString("、")
+            if (!seen.add(kind)) return "deliverables 不能重复：$kind"
+        }
+        return null
+    }
+    override fun missingCardDelivery(declared: List<String>, ids: List<String>): String? =
+        missingDeclaredCardDelivery(declared, ids, { id -> store.card(CardId(id)) }, ::openOriginal)
     fun attachment(id: String) = store.attachment(AttachmentId(id))
     fun attach(reference: String, filename: String, mediaType: String, input: InputStream): AttachmentRef {
         require(!isProgramCard(reference))

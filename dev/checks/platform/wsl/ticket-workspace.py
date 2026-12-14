@@ -87,12 +87,13 @@ class TicketWorkspaceSandbox(unittest.TestCase):
         entries.extend(extra or [])
         return entries
 
-    def frame(self, command, workspace=None, writable=True, extra=None, environment=None, cwd=None):
+    def frame(self, command, workspace=None, writable=True, extra=None, environment=None, cwd=None, hidden=None):
         TicketWorkspaceSandbox.counter += 1
         return {
             "identity": "ticket-workspace-" + str(TicketWorkspaceSandbox.counter),
             "mounts": self.mounts(workspace, writable, extra),
             "excluded": [],
+            "hidden": sorted(str(path) for path in (hidden or [])),
             "cwd": str(cwd or workspace or self.workspace),
             "scratch": str(self.work / ".reduction-tmp"),
             "unrestricted": False,
@@ -114,7 +115,7 @@ class TicketWorkspaceSandbox(unittest.TestCase):
         self.assertTrue((self.workspace / "report.pdf").read_bytes().startswith(b"%PDF-"), "WP03")
 
     def assert_rejected(self, extra):
-        frame = self.frame("printf ran > /workspace/should-not-exist", extra=extra)
+        frame = self.frame("printf ran > '" + str(self.workspace / "should-not-exist") + "'", extra=extra)
         code, stdout, stderr = run(frame)
         self.assertEqual(NOT_STARTED, code, "stdout=" + stdout.decode("utf-8", "replace")
                          + "\nstderr=" + stderr.decode("utf-8", "replace"))
@@ -174,10 +175,32 @@ class TicketWorkspaceSandbox(unittest.TestCase):
         (unlisted / "secret.txt").write_text("secret", encoding="utf-8")
         output = self.shell(
             'cat "' + str(unlisted) + '/secret.txt"; printf "\\n"; '
-            'if (printf x > "' + str(unlisted) + '/new.txt") 2>/dev/null; then echo WROTE; else echo DENIED; fi')
+            'if (printf x > "' + str(unlisted) + '/new.txt") 2>/dev/null; then echo WROTE; else echo DENIED; fi; '
+            'if rm -f "' + str(unlisted) + '/secret.txt" 2>/dev/null; then echo DELETED; else echo KEPT; fi')
         lines = output.strip().splitlines()
-        self.assertEqual(["secret", "DENIED"], lines)
+        self.assertEqual(["secret", "DENIED", "KEPT"], lines)
         self.assertFalse((unlisted / "new.txt").exists())
+        self.assertEqual("secret", (unlisted / "secret.txt").read_text(encoding="utf-8"))
+
+    def test_application_private_paths_are_unreadable_and_unwritable(self):
+        private = self.base / "state" / "tool-state"
+        private.mkdir(parents=True)
+        sentinel = private / "secret.txt"
+        sentinel.write_text("PRIVATE-SECRET", encoding="utf-8")
+        config = self.base / "state" / "settings-key"
+        config.write_text("CONFIG-SECRET", encoding="utf-8")
+        output = self.shell(
+            'cd "' + str(self.workspace) + '"; '
+            'if cat "' + str(sentinel) + '" >/dev/null 2>&1; then echo READ_PRIVATE; else echo HIDDEN; fi; '
+            'test ! -e "' + str(sentinel) + '"; '
+            'if printf damaged > "' + str(private) + '/new.txt" 2>/dev/null; then echo WROTE; else echo DENIED; fi; '
+            'if printf damaged > "' + str(config) + '" 2>/dev/null; then echo WROTE_CONFIG; else echo DENIED_CONFIG; fi; '
+            'test ! -s "' + str(config) + '"',
+            hidden=[private, config])
+        self.assertEqual(["HIDDEN", "DENIED", "DENIED_CONFIG"], output.strip().splitlines())
+        self.assertEqual("PRIVATE-SECRET", sentinel.read_text(encoding="utf-8"))
+        self.assertEqual("CONFIG-SECRET", config.read_text(encoding="utf-8"))
+        self.assertFalse((private / "new.txt").exists())
 
     def test_invalid_mounts_are_rejected_before_the_worker_starts(self):
         second = self.base / "第二个"
@@ -231,7 +254,7 @@ class TicketWorkspaceSandbox(unittest.TestCase):
         accounts = home / ".reduction-mcp-accounts"
         accounts.mkdir(parents=True)
         (accounts / "secret.txt").write_text("token", encoding="utf-8")
-        frame = self.frame('test ! -e "' + str(accounts) + '/secret.txt" && echo hidden')
+        frame = self.frame('test ! -e "' + str(accounts) + '/secret.txt" && echo hidden', hidden=[accounts])
         code, stdout, stderr = run(frame, env={"HOME": str(home)})
         self.assertEqual(0, code, stderr.decode("utf-8", "replace"))
         self.assertEqual("hidden", stdout.decode("utf-8").strip())

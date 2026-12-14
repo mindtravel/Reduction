@@ -46,6 +46,7 @@ export const events = {
   onPcInfo: ['string', 'string'],
   onPcStatus: ['string', 'string'],
   onPcError: ['string', 'string'],
+  onPointerHold: ['boolean'],
   onError: ['string', 'string'],
 } as const;
 type Field = 'string' | 'long' | 'int' | 'boolean';

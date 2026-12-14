@@ -12,6 +12,7 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -64,6 +65,8 @@ class WorkspaceHostStorage(
     val toolFactory: ToolFactory,
     /** Stable ID of the unique card at the full path. */
     val cardId: (String) -> String?,
+    /** Card library format rules, owned by the cards module. */
+    val cardLibrary: WorkspaceCardLibrary,
 )
 
 /** Diagnostic spans and observations a workspace records. */

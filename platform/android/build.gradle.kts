@@ -212,8 +212,6 @@ dependencies {
     implementation(project(":plugin:skill"))
     runtimeOnly(project(":plugin:model:deepseek"))
     runtimeOnly(project(":plugin:model:completions"))
-    testImplementation(project(":plugin:harness:superagent:runtime"))
-    testImplementation(project(":app:desktop-host"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")

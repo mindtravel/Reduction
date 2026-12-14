@@ -150,14 +150,12 @@ export function decodeModelSettingsConflict(value) {
     return result;
 }
 const replyCard = fields({ title: text, href: text });
+const positiveInteger = (v, p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer');
 const pointerContext = fields({
     cardId: nonempty, cardName: nonempty,
     kind: choice('heading', 'paragraph', 'list-item', 'table', 'table-cell', 'chart', 'image', 'audio', 'video', 'pdf-page', 'slide-page'),
-    text: optional(text),
-    row: optional((v, p) => Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer')),
-    column: optional((v, p) => Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer')),
-    rowLabel: optional(text), columnLabel: optional(text),
-    page: optional((v, p) => Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer'))
+    text: optional(text), row: optional(positiveInteger), column: optional(positiveInteger),
+    rowLabel: optional(text), columnLabel: optional(text), page: optional(positiveInteger)
 });
 const historyLine = fields({
     id: text, at: integer(0, Number.MAX_SAFE_INTEGER), role: choice('user', 'assistant'), content: text,
@@ -273,7 +271,8 @@ const desktopNative = fields({ fn: text,
     playingId: (v, p) => v === null ? null : text(v, p) });
 export function decodeDesktopNative(value, path) {
     const result = desktopNative(value, path);
-    if (result.originMessageId === undefined) delete result.originMessageId;
+    if (result.originMessageId === undefined)
+        delete result.originMessageId;
     return result;
 }
 export function decodeDesktopSignal(value) {

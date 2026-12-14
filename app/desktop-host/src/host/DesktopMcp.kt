@@ -344,7 +344,8 @@ internal class DesktopMcp(
             return env["PATH"].orEmpty().split(File.pathSeparator).map { File(it, "npm.cmd") }.firstOrNull(File::isFile)
         }
         private fun powershellPath(env: Map<String, String>): String {
-            val bundled = File(env["SystemRoot"] ?: "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe")
+            val root = env["SystemRoot"] ?: return "powershell.exe"
+            val bundled = File(root, "System32/WindowsPowerShell/v1.0/powershell.exe")
             return if (bundled.isFile) bundled.path else "powershell.exe"
         }
         private fun powershell(command: List<String>, directory: File, env: Map<String, String>): Pair<Int, String> {

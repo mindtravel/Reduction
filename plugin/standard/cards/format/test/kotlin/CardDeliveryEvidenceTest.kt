@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.standard.cards.tools
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import com.mindtravel.reduction.runtime.api.materials.*
 import org.apache.pdfbox.pdmodel.PDDocument
