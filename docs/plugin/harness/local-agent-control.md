@@ -39,3 +39,37 @@ flowchart LR
 沿用 [SuperAgent 交付流程](superagent-delivery.md) 和 `WorkerSessions` 的已有职责。把本机执行结果转换成现有的进度、提问、交付和停止回执。显示工具组、登录和连接状态复用插件设置。仅当无法通过现有接口访问选定桌面会话时，才启用受限的窗口操作。桌面控件变化不能触发按固定坐标盲点。
 
 优先在临时仓库里做同一题。复现一个失败测试，修改实现，重跑测试并交回差异。再做拒绝写入、运行中断线、重启后恢复、同时打开两个同名项目和用户切换窗口等反例。比较实际完成率、误投次数、交互等待、后台进程残留和依赖数量，再决定保留哪些开源适配器。
+
+## 本机命令行单次派工
+
+你在手机上指定一个助手，工单先核对它的登录账号和已经授权的独立工作目录。文件只能在这次授权范围内修改。你可以在启动后停止它。只有进程树确实退出才能显示已停止。正常退出后还要由工单核对差异和测试，再决定是否交付。合并和发版仍然要你确认。
+
+```mermaid
+stateDiagram-v2
+  state "核对本次授权" as Ready
+  state "拒绝启动" as Refused
+  state "已启动监督进程" as Running
+  state "等待验收" as Review
+  state "命令失败" as Failed
+  state "已停止" as Stopped
+  state "退出未确认" as Unknown
+  [*] --> Ready
+  Ready --> Refused: LA01 账号或目录不符
+  Ready --> Running: LA02 收到监督进程编号
+  Running --> Review: LA03 正常退出并返回结果
+  Running --> Failed: LA04 非零退出
+  Running --> Stopped: LA05 取消后确认退出
+  Running --> Unknown: LA06 未确认进程树退出
+  Running --> Failed: LA07 运行时授权被撤销
+  Running --> Failed: LA08 超时并确认退出
+  Running --> Unknown: LA09 启动即取消且无退出回执
+  Refused --> [*]
+  Review --> [*]
+  Failed --> [*]
+  Stopped --> [*]
+  Unknown --> [*]
+```
+
+工单提供所选 CLI 的可信绝对路径、用户账号就绪检查、独立目录和实时授权。模型只提供任务文字，不能提交命令、目录、环境变量或权限参数。沿用工作区进程监督和取消信号，仅挂载获准的工单目录，不挂载卡片通道。外部 CLI 使用原有登录和权限策略。工具不在沙箱内、缺少网络或需要重新登录时保持失败，不尝试宿主直跑。Windows 原沙箱可能允许读取更多目录，涉及私密资料时调用方必须先核对读取边界。CLI 任务作为单个进程参数可被本机进程列表看到，不应包含秘密。
+
+LA01 核对没有启动进程，LA02–04 比较实际工作目录、参数、输出和退出码，LA05–09 核对监督回执及进程是否存活。首次复现 LA05 时，启动回调内立刻取消，期望已停止，实际只有进程编号。监督器尚未提交命令就结束，无法提供完整退出回执。单列 LA09 保持结果未知，避免自动重发。运行 `bash gradlew :plugin:tool:workspace:test --tests '*LocalAgentRunnerTest'` 后执行 `node dev/checks/plugin/tool/workspace/local-agent.mjs`。隔离测试使用本地进程夹具，不消耗模型额度。该模块只负责单次执行，恢复和防重由工单持有，桌面接管与 Codex 订阅模型接入单独验收。

@@ -1,9 +1,9 @@
 import { callBridge } from '../core/bridge.js';
 import { attachmentReferences } from '../../plugins/card/components.js';
 import { openPdf } from '../core/pdf.js';
-import { appendPdfVersion } from '../features/cards/multilingual-pdf/pdf-card-protocol.js';
+import { appendPdfVersion, requestComparison } from '../features/cards/multilingual-pdf/pdf-card-protocol.js';
 import { releaseAttachment, stageOriginalAttachment } from '../features/cards/attachment-insertion.js';
-import { forgetCardWrite, pendingCardWrite, runCardWrite } from '../features/cards/card-write.js';
+import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, runCardWrite } from '../features/cards/card-write.js';
 
 const editions = [
   ['bilingual.pdf','中英逐段对照'], ['original.pdf','英文原件'], ['zh.pdf','中文译本']
@@ -44,6 +44,27 @@ export async function importPaperHelper(files) {
     const path = file.webkitRelativePath.split('/');
     if (path.length === 2) rootFiles.set(path[1],file);
   }
+  return importFiles(rootFiles);
+}
+
+export async function importArxiv(input) {
+  if (pendingPaperHelperImport()) throw Error('请先核对上次导入');
+  if (!input.trim()) throw Error('请输入 arXiv 编号或官方链接');
+  const scope=currentCardWriteScope();
+  if (!scope) throw Error('个人库暂未就绪');
+  const response = await fetch('/card-source/arxiv',{
+    method:'POST',headers:{'X-Reduction':'1'},body:input.trim()
+  });
+  if (response.status===403) throw Error('请先启用 arXiv 插件');
+  const id=response.headers.get('X-Arxiv-Id');
+  if (!response.ok || !id) throw Error('下载失败，请检查 arXiv 编号和网络');
+  return importFiles(new Map([
+    ['meta.json',new Blob([JSON.stringify({id:'arXiv '+id})])],
+    ['original.pdf',await response.blob()]
+  ]),true,scope);
+}
+
+async function importFiles(rootFiles, compare=false, scope=currentCardWriteScope()) {
   if (!rootFiles.has('meta.json') || !rootFiles.has('original.pdf'))
     throw Error('请选择含 meta.json 和 original.pdf 的单篇论文目录');
   const meta = JSON.parse(await rootFiles.get('meta.json').text());
@@ -73,15 +94,19 @@ export async function importPaperHelper(files) {
     await pdf.destroy();
     pending.push({bytes,label,filename});
   }
+  if (!scope || currentCardWriteScope()!==scope) throw Error('个人库已变化，请重新导入');
+  if (pendingPaperHelperImport()) throw Error('请先核对上次导入');
   const staged = [];
   try {
     for (const {bytes,label,filename} of pending) {
       const id = stageOriginalAttachment(filename, 'application/pdf', bytes);
       staged.push(id);
-      appendPdfVersion(group, 'media:' + id, label, title);
+      appendPdfVersion(group, id, label, title);
     }
     const source='<!doctype html>\n'+doc.documentElement.outerHTML;
-    return submitImport({action:'create', path:name, content:source, rejectExistingPath:true});
+    const result = submitImport({action:'create', path:name, content:source, rejectExistingPath:true});
+    if (compare) requestComparison(group.dataset.pdfGroup,staged[0]);
+    return result;
   } finally {
     releaseSettledAttachments(staged);
   }

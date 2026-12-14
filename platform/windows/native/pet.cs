@@ -350,7 +350,7 @@ class Keys {
 
   /// The actions there are, and whether each is held rather than pressed.
   public static readonly Dictionary<string, bool> Actions = new Dictionary<string, bool> {
-    { "talk", true }, { "dictate", true }, { "panel", false }, { "full", false }, { "close", false }, { "quiet", false }, { "annotate", false }
+    { "talk", true }, { "dictate", true }, { "panel", false }, { "full", false }, { "close", false }, { "quiet", false }, { "annotate", false }, { "point", false }
   };
 
   public const string Default =
@@ -364,6 +364,7 @@ class Keys {
 # close    收起桌宠最前面的那个窗口（面板或回复框）。只在它们在最前面时生效，其余时候这个键照常
 # quiet    让它安静：停下朗读
 # annotate 圈画批注：例如 annotate = Ctrl+Shift+F8，可把手写板按键映射到同一组合
+# point    指着这里问：例如 point = Ctrl+Alt+F8，截取鼠标附近内容，确认后发送
 #
 # talk 和 dictate 是按住才算：轻敲一下，这个键还是它原来的作用。
 
@@ -374,6 +375,7 @@ full = F11
 close = Esc
 quiet =
 annotate =
+point =
 ";
 
   public List<Binding> Bindings = new List<Binding>();
@@ -2184,14 +2186,18 @@ class Pet {
     });
     asked.IsBackground = true; asked.Start();
 
-    keys.Held = delegate(string action) { if (!annotation.Active) { OpenPet(); capture.Begin(action == "dictate"); } };
-    keys.LetGo = delegate { capture.Finish(true); CancelPetWait(); };
+    keys.Held = delegate(string action) {
+      if(annotation.PointerActive&&action=="talk")annotation.FirstContact();
+      else if (!annotation.Active) { OpenPet(); capture.Begin(action == "dictate"); }
+    };
+    keys.LetGo = delegate { if(annotation.PointerActive)annotation.ReleasePointer();else {capture.Finish(true);CancelPetWait();} };
     spaceFile = System.IO.Path.Combine(home, "pet-space.txt");
     try { keys.HoldsEnabled = File.ReadAllText(spaceFile).Trim() != "off"; } catch { }
     keys.CanInterrupt = delegate { return !annotation.Active && (state == "speaking" || state == "thinking"); };
     keys.Pressed = delegate(string action) {
       if (action == "panel") TogglePanel();
       else if (action == "annotate") OpenAnnotation(null);
+      else if (action == "point") OpenPointer();
       else if (action == "full") panel.ToggleFull();
       else if (action == "interrupt") {
         if (state == "speaking") Ask("/bridge/stopSpeaking", "POST", null);
@@ -2206,7 +2212,7 @@ class Pet {
     };
     // Closing is for the pet's own windows: anywhere else the key is whatever it is there.
     keys.Applies = delegate(string action) {
-      if (annotation.Active) return false;
+      if (annotation.Active) return annotation.PointerActive&&action=="talk";
       if (action == "full") return panel.IsFront;
       return action != "close" || ((panel.IsFront || box.IsFront || window.IsActive) && (panel.Open || box.Shown));
     };
@@ -2250,6 +2256,7 @@ class Pet {
     menu.Closed += delegate { menuOpen = false; idle.Restart(); };
     Add(menu, "打开或关闭面板", TogglePanel);
     var penMenu = Add(menu, "圈画批注", delegate { OpenAnnotation(annotationMonitor); });
+    Add(menu,"指着这里问",OpenPointer).ToolTip="可在快捷键中添加 point = Ctrl+Alt+F8，鼠标指到哪里就截哪里。";
     penMenu.ToolTip = "可在桌宠「快捷键…」中设置 annotate = Ctrl+Shift+F8，再将手写板按键映射到同一组合。";
     Add(menu, "让它安静", delegate { Ask("/bridge/stopSpeaking", "POST", null); });
     MenuItem bySpace = new MenuItem(); bySpace.Header = "按住按键说话"; bySpace.IsCheckable = true; bySpace.IsChecked = keys.HoldsEnabled;
@@ -2287,6 +2294,12 @@ class Pet {
     MenuItem item = new MenuItem(); item.Header = text; item.Click += delegate { act(); }; menu.Items.Add(item); return item;
   }
 
+  void OpenPointer(){
+    if(lifetime!=PetLifetime.Running||hiddenToTray||annotation.Active)return;
+    if(capture.Active){Say("请先结束当前录音",5);return;}
+    try{var at=PenScreen.Pointer();annotation.OpenPointer(PenScreen.AtPoint(at),at);}
+    catch(Exception){Say("无法定位鼠标，请重新取景",5);}
+  }
   void OpenAnnotation(System.Drawing.Rectangle? monitor) {
     if (lifetime != PetLifetime.Running || hiddenToTray) return;
     if (capture.Active) { Say("请先结束当前录音", 5); return; }

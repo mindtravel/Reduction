@@ -5,7 +5,14 @@ import {mountHtml} from './js/components/html/index.js';
 import {prepareStaticMedia} from './plugins/card/static-media.js';
 window.showOverlayCard = (name, source, presenting = false) => mountHtml(document.querySelector('main'), source, doc => {
   if (presenting) {
+    let turnSlide;
+    if(doc.querySelector('section[data-slides]')) {
+      void import('./js/features/cards/slide-viewer.js').then(({mountSlides})=>{
+        turnSlide=mountSlides(doc);
+      });
+    }
     window.turnCardPage = direction => {
+      if(turnSlide)return turnSlide(direction);
       const viewport = doc.scrollingElement;
       const step = doc.documentElement.clientHeight;
       if (!step) return;

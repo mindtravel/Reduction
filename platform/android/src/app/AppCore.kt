@@ -223,7 +223,7 @@ class AppCore private constructor(private val context: Context) {
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
             pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions()))
     }
-    val pdfTranslation = com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation(cardSessions, settingsRepository::load)
+    val cardJobs = com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs(cardSessions, settingsRepository::load)
 
     fun reviewCardConflict(id: String, changes: String) {
         scope.launch(Dispatchers.IO) {
@@ -247,6 +247,7 @@ class AppCore private constructor(private val context: Context) {
     @Synchronized fun capabilitySettings(raw: String): String {
         require(raw.toByteArray().size <= 65536)
         val args = org.json.JSONObject(raw)
+        if (args.length() == 1 && args.optString("action") == "audioStatus") return devices.audioStatus().toString()
         if (args.length() > 0) {
             val priorAlarm = devices.binding("reminder")
             val id = args.optString("id")

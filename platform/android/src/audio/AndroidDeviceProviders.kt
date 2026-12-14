@@ -41,16 +41,45 @@ class AndroidDeviceProviders(
     private val reminderKey = "reminder"
     private val audio = context.getSystemService(AudioManager::class.java)
     private val microphones = ConnectedMicrophones()
+    private val deviceGeneration = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var connectedSelection: String? = null
 
     init {
         // AppCore owns the provider for the life of the process.
         audio?.registerAudioDeviceCallback(object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) { deviceGeneration.incrementAndGet() }
             override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) {
                 microphones.forget(removed.mapTo(hashSetOf()) { it.id })
+                deviceGeneration.incrementAndGet()
             }
         }, Handler(Looper.getMainLooper()))
     }
+
+    // A connected headset or a preferred input alone does not prove which input is recording.
+    fun audioStatus(): JSONObject {
+        val manager = checkNotNull(audio)
+        val input = audioSessions?.snapshot()?.get(AudioSessionPolicy.Resource.INPUT)
+        val active = input?.takeIf { it.state == AudioSessionPolicy.State.ACTIVE }
+        val session = active?.handle?.takeIf { it.startsWith("record-") }?.removePrefix("record-")?.toIntOrNull()
+        val source = session?.let { id ->
+            runCatching { manager.activeRecordingConfigurations.singleOrNull { it.clientAudioSessionId == id }?.audioDevice?.type }.getOrNull()
+        }
+        return JSONObject().put("generation",deviceGeneration.get())
+            .put("bluetooth",manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isBluetoothAudio(it.type) })
+            .put("music",manager.isMusicActive)
+            .put("state",input?.state?.name)
+            .put("owner",active?.intent?.owner?.name)
+            .put("input",when {
+                source == null -> null
+                source == AudioDeviceInfo.TYPE_BUILTIN_MIC -> "phone"
+                isBluetoothAudio(source) -> "bluetooth"
+                else -> "external"
+            })
+    }
+
+    private fun isBluetoothAudio(type: Int) = type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+        type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || Build.VERSION.SDK_INT >= 31 &&
+        (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
 
     @Synchronized fun registerMicrophone(id: String, name: String, create: () -> PcmInput) {
         require(id.matches(Regex("host-[a-z0-9-]+")) && id !in inputs && id !in reminders)

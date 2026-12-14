@@ -10,6 +10,7 @@ import { readSourceDirectory, readSourceFile } from './source-storage.js';
 import { bindSuggestions } from './suggestions.js';
 import { storeTranslationParts } from './multilingual-pdf/pdf-translation-storage.js';
 import { mountCardPdfs } from './multilingual-pdf/pdf-inline-reader.js';
+import { hasPrivateHtml } from '../../../plugins/card/privacy.js';
 import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js';
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
@@ -563,7 +564,7 @@ document.getElementById('cardPdf').onclick = () => {
   if (!editing()) editCard();
   if (!editing()) return;
   const picker = document.createElement('input');
-  picker.type = 'file'; picker.accept = 'application/pdf,.pdf';
+  picker.type = 'file'; picker.accept = 'application/pdf,.pdf,text/html,.html,.htm';
   picker.onchange = () => attachFiles([...picker.files]);
   picker.click();
 };
@@ -574,6 +575,30 @@ function mountReadingBlocks(doc, target) {
     const card = state.cards.find(item => item.id === state.cardName);
     return pageMode.state === 'new' || (card && !card.locked && pageMode.state !== 'source');
   };
+  if(doc.querySelector('section[data-slides]')){
+    const active=()=>state.cardName===name && doc.defaultView?.frameElement?.isConnected;
+    void import('./slide-viewer.js').then(({mountSlides})=>{
+      if(!active())return;
+      mountSlides(doc,{
+        canShare:()=>{
+          if(!active()||!name||!callBridge('canShareCard',name))return false;
+          const live=readEditorSnapshot(name);
+          return !!live&&!hasPrivateHtml(live.content)&&(!editing()||!hasPrivateHtml(sourcePane.value));
+        },
+        save:writable()?change=>{
+          if(!active()||!writable())throw Error('卡片已切换或锁定');
+          if(!editing())editCard();
+          if(!editing()||!active())throw Error('卡片已有变化，请重新选择');
+          if(name){
+            const snapshot=readEditorSnapshot(name);
+            if(!snapshot||snapshot.scope!==editor.base.scope||snapshot.revision!==editor.base.revision)
+              throw Error('版本已变化，输入已保留');
+          }
+          htmlEditor.updateReadOnlyBlock(change);
+        }:null,
+      });
+    });
+  }
   mountCardPdfs(doc, {
     host: target,
     editNotes: launchPdf,

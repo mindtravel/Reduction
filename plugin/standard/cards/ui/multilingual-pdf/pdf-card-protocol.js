@@ -1,6 +1,19 @@
 import { cardMediaPath } from '../../../core/card-media.js';
 import { normalizeAttachmentReferences } from '../../../../plugins/card/components.js';
 
+// A user gesture belongs to one newly imported attachment, never to stored card markup.
+let comparison;
+export function requestComparison(group, ref) {
+  comparison = {group,ref,until:performance.now()+30000};
+}
+
+export function takeComparison(group, ref) {
+  if (!comparison || comparison.group!==group || comparison.ref!==ref) return false;
+  const valid=performance.now()<comparison.until;
+  comparison=undefined;
+  return valid;
+}
+
 export const versions = group => [...group.querySelectorAll(':scope > p[data-pdf-version] > a[data-asset]')]
   .filter(link => cardMediaPath(link.dataset.asset, 'pdf'));
 

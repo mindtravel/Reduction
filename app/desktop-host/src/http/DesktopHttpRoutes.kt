@@ -23,6 +23,7 @@ import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.tool.search.research.ArxivPaper
 
 import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
@@ -319,13 +320,21 @@ internal class DesktopHttpRoutes(
             exchange.responseBody.use { it.write(bytes) }
             return
         }
-        if (path == "/card-source/pdf") {
+        if (path == "/card-source/pdf" || path == "/card-source/arxiv") {
             if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            val arxiv = path == "/card-source/arxiv"
+            if (arxiv && !toolPlugins.permits("arxiv_pdf")) return replyJson(exchange, 403, "{}")
             val raw = exchange.requestBody.readNBytes(16385)
             if (raw.size > 16384) return replyJson(exchange, 413, "{}")
             val pdf = runCatching {
-                val args = bridgeArguments(raw)
-                cardSources.readPdf(args.getString(0), args.getString(1), settings.load())
+                if (arxiv) {
+                    val id = ArxivPaper.pin(raw.decodeToString())
+                    exchange.responseHeaders.set("X-Arxiv-Id", id)
+                    ArxivPaper.download(id)
+                } else {
+                    val args = bridgeArguments(raw)
+                    cardSources.readPdf(args.getString(0), args.getString(1), settings.load())
+                }
             }.getOrElse { return replyJson(exchange, 400, """{"error":"pdf_unavailable"}""") }
             exchange.responseHeaders.set("Content-Type", "application/pdf")
             exchange.responseHeaders.set("Content-Disposition", "attachment")

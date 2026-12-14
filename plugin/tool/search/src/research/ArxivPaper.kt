@@ -41,13 +41,18 @@ object ArxivPaper {
         return latestFromAbstract(identifier,page)
     }
 
-    fun fetch(identifier: String, dir: Path, cancellation: CancelSignal = CancelSignal()): String {
+    fun download(identifier: String, cancellation: CancelSignal = CancelSignal()): ByteArray {
         val source = PaperOriginal.pdfUrl(PaperOriginal.identify(identifier))
+        return PaperOriginal.checkedPdf(remote(source, "application/pdf", PaperOriginal.MAX_BYTES, cancellation))
+    }
+
+    fun fetch(identifier: String, dir: Path, cancellation: CancelSignal = CancelSignal()): String {
+        PaperOriginal.identify(identifier)
         cancellation.ensureActive()
         Files.createDirectories(dir)
         val file = dir.resolve("original.pdf")
         if (Files.isRegularFile(file)) return PaperOriginal.sha(PaperOriginal.readOriginal(file))
-        val bytes = PaperOriginal.checkedPdf(remote(source, "application/pdf", PaperOriginal.MAX_BYTES, cancellation))
+        val bytes = download(identifier, cancellation)
         val tmp = Files.createTempFile(dir, ".arxiv-", ".tmp")
         try {
             Files.write(tmp, bytes)

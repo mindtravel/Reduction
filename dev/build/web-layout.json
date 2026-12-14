@@ -200,6 +200,14 @@
       "source": "plugin/standard/cards/ui/card-presentation.js"
     },
     {
+      "url": "js/features/cards/slide-editing.js",
+      "source": "plugin/standard/cards/ui/slide-editing.js"
+    },
+    {
+      "url": "js/features/cards/slide-viewer.js",
+      "source": "plugin/standard/cards/ui/slide-viewer.js"
+    },
+    {
       "url": "js/features/cards/card-write-contract.js",
       "source": "plugin/standard/cards/ui/card-write-contract.js"
     },

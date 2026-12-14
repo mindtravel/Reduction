@@ -16,7 +16,7 @@ class AndroidBridge(
     private val readPcLibraryState: () -> String,
     private val readPcLibraryStatus: () -> String,
     private val update: UpdateBridge,
-    private val pdfTranslation: com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation,
+    private val cardJobs: com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs,
     private val conflictReview: (String,String) -> Unit,
     private val system: SystemBridge,
     private val memos: MemoStore,
@@ -155,11 +155,17 @@ class AndroidBridge(
     fun cardPurpose(name: String): String = cards.purpose(name)
 
     @JavascriptInterface
-    fun startPdfTranslation(blocks: String): String = pdfTranslation.start(blocks)
+    fun startPdfTranslation(blocks: String): String = cardJobs.startTranslation(blocks)
     @JavascriptInterface
-    fun pollPdfTranslation(id: String): String = pdfTranslation.poll(id)
+    fun pollPdfTranslation(id: String): String = cardJobs.poll(id)
     @JavascriptInterface
-    fun cancelPdfTranslation(id: String): Unit = pdfTranslation.cancel(id)
+    fun cancelPdfTranslation(id: String): Unit = cardJobs.cancel(id)
+    @JavascriptInterface
+    fun startCardRewrite(input: String): String = cardJobs.startRewrite(input)
+    @JavascriptInterface
+    fun pollCardRewrite(id: String): String = cardJobs.poll(id)
+    @JavascriptInterface
+    fun cancelCardRewrite(id: String): Unit = cardJobs.cancel(id)
     @JavascriptInterface
     fun reviewCardConflict(id: String, changes: String): Unit = conflictReview(id,changes)
 

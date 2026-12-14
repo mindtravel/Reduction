@@ -1,4 +1,14 @@
 export const cardStyles = `
+  .slide-reader { font: 14px/1.5 var(--font-ui,system-ui); }
+  .slide-reader .slide-bar { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-block:8px; }
+  .slide-reader .slide-bar span { margin-inline-end:5px; opacity:.7; }
+  .slide-reader .slide-bar button:last-child { margin-inline-start:auto; }
+  .slide-reader button { font:inherit; color:inherit; background:transparent; border:0; padding:6px; border-radius:6px; cursor:pointer; }
+  .slide-reader button:disabled { opacity:.4; cursor:default; }
+  .slide-reader button:enabled:hover,.slide-reader button:focus-visible { background:color-mix(in srgb,currentColor 9%,transparent); }
+  .slide-reader svg text[data-slot]:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:4px; }
+  .slide-reader input::-webkit-inner-spin-button { appearance:none; }
+  .slide-reader [role=status]:not(:empty) { padding-block:6px; }
   .card-text-format:not([hidden]) { display:flex; position:fixed; z-index:5; padding:2px; border:0; border-radius:4px; background:#111; color:#fff; }
   .card-text-format button { background:transparent; color:inherit; border:0; width:26px; height:25px; padding:0; cursor:pointer; }
   .card-text-format button:first-child { font-weight:700; }

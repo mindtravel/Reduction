@@ -1,10 +1,12 @@
-import { importPaperHelper, pendingPaperHelperImport, retryPaperHelperImport } from '../../plugins/paperhelper-import.js';
-import { bindToolPlugins } from './tool-plugins.js';
+import { importArxiv, importPaperHelper, pendingPaperHelperImport, retryPaperHelperImport } from '../../plugins/paperhelper-import.js';
+import { bindPhoneAudio, bindToolPlugins } from './tool-plugins.js';
 
 const sheet=document.getElementById('settingsSheet');
 const body=sheet.querySelector('.sheet-body');
 const general=document.createElement('section');
 general.append(...body.children);
+const devices=general.querySelector('#settingsPc')?.closest('fieldset');
+if (devices) devices.append(...general.querySelectorAll('[data-phone-audio],[data-audio-computer]'));
 const plugins=document.createElement('section');
 const authors=document.createElement('section');
 plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
@@ -30,7 +32,12 @@ plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
     <section class="catalog-card">
       <details class="catalog-info"><summary class="catalog-heading">
         <span class="catalog-icon catalog-paper" aria-hidden="true"></span><h3>PaperHelper</h3>
-      </summary><p class="catalog-description">将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p></details>
+      </summary><p class="catalog-description">将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p>
+      <div data-arxiv-import hidden>
+        <label class="field">arXiv 编号或官方链接<input type="text" maxlength="160" placeholder="1706.03762" data-arxiv-id></label>
+        <p class="catalog-description">下载原文并将论文文字交给已配置的模型翻译。</p>
+        <button type="button" class="catalog-action" data-arxiv-read>下载并中英对照</button>
+      </div></details>
       <div class="catalog-actions"><a class="catalog-tag" href="https://github.com/csdiyfree/PaperHelper" target="_blank" rel="noopener noreferrer">GitHub ↗</a><button type="button" class="catalog-action" data-import-paper>导入论文目录</button></div>
       <input type="file" webkitdirectory multiple hidden data-paper-files>
       <p role="status" data-import-status></p><a data-open-paper hidden>打开卡片</a>
@@ -63,6 +70,7 @@ plugins.querySelector('.catalog-switch').onchange=event=>{
 };
 plugins.querySelector('[data-phone-plugins]').hidden=desktop;
 const refreshPlugins=bindToolPlugins(plugins,research,desktop);
+if (!desktop) bindPhoneAudio(general,sheet);
 if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
   if (plugins.getClientRects().length) refreshPlugins();
 });
@@ -115,6 +123,11 @@ async function updateMicrophones(id) {
 }
 refreshMicrophones.onclick = () => updateMicrophones();
 microphone.onchange = () => updateMicrophones(microphone.value);
+general.querySelector('[data-audio-computer]')?.addEventListener('click',()=>{
+  plugins.querySelector('input[name=pluginGroup][value=interaction]').click();
+  select(1);
+  microphones.scrollIntoView({block:'nearest'});
+});
 
 function refreshPluginPage() {
   refreshPlugins();
@@ -196,11 +209,16 @@ const input=plugins.querySelector('[data-paper-files]');
 const button=plugins.querySelector('[data-import-paper]');
 const status=plugins.querySelector('[data-import-status]');
 const link=plugins.querySelector('[data-open-paper]');
+const download=plugins.querySelector('[data-arxiv-read]');
+const identifier=plugins.querySelector('[data-arxiv-id]');
+plugins.querySelector('[data-arxiv-import]').hidden=!desktop;
 function refreshImportButton() {
   button.textContent = pendingPaperHelperImport() ? '重试上次导入' : '导入论文目录';
+  download.disabled=!!pendingPaperHelperImport();
 }
-async function runImport(work, message) {
-  link.hidden=true;button.disabled=true;status.textContent=message;
+async function runImport(work, message, autoOpen=false) {
+  if(button.disabled)return;
+  link.hidden=true;button.disabled=download.disabled=identifier.disabled=true;status.textContent=message;
   try{
     const { id, name } = await work();
     status.textContent='已导入 '+name;link.href='#card='+encodeURIComponent(id);link.hidden=false;
@@ -209,10 +227,15 @@ async function runImport(work, message) {
       const [{openDocument},{closeSheets}]=await Promise.all([import('../cards/cards.js'),import('../../ui/ui.js')]);
       closeSheets();openDocument({ kind: 'card', name: id });
     };
+    if(autoOpen && !sheet.classList.contains('hidden') && !plugins.hidden && download.getClientRects().length)link.click();
   }catch(error){status.textContent=error.message;}
-  finally{button.disabled=false;refreshImportButton();}
+  finally{button.disabled=identifier.disabled=false;refreshImportButton();}
 }
 refreshImportButton();
+download.onclick=()=>runImport(()=>importArxiv(identifier.value),'正在下载 arXiv 原文…',true);
+identifier.onkeydown=event=>{
+  if(event.key==='Enter' && !event.isComposing){event.preventDefault();download.click();}
+};
 button.onclick=()=>pendingPaperHelperImport() ? runImport(retryPaperHelperImport, '正在核对上次导入…') : input.click();
 input.onchange=()=>{
   const files=[...input.files];input.value='';if(!files.length)return;

@@ -19,6 +19,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import org.json.JSONArray
 import org.json.JSONObject
 
 class WorkspaceRoleModels(
@@ -28,21 +29,29 @@ class WorkspaceRoleModels(
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     observe: (SessionInfo?, String, JSONObject) -> Unit,
     private val failures: HostFailures = HostFailures(),
+    project: String = "",
+    codexExecutable: String? = System.getenv("REDUCTION_CODEX_EXE"),
+    codexProject: String? = System.getenv("REDUCTION_CODEX_PROJECT"),
 ) {
     private val diagnostics = WorkspaceModelDiagnostics(roles, observe)
+    private val codex = CodexRole(project,codexExecutable,codexProject)
 
     private fun configuredRole(role: SessionRole): RoleModelProfile = roles().let {
         if (role == SessionRole.orchestrator) it.assistant else it.worker
     }
 
     private fun selected(runtime: WorkspaceRuntime?, role: SessionRole): RoleModelProfile {
-        val current = configuredRole(role)
         val override = runtime?.store?.settings()?.let { if (role == SessionRole.orchestrator) it.eval.model else it.executor.model }
+        if (codex.selected(override)) {
+            if (!codex.locked) require(override == RoleModel(CodexRole.PROVIDER,"default"))
+            return CodexRole.profile
+        }
+        val current = configuredRole(role)
+        require(current.plugin != CodexRole.PROVIDER) { "Codex 订阅需要在工作区单独启用" }
         return override?.let { selector.select(current, it.provider, it.model, it.reasoningEffort) } ?: current
     }
 
-    fun configured(runtime: WorkspaceRuntime?) =
-        !selected(runtime, SessionRole.orchestrator).missingApi() && !selected(runtime, SessionRole.worker).missingApi()
+    fun configured(runtime: WorkspaceRuntime?) = configurationProblem(runtime) == null
 
     /**
      * The role models a beta chat cannot start without, named for the person. The runtime stays
@@ -53,18 +62,37 @@ class WorkspaceRoleModels(
         val missing = listOf(
             SessionRole.orchestrator to "助手",
             SessionRole.worker to "执行者",
-        ).filter { (role, _) -> selected(runtime, role).missingApi() }
+        ).filter { (role, _) ->
+            val profile = selected(runtime, role)
+            if (profile.plugin == CodexRole.PROVIDER) {
+                if (!codex.installed) return CodexRole.UNAVAILABLE
+                false
+            } else profile.missingApi()
+        }
         if (missing.isEmpty()) return null
         return "未配置${missing.joinToString("和") { it.second }}的模型，请在设置中填写后再试。"
     }
 
     fun validate(role: SessionRole, candidate: RoleModel) {
+        if (codex.selected(candidate)) return codex.validate(candidate)
         val selected = selector.select(configuredRole(role), candidate.provider, candidate.model, candidate.reasoningEffort)
         check(!selected.missingApi()) { "Workspace model is not configured: " + ModelProfileResolver.resolve(selected).reason }
     }
 
     fun catalog(provider: String?): JSONObject = roles().let {
-        selector.catalog(linkedMapOf("orchestrator" to it.assistant, "worker" to it.worker), provider)
+        selector.catalog(linkedMapOf("orchestrator" to it.assistant, "worker" to it.worker), provider).apply {
+            if (codex.locked) {
+                put("providers",JSONArray()).put("models",JSONArray()).put("unavailableConfigurations",JSONArray())
+                put("available",false).put("reason",if (codex.installed) "workspace_locked" else "not_installed")
+            }
+            if (codex.installed && (provider == null || provider == CodexRole.PROVIDER)) {
+                put("known",true).put("available",true).put("reason","")
+                getJSONArray("providers").put(JSONObject().put("id",CodexRole.PROVIDER).put("adapter","stdio"))
+                for (role in SessionRole.entries) getJSONArray("models").put(JSONObject()
+                    .put("role",role.name).put("provider",CodexRole.PROVIDER).put("profile",CodexRole.PROVIDER)
+                    .put("model","default").put("source","local_cli").put("localReady",true).put("roleDefault",codex.locked))
+            }
+        }
     }
 
     fun failureDetail(failure: Throwable) = diagnostics.failureDetail(failure)
@@ -72,14 +100,16 @@ class WorkspaceRoleModels(
 
     fun open(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit): ModelSession =
         SelectingModelSession({ selected(runtime, info.role) }, { selected ->
-            check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
-            val api = selected.api()
             val context = diagnostic(info)
-            diagnostics.register(api?.key.orEmpty(), context)
-            val request = ChatRequest(api?.key.orEmpty(), selected.model(), emptyList(), emptyList(), modelPlugin = selected.plugin,
-                apiBase = api?.baseUrl.orEmpty(), toolLifetime = ToolLifetime.Run(),
-                pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
-            val model = gateway.openModelSession(request)
+            val model = if (selected.plugin == CodexRole.PROVIDER) codex.open() else {
+                check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
+                val api = selected.api()
+                diagnostics.register(api?.key.orEmpty(), context)
+                val request = ChatRequest(api?.key.orEmpty(), selected.model(), emptyList(), emptyList(), modelPlugin = selected.plugin,
+                    apiBase = api?.baseUrl.orEmpty(), toolLifetime = ToolLifetime.Run(),
+                    pluginOptions = api?.pluginOptions ?: ModelPluginOptions(), diagnostic = context)
+                gateway.openModelSession(request)
+            }
             object : ModelSession by model {
                 override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
                     try {

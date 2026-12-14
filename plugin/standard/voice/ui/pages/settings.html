@@ -34,13 +34,21 @@
               <select id="voiceModelPicker" hidden aria-label="语音对话模型" title="语音对话模型"></select>
             </label>
             <label class="switch-row"><span>自动朗读</span><input id="autoSpeakInput" type="checkbox" /></label>
-            <label data-platform="android" class="switch-row"><span>免按住（实验）</span><input id="wakeWordInput" type="checkbox" /></label>
-            <label data-platform="android" class="field"><span>英文唤醒词</span><input id="wakePhrase" maxlength="60" placeholder="Hi Reduction" /></label>
-            <label data-platform="android" class="switch-row">
-              <span>唤醒词打断（需耳机）</span>
-              <input id="bargeInInput" type="checkbox" />
-            </label>
-            <label data-platform="android" class="switch-row"><span>耳机麦克风（实验）</span><input id="headsetMicInput" type="checkbox" /></label>
+            <button type="button" data-platform="desktop" class="secondary-btn" data-audio-computer>选择电脑麦克风</button>
+            <details class="settings-wide" data-platform="android" data-phone-audio>
+              <summary>手机麦克风与耳机</summary>
+              <div class="settings-fields">
+                <p class="settings-wide settings-help" data-audio-status role="status"></p>
+                <label class="field"><span>录音策略</span><select data-audio-group="recording-priority" disabled></select></label>
+                <label class="field"><span>默认输入</span><select data-audio-group="microphone" disabled></select></label>
+                <small class="settings-wide settings-help" data-audio-policy></small>
+                <small class="settings-wide settings-help" data-audio-warning role="alert" hidden></small>
+                <label class="switch-row"><span>耳机麦克风（实验）</span><input id="headsetMicInput" type="checkbox" /></label>
+                <label class="switch-row"><span>免按住（实验）</span><input id="wakeWordInput" type="checkbox" /></label>
+                <label class="field"><span>英文唤醒词</span><input id="wakePhrase" maxlength="60" placeholder="Hi Reduction" /></label>
+                <label class="switch-row"><span>唤醒词打断（需耳机）</span><input id="bargeInInput" type="checkbox" /></label>
+              </div>
+            </details>
             <button type="button" class="secondary-btn" id="testTts">测试朗读</button>
           </div>
         </fieldset>

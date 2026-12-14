@@ -126,6 +126,19 @@ export function stageOriginalAttachment(name, type, bytes) {
 export function componentForFile(file, bytes) {
   const id = stageOriginalAttachment(file.name, file.type, bytes);
   try {
+    if (/\.html?$/i.test(file.name)) {
+      const source=decodeAttachmentText(bytes);
+      if(source && /\bconst\s+slides\s*=\s*\[/.test(source)){
+        const block=document.createElement('section');
+        block.dataset.cardAttachmentBlock='';
+        block.dataset.slides='';
+        const link=document.createElement('a');
+        link.dataset.asset='a_'+id;
+        link.textContent=file.name;
+        block.append(link);
+        return {id,html:block.outerHTML};
+      }
+    }
     const attachment = {id, name:file.name, type:file.type};
     let component = convert(attachment);
     if (component.wantsText) {

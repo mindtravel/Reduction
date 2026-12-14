@@ -42,6 +42,19 @@ static class PenScreen {
       return MonitorBounds(point,2);
     });
   }
+  public static Drawing.Point Pointer() {
+    return Physical(delegate {
+      Pixel point;
+      if(!GetCursorPos(out point))throw new InvalidOperationException("找不到鼠标位置");
+      return new Drawing.Point(point.X,point.Y);
+    });
+  }
+  public static Int32Rect PointerCrop(Drawing.Rectangle screen,Drawing.Point at,double scale) {
+    if(!screen.Contains(at)||scale<=0)throw new ArgumentException("鼠标已离开目标屏幕");
+    int w=Math.Min(screen.Width,(int)Math.Round(480*scale)),h=Math.Min(screen.Height,(int)Math.Round(300*scale));
+    return new Int32Rect(Math.Max(0,Math.Min(screen.Width-w,at.X-screen.Left-w/2)),
+      Math.Max(0,Math.Min(screen.Height-h,at.Y-screen.Top-h/2)),w,h);
+  }
   static Drawing.Rectangle MonitorBounds(Pixel point,uint flags) {
     var screen=new Monitor{Size=Marshal.SizeOf(typeof(Monitor))};
     if(!GetMonitorInfo(MonitorFromPoint(point,flags),ref screen))throw new InvalidOperationException("找不到笔所在的显示器");

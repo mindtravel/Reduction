@@ -49,6 +49,78 @@ function mikaSettings(change = {action:'status'}) {
   return state;
 }
 
+function audioStatusText(snapshot) {
+  const {bluetooth,music,state,owner,input}=snapshot;
+  if (typeof bluetooth!=='boolean' || typeof music!=='boolean') throw Error('缺少音频状态');
+  const use={WAKE:'唤醒监听中',TURN:'对话录音中',PUSH_TO_TALK:'按住录音中',OVERLAY:'浮窗录音中',REALTIME:'实时语音中'};
+  const source={phone:'手机麦克风',bluetooth:'蓝牙麦克风',external:'外接麦克风'};
+  const idle={IDLE:'麦克风空闲',ENDED:'麦克风已释放',WAITING:'等待麦克风',CHECKING:'准备录音',RELEASING:'正在释放麦克风',UNRELEASED:'麦克风未释放'};
+  return [bluetooth?'蓝牙已连接':'蓝牙未连接',music?'媒体播放中':'无媒体播放',
+    state==='ACTIVE'?use[owner]||'正在采集':idle[state]||'麦克风状态未知',
+    state==='ACTIVE' && source[input]].filter(Boolean).join(' · ');
+}
+
+export function bindPhoneAudio(general,sheet) {
+  const details=general.querySelector('[data-phone-audio]');
+  if (!details) return;
+  const status=details.querySelector('[data-audio-status]');
+  const warning=details.querySelector('[data-audio-warning]');
+  const help=details.querySelector('[data-audio-policy]');
+  const controls=[...details.querySelectorAll('[data-audio-group]')];
+  const settings=change=>JSON.parse(callBridge('capabilitySettings',JSON.stringify(change)));
+  let timer,generation;
+  function options(change={}) {
+    const catalog=settings(change);
+    for (const control of controls) {
+      const group=control.dataset.audioGroup;
+      const items=catalog.filter(item=>item.local && item.deviceProvider===group);
+      const current=items.find(item=>item.enabled);
+      control.replaceChildren(...items.map(item=>new Option(item.name,item.id)));
+      if (!current) control.prepend(new Option('由扩展提供或暂不可用',''));
+      control.value=current?.id||'';
+      control.disabled=!items.length;
+      if (group==='recording-priority') help.textContent=current?.description||'';
+    }
+  }
+  for (const control of controls) control.onchange=()=>{
+    warning.hidden=true;
+    const id=control.value;
+    try {
+      options({id,enabled:true});
+      if (control.value===id) return;
+    } catch {
+      try { options(); } catch { control.disabled=true;control.replaceChildren(); }
+    }
+    warning.textContent='选择未保存，请检查设备。';
+    warning.hidden=false;
+  };
+  function refresh() {
+    clearTimeout(timer);
+    if (!details.open || document.hidden || general.hidden || sheet.classList.contains('hidden')) {
+      generation=undefined;
+      status.textContent='';
+      return;
+    }
+    try {
+      const snapshot=settings({action:'audioStatus'});
+      status.textContent=audioStatusText(snapshot);
+      if (generation===undefined || generation!==snapshot.generation) options();
+      generation=snapshot.generation;
+    } catch {
+      generation=undefined;
+      status.textContent='音频状态暂不可用';
+      help.textContent='';
+      for (const control of controls) {control.disabled=true;control.replaceChildren();}
+    }
+    timer=setTimeout(refresh,3000);
+  }
+  details.addEventListener('toggle',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  const observer=new MutationObserver(refresh);
+  observer.observe(sheet,{attributes:true,attributeFilter:['class']});
+  observer.observe(general,{attributes:true,attributeFilter:['hidden']});
+}
+
 // The library carries tool/device choices. Each host grants its installed packages access locally.
 export function bindToolPlugins(section, research, desktop) {
   const groups = new Map(Array.from(section.querySelectorAll('[data-catalog-group]'),
@@ -430,6 +502,7 @@ export function bindToolPlugins(section, research, desktop) {
   function render(entries) {
     const current = new Set();
     for (const item of entries) {
+      if (!desktop && item.local && ['microphone','recording-priority'].includes(item.deviceProvider)) continue;
       let row = rows.get(item.id);
       const revision = [item.kind,Boolean(item.mcp),item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
         Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability)].join('|');

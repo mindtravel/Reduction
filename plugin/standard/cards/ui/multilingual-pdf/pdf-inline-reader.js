@@ -1,6 +1,6 @@
 import { openPdf, drawTextLayer } from '../../../core/pdf.js';
 import { cardMediaPath } from '../../../core/card-media.js';
-import { versions, pageNotes } from './pdf-card-protocol.js';
+import { versions, pageNotes, takeComparison } from './pdf-card-protocol.js';
 import { loadTranslationParts } from './pdf-translation-storage.js';
 import { readLayout, saveLayout } from './pdf-layout-blocks.js';
 import { drawChinese, translateDocument } from './pdf-page-translation.js';
@@ -273,6 +273,7 @@ function mountReader(doc, anchor, editions, options) {
       previous.disabled=currentPage===1;next.disabled=currentPage===pdf.numPages;
       total.textContent='/ '+pdf.numPages;status.textContent=layoutProblem;
       repaint();
+      if(options.compare && turn===1 && !translated && !layoutProblem)views[0].click();
     }catch(e){if(turn===sequence)status.textContent='PDF 打开失败：'+e.message;}
   }
   picker.onchange=()=>load(currentPage);
@@ -336,7 +337,8 @@ export function mountCardPdfs(doc,{save,editNotes,host}={}) {
     const editions=group?versions(anchor).map(a=>({ref:a.dataset.asset?.slice(2),label:a.textContent})):
       cardMediaPath('a_' + reference,'pdf')?[{ref:reference,label:anchor.alt||'原文'}]:[];
     if(!editions.length)continue;
-    mountReader(doc,anchor,editions,{save:save&&((ref,details,pages)=>save({group,reference,index},ref,details,pages)),
+    mountReader(doc,anchor,editions,{compare:!!save&&takeComparison(group,editions[0].ref),
+      save:save&&((ref,details,pages)=>save({group,reference,index},ref,details,pages)),
       editNotes:group&&editNotes&&((ref,page)=>editNotes(group,ref,page)),onDispose:fn=>cleanup.push(fn)});
   }
 }

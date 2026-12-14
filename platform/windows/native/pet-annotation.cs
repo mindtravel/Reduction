@@ -26,6 +26,11 @@ sealed class PetAnnotation {
   TextBlock recordingHint;
   BitmapSource frame;
   Drawing.Rectangle screen, replyBounds;
+  Drawing.Point? pointer;
+  Border selectionBox;
+  Point? dragStart;
+  internal Int32Rect Selection {get;private set;}
+  internal bool PointerActive {get{return pointer.HasValue&&drawing!=null&&!confirming;}}
   IPenAudio audio;
   byte[] png, wav;
   string id, submittedText;
@@ -99,6 +104,52 @@ sealed class PetAnnotation {
     } else if(rawStroke.StylusPoints[rawStroke.StylusPoints.Count-1]!=p) rawStroke.StylusPoints.Add(p);
   }
   public void Open(Drawing.Rectangle monitor) { OpenCore(monitor,false); }
+  internal void OpenPointer(Drawing.Rectangle monitor,Drawing.Point at) {
+    if(Active||!monitor.Contains(at))return;
+    pointer=at;
+    OpenCore(monitor,false);
+  }
+  internal void ReleasePointer(){if(PointerActive&&started)Confirm();}
+  internal void SelectPointer(Point a,Point b) {
+    var box=new Rect(a,b);box.Intersect(new Rect(0,0,screen.Width,screen.Height));
+    if(!PointerActive||box.IsEmpty||box.Width<6||box.Height<6)return;
+    SetSelection(new Int32Rect((int)box.X,(int)box.Y,(int)box.Width,(int)box.Height));
+  }
+  void SetSelection(Int32Rect box) {
+    Selection=box;
+    selectionBox.Width=box.Width;selectionBox.Height=box.Height;
+    InkCanvas.SetLeft(selectionBox,box.X);InkCanvas.SetTop(selectionBox,box.Y);
+    PlaceControls();
+  }
+  void SetupPointer() {
+    var anchor=pointer.Value;
+    ink.EditingMode=ink.EditingModeInverted=InkCanvasEditingMode.None;
+    selectionBox=new Border{BorderBrush=Brushes.DodgerBlue,BorderThickness=new Thickness(3),IsHitTestVisible=false};
+    ink.Children.Add(selectionBox);
+    var dot=new System.Windows.Shapes.Ellipse{Width=12,Height=12,Fill=Brushes.Crimson,Stroke=Brushes.White,IsHitTestVisible=false};
+    ink.Children.Add(dot);
+    InkCanvas.SetLeft(dot,anchor.X-screen.X-6);InkCanvas.SetTop(dot,anchor.Y-screen.Y-6);
+    double scale=screen.Width/Math.Max(1,layout.ActualWidth);
+    SetSelection(PenScreen.PointerCrop(screen,anchor,scale));
+    ink.PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e){
+      if(!PointerActive)return;
+      scale=Math.Max(.25,Math.Min(8,scale*(e.Delta>0?1.15:1/1.15)));
+      SetSelection(PenScreen.PointerCrop(screen,anchor,scale));e.Handled=true;
+    };
+    ink.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+      if(ink.CaptureMouse())dragStart=e.GetPosition(ink);
+      e.Handled=true;
+    };
+    ink.PreviewMouseMove+=delegate(object sender,MouseEventArgs e){
+      if(dragStart.HasValue)SelectPointer(dragStart.Value,e.GetPosition(ink));
+    };
+    ink.PreviewMouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){
+      if(dragStart.HasValue)SelectPointer(dragStart.Value,e.GetPosition(ink));
+      dragStart=null;ink.ReleaseMouseCapture();e.Handled=true;
+    };
+    ink.LostMouseCapture+=delegate{dragStart=null;};
+    recordingHint.Text="滚轮缩放，拖动重选。按住说话键或点预览，Esc 取消。";
+  }
   async void OpenCore(Drawing.Rectangle monitor,bool automatic) {
     if(Active) { var existing=reply??drawing;if(existing!=null)existing.Activate();return; }
     int revision=++generation;entering=true;
@@ -111,7 +162,7 @@ sealed class PetAnnotation {
         Close();return;
       }
       if(!Flag(cap,"enabled")) {
-        notice("请在设置的插件页启用屏幕圈画输入和圈画批注");return;
+        pointer=null;notice("请在设置的插件页启用屏幕圈画输入和圈画批注");return;
       }
       screen=monitor;frame=freeze(monitor);id=Guid.NewGuid().ToString();
       audio=recorder(id);started=false;confirming=false;sending=false;submittedText=null;
@@ -137,13 +188,15 @@ sealed class PetAnnotation {
       EditingMode=rawOwner==IntPtr.Zero?InkCanvasEditingMode.Ink:InkCanvasEditingMode.None,
       EditingModeInverted=rawOwner==IntPtr.Zero?InkCanvasEditingMode.EraseByStroke:InkCanvasEditingMode.None};
     ink.DefaultDrawingAttributes=new DrawingAttributes{Color=Color.FromRgb(216,42,65),Width=4,Height=4,IgnorePressure=false};
-    if(rawOwner==IntPtr.Zero) {
+    if(rawOwner==IntPtr.Zero&&!pointer.HasValue) {
       ink.PreviewStylusDown+=delegate{FirstContact();};
       ink.PreviewMouseLeftButtonDown+=delegate{FirstContact();};
     }
     var sized=new Viewbox{Stretch=Stretch.Fill,Child=ink};layout.Children.Add(sized);
     var tools=new StackPanel{Orientation=Orientation.Horizontal};
-    confirm=ActionButton("✓","确认并发送批注",Confirm);undo=ActionButton("↶","撤销最后一笔",Undo);
+    confirm=pointer.HasValue?ActionButton("预览","预览截图",Confirm):ActionButton("✓","确认并发送批注",Confirm);
+    undo=ActionButton("↶","撤销最后一笔",Undo);
+    if(pointer.HasValue)undo.Visibility=Visibility.Collapsed;
     tools.Children.Add(confirm);tools.Children.Add(undo);tools.Children.Add(ActionButton("×","取消圈画",Close));
     controls=new Border{Child=tools,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,
       Padding=new Thickness(3),Background=Brushes.White,BorderBrush=Brushes.DimGray,BorderThickness=new Thickness(1)};
@@ -160,7 +213,9 @@ sealed class PetAnnotation {
       else if(e.Key==Key.Z && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Undo();}
     };
     w.Content=layout;w.SourceInitialized+=delegate{PenScreen.Place(w,screen);};
-    w.Show();PenScreen.Place(w,screen);w.Activate();ink.Focus();PlaceControls();
+    w.Show();PenScreen.Place(w,screen);w.Activate();ink.Focus();
+    if(pointer.HasValue)SetupPointer();
+    PlaceControls();
   }
   internal void FirstContact() {
     if(drawing==null || started || confirming)return;
@@ -177,8 +232,9 @@ sealed class PetAnnotation {
   void Undo(){if(!confirming&&ink!=null&&ink.Strokes.Count>0)ink.Strokes.RemoveAt(ink.Strokes.Count-1);}
   void PlaceControls() {
     if(drawing==null||ink==null||confirm==null||controls==null)return;
-    bool any=ink.Strokes.Count>0;confirm.IsEnabled=undo.IsEnabled=any&&!confirming;
-    var b=any?ink.Strokes.GetBounds():new Rect(0,0,0,0);
+    bool any=pointer.HasValue||ink.Strokes.Count>0;confirm.IsEnabled=undo.IsEnabled=any&&!confirming;
+    var b=pointer.HasValue?new Rect(Selection.X,Selection.Y,Selection.Width,Selection.Height):
+      any?ink.Strokes.GetBounds():new Rect(0,0,0,0);
     double sx=layout.ActualWidth/frame.PixelWidth,sy=layout.ActualHeight/frame.PixelHeight;
     double x=Math.Max(5,Math.Min(layout.ActualWidth-controls.ActualWidth-5,b.Right*sx+8));
     double y=b.Bottom*sy+8;
@@ -186,12 +242,18 @@ sealed class PetAnnotation {
     controls.Margin=new Thickness(x,Math.Max(5,y),0,0);
   }
   async void Confirm() {
-    if(confirming || drawing==null || ink.Strokes.Count==0)return;
+    if(confirming || drawing==null || (!pointer.HasValue&&ink.Strokes.Count==0))return;
     confirming=true;ink.EditingMode=InkCanvasEditingMode.None;confirm.IsEnabled=undo.IsEnabled=false;
     int revision=generation;
     try {
       var stop=audio.Stop(true);audio=null;
-      var crop=PenScreen.Crop(frame,ink.Strokes);
+      var crop=pointer.HasValue?Selection:PenScreen.Crop(frame,ink.Strokes);
+      if(pointer.HasValue) {
+        var at=pointer.Value;
+        var dots=new StylusPointCollection();
+        dots.Add(new StylusPoint(at.X-screen.X,at.Y-screen.Y));
+        ink.Strokes.Add(new Stroke(dots,new DrawingAttributes{Color=Colors.Crimson,Width=10,Height=10}));
+      }
       png=PenScreen.Compose(frame,ink.Strokes,crop);
       double sx=screen.Width/Math.Max(1,layout.ActualWidth),sy=screen.Height/Math.Max(1,layout.ActualHeight);
       int width=Math.Min(screen.Width,(int)Math.Ceiling(330*sx)),height=Math.Min(screen.Height,(int)Math.Ceiling(170*sy));
@@ -209,6 +271,10 @@ sealed class PetAnnotation {
       catch{recorded=null;}
       if(revision!=generation)return;
       wav=recorded;
+      if(pointer.HasValue){
+        OfferRetry(wav!=null&&wav.Length>0?"已录音。确认发送截图和语音，或输入文字替换语音。":"请核对截图，填写问题后发送。",true);
+        return;
+      }
       if(wav==null||wav.Length==0){OfferRetry("没有可用的录音，可以补写问题后发送。",true);return;}
       Send();
     } catch(Exception) {if(revision==generation){Close();notice("圈画图像无法生成，请重新圈画");}}
@@ -250,8 +316,8 @@ sealed class PetAnnotation {
     if(sending||reply==null||png==null)return;
     if(editBeforeRetry) {
       string edited=correction.Text.Trim();
-      if(edited.Length==0){response.Text="请输入要问的问题";correction.Focus();return;}
-      submittedText=edited;wav=null;
+      if(edited.Length>0){submittedText=edited;wav=null;}
+      else if(!pointer.HasValue||wav==null||wav.Length==0){response.Text="请输入要问的问题";correction.Focus();return;}
     }
     sending=true;editBeforeRetry=false;retry.Visibility=correction.Visibility=Visibility.Collapsed;
     int revision=generation;response.Text="正在发送圈画批注…";
@@ -286,6 +352,7 @@ sealed class PetAnnotation {
   public void Close() {
     ++generation;entering=false;started=false;confirming=false;sending=false;editBeforeRetry=false;pollOnly=false;
     rawOwner=IntPtr.Zero;rawStroke=null;ignoreStroke=false;pendingInk.Clear();
+    pointer=null;selectionBox=null;dragStart=null;Selection=Int32Rect.Empty;
     if(audio!=null) {
       var pending=audio.Stop(false);
       pending.ContinueWith(task=>{var ignored=task.Exception;},TaskContinuationOptions.OnlyOnFaulted);

@@ -56,7 +56,7 @@ class AppGraph(
         pc = PcBridge(core.pc, core.personalLog),
         readPcLibraryState = core.phoneSync::libraryState,
         readPcLibraryStatus = core.phoneSync::libraryStatusJson,
-        pdfTranslation = core.pdfTranslation,
+        cardJobs = core.cardJobs,
         conflictReview = core::reviewCardConflict,
         update = UpdateBridge(updateController),
         system = SystemBridge(activity, core.settingsRepository, voiceBridge),

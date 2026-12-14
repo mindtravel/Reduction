@@ -105,7 +105,7 @@ import java.util.concurrent.atomic.AtomicLong
 import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
-import com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation
+import com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.model.openModelSession
 import java.util.concurrent.Semaphore
@@ -310,7 +310,7 @@ class Desktop(
     )
     private val cardSources = CardSources(File(configDir, "card-sources.json"))
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
-    private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
+    private val cardJobs = CardModelJobs(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
 
     private val workspacesOwner = TaskHarnessOwner<Unit, TaskHarness>(
@@ -737,7 +737,7 @@ class Desktop(
         DesktopBridge(
             settings = settings, toolPlugins = toolPlugins, appearance = appearance,
             conversation = conversation, scope = scope, cardFiles = cardFiles,
-            pdfTranslation = pdfTranslation, routingGateway = routingGateway, page = page,
+            cardJobs = cardJobs, routingGateway = routingGateway, page = page,
             cardSources = cardSources, activity = ::activity, activityDetail = AgentActivity::detail,
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,

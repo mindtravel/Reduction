@@ -33,7 +33,7 @@ import java.util.Base64
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
-import com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation
+import com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs
 import com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
@@ -50,7 +50,7 @@ internal class DesktopBridge(
     private val conversation: Conversation,
     private val scope: CoroutineScope,
     private val cardFiles: CardFiles,
-    private val pdfTranslation: PdfTranslation,
+    private val cardJobs: CardModelJobs,
     private val routingGateway: ChatGateway,
     private val page: PageLink,
     private val cardSources: CardSources,
@@ -123,9 +123,12 @@ internal class DesktopBridge(
         "submitText" -> { toolPlugins.localTurn(); conversation.submit(args.getString(0)) }
         "submitPictures" -> { toolPlugins.localTurn(); conversation.submitWithPictures(args.getString(0), args.getString(1)) }
         "cardDraftSnapshot" -> cardFiles.draft(args)
-        "startPdfTranslation" -> pdfTranslation.start(args.getString(0))
-        "pollPdfTranslation" -> pdfTranslation.poll(args.getString(0))
-        "cancelPdfTranslation" -> { pdfTranslation.cancel(args.getString(0)); null }
+        "startPdfTranslation" -> cardJobs.startTranslation(args.getString(0))
+        "pollPdfTranslation" -> cardJobs.poll(args.getString(0))
+        "cancelPdfTranslation" -> { cardJobs.cancel(args.getString(0)); null }
+        "startCardRewrite" -> cardJobs.startRewrite(args.getString(0))
+        "pollCardRewrite" -> cardJobs.poll(args.getString(0))
+        "cancelCardRewrite" -> { cardJobs.cancel(args.getString(0)); null }
         "reviewCardConflict" -> {
             val id = args.getString(0)
             val changes = args.getString(1)
