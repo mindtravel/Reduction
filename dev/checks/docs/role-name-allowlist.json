@@ -228,12 +228,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/integration/pairing/large-library-transfer.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/integration/pairing/model-route.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients; send_request tool argument.",
@@ -528,12 +522,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/account-ui-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/control-contract.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "wire or stored name exercised by fixtures.",
@@ -717,12 +705,6 @@
     "glob": "platform/windows/native/pet*.cs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
-    "glob": "platform/windows/public-sync/README.md",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "wire or stored name exercised by fixtures.",
     "class": "B"
   },
   {

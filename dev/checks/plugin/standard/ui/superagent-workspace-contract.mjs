@@ -79,7 +79,6 @@ function installHost({settings,desktop,directory,snapshots,activity}){
    const reply=await request(url.pathname.slice(7),JSON.parse(init?.body||'{}'));
    return new Response(JSON.stringify(reply.error?{error:reply.error}:reply.value),{status:reply.error?409:200,headers:{'Content-Type':'application/json'}});
   }
-  if(url.pathname==='/account-client')return new Response('{"status":"signed-out"}');
   return original(input,init);
  };
  window.Android={loadSettings:()=>JSON.stringify(settings),loadAppearance:()=>'{"language":{"value":"zh"},"skin":{"value":"white_minimal"}}',

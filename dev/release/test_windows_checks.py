@@ -102,8 +102,8 @@ class WindowsCheckReceiptTest(unittest.TestCase):
     def test_failure_keeps_bounded_report_files_beside_the_receipt(self):
         def execute(check, evidence, command, env, timeout):
             self.calls.append(check.id)
-            (evidence / "relay-lifecycle").mkdir(parents=True)
-            (evidence / "relay-lifecycle" / "report.json").write_text('{"status":"failed"}')
+            (evidence / "service-diagnostics").mkdir(parents=True)
+            (evidence / "service-diagnostics" / "report.json").write_text('{"status":"failed"}')
             (evidence / "checks").mkdir(parents=True)
             (evidence / "checks" / (check.id + ".json")).write_text("{}")
             (evidence / "tmp" / "scratch.json").write_text("{}")
@@ -117,19 +117,19 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             failures = windows_checks.run(self.package, self.source, state=self.state,
-                                          evidence=self.evidence, only=["RELAY01"],
+                                          evidence=self.evidence, only=["SHELL01"],
                                           powershell="powershell.exe", timeout=5, execute=execute)
-        self.assertEqual(failures, ["RELAY01"])
-        kept = self.store() / ("RELAY01" + windows_checks.FAILURE_EVIDENCE_SUFFIX)
-        self.assertTrue((kept / "relay-lifecycle/report.json").is_file())
-        self.assertTrue((kept / "checks/RELAY01.json").is_file())
+        self.assertEqual(failures, ["SHELL01"])
+        kept = self.store() / ("SHELL01" + windows_checks.FAILURE_EVIDENCE_SUFFIX)
+        self.assertTrue((kept / "service-diagnostics/report.json").is_file())
+        self.assertTrue((kept / "checks/SHELL01.json").is_file())
         self.assertTrue((kept / "reply.out.log").is_file())
         self.assertFalse((kept / "tmp").exists())
         self.assertFalse((kept / "candidate-deadbeef").exists())
         self.assertFalse((kept / "oversized.json").exists())
         self.assertLessEqual(sum(path.stat().st_size for path in kept.rglob("*") if path.is_file()),
                              windows_checks.FAILURE_REPORT_MAX_TOTAL_BYTES)
-        record = json.loads((self.store() / "RELAY01.failed.json").read_text())
+        record = json.loads((self.store() / "SHELL01.failed.json").read_text())
         self.assertEqual(record["evidence"]["path"], str(kept))
         self.assertIn(str(kept), record["output"][-1])
         self.assertIn(str(kept), printed.getvalue())
@@ -161,8 +161,8 @@ class WindowsCheckReceiptTest(unittest.TestCase):
                                                  "commit", "repository"})
         for suite in ("package", "interactive"):
             self.assertEqual(json.loads((self.evidence / (suite + ".json")).read_text())["schema"], 1)
-        (self.store() / "RELAY01.json").unlink()
-        with self.assertRaisesRegex(ValueError, "RELAY01"):
+        (self.store() / "SHELL01.json").unlink()
+        with self.assertRaisesRegex(ValueError, "SHELL01"):
             windows_checks.suite_receipts(self.package, self.source, state=self.state)
 
     def test_receipt_with_edited_package_sha_is_ignored(self):

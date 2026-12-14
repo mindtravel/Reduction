@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.app.desktophost.http
 
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,10 +29,17 @@ class DesktopUpdateRoutesTest {
     private val updates = File(temporary, "updates/beta").apply { mkdirs() }
     private val client = HttpClient.newHttpClient()
     private lateinit var server: HttpServer
+    private lateinit var pairing: SealedPersonalExchange.Pairing
 
     @Before fun start() {
+        val desktopStore = PersonalStore(JdbcLedger(File(temporary, "desktop.db")))
+        val desktopExchange = SealedPersonalExchange(desktopStore)
+        val phoneId = BlobHash.of("desktop-update-test".toByteArray()).value
+        val reply = desktopExchange.pairDirect(JSONObject().put("library", desktopStore.libraryId.value).put("phone", phoneId))
+        pairing = SealedPersonalExchange(PersonalStore(JdbcLedger(File(temporary, "phone.db"))))
+            .saveDirectPairing(reply, desktopStore.libraryId, phoneId) { true }
         server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
-        val routes = DesktopUpdateRoutes(temporary, server.address.port, "beta")
+        val routes = DesktopUpdateRoutes(temporary, server.address.port, "beta") { pairing }
         server.createContext("/") { exchange ->
             if (!routes.handle(exchange)) {
                 exchange.sendResponseHeaders(404, -1)
@@ -69,11 +80,16 @@ class DesktopUpdateRoutesTest {
         write("Reduction-v1.2.3.apk", apk)
         write("patch-122-123.bin", byteArrayOf(9, 8, 7))
         writeManifest(apk)
-        val raw = File(updates, "manifest.json").readBytes()
-
         val manifest = request("/update/manifest")
         assertEquals(200, manifest.statusCode())
-        assertArrayEquals(raw, manifest.body())
+        val signed = JSONObject(String(manifest.body(), Charsets.UTF_8))
+        assertTrue(pairing.verifyManifest(signed))
+        assertEquals(123, signed.getInt("versionCode"))
+        val files = signed.getJSONArray("files")
+        val byName = (0 until files.length()).associate { files.getJSONObject(it).getString("name") to files.getJSONObject(it) }
+        assertEquals(apk.size.toLong(), byName.getValue("Reduction-v1.2.3.apk").getLong("size"))
+        assertEquals(sha(apk), byName.getValue("Reduction-v1.2.3.apk").getString("sha256"))
+        assertEquals(3L, byName.getValue("patch-122-123.bin").getLong("size"))
         assertEquals("application/json; charset=utf-8", manifest.headers().firstValue("Content-Type").orElse(""))
 
         assertEquals(404, request("/update/file?name=Reduction-v9.9.9.apk").statusCode())

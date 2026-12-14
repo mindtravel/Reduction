@@ -55,7 +55,7 @@ class ReleaseEntryTest(unittest.TestCase):
         self.release_id = self.version + "-" + "a" * 32
         self.bundle_manifest = {
             "schema": 2, "channel": "beta", "releaseId": self.release_id,
-            "sourceVersion": "c" * 64, "personalLibraryRecovery": 1, "publicRelayRecovery": 1,
+            "sourceVersion": "c" * 64, "personalLibraryRecovery": 1,
             "files": {"lib/desktop.jar": "d" * 64, "shell/ReductionPet.exe": "e" * 64},
         }
         self.bundle_manifest_bytes = (json.dumps(self.bundle_manifest, sort_keys=True, indent=2)

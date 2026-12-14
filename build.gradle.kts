@@ -83,11 +83,6 @@ val verifyMcpContract by tasks.registering(Exec::class) {
     workingDir(projectDir)
     commandLine("node", file("dev/checks/plugin/tool/mcp/contract.mjs"))
 }
-val verifyRelayUpdate by tasks.registering(Exec::class) {
-    group = "verification"
-    workingDir(projectDir)
-    commandLine("node", file("dev/checks/platform/windows/relay-update.mjs"))
-}
 val verifyWorkspaceNetwork by tasks.registering(Exec::class) {
     group = "verification"
     workingDir(projectDir)
@@ -113,7 +108,7 @@ val verifyHarnessReceipts by tasks.registering {
 }
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
-    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts")
+    dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":platform:android:verifyPairedRelay")
     dependsOn(gateStageTasks)
     dependsOn(superAgentSuites)
     group = "verification"
@@ -124,7 +119,7 @@ tasks.register("verifyRelease") {
         ":app:desktop-superagent-host:verifyCodexRoles",
         ":plugin:tool:workspace:verifyLocalAgentRunner", ":plugin:tool:workspace:verifyLocalAgentTool",
         ":platform:android:verifyPhoneTraces",
-        "verifyToolMedia", "verifyMcpContract", "verifyRelayUpdate", "verifyWorkspaceNetwork",
+        "verifyToolMedia", "verifyMcpContract", "verifyWorkspaceNetwork",
         "verifyHarnessReceipts")
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",

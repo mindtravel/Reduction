@@ -48,17 +48,6 @@ function Stop-InstalledPet([string]$Path) {
     Stop-VerifiedProcesses { Get-ActivationPets $Path } 'Desktop pet'
 }
 
-function Invoke-PublicRelay([string]$Operation, [string]$Folder, $Runtime, [bool]$BackendReady = $false, [string]$RestoreRuntimePath) {
-    $state = Join-Path $Folder 'public-relay-state.json'
-    if ($Operation -ne 'capture' -and !(Test-Path -LiteralPath $state -PathType Leaf -ErrorAction Stop)) {
-        if ($Runtime.RelayCaptured) { throw 'The required public relay recovery receipt is missing.' }
-        return
-    }
-    $hook = Join-Path (Split-Path -Parent $Runtime.Library) 'public-sync/activation.ps1'
-    $runtimePath = if ($Operation -eq 'activate') { Join-Path $Folder 'next/installation.json' } elseif ($Operation -eq 'restore' -and $RestoreRuntimePath) { $RestoreRuntimePath } else { Join-Path $InstallDir 'installation.json' }
-    & $hook -Operation $Operation -InstallDir $InstallDir -Folder $Folder -BackendPort $Runtime.BackendPort -BackendReady:$BackendReady -RuntimePath $runtimePath
-}
-
 function Invoke-LibraryRecovery([string]$Operation, [string]$Folder, $Runtime) {
     $receipt = Join-Path $Folder 'personal-library.json'
     if ($Operation -ne 'prepare' -and ![IO.File]::Exists($receipt)) { return }
@@ -136,8 +125,6 @@ function Save-ActivationSnapshot($Candidate, $Plan, [int[]]$PreviousPids, [bool]
                 $files[$name] = Get-FileSha256 $saved
             } else { $files[$name] = $null }
         }
-        Invoke-PublicRelay 'capture' $stage $Candidate
-        $Candidate.RelayCaptured = Test-Path -LiteralPath (Join-Path $stage 'public-relay-state.json') -PathType Leaf -ErrorAction Stop
         $nextDir = [IO.Directory]::CreateDirectory((Join-Path $stage 'next')).FullName
         Set-InstalledProgram $nextDir (Split-Path -Parent $Candidate.Library)
         Write-AtomicFile (Join-Path $nextDir 'installation.json') ([Text.Encoding]::UTF8.GetBytes(($Plan.Runtime | ConvertTo-Json -Depth 8)))
@@ -204,7 +191,6 @@ function Restore-Activation {
         Read-LegacyInstallation $InstallDir
     }
     if ($previous) { $previous | Add-Member -NotePropertyName KnownPids -NotePropertyValue @($journal.previousPids) -Force }
-    Invoke-PublicRelay 'pause' $recovery $journal.candidate
     Stop-InstalledPet $petPath
     Stop-ActivationBackend $journal.candidate
     Stop-ActivationBackend $previous
@@ -239,7 +225,6 @@ function Restore-Activation {
         }
         if (@(Get-ActivationBackends $previous).Count -ne 1) { throw 'The restored backend was not confirmed.' }
     }
-    Invoke-PublicRelay 'restore' $recovery $journal.candidate $restart $legacyPath
     Clear-ActivationSnapshot $recovery
 }
 
@@ -292,7 +277,6 @@ function Install-ReductionPackage {
         identity=$from }
     Save-ActivationSnapshot $candidate $plan $previousPids $petWasRunning $legacyHash
     try {
-        Invoke-PublicRelay 'pause' $recovery $candidate
         Stop-InstalledPet $petPath
         Stop-ActivationBackend $previous
         if (@(Get-ActivationBackends $candidate).Count) { throw 'Candidate still running before the personal checkpoint.' }
@@ -320,7 +304,6 @@ function Install-ReductionPackage {
         $journal | Add-Member -NotePropertyName phase -NotePropertyValue 'Verifying' -Force
         Write-ActivationRecord $recovery $journal
         if (@(Get-ActivationBackends $candidate).Count -ne 1) { throw 'The activated backend was not confirmed.' }
-        Invoke-PublicRelay 'activate' $recovery $candidate $true
         $nextReceipt = Join-Path $recovery 'next/installation.json'
         if ((Get-FileSha256 $nextReceipt) -cne $journal.after.'installation.json') { throw 'Staged installation receipt changed.' }
         Write-AtomicFile $config ([IO.File]::ReadAllBytes($nextReceipt))

@@ -213,6 +213,7 @@ dependencies {
     runtimeOnly(project(":plugin:model:deepseek"))
     runtimeOnly(project(":plugin:model:completions"))
     testImplementation(project(":plugin:harness:superagent:runtime"))
+    testImplementation(project(":app:desktop-host"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
@@ -238,6 +239,7 @@ dependencies {
     // Unit-test desktop subprocesses exercise the production sealed-control receiver.
     testImplementation(testFixtures(project(":dev:checks:integration:phone-control")))
     testImplementation(project(":plugin:harness:superagent:runtime"))
+    testImplementation(project(":app:desktop-host"))
 }
 
 tasks.withType<Test>().configureEach {
@@ -247,6 +249,10 @@ tasks.withType<Test>().configureEach {
     }
     environment("REDUCTION_UPDATE_EVIDENCE_DIR", updateEvidence.get().asFile.absolutePath)
     systemProperty("reduction.updateEvidenceTask", path)
+    val pairedRelayEvidence = layout.buildDirectory.dir("reports/paired-relay/$name")
+    environment("REDUCTION_PAIRED_RELAY_EVIDENCE_DIR", pairedRelayEvidence.get().asFile.absolutePath)
+    systemProperty("reduction.pairedRelayEvidenceTask", path)
+    outputs.file(pairedRelayEvidence.map { it.file("paired-relay.json") })
     val petVoiceCheck = rootProject.file("dev/checks/platform/android/pet-voice.mjs")
     val petOverlaySource = project.file("src/ui/overlay/PetOverlay.kt")
     inputs.files(petVoiceCheck, rootProject.file("docs/platform/android/pet-voice.md"), petOverlaySource)
@@ -294,7 +300,12 @@ tasks.withType<Test>().configureEach {
             val file = receipt.get().asFile
             check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
         }
+        val pairedRelayReceipt = pairedRelayEvidence.get().file("paired-relay.json").asFile
+        check(!pairedRelayReceipt.exists() || pairedRelayReceipt.isFile && pairedRelayReceipt.delete()) {
+            "Cannot replace test receipt: $pairedRelayReceipt"
+        }
         systemProperty("reduction.phoneControlRetryClasspath", classpath.asPath)
+        systemProperty("reduction.fullTestClasspath", classpath.asPath)
         for (receipt in listOf(sshEvidence, connectionEvidence)) {
             val file = receipt.get().asFile
             check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
@@ -303,6 +314,15 @@ tasks.withType<Test>().configureEach {
             "Cannot replace test receipt: $retryEvidence"
         }
     }
+}
+
+tasks.register<Exec>("verifyPairedRelay") {
+    group = "verification"
+    description = "Verify paired-relay, update, tunnel and switching edges from the isolated fixture receipt."
+    dependsOn("testReleaseUnitTest")
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/platform/android/paired-relay.mjs"),
+        layout.buildDirectory.file("reports/paired-relay/testReleaseUnitTest/paired-relay.json").get().asFile.absolutePath)
 }
 
 tasks.register("verifyConnectionContracts") {

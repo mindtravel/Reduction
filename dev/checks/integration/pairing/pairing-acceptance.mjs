@@ -136,7 +136,7 @@ const steps = [
   {
     id: 'pairing-qr-payload',
     title: '二维码载荷状态机',
-    coverage: '只接受 reduction:pair:v2 的云端或 Tailscale 载荷，并在本地解码电脑二维码。',
+    coverage: '只接受 reduction:pair:v2 的转接或 Tailscale 载荷，并在本地解码电脑二维码。',
     type: 'gradle',
     module: 'android',
     classes: ['com.mindtravel.reduction.platform.android.ui.bridge.PairingQrPayloadTest']
@@ -144,11 +144,11 @@ const steps = [
   {
     id: 'authorization',
     title: '配对授权与迟到回执',
-    coverage: '授权加入、替换/拒绝、外来身份拒绝、停止或切换后丢弃迟到成功回执。',
+    coverage: '扫码加入、替换、重放与篡改拒绝、撤销后拒绝和更新签名校验。',
     type: 'gradle',
     module: 'android',
     classes: [
-      'com.mindtravel.reduction.platform.android.sync.PhoneAccountPairingTest',
+      'com.mindtravel.reduction.platform.android.sync.PairedRelayEndToEndTest',
       'com.mindtravel.reduction.platform.android.sync.PhoneTaskAuthorityTest'
     ]
   },
@@ -187,11 +187,10 @@ const steps = [
   {
     id: 'disconnect-reconnect',
     title: '断线、取消与重新连接',
-    coverage: '关闭或断线会取消实际请求；迟到回执、账户变化和显式重连各自保持正确状态。',
+    coverage: '关闭或断线会取消实际请求；迟到回执、连接变化和显式重连各自保持正确状态。',
     type: 'gradle',
     module: 'android',
     classes: [
-      'com.mindtravel.reduction.platform.android.sync.AccountComputerGatewayLifecycleTest',
       'com.mindtravel.reduction.platform.android.sync.PhoneSyncQueueCancellationTest'
     ]
   }

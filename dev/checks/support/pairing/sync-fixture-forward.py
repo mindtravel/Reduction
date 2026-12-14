@@ -34,7 +34,7 @@ body = None if route == "health" else sys.stdin.buffer.read()
 if route in ("exchange", "control", "join", "parts"):
     packet = json.loads(body)
     expected = {"control":"workspace-control-sealed-v1","exchange":"personal-catalog-v1","parts":"personal-original-v1","join":"personal-invitation-v1"}[route]
-    assert set(packet) == {"protocol", "nonce", "body"} and packet["protocol"] == expected
+    assert set(packet) == {"protocol", "sequence", "nonce", "body"} and packet["protocol"] == expected
 target="/control/exchange" if route == "control" else "/personal/"+route
 # These cut points operate on this fixture's local desktop facts. The SSH relay
 # never gets the control key and never inspects plaintext inside a control packet.

@@ -13,13 +13,6 @@ let pcRequestId = null;
 let fromSettings = false;
 let pairing = null;
 let pcStatusTimer = null;
-const accountConnectionStatus = new Map([
-  ['account-connected', '已通过账户连接电脑'],
-  ['account-connecting', '正在通过账户连接电脑…'],
-  ['account-retry', '账户连接暂未完成，应用会重试。'],
-  ['account-disconnected', '请重新登录已配对的账户。']
-]);
-
 if (!document.documentElement.classList.contains('desktop-client')) {
   androidInvitation(createWorkspaceClient(false).api);
 }
@@ -39,15 +32,14 @@ export function refreshLibraryState(connection) {
     'pairing-required': '请配对个人库', 'authorization-required': '请在电脑授权这台手机',
     unavailable: '电脑服务不可用', stopped: '电脑连接已停止', disconnected: '电脑未连接'
   };
-  const label = labels[transport] ?? accountConnectionStatus.get(transport);
+  const label = labels[transport];
   const route = detail?.transport === 'ssh' ? (detail.sshConnected ? 'SSH 会话已建立 · ' : 'SSH 未连接 · ') :
-    detail?.transport === 'cloud' ? '云端配对 · ' :
-    detail?.transport === 'account' ? '账户连接 · ' : '';
+    detail?.transport === 'relay' ? '转接 · ' : '';
   const verified = transport === 'connected' && Number.isFinite(detail?.checkedAt) ?
     ' · ' + new Date(detail.checkedAt).toLocaleTimeString() : '';
   if (label) ui.setPcStatus(route + label + verified, transport === 'connected' ? 'ok' : undefined);
   showConnection(label || '查看连接');
-  const showProgress = !transport || !['disconnected','stopped','account-disconnected'].includes(transport);
+  const showProgress = !transport || !['disconnected','stopped'].includes(transport);
   ui.setPcLibraryState(library && !showProgress ? 'waiting' : library, showProgress ? status : null);
   return transport;
 }

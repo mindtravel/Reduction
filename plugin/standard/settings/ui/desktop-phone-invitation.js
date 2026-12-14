@@ -28,7 +28,7 @@ export function desktopInvitation(dialog, currentPeer) {
   const routeSummary = document.createElement('summary');
   routeSummary.textContent = 'Tailscale 路由（可选）';
   const routeHelp = document.createElement('p');
-  routeHelp.textContent = '连接码默认走云端配对，不需要账号或 SSH。要改用 Tailscale，填写电脑在 tailnet 中的 SSH 路由和主机指纹。';
+  routeHelp.textContent = '连接码默认经服务器转接，不需要账号或 SSH。要改用 Tailscale，填写电脑在 tailnet 中的 SSH 路由和主机指纹。';
   const routeHost = document.createElement('input');
   routeHost.setAttribute('aria-label', '配对用 SSH 主机');
   routeHost.placeholder = '电脑的 SSH 主机或 IP';

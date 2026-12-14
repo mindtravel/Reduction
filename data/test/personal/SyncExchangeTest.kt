@@ -94,7 +94,7 @@ class SyncExchangeTest {
         assertNull(phone.promptLibrary().forAssistant())
         assertEquals(listOf(official, draft), phone.promptLibrary().versions)
         assertNotNull(phone.card(localCard))
-        assertFalse(server.acceptTransfer(requireNotNull(commit), false).changed)
+        assertThrows(Exception::class.java) { server.acceptTransfer(requireNotNull(commit), false) }
 
         repeat(2) { roundTrip() }
         assertEquals(phone.snapshot(), desktop.snapshot())
@@ -185,7 +185,7 @@ class SyncExchangeTest {
             }
         }
         val committed = requireNotNull(lostCommit)
-        repeat(10) { assertFalse(server.acceptTransfer(committed, false).changed) }
+        repeat(10) { assertThrows(Exception::class.java) { server.acceptTransfer(committed, false) } }
         assertEquals(1, desktop.snapshot().conflicts.size)
         val applied = roundTrip {
             phone.transaction { put(Card(createdDuring, "during exchange")) }

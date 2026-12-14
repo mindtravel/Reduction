@@ -18,13 +18,13 @@ class PairingQrPayloadTest {
     private fun payload(value: JSONObject) = "reduction:pair:v2:" + Base64.getUrlEncoder().withoutPadding()
         .encodeToString(value.toString().toByteArray(StandardCharsets.UTF_8))
 
-    @Test fun acceptsOnlyTheCurrentCloudPayload() {
-        val cloud = payload(JSONObject().put("version", 2).put("code", code).put("transport", "cloud"))
-        assertEquals(PairingQrPayload.Value(code, "cloud"), PairingQrPayload.parse(cloud))
+    @Test fun acceptsOnlyTheCurrentRelayPayload() {
+        val relay = payload(JSONObject().put("version", 2).put("code", code).put("transport", "relay"))
+        assertEquals(PairingQrPayload.Value(code, "relay"), PairingQrPayload.parse(relay))
         for (invalid in listOf<String?>(
             null, "", code, "https://example.test/#$code", "reduction:pair:v1:$code",
-            "reduction:pair:v1:${code.uppercase()}", "${cloud}0", cloud.dropLast(1),
-            " $cloud", "$cloud\n", "$cloud?name=computer", "$cloud#$code"
+            "reduction:pair:v1:${code.uppercase()}", "${relay}0", relay.dropLast(1),
+            " $relay", "$relay\n", "$relay?name=computer", "$relay#$code"
         )) assertNull(PairingQrPayload.parse(invalid))
     }
 
@@ -41,15 +41,15 @@ class PairingQrPayloadTest {
     }
 
     @Test fun unknownOrExtraFieldsAreRejected() {
-        val base = JSONObject().put("version", 2).put("code", code).put("transport", "cloud")
+        val base = JSONObject().put("version", 2).put("code", code).put("transport", "relay")
         assertNull(PairingQrPayload.parse(payload(JSONObject(base.toString()).put("hostKey", "x"))))
         assertNull(PairingQrPayload.parse(payload(JSONObject(base.toString()).put("transport", "ssh"))))
         assertNull(PairingQrPayload.parse(payload(JSONObject(base.toString()).put("version", 1))))
     }
 
     @Test fun bundledDecoderReadsAComputerQrCodeWithoutNetwork() {
-        val cloud = payload(JSONObject().put("version", 2).put("code", code).put("transport", "cloud"))
-        val matrix = QRCodeWriter().encode(cloud, BarcodeFormat.QR_CODE, 220, 220)
+        val relay = payload(JSONObject().put("version", 2).put("code", code).put("transport", "relay"))
+        val matrix = QRCodeWriter().encode(relay, BarcodeFormat.QR_CODE, 220, 220)
         val image = IntArray(matrix.width * matrix.height) { cell ->
             if (matrix[cell % matrix.width, cell / matrix.width]) 0xff000000.toInt() else 0xffffffff.toInt()
         }

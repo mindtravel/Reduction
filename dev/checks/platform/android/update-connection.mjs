@@ -6,7 +6,7 @@ const root = new URL('../../../../', import.meta.url);
 const {machine} = await readDocumentedMachine(new URL('docs/platform/android/update.md',root),{
   section:'更新与电脑连接共用入口',
   labels:{UC01:'核实直连电脑',UC02:'沿用验证过的入口读清单',UC03:'换连接或换库后拒绝旧回执',
-    UC04:'受限连接读取清单',UC05:'手动检查中继不可用'}
+    UC04:'转接连接读取清单',UC05:'手动检查中继不可用'}
 });
 const row = JSON.parse(await readFile(new URL('platform/android/build/reports/update-connection.json',root),'utf8'));
 assert.deepEqual(row.direct,['curl','curl.exe','curl.exe']);

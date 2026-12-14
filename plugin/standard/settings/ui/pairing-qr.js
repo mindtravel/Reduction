@@ -1,7 +1,7 @@
 import qrcode from '../../../vendor/qrcode-generator/qrcode.mjs';
 
 function routeValue(route) {
-  if (route === null || route === undefined) return {transport: 'cloud'};
+  if (route === null || route === undefined) return {transport: 'relay'};
   if (typeof route !== 'object' || route.transport !== 'tailscale') throw new TypeError('无效的手机配对路由');
   const host = typeof route.host === 'string' ? route.host.trim() : '';
   const user = typeof route.user === 'string' ? route.user.trim() : '';

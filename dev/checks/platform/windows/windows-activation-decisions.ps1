@@ -52,7 +52,7 @@ try {
     Write-File (Join-Path $bundle 'shell/ReductionPet.exe') 'pet bytes'
     Write-File (Join-Path $bundle 'release-id.txt') $releaseId
     $manifest=[ordered]@{
-        schema=2; channel='stable'; personalLibraryRecovery=1; publicRelayRecovery=1
+        schema=2; channel='stable'; personalLibraryRecovery=1
         releaseId=$releaseId; sourceVersion=('a'*64)
         files=[ordered]@{
             'lib/desktop.jar'=(Sha (Join-Path $bundle 'lib/desktop.jar'))

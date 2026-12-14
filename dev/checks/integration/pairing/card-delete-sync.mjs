@@ -115,7 +115,7 @@ export async function checkCardDeleteSync(context){
   await until('reopened Android can load its library',async()=>(await list(mobile)).some(card=>card.id===b),90);
   for(const call of [desktop,mobile])await deleted(call);
   const sealed=await fs.readFile(path.join(lab,'predelete-envelope.json'));
-  const packet=JSON.parse(sealed);assert.deepEqual(Object.keys(packet).sort(),['body','nonce','protocol']);
+  const packet=JSON.parse(sealed);assert.deepEqual(Object.keys(packet).sort(),['body','nonce','protocol','sequence']);
   const replay=await fetch(host+'/personal/exchange',{method:'POST',headers:{'X-Reduction':'1','Content-Type':'application/json'},body:sealed});
   assert([200,400,403,409].includes(replay.status),'Unexpected replay response '+replay.status);await replay.arrayBuffer();
   assert(await fixtureCards(desktop).put('重启后同步样本', 'fixture', '<p>new-round-after-replay</p>'));

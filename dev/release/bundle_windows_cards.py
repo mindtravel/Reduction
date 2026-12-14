@@ -24,9 +24,6 @@ from source_layout import recorded_layout
 
 REPO = Path(__file__).resolve().parents[2]
 ENTRY_POINTS_BUNDLE = "entry-points.json"
-RELAY_BUNDLE = "relay"
-RELAY_PROGRAM_JARS = ("relay-supervisor.jar", "api.jar", "json-20240303.jar",
-                      "kotlin-stdlib-2.0.21.jar", "annotations-13.0.jar")
 
 
 def copy(src, dest):
@@ -358,8 +355,6 @@ PRIVACY_ASSETS = (
 )
 SHELL_FILES = (
     "start-windows.ps1", "windows-release.ps1", "windows-installation.ps1",
-    "public-sync/activation.ps1", "public-sync/serve.py", "public-sync/supervise.ps1", "public-sync/owner.ps1",
-    "public-sync/install-windows.ps1", "public-sync/install-server.sh", "public-sync/phone-command.py", "public-sync/README.md",
 )
 NATIVE_INPUTS = ("pet.cs", "pet-face.cs", "pet-reply.cs", "pet-panel.cs", "pet-capture.cs", "pet-gestures.cs", "pet-gaze.cs", "pet-annotation.cs", "pet-annotation-media.cs", "pet-m6-input.cs", "reduction.ico", "webview2-sdk.lock",
                  "gaze-native.json", "gaze-provider.py", "install-gaze-plugins.ps1")
@@ -400,7 +395,6 @@ def bundle_paths():
     paths = {
         "release-id.txt", "release-manifest.json", ENTRY_POINTS_BUNDLE,
         f"{CARD_RUNTIME_BUNDLE}/{EXPORT_ROUTES_BUNDLE}",
-        *[f"{RELAY_BUNDLE}/lib/{name}" for name in RELAY_PROGRAM_JARS],
         *SHELL_FILES,
         *[f"{CARD_RUNTIME_DESKTOP}/{name}" for name in CARD_FILES],
         *[f"{CARD_RUNTIME_DESKTOP}/render/build/{name}" for name in RENDER_OUTPUTS],
@@ -421,7 +415,7 @@ def bundle_paths():
 def validate_entry_points(data, path):
     if not isinstance(data, dict) or data.get("schema") != 1:
         raise ValueError(f"Unsupported entry points file: {path}")
-    for program in ("desktop", "relaySupervisor"):
+    for program in ("desktop",):
         row = data.get(program)
         if (not isinstance(row, dict) or not isinstance(row.get("mainClass"), str) or not row["mainClass"]
                 or not isinstance(row.get("lib"), str) or not row["lib"]):
@@ -430,7 +424,7 @@ def validate_entry_points(data, path):
 
 
 def stage_program_files(bundle, distribution):
-    """Copy the generated entry points and the relay program into the bundle."""
+    """Copy the generated entry points into the bundle."""
     distribution = Path(distribution)
     entry = distribution / ENTRY_POINTS_BUNDLE
     if not entry.is_file():
@@ -441,13 +435,6 @@ def stage_program_files(bundle, distribution):
         raise ValueError(f"Invalid distribution entry points: {entry}: {error}") from error
     validate_entry_points(data, entry)
     copy(entry, bundle / ENTRY_POINTS_BUNDLE)
-    relay = distribution / RELAY_BUNDLE
-    if not relay.is_dir():
-        raise ValueError(f"Missing distribution relay program directory: {relay}")
-    target = bundle / RELAY_BUNDLE
-    if target.exists():
-        shutil.rmtree(target)
-    shutil.copytree(relay, target)
 
 
 def digest(data):
@@ -819,11 +806,8 @@ def seal_bundle(bundle, channel="stable"):
             with path.open("rb") as stream:
                 files[path.relative_to(bundle).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
     release_id = (bundle / "release-id.txt").read_text(encoding="ascii").strip()
-    for name in SHELL_FILES:
-        if name.startswith("public-sync/") and (name not in files or files[name] != hashes.get(layout.windows + "/" + name)):
-            raise ValueError(f"Relay payload differs from the desktop source manifest: {name}")
     manifest = {"schema": 2, "channel": channel, "releaseId": release_id, "sourceVersion": source_version, "personalLibraryRecovery": 1,
-                "publicRelayRecovery": 1, "files": files}
+                "files": files}
     if layout.standard:
         manifest["sourceLayout"] = layout.name
     (bundle / "release-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")

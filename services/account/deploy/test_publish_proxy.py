@@ -18,6 +18,7 @@ class AccountRoutes(unittest.TestCase):
         self.assertIn(b"handle /Reduction/release-1.2.3.json", proposed)
         self.assertIn(b"respond existing", proposed)
         self.assertIn(b"handle /Reduction/account/*", proposed)
+        self.assertIn(b"handle /Reduction/relay/*", proposed)
         self.assertNotIn(b"file_server", proposed)
         self.assertEqual(proxy.render_account(proposed), proposed)
         self.assertNotIn("version", __import__("inspect").signature(proxy.publish).parameters)
@@ -29,6 +30,8 @@ class AccountRoutes(unittest.TestCase):
         added = [
             {"match": [{"path": ["/Reduction/account"]}], "handle": [{"handler": "static_response"}]},
             {"match": [{"path": ["/Reduction/account/*"]}], "handle": [{"handler": "reverse_proxy"}]},
+            {"match": [{"path": ["/Reduction/relay"]}], "handle": [{"handler": "static_response"}]},
+            {"match": [{"path": ["/Reduction/relay/*"]}], "handle": [{"handler": "reverse_proxy"}]},
         ]
         after = {"match": [{"host": [proxy.site]}], "routes": [*copy.deepcopy(added), copy.deepcopy(existing)]}
         self.assertEqual(proxy.verify_account(before, after, Path("before"), Path("after"))["paths"],
@@ -39,6 +42,21 @@ class AccountRoutes(unittest.TestCase):
         after["routes"][0]["handle"] = [{"handler": "file_server"}]
         with self.assertRaisesRegex(RuntimeError, "cannot publish files"):
             proxy.verify_account(before, after, Path("before"), Path("after"))
+
+    def test_account_render_replaces_the_legacy_account_only_fragment(self):
+        legacy = b"""\nai.7-sunday.com {
+    redir /Reduction/account /Reduction/account/ 308
+    handle /Reduction/account/* {
+        reverse_proxy 127.0.0.1:18794 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+}
+"""
+        proposed = proxy.render_account(legacy)
+        self.assertIn(b"handle /Reduction/account/*", proposed)
+        self.assertIn(b"handle /Reduction/relay/*", proposed)
+        self.assertEqual(proposed.count(b"reverse_proxy 127.0.0.1:18794"), 2)
 
     def test_failed_account_health_cannot_start_config_transaction(self):
         with tempfile.TemporaryDirectory() as temporary:

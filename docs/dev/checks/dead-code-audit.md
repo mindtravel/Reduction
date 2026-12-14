@@ -31,7 +31,7 @@
 | 上游原型/归档 | `archive/**` | 不参与构建；是否移出仓库等用户决定 |
 | 线索中的 `plugin/harness/opencode` | 当前 worktree 不存在该目录，也无被跟踪文件 | 这条线索在本 worktree 无法复核 |
 
-从生产根做可达性分析后，只有三个模块不是根的直接 `project(...)` 依赖：`:platform:windows`、`:platform:wsl`、`:platform:relay-supervisor`。前两个是平台 SPI，由根任务 `:platform:windows:installDist` / `:platform:wsl:installDist` 打包（`build.gradle.kts:309-310`）；后一个由 `:platform:windows` 依赖并随它打包，所以都不是死模块。
+从生产根做可达性分析后，只有两个模块不是根的直接 `project(...)` 依赖：`:platform:windows`、`:platform:wsl`。它们是平台 SPI，由根任务 `:platform:windows:installDist` / `:platform:wsl:installDist` 打包（`build.gradle.kts:309-310`），所以都不是死模块。
 
 ## ServiceLoader 注册清单
 
@@ -153,7 +153,7 @@
 ### 不要动
 
 - `META-INF/services` 登记的 24 个生产类，以及 `DesktopPreviewModelKeys`、`DesktopPreviewProfile`、`Zhihu` 历史 MCP 入口：它们由 ServiceLoader、清单或全限定类名脚本装载。
-- `:platform:windows`、`:platform:wsl`、`:platform:relay-supervisor`、`:plugin:harness:superagent:panel`：不是根的直接 `project(...)` 依赖，但由根任务或 SPI 装载。
+- `:platform:windows`、`:platform:wsl`、`:plugin:harness:superagent:panel`：不是根的直接 `project(...)` 依赖，但由根任务或 SPI 装载。
 - `services/account`、`plugin/skin`、`tests/**/*.mjs`、`dev/checks/**`：不是死模块或测试资产。
 - `RunLedgerDatabase`、`SelectedPersonalCards`、`WindowsRunGrants` 在确认产品行为前不要按“零引用”删除。
 

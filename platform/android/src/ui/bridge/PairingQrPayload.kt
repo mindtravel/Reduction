@@ -26,7 +26,7 @@ internal object PairingQrPayload {
         val code = json.optString("code")
         if (!codePattern.matches(code)) return null
         return when (json.optString("transport")) {
-            "cloud" -> if (json.keys().asSequence().toSet() == setOf("version", "code", "transport")) Value(code, "cloud") else null
+            "relay" -> if (json.keys().asSequence().toSet() == setOf("version", "code", "transport")) Value(code, "relay") else null
             "tailscale" -> {
                 val host = json.optString("host").trim()
                 val user = json.optString("user").trim()

@@ -22,16 +22,19 @@ class UpdateFlowTest {
         val installed = File(System.getenv("REDUCTION_INSTALLED_APK").orEmpty())
         assumeTrue(mirror.isNotBlank() && installed.isFile)
         val dir = File(mirror)
-        val manifest = UpdateManifest.decode(org.json.JSONObject(File(dir, "manifest.json").readText()))
-        val patch = requireNotNull(manifest.patch) { "manifest has no patch" }
+        val raw = org.json.JSONObject(File(dir, "manifest.json").readText())
+        val apk = raw.getString("apk")
+        val apkSha = raw.getString("sha256")
+        val patchRow = raw.getJSONObject("patch")
+        val patch = UpdatePatch(patchRow.getInt("fromVersionCode"), patchRow.getString("apk"), patchRow.getString("sha256"))
         val delta = File(dir, patch.apk)
-        val full = File(dir, manifest.apk)
+        val full = File(dir, apk)
         assertEquals(patch.sha256, UpdateInstaller.sha256(delta))
-        assertEquals(manifest.sha256, UpdateInstaller.sha256(full))
+        assertEquals(apkSha, UpdateInstaller.sha256(full))
         val reconstructed = Files.createTempFile("reduction-sealed-", ".apk").toFile()
         try {
             BsPatch.apply(installed, delta, reconstructed)
-            assertEquals(manifest.sha256, UpdateInstaller.sha256(reconstructed))
+            assertEquals(apkSha, UpdateInstaller.sha256(reconstructed))
         } finally {
             reconstructed.delete()
         }

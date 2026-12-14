@@ -28,7 +28,7 @@ flowchart TB
 - **Runtime** provides model sessions, tool declarations, configuration, loading, and lifecycle. [Loading](runtime/loading.en.md) · [Lifecycle](runtime/lifecycle.md)
 - **Standard components** provide chat, cards, settings, tasks, and voice. [Chat](plugin/standard/chat.md) · [Cards](plugin/standard/cards.en.md) · [Settings](plugin/standard/settings.md) · [Tasks](plugin/standard/tasks.md)
 - **Data** stores cards, conversations, todos, suggestions, originals, and syncable settings, and is the single source for transactions, versions, and sync. [Storage and sync](data/storage.md)
-- **Services** connect accounts, computers, and phone pairing. [Account and connection](services/account.md)
+- **Services** let a phone reach its computer through a small relay. [Relay service](services/account.md)
 
 ## CARD and file delivery
 

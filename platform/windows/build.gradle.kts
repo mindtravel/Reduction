@@ -14,14 +14,6 @@ plugins {
     distribution
 }
 
-// The relay supervisor is a second program shipped in the same package, not a code
-// dependency of the Windows backend. Only the distribution's copy spec resolves it.
-val relaySupervisorProgram by configurations.creating {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-extra["packagingConfigurations"] = listOf("relaySupervisorProgram")
-
 dependencies {
     implementation(project(":runtime:platform"))
     implementation(project(":platform:desktop-common"))
@@ -29,7 +21,6 @@ dependencies {
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))
     implementation("org.json:json:20240303")
-    add(relaySupervisorProgram.name, project(":platform:relay-supervisor"))
     testImplementation("junit:junit:4.13.2")
 }
 
@@ -65,7 +56,6 @@ val writeEntryPoints by tasks.registering {
         val entryPoints = linkedMapOf(
             "schema" to 1,
             "desktop" to program(":app:desktop-host", "lib"),
-            "relaySupervisor" to program(":platform:relay-supervisor", "relay/lib"),
         )
         entryPointsFile.get().asFile.apply {
             parentFile.mkdirs()
@@ -78,7 +68,6 @@ extensions.configure<DistributionContainer> {
     named("main") {
         contents {
             from(writeEntryPoints)
-            into("relay/lib") { from(relaySupervisorProgram) }
         }
     }
 }

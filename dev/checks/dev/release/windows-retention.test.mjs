@@ -33,7 +33,7 @@ test('WR01–WR04 only retire verified, unused copies after a sealed activation'
       writeFileSync(join(dir,name),data);files[name]=sha(data);
     }
     const manifest=JSON.stringify({schema:2,channel:'beta',releaseId:id,sourceVersion:sha(id),
-      personalLibraryRecovery:1,publicRelayRecovery:1,files});
+      personalLibraryRecovery:1,files});
     writeFileSync(join(dir,'release-manifest.json'),manifest);
     const record={releaseId:id,manifestSha256:sha(manifest),code};
     records.push(record);

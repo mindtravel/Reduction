@@ -73,6 +73,7 @@ export function start() {
 
   const grant = button('授权已配对手机', () => update('grant'));
   const revoke = button('撤销手机授权', () => update('revoke'));
+  const remove = button('移除这台手机', () => update('remove'));
   button('关闭', () => dialog.close());
   dialog.append(heading, status, device, instructions, actions);
   document.body.append(dialog);
@@ -86,8 +87,9 @@ export function start() {
     device.textContent = peer.slice(0, 16);
     device.hidden = !peer;
     revoke.hidden = !paired;
+    remove.hidden = !peer;
     grant.hidden = !peer || paired;
-    grant.disabled = revoke.disabled = busy;
+    grant.disabled = revoke.disabled = remove.disabled = busy;
   }
 
   async function update(action) {

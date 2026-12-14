@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"log"
 	"net"
@@ -19,7 +18,12 @@ import (
 	"time"
 )
 
-const defaultOrigin = "https://ai.7-sunday.com"
+func localAddress(value string) bool {
+	host, port, err := net.SplitHostPort(value)
+	address := net.ParseIP(host)
+	number, portErr := strconv.Atoi(port)
+	return err == nil && address != nil && address.IsLoopback() && portErr == nil && number >= 0 && number <= 65535
+}
 
 func normalizeOrigin(input string) (string, error) {
 	u, err := url.Parse(input)
@@ -37,84 +41,26 @@ func normalizeOrigin(input string) (string, error) {
 	return "https://" + u.Host, nil
 }
 
-func localAddress(value string) bool {
-	host, port, err := net.SplitHostPort(value)
-	address := net.ParseIP(host)
-	number, portErr := strconv.Atoi(port)
-	return err == nil && address != nil && address.IsLoopback() && portErr == nil && number >= 0 && number <= 65535
-}
-
-func serviceStore(path string) (*store, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("an absolute private --db path is required")
-	}
-	return openStore(path)
-}
-
-func issue(args []string, out io.Writer) error {
-	flags := flag.NewFlagSet("issue-enrollment", flag.ContinueOnError)
-	dbPath := flags.String("db", "", "absolute database path")
-	base := flags.String("origin", defaultOrigin, "external HTTPS origin")
-	login := flags.String("username", "", "intended account username")
-	lifetime := flags.Duration("ttl", 15*time.Minute, "ticket lifetime from 1m to 1h")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 || *lifetime < time.Minute || *lifetime > time.Hour {
-		return errors.New("ticket lifetime must be 1m to 1h")
-	}
-	origin, err := normalizeOrigin(*base)
-	if err != nil {
-		return err
-	}
-	username, matched := normalizeUsername(*login)
-	if !matched {
-		return errors.New("set a username of 3 to 64 supported ASCII characters")
-	}
-	db, err := serviceStore(*dbPath)
-	if err != nil {
-		return err
-	}
-	ticket, err := secret(32)
-	if err != nil {
-		return err
-	}
-	if err := db.issueEnrollment(username, ticket, time.Now().Add(*lifetime).Unix()); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(out, origin+prefix+"/activate#"+ticket)
-	return err
-}
-
 func serve(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	dbPath := flags.String("db", "", "absolute database path")
-	base := flags.String("origin", defaultOrigin, "external HTTPS origin")
 	listen := flags.String("listen", "127.0.0.1:18794", "loopback listen address")
-	trustProxy := flags.Bool("trust-proxy", false, "use the loopback proxy's overwritten X-Real-IP header")
-	syncConfig := flags.String("sync-config", "", "optional private synchronization mapping file")
+	syncConfig := flags.String("sync-config", "", "private desktop library configuration file")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || !localAddress(*listen) {
 		return errors.New("listen address must be a loopback IP and port")
 	}
-	origin, err := normalizeOrigin(*base)
+	if !filepath.IsAbs(*dbPath) {
+		return errors.New("an absolute private --db path is required")
+	}
+	db, err := openStore(*dbPath)
 	if err != nil {
 		return err
 	}
-	db, err := serviceStore(*dbPath)
-	if err != nil {
-		return err
-	}
-	if err := db.prune(time.Now().Unix()); err != nil {
-		return err
-	}
-	service, err := newAccountService(db, origin, *trustProxy, productionPasswordCost, time.Now)
-	if err != nil {
-		return err
-	}
-	if err := service.configureSync(*syncConfig); err != nil {
+	service := newRelayService(db)
+	if err := service.configureDesktop(*syncConfig); err != nil {
 		return err
 	}
 	listener, err := net.Listen("tcp", *listen)
@@ -135,21 +81,7 @@ func serve(args []string) error {
 		_ = server.Shutdown(c)
 		close(done)
 	}()
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := db.prune(time.Now().Unix()); err != nil {
-					log.Print("account maintenance failed")
-				}
-			}
-		}
-	}()
-	log.Printf("account service listening on %s", listener.Addr())
+	log.Printf("relay service listening on %s", listener.Addr())
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -159,17 +91,10 @@ func serve(args []string) error {
 
 func main() {
 	var err error
-	if len(os.Args) <= 1 {
-		err = errors.New("usage: account serve | issue-enrollment")
+	if len(os.Args) <= 1 || os.Args[1] != "serve" {
+		err = errors.New("usage: account serve")
 	} else {
-		switch os.Args[1] {
-		case "serve":
-			err = serve(os.Args[2:])
-		case "issue-enrollment":
-			err = issue(os.Args[2:], os.Stdout)
-		default:
-			err = errors.New("usage: account serve | issue-enrollment")
-		}
+		err = serve(os.Args[2:])
 	}
 	if err != nil {
 		log.Print(err)

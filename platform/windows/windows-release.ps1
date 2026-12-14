@@ -101,7 +101,7 @@ function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$Le
     } else {
         $manifest.schema -eq 2 -and $manifest.files.'shell/ReductionPet.exe' -cmatch '^[a-f0-9]{64}$'
     }
-    if (!$validLayout -or $manifest.personalLibraryRecovery -ne 1 -or $manifest.publicRelayRecovery -ne 1 -or
+    if (!$validLayout -or $manifest.personalLibraryRecovery -ne 1 -or
         $releaseId -cnotmatch '^\d+\.\d+\.\d+-[a-f0-9]{32}$' -or
         $releaseId -cne $manifest.releaseId -or $manifest.sourceVersion -cnotmatch '^[a-f0-9]{64}$' -or
         $manifest.files.'lib/desktop.jar' -cnotmatch '^[a-f0-9]{64}$') {

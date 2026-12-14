@@ -74,7 +74,7 @@ JDK 17、Node.js 22 或更新版本，以及构建目标平台的对应工具由
 | 对话、卡片、设置、任务 | [对话](../plugin/standard/chat.md) · [卡片](../plugin/standard/cards.md) · [设置](../plugin/standard/settings.md) · [任务](../plugin/standard/tasks.md) |
 | Android、Windows、桌面宿主 | [Android](../platform/android.md) · [Windows](../platform/windows.md) · [桌面宿主](../app/desktop.md) |
 | 个人库、同步、事务 | [存储与同步](../data/storage.md) |
-| 账户和设备连接 | [账户与连接](../services/account.md) |
+| 手机转接 | [转接服务](../services/account.md) |
 | 皮肤和控件外观 | [皮肤](../plugin/skin.md) |
 
 ## 添加界面皮肤

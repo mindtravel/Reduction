@@ -1,4 +1,4 @@
-"""Publish account-service routes only. Download routes belong to dev/release."""
+"""Publish the relay service routes only. Download routes belong to dev/release."""
 import argparse
 import copy
 import json
@@ -18,7 +18,7 @@ site = "ai.7-sunday.com"
 config = Path("/etc/caddy/Caddyfile")
 lock = Path("/run/reduction-account-route.lock")
 local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-account_paths = ["/Reduction/account", "/Reduction/account/*"]
+account_paths = ["/Reduction/account", "/Reduction/account/*", "/Reduction/relay", "/Reduction/relay/*"]
 
 
 def check(value, message):
@@ -32,6 +32,9 @@ def render_account(old):
     check(old.count(anchor) == 1, "Ambiguous account site")
     if fragment in old:
         return old
+    legacy_fragment = b"\n".join(fragment.splitlines()[:-5]) + b"\n"
+    if old.count(legacy_fragment) == 1:
+        return old.replace(legacy_fragment, fragment, 1)
     check(all(path.encode() not in old for path in account_paths), "Unrecognized existing account routes")
     return old.replace(anchor, anchor + fragment, 1)
 
@@ -49,8 +52,8 @@ def account_remainder(data, source):
                 keep = []
                 for rule in item["routes"]:
                     match = rule.get("match")
-                    if match and len(match) == 1 and set(match[0]) == {"path"} and match[0]["path"] in (
-                            [account_paths[0]], [account_paths[1]]):
+                    if match and len(match) == 1 and set(match[0]) == {"path"} and any(
+                            match[0]["path"] == [path] for path in account_paths):
                         # An account publication may not introduce static downloads.
                         encoded = json.dumps(rule)
                         check('"file_server"' not in encoded, "Account routes cannot publish files")
@@ -72,8 +75,8 @@ def verify_account(previous, proposed, previous_path, proposed_path):
 
 
 def publish(expected_hash, evidence, dry_run=False, *, backend=None):
-    with local.open("http://127.0.0.1:18794/Reduction/account/healthz", timeout=5) as response:
-        check(response.status == 200, "Account health failed")
+    with local.open("http://127.0.0.1:18794/Reduction/relay/healthz", timeout=5) as response:
+        check(response.status == 200, "Relay health failed")
     return ConfigTransaction(config, lock, backend).run(
         expected_hash, render_account, verify_account, evidence, validate_only=dry_run)
 

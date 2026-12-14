@@ -6,6 +6,10 @@ import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.host.UpdateHost
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.platform.android.update.UpdateInstaller
 import com.mindtravel.reduction.platform.android.update.UpdateManifest
 import com.mindtravel.reduction.platform.android.update.UpdateSource
@@ -64,10 +68,24 @@ class UpdateControllerTest {
         var beforeManifest: () -> Unit = {}
         var onEvent: (NativeEvent) -> Unit = {}
         var available = paired
+        private val pairing: SealedPersonalExchange.Pairing = run {
+            val phoneId = BlobHash.of("update-controller-phone".toByteArray()).value
+            val desktop = PersonalStore(JdbcLedger(File(folder, "desktop.db")))
+            val desktopExchange = SealedPersonalExchange(desktop)
+            val reply = desktopExchange.pairDirect(JSONObject().put("phone", phoneId).put("library", desktop.libraryId.value))
+            SealedPersonalExchange(PersonalStore(JdbcLedger(File(folder, "phone.db"))))
+                .saveDirectPairing(reply, desktop.libraryId, phoneId) { true }
+        }
         val manifest = JSONObject().put("versionName", "9.0.2").put("versionCode", advertised)
             .put("apk", "Reduction-v9.0.2.apk").put("sha256", digest(bytes)).apply {
                 if (patch != null) put("patch", JSONObject().put("fromVersionCode", 1)
                     .put("apk", "patch-1-2.bin").put("sha256", digest(patch)))
+                val files = JSONArray().put(JSONObject().put("name", "Reduction-v9.0.2.apk")
+                    .put("size", bytes.size).put("sha256", digest(bytes)))
+                if (patch != null) files.put(JSONObject().put("name", "patch-1-2.bin")
+                    .put("size", patch.size).put("sha256", digest(patch)))
+                put("files", files)
+                put("signature", pairing.signManifest(this))
             }
         val computer = object : UpdateSource {
             override fun available() = this@Fixture.available
@@ -76,7 +94,7 @@ class UpdateControllerTest {
                 beforeManifest()
                 if (manifestStatus == 404) return null
                 if (manifestStatus != 200) throw ApiException("更新检查失败（HTTP $manifestStatus）")
-                return UpdateManifest.decode(manifest)
+                return UpdateManifest.decode(manifest, pairing)
             }
             override fun downloadFile(name: String, expectedSha256: String, destination: File,
                                       onProgress: (Int) -> Unit, minBytes: Long): File {

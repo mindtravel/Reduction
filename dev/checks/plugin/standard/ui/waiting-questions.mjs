@@ -77,7 +77,6 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
       const value = respond(url.pathname.slice(7), JSON.parse(init?.body || '{}'));
       return new Response(JSON.stringify(value), {status: 200, headers: {'Content-Type': 'application/json'}});
     }
-    if (url.pathname === '/account-client') return new Response('{"status":"signed-out"}');
     return original(input, init);
   };
   window.__cards = cards;

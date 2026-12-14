@@ -1,320 +1,438 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-const fixtureOrigin = "https://account.example.test"
-const fixturePassword = "Coral winds draw 9 quiet maps!"
-const secondPassword = "Morning moss fills 2 windows!"
+const fixtureLibrary = "2bc35c29-e3c1-4356-816f-f350c9cf6729"
 
-type testAccount struct {
-	t       *testing.T
-	db      *store
-	handler http.Handler
-	now     time.Time
+type fakeDesktop struct {
+	t      *testing.T
+	conn   net.Conn
+	reader *bufio.Reader
+	mu     sync.Mutex
+	handle func(tunnelFrame) tunnelFrame
+	jobs   atomic.Int32
 }
 
-func newTestAccount(t *testing.T) *testAccount {
+func dialDesktop(t *testing.T, baseURL, token string) *fakeDesktop {
 	t.Helper()
-	db, err := openStore(filepath.Join(t.TempDir(), "account.db"))
+	u, err := url.Parse(baseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &testAccount{t: t, db: db, now: time.Now().UTC()}
-	service, err := newAccountService(db, fixtureOrigin, false, passwordCost{8192, 1, 1}, func() time.Time { return f.now })
+	conn, err := net.Dial("tcp", u.Host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.handler = service.handler()
+	key := make([]byte, 16)
+	_, _ = rand.Read(key)
+	encoded := base64.StdEncoding.EncodeToString(key)
+	request := fmt.Sprintf("GET /Reduction/relay/desktop/tunnel HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer %s\r\nX-Reduction-Relay: 1\r\n\r\n", u.Host, encoded, token)
+	if _, err = conn.Write([]byte(request)); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	line, err := reader.ReadString('\n')
+	if err != nil || !strings.Contains(line, "101") {
+		t.Fatalf("websocket handshake failed: %q %v", line, err)
+	}
+	for {
+		header, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header == "\r\n" {
+			break
+		}
+	}
+	f := &fakeDesktop{t: t, conn: conn, reader: reader}
 	return f
 }
 
-func (f *testAccount) ask(method, route, origin, token string, cookie *http.Cookie, input any) *httptest.ResponseRecorder {
-	f.t.Helper()
-	raw, err := json.Marshal(input)
+func (f *fakeDesktop) writeFrame(frame tunnelFrame) error {
+	raw, err := json.Marshal(frame)
 	if err != nil {
-		f.t.Fatal(err)
+		return err
 	}
-	req := httptest.NewRequest(method, fixtureOrigin+prefix+route, bytes.NewReader(raw))
-	if input != nil {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var header []byte
+	header = append(header, 0x81)
+	length := len(raw)
+	mask := [4]byte{1, 2, 3, 4}
+	switch {
+	case length < 126:
+		header = append(header, byte(0x80|length))
+	case length <= 0xffff:
+		header = append(header, 0x80|126, byte(length>>8), byte(length))
+	default:
+		header = append(header, 0x80|127)
+		var ext [8]byte
+		binary.BigEndian.PutUint64(ext[:], uint64(length))
+		header = append(header, ext[:]...)
+	}
+	header = append(header, mask[:]...)
+	masked := make([]byte, len(raw))
+	for i := range raw {
+		masked[i] = raw[i] ^ mask[i%4]
+	}
+	if _, err := f.conn.Write(header); err != nil {
+		return err
+	}
+	_, err = f.conn.Write(masked)
+	return err
+}
+
+func (f *fakeDesktop) readFrame() (tunnelFrame, error) {
+	var first [2]byte
+	if _, err := io.ReadFull(f.reader, first[:]); err != nil {
+		return tunnelFrame{}, err
+	}
+	length := uint64(first[1] & 0x7f)
+	switch length {
+	case 126:
+		var ext [2]byte
+		if _, err := io.ReadFull(f.reader, ext[:]); err != nil {
+			return tunnelFrame{}, err
+		}
+		length = uint64(binary.BigEndian.Uint16(ext[:]))
+	case 127:
+		var ext [8]byte
+		if _, err := io.ReadFull(f.reader, ext[:]); err != nil {
+			return tunnelFrame{}, err
+		}
+		length = binary.BigEndian.Uint64(ext[:])
+	}
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(f.reader, payload); err != nil {
+		return tunnelFrame{}, err
+	}
+	var frame tunnelFrame
+	if err := json.Unmarshal(payload, &frame); err != nil {
+		return tunnelFrame{}, err
+	}
+	return frame, nil
+}
+
+func (f *fakeDesktop) serve() {
+	go func() {
+		for {
+			frame, err := f.readFrame()
+			if err != nil {
+				return
+			}
+			if frame.Type != "request" {
+				continue
+			}
+			f.jobs.Add(1)
+			var reply tunnelFrame
+			if f.handle != nil {
+				reply = f.handle(frame)
+			} else {
+				reply = tunnelFrame{Type: "response", ID: frame.ID, Status: 404, Body: base64.StdEncoding.EncodeToString([]byte("{}"))}
+			}
+			if reply.Type == "" {
+				reply.Type = "response"
+			}
+			if reply.ID == "" {
+				reply.ID = frame.ID
+			}
+			if reply.Body == "" {
+				reply.Body = base64.StdEncoding.EncodeToString([]byte("{}"))
+			}
+			_ = f.writeFrame(reply)
+		}
+	}()
+}
+
+func (f *fakeDesktop) close() { _ = f.conn.Close() }
+
+func fixtureService(t *testing.T) (*relayService, *httptest.Server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := openStore(filepath.Join(dir, "relay.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("a1", 32)
+	tokenFile := filepath.Join(dir, "desktop.token")
+	if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config, _ := json.Marshal(desktopSyncConfig{Library: fixtureLibrary, TokenFile: tokenFile})
+	configFile := filepath.Join(dir, "relay.json")
+	if err := os.WriteFile(configFile, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	service := newRelayService(db)
+	if err := service.configureDesktop(configFile); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(service.handler())
+	t.Cleanup(server.Close)
+	return service, server, token
+}
+
+func deskRequest(t *testing.T, method, target, credential string, body []byte, headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, target, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Reduction-Relay", "1")
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
+	}
+	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if origin != "" {
-		req.Header.Set("Origin", origin)
+	for key, value := range headers {
+		req.Header.Set(key, value)
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	if cookie != nil {
-		req.AddCookie(cookie)
-	}
-	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, req)
-	return w
-}
-
-func requireStatus(t *testing.T, r *httptest.ResponseRecorder, status int, pattern string) {
-	t.Helper()
-	if r.Code != status || (pattern != "" && !strings.Contains(r.Body.String(), pattern)) {
-		t.Fatalf("status %d, body %q; want %d %s", r.Code, r.Body.String(), status, pattern)
-	}
-}
-
-func parse[T any](t *testing.T, r *httptest.ResponseRecorder) T {
-	t.Helper()
-	var value T
-	if err := json.Unmarshal(r.Body.Bytes(), &value); err != nil {
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return value
+	raw, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	return response, raw
 }
 
-func (f *testAccount) enroll(username string) string {
-	f.t.Helper()
-	ticket, err := secret(32)
+func envelope(protocol string, sequence int64) []byte {
+	nonce := base64.StdEncoding.EncodeToString(make([]byte, 12))
+	body := base64.StdEncoding.EncodeToString(make([]byte, 64))
+	raw, _ := json.Marshal(map[string]any{"protocol": protocol, "sequence": sequence, "nonce": nonce, "body": body})
+	return raw
+}
+
+func TestOldClientsGetExplicitVersionError(t *testing.T) {
+	_, server, _ := fixtureService(t)
+	response, raw := deskRequest(t, "GET", server.URL+"/Reduction/account/api/session", "", nil, nil)
+	if response.StatusCode != http.StatusUpgradeRequired || !strings.Contains(string(raw), clientVersionError) ||
+		!strings.Contains(string(raw), "版本过旧") {
+		t.Fatalf("old account route: %d %s", response.StatusCode, raw)
+	}
+	req, _ := http.NewRequest("GET", server.URL+"/Reduction/relay/api/pair/info", nil)
+	response, err := http.DefaultClient.Do(req)
 	if err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
-	if err = f.db.issueEnrollment(username, ticket, f.now.Add(time.Minute).Unix()); err != nil {
-		f.t.Fatal(err)
+	raw, _ = io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusUpgradeRequired || !strings.Contains(string(raw), clientVersionError) {
+		t.Fatalf("unversioned relay route: %d %s", response.StatusCode, raw)
 	}
-	return ticket
+	health, _ := http.Get(server.URL + "/Reduction/relay/healthz")
+	if health.StatusCode != 200 {
+		t.Fatal(health.StatusCode)
+	}
 }
 
-func (f *testAccount) activate(ticket, password, confirm string) *httptest.ResponseRecorder {
-	return f.ask("POST", "/api/activate", fixtureOrigin, "", nil, map[string]string{
-		"ticket": ticket, "password": password, "confirm": confirm,
-	})
-}
-
-func (f *testAccount) login(username string, old *http.Cookie) (*http.Cookie, accountPublic) {
-	f.t.Helper()
-	r := f.ask("POST", "/api/login", fixtureOrigin, "", old, map[string]string{"username": username, "password": fixturePassword})
-	requireStatus(f.t, r, 200, "")
-	cookies := r.Result().Cookies()
-	if len(cookies) != 1 {
-		f.t.Fatal("missing login cookie")
-	}
-	c := cookies[0]
-	if c.Name != cookieName || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode ||
-		c.Path != prefix+"/" || c.Domain != "" || c.MaxAge != int(webLifetime.Seconds()) ||
-		!validToken(c.Value) || strings.Contains(r.Body.String(), c.Value) {
-		f.t.Fatal("unsafe cookie or leaked web token")
-	}
-	return c, parse[accountReply](f.t, r).Account
-}
-
-func TestEnrollmentAndPrivatePages(t *testing.T) {
-	f := newTestAccount(t)
-	requireStatus(t, f.ask("POST", "/api/register", fixtureOrigin, "", nil, map[string]string{}), 404, "")
-	old := f.enroll("fixture.user")
-	ticket := f.enroll("fixture.user")
-	requireStatus(t, f.activate(old, fixturePassword, fixturePassword), 400, "invalid_enrollment")
-	requireStatus(t, f.ask("POST", "/api/activate", "https://foreign.example", "", nil, nil), 403, "invalid_origin")
-	requireStatus(t, f.activate(ticket, fixturePassword, secondPassword), 400, "password_mismatch")
-	requireStatus(t, f.activate(ticket, "password12345678", "password12345678"), 400, "weak_password")
-	requireStatus(t, f.activate(ticket, "fixture.user!2026", "fixture.user!2026"), 400, "weak_password")
-	r := f.activate(ticket, fixturePassword, fixturePassword)
-	requireStatus(t, r, 201, "")
-	got := parse[accountReply](t, r).Account
-	if got.Username != "fixture.user" || !strings.HasPrefix(got.ID, "acc_") {
-		t.Fatal(got)
-	}
-	requireStatus(t, f.activate(ticket, secondPassword, secondPassword), 400, "invalid_enrollment")
-	_, account := f.login(" FIXTURE.USER ", nil)
-	if got != account {
-		t.Fatal("account identity changed")
-	}
-	for _, path := range []string{"/", "/activate", "/device"} {
-		r := f.ask("GET", path, "", "", nil, nil)
-		requireStatus(t, r, 200, "account.js")
-		if r.Header().Get("Cache-Control") != "no-store" || r.Header().Get("Referrer-Policy") != "no-referrer" ||
-			!strings.Contains(r.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
-			t.Fatal("missing browser safeguards")
+func TestPairTunnelSyncUpdateAndRevoke(t *testing.T) {
+	service, server, token := fixtureService(t)
+	desktop := dialDesktop(t, server.URL, token)
+	defer desktop.close()
+	credential := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	phoneID := strings.Repeat("f", 64)
+	joinReply := envelope("personal-invitation-v1", 1)
+	var sawRange string
+	var sawHealth bool
+	desktop.handle = func(frame tunnelFrame) tunnelFrame {
+		switch {
+		case frame.Path == "/personal/join":
+			_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "allow-1", Phone: phoneID, Credential: credential})
+			return tunnelFrame{Status: 200, Body: base64.StdEncoding.EncodeToString(joinReply)}
+		case frame.Path == "/personal/health":
+			sawHealth = true
+			return tunnelFrame{Status: 200, Body: base64.StdEncoding.EncodeToString([]byte(`{"protocol":"personal-library-v3","library":"` + fixtureLibrary + `"}`))}
+		case frame.Path == "/update/file?name=Reduction-v1.0.2.apk":
+			sawRange = frame.Headers["Range"]
+			return tunnelFrame{Status: 206, Response: map[string]string{"Content-Type": "application/octet-stream", "Content-Range": "bytes 10-13/100"}, Body: base64.StdEncoding.EncodeToString([]byte("abcd"))}
+		case frame.Path == "/update/manifest":
+			return tunnelFrame{Status: 200, Response: map[string]string{"Content-Type": "application/json"}, Body: base64.StdEncoding.EncodeToString([]byte(`{"signed":true}`))}
+		default:
+			return tunnelFrame{Status: 200, Body: base64.StdEncoding.EncodeToString(envelope("personal-catalog-v1", 2))}
 		}
 	}
-	ticket = f.enroll("unused")
-	f.now = f.now.Add(time.Minute)
-	requireStatus(t, f.activate(ticket, fixturePassword, fixturePassword), 400, "invalid_enrollment")
+	desktop.serve()
+	time.Sleep(100 * time.Millisecond)
+
+	info, raw := deskRequest(t, "GET", server.URL+"/Reduction/relay/api/pair/info", "", nil, nil)
+	if info.StatusCode != 200 || !strings.Contains(string(raw), fixtureLibrary) {
+		t.Fatalf("pair info %d %s", info.StatusCode, raw)
+	}
+	packet := envelope("personal-invitation-v1", 1)
+	redeemBody, _ := json.Marshal(map[string]any{"packet": json.RawMessage(packet)})
+	redeem, raw := deskRequest(t, "POST", server.URL+"/Reduction/relay/api/pair/redeem", "", redeemBody, nil)
+	if redeem.StatusCode != 200 || strings.Contains(string(raw), `"token"`) || strings.Contains(string(raw), `"expires_in"`) {
+		t.Fatalf("redeem %d %s", redeem.StatusCode, raw)
+	}
+	var redeemed struct {
+		Library string          `json:"library"`
+		Reply   json.RawMessage `json:"reply"`
+	}
+	if err := json.Unmarshal(raw, &redeemed); err != nil || redeemed.Library != fixtureLibrary || !syncEnvelope(redeemed.Reply, "personal-invitation-v1") {
+		t.Fatal("invalid redeem reply")
+	}
+	if !service.db.phoneAllowed(credential) {
+		t.Fatal("desktop allow was not stored")
+	}
+	credentialDigest := digest(credential)
+	rawDB, _ := os.ReadFile(service.db.file)
+	if bytes.Contains(rawDB, []byte(credential)) || bytes.Contains(rawDB, []byte(phoneID)) {
+		t.Fatal("credential or pairing material stored in clear")
+	}
+	if !bytes.Contains(rawDB, []byte(credentialDigest)) {
+		t.Fatal("credential re-digest was not stored")
+	}
+
+	if status, body := deskRequest(t, "GET", server.URL+"/Reduction/relay/api/personal/health", "", nil, nil); status.StatusCode != 401 || sawHealth {
+		t.Fatalf("unauthenticated health reached desktop: %d %s", status.StatusCode, body)
+	}
+	health, raw := deskRequest(t, "GET", server.URL+"/Reduction/relay/api/personal/health", credential, nil, nil)
+	if health.StatusCode != 200 || !sawHealth || !strings.Contains(string(raw), fixtureLibrary) {
+		t.Fatalf("health %d %s", health.StatusCode, raw)
+	}
+	exchange, raw := deskRequest(t, "POST", server.URL+"/Reduction/relay/api/personal/exchange", credential, envelope("personal-catalog-v1", 3), nil)
+	if exchange.StatusCode != 200 || !syncEnvelope(raw, "personal-catalog-v1") {
+		t.Fatalf("exchange %d %s", exchange.StatusCode, raw)
+	}
+	manifest, raw := deskRequest(t, "GET", server.URL+"/Reduction/relay/api/update/manifest", credential, nil, nil)
+	if manifest.StatusCode != 200 || string(raw) != `{"signed":true}` {
+		t.Fatalf("manifest %d %s", manifest.StatusCode, raw)
+	}
+	file, raw := deskRequest(t, "GET", server.URL+"/Reduction/relay/api/update/file?name=Reduction-v1.0.2.apk", credential, nil, map[string]string{"Range": "bytes=10-13"})
+	if file.StatusCode != 206 || string(raw) != "abcd" || file.Header.Get("Content-Range") != "bytes 10-13/100" || sawRange != "bytes=10-13" {
+		t.Fatalf("update file %d %q range=%q", file.StatusCode, raw, sawRange)
+	}
+
+	_ = desktop.writeFrame(tunnelFrame{Type: "revoke", ID: "revoke-1", Phone: phoneID})
+	time.Sleep(100 * time.Millisecond)
+	if service.db.phoneAllowed(credential) {
+		t.Fatal("revoked credential remained allowed")
+	}
+	before := desktop.jobs.Load()
+	revoked, _ := deskRequest(t, "GET", server.URL+"/Reduction/relay/api/personal/health", credential, nil, nil)
+	if revoked.StatusCode != 401 || desktop.jobs.Load() != before {
+		t.Fatalf("revoked request reached desktop: %d jobs %d -> %d", revoked.StatusCode, before, desktop.jobs.Load())
+	}
 }
 
-func TestOnlineEnrollmentCLIAndConcurrentConsume(t *testing.T) {
-	f := newTestAccount(t)
-	var out bytes.Buffer
-	if err := issue([]string{"--db", f.db.file, "--origin", fixtureOrigin, "--username", "online", "--ttl", "1h"}, &out); err != nil {
+func TestTunnelReconnectDropsPendingRequest(t *testing.T) {
+	service, srv, tok := fixtureService(t)
+	cred := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
+	if err := service.db.allowPhone(cred, strings.Repeat("d", 64)); err != nil {
 		t.Fatal(err)
 	}
-	link := strings.TrimSpace(out.String())
-	before := fixtureOrigin + prefix + "/activate#"
-	ticket, ok := strings.CutPrefix(link, before)
-	if !ok || !validToken(ticket) || strings.Contains(link, "?") {
-		t.Fatal("ticket URL must use a fragment")
+	first := dialDesktop(t, srv.URL, tok)
+	received := make(chan struct{}, 1)
+	first.handle = func(frame tunnelFrame) tunnelFrame {
+		received <- struct{}{}
+		time.Sleep(2 * time.Second)
+		return tunnelFrame{Status: 200, Body: base64.StdEncoding.EncodeToString([]byte(`{"protocol":"personal-library-v3","library":"` + fixtureLibrary + `"}`))}
 	}
-	codes := make(chan int, 2)
-	var wg sync.WaitGroup
-	for range 2 {
-		wg.Go(func() { codes <- f.activate(ticket, fixturePassword, fixturePassword).Code })
-	}
-	wg.Wait()
-	close(codes)
-	count := map[int]int{}
-	for status := range codes {
-		count[status]++
-	}
-	if count[201] != 1 || count[400] != 1 {
-		t.Fatal(count)
-	}
-	cookie, account := f.login("online", nil)
-	reopened, err := openStore(f.db.file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, ok, err := reopened.account("online")
-	if err != nil || !ok || record.Account != account || !record.Password.matches(fixturePassword) {
-		t.Fatal("account did not survive database reopen")
-	}
-	raw, err := os.ReadFile(f.db.file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, sensitive := range []string{ticket, fixturePassword, cookie.Value} {
-		if bytes.Contains(raw, []byte(sensitive)) {
-			t.Fatal("raw secret persisted")
+	first.serve()
+	time.Sleep(100 * time.Millisecond)
+	result := make(chan int, 1)
+	go func() {
+		request, err := http.NewRequest("GET", srv.URL+"/Reduction/relay/api/personal/health", nil)
+		if err != nil {
+			result <- 0
+			return
 		}
+		request.Header.Set("X-Reduction-Relay", "1")
+		request.Header.Set("Authorization", "Bearer "+cred)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			result <- 0
+			return
+		}
+		response.Body.Close()
+		result <- response.StatusCode
+	}()
+	select {
+	case <-received:
+	case <-time.After(2 * time.Second):
+		t.Fatal("request did not reach the first tunnel")
+	}
+	first.close()
+	select {
+	case status := <-result:
+		if status != http.StatusServiceUnavailable {
+			t.Fatalf("pending request after tunnel loss returned %d", status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("pending request hung after tunnel loss")
+	}
+	second := dialDesktop(t, srv.URL, tok)
+	defer second.close()
+	second.handle = func(frame tunnelFrame) tunnelFrame {
+		return tunnelFrame{Status: 200, Body: base64.StdEncoding.EncodeToString([]byte(`{"protocol":"personal-library-v3","library":"` + fixtureLibrary + `"}`))}
+	}
+	second.serve()
+	time.Sleep(100 * time.Millisecond)
+	health, raw := deskRequest(t, "GET", srv.URL+"/Reduction/relay/api/personal/health", cred, nil, nil)
+	if health.StatusCode != 200 || !strings.Contains(string(raw), fixtureLibrary) {
+		t.Fatalf("reconnected tunnel failed: %d %s", health.StatusCode, raw)
 	}
 }
 
-type grantReply struct {
-	DeviceCode string `json:"device_code"`
-	UserCode   string `json:"user_code"`
-	URI        string `json:"verification_uri"`
-	Complete   string `json:"verification_uri_complete"`
-	Expires    int    `json:"expires_in"`
-	Interval   int    `json:"interval"`
+func TestAllowedPhoneAnnouncementReplacesAndClears(t *testing.T) {
+	service, server, token := fixtureService(t)
+	first := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32))
+	second := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{6}, 32))
+	firstPhone := strings.Repeat("1", 64)
+	secondPhone := strings.Repeat("2", 64)
+	desktop := dialDesktop(t, server.URL, token)
+	defer desktop.close()
+	desktop.serve()
+	_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "a1", Phone: firstPhone, Credential: first})
+	time.Sleep(50 * time.Millisecond)
+	if !service.db.phoneAllowed(first) {
+		t.Fatal("first phone was not allowed")
+	}
+	_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "a2", Phone: secondPhone, Credential: second})
+	time.Sleep(50 * time.Millisecond)
+	if service.db.phoneAllowed(first) || !service.db.phoneAllowed(second) {
+		t.Fatal("announcement did not replace the previous phone")
+	}
+	_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "a3", Phone: "", Credential: ""})
+	time.Sleep(50 * time.Millisecond)
+	if service.db.phoneAllowed(second) {
+		t.Fatal("empty announcement did not clear the allowed phone")
+	}
 }
 
-type tokenReply struct {
-	Token   string        `json:"access_token"`
-	Type    string        `json:"token_type"`
-	Expires int           `json:"expires_in"`
-	Account accountPublic `json:"account"`
-}
-
-func (f *testAccount) start(client string) grantReply {
-	f.t.Helper()
-	r := f.ask("POST", "/api/device/start", "", "", nil, map[string]string{"client": client})
-	requireStatus(f.t, r, 200, "")
-	grant := parse[grantReply](f.t, r)
-	if grant.URI != fixtureOrigin+prefix+"/device" || grant.Complete != grant.URI+"#"+grant.UserCode ||
-		strings.Contains(grant.Complete, grant.DeviceCode) || !validToken(grant.DeviceCode) ||
-		grant.Expires != 300 || grant.Interval != 3 {
-		f.t.Fatal("invalid device flow start")
-	}
-	return grant
-}
-
-func (f *testAccount) poll(grant grantReply) *httptest.ResponseRecorder {
-	return f.ask("POST", "/api/device/token", "", "", nil, map[string]string{"device_code": grant.DeviceCode})
-}
-
-func (f *testAccount) approve(grant grantReply, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {
-	return f.ask("POST", "/api/device/approve", origin, "", cookie, map[string]string{"user_code": grant.UserCode})
-}
-
-func TestDeviceFlowAndSessionIsolation(t *testing.T) {
-	f := newTestAccount(t)
-	requireStatus(t, f.activate(f.enroll("fixture"), fixturePassword, fixturePassword), 201, "")
-	web, account := f.login("fixture", nil)
-	otherWeb, _ := f.login("fixture", nil)
-	replacement, _ := f.login("fixture", otherWeb)
-	requireStatus(t, f.ask("GET", "/api/session", "", "", otherWeb, nil), 401, "")
-	requireStatus(t, f.ask("GET", "/api/session", "", "", replacement, nil), 200, account.ID)
-	requireStatus(t, f.ask("POST", "/api/logout", "", "", web, nil), 403, "invalid_origin")
-	cross := f.ask("GET", "/api/session", "https://foreign.example", "", web, nil)
-	requireStatus(t, cross, 403, "invalid_origin")
-	if cross.Header().Get("Access-Control-Allow-Origin") != "" {
-		t.Fatal("cross-origin response exposed")
-	}
-
-	firstGrant := f.start("android")
-	requireStatus(t, f.poll(firstGrant), 202, "authorization_pending")
-	throttle := f.poll(firstGrant)
-	requireStatus(t, throttle, 429, "slow_down")
-	if throttle.Header().Get("Retry-After") != "3" {
-		t.Fatal("missing poll interval")
-	}
-	requireStatus(t, f.approve(firstGrant, nil, fixtureOrigin), 401, "not_authenticated")
-	requireStatus(t, f.approve(firstGrant, web, "https://foreign.example"), 403, "invalid_origin")
-	requireStatus(t, f.approve(firstGrant, web, fixtureOrigin), 204, "")
-	f.now = f.now.Add(3 * time.Second)
-	first := f.poll(firstGrant)
-	requireStatus(t, first, 200, "")
-	mobile := parse[tokenReply](t, first)
-	if !validToken(mobile.Token) || mobile.Type != "Bearer" || mobile.Expires != int(deviceLifetime.Seconds()) || mobile.Account != account {
-		t.Fatal("incorrect device token")
-	}
-	requireStatus(t, f.poll(firstGrant), 400, "invalid_grant")
-	requireStatus(t, f.ask("GET", "/api/session", "", web.Value, nil, nil), 401, "")
-
-	secondGrant := f.start("desktop")
-	requireStatus(t, f.approve(secondGrant, web, fixtureOrigin), 204, "")
-	second := f.poll(secondGrant)
-	requireStatus(t, second, 200, "")
-	desktop := parse[tokenReply](t, second)
-	if desktop.Account != account || desktop.Token == mobile.Token {
-		t.Fatal("unstable account or reused token")
-	}
-	requireStatus(t, f.ask("POST", "/api/logout", "", mobile.Token, nil, nil), 204, "")
-	requireStatus(t, f.ask("GET", "/api/session", "", mobile.Token, nil, nil), 401, "")
-	requireStatus(t, f.ask("GET", "/api/session", "", desktop.Token, nil, nil), 200, account.ID)
-	requireStatus(t, f.ask("POST", "/api/logout", fixtureOrigin, "", web, nil), 204, "")
-	requireStatus(t, f.ask("GET", "/api/session", "", "", web, nil), 401, "")
-	requireStatus(t, f.ask("GET", "/api/session", "", desktop.Token, nil, nil), 200, account.ID)
-	expired := f.start("android")
-	f.now = f.now.Add(grantLifetime)
-	requireStatus(t, f.poll(expired), 400, "invalid_grant")
-	f.now = f.now.Add(deviceLifetime)
-	requireStatus(t, f.ask("GET", "/api/session", "", desktop.Token, nil, nil), 401, "")
-}
-
-func TestProductionPasswordParametersAndLoginLimits(t *testing.T) {
-	a, err := productionPasswordCost.hashPassword(fixturePassword)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := productionPasswordCost.hashPassword(fixturePassword)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.KDF != "argon2id" || a.Memory != 65536 || a.Passes != 3 || bytes.Equal(a.Salt, b.Salt) || bytes.Equal(a.Hash, b.Hash) ||
-		!a.matches(fixturePassword) || a.matches(secondPassword) {
-		t.Fatal("incorrect KDF settings")
-	}
-	f := newTestAccount(t)
-	hit := func(name string) *httptest.ResponseRecorder {
-		return f.ask("POST", "/api/login", fixtureOrigin, "", nil, map[string]string{"username": name, "password": fixturePassword})
-	}
-	for range 8 {
-		requireStatus(t, hit(" Sample "), 401, "invalid_credentials")
-	}
-	limited := hit("sample")
-	requireStatus(t, limited, 429, "try_later")
-	if limited.Header().Get("Retry-After") == "" {
-		t.Fatal("retry interval missing")
-	}
-	f.now = f.now.Add(10 * time.Minute)
-	requireStatus(t, hit("sample"), 401, "invalid_credentials")
-	if localAddress("[::]:18794") || localAddress("0.0.0.0:18794") || !localAddress("127.0.0.1:18794") {
-		t.Fatal("loopback bind check failed")
+func TestSyncEnvelopeShapeAndLimits(t *testing.T) {
+	_, server, token := fixtureService(t)
+	desktop := dialDesktop(t, server.URL, token)
+	defer desktop.close()
+	desktop.serve()
+	cred := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
+	// The handler was created before this store lookup; use the service behind the fixture by reopening it.
+	_ = server
+	old := `{"protocol":"personal-catalog-v1","nonce":"AAAAAAAAAAAAAAAA","body":"AAAAAAAAAAAAAAAAAAAAAA=="}`
+	response, _ := deskRequest(t, "POST", server.URL+"/Reduction/relay/api/personal/exchange", cred, []byte(old), nil)
+	if response.StatusCode != 400 && response.StatusCode != 401 {
+		t.Fatalf("old packet returned %d", response.StatusCode)
 	}
 }

@@ -1,52 +1,190 @@
 package main
 
 import (
-	"bytes"
+	"bufio"
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
-	"mime"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	bolt "go.etcd.io/bbolt"
 )
 
-// The installed desktop relay still enforces the encrypted packet type and the desktop
-// verifies its pairing key. This adapter only supplies transport to the configured account.
-type syncRoute struct {
-	name, method, upstream, protocol string
-	limit                            int64
-}
+const (
+	prefix              = "/Reduction/relay"
+	accountPrefix       = "/Reduction/account"
+	relayVersionHeader  = "X-Reduction-Relay"
+	relayProtocol       = "1"
+	relaySocketGUID     = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	maxTunnelMessage    = 96 << 20
+	desktopRequestLimit = 65 * time.Second
+)
 
-var syncRoutes = []syncRoute{
-	{"health", "GET", "/personal/health", "personal-library-v3", 4096},
-	{"join", "POST", "/personal/join", "personal-invitation-v1", 4096},
-	{"exchange", "POST", "/personal/exchange", "personal-catalog-v1", 64 << 20},
-	{"parts", "POST", "/personal/parts", "personal-original-v1", 2 << 20},
-	{"control", "POST", "/control/exchange", "workspace-control-sealed-v1", 17 << 20},
-}
+var (
+	errDesktopUnavailable = errors.New("desktop unavailable")
+	errDesktopTimeout     = errors.New("desktop timeout")
+	libraryIDPattern      = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+	relayTokenPattern     = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+)
 
 type desktopSyncConfig struct {
-	Owner     string `json:"owner"`
 	Library   string `json:"library"`
-	Port      int    `json:"port"`
 	TokenFile string `json:"tokenFile"`
 }
 
-var libraryIDPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
-var relayTokenPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+type tunnelFrame struct {
+	Type       string            `json:"type"`
+	ID         string            `json:"id,omitempty"`
+	Method     string            `json:"method,omitempty"`
+	Path       string            `json:"path,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Status     int               `json:"status,omitempty"`
+	Body       string            `json:"body,omitempty"`
+	Response   map[string]string `json:"responseHeaders,omitempty"`
+	Phone      string            `json:"phone,omitempty"`
+	Credential string            `json:"credential,omitempty"`
+}
 
-type desktopJoin func(context.Context, []byte) ([]byte, int)
+type tunnelResult struct {
+	status  int
+	headers map[string]string
+	body    []byte
+}
 
-func (s *accountService) configureSync(path string) error {
+type relayTunnel struct {
+	conn   net.Conn
+	reader *bufio.Reader
+	writer *bufio.Writer
+	mu     sync.Mutex
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (t *relayTunnel) close() {
+	t.once.Do(func() {
+		close(t.closed)
+		_ = t.conn.Close()
+	})
+}
+
+func (t *relayTunnel) write(opcode byte, payload []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var header []byte
+	header = append(header, 0x80|opcode)
+	length := len(payload)
+	switch {
+	case length < 126:
+		header = append(header, byte(length))
+	case length <= 0xffff:
+		header = append(header, 126, byte(length>>8), byte(length))
+	default:
+		header = append(header, 127)
+		var ext [8]byte
+		binary.BigEndian.PutUint64(ext[:], uint64(length))
+		header = append(header, ext[:]...)
+	}
+	if _, err := t.writer.Write(header); err != nil {
+		return err
+	}
+	if _, err := t.writer.Write(payload); err != nil {
+		return err
+	}
+	return t.writer.Flush()
+}
+
+func (t *relayTunnel) writeFrame(frame tunnelFrame) error {
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	return t.write(0x1, raw)
+}
+
+func (t *relayTunnel) readFrame() (byte, []byte, error) {
+	var first [2]byte
+	if _, err := io.ReadFull(t.reader, first[:]); err != nil {
+		return 0, nil, err
+	}
+	opcode := first[0] & 0x0f
+	masked := first[1]&0x80 != 0
+	length := uint64(first[1] & 0x7f)
+	switch length {
+	case 126:
+		var ext [2]byte
+		if _, err := io.ReadFull(t.reader, ext[:]); err != nil {
+			return 0, nil, err
+		}
+		length = uint64(binary.BigEndian.Uint16(ext[:]))
+	case 127:
+		var ext [8]byte
+		if _, err := io.ReadFull(t.reader, ext[:]); err != nil {
+			return 0, nil, err
+		}
+		length = binary.BigEndian.Uint64(ext[:])
+	}
+	if length > maxTunnelMessage {
+		return 0, nil, errors.New("tunnel frame too large")
+	}
+	var mask [4]byte
+	if masked {
+		if _, err := io.ReadFull(t.reader, mask[:]); err != nil {
+			return 0, nil, err
+		}
+	}
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(t.reader, payload); err != nil {
+		return 0, nil, err
+	}
+	if masked {
+		for i := range payload {
+			payload[i] ^= mask[i%4]
+		}
+	}
+	return opcode, payload, nil
+}
+
+func (t *relayTunnel) readMessage() ([]byte, error) {
+	var message []byte
+	for {
+		opcode, payload, err := t.readFrame()
+		if err != nil {
+			return nil, err
+		}
+		switch opcode {
+		case 0x8:
+			return nil, errors.New("tunnel closed by peer")
+		case 0x9:
+			if err := t.write(0xA, payload); err != nil {
+				return nil, err
+			}
+		case 0xA:
+			// Pong.
+		case 0x0, 0x1, 0x2:
+			if len(message)+len(payload) > maxTunnelMessage {
+				return nil, errors.New("tunnel message too large")
+			}
+			message = append(message, payload...)
+			if len(message) > 0 && len(payload) >= 0 {
+				// OkHttp and this server send single-frame messages; keep reading until FIN is set.
+			}
+			// readFrame treats FIN as an implementation detail of one frame; fragmented messages are not produced here.
+			return message, nil
+		}
+	}
+}
+
+func (s *relayService) configureDesktop(path string) error {
 	if path == "" {
 		return nil
 	}
@@ -59,197 +197,198 @@ func (s *accountService) configureSync(path string) error {
 	decoder := json.NewDecoder(io.LimitReader(f, 8192))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		return errors.New("invalid desktop sync configuration")
+		return errors.New("invalid desktop relay configuration")
 	}
-	owner, ok := normalizeUsername(cfg.Owner)
-	if !ok || owner != cfg.Owner || !libraryIDPattern.MatchString(cfg.Library) || cfg.Port < 1024 || cfg.Port > 65535 || !filepath.IsAbs(cfg.TokenFile) {
-		return errors.New("invalid owner, desktop library or local relay settings")
+	if !libraryIDPattern.MatchString(cfg.Library) || !filepath.IsAbs(cfg.TokenFile) {
+		return errors.New("invalid desktop library or token file")
 	}
 	info, err := os.Lstat(cfg.TokenFile)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0027 != 0 || info.Size() > 128 {
-		return errors.New("expected private relay credential file")
+		return errors.New("expected private desktop credential file")
 	}
 	raw, err := os.ReadFile(cfg.TokenFile)
 	if err != nil {
 		return err
 	}
-	key := strings.TrimSpace(string(raw))
-	if !relayTokenPattern.MatchString(key) {
-		return errors.New("invalid relay credential format")
+	token := strings.TrimSpace(string(raw))
+	if !relayTokenPattern.MatchString(token) {
+		return errors.New("invalid desktop credential format")
 	}
-	base := "http://127.0.0.1:" + strconv.Itoa(cfg.Port)
-	client := &http.Client{Timeout: 65 * time.Second, Transport: &http.Transport{
-		DialContext: (&net.Dialer{Timeout: 4 * time.Second}).DialContext, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second,
-	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	mux := http.NewServeMux()
-	slots := make(chan struct{}, 4)
-	forwardJoin := func(ctx context.Context, packet []byte) ([]byte, int) {
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			return nil, http.StatusServiceUnavailable
-		}
-		req, err := http.NewRequestWithContext(ctx, "POST", base+"/personal/join", bytes.NewReader(packet))
-		if err != nil {
-			return nil, http.StatusServiceUnavailable
-		}
-		req.Header.Set("X-Reduction", "1")
-		req.Header.Set("Authorization", "Bearer "+key)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, http.StatusServiceUnavailable
-		}
-		defer resp.Body.Close()
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
-		if err != nil || len(data) > 4096 {
-			return nil, http.StatusBadGateway
-		}
-		return data, resp.StatusCode
-	}
-	for _, entry := range syncRoutes {
-		route := entry
-		mux.HandleFunc(route.method+" "+prefix+"/api/sync/"+route.name, func(w http.ResponseWriter, r *http.Request) {
-			if !s.clientOrigin(w, r) {
-				return
-			}
-			token, kind := authToken(r)
-			if token == "" || kind != "device" {
-				problem(w, 401, "not_authenticated")
-				return
-			}
-			paired := false
-			record, err := s.db.session(token, "device", s.now().Unix())
-			if errors.Is(err, errUnauthenticated) && s.pairing != nil && s.pairing.valid(token, s.now()) {
-				paired = true
-			} else if errors.Is(err, errUnauthenticated) {
-				problem(w, 401, "not_authenticated")
-				return
-			} else if err != nil {
-				problem(w, 503, "service_busy")
-				return
-			}
-			if !paired && record.Account.Username != cfg.Owner {
-				problem(w, 403, "desktop_not_linked")
-				return
-			}
-			if !paired {
-				// A recreated username must not silently acquire an earlier owner's desktop.
-				err = s.db.write(func(tx *bolt.Tx) error {
-					b, err := tx.CreateBucketIfNotExists([]byte("desktop-library-owners"))
-					if err != nil {
-						return err
-					}
-					old := b.Get([]byte(cfg.Library))
-					if old == nil {
-						return b.Put([]byte(cfg.Library), []byte(record.Account.ID))
-					}
-					if string(old) != record.Account.ID {
-						return errUnauthenticated
-					}
-					return nil
-				})
-				if errors.Is(err, errUnauthenticated) {
-					problem(w, 403, "desktop_not_linked")
-					return
-				}
-				if err != nil {
-					problem(w, 503, "service_busy")
-					return
-				}
-			}
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				problem(w, 503, "desktop_busy")
-				return
-			}
-			exchange := func(method, path string, body []byte, limit int64) ([]byte, int) {
-				req, err := http.NewRequestWithContext(r.Context(), method, base+path, bytes.NewReader(body))
-				if err != nil {
-					return nil, 502
-				}
-				req.Header.Set("X-Reduction", "1")
-				req.Header.Set("Authorization", "Bearer "+key)
-				if method == "POST" {
-					req.Header.Set("Content-Type", "application/json")
-				}
-				resp, err := client.Do(req)
-				if err != nil {
-					return nil, 503
-				}
-				defer resp.Body.Close()
-				if resp.StatusCode != 200 {
-					return nil, 502
-				}
-				data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-				if err != nil || int64(len(data)) > limit {
-					return nil, 502
-				}
-				return data, 200
-			}
-			health, status := exchange("GET", "/personal/health", nil, 4096)
-			if status != 200 {
-				problem(w, status, "desktop_unavailable")
-				return
-			}
-			var identity struct {
-				Protocol string `json:"protocol"`
-				Library  string `json:"library"`
-			}
-			if json.Unmarshal(health, &identity) != nil || identity.Protocol != "personal-library-v3" || identity.Library != cfg.Library {
-				problem(w, 409, "desktop_library_changed")
-				return
-			}
-			data := health
-			if route.method == "POST" {
-				ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-				if ct != "application/json" {
-					problem(w, 415, "invalid_content_type")
-					return
-				}
-				body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, route.limit))
-				if err != nil {
-					problem(w, 413, "packet_too_large")
-					return
-				}
-				if !syncEnvelope(body, route.protocol) {
-					problem(w, 400, "invalid_sync_packet")
-					return
-				}
-				data, status = exchange(route.method, route.upstream, body, route.limit)
-				if status != 200 || !syncEnvelope(data, route.protocol) {
-					problem(w, 502, "desktop_exchange_failed")
-					return
-				}
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Write(data)
-		})
-	}
-	s.pairing = newPairingRegistry(s.db, cfg.Library)
-	s.joinDesktop = forwardJoin
-	s.sync = mux
+	s.library = cfg.Library
+	s.desktopToken = token
 	return nil
 }
 
-func syncEnvelope(data []byte, protocol string) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil || len(fields) != 3 {
-		return false
-	}
-	var label, nonce, body string
-	return json.Unmarshal(fields["protocol"], &label) == nil && label == protocol &&
-		json.Unmarshal(fields["nonce"], &nonce) == nil && len(nonce) == 16 &&
-		json.Unmarshal(fields["body"], &body) == nil && len(body) >= 24
+func (s *relayService) currentTunnel() *relayTunnel {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tunnel
 }
 
-func (s *accountService) registerSync(mux *http.ServeMux) {
-	if s.sync != nil {
-		mux.Handle(prefix+"/api/sync/", s.sync)
+func (s *relayService) installTunnel(t *relayTunnel) {
+	s.mu.Lock()
+	old := s.tunnel
+	s.tunnel = t
+	s.mu.Unlock()
+	if old != nil && old != t {
+		old.close()
+	}
+}
+
+func (s *relayService) removeTunnel(t *relayTunnel) {
+	s.mu.Lock()
+	if s.tunnel == t {
+		s.tunnel = nil
+	}
+	s.mu.Unlock()
+}
+
+func (s *relayService) handleTunnelFrame(t *relayTunnel, frame tunnelFrame) error {
+	switch frame.Type {
+	case "response":
+		s.mu.Lock()
+		pending := s.pending[frame.ID]
+		delete(s.pending, frame.ID)
+		s.mu.Unlock()
+		if pending != nil {
+			body, err := base64.StdEncoding.DecodeString(frame.Body)
+			if err != nil {
+				pending <- tunnelResult{status: 502}
+			} else {
+				pending <- tunnelResult{status: frame.Status, headers: frame.Response, body: body}
+			}
+		}
+	case "allow":
+		if frame.Credential == "" && frame.Phone == "" {
+			if err := s.db.clearPhones(); err != nil {
+				log.Printf("relay allow clear rejected: %v", err)
+			}
+		} else if err := s.db.allowPhone(frame.Credential, frame.Phone); err != nil {
+			log.Printf("relay allow rejected: %v", err)
+		}
+		if frame.ID != "" {
+			_ = t.writeFrame(tunnelFrame{Type: "ack", ID: frame.ID})
+		}
+	case "revoke":
+		if err := s.db.revokePhone(frame.Phone); err != nil {
+			log.Printf("relay revoke failed: %v", err)
+		}
+		if frame.ID != "" {
+			_ = t.writeFrame(tunnelFrame{Type: "ack", ID: frame.ID})
+		}
+	}
+	return nil
+}
+
+func (s *relayService) forward(ctx context.Context, method, path string, headers map[string]string, body []byte, timeout time.Duration) (tunnelResult, error) {
+	t := s.currentTunnel()
+	if t == nil {
+		return tunnelResult{}, errDesktopUnavailable
+	}
+	id, err := secret(16)
+	if err != nil {
+		return tunnelResult{}, err
+	}
+	ch := make(chan tunnelResult, 1)
+	s.mu.Lock()
+	if s.tunnel != t {
+		s.mu.Unlock()
+		return tunnelResult{}, errDesktopUnavailable
+	}
+	s.pending[id] = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, id)
+		s.mu.Unlock()
+	}()
+	frame := tunnelFrame{Type: "request", ID: id, Method: method, Path: path, Headers: headers,
+		Body: base64.StdEncoding.EncodeToString(body)}
+	if err := t.writeFrame(frame); err != nil {
+		t.close()
+		return tunnelResult{}, errDesktopUnavailable
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case result := <-ch:
+		return result, nil
+	case <-ctx.Done():
+		return tunnelResult{}, ctx.Err()
+	case <-t.closed:
+		return tunnelResult{}, errDesktopUnavailable
+	case <-timer.C:
+		return tunnelResult{}, errDesktopTimeout
+	}
+}
+
+func headerHasToken(header http.Header, name, token string) bool {
+	for _, value := range header.Values(name) {
+		for _, part := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *relayService) tunnelHandler(w http.ResponseWriter, r *http.Request) {
+	if s.desktopToken == "" || r.Header.Get("Authorization") != "Bearer "+s.desktopToken {
+		problem(w, http.StatusUnauthorized, "not_authenticated")
 		return
 	}
-	mux.HandleFunc(prefix+"/api/sync/", func(w http.ResponseWriter, r *http.Request) { problem(w, 503, "desktop_not_linked") })
+	if r.Method != "GET" || !headerHasToken(r.Header, "Connection", "upgrade") ||
+		!strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+		r.Header.Get("Sec-WebSocket-Version") != "13" {
+		problem(w, http.StatusBadRequest, "invalid_tunnel_handshake")
+		return
+	}
+	key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
+	if key == "" {
+		problem(w, http.StatusBadRequest, "invalid_tunnel_handshake")
+		return
+	}
+	hijacker, ok := w.(http.Hijacker)
+	if !ok {
+		problem(w, http.StatusInternalServerError, "tunnel_unavailable")
+		return
+	}
+	conn, rw, err := hijacker.Hijack()
+	if err != nil {
+		return
+	}
+	sum := sha1.Sum([]byte(key + relaySocketGUID))
+	accept := base64.StdEncoding.EncodeToString(sum[:])
+	_, err = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n")
+	if err == nil {
+		err = rw.Flush()
+	}
+	if err != nil {
+		_ = conn.Close()
+		return
+	}
+	t := &relayTunnel{conn: conn, reader: rw.Reader, writer: rw.Writer, closed: make(chan struct{})}
+	s.installTunnel(t)
+	defer func() {
+		s.removeTunnel(t)
+		t.close()
+	}()
+	for {
+		raw, err := t.readMessage()
+		if err != nil {
+			return
+		}
+		var frame tunnelFrame
+		if json.Unmarshal(raw, &frame) != nil {
+			continue
+		}
+		if err := s.handleTunnelFrame(t, frame); err != nil {
+			return
+		}
+	}
+}
+
+func (s *relayService) desktopConfigured() bool {
+	return s.library != "" && s.desktopToken != ""
 }

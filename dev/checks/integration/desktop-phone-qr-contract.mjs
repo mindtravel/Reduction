@@ -173,7 +173,7 @@ async function renderedQr(page, code, name) {
     const decoded = jsQR(new Uint8ClampedArray(pixels.rgba), pixels.w, pixels.h, {inversionAttempts: 'dontInvert'});
     assert.match(decoded?.data || '', /^reduction:pair:v2:[A-Za-z0-9_-]+$/);
     const offer = JSON.parse(Buffer.from(decoded.data.slice('reduction:pair:v2:'.length), 'base64url'));
-    assert.deepEqual(offer, {version: 2, code, transport: 'cloud'});
+    assert.deepEqual(offer, {version: 2, code, transport: 'relay'});
     return geometry;
   } finally { await qr.dispose(); }
 }

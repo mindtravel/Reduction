@@ -1,6 +1,6 @@
 // A transport receipt can establish connectivity. A pairing or grant cannot.
 export function connectionState(state, receipt, requiresReceipt) {
-  if (!requiresReceipt || !['connected', 'account-connected'].includes(state)) return state;
+  if (!requiresReceipt || state !== 'connected') return state;
   return Number.isFinite(receipt?.checkedAt) && receipt.validForMs > 0 ? state : 'checking';
 }
 
