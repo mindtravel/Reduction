@@ -216,7 +216,8 @@ class AppCore private constructor(private val context: Context) {
         wavRecorder = WavRecorder(microphone(AudioSessionPolicy.Owner.PUSH_TO_TALK), sessions = audioSessions),
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
-        scope = scope
+        scope = scope,
+        onActiveChange = { speech.hold("push-to-talk", it) }
     )
     val recording = RecordingController(ui, pushToTalk, voiceEvents)
 
@@ -469,7 +470,8 @@ class AppCore private constructor(private val context: Context) {
         submit = { id, text -> conversation.submitVoice(id, text, "[]") },
         abortReply = { conversation.interrupt() },
         emitter = ui,
-        scope = scope
+        scope = scope,
+        onActiveChange = { speech.hold("voice", it) }
     ).also { chatController.observer = it }
 
     fun updateInstallBlockReason(): String? = when {
@@ -591,11 +593,7 @@ class AppCore private constructor(private val context: Context) {
         launcherSkinIcon.apply(installedSkins.resolve(personalStore.preferences().skin))
         conversation.onWorkspaceDeliveryReady = phoneSync::changed
         conversation.onWorkspaceDelivery = { id, text ->
-            mainHandler.post {
-                if (!pushToTalk.isActive() && !conversation.isBusy() &&
-                    voice.state.phase == com.mindtravel.reduction.platform.android.voice.VoiceState.IDLE)
-                    speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
-            }
+            mainHandler.post { speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id)) }
         }
         settingsRepository.onPcProfileChanged = { pc.profileChanged(); phoneSync.pcProfileChanged() }
         personalStore.observe(phoneSync::changed)

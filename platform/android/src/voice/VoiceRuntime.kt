@@ -39,7 +39,8 @@ class VoiceRuntime(
     private val submit: (String, String) -> Boolean,
     private val abortReply: () -> Unit,
     private val emitter: EventSink,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onActiveChange: (Boolean) -> Unit = {}
 ) : ReplyObserver {
 
     @Volatile
@@ -105,7 +106,10 @@ class VoiceRuntime(
         if (step.state != before || step.effects.isNotEmpty()) {
             Logs.add("Voice ${before.phase} + ${describe(event)} -> ${step.state.phase} ${step.effects.map(::describe)}")
         }
-        if (step.state.phase != before.phase) emitter.onVoiceState(step.state.phase.name)
+        if (step.state.phase != before.phase) {
+            emitter.onVoiceState(step.state.phase.name)
+            onActiveChange(step.state.phase != VoiceState.IDLE)
+        }
         if (before.phase == VoiceState.PREPARING && step.state.phase != VoiceState.PREPARING) {
             prepareTimeout?.cancel()
             prepareTimeout = null

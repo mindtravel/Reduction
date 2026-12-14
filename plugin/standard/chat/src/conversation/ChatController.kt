@@ -292,7 +292,8 @@ class ChatController(
             active?.closed = true
             active to waiting.toList().also { waiting.clear() }
         }
-        if (active != null) speech.stop(notify = false)
+        speech.stop(notify = false)
+        speech.discardPending()
         for (reply in listOfNotNull(active) + queued) {
             requestCancellation(reply, "user_or_conversation_interrupt")
             emitter.onChatAborted(reply.id)

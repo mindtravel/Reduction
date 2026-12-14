@@ -45,6 +45,7 @@ class PointerContextTest {
     private class Fixture(dir: File) {
         val store = PersonalStore(JdbcLedger(File(dir, "personal.sqlite3")))
         val requests = LinkedBlockingQueue<com.mindtravel.reduction.runtime.model.ChatRequest>()
+        val discardedPendingSpeech = java.util.concurrent.atomic.AtomicInteger()
         val settings = TestSettings(AppSettings(autoSpeak = false).let {
             it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "deepseek",
                 apis = it.roleModels.assistant.apis + ("deepseek" to ModelApi(
@@ -69,6 +70,7 @@ class PointerContextTest {
                 override fun restart(id: String) {}
                 override fun close(id: String) {}
                 override fun stop(notify: Boolean) {}
+                override fun discardPending() { discardedPendingSpeech.incrementAndGet() }
             }
             val emitter = object : EventSink {
                 val errors = mutableListOf<String>()
@@ -120,6 +122,12 @@ class PointerContextTest {
     private fun cell() = JSONObject().put("cardId", "card-1").put("cardName", "报告")
         .put("kind", "table-cell").put("row", 2).put("column", 2)
         .put("rowLabel", "甲").put("columnLabel", "分数").put("text", "90").toString()
+
+    @Test fun clearingConversationDropsTaskResultsWaitingToBeSpoken() {
+        val f = Fixture(dir())
+        assertTrue(f.conversation.clear())
+        assertEquals(1, f.discardedPendingSpeech.get())
+    }
 
     @Test fun paragraphContextTravelsBesideTheUserWordsWithoutChangingPromptOrTools() {
         val f = Fixture(dir())

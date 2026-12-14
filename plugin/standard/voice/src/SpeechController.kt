@@ -30,6 +30,9 @@ class SpeechController(
     private var firstAudioAt = 0L
     private var diagnosticContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
     private var eligibilityRecorded = false
+    private class Deferred(val id: String, val text: String, val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?)
+    private var deferred: Deferred? = null
+    private val holds = HashSet<String>()
 
     /**
      * Reserves speech for a streamed reply. Text follows through [push]; [close] marks the end.
@@ -119,7 +122,7 @@ class SpeechController(
         observation.workerEnded(false)
     }
 
-    /** A background delivery can speak when automatic reading is on and the user is between replies. */
+    /** A background delivery can speak when automatic reading is on, now or after the current speech or recording. */
     fun autoReadIfIdle(id: String, text: String, diagnosticContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
         val settings = settingsRepository.load()
         val ttsHandle = settingsRepository.audioHandle("tts")
@@ -129,8 +132,40 @@ class SpeechController(
             return
         }
         synchronized(lock) {
-            if (activeId == null) read(id, text, ttsHandle, settings.voice,diagnosticContext)
-            else diagnosticContext?.event("speech.skipped",org.json.JSONObject().put("speechOwnerId",id).put("reason","speech_busy"))
+            if (activeId == null && holds.isEmpty()) {
+                read(id, text, ttsHandle, settings.voice,diagnosticContext)
+            } else {
+                deferred = deferred?.let { Deferred(it.id, it.text + "\n" + text, it.diagnostic) } ?: Deferred(id, text, diagnosticContext)
+            }
+        }
+    }
+
+    /** Marks a platform activity that must finish before a waiting task result is read. */
+    fun hold(reason: String, active: Boolean) {
+        val idle = synchronized(lock) {
+            if (active) holds.add(reason) else holds.remove(reason)
+            !active && holds.isEmpty() && activeId == null
+        }
+        if (idle) drain()
+    }
+
+    override fun discardPending() {
+        synchronized(lock) { deferred = null }
+    }
+
+    private fun drain() {
+        synchronized(lock) {
+            if (activeId != null || holds.isNotEmpty()) return
+            val next = deferred ?: return
+            deferred = null
+            val settings = settingsRepository.load()
+            val ttsHandle = settingsRepository.audioHandle("tts")
+            if (!settings.autoSpeak || (settings.voice != "android-system" && ttsHandle.isBlank())) {
+                next.diagnostic?.event("speech.skipped", org.json.JSONObject().put("speechOwnerId", next.id)
+                    .put("reason", if (!settings.autoSpeak) "disabled" else "missing_api_key"))
+                return
+            }
+            read(next.id, next.text, ttsHandle, settings.voice, next.diagnostic)
         }
     }
 
@@ -161,7 +196,8 @@ class SpeechController(
             streaming = false
             activeId
         }
-        if (id != null) end(id)
+        if (notify) discardPending()
+        if (id != null) end(id, drain = false)
         if (notify) emitter.onTtsStopped(id.orEmpty())
     }
 
@@ -209,7 +245,7 @@ class SpeechController(
 
     private fun isActive(id: String): Boolean = synchronized(lock) { id == activeId }
 
-    private fun end(id: String, then: (() -> Unit)? = null) {
+    private fun end(id: String, drain: Boolean = true, then: (() -> Unit)? = null) {
         val callback = synchronized(lock) {
             if (id != activeId) return
             activeId = null
@@ -220,5 +256,6 @@ class SpeechController(
         }
         then?.invoke()
         callback?.invoke()
+        if (drain) drain()
     }
 }

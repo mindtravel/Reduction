@@ -22,4 +22,7 @@ interface SpeechController {
 
     /** Silences the current utterance. [notify] tells the UI the user asked for it. */
     fun stop(notify: Boolean)
+
+    /** Drops task results waiting for a quiet moment; clearing history uses this. */
+    fun discardPending() {}
 }
