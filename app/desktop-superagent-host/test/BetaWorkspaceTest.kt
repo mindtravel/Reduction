@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -41,7 +43,7 @@ class BetaWorkspaceTest {
         beta.prepare("beta", AppSettings())
         assertTrue(beta.root.isDirectory)
         assertEquals(File(data, "native-runtime/superagent-beta/workspace").canonicalFile, beta.root.canonicalFile)
-        val settings = AppSettings(agentDirectories = listOf(AgentDirectory(user.path, true, projectId = "demo")))
+        val settings = AppSettings(agentDirectories = listOf(AgentDirectory(user.path, WorkspacePermission.WRITE, projectId = "demo")))
         val effective = beta.effectiveSettings(settings)
         assertEquals(listOf("beta", "demo"), effective.agentDirectories.map { it.projectId })
         assertEquals(listOf("beta"), beta.managedProjects(settings))
@@ -96,8 +98,8 @@ class BetaWorkspaceTest {
         val readOnly = folder.newFolder("study")
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         val settings = AppSettings(agentDirectories = listOf(
-            AgentDirectory(writable.path, true, projectId = "reduction"),
-            AgentDirectory(readOnly.path, false, projectId = "study"),
+            AgentDirectory(writable.path, WorkspacePermission.WRITE, projectId = "reduction"),
+            AgentDirectory(readOnly.path, WorkspacePermission.READ, projectId = "study"),
         ))
         val beta = DesktopBetaWorkspace(data)
         ticketDatabase(File(beta.stateDirectory, "orchestrator.sqlite"), listOf(
@@ -149,8 +151,8 @@ class BetaWorkspaceTest {
         val readOnly = folder.newFolder("study")
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
         val settings = AppSettings(agentDirectories = listOf(
-            AgentDirectory(writable.path, true, projectId = "reduction"),
-            AgentDirectory(readOnly.path, false, projectId = "study"),
+            AgentDirectory(writable.path, WorkspacePermission.WRITE, projectId = "reduction"),
+            AgentDirectory(readOnly.path, WorkspacePermission.READ, projectId = "study"),
         ))
         val beta = DesktopBetaWorkspace(data)
         val owner = owner(data, config, config, settings, store)

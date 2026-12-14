@@ -370,6 +370,7 @@ const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
 let choosingFolder = false;
+let directoryRadioSequence = 0;
 
 async function chooseFolder(initial = '') {
   if (choosingFolder) return null;
@@ -406,7 +407,7 @@ function workspaceName(path, current) {
   return name;
 }
 
-function addDirectory({ path = '', writable = false, projectId = '' } = {}, workspace = false) {
+function addDirectory({ path = '', access = 'read', protectGit = true, projectId = '' } = {}, workspace = false) {
   const row = document.createElement('div');
   row.className = 'agent-directory';
   const input = desktopFolders ? document.createElement('button') : createTextField({ label: '目录路径', autocomplete: 'off' });
@@ -438,11 +439,37 @@ function addDirectory({ path = '', writable = false, projectId = '' } = {}, work
     input.placeholder = path ? '已绑定 · 输入新目录可更换' : '输入工作区目录';
   }
 
-  const access = document.createElement('select');
-  access.setAttribute('aria-label', '目录权限');
-  access.add(new Option('只读', 'read'));
-  access.add(new Option('读写', 'write'));
-  access.value = writable ? 'write' : 'read';
+  const accessOptions = document.createElement('div');
+  accessOptions.className = 'directory-access-options';
+  accessOptions.setAttribute('role', 'radiogroup');
+  accessOptions.setAttribute('aria-label', '目录权限');
+  const radioName = 'directory-access-' + (++directoryRadioSequence);
+  for (const [value, label] of [['read', '只读'], ['write', '可写'], ['full', '完全权限']]) {
+    const option = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = radioName;
+    radio.value = value;
+    radio.checked = value === access;
+    option.append(radio, document.createTextNode(label));
+    accessOptions.append(option);
+  }
+  const fullNote = document.createElement('small');
+  fullNote.className = 'directory-full-note settings-help';
+  fullNote.textContent = '这个文件夹里的任务可以改动电脑上任何你能改的东西。';
+  fullNote.hidden = access !== 'full';
+  const gitProtect = document.createElement('label');
+  gitProtect.className = 'directory-git-protect';
+  const gitCheckbox = document.createElement('input');
+  gitCheckbox.type = 'checkbox';
+  gitCheckbox.checked = protectGit !== false;
+  gitProtect.append(gitCheckbox, document.createTextNode('保护 .git（防止删除，不影响提交）'));
+  gitProtect.hidden = access === 'full';
+  accessOptions.addEventListener('change', () => {
+    const selected = accessOptions.querySelector('input:checked')?.value || 'read';
+    fullNote.hidden = selected !== 'full';
+    gitProtect.hidden = selected === 'full';
+  });
 
   const remove = document.createElement('button');
   remove.type = 'button';
@@ -459,8 +486,8 @@ function addDirectory({ path = '', writable = false, projectId = '' } = {}, work
   project.value = projectId;
 
   project.className = 'directory-project';
-  if (desktopFolders) row.append(input, project, access, remove);
-  else row.append(input, access, project, remove);
+  if (desktopFolders) row.append(input, project, accessOptions, remove, fullNote, gitProtect);
+  else row.append(input, accessOptions, project, remove, fullNote, gitProtect);
   directoryList.append(row);
   return input;
 }
@@ -504,7 +531,7 @@ window.addEventListener('open-folder-settings', event => {
       candidate.querySelector('.directory-project')?.value.trim() === project);
     if (!row) return;
     row.scrollIntoView({block: 'center'});
-    row.querySelector('select[aria-label="目录权限"]')?.focus();
+    row.querySelector('.directory-access-options input:checked')?.focus();
   });
 });
 
@@ -544,7 +571,9 @@ function directoriesFromForm() {
       return null;
     }
     projects.add(projectId);
-    entries.push({path: savedPath, writable: row.querySelector('select').value === 'write', projectId});
+    const access = row.querySelector('.directory-access-options input:checked')?.value || 'read';
+    const protectGit = row.querySelector('.directory-git-protect input').checked;
+    entries.push({path: savedPath, access, protectGit, projectId});
   }
   return entries;
 }

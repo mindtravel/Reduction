@@ -56,8 +56,7 @@ class StoppedCommandKeepsOutputTest {
         val signal = CancelSignal()
         val finished = SandboxResult(0, "completed-output", "", false, false, false, true, 1, listOf(1), false)
         val sandbox = object : WorkspaceSandbox {
-            override val readsRestricted = true
-            override fun commandDirectory(hostDirectory: File) = "/workspace"
+            override fun commandDirectory(hostDirectory: File) = hostDirectory.path
             override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
             override fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
                              channel: SandboxCardChannel?, stillAuthorized: () -> Unit): SandboxResult {

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
@@ -139,9 +141,9 @@ class DesktopSuperAgentWorkspaceHostTest {
         val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","orchestrator-model","orchestrator-secret")))
         val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
         var settings=AppSettings(agentDirectories=if(beta)listOf(
-            AgentDirectory(bound.path,true,projectId="beta"),
+            AgentDirectory(bound.path, WorkspacePermission.WRITE,projectId="beta"),
             AgentDirectory(workspace.path,userWritable,projectId="demo")) else
-            listOf(AgentDirectory(bound.path,true,projectId="personal")),
+            listOf(AgentDirectory(bound.path, WorkspacePermission.WRITE,projectId="personal")),
             roleModels=RoleModels(model,model,worker))
         var grant=if(beta)WorkspaceGrant(card=setOf("read","edit","deliver")) else WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"))
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
@@ -453,7 +455,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             }
             val papers=File(h.root,"papers").apply{mkdirs()}
             h.settings=h.settings.copy(agentDirectories=h.settings.agentDirectories+
-                AgentDirectory(papers.path,true,projectId="papers"))
+                AgentDirectory(papers.path, WorkspacePermission.WRITE,projectId="papers"))
             val runtime=h.open();h.submit(runtime)
             val paper=File(papers,"paper.pdf")
             org.apache.pdfbox.pdmodel.PDDocument().use { doc->doc.addPage(org.apache.pdfbox.pdmodel.PDPage());doc.save(paper) }
@@ -473,7 +475,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             val papers=File(h.root,"papers").apply{mkdirs()}
             File(papers,"paper.md").writeText("old-style reference is not a workspace")
             h.settings=h.settings.copy(agentDirectories=h.settings.agentDirectories+
-                AgentDirectory(papers.path,true,projectId="papers"))
+                AgentDirectory(papers.path, WorkspacePermission.WRITE,projectId="papers"))
             val runtime=h.open();val info=h.main(runtime);val bridge=h.host().modelHost(runtime)
             val call=ToolCall("old","read","{\"ref\":\"workspace/source/path/paper.md\"}")
             val result=bridge.tools(info,CancelSignal()).execute(call,"old-ref","request")

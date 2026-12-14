@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
@@ -454,7 +456,7 @@ object CardComponentOperationsContract {
             cards.attach(id,"sample-$index."+listOf("png","wav","mp4")[index],type,byteArrayOf(1,2,3).inputStream())
         }
         var grant=WorkspaceGrant(card=setOf("read","edit","export","deliver"),cardNames=setOf(title))
-        private val settings=AppSettings(agentDirectories=listOf(AgentDirectory(root.path,true,projectId="personal")))
+        private val settings=AppSettings(agentDirectories=listOf(AgentDirectory(root.path, WorkspacePermission.WRITE,projectId="personal")))
         private val sources=CardSources(File(root,"mounts").apply { writeText(JSONObject().put("Allowed",root.path).toString()) })
         private val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{settings},sources,emptyList(), permissions = { grant })
         val catalog=WorkspaceTools({grant}) {}

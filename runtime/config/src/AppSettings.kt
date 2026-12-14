@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.requiredFlag
 import com.mindtravel.reduction.runtime.api.requiredText
 import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -72,11 +73,12 @@ data class AppSettings(
             val grants = json.getJSONArray("agentDirectories")
             val dirs = (0 until grants.length()).map { index ->
                 val entry = grants.getJSONObject(index)
-                require(entry.keys().asSequence().all { it in setOf("path", "writable", "projectId") })
+                require(entry.keys().asSequence().all { it in setOf("path", "access", "protectGit", "projectId") })
                 val path = entry.requiredText("path")
                 require(path.isNotBlank()) { "目录不能为空" }
-                AgentDirectory(path, entry.requiredFlag("writable"), projectId =
-                    if (entry.has("projectId")) entry.requiredText("projectId") else "")
+                AgentDirectory(path, WorkspacePermission.fromWire(entry.requiredText("access")),
+                    protectGit = if (entry.has("protectGit")) entry.requiredFlag("protectGit") else true,
+                    projectId = if (entry.has("projectId")) entry.requiredText("projectId") else "")
             }
             return AppSettings(
                 apiKey = json.requiredText("apiKey"),

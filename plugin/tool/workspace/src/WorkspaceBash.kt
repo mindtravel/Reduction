@@ -50,14 +50,12 @@ internal class WorkspaceBash(
 
     private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
 
-    // A read-restricting sandbox names the mounts /workspace, /work and /input. A whole-disk
-    // sandbox runs in the real folders and reports those paths; the model sees what it acts on.
+    // Both platforms run in the real folders and report those paths; the model sees what it acts on.
     private fun workspaceDescription(access: WorkspaceShellInputs.Access): JSONObject =
-        if (sandbox.readsRestricted) access.description()
-        else JSONObject().put("path", access.root.toString()).put("writable", access.writable)
+        JSONObject().put("path", access.root.toString()).put("writable", access.writable)
 
     private fun environment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject =
-        (if (sandbox.readsRestricted) namedEnvironment() else realEnvironment(access, input, work))
+        realEnvironment(access, input, work)
             .put("network", true).put("defaultTimeoutSeconds", shellDefaultTimeoutSeconds)
             .put("maximumTimeoutSeconds", shellMaximumTimeoutSeconds)
 
@@ -70,12 +68,6 @@ internal class WorkspaceBash(
             .put("work", JSONObject().put("path", workPath).put("writable", true))
             .put("workspace", JSONObject().put("path", root).put("writable", access?.writable ?: true))
     }
-
-    // Both execution layers start in /workspace: the ticket's primary workspace, or its draft.
-    private fun namedEnvironment() = originals.description().let { workspace ->
-        JSONObject().put("cwd","/workspace")
-            .put("input",JSONObject().put("path","/input").put("writable",false))
-            .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
 
     override fun environment(): JSONObject = environment(null, null, null)
 
@@ -143,21 +135,19 @@ internal class WorkspaceBash(
         trace?.event("shell.launch.requested",environment().put("command",command).put("actualWorkDirectory",work.toString())
             .put("inputDirectory",inputPath.toString()).put("timeoutSeconds",timeout))
         val fullOutput = trace?.openTextCapture("shell-combined-output")
-        val mounts = mutableListOf(
-            WorkspaceMountRequest("/workspace", access.root.toFile(), access.writable),
-            WorkspaceMountRequest("/work", work.toFile(), true),
-            WorkspaceMountRequest("/input", inputPath.toFile(), false),
-        )
-        for (mount in access.additional) {
-            mounts.add(WorkspaceMountRequest(mount.path, mount.source.toFile(), mount.writable))
+        val mounts = linkedMapOf<String, WorkspaceMountRequest>()
+        fun mount(source: Path, writable: Boolean, protectGit: Boolean) {
+            val path = source.toAbsolutePath().normalize()
+            mounts.getOrPut(path.toString()) { WorkspaceMountRequest(path.toString(), path.toFile(), writable, protectGit) }
         }
-        // A worker's environment names its prepared folder by its real path. A read-restricting
-        // sandbox also exposes that folder under the same name so prepared commands can cd to it.
+        mount(access.root, access.writable, access.protectGit)
+        mount(work, true, true)
+        mount(inputPath, false, false)
+        for (additional in access.additional) mount(additional.source, additional.writable, additional.protectGit)
+        // A worker's environment names its prepared folder by its real path.
         variables["DSH_SUPERAGENT_DIR"]?.let { raw ->
             val real = runCatching { File(raw).canonicalFile }.getOrNull()
-            if (real != null && real.isDirectory && mounts.none { it.path == real.path }) {
-                mounts.add(WorkspaceMountRequest(real.path, real, true))
-            }
+            if (real != null && real.isDirectory) mount(real.toPath(), true, true)
         }
         val excluded = linkedSetOf<File>()
         excluded += privateRoots
@@ -176,18 +166,20 @@ internal class WorkspaceBash(
         val runner = WorkspaceProcessRunner(sandbox, {})
         val managed = processStarted != null
         val result = try {
-            runner.executeShell("shell", mounts, excluded.toList(), sandbox.commandDirectory(access.root.toFile()),
+            runner.executeShell("shell", mounts.values.toList(), excluded.toList(), sandbox.commandDirectory(access.root.toFile()),
                 listOf("/bin/sh", "-c", command), variables, cancellation, timeout.toLong(), stateDirectory, channel,
                 checkCurrent = { access.check(); cancellation.ensureActive() },
                 onStarted = { pid ->
                     processStarted?.invoke()
                     trace?.event("shell.started", JSONObject().put("pid", pid).put("scope", "supervisor"))
-                })
+                },
+                fullAccess = access.access == com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.FULL,
+                scratchRoot = work.toFile())
         } catch (refused: WorkspaceCommandRefused) {
             fullOutput?.interrupted(refused.message.orEmpty()); fullOutput?.finish()
             trace?.failure("shell.launch.rejected", refused)
-            val detail = refused.message.orEmpty() + (refused.path?.let { " ($it)" } ?: "")
-            throw ToolProblem("executor_unavailable", detail.ifBlank { "受限 Bash 未启动" })
+            val detail = refused.message.orEmpty().ifBlank { "受限 Bash 未启动" } + (refused.path?.let { " ($it)" } ?: "")
+            throw ToolProblem(refused.code, detail)
         } catch (cancelled: WorkspaceCommandCancelled) {
             fullOutput?.interrupted("cancelled"); fullOutput?.finish()
             trace?.event("shell.exited", JSONObject().put("pid", cancelled.result.supervisorPid)

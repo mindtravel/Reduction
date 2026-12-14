@@ -3,6 +3,8 @@ package com.mindtravel.reduction.runtime.workspace
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -62,29 +64,35 @@ class WorkspaceFileAccess(
         val before = settings()
         requireBinding(before)
         val access = requireNotNull(WorkspaceAccess.read(project,before,localPath))
-        val writable = before.agentDirectories.single { it.projectId == project }.writable
+        val primary = before.agentDirectories.single { it.projectId == project }
         val check = {
             val current = settings()
             requireBinding(current)
             if (WorkspaceAccess.read(project,current,localPath) != access)
                 throw ToolProblem("permission", "Shell 运行期间工作区授权已变化，命令已停止")
         }
-        return WorkspaceShellBinding(check, mounts(before, writable))
+        return WorkspaceShellBinding(check, mounts(before, primary))
     }
 
     /** The ticket's live roots the Shell may mount, the bound root first, each with its own exclusions. */
-    private fun mounts(cfg: WorkspaceDirectoryGrants, primaryWritable: Boolean): List<WorkspaceShellMount> {
+    private fun mounts(cfg: WorkspaceDirectoryGrants, primary: AgentDirectory): List<WorkspaceShellMount> {
+        val configured = cfg.agentDirectories.filter { it.path.isNotBlank() }
+            .associate { localPath(it.path).canonicalFile.toPath() to it }
         val nested = cfg.agentDirectories.filter { it.projectId.isNotBlank() }
             .map { localPath(it.path).canonicalFile.toPath() }
-        val named = cfg.agentDirectories.filter { it.projectId.isNotBlank() }
-            .associate { localPath(it.path).canonicalFile.toPath() to it.projectId }
         return canonical(roots()).sortedWith(primaryFirst()).map { (path, writable) ->
             val excluded = (protectedPaths + nested.filter { it != path && it.startsWith(path) })
                 .distinctBy { it.toString() }
-            // The bound root belongs to the harness itself, not to a person's workspace.
-            // The primary mount follows the live grant flag; the other roots follow their snapshot.
-            WorkspaceShellMount(path, if (path == bound) primaryWritable else writable, excluded,
-                name = if (path == bound) "" else named[path].orEmpty())
+            val grant = configured[path]
+            val access = when {
+                path == bound -> if (primary.writable) primary.access else WorkspacePermission.READ
+                !writable -> WorkspacePermission.READ
+                grant != null && grant.access != WorkspacePermission.READ -> grant.access
+                else -> WorkspacePermission.WRITE
+            }
+            val protectGit = (grant?.protectGit ?: true) && access != WorkspacePermission.FULL
+            WorkspaceShellMount(path, access, protectGit, excluded,
+                name = if (path == bound) "" else grant?.projectId.orEmpty())
         }
     }
 

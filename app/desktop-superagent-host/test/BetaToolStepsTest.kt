@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -181,7 +183,7 @@ class BetaToolStepsTest {
 
         init {
             currentSettings = AppSettings(
-                agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+                agentDirectories = listOf(AgentDirectory(user.path, access = WorkspacePermission.WRITE, projectId = "demo")),
                 roleModels = RoleModels(profile, profile, profile))
             host = BetaConversationHost({ conversation })
             owner = DesktopSuperAgent(

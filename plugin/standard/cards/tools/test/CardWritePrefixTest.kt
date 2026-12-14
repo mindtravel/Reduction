@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 import com.mindtravel.reduction.runtime.api.card.CardAction
 import com.mindtravel.reduction.runtime.api.card.CardEffect
@@ -35,7 +37,7 @@ class CardWritePrefixTest {
     )): WorkspaceCardPolicy {
         val root = Files.createTempDirectory("card-write-prefix-").toFile()
         val settings = object : WorkspaceDirectoryGrants {
-            override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "personal"))
+            override val agentDirectories = listOf(AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = "personal"))
         }
         val mounts = object : WorkspaceSourceMounts {
             override fun folderNames() = listOf("mount")

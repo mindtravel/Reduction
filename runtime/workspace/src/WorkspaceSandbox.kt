@@ -1,21 +1,21 @@
 package com.mindtravel.reduction.runtime.workspace
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import org.json.JSONObject
 import java.io.File
 
-/** One authorized folder and whether the sandbox may write inside it. */
+/** One authorized folder, its stored permission tier and whether .git deletion is protected. */
 data class AuthorizedRoot @JvmOverloads constructor(
-    val path: File, val writable: Boolean, val draftParent: Boolean = false,
-)
-
-/** Platforms with per-directory grants bind the draft once, when its owning ticket is verified. */
-fun interface WorkspaceDraftRegistrar {
-    fun registerDraft(directory: File)
+    val path: File,
+    val access: WorkspacePermission,
+    val protectGit: Boolean = true,
+) {
+    val writable: Boolean get() = access.writable
 }
 
-/** One folder the sandbox exposes: the name the command sees and the real folder on disk. */
-data class SandboxMount(val target: String, val source: File, val writable: Boolean)
+/** One folder the sandbox exposes: the real path and whether the folder is writable/protected. */
+data class SandboxMount(val target: String, val source: File, val writable: Boolean, val protectGit: Boolean = true)
 
 /**
  * What one command may do.
@@ -34,6 +34,10 @@ data class SandboxPolicy(
     val scratch: File,
     val environment: Map<String, String>,
     val timeoutMillis: Long,
+    /** A full-permission primary workspace keeps the same run entry but drops sandbox restrictions. */
+    val fullAccess: Boolean = false,
+    /** The sandbox state root holding the reconcile manifest; Windows maps requested paths to its roots. */
+    val stateRoot: File? = null,
     /** The packaged card CLI directory the command's PATH needs; null when cards are off. */
     val cardBin: File? = null,
     val onSupervisorStarted: ((Long) -> Unit)? = null,
@@ -77,14 +81,12 @@ class SandboxGuardFailure(
  * Shell, the Git check nor a directory check prepares the command path separately, so the first
  * command costs the same as the next.
  *
- * Reads are the signed-in user's on Windows and bounded by the named mounts on Linux; that is the
- * only intentional difference between the two implementations.
+ * Both platforms make the whole disk readable; writes are limited to the authorized writable
+ * folders. A full-permission primary workspace is one policy value on the same [run] entry, not a
+ * second execution path.
  */
 interface WorkspaceSandbox {
-    /** True when reads are limited to [SandboxPolicy.mounts] (Linux); false means the whole disk is readable. */
-    val readsRestricted: Boolean
-
-    /** The path [hostDirectory] has when the command runs (the real path, or `/workspace`). */
+    /** The path [hostDirectory] has when the command runs. */
     fun commandDirectory(hostDirectory: File): String
 
     /** Apply the saved authorization. A sandbox that mounts read/write per command does nothing. */

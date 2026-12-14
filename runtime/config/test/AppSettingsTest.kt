@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.config
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
 import com.mindtravel.reduction.runtime.api.prompt.PromptVersion
 
@@ -60,13 +62,13 @@ class AppSettingsTest {
 
     @Test fun canonicalSettingsRoundTripWithoutRewritingProjectPaths() {
         for (path in listOf("C:/projects/sample", "~/projects/sample", "/home/someone/project")) {
-            val settings = AppSettings(agentDirectories = listOf(AgentDirectory(path, false)))
+            val settings = AppSettings(agentDirectories = listOf(AgentDirectory(path, WorkspacePermission.READ)))
             assertEquals(settings, AppSettings.fromJson(settings.toJson().toString()))
         }
     }
 
     @Test fun retiredDefaultProjectIsIgnoredAndNeverSavedAgain() {
-        val expected = AppSettings(agentDirectories = listOf(AgentDirectory("/authorized", false)))
+        val expected = AppSettings(agentDirectories = listOf(AgentDirectory("/authorized", WorkspacePermission.READ)))
         assertTrue(!expected.toJson().has("pcProject"))
         for (path in listOf("", "D:/retired-project", "~/retired-project")) {
             val saved = expected.toJson().put("pcProject", path)

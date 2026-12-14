@@ -14,7 +14,7 @@ module.exports = async function verifyDirectoryOverrides(profile, open) {
   try {
     host = await open(profile);
     const settings = JSON.parse(await host.call('loadSettings', []));
-    settings.agentDirectories = [{path:root, projectId:'project', writable:false}];
+    settings.agentDirectories = [{path:root, projectId:'project', access:'read', protectGit:true}];
     assert(await saveSettings(host.call.bind(host), settings));
     const page = await browser.newPage();
     const choices = [leaf, second];
@@ -38,15 +38,15 @@ module.exports = async function verifyDirectoryOverrides(profile, open) {
     await page.locator('#addAgentDirectory').click();
     await rows.nth(1).waitFor();
     assert.equal(await rows.nth(1).locator('.directory-project').inputValue(), '', 'A permission override became an independent workspace');
-    await rows.nth(1).getByLabel('目录权限').selectOption('write');
+    await rows.nth(1).locator('input[type=radio][value="write"]').check();
     await page.locator('#addAgentDirectory').click();
     await rows.nth(2).waitFor();
     assert.equal(await rows.nth(2).locator('.directory-project').inputValue(), 'project-notes');
     await page.locator('#saveSettings').click();
     await page.locator('#settingsSheet').waitFor({state:'hidden'});
-    const expected = [[root, 'project', false], [leaf, '', true], [second, 'project-notes', false]];
+    const expected = [[root, 'project', 'read'], [leaf, '', 'write'], [second, 'project-notes', 'read']];
     const saved = async () => JSON.parse(await host.call('loadSettings', [])).agentDirectories.map(
-      r => [r.path, r.projectId || '', r.writable]);
+      r => [r.path, r.projectId || '', r.access]);
     assert.deepEqual(await saved(), expected);
     await host.close();
     host = await open(profile);
@@ -54,7 +54,7 @@ module.exports = async function verifyDirectoryOverrides(profile, open) {
     await showSettings();
     assert.deepEqual(await rows.evaluateAll(items => items.map(row => [
       row.querySelector('[data-bound-path]').dataset.boundPath, row.querySelector('.directory-project').value,
-      row.querySelector('select').value === 'write'
+      row.querySelector('input[type=radio]:checked').value
     ])), expected);
     console.log('PASS two workspace roots and a nested writable directory retained their distinct grants after restart');
   } finally {

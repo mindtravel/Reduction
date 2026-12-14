@@ -22,7 +22,7 @@ for(const name of ['claude','codex','dsh']){
   if(await access(path,constants.X_OK).then(()=>true,()=>false)) installed.push(path);
 }
 const command=`
-import shutil,socket,ssl,subprocess,sys
+import os,shutil,socket,ssl,subprocess,sys
 from pathlib import Path
 for program in sys.argv[2:]:
     assert shutil.which(Path(program).name)==program,program
@@ -32,8 +32,8 @@ with socket.create_connection(('localhost',int(sys.argv[1])),timeout=6) as strea
     chunk=stream.recv(128)
     assert chunk
     Path('proof').write_bytes(chunk)
-assert Path('/etc/resolv.conf').is_file() and ssl.create_default_context().get_ca_certs()
-try: Path('/input/keep').write_text('changed')
+assert Path('/etc/passwd').is_file() and Path('/etc/resolv.conf').is_file() and ssl.create_default_context().get_ca_certs()
+try: Path(os.environ['INPUT_KEEP']).write_text('changed')
 except OSError: pass
 else: raise Exception('read-only mount changed')
 `;
@@ -59,8 +59,9 @@ async function check(mode,event,expected){
   });
   process.stdin.write(JSON.stringify({identity:'net-test',argv:['/usr/bin/python3','-I','-B','-c',command,String(port),
     ...(mode==='ok'?installed:[])],
-    mounts:[{path:'/workspace',source:work,writable:true},{path:'/input',source:input,writable:false}],
-    excluded:[],cwd:'/workspace',environment:{},timeoutMs:35000,outputLimitBytes:1048576})+'\n');
+    mounts:[{path:work,source:work,writable:true,protectGit:true},{path:input,source:input,writable:false,protectGit:false}],
+    excluded:[],cwd:work,scratch:join(work,'.reduction-tmp'),unrestricted:false,
+    environment:{INPUT_KEEP:join(input,'keep')},timeoutMs:35000,outputLimitBytes:1048576})+'\n');
   try {
     const [code,signal]=await done;
     const evidence=location(event)+' '+Buffer.concat(error).toString().slice(-350);

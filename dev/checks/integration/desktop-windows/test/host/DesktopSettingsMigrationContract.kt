@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettingsKey
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettingsMigration
@@ -39,7 +41,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     val provider = ModelApi("https://fixture.invalid/v1", "legacy-model", "fixture-role-secret")
     val old = defaults.copy(apiKey = "fixture-device-secret", assistantName = "Local historical choice",
         pcHost = "past-endpoint", pcPort = 2222, pcUser = "past-account",
-        agentDirectories = listOf(AgentDirectory("/fixture/project", true, projectId = "fixture")),
+        agentDirectories = listOf(AgentDirectory("/fixture/project", WorkspacePermission.WRITE, projectId = "fixture")),
         roleModels = defaults.roleModels.copy(orchestrator = defaults.roleModels.orchestrator.copy(plugin = "deepseek",
             apis = defaults.roleModels.orchestrator.apis + ("deepseek" to provider)),
             worker = defaults.roleModels.worker.copy(plugin = "ext-legacy",

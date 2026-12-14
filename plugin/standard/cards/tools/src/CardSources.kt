@@ -59,7 +59,7 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
             val applicable = grants.filter { (path, _) -> real.startsWith(path) }
             val depth = applicable.maxOf { (path, _) -> path.nameCount }
             require(applicable.filter { (path, _) -> path.nameCount == depth }.all { (_, grant) ->
-                grant.hasWriteFlag && grant.writable
+                grant.writable
             }) { "目录未获写入权限" }
         }
         return real.toFile()

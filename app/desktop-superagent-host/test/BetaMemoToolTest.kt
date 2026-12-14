@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -49,7 +51,7 @@ class BetaMemoToolTest {
 
     private fun catalog(root: File, personal: PersonalStore, memoTool: ChatTool?): ToolCatalog {
         val platform = platform(root)
-        val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.absolutePath, true, projectId = "personal")))
+        val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.absolutePath, WorkspacePermission.WRITE, projectId = "personal")))
         val cards = CardRepository(personal, File(root, "cache"))
         val state = File(root, "state").apply { mkdirs() }
         val execution = File(root, "work").apply { mkdirs() }

@@ -769,9 +769,12 @@ class Desktop(
             require(DesktopRuntime.platform.paths.localPath(binding.path).canonicalFile == DesktopRuntime.platform.paths.localPath(expectedRoot).canonicalFile) {
                 "工作区目录已变化，请重新读取当前绑定"
             }
-            if (binding.writable == writable && binding.hasWriteFlag) return
+            if (binding.writable == writable) return
             val proposed = current.copy(agentDirectories = current.agentDirectories.map {
-                if (it.projectId == project) it.copy(writable = writable, hasWriteFlag = true) else it
+                if (it.projectId == project)
+                    it.copy(access = if (writable) com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.WRITE
+                        else com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.READ)
+                else it
             })
             persistSettings(current, proposed)
         }

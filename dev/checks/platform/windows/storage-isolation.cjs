@@ -201,7 +201,7 @@ async function main(){
       settings.roleModels.assistant.deepseek.key = 'fixture-key';
       settings.opencodeEnabled = true;
       settings.agentDirectories = [
-        {path:writable,writable:true}, {path:readonly,writable:false,projectId:'paper'}, {path:nested,writable:false},
+        {path:writable,access:'write'}, {path:readonly,access:'read',projectId:'paper'}, {path:nested,access:'read'},
       ];
       assert(await saveSettings(host.call.bind(host), settings));
       const {seedTaskPaper,verifySourceDocuments} = await import('./source-documents-ui.mjs');
@@ -230,7 +230,7 @@ async function main(){
       const name=names[i],settings=JSON.parse(await h.call('loadSettings',[]));
       const workspace=path.join(temp,name,'workspace');await fs.mkdir(workspace);
       await fs.writeFile(path.join(workspace,'Player.kt'),'data class Player(val '+name+'Score: Int)');
-      Object.assign(settings,{assistantName:name,autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'fixture',path:workspace,writable:false}]});
+      Object.assign(settings,{assistantName:name,autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'fixture',path:workspace,access:'read'}]});
       for (const role of Object.values(settings.roleModels)) {
         role.plugin='deepseek';
         role.deepseek={model:'fixture-model',baseUrl:'http://127.0.0.1:'+model.address().port+'/'+name+'/v1',key:'fixture-key'};

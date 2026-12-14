@@ -305,7 +305,7 @@ async function run() {
     await savedApi.saveLocalApi(host.post.bind(host),'dot','http://127.0.0.1:'+api.address().port+'/v1/responses');
     settings=JSON.parse(await host.call('loadSettings',[]));
     settings.autoSpeak=false;settings.opencodeEnabled=true;
-    settings.agentDirectories=[{projectId:'alpha',path:workspace,writable:false}];
+    settings.agentDirectories=[{projectId:'alpha',path:workspace,access:'read'}];
     for(const row of Object.values(settings.roleModels))row.plugin='dot-astra';
     assert(await saveSettings(host.call.bind(host),settings));
     for(const kind of ['productive','continue','pause','stop','repair','uncertain','protocol','transport','user-cancel','revoke'])await verify(kind);

@@ -30,6 +30,7 @@ import com.mindtravel.reduction.runtime.api.card.CardEffect
 import com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace
 import com.mindtravel.reduction.runtime.api.workflow.TicketWorkspaceLayout
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellMount
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.runtime.api.workflow.ticketWorkspaceLayout
 import java.io.File
 import java.nio.file.Path
@@ -181,8 +182,8 @@ internal fun ticketFileLayout(
 ): TicketWorkspaceLayout {
     val mounts = settings().agentDirectories
         .filter { it.projectId.isNotBlank() && it.path.isNotBlank() }
-        .map { WorkspaceShellMount(localPath(it.path).toPath(), it.writable, name = it.projectId) }
-    val draftShell = ShellWorkspace("/workspace", draft.toPath(), true)
+        .map { WorkspaceShellMount(localPath(it.path).toPath(), it.access, it.protectGit, name = it.projectId) }
+    val draftShell = ShellWorkspace("/workspace", draft.toPath(), WorkspacePermission.WRITE)
     return runCatching { ticketWorkspaceLayout(workspaces, mounts, draftShell) }
         .getOrElse { TicketWorkspaceLayout(draftShell, emptyList()) }
 }

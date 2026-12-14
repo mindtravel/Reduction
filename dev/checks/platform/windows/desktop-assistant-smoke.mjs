@@ -205,7 +205,7 @@ try {
     settings.roleModels[role].plugin = 'deepseek';
     settings.roleModels[role].deepseek = {...settings.roleModels.assistant.deepseek, model:role+'-smoke'};
   }
-  settings.agentDirectories = [{projectId: 'demo', path: project, writable: false}];
+  settings.agentDirectories = [{projectId: 'demo', path: project, access:'read'}];
   assert.equal(await settingsFixture.saveSettings(bridge,settings), true);
   assert.equal(await bridge('submitVoice', ['orchestrator-smoke', '我有哪些可用操作？', '[]']), true);
   const deadline = Date.now() + 30000;

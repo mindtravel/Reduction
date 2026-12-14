@@ -29,7 +29,9 @@ object SandboxWire {
             .put("timeoutMs", policy.timeoutMillis)
             .put("outputLimitBytes", SupervisedSandbox.OUTPUT_LIMIT_BYTES)
             .put("writable", JSONArray(policy.writableRoots.map { it.canonicalPath }.distinct()))
+            .put("unrestricted", policy.fullAccess)
             .put("scratch", policy.scratch.canonicalPath)
+            .apply { policy.stateRoot?.let { put("stateRoot", it.canonicalPath) } }
             .apply { policy.cardBin?.let { put("bin", it.canonicalPath) } }
             .apply {
                 card?.let {
@@ -42,9 +44,12 @@ object SandboxWire {
             .put("op", "execute")
             .put("identity", (policy.writableRoots.firstOrNull() ?: policy.cwd).path)
             .put("mounts", JSONArray(policy.mounts.map { mount ->
-                JSONObject().put("path", mount.target).put("source", mount.source.path).put("writable", mount.writable)
+                JSONObject().put("path", mount.target).put("source", mount.source.path)
+                    .put("writable", mount.writable).put("protectGit", mount.protectGit)
             }))
             .put("excluded", JSONArray(policy.excluded.mapNotNull { sandboxExclusion(it, policy.mounts) }.distinct()))
+            .put("unrestricted", policy.fullAccess)
+            .put("scratch", policy.scratch.path)
             .put("cwd", policy.cwd.path)
             .put("argv", JSONArray(argv))
             .put("environment", JSONObject(policy.environment))

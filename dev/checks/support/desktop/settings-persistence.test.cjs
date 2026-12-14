@@ -5,7 +5,7 @@ const {saveSettings} = require('./settings-fixture.cjs');
 const snapshot = (overrides = {}) => ({
   settingsContext:{libraryId:'isolated-library', roleRevisions:{assistant:'revision-1'}},
   assistantName:'before',
-  agentDirectories:[{projectId:'fixture-project', path:'fixture-workspace', writable:false}],
+  agentDirectories:[{projectId:'fixture-project', path:'fixture-workspace', access:'read'}],
   ...overrides,
 });
 
@@ -38,7 +38,7 @@ for (const [name, modify] of [
   ['partially persisted settings', value => ({...value, agentDirectories:snapshot().agentDirectories})],
   ['missing requested field', value => { const result = structuredClone(value); delete result.assistantName; return result; }],
 ]) test('setup rejects ' + name + ' even with a successful receipt and the same library ID', async () => {
-  const desired = snapshot({assistantName:'after', agentDirectories:[{projectId:'fixture-project', path:'fixture-workspace', writable:true}]});
+  const desired = snapshot({assistantName:'after', agentDirectories:[{projectId:'fixture-project', path:'fixture-workspace', access:'write'}]});
   const host = bridge({receipt:desired, current:modify(desired)});
   assert.equal(await saveSettings(host.call, desired), false, 'A library identity is not proof that requested settings persisted');
 });

@@ -40,15 +40,15 @@ function check(data,event){
     assert.equal(p.response.route,'/bridge/saveSettings');
     const submitted=JSON.parse(p.response.args[0]);
     assert.deepEqual(submitted.original,p.original);assert.deepEqual(submitted.settings,p.proposed);
-    assert(p.original.settingsContext.libraryId);assert.equal(p.original.agentDirectories.find(d=>d.projectId==='a').writable,true);
-    assert.equal(p.proposed.agentDirectories.find(d=>d.projectId==='a').writable,false);
+    assert(p.original.settingsContext.libraryId);assert.equal(p.original.agentDirectories.find(d=>d.projectId==='a').access,'write');
+    assert.equal(p.proposed.agentDirectories.find(d=>d.projectId==='a').access,'read');
     return{event,state:'Saving'};
   }
   if(event==='PS02'){
     assert.equal(p.response.status,200);assert.equal(p.receipt.ok,true);assert.equal(p.receipt.version,1);
     assert.deepEqual(JSON.parse(p.response.value.result),p.receipt);
     assert.equal(p.receipt.settings.settingsContext.libraryId,p.original.settingsContext.libraryId);
-    assert.equal(p.persisted.agentDirectories.find(d=>d.projectId==='a').writable,false);
+    assert.equal(p.persisted.agentDirectories.find(d=>d.projectId==='a').access,'read');
     const owned=p.processesAtReply.processes.filter(r=>r.tag==='a');assert(owned.length>0);
     for(const process of owned){
       assert.equal(process.alive,false,'An A resource was still alive after settings success');
@@ -58,7 +58,7 @@ function check(data,event){
     return{event,state:'Saved'};
   }
   assert.equal(event,'PS03');
-  assert.equal(p.persisted.agentDirectories.find(d=>d.projectId==='b').writable,true);
+  assert.equal(p.persisted.agentDirectories.find(d=>d.projectId==='b').access,'write');
   const ids=p.before.processes.filter(r=>r.tag==='b'&&r.alive).map(r=>r.identity);
   assert(p.processesLater.processes.some(r=>r.tag==='b'&&r.alive&&ids.includes(r.identity)),'Original disjoint B execution stopped');
   assert(p.bLater>p.bAtReply,'B made no continued file progress');

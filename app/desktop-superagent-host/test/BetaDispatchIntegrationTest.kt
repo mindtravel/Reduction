@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -118,9 +120,9 @@ class BetaDispatchIntegrationTest {
             }
             val request = JSONObject(line)
             captured += request
-            // The Shell request runs in /workspace and succeeds silently; a prepare/verify
-            // command names a real folder and exits 1 like the old fake.
-            code = if (request.optString("cwd") == "/workspace") 0 else 1
+            // A Shell request carries the primary/work/input mounts; a prepare/verify command
+            // names only its execution root and exits 1 like the old fake.
+            code = if ((request.optJSONArray("mounts")?.length() ?: 0) >= 2) 0 else 1
             runCatching { stdoutWrite.close() }
             runCatching { stderrWrite.close() }
             done.countDown()
@@ -347,7 +349,7 @@ class BetaDispatchIntegrationTest {
             "https://fixture.invalid/v1", "main", "fixture-key")))
         private val settingsGateway = TestSettingsGateway(AppSettings(
             agentDirectories = directories ?: if (authorized)
-                listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
+                listOf(AgentDirectory(user.path, access = if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, projectId = "demo")) else emptyList(),
             roleModels = RoleModels(profile, profile, profile)))
         var settings: AppSettings
             get() = settingsGateway.settings
@@ -454,18 +456,21 @@ class BetaDispatchIntegrationTest {
         fun attachmentNames(title: String): List<String> = cards.listAttachments(title).map { it.filename }
 
         /** The shell command requests the host sent the fake execution layer (not authorization). */
-        fun shellRequests(): List<JSONObject> = captured.filter { it.optString("op") == "execute" && it.optString("cwd") == "/workspace" }
-
-        /** The sandbox name for the ticket's primary workspace in the unified request. */
-        fun primaryMount(request: JSONObject): JSONObject {
-            val mounts = request.getJSONArray("mounts")
-            return (0 until mounts.length()).map { mounts.getJSONObject(it) }.first { it.getString("path") == "/workspace" }
+        fun shellRequests(): List<JSONObject> = captured.filter {
+            it.optString("op") == "execute" && (it.optJSONArray("mounts")?.length() ?: 0) >= 2
         }
 
-        fun alsoMount(request: JSONObject, name: String): JSONObject? {
+        /** The mount for the ticket's primary workspace (its real cwd) in the unified request. */
+        fun primaryMount(request: JSONObject): JSONObject {
             val mounts = request.getJSONArray("mounts")
             return (0 until mounts.length()).map { mounts.getJSONObject(it) }
-                .firstOrNull { it.getString("path") == "/workspace-also/$name" }
+                .first { File(it.getString("path")).canonicalFile == File(request.getString("cwd")).canonicalFile }
+        }
+
+        fun mountFor(request: JSONObject, folder: File): JSONObject? {
+            val mounts = request.getJSONArray("mounts")
+            return (0 until mounts.length()).map { mounts.getJSONObject(it) }
+                .firstOrNull { File(it.getString("source")).canonicalFile == folder.canonicalFile }
         }
 
         fun fixtureWaitForShell(timeoutMs: Long = 20_000): JSONObject {
@@ -709,8 +714,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("lab").canonicalFile
         val papers = folder.newFolder("papers").canonicalFile
         fixture("tw01", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab", "papers")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -721,7 +726,7 @@ class BetaDispatchIntegrationTest {
 
             val request = h.fixtureWaitForShell()
             assertEquals(lab.path, File(h.primaryMount(request).getString("source")).canonicalFile.path)
-            val papersMount = requireNotNull(h.alsoMount(request, "papers"))
+            val papersMount = requireNotNull(h.mountFor(request, papers))
             assertEquals(papers.path, File(papersMount.getString("source")).canonicalFile.path)
             assertTrue("the ticket's other workspace is writable", papersMount.getBoolean("writable"))
         }
@@ -732,8 +737,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("master-lab").canonicalFile
         val papers = folder.newFolder("master-papers").canonicalFile
         fixture("master-workspaces", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, false, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.READ, projectId = "papers"))).use { h ->
             h.submit("汇总资料")
             h.await("the master ran") { h.gateway.masterMessages.isNotEmpty() }
             val prompt = h.gateway.masterMessages.map(::JSONObject).first { it.has("workspaces") }
@@ -750,7 +755,7 @@ class BetaDispatchIntegrationTest {
     @Test fun theMasterReadsAFileInAnAuthorizedWorkspaceByName() {
         val lab = folder.newFolder("master-read-lab").canonicalFile
         File(lab, "hello.md").writeText("master-read-sentinel")
-        fixture("master-read", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("master-read", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/lab/hello.md").toString()
             h.submit("读一下实验室的文件")
@@ -767,8 +772,8 @@ class BetaDispatchIntegrationTest {
         File(lab, "lab.md").writeText("lab")
         File(papers, "papers.md").writeText("papers")
         fixture("master-root", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.masterCallsFirst = "read" to JSONObject().put("ref", "workspace/source").toString()
             h.submit("有哪些工作区")
             h.await("the master listed the workspace names") {
@@ -786,7 +791,7 @@ class BetaDispatchIntegrationTest {
         File(lab, "hello.md").writeText("authorized-sentinel")
         val secret = folder.newFolder("master-secret-outside").canonicalFile
         File(secret, "secret.md").writeText("outside-sentinel")
-        fixture("master-secret", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("master-secret", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/secret/secret.md").toString()
             h.submit("读一下 secret 文件夹")
@@ -803,7 +808,7 @@ class BetaDispatchIntegrationTest {
         File(lab, ".ssh").mkdirs()
         File(lab, ".ssh/id_rsa").writeText("private-key-sentinel")
         File(lab, "notes.md").writeText("notes-sentinel")
-        fixture("master-private", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("master-private", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/lab/.ssh/id_rsa").toString()
             h.submit("读一下实验室里的密钥")
@@ -818,7 +823,7 @@ class BetaDispatchIntegrationTest {
         repeat(45) { File(drive, "file-$it.txt").writeText("entry") }
         File(drive, "nested").mkdirs()
         File(drive, "nested/deep.txt").writeText("deep-sentinel")
-        fixture("master-drive", directories = listOf(AgentDirectory(drive.path, true, projectId = "drive"))).use { h ->
+        fixture("master-drive", directories = listOf(AgentDirectory(drive.path, WorkspacePermission.WRITE, projectId = "drive"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/drive").toString()
             val started = System.nanoTime()
@@ -878,7 +883,7 @@ class BetaDispatchIntegrationTest {
             assertEquals(File(requireNotNull(ticket.execution).directory).canonicalFile.path,
                 File(h.primaryMount(request).getString("source")).canonicalFile.path)
             val mounts = request.getJSONArray("mounts")
-            assertTrue((0 until mounts.length()).none { mounts.getJSONObject(it).getString("path").startsWith("/workspace-also/") })
+            assertEquals(2, mounts.length())
         }
     }
 
@@ -899,8 +904,8 @@ class BetaDispatchIntegrationTest {
         val first = folder.newFolder("conflict-a").canonicalFile
         val second = folder.newFolder("conflict-b").canonicalFile
         fixture("tw04", directories = listOf(
-            AgentDirectory(first.path, true, projectId = "Lab"),
-            AgentDirectory(second.path, true, projectId = "lab"))).use { h ->
+            AgentDirectory(first.path, WorkspacePermission.WRITE, projectId = "Lab"),
+            AgentDirectory(second.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("Lab")
             h.submit("汇总实验室")
             h.await("the master received the conflict") {
@@ -915,7 +920,7 @@ class BetaDispatchIntegrationTest {
     /** TW07: a writable primary workspace is offered to the sandbox as writable. */
     @Test fun tw07ThePrimaryWorkspaceIsWritableWhenAuthorized() {
         val lab = folder.newFolder("tw07-lab").canonicalFile
-        fixture("tw07", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("tw07", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -930,7 +935,7 @@ class BetaDispatchIntegrationTest {
     /** TW08: a read-only primary workspace is offered as read-only. */
     @Test fun tw08AReadOnlyPrimaryWorkspaceIsNotWritable() {
         val lab = folder.newFolder("tw08-lab").canonicalFile
-        fixture("tw08", directories = listOf(AgentDirectory(lab.path, false, projectId = "lab"))).use { h ->
+        fixture("tw08", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.READ, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -947,8 +952,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("tw09-lab").canonicalFile
         val papers = folder.newFolder("tw09-papers").canonicalFile
         fixture("tw09", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -970,8 +975,8 @@ class BetaDispatchIntegrationTest {
         val papers = folder.newFolder("attach-papers").canonicalFile
         val other = File(papers, "other.md").apply { writeText("papers-only") }
         fixture("attach-denied", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.createCard("QA/Attach")
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Attach")
@@ -993,8 +998,8 @@ class BetaDispatchIntegrationTest {
         val papers = folder.newFolder("read-papers").canonicalFile
         File(papers, "papers-only.md").writeText("papers-only-sentinel")
         fixture("read-denied", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "read" to JSONObject()
                 .put("ref", "workspace/source/path/papers-only.md").toString()
@@ -1016,8 +1021,8 @@ class BetaDispatchIntegrationTest {
         val papersFile = File(papers, "papers.md").apply { writeText("papers bytes") }
         for ((index, target) in listOf("QA/FromLab" to labFile, "QA/FromPapers" to papersFile).withIndex()) {
             fixture("both-$index", directories = listOf(
-                AgentDirectory(lab.path, true, projectId = "lab"),
-                AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+                AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+                AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
                 h.createCard(target.first)
                 h.gateway.acceptWorkspaces = listOf("lab", "papers")
                 h.gateway.workerCallsFirst = "card" to JSONObject().put("card", target.first)
@@ -1037,7 +1042,7 @@ class BetaDispatchIntegrationTest {
     @Test fun tw06AnUnplacedTicketCannotAttachAnAuthorizedFile() {
         val lab = folder.newFolder("unplaced-lab").canonicalFile
         val file = File(lab, "notes.md").apply { writeText("authorized only") }
-        fixture("unplaced-denied", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("unplaced-denied", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.createCard("QA/Unplaced")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Unplaced")
                 .put("do", JSONObject().put("attach", file.path)).toString()
@@ -1075,8 +1080,8 @@ class BetaDispatchIntegrationTest {
         val papers = folder.newFolder("tw10-attach-papers").canonicalFile
         val file = File(papers, "added.md").apply { writeText("added bytes") }
         fixture("tw10-attach", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.createCard("QA/Added")
             h.gateway.acceptWorkspaces = emptyList()
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Added")
@@ -1100,7 +1105,7 @@ class BetaDispatchIntegrationTest {
     @Test fun tw11RevokingAWorkspaceMakesItsFileUnattachable() {
         val papers = folder.newFolder("tw11-attach-papers").canonicalFile
         val file = File(papers, "revoked.md").apply { writeText("revoked bytes") }
-        fixture("tw11-attach", directories = listOf(AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+        fixture("tw11-attach", directories = listOf(AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.createCard("QA/Revoked")
             h.gateway.acceptWorkspaces = listOf("papers")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Revoked")
@@ -1125,8 +1130,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("tw10-lab").canonicalFile
         val papers = folder.newFolder("tw10-papers").canonicalFile
         fixture("tw10", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = emptyList()
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.submit("先整理卡片")
@@ -1147,7 +1152,7 @@ class BetaDispatchIntegrationTest {
     /** TW11: revoking the ticket's workspace authorization stops the next command before it starts. */
     @Test fun tw11RevokingTheWorkspaceStopsTheNextCommand() {
         val lab = folder.newFolder("tw11-lab").canonicalFile
-        fixture("tw11", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("tw11", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.submit("在实验室里整理卡片")
