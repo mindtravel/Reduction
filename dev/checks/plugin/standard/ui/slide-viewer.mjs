@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 import {openPreview} from '../../../support/browser/playwright-fixture.mjs';
+import {applySlideChanges} from '../../../../../plugin/standard/cards/ui/slide-editing.js';
 
 const {machine,location}=await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/cards/slide-editing.md',import.meta.url),
  {section:'打开和翻页',labels:{DV01:'打开指定页',DV02:'原件不可用',DV03:'重试成功',DV04:'翻页',DV05:'选择文字',DV06:'修改写进卡片草稿',DV07:'切页取消等待',DV08:'版本变化保留输入'}});
@@ -96,6 +97,19 @@ try{
  assert.equal(timedOut,'改写超时，原文已保留');
  assert.equal(await page.evaluate(()=>window.released),true);
  assert.deepEqual(page.previewErrors.filter(e=>!e.startsWith('404 /card-media/')),[]);
+ const playback=`<!doctype html><html><body><main id="stage"></main><button id="next">下一页</button><script>const slides=${JSON.stringify([{draw:"node('主助手',1,2)"},{draw:"node('结束页',1,2)"}])};</script><script>let page=0;function draw(){document.getElementById("stage").textContent=slides[page].draw;}document.getElementById("next").onclick=()=>{page=(page+1)%slides.length;draw();};draw();</script></body></html>`;
+ const exportedHtml=applySlideChanges(playback,[{page:1,index:0,original:'主助手',text:'总协调'}]);
+ const exported=await preview.newPage();
+ try{
+  await exported.route('**/exported-slides.html',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:exportedHtml}));
+  await exported.goto(preview.origin+'/exported-slides.html');
+  assert((await exported.locator('#stage').textContent()).includes('总协调'),location('DV04'));
+  assert(exportedHtml.includes('下一页'),'playback program must be retained');
+  await exported.getByRole('button',{name:'下一页'}).click();
+  assert((await exported.locator('#stage').textContent()).includes('结束页'));
+  await exported.getByRole('button',{name:'下一页'}).click();
+  assert((await exported.locator('#stage').textContent()).includes('总协调'));
+ }finally{await exported.close();}
  console.log(machine.verifyCoverage([[['DV02','Retry'],['DV03','Page'],['DV04','Page'],['DV05','Draft'],['DV08','Draft'],['DV06','Page']],
  [['DV01','Page'],['DV05','Draft'],['DV07','Page']]].map(trace=>trace.map(([event,state])=>({event,state})))));
 }finally{await preview.close();}

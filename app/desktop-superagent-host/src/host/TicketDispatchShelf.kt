@@ -26,6 +26,7 @@ internal class TicketDispatchShelf(
     private val stage: (String, List<String>) -> Unit = { _, _ -> },
     private val saveDeliverables: (String, List<String>) -> Unit = { _, _ -> },
     private val stageDeliverables: (String, List<String>) -> Unit = { _, _ -> },
+    private val change: (String, String, Any) -> Unit = { _, _, _ -> },
 ) : HarnessTools by wrapped {
     override fun declarations(): List<ToolSpec> = wrapped.declarations().map { spec ->
         when (spec.name) {
@@ -116,20 +117,37 @@ internal class TicketDispatchShelf(
     private fun note(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
         val arguments = runCatching { JSONObject(call.arguments) }.getOrNull()
             ?: return wrapped.execute(call, executionId, requestId)
-        if (!arguments.has("add_workspaces") || arguments.isNull("add_workspaces"))
+        val hasWorkspaces = arguments.has("add_workspaces") && !arguments.isNull("add_workspaces")
+        val hasDeliverables = arguments.has("deliverables") && !arguments.isNull("deliverables")
+        if (!hasWorkspaces && !hasDeliverables)
             return wrapped.execute(call, executionId, requestId)
-        val names = runCatching { names(arguments.opt("add_workspaces"), "add_workspaces") }.getOrElse { error ->
+        val names = if (hasWorkspaces) runCatching { names(arguments.opt("add_workspaces"), "add_workspaces") }.getOrElse { error ->
             return failed(error.message ?: "工作区列表无效")
-        }
+        } else emptyList()
+        val deliverables = if (hasDeliverables) runCatching { names(arguments.opt("deliverables"), "deliverables") }.getOrElse { error ->
+            return failed(error.message ?: "成品种类列表无效")
+        } else emptyList()
         validate(names)?.let { return failed(it) }
+        deliverableProblem(deliverables)?.let { return failed(it) }
         val ticketId = arguments.optString("ticket_id")
         if (ticketId.isBlank()) return failed("缺少工单编号")
         val before = stored(ticketId) ?: emptyList()
         val duplicate = names.firstOrNull { name -> before.any { it.equals(name, ignoreCase = true) } }
         if (duplicate != null) return failed("工单已经有工作区：$duplicate")
-        val result = wrapped.execute(call.copy(arguments = arguments.also { it.remove("add_workspaces") }.toString()),
-            executionId, requestId)
-        if (result.succeeded) save(ticketId, before + names)
+        val result = wrapped.execute(call.copy(arguments = arguments.also {
+            it.remove("add_workspaces"); it.remove("deliverables")
+        }.toString()), executionId, requestId)
+        if (result.succeeded) {
+            if (hasWorkspaces) {
+                val next = before + names
+                save(ticketId, next)
+                change(ticketId, "workspaces", JSONArray(next))
+            }
+            if (hasDeliverables) {
+                saveDeliverables(ticketId, deliverables)
+                change(ticketId, "deliverables", JSONArray(deliverables))
+            }
+        }
         return result
     }
 
@@ -154,6 +172,7 @@ internal class TicketDispatchShelf(
         if (decisions != null) for (index in 0 until decisions.length())
             engineDecision(decisions.getJSONObject(index))
         arguments.remove("add_workspaces")
+        arguments.remove("deliverables")
         return call.copy(arguments = arguments.toString())
     }
 
@@ -175,6 +194,9 @@ internal class TicketDispatchShelf(
             properties.put("add_workspaces", JSONObject().put("type", "array")
                 .put("description", "给这张进行中的工单补上的工作区名，下一条命令生效。")
                 .put("items", JSONObject().put("type", "string")))
+            properties.put("deliverables", JSONObject().put("type", "array")
+                .put("description", "给这张进行中的工单改交付要求：可选成品种类 paper 或 slides；空数组表示不再要求特殊格式。")
+                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(listOf("paper", "slides")))))
         }
         return ToolSpec.fromDeclaration(declaration)
     }

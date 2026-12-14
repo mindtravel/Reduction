@@ -3,8 +3,8 @@ plugins {
     `java-library`
 }
 
-// Capture on a desktop: microphone and system audio, window pictures, pen annotations and the
-// realtime voice device. The host supplies the platform's processes and browser.
+// Capture on a desktop: microphone and system audio, pen annotations and the realtime voice
+// device. The host supplies the platform's processes.
 kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }

@@ -70,7 +70,7 @@ async function main(){
   await assert.rejects(post('/chief/local-api-settings',{action:'save',id:'dot',revision:dot.revision-1,endpoint:wrong,credentialAction:'keep'}));
   const initial=JSON.parse(await host.call('loadSettings',[])),cfg=structuredClone(initial);
   cfg.apiKey='synthetic-voice-unrelated';cfg.autoSpeak=false;cfg.webSearchEnabled=true;
-  cfg.agentDirectories=[{projectId:'alpha',path:workspace,writable:false}];
+  cfg.agentDirectories=[{projectId:'alpha',path:workspace,access:'read'}];
   for(const role of Object.values(cfg.roleModels))role.plugin='dot-astra';
   assert(JSON.parse(await host.call('saveSettings',[JSON.stringify({original:initial,settings:cfg})])).ok);
   const independent=async(action)=>{

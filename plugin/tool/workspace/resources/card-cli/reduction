@@ -24,7 +24,7 @@ if argv[1] in ("create", "edit"):
     frame["input"] = sys.stdin.read(4 * 1024 * 1024 + 1)
     if len(frame["input"]) > 4 * 1024 * 1024:
         sys.exit("CLI input exceeds 4 MiB; split the operation")
-with open("/tmp/.card-rpc-lock", "a") as lock:
+with open(os.path.join(os.environ.get("TMPDIR", "/tmp"), ".card-rpc-lock"), "a") as lock:
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
     channel = os.environ.get("REDUCTION_CARD_SOCKET")
     if channel:

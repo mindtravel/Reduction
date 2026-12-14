@@ -40,7 +40,8 @@ class CaptureCoordinator(
     private val realtime: DesktopRealtimeCapture? = null,
     private val streaming: StreamingCapture? = null,
     private val yieldOutput: () -> Unit = {},
-    private val yieldExecutor: Executor = Executors.newCachedThreadPool { Thread(it,"capture-yield").apply { isDaemon=true } }
+    private val yieldExecutor: Executor = Executors.newCachedThreadPool { Thread(it,"capture-yield").apply { isDaemon=true } },
+    private val onRecordingChanged: (CaptureOwner, Boolean) -> Unit = { _, _ -> }
 ) : AutoCloseable {
     val epoch = UUID.randomUUID().toString()
     private data class Receipt(val digest: String, val capture: String?, val action: String)
@@ -53,6 +54,7 @@ class CaptureCoordinator(
     }
     private class Capture(val id: String, val owner: Owner, val source: CaptureSource, val purpose: CapturePurpose, val opened: Long) {
         var state = CaptureState.Opening
+        var reportedRecording = false
         var decision: CaptureDecision = CaptureDecision.Undecided
         var recording: CaptureRecording? = null
         var opening = source == CaptureSource.HostMicrophone
@@ -158,8 +160,10 @@ class CaptureCoordinator(
                 deviceEvent(created,"device.requested",JSONObject().put("source",source.name).put("purpose",purpose.name))
                 owner.captures[created.id] = created
                 occupied = created
-                if (source != CaptureSource.HostMicrophone) created.state = CaptureState.Recording
-                else open(created)
+                if (source != CaptureSource.HostMicrophone) {
+                    created.state = CaptureState.Recording
+                    reportRecording(created)
+                } else open(created)
             }
             "Discard" -> {
                 if (capture == null) {
@@ -179,6 +183,7 @@ class CaptureCoordinator(
                     current.resourceConfirmed = true
                     current.state = CaptureState.Released
                     current.releasedAt = clock()
+                    reportRecording(current)
                     current.ticket = current.ticket ?: UUID.randomUUID().toString()
                     released(current,"client_resource_stop_receipt")
                     if (occupied === current) occupied = null
@@ -280,6 +285,14 @@ class CaptureCoordinator(
         }
     }
 
+    private fun reportRecording(capture: Capture?) {
+        if (capture == null) return
+        val active = capture.state == CaptureState.Recording && capture.decision is CaptureDecision.Undecided
+        if (capture.reportedRecording == active) return
+        capture.reportedRecording = active
+        onRecordingChanged(capture.owner.kind, active)
+    }
+
     private fun authorize(id: String, expectedEpoch: String, token: String, active: Boolean): Owner {
         expire()
         if (expectedEpoch != epoch) throw CaptureFailure("EpochChanged",410)
@@ -299,6 +312,7 @@ class CaptureCoordinator(
         markDiscarded(capture,reason)
         if (capture.source != CaptureSource.HostMicrophone) {
             capture.state = CaptureState.Released // Only logical ownership: browser track closure may be unknown.
+            reportRecording(capture)
             if (capture.resourceConfirmed) released(capture,"client_resource_stop_receipt")
             else capture.diagnostic?.event("trace.coverage",JSONObject().put("stage","resource_release")
                 .put("status","not_observed").put("reason","Logical ownership released without a device stop receipt"))
@@ -319,6 +333,7 @@ class CaptureCoordinator(
         capture.decision = if (capture.decision is CaptureDecision.Discarded) capture.decision else CaptureDecision.Discarded(reason)
         capture.audio = null
         capture.ticket = null
+        reportRecording(capture)
     }
     private fun concludeWithoutResource(capture: Capture, reason: String) {
         // No microphone handle exists, so the reservation can be handed back immediately.
@@ -329,6 +344,7 @@ class CaptureCoordinator(
         if (reason == "SpeakerBusy" || reason == "OpenTimeout") capture.error = reason
         capture.releaseObserved = true
         released(capture,"opening_cancelled_without_resource")
+        reportRecording(capture)
         if (occupied === capture) occupied = null
     }
     private fun failOpening(capture: Capture, reason: String) {
@@ -340,6 +356,7 @@ class CaptureCoordinator(
         deviceEvent(capture,"device.failed",JSONObject().put("reason",reason).put("resourceAcquired",false),"failed")
         capture.releaseObserved = true // The failed open is the device lifecycle terminal.
         released(capture,"open_failed_without_resource")
+        reportRecording(capture)
         if (occupied === capture) occupied = null
     }
     private fun open(capture: Capture) {
@@ -378,6 +395,7 @@ class CaptureCoordinator(
                         if (ready && capture.owner.closedAt == null) {
                             capture.state = CaptureState.Recording
                             deviceEvent(capture,"device.ready",JSONObject().put("observation","capture.awaitReady"))
+                            reportRecording(capture)
                         }
                         else discard(capture,"OpenFailed")
                     }
@@ -410,6 +428,7 @@ class CaptureCoordinator(
     private fun release(capture: Capture) {
         if (capture.state == CaptureState.Released || capture.state == CaptureState.ReleaseFailed || capture.releasing) return
         capture.state = CaptureState.Finalizing
+        reportRecording(capture)
         val recording = capture.recording ?: return // A pending open must hand back its handle before ownership is released.
         capture.releasing = true
         worker.execute {
@@ -421,6 +440,7 @@ class CaptureCoordinator(
                     capture.resourceConfirmed = true
                     capture.state = CaptureState.Released
                     capture.releasedAt = clock()
+                    reportRecording(capture)
                     bytes?.let { audio -> capture.diagnostic?.let { trace -> trace.event("capture.audio.persisted",
                         JSONObject().put("captureId",capture.id).put("evidence",trace.blob(audio,"audio/wav","capture.wav"))) } }
                     released(capture,"capture.release_returned")

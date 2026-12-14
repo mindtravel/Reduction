@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
-import {openSlides} from '../../../../../plugin/standard/cards/ui/slide-editing.js';
+import {openSlides,applySlideChanges} from '../../../../../plugin/standard/cards/ui/slide-editing.js';
 
 const {machine,location} = await readDocumentedMachine(
   new URL('../../../../../docs/plugin/standard/cards/slide-editing.md',import.meta.url),
@@ -57,5 +57,11 @@ observed('DE04','Waiting');
 assert.equal(await accepted,true,location('DE05'));
 observed('DE05');
 assert.deepEqual(deck.changes(),[{page:18,index:target.index,original:'主助手',text:answer}]);
+const exported=applySlideChanges(original,deck.changes());
+const exportedDeck=openSlides(exported);
+assert(exportedDeck.texts(18).some(t=>t.text===answer));
+assert(exported.includes("const slides="));
+assert(!exported.includes('</script> 中文'));
+assert.equal(applySlideChanges(original,[]),original);
 assert.equal(deck.exportHtml,undefined);
 console.log(machine.verifyCoverage([trace]));

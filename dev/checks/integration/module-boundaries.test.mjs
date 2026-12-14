@@ -430,7 +430,6 @@ for (const [owner, dependency] of [
   [':runtime:chat', ':app:desktop-host'],
   [':plugin:tool:article', ':plugin:harness:superagent:runtime'],
   [':plugin:tool:workspace', ':plugin:standard:settings'],
-  [':plugin:harness:superagent:core', ':plugin:tool:calculator'],
   [':plugin:harness:superagent:core', ':plugin:standard:cards:tools'],
   [':plugin:harness:superagent:runtime', ':plugin:model:support'],
   [':platform:desktop-common', ':app:desktop-host'],

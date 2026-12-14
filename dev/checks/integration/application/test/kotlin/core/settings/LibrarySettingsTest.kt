@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.application.core.settings
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
@@ -159,7 +161,7 @@ class LibrarySettingsTest {
         val original = AppSettings()
         fun choice(name: String, endpoint: String, key: String, prompt: String): AppSettings {
             val role = original.roleModels.assistant
-            return original.copy(assistantName=name, pcHost="private-host", agentDirectories=listOf(AgentDirectory("/local-binding",true)),
+            return original.copy(assistantName=name, pcHost="private-host", agentDirectories=listOf(AgentDirectory("/local-binding", WorkspacePermission.WRITE)),
                 apiKey=key, roleModels=original.roleModels.copy(assistant=role.copy(plugin="deepseek", apis=role.apis +
                     ("deepseek" to ModelApi(endpoint, "preferred-model", key)))),
                 promptLibrary=PromptLibrary(listOf(PromptVersion("v1","preferred-model",prompt)),"v1"))
@@ -198,7 +200,7 @@ class LibrarySettingsTest {
     }
 
     @Test fun staleFormPreservesIncomingChoicesAndDoesNotRestoreRevokedGrants() {
-        val original = AppSettings(agentDirectories=listOf(AgentDirectory("/old",true)))
+        val original = AppSettings(agentDirectories=listOf(AgentDirectory("/old", WorkspacePermission.WRITE)))
         val current = original.copy(agentDirectories=emptyList(),assistantName="从手机同步")
         val proposed = original.copy(wakePhrase="hello")
         val readOnly = org.json.JSONObject().put("roles", org.json.JSONObject().put("orchestrator", "untrusted"))
@@ -213,7 +215,7 @@ class LibrarySettingsTest {
         val settings = LibrarySettings(store)
         val key = cipher()
         val initial = settings.load(key)
-        val original = initial.copy(agentDirectories=listOf(AgentDirectory("/granted",true)))
+        val original = initial.copy(agentDirectories=listOf(AgentDirectory("/granted", WorkspacePermission.WRITE)))
         settings.save(key,original,initial)
         settings.save(key,original.copy(agentDirectories=emptyList()),original)
         store.transaction { setPreferences(preferences().copy(portable=preferences().portable + ("assistant.name" to "remote-name"))) }
@@ -222,6 +224,32 @@ class LibrarySettingsTest {
         assertEquals("remote-name",result.assistantName)
         assertEquals("explicit-edit",result.wakePhrase)
         assertTrue(result.agentDirectories.isEmpty())
+    }
+
+    @Test fun legacyBooleanDirectoryGrantIsRewrittenOnceToTheThreeTierValue() {
+        val store = testLibrary(temp.newFolder())
+        val settings = LibrarySettings(store)
+        val key = cipher()
+        val initial = settings.load(key)
+        settings.save(key, initial, initial)
+        val legacy = JSONObject(key.open(store.transaction { meta("settings.device.v1")!! })).apply {
+            put("agentDirectories", org.json.JSONArray().put(org.json.JSONObject()
+                .put("path", "/legacy-write").put("writable", true).put("projectId", "legacy-write"))
+                .put(org.json.JSONObject()
+                    .put("path", "/legacy-read").put("writable", false).put("projectId", "legacy-read")))
+        }
+        store.transaction { setMeta("settings.device.v1", key.seal(legacy.toString())) }
+        val loaded = settings.load(key)
+        assertEquals(listOf(
+            AgentDirectory("/legacy-write", WorkspacePermission.WRITE, protectGit = true, projectId = "legacy-write"),
+            AgentDirectory("/legacy-read", WorkspacePermission.READ, protectGit = true, projectId = "legacy-read")),
+            loaded.agentDirectories)
+        val persisted = store.transaction { org.json.JSONObject(key.open(meta("settings.device.v1")!!)) }
+        val rows = persisted.getJSONArray("agentDirectories")
+        assertEquals("write", rows.getJSONObject(0).getString("access"))
+        assertEquals("read", rows.getJSONObject(1).getString("access"))
+        assertFalse(rows.getJSONObject(0).has("writable"))
+        assertFalse(rows.getJSONObject(1).has("writable"))
     }
 
     @Test fun conflictingProviderEditCannotMixCredentialsFromAnotherEndpoint() {
@@ -360,7 +388,7 @@ class LibrarySettingsTest {
         val saved = original.copy(
             assistantName = "saved assistant", wakePhrase = "saved wake", apiKey = "api-151-secret",
             pcHost = "phone-151.invalid", pcPort = 2207, pcUser = "saved-user",
-            agentDirectories = listOf(AgentDirectory("/granted-151", false, projectId = "kept-project")),
+            agentDirectories = listOf(AgentDirectory("/granted-151", WorkspacePermission.READ, projectId = "kept-project")),
             roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "deepseek",
                 apis = original.roleModels.assistant.apis + ("deepseek" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
         )
@@ -449,7 +477,7 @@ class LibrarySettingsTest {
             role.keys().asSequence().toList().forEach { role.getJSONObject(it).remove("model") }
         }
         assertEquals(setOf("apiKey", "pcHost", "pcPort", "pcUser", "pcProject", "roleModels", "agentDirectories",
-            "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled",
+            "webSearchEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled",
             "opencodeEnabled", "opencodeWriteEnabled", "opencodeSessionId"), keySet())
     }
 

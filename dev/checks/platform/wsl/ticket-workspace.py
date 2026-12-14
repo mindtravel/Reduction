@@ -9,6 +9,7 @@ The supervisor's exit code is the command's exit code; stdout carries the comman
 output and stderr carries a refusal. No READY/EXIT text signals exist.
 """
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -31,14 +32,14 @@ def sandbox_command():
             PYTHON, "-I", "-B", str(SUPERVISOR)]
 
 
-def run(frame, timeout=60):
+def run(frame, timeout=60, env=None):
     """Start the real supervisor and read its two pipes to EOF.
 
     The request pipe stays open until the command exits: closing it tells the
     supervisor to stop the tree, the same signal the desktop host sends on cancel.
     """
     process = subprocess.Popen(sandbox_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE)
+                               stderr=subprocess.PIPE, env={**os.environ, **(env or {})})
     process.stdin.write(json.dumps(frame, ensure_ascii=False).encode() + b"\n")
     process.stdin.flush()
     try:
@@ -74,19 +75,27 @@ class TicketWorkspaceSandbox(unittest.TestCase):
         (self.also / "beta.txt").write_text("beta", encoding="utf-8")
 
     def mounts(self, workspace=None, writable=True, extra=None):
-        return [
-            {"path": "/input", "source": str(self.input), "writable": False},
-            {"path": "/workspace", "source": str(workspace or self.workspace), "writable": writable},
-            {"path": "/work", "source": str(self.work), "writable": True},
-        ] + (extra or [])
+        primary = str(workspace or self.workspace)
+        entries = []
+        def add(path, source, can_write, protect):
+            if any(entry["path"] == path for entry in entries):
+                return
+            entries.append({"path": path, "source": source, "writable": can_write, "protectGit": protect})
+        add(str(self.input), str(self.input), False, False)
+        add(primary, primary, writable, True)
+        add(str(self.work), str(self.work), True, True)
+        entries.extend(extra or [])
+        return entries
 
-    def frame(self, command, workspace=None, writable=True, extra=None, environment=None, cwd="/workspace"):
+    def frame(self, command, workspace=None, writable=True, extra=None, environment=None, cwd=None):
         TicketWorkspaceSandbox.counter += 1
         return {
             "identity": "ticket-workspace-" + str(TicketWorkspaceSandbox.counter),
             "mounts": self.mounts(workspace, writable, extra),
             "excluded": [],
-            "cwd": cwd,
+            "cwd": str(cwd or workspace or self.workspace),
+            "scratch": str(self.work / ".reduction-tmp"),
+            "unrestricted": False,
             "argv": ["/bin/sh", "-c", command],
             "environment": environment or {},
             "timeoutMs": 30_000,
@@ -121,64 +130,71 @@ class TicketWorkspaceSandbox(unittest.TestCase):
 
     def test_tw05_executor_starts_at_the_main_workspace(self):
         output = self.shell(
-            'pwd; printf "\\n--\\n"; ls -1 /workspace; printf "\\n--\\n"; '
-            'cat "/workspace-also/旁 边/beta.txt"; printf "\\n"; ls -1 /workspace-also',
-            extra=[{"path": "/workspace-also/旁 边", "source": str(self.also), "writable": False}])
+            'pwd; printf "\\n--\\n"; ls -1 "' + str(self.workspace) + '"; printf "\\n--\\n"; '
+            'cat "' + str(self.also) + '/beta.txt"; printf "\\n"; test -f "' + str(self.also) + '/beta.txt" && echo also-ok; '
+            'test -f /etc/passwd && echo disk-read',
+            extra=[{"path": str(self.also), "source": str(self.also), "writable": False, "protectGit": False}])
         lines = [line for line in output.splitlines() if line]
-        self.assertEqual(["/workspace", "--", "alpha.txt", "--", "beta", "旁 边"], lines)
+        self.assertEqual([str(self.workspace), "--", "alpha.txt", "--", "beta", "also-ok", "disk-read"], lines)
 
     def test_tw06_workspace_and_work_share_the_draft(self):
         (self.work / "draft.txt").write_text("draft", encoding="utf-8")
         output = self.shell(
-            'printf written > /workspace/from-draft.txt; pwd; ls -1 /workspace; '
-            'test ! -e /workspace-also && echo no-also',
+            'printf written > "' + str(self.work) + '/from-draft.txt"; pwd; ls -1 "' + str(self.work) + '"; '
+            'test ! -e "' + str(self.workspace) + '/from-draft.txt" && echo no-also',
             workspace=self.work, writable=True)
         lines = [line for line in output.splitlines() if line]
-        self.assertEqual("/workspace", lines[0])
+        self.assertEqual(str(self.work), lines[0])
         self.assertIn("draft.txt", lines)
         self.assertIn("from-draft.txt", lines)
         self.assertIn("no-also", lines)
         self.assertEqual("written", (self.work / "from-draft.txt").read_text(encoding="utf-8"))
 
     def test_tw07_write_reaches_the_main_workspace(self):
-        self.shell('printf new > /workspace/from-ticket.txt')
+        self.shell('printf new > "' + str(self.workspace) + '/from-ticket.txt"')
         self.assertEqual("new", (self.workspace / "from-ticket.txt").read_text(encoding="utf-8"))
 
     def test_tw08_read_only_workspace_and_also_refuse_writes(self):
         output = self.shell(
-            'if (printf x > /workspace/blocked.txt) 2>/dev/null; then echo WROTE; else echo DENIED; fi',
+            'if (printf x > "' + str(self.workspace) + '/blocked.txt") 2>/dev/null; then echo WROTE; else echo DENIED; fi',
             writable=False)
         self.assertEqual("DENIED", output.strip())
         self.assertFalse((self.workspace / "blocked.txt").exists())
 
         output = self.shell(
-            'if (printf x > "/workspace-also/旁 边/blocked.txt") 2>/dev/null; '
-            'then echo WROTE; else echo DENIED; fi',
-            extra=[{"path": "/workspace-also/旁 边", "source": str(self.also), "writable": False}])
+            'if (printf x > "' + str(self.also) + '/blocked.txt") 2>/dev/null; then echo WROTE; else echo DENIED; fi',
+            extra=[{"path": str(self.also), "source": str(self.also), "writable": False, "protectGit": False}])
         self.assertEqual("DENIED", output.strip())
         self.assertFalse((self.also / "blocked.txt").exists())
         self.assertEqual("beta", (self.also / "beta.txt").read_text(encoding="utf-8"))
 
-    def test_tw09_unlisted_host_directory_is_unreachable(self):
+    def test_tw09_unlisted_host_directory_is_readable_but_not_writable(self):
         unlisted = self.base / "未列出的文件夹"
         unlisted.mkdir()
         (unlisted / "secret.txt").write_text("secret", encoding="utf-8")
         output = self.shell(
-            'test ! -e "$UNLISTED/secret.txt" && test ! -e "$UNLISTED" && echo hidden',
-            environment={"UNLISTED": str(unlisted)})
-        self.assertEqual("hidden", output.strip())
+            'cat "' + str(unlisted) + '/secret.txt"; printf "\\n"; '
+            'if (printf x > "' + str(unlisted) + '/new.txt") 2>/dev/null; then echo WROTE; else echo DENIED; fi')
+        lines = output.strip().splitlines()
+        self.assertEqual(["secret", "DENIED"], lines)
+        self.assertFalse((unlisted / "new.txt").exists())
 
     def test_invalid_mounts_are_rejected_before_the_worker_starts(self):
         second = self.base / "第二个"
         second.mkdir()
+        existing = self.base / "existing-target"
+        existing.mkdir()
+        upper = self.base / "Lab"
+        lower = self.base / "lab"
+        upper.mkdir()
+        lower.mkdir()
         cases = [
-            ("dot-dot name", [{"path": "/workspace-also/..", "source": str(self.also), "writable": False}]),
-            ("duplicate target", [{"path": "/workspace-also/dup", "source": str(self.also), "writable": False},
-                                  {"path": "/workspace-also/dup", "source": str(second), "writable": False}]),
-            ("case-only duplicate", [{"path": "/workspace-also/Lab", "source": str(self.also), "writable": False},
-                                     {"path": "/workspace-also/lab", "source": str(second), "writable": False}]),
-            ("source equals input", [{"path": "/workspace-also/input", "source": str(self.input),
-                                      "writable": False}]),
+            ("dot-dot name", [{"path": str(self.also) + "/..", "source": str(self.also), "writable": False}]),
+            ("duplicate target", [{"path": str(existing), "source": str(self.also), "writable": False},
+                                  {"path": str(existing), "source": str(second), "writable": False}]),
+            ("case-only duplicate", [{"path": str(upper), "source": str(upper), "writable": False},
+                                     {"path": str(lower), "source": str(lower), "writable": False}]),
+            ("source equals input", [{"path": str(existing), "source": str(self.input), "writable": False}]),
         ]
         for name, extra in cases:
             with self.subTest(name=name):
@@ -190,25 +206,35 @@ class TicketWorkspaceSandbox(unittest.TestCase):
         experiment.mkdir()
         (experiment / "资料.txt").write_text("原始", encoding="utf-8")
         output = self.shell(
-            'cat "/workspace-also/实验 室/资料.txt"; '
-            'printf 新增 > "/workspace-also/实验 室/结果.txt"; '
-            'printf "\\n"; cat "/workspace-also/实验 室/结果.txt"',
-            extra=[{"path": "/workspace-also/实验 室", "source": str(experiment), "writable": True}])
+            'cat "' + str(experiment) + '/资料.txt"; '
+            'printf 新增 > "' + str(experiment) + '/结果.txt"; '
+            'printf "\\n"; cat "' + str(experiment) + '/结果.txt"',
+            extra=[{"path": str(experiment), "source": str(experiment), "writable": True, "protectGit": True}])
         self.assertEqual("原始\n新增", output.strip())
         self.assertEqual("新增", (experiment / "结果.txt").read_text(encoding="utf-8"))
 
     def test_git_is_created_only_in_the_draft_work_directory(self):
         output = self.shell(
-            'cd /work && git init -q && printf one > a.txt && git add a.txt && '
+            'cd "' + str(self.work) + '" && git init -q && printf one > a.txt && git add a.txt && '
             'git -c user.name=Ticket -c user.email=ticket@example.invalid commit -q -m initial && '
-            'git log --oneline -1 && test ! -e /workspace/.git && test ! -e "/workspace-also/旁 边/.git" && echo isolated',
-            extra=[{"path": "/workspace-also/旁 边", "source": str(self.also), "writable": False}])
+            'git log --oneline -1 && test ! -e "' + str(self.workspace) + '/.git" && '
+            'test ! -e "' + str(self.also) + '/.git" && echo isolated',
+            extra=[{"path": str(self.also), "source": str(self.also), "writable": False, "protectGit": False}])
         self.assertIn("initial", output)
         self.assertTrue(output.strip().endswith("isolated"))
         self.assertTrue((self.work / ".git/HEAD").is_file())
         self.assertFalse((self.workspace / ".git").exists())
         self.assertFalse((self.also / ".git").exists())
 
+    def test_mcp_accounts_directory_is_not_readable(self):
+        home = self.base / "home"
+        accounts = home / ".reduction-mcp-accounts"
+        accounts.mkdir(parents=True)
+        (accounts / "secret.txt").write_text("token", encoding="utf-8")
+        frame = self.frame('test ! -e "' + str(accounts) + '/secret.txt" && echo hidden')
+        code, stdout, stderr = run(frame, env={"HOME": str(home)})
+        self.assertEqual(0, code, stderr.decode("utf-8", "replace"))
+        self.assertEqual("hidden", stdout.decode("utf-8").strip())
 
 if __name__ == "__main__":
     unittest.main()

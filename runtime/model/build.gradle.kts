@@ -17,6 +17,7 @@ tasks.jar { archiveBaseName.set("runtime-model") }
 
 dependencies {
     api(project(":runtime:api"))
+    api(project(":runtime:config"))
     api(project(":runtime:http"))
     api(project(":runtime:loading"))
     implementation(project(":logging:diagnostics"))

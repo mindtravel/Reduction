@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
@@ -52,7 +54,7 @@ class PromptCardAccessTest {
                                 writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT): ManagedCardOperations {
         val root = Files.createTempDirectory("prompt-card-agent-").toFile()
         val settings = object : WorkspaceDirectoryGrants {
-            override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "personal"))
+            override val agentDirectories = listOf(AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = "personal"))
         }
         val mounts = object : WorkspaceSourceMounts {
             override fun folderNames() = emptyList<String>()

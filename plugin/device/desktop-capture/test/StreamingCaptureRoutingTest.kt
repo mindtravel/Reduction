@@ -98,4 +98,40 @@ class StreamingCaptureRoutingTest {
             assertEquals(setOf(CapturePurpose.Chat, CapturePurpose.Dictation), submissions.map { it.purpose }.toSet())
         }
     }
+
+    @Test
+    fun petHoldReportsStartAndEndForTheCardHighlight() {
+        val events = mutableListOf<String>()
+        val worker = java.util.concurrent.Executor { it.run() }
+        CaptureCoordinator(
+            openHost = {
+                object : CaptureRecording {
+                    override fun awaitReady() = true
+                    override fun release() = wav()
+                }
+            },
+            submit = {},
+            worker = worker,
+            diagnostics = { null },
+            onRecordingChanged = { owner, active -> events += "${owner.name}:$active" }
+        ).use { coordinator ->
+            fun id() = UUID.randomUUID().toString()
+            val owner = coordinator.register(JSONObject().put("protocol",2).put("ownerId",id()).put("kind","Pet"))
+            var sequence = 0
+            fun command(action: String, captureId: String) = JSONObject()
+                .put("ownerId",owner.getString("ownerId")).put("token",owner.getString("token"))
+                .put("epoch",owner.getString("epoch")).put("action",action)
+                .put("captureId",captureId).put("sequence",++sequence).put("commandId",id())
+            val first = id()
+            coordinator.command(command("Begin",first).put("source","HostMicrophone").put("purpose","Chat"))
+            assertEquals(listOf("Pet:true"), events)
+            coordinator.command(command("PrepareSend",first))
+            assertEquals(listOf("Pet:true","Pet:false"), events)
+            coordinator.command(command("CommitSend",first))
+            val second = id()
+            coordinator.command(command("Begin",second).put("source","HostMicrophone").put("purpose","Chat"))
+            coordinator.command(command("Discard",second))
+            assertEquals(listOf("Pet:true","Pet:false","Pet:true","Pet:false"), events)
+        }
+    }
 }

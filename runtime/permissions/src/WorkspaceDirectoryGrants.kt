@@ -17,7 +17,6 @@ interface WorkspaceRunGrants : WorkspaceDirectoryGrants {
 interface WorkspaceOfficeSettings : WorkspaceRunGrants {
     val roleModels: com.mindtravel.reduction.runtime.api.settings.RoleModels
     val webSearchEnabled: Boolean
-    val calculatorEnabled: Boolean
 }
 
 interface AssistantWorkspaceBindings {

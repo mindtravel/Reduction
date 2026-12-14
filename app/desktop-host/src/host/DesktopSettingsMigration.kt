@@ -3,6 +3,7 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
@@ -124,6 +125,7 @@ object DesktopSettingsMigration {
         renameLegacyRole(roles, "assistant", setOf("assistant", "secretary"))
         renameLegacyRole(roles, "orchestrator", setOf("orchestrator") + retiredNamesFor("orchestrator"))
         renameLegacyRole(roles, "worker", setOf("worker", "subAgent") + retiredNamesFor("worker"))
+        AgentDirectory.migrateLegacyRows(root)
         return AppSettings.fromJson(root.toString())
     }
 

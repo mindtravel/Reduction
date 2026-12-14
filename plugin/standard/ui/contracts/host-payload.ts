@@ -37,7 +37,7 @@ export const decodeCardSuggestions = array(fields({
   updated:integer(0, Number.MAX_SAFE_INTEGER)
 }));
 const library = fields({versions:array(version), assistantId:text});
-const directory = fields({path:text, writable:flag, projectId:(v: unknown,p: string) => v === undefined ? undefined : text(v,p)});
+const directory = fields({path:text, access:choice('read','write','full'), protectGit:(v: unknown,p: string) => v === undefined ? true : flag(v,p), projectId:(v: unknown,p: string) => v === undefined ? undefined : text(v,p)});
 const modelUrl: Decoder<string> = (value,path) => {
   const address = text(value,path);
   if (address.trim() === '') return address;
@@ -88,7 +88,7 @@ const settings = fields({
   roleModels:fields({assistant:roleModel, orchestrator:roleModel, worker:roleModel}),
   assistantName:text, wakePhrase:text, apiKey:text,
   voice:choice('stella','tide','android-system'), autoSpeak:flag,
-  pcHost:text, pcPort:integer(1,65535), pcUser:text, webSearchEnabled:flag, calculatorEnabled:flag,
+  pcHost:text, pcPort:integer(1,65535), pcUser:text, webSearchEnabled:flag,
   wakeWordEnabled:flag, bargeInEnabled:flag, headsetMicEnabled:flag, agentDirectories:array(directory),
   promptLibrary:library,
   settingsContext:optional(decodeSettingsContext),modelSettings:optional(sharedModels)
@@ -142,6 +142,13 @@ export function decodeModelSettingsConflict(value: unknown) {
   return result;
 }
 const replyCard = fields({title:text, href:text});
+const positiveInteger: Decoder<number> = (v,p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p,'a positive integer');
+const pointerContext = fields({
+  cardId:nonempty, cardName:nonempty,
+  kind:choice('heading','paragraph','list-item','table','table-cell','chart','image','audio','video','pdf-page','slide-page'),
+  text:optional(text), row:optional(positiveInteger), column:optional(positiveInteger),
+  rowLabel:optional(text), columnLabel:optional(text), page:optional(positiveInteger)
+});
 const historyLine = fields({
   id:text, at:integer(0,Number.MAX_SAFE_INTEGER), role:choice('user','assistant'), content:text,
   diagnostic:optional(fields({conversationId:text, originMessageId:text, contentDigest:(value:unknown,path:string) => {
@@ -151,19 +158,23 @@ const historyLine = fields({
   attachments:optional(array(fields({id:text, name:text, mime:text}))),
   speech:optional(text),
   spoken:optional(text),
+  merged:optional(flag),
   cards:optional(array(replyCard)),
+  pointer:optional(pointerContext),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'cards'> & {
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'merged' | 'cards' | 'pointer'> & {
   attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
-  speech?: string; spoken?: string;
+  speech?: string; spoken?: string; merged?: boolean;
   cards?: {title:string;href:string}[];
+  pointer?: ReturnType<typeof pointerContext>;
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, cards, ...line}) => ({
+  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, merged, cards, pointer, ...line}) => ({
     ...line, ...(attachments ? {attachments} : {}),
     ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken}),
-    ...(cards === undefined ? {} : {cards})
+    ...(merged === undefined ? {} : {merged}), ...(cards === undefined ? {} : {cards}),
+    ...(pointer === undefined ? {} : {pointer: Object.fromEntries(Object.entries(pointer).filter(([, value]) => value !== undefined)) as ReturnType<typeof pointerContext>})
   }));
 }
 

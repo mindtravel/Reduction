@@ -4,17 +4,18 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import java.util.UUID
 
 /** The foreground service owns the microphone only until release. The talk survives through ASR. */
-internal class PetTalk(val id: String, private val hold: Boolean) {
+internal class PetTalk(val id: String, private val haptic: (PetHaptic) -> Unit = {}) {
     enum class Phase { STARTING, SPEAKING, RECOGNIZING, IDLE }
 
     var phase = Phase.STARTING
         private set
     private var destination: HoldIntent? = null
-    val holding get() = hold && (phase == Phase.STARTING || phase == Phase.SPEAKING)
+    val holding get() = phase == Phase.STARTING || phase == Phase.SPEAKING
 
     fun started(session: String): Boolean {
         if (session != id || phase != Phase.STARTING) return false
         phase = Phase.SPEAKING
+        haptic(PetHaptic.RECORDING_START)
         return true
     }
 
@@ -42,13 +43,70 @@ internal class PetTalk(val id: String, private val hold: Boolean) {
     }
 }
 
+internal fun deliverPetResult(result: NativeEvent.AsrResult, destination: HoldIntent,
+                              send: (NativeEvent.AsrResult) -> Boolean,
+                              capture: (NativeEvent.AsrResult) -> Unit,
+                              tidy: (String) -> Unit,
+                              fail: (String) -> Unit) {
+    when {
+        !result.ok || result.text.isBlank() -> fail(result.text.ifBlank { "没有识别到内容" })
+        destination == HoldIntent.SCREEN -> capture(result)
+        destination == HoldIntent.TIDY -> tidy(result.text)
+        else -> if (!send(result)) fail("发送失败")
+    }
+}
+
+/** Dictation keeps one live result; starting another round makes the older callback stale. */
+internal class PetDictation(
+    private val tidy: (String, (Result<String>) -> Unit) -> Unit,
+    private val copy: (String) -> Unit,
+    private val show: (String) -> Unit
+) {
+    enum class Phase { IDLE, TIDYING }
+
+    var phase = Phase.IDLE
+        private set
+    var copied: String? = null
+        private set
+    var shown: String? = null
+        private set
+    private var generation = 0L
+
+    fun start(text: String) {
+        val token = ++generation
+        phase = Phase.TIDYING
+        notice("整理中…")
+        tidy(text) { result -> finish(token, text, result) }
+    }
+
+    fun cancel() {
+        generation++
+        phase = Phase.IDLE
+    }
+
+    private fun finish(token: Long, original: String, result: Result<String>) {
+        if (token != generation) return
+        val written = result.getOrNull()?.trim().orEmpty()
+        val delivered = written.ifBlank { original }
+        phase = Phase.IDLE
+        copied = delivered
+        copy(delivered)
+        notice(if (written.isNotBlank()) "$delivered · 已复制" else "$delivered · 已复制原文")
+    }
+
+    private fun notice(text: String) {
+        shown = text
+        show(text)
+    }
+}
+
 /** Main-thread consent, frame and teardown callbacks share a single pending request. */
 internal class PetScreen {
-    private class Request(val voice: NativeEvent.AsrResult?, val token: String = UUID.randomUUID().toString())
+    private class Request(val voice: NativeEvent.AsrResult, val token: String = UUID.randomUUID().toString())
     private var request: Request? = null
     val pending get() = request != null
 
-    fun begin(voice: NativeEvent.AsrResult?): String {
+    fun begin(voice: NativeEvent.AsrResult): String {
         check(!pending)
         return Request(voice).also { request = it }.token
     }
@@ -61,8 +119,8 @@ internal class PetScreen {
         return true
     }
 
-    fun deliver(token: String?, send: (NativeEvent.AsrResult?) -> Boolean): Boolean {
-        val voice = request?.voice
+    fun deliver(token: String?, send: (NativeEvent.AsrResult) -> Boolean): Boolean {
+        val voice = request?.voice ?: return false
         return finish(token) && send(voice)
     }
 }

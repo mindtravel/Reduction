@@ -22,7 +22,7 @@ class LocalAgentToolTest {
         val evidence = JSONArray()
         fun exercise(agent: LocalAgent, project: String = "demo", grant: TicketGrant = TicketGrant(groups=setOf("workspace.mutate")),
                      assigned: Boolean = true, revoke: Boolean = false, login: Boolean = true,
-                     offline: Boolean = false, exit: Int = 0, inject: Boolean = false) {
+                     exit: Int = 0, inject: Boolean = false) {
             val program = File(temp.root,agent.name.lowercase()+".exe").canonicalFile
             File(temp.root,"codex-login.txt").writeText(if(login) "ok" else "api")
             if(agent == LocalAgent.CODEX) {
@@ -46,7 +46,6 @@ exit ${exit}
             program.setExecutable(true)
             val commands = mutableListOf<List<String>>()
             val sandbox = object : WorkspaceSandbox {
-                override val readsRestricted = offline
                 override fun commandDirectory(hostDirectory: File) = hostDirectory.path
                 override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
                 override fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
@@ -77,7 +76,7 @@ exit ${exit}
                 ("REDUCTION_LOCAL_AGENT_PROJECT" to project))
             if(tool!=null) catalog.register(tool,"workspace")
             val listed = "local_agent" in catalog.enabled(listOf("local_agent"))
-            assertEquals(assigned && !offline && project=="demo" && grant.permitsGroup("workspace.mutate") &&
+            assertEquals(assigned && project=="demo" && grant.permitsGroup("workspace.mutate") &&
                 grant.workspace.permitsTool("shell") && grant.workspace.permitsTool("local_agent"), listed)
             if(revoke) active=false
             val args=JSONObject().put("agent",agent.name.lowercase()).put("task","make one change")
@@ -109,7 +108,6 @@ exit ${exit}
             exercise(agent,exit=7)
         }
         exercise(LocalAgent.CODEX,project="*")
-        exercise(LocalAgent.CODEX,offline=true)
         exercise(LocalAgent.CODEX,assigned=false)
         exercise(LocalAgent.CODEX,revoke=true)
         exercise(LocalAgent.CODEX,inject=true)

@@ -92,6 +92,7 @@ internal static class WorkspaceCommand {
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr p, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr prev, IntPtr used);
     [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr p);
     [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder line, IntPtr processSa, IntPtr threadSa, bool inherit, uint flags, IntPtr env, string cwd, ref StartupEx startup, out Child child);
+    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder line, IntPtr processSa, IntPtr threadSa, bool inherit, uint flags, IntPtr env, string cwd, ref StartupEx startup, out Child child);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool CreatePipe(out IntPtr read, out IntPtr write, ref Sa sa, int size);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateFileW(string name, uint access, uint share, ref Sa sa, uint disposition, uint flags, IntPtr template);
@@ -319,10 +320,6 @@ internal static class WorkspaceCommand {
             if (baseToken != IntPtr.Zero) CloseHandle(baseToken);
         }
     }
-    static IntPtr CreateWorkspaceToken(List<string> writable) {
-        return CreateTokenForSids(writable.Select(SidFor).ToList());
-    }
-
     // ---- ACL grants, recorded once per authorization ----
 
     static bool IsDirectory(string path) { return Directory.Exists(path); }
@@ -375,6 +372,63 @@ internal static class WorkspaceCommand {
         foreach (var rule in existing) security.RemoveAccessRuleSpecific(rule);
         security.AddAccessRule(desired);
         SaveDirectoryAcl(path, security);
+    }
+    static bool SameRights(FileSystemRights left, FileSystemRights right) {
+        return (left & ~FileSystemRights.Synchronize) == (right & ~FileSystemRights.Synchronize);
+    }
+    static void EnsureDeny(string path, string sid, FileSystemRights rights) {
+        var security = DirectoryAcl(path);
+        var desired = new FileSystemAccessRule(new SecurityIdentifier(sid), rights,
+            InheritanceFlags.None, PropagationFlags.None, AccessControlType.Deny);
+        var matching = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .Where(rule => rule.IdentityReference.Equals(desired.IdentityReference) &&
+                           rule.AccessControlType == AccessControlType.Deny && SameRights(rule.FileSystemRights, rights))
+            .ToList();
+        if (matching.Count == 1 && matching[0].InheritanceFlags == desired.InheritanceFlags &&
+            matching[0].PropagationFlags == desired.PropagationFlags) return;
+        foreach (var rule in matching) security.RemoveAccessRuleSpecific(rule);
+        security.AddAccessRule(desired);
+        SaveDirectoryAcl(path, security);
+    }
+    static void RemoveDenyRights(string path, string sid, FileSystemRights rights) {
+        if (!Directory.Exists(path)) return;
+        var security = DirectoryAcl(path);
+        bool removed = false;
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) {
+            if (!String.Equals(rule.IdentityReference.Value, sid, StringComparison.OrdinalIgnoreCase)) continue;
+            if (rule.AccessControlType != AccessControlType.Deny) continue;
+            if (!SameRights(rule.FileSystemRights, rights)) continue;
+            security.RemoveAccessRuleSpecific(rule);
+            removed = true;
+        }
+        if (removed) SaveDirectoryAcl(path, security);
+    }
+    static void ApplyGitProtection(List<Root> roots, Manifest previous) {
+        var desired = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots) {
+            if (!root.writable || !root.protectGit || !Directory.Exists(root.path)) continue;
+            string git = Path.Combine(root.path, ".git");
+            if (Directory.Exists(git) && !IsReparse(git)) desired[root.path] = git;
+        }
+        if (previous != null && previous.roots != null) {
+            foreach (var old in previous.roots) {
+                if (old == null || String.IsNullOrEmpty(old.path) || desired.ContainsKey(old.path)) continue;
+                string git = Path.Combine(old.path, ".git");
+                foreach (string sid in new[] { SidFor(old.path), "S-1-1-0" }) {
+                    RemoveDenyRights(old.path, sid, FileSystemRights.DeleteSubdirectoriesAndFiles);
+                    if (Directory.Exists(git) && !IsReparse(git)) RemoveDenyRights(git, sid, FileSystemRights.Delete);
+                }
+            }
+        }
+        foreach (var pair in desired) {
+            // DELETE is not checked against the restricting SID by a write-restricted token, so the
+            // capability SID deny is paired with Everyone; neither inherits into .git contents.
+            foreach (string sid in new[] { SidFor(pair.Key), "S-1-1-0" }) {
+                EnsureDeny(pair.Key, sid, FileSystemRights.DeleteSubdirectoriesAndFiles);
+                EnsureDeny(pair.Value, sid, FileSystemRights.Delete);
+            }
+        }
     }
     static List<string> Children(string path) {
         try { return Directory.GetFileSystemEntries(path).ToList(); }
@@ -452,7 +506,7 @@ internal static class WorkspaceCommand {
     private sealed class Root {
         public string path { get; set; }
         public bool writable { get; set; }
-        public bool draftParent { get; set; }
+        public bool protectGit { get; set; }
     }
     private sealed class Block { public string path { get; set; } public string sid { get; set; } }
     private sealed class Callback { public string url { get; set; } public string token { get; set; } }
@@ -468,6 +522,7 @@ internal static class WorkspaceCommand {
         public string stateRoot { get; set; }
         public string bin { get; set; }
         public string scratch { get; set; }
+        public bool unrestricted { get; set; }
         public List<Root> roots { get; set; }
         public List<string> privatePaths { get; set; }
     }
@@ -477,7 +532,6 @@ internal static class WorkspaceCommand {
         public List<string> privatePaths { get; set; }
         public List<string> verified { get; set; }
         public List<Block> blocks { get; set; }
-        public List<string> drafts { get; set; }
     }
     private sealed class LegacyManifest { public int schema { get; set; } public string workspace { get; set; } public Dictionary<string,int> grants { get; set; } }
     sealed class PrepareException : Exception {
@@ -667,8 +721,12 @@ internal static class WorkspaceCommand {
                 };
                 try {
                     environmentPtr = Marshal.StringToHGlobalUni(EnvironmentText(env));
-                    Check(CreateProcessAsUserW(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
-                        StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcessAsUser");
+                    if (token == IntPtr.Zero)
+                        Check(CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
+                            StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcess");
+                    else
+                        Check(CreateProcessAsUserW(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
+                            StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcessAsUser");
                 } finally {
                     if (startup.std.desktop != IntPtr.Zero) Marshal.FreeHGlobal(startup.std.desktop);
                 }
@@ -727,8 +785,12 @@ internal static class WorkspaceCommand {
                 };
                 try {
                     environmentPtr = Marshal.StringToHGlobalUni(EnvironmentText(env));
-                    Check(CreateProcessAsUserW(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
-                        StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcessAsUser");
+                    if (token == IntPtr.Zero)
+                        Check(CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
+                            StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcess");
+                    else
+                        Check(CreateProcessAsUserW(token, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true,
+                            StartFlags, environmentPtr, cwd, ref startup, out child), "CreateProcessAsUser");
                 } finally {
                     if (startup.std.desktop != IntPtr.Zero) Marshal.FreeHGlobal(startup.std.desktop);
                 }
@@ -794,6 +856,24 @@ internal static class WorkspaceCommand {
         } finally { CloseHandle(token); }
     }
 
+    static List<string> WritableSids(Request request, List<string> writable) {
+        Manifest manifest = !String.IsNullOrEmpty(request.stateRoot) ? ReadManifest(FullLocal(request.stateRoot)) : null;
+        var sids = new List<string>();
+        foreach (string path in writable) {
+            string owner = path;
+            if (manifest != null && manifest.roots != null) {
+                var match = manifest.roots
+                    .Where(root => root != null && root.writable && Within(path, root.path))
+                    .OrderByDescending(root => root.path.Split('\\').Length)
+                    .FirstOrDefault();
+                if (match != null) owner = match.path;
+            }
+            string sid = SidFor(owner);
+            if (!sids.Contains(sid, StringComparer.OrdinalIgnoreCase)) sids.Add(sid);
+        }
+        return sids;
+    }
+
     static int Execute(Request request) {
         if (String.IsNullOrEmpty(request.cwd)) throw new PrepareException("invalid_request", "The command has no working directory");
         string cwd = FullLocal(request.cwd);
@@ -809,7 +889,7 @@ internal static class WorkspaceCommand {
         catch (Exception error) { throw new PrepareException("prepare_failed", error.Message); }
         IntPtr token = IntPtr.Zero;
         try {
-            token = CreateWorkspaceToken(writable);
+            if (!request.unrestricted) token = CreateTokenForSids(WritableSids(request, writable));
             try {
                 return RunForward(token, cwd, argv, environment, request.timeoutMs > 0 ? request.timeoutMs : 600000);
             } catch (PrepareException) { throw; }
@@ -916,32 +996,6 @@ internal static class WorkspaceCommand {
         if (File.Exists(path) && File.ReadAllText(path) == text) return;
         File.WriteAllText(path, text, new UTF8Encoding(false));
     }
-    static bool AllowsDraft(Manifest manifest, string path) {
-        string parent = Path.GetDirectoryName(path);
-        return manifest != null && manifest.roots != null && manifest.verified != null &&
-            manifest.roots.Any(root => root.draftParent && root.writable &&
-                String.Equals(root.path, parent, StringComparison.OrdinalIgnoreCase)) &&
-            manifest.verified.Contains(parent, StringComparer.OrdinalIgnoreCase) &&
-            !manifest.roots.Any(root => Within(root.path, path)) &&
-            !manifest.privatePaths.Any(hole => Within(hole, path) || Within(path, hole));
-    }
-    static int RegisterDraft(Request request) {
-        string state = FullLocal(request.stateRoot);
-        string path = FullLocal(request.cwd);
-        var manifest = ReadManifest(state);
-        if (!AllowsDraft(manifest, path) || !Directory.Exists(path) || IsReparse(Path.GetDirectoryName(path)) || IsReparse(path))
-            throw new PrepareException("draft_not_authorized", "Expected a direct ticket draft under an authorized work root", path);
-        string sid = SidFor(path);
-        if (manifest.drafts == null) manifest.drafts = new List<string>();
-        if (!manifest.drafts.Contains(path, StringComparer.OrdinalIgnoreCase)) {
-            manifest.drafts.Add(path);
-            WriteManifest(state, manifest);
-        }
-        EnsureRule(path, sid, AccessControlType.Allow);
-        try { VerifyWritableRoot(path); }
-        catch { Revoke(path, sid); throw; }
-        return 0;
-    }
     static int Reconcile(Request request) {
         if (String.IsNullOrEmpty(request.stateRoot)) throw new PrepareException("invalid_request", "Reconciliation needs a state root");
         string state = FullLocal(request.stateRoot);
@@ -954,7 +1008,7 @@ internal static class WorkspaceCommand {
                 if (row == null || String.IsNullOrEmpty(row.path)) continue;
                 string path = FullLocal(row.path);
                 if (levels.ContainsKey(path)) continue;
-                roots.Add(new Root { path = path, writable = row.writable, draftParent = row.draftParent });
+                roots.Add(new Root { path = path, writable = row.writable, protectGit = row.protectGit });
                 levels[path] = row.writable ? 3 : 2;
             }
         }
@@ -979,13 +1033,19 @@ internal static class WorkspaceCommand {
                 denied.Add(failure);
             }
         }
-        var manifest = new Manifest { schema = 6, roots = roots, privatePaths = privatePaths,
-            verified = verified, blocks = blocks, drafts = new List<string>() };
-        if (previous != null && previous.drafts != null) foreach (string draft in previous.drafts) {
-            if (!Directory.Exists(draft) || IsReparse(draft) || IsReparse(Path.GetDirectoryName(draft))) continue;
-            if (AllowsDraft(manifest, draft)) manifest.drafts.Add(draft);
-            else if (!levels.ContainsKey(draft)) Revoke(draft, SidFor(draft));
+        if (denied.Count > 0) {
+            var failed = new HashSet<string>(denied.Select(failure => failure.path).Where(path => !String.IsNullOrEmpty(path)),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (string path in failed) {
+                Revoke(path, SidFor(path));
+                levels.Remove(path);
+            }
+            roots.RemoveAll(row => row.writable && failed.Contains(row.path));
+            blocks = ApplyAccess(levels, new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase), blocks);
         }
+        ApplyGitProtection(roots, previous);
+        var manifest = new Manifest { schema = 7, roots = roots, privatePaths = privatePaths,
+            verified = verified, blocks = blocks };
         WriteManifest(state, manifest);
         EnsureCardBin(state);
         if (denied.Count > 0) {
@@ -1046,7 +1106,6 @@ internal static class WorkspaceCommand {
                 if (args[0] == "card") return CardCli(new[] { "card-cli" }.Concat(args).ToArray());
                 try {
                     if (args[0] == "reconcile") return Reconcile(ReadRequest());
-                    if (args[0] == "register-draft") return RegisterDraft(ReadRequest());
                     if (args[0] == "execute") return Execute(ReadRequest());
                 } catch (PrepareException error) { return FailPrepare(error); }
                 throw new ArgumentException("Unsupported workspace supervisor operation");
@@ -1057,7 +1116,6 @@ internal static class WorkspaceCommand {
             try {
                 if (request.op == "execute") return Execute(request);
                 if (request.op == "reconcile") return Reconcile(request);
-                if (request.op == "register-draft") return RegisterDraft(request);
                 throw new ArgumentException("Unsupported workspace request");
             } catch (PrepareException error) { return FailPrepare(error); }
             catch (Exception error) { return FailPrepare(new PrepareException("prepare_failed", error.Message)); }

@@ -28,7 +28,6 @@ class LocalAgentRunnerTest {
     @get:Rule val temp = TemporaryFolder()
 
     private class Fixture : WorkspaceSandbox {
-        override val readsRestricted = false
         override fun commandDirectory(hostDirectory: File) = hostDirectory.path
         override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
         var unknown = false

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
@@ -52,16 +54,16 @@ internal fun verifyWorkspacePermissions(temp: File) {
     val mounts = CardSources(File(temp, "policy-card-mounts.json").apply {
         writeText(JSONObject().put("实验室", project.canonicalPath).toString())
     })
-    val dirs = listOf(AgentDirectory(project.path, false, projectId = "personal"), AgentDirectory(other.path, true, projectId = "other"))
+    val dirs = listOf(AgentDirectory(project.path, WorkspacePermission.READ, projectId = "personal"), AgentDirectory(other.path, WorkspacePermission.WRITE, projectId = "other"))
     var settings = AppSettings(agentDirectories = dirs)
     var live = named
     var active = true
     // The same ticketWorkspaceLayout the Shell uses decides what a file tool can open: a ticket
     // that named only 甲 cannot reach 乙, and one that named both can reach both.
     fun ticketRoots(names: List<String>): List<Pair<java.nio.file.Path, Boolean>> {
-        val authorized = dirs.map { WorkspaceShellMount(File(it.path).toPath(), it.writable, name = it.projectId) }
+        val authorized = dirs.map { WorkspaceShellMount(File(it.path).toPath(), it.access, it.protectGit, name = it.projectId) }
         val layout = ticketWorkspaceLayout(names, authorized,
-            ShellWorkspace("/workspace", project.canonicalFile.toPath(), false))
+            ShellWorkspace("/workspace", project.canonicalFile.toPath(), com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.READ))
         return (listOf(layout.workspace) + layout.also).map { it.source to it.writable }
     }
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),
@@ -168,7 +170,7 @@ internal fun verifyWorkspacePermissions(temp: File) {
     check(attachThrough(readOnlyOther).invoke("card", args("attach", readable.path)) == "1") {
         "A read-only workspace could not attach its file"
     }
-    settings = settings.copy(agentDirectories = listOf(AgentDirectory(other.path, true, projectId="personal")))
+    settings = settings.copy(agentDirectories = listOf(AgentDirectory(other.path, WorkspacePermission.WRITE, projectId="personal")))
     denied { policy.requireFile(input) }
     active = false
     denied { workspace.invoke("card",args("source",true)) }
@@ -179,7 +181,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     val cards = testCards(File(root, "library"))
     val title = "QA/Role boundary"
     val id = cards.create(title, "original role boundary bytes").value
-    val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "research")))
+    val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = "research")))
     val grant = WorkspaceGrant(personal = true, card = setOf("read", "deliver", "export"))
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "research", root, { settings }, CardSources(File(root, "mounts")), emptyList(), permissions = { grant })
     val catalog = WorkspaceTools({ grant }) {}

@@ -1,16 +1,15 @@
-      <div class="recording-bar hidden" id="recordingBar">
-        <span class="recording-dot"></span>
-        <span id="recordingTime">00:00</span>
-        <span class="recording-hint" id="recordingHint">松开发送</span>
-        <button class="text-btn" id="finishRecording">结束</button>
-        <button class="text-btn" id="cancelRecording">取消</button>
-      </div>
-
-      <div class="voice-partial hidden" id="voicePartial" aria-live="polite" aria-atomic="true">
-        <span class="voice-partial-final" id="voicePartialFinal"></span><span class="voice-partial-tentative" id="voicePartialTentative"></span>
-      </div>
-
       <div class="voice-mode" id="voiceMode">
+        <div class="voice-live" id="voiceLive">
+          <div class="voice-partial hidden" id="voicePartial" aria-live="polite" aria-atomic="true">
+            <span class="voice-partial-final" id="voicePartialFinal"></span><span class="voice-partial-tentative" id="voicePartialTentative"></span>
+          </div>
+          <div class="voice-controls hidden" id="recordingBar">
+            <span class="recording-dot"></span>
+            <span id="recordingTime">00:00</span>
+            <span class="recording-hint" id="recordingHint">松开发送</span>
+            <button class="text-btn" id="cancelRecording">取消</button>
+          </div>
+        </div>
         <button class="mic-btn big" id="micBtn" aria-label="长按说话，轻点出键盘">
           <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"></path>
@@ -20,4 +19,3 @@
         </button>
         <div class="composer-hint" id="composerHint"></div>
       </div>
-

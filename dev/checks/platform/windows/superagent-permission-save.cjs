@@ -169,7 +169,7 @@ class Journey{
     const original=JSON.parse(await this.host.call('loadSettings',[])),settings=structuredClone(original);
     // modelSettings is a read-only status projection whose revision changes on this initial save.
     delete settings.modelSettings;
-    settings.autoSpeak=false;settings.agentDirectories=['a','b'].map(key=>({path:path.join(this.profile,'workspaces',key),writable:true,projectId:key}));
+    settings.autoSpeak=false;settings.agentDirectories=['a','b'].map(key=>({path:path.join(this.profile,'workspaces',key),access:'write',projectId:key}));
     for(const [role,model]of[['assistant','permission-front'],['orchestrator','permission-main'],['worker','permission-worker']])
       settings.roleModels[role]={...settings.roleModels[role],plugin:'deepseek',deepseek:{baseUrl:this.provider.url,model,key:'isolated-fixture-key'}};
     const setupCalls=[];
@@ -268,7 +268,7 @@ async function main(){
   await scenario('save-independent',async(j,r)=>{
     const a=await j.run('a'),b=await j.run('b'),before=await j.observer.snapshot();
     const original=JSON.parse(await j.host.call('loadSettings',[]));assert(original.settingsContext?.libraryId);
-    const proposed=structuredClone(original);proposed.agentDirectories=proposed.agentDirectories.map(row=>row.projectId==='a'?{...row,writable:false}:row);
+    const proposed=structuredClone(original);proposed.agentDirectories=proposed.agentDirectories.map(row=>row.projectId==='a'?{...row,access:'read'}:row);
     r.events.push({event:'PS01',passed:true});
     const response=await j.request('/bridge/saveSettings',[JSON.stringify({original,settings:proposed})]);
     const processesAtReply=await j.observer.snapshot(),aAtReply=await count(j.file('a','progress')),bAtReply=await count(j.file('b','progress'));
@@ -280,9 +280,9 @@ async function main(){
     const exitsBeforeReceipt=ownedA.length>0&&ownedA.every(p=>!p.alive&&p.exitNs&&BigInt(p.exitNs)<=BigInt(response.received.ns));
     r.observations={a,b,before,original,proposed,response,receipt,persisted,processesAtReply,processesLater,aAtReply,aLater,bAtReply,bLater};
     check(r,'PS02',response.status===200&&receipt?.version===1&&receipt.ok===true&&receipt.settings?.settingsContext?.libraryId===original.settingsContext.libraryId&&
-      persisted.agentDirectories.find(row=>row.projectId==='a')?.writable===false&&exitsBeforeReceipt&&aAtReply===aLater,
+      persisted.agentDirectories.find(row=>row.projectId==='a')?.access==='read'&&exitsBeforeReceipt&&aAtReply===aLater,
       'saved success must follow observed native exit, settings readback and no later A writes');
-    check(r,'PS03',persisted.agentDirectories.find(row=>row.projectId==='b')?.writable===true&&processesLater.processes.some(p=>p.tag==='b'&&p.alive&&beforeB.includes(p.identity))&&bLater>bAtReply,
+    check(r,'PS03',persisted.agentDirectories.find(row=>row.projectId==='b')?.access==='write'&&processesLater.processes.some(p=>p.tag==='b'&&p.alive&&beforeB.includes(p.identity))&&bLater>bAtReply,
       'the same disjoint B execution must remain alive and make progress');
   });
   report.fixtureHashAfter=hash(await fs.readFile(fixtureClass));report.finished=now();

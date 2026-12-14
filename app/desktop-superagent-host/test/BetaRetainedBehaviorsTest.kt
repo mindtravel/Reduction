@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -31,7 +33,7 @@ class BetaRetainedBehaviorsTest {
         val config = File(root, "config").apply { mkdirs() }
         val workspace = File(root, "workspace").apply { mkdirs() }
         val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
-        var settings = AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = "demo")))
+        var settings = AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, access = WorkspacePermission.WRITE, projectId = "demo")))
         val owner = DesktopSuperAgent(
             authority = DesktopHostAuthority({ settings }, Any(), TestDesktopPeerAuthority()),
             conversations = DesktopHostConversations(
@@ -50,7 +52,7 @@ class BetaRetainedBehaviorsTest {
             val state = runtime.config.stateDirectory
             val workspacesBefore = owner.openWorkspaceIds()
 
-            settings = settings.copy(agentDirectories = settings.agentDirectories.map { it.copy(writable = false) })
+            settings = settings.copy(agentDirectories = settings.agentDirectories.map { it.copy(access = WorkspacePermission.READ) })
             owner.refresh()
 
             val reopened = owner.runtimeFor(DesktopBetaWorkspace.ID)

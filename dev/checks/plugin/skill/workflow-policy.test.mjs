@@ -11,7 +11,7 @@ test('packaged role capabilities match the intended trust boundaries',()=>{
   const roles=JSON.parse(readFileSync(new URL('tools.json',policy),'utf8'));
   assert.deepEqual(roles.assistant,['delegate_task']);
   assert.deepEqual(roles.orchestrator,['web_search']);
-  assert.deepEqual(roles.worker,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover',
+  assert.deepEqual(roles.worker,['web_search','github_repository','arxiv_pdf','alphaxiv_discover',
     'read','shell','bash','card','workspace_summary','subagent','list_agents','send_message','interrupt_agent',
     'job_list','job_output','job_kill','search_cards','read_card']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);

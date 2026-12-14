@@ -5,6 +5,7 @@
     "mark": "ET",
     "description": "使用摄像头和九点校准，在 Windows 桌宠面板内尝试眼动选卡。",
     "exclusiveGroup": "gaze",
+    "cameraDebug": true,
     "deviceProvider": "native-gaze"
   },
   {
@@ -13,6 +14,7 @@
     "mark": "EG",
     "description": "使用摄像头和 EyeGestures，在 Windows 桌宠面板内尝试眼动选卡。",
     "exclusiveGroup": "gaze",
+    "cameraDebug": true,
     "deviceProvider": "native-gaze"
   },
   {
@@ -21,6 +23,7 @@
     "mark": "WG",
     "description": "在 Windows 桌宠面板使用浏览器摄像头校准并尝试眼动选卡。",
     "exclusiveGroup": "gaze",
+    "cameraDebug": true,
     "deviceProvider": "webgazer"
   },
   {

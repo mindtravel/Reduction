@@ -91,7 +91,7 @@ class LocalAgentRunner(
             // A private runner leaves command arguments, reasoning and credentials out of transport logs.
             val runner=WorkspaceProcessRunner(sandbox,{ recorded=it })
             fun execute(args: List<String>, seconds: Long, callback: ((Long) -> Unit)?) =
-                runner.executeShell("local-agent", listOf(WorkspaceMountRequest("/workspace",root.toFile(),true)),
+                runner.executeShell("local-agent", listOf(WorkspaceMountRequest(root.toString(),root.toFile(),true)),
                     access.excluded,sandbox.commandDirectory(root.toFile()),listOf(program.path)+args,
                     emptyMap(),signal,seconds,null,null,::checkGrant,callback)
             if (checkInstallation) {

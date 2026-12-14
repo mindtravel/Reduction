@@ -4,6 +4,7 @@
     {"id":"png","label":"PNG · 长图","pipeline":"visual","view":"static","mime":"image/png","hosts":["windows","android"]},
     {"id":"jpg","label":"JPG · 高清长图","pipeline":"visual","view":"static","mime":"image/jpeg","hosts":["windows"]},
     {"id":"pdf","label":"PDF · 文档","pipeline":"visual","view":"static","mime":"application/pdf","hosts":["windows","android"]},
+    {"id":"html","label":"HTML · 演示网页","pipeline":"html","mime":"text/html","hosts":["windows"]},
     {"id":"markdown","label":"Markdown · 文本","pipeline":"markdown","mime":"text/markdown","hosts":["windows"]}
   ],
   "profiles": [

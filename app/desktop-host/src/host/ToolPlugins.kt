@@ -103,6 +103,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     private fun enabled(id: String): Boolean {
         if (!installed(id)) return false
         val plugin = plugins.getValue(id)
+        if (plugin.has("mcp") && !mcpPlugins.ready(plugin)) return false
         if (plugin.optBoolean("builtIn")) return true
         // An exclusive group selects one member; every other installed plugin is enabled.
         val group = plugin.optString("exclusiveGroup")
@@ -164,6 +165,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     fun localTurn() = mcpPlugins.localTurn()
 
     fun account(input:JSONObject):JSONObject = mcpPlugins.account(input)
+    fun mcpKey(input:JSONObject):JSONObject = mcpPlugins.key(input)
     fun installMcp(id:String) = mcpPlugins.install(id)
 
     private fun mcpTools(signal: CancelSignal, interactive:Boolean): List<ChatTool> =
@@ -260,6 +262,10 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
                 if (item.has("mcp")) {
                     put("installed", installed(id))
                     put("accountMode", item.optJSONObject("mcpServer")?.optJSONObject("account")?.optString("mode").orEmpty())
+                    when (mcpPlugins.keyState(item)) {
+                        "required" -> put("keyRequired", true).put("keyConfigured", false)
+                        "configured" -> put("keyRequired", true).put("keyConfigured", true)
+                    }
                 }
             }
         }

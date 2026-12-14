@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.integrations
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
@@ -31,7 +33,7 @@ internal fun verifyGitHubFeedbackCards(temp: File) {
     val folder = File(temp, "github-feedback").apply { mkdirs() }
     val root = File(folder, "workspace").apply { mkdirs() }
     val cards = testCards(File(folder, "cards"))
-    val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, false, projectId = "personal")))
+    val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, WorkspacePermission.READ, projectId = "personal")))
     val grant = WorkspaceGrant(card = setOf("read","edit","deliver"))
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", root, { settings }, CardSources(File(folder, "mounts")), emptyList(), permissions = { grant })
     val catalog = WorkspaceTools({ grant }) {}

@@ -1,12 +1,17 @@
 package com.mindtravel.reduction.runtime.model
 
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
 import com.mindtravel.reduction.runtime.api.model.ModelContinuation
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.config.AppSettings
 
 /** Compatibility owner for one bound model session. Provider state lives in the model module. */
 sealed interface ToolLifetime {
@@ -75,4 +80,35 @@ data class ChatRequest(
     /** The saved user message this turn answers; a harness that owns the conversation dispatches from it. */
     val origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin? = null
 )
+
+const val DICTATION_PROMPT_ID = "workflow/dictation"
+
+/** Turn a spoken transcript into written text. Shared by the desktop input method and the phone pet. */
+fun tidyDictation(gateway: ChatGateway, settings: AppSettings, prompt: String, spoken: String,
+                  diagnostic: DiagnosticSpan? = null): String {
+    require(!settings.missingAssistantApi) { "请先配置助手的对话模型" }
+    val written = StringBuilder()
+    val api = settings.assistantApi
+    val messages = listOf(ChatMessage(Role.SYSTEM, prompt), ChatMessage(Role.USER, spoken))
+    gateway.stream(ChatRequest(
+        apiKey = api?.key.orEmpty(),
+        model = settings.assistantModel,
+        messages = messages,
+        tools = emptyList(),
+        temperature = 0.2,
+        modelPlugin = settings.assistantProfile,
+        apiBase = api?.baseUrl.orEmpty(),
+        pluginOptions = api?.pluginOptions ?: ModelPluginOptions(),
+        diagnostic = diagnostic,
+        diagnosticSources = DiagnosticMaterials.snapshot(messages, "dictation_assembly",
+            diagnostic?.traceId ?: "dictation")
+    )) { event ->
+        when (event) {
+            is ChatStreamEvent.Content -> written.append(event.text)
+            is ChatStreamEvent.Failure -> throw IllegalStateException(event.message)
+            else -> Unit
+        }
+    }
+    return written.toString().trim().replace(Regex("\\s*\\n+\\s*"), " ")
+}
 

@@ -20,6 +20,7 @@ import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox;
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled;
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission;
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform;
 import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandbox;
 import java.io.ByteArrayOutputStream;
@@ -130,6 +131,9 @@ public final class HostCommandContract {
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
         contract.runCase("deniedRoot", contract::deniedRootRefusesBeforeCommand);
         contract.runCase("nestedReadOnly", contract::nestedReadOnlyRootIsNotWritableThroughItsParent);
+        contract.runCase("fullAccess", contract::fullAccessRunsAsTheUserStillBounded);
+        contract.runCase("gitProtection", contract::gitProtectionAllowsCommitsAndBlocksRemoval);
+        contract.runCase("revokedSubtree", contract::revokedRootCannotWriteAnyChild);
         contract.cleanup();
         for (String failure : contract.failures) {
             System.out.println("FAIL " + failure);
@@ -288,7 +292,6 @@ public final class HostCommandContract {
     }
 
     private void readsOutsideTheWorkspace() throws Exception {
-        if (!windows) { skip("readOutside"); return; }
         Room room = room("readOutside");
         authorize(room, true);
         File outside = new File(room.base, "outside");
@@ -309,7 +312,6 @@ public final class HostCommandContract {
     }
 
     private void writingOutsideIsDenied() throws Exception {
-        if (!windows) { skip("writeOutside"); return; }
         Room room = room("writeOutside");
         authorize(room, true);
         File outside = new File(room.base, "outside");
@@ -328,14 +330,13 @@ public final class HostCommandContract {
     }
 
     private void readOnlyWorkspaceIsReadableButNotWritable() throws Exception {
-        if (!windows) { skip("readonly"); return; }
         Room room = room("readonly");
         File readOnly = new File(room.base, "read-only-workspace");
         if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
         File readable = new File(readOnly, "readable.txt");
         Files.writeString(readable.toPath(), "readable", StandardCharsets.UTF_8);
         reconcile(room, List.of(new RootSpec(readOnly, false), new RootSpec(room.work, true)));
-        WorkspaceShellMount mount = new WorkspaceShellMount(readOnly.toPath(), false,
+        WorkspaceShellMount mount = new WorkspaceShellMount(readOnly.toPath(), WorkspacePermission.READ, true,
                 Collections.emptyList(), "readonly");
         CancelSignal signal = new CancelSignal();
         ToolExecution result;
@@ -367,7 +368,6 @@ public final class HostCommandContract {
     }
 
     private void loopbackNetworkIsAvailable() throws Exception {
-        if (!windows) { skip("network"); return; }
         com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer
                 .create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/ping", exchange -> {
@@ -473,7 +473,8 @@ public final class HostCommandContract {
         Room room = room("prepare");
         File missing = new File(room.base, "gone");
         String workspace = missing.getPath();
-        WorkspaceShellMount gone = new WorkspaceShellMount(missing.toPath(), true, Collections.emptyList(), "gone");
+        WorkspaceShellMount gone = new WorkspaceShellMount(missing.toPath(), WorkspacePermission.WRITE, true,
+                Collections.emptyList(), "gone");
         Function0<List<String>> workspaces = () -> List.of("gone");
         CancelSignal signal = new CancelSignal();
         try {
@@ -483,9 +484,9 @@ public final class HostCommandContract {
             return;
         } catch (Throwable error) {
             boolean refused = error instanceof ToolProblem
-                    && "executor_unavailable".equals(((ToolProblem) error).getCode());
+                    && "folder_missing".equals(((ToolProblem) error).getCode());
             if (!refused) {
-                fail("prepare", "expected a not-started refusal, got " + describe(error));
+                fail("prepare", "expected a folder_missing refusal, got " + describe(error));
                 return;
             }
             if (!String.valueOf(error.getMessage()).contains(workspace)) {
@@ -587,12 +588,10 @@ public final class HostCommandContract {
         if (!room.state.mkdirs() && !room.state.isDirectory()) throw new IOException("cannot create " + room.state);
         if (!room.work.mkdirs() && !room.work.isDirectory()) throw new IOException("cannot create " + room.work);
         if (windows) {
-            // Match DesktopSuperAgent: the startup grant names the parent. Only the verified
-            // ticket directory gets a worker SID, and the command never receives the parent SID.
-            WindowsWorkspaceSandbox sandbox = (WindowsWorkspaceSandbox) sandbox(room);
-            sandbox.reconcile(List.of(new AuthorizedRoot(ticket.getParentFile(), true, true),
-                    new AuthorizedRoot(room.work, true)), List.of());
-            sandbox.registerDraft(ticket);
+            // Match DesktopSuperAgent: one reconcile registers the whole draft parent as writable.
+            // The command names the ticket directory and the helper uses the parent's inherited SID.
+            sandbox(room).reconcile(List.of(new AuthorizedRoot(ticket.getParentFile(), WorkspacePermission.WRITE, true),
+                    new AuthorizedRoot(room.work, WorkspacePermission.WRITE, true)), List.of());
         }
         ToolExecution result = run(room, "printf ticket-ok > marker; cat marker; "
                 + "printf '%s\\n' 50000 -12500 -2300 > ledger; total=0; "
@@ -667,12 +666,25 @@ public final class HostCommandContract {
                 return;
             } catch (Throwable error) {
                 boolean refused = error instanceof ToolProblem
-                        && "executor_unavailable".equals(((ToolProblem) error).getCode());
+                        && "sandbox_write_denied".equals(((ToolProblem) error).getCode());
                 String message = String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT);
                 if (!refused || !message.contains(room.workspace.getCanonicalPath().toLowerCase(Locale.ROOT))) {
-                    fail("deniedRoot", "the refusal did not carry the root path: " + describe(error));
+                    fail("deniedRoot", "the refusal did not carry sandbox_write_denied and the root path: " + describe(error));
                     return;
                 }
+            }
+            JSONObject manifest = new JSONObject(Files.readString(new File(room.state, "grants.json").toPath(), StandardCharsets.UTF_8));
+            JSONArray manifestRoots = manifest.optJSONArray("roots");
+            boolean keptFailed = false;
+            if (manifestRoots != null) {
+                for (int index = 0; index < manifestRoots.length(); index++) {
+                    JSONObject row = manifestRoots.getJSONObject(index);
+                    if (room.workspace.getCanonicalPath().equalsIgnoreCase(row.optString("path"))) keptFailed = true;
+                }
+            }
+            if (keptFailed) {
+                fail("deniedRoot", "the failed root remained in grants.json roots");
+                return;
             }
             if (blocked.exists()) {
                 fail("deniedRoot", "the refused command wrote its marker");
@@ -693,6 +705,173 @@ public final class HostCommandContract {
             runCatching(() -> removeAce(room.workspace, "S-1-1-0"));
         }
         pass("deniedRoot");
+    }
+
+    /** A full-permission primary workspace runs the same run entry as the user, still bounded. */
+    private void fullAccessRunsAsTheUserStillBounded() throws Exception {
+        Room room = room("full-access");
+        File outside = new File(room.base, "outside-full");
+        if (!outside.mkdirs() && !outside.isDirectory()) throw new IOException("cannot create " + outside);
+        WorkspaceShellMount full = new WorkspaceShellMount(room.workspace.toPath(), WorkspacePermission.FULL, true,
+                Collections.emptyList(), "full");
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.FULL, false),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        File outsideWrite = new File(outside, "written-by-user.txt");
+        CancelSignal signal = new CancelSignal();
+        WorkspaceBash shell = shell(room, signal, room.work, () -> List.of("full"), List.of(full));
+        try {
+            ToolExecution result = shell.executeWithOutcome(new JSONObject()
+                    .put("command", "printf direct > " + shellPath(outsideWrite)).put("timeoutSeconds", 20).toString());
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED || !outsideWrite.isFile()
+                    || !"direct".equals(Files.readString(outsideWrite.toPath(), StandardCharsets.UTF_8))) {
+                fail("fullAccess", "the full-permission command did not write outside as the user: " + result.getText());
+                return;
+            }
+        } finally { signal.cancel(); }
+        // Timeout still works on the same run entry.
+        CancelSignal timeoutSignal = new CancelSignal();
+        try {
+            ToolExecution timed = shell(room, timeoutSignal, room.work, () -> List.of("full"), List.of(full))
+                    .executeWithOutcome(new JSONObject().put("command", "printf full-timeout; sleep 5")
+                            .put("timeoutSeconds", 1).toString());
+            if (timed.getStatus() != ToolExecution.Status.FAILED || !"timeout".equals(timed.getErrorCode())
+                    || !"full-timeout".equals(new JSONObject(timed.getText()).optString("output"))) {
+                fail("fullAccess", "the full-permission command did not time out with bounded output: " + timed.getText());
+                return;
+            }
+        } finally { timeoutSignal.cancel(); }
+        // Cancellation still stops the whole process tree and keeps prior output.
+        CancelSignal cancelSignal = new CancelSignal();
+        File pidFile = new File(room.work, "full-pid");
+        File lateFile = new File(room.work, "full-late");
+        pidFile.delete(); lateFile.delete();
+        WorkspaceBash cancelling = shell(room, cancelSignal, room.work, () -> List.of("full"), List.of(full));
+        AtomicReference<ToolExecution> outcome = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                outcome.set(cancelling.executeWithOutcome(new JSONObject()
+                        .put("command", "printf full-cancel; echo $$ > " + shellPath(pidFile)
+                                + "; sleep 31337; printf late > " + shellPath(lateFile))
+                        .put("timeoutSeconds", 60).toString()));
+            } catch (Throwable thrown) { error.set(thrown); }
+        }, "host-command-full-cancel");
+        try {
+            worker.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!pidFile.isFile() && worker.isAlive() && System.nanoTime() < deadline) Thread.sleep(20);
+            if (!pidFile.isFile()) { fail("fullAccess", "the full-permission command never wrote its pid"); return; }
+            long pid = Long.parseLong(Files.readString(pidFile.toPath(), StandardCharsets.UTF_8).trim());
+            cancelSignal.cancel();
+            worker.join(20000);
+            if (worker.isAlive()) { fail("fullAccess", "the full-permission command did not return after cancellation"); return; }
+            WorkspaceCommandCancelled cancelled = error.get() instanceof WorkspaceCommandCancelled
+                    ? (WorkspaceCommandCancelled) error.get() : null;
+            boolean stopped = cancelled != null || (outcome.get() != null
+                    && outcome.get().getStatus() == ToolExecution.Status.FAILED
+                    && "cancelled".equals(outcome.get().getErrorCode()));
+            String output = cancelled != null ? cancelled.getResult().getStdout()
+                    : outcome.get() == null ? "" : new JSONObject(outcome.get().getText()).optString("output", "");
+            if (!stopped || !"full-cancel".equals(output) || lateFile.exists()) {
+                fail("fullAccess", "the full-permission cancellation lost output or left its tree: " + output);
+                return;
+            }
+            long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
+            if (survivor(pid)) { fail("fullAccess", "a full-permission process survived cancellation"); return; }
+        } finally { cancelSignal.cancel(); }
+        pass("fullAccess");
+    }
+
+    /** .git protection allows commits/branches/gc, blocks removing .git while on, and allows removal when off. */
+    private void gitProtectionAllowsCommitsAndBlocksRemoval() throws Exception {
+        Room room = room("git-protection");
+        // Create a real repository before enabling protection.
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, false),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        ToolExecution init = runProtected(room, false, "git init -q; printf 'one\\n' > a.txt; git add a.txt; "
+                + "git -c user.name=Contract -c user.email=contract@example.invalid commit -q -m initial", 60);
+        if (init.getStatus() != ToolExecution.Status.SUCCEEDED || !new File(room.workspace, ".git").isDirectory()) {
+            fail("gitProtection", "could not create the fixture repository: " + init.getText());
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, true),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        ToolExecution normal = runProtected(room, true, "printf 'two\\n' >> a.txt; git add a.txt; "
+                + "git -c user.name=Contract -c user.email=contract@example.invalid commit -q -m second; "
+                + "git branch feature; git checkout -q feature; printf 'three\\n' > b.txt; git add b.txt; "
+                + "git -c user.name=Contract -c user.email=contract@example.invalid commit -q -m third; "
+                + "git checkout -q -; git gc -q --prune=now; git branch --list feature; git log --all --oneline -3", 90);
+        if (normal.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(normal.getText()).getString("output").contains("third")
+                || !new JSONObject(normal.getText()).getString("output").contains("feature")) {
+            fail("gitProtection", "commit, branch switch or gc failed with protection on: " + normal.getText());
+            return;
+        }
+        ToolExecution remove = runProtected(room, true, "rm -rf .git", 20);
+        if (remove.getStatus() == ToolExecution.Status.SUCCEEDED || !new File(room.workspace, ".git").isDirectory()) {
+            fail("gitProtection", "rm -rf .git succeeded or removed the protected directory: " + remove.getText());
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, false),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        ToolExecution removed = runProtected(room, false, "rm -rf .git; test ! -e .git && echo REMOVED", 20);
+        if (removed.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(removed.getText()).getString("output").contains("REMOVED")
+                || new File(room.workspace, ".git").exists()) {
+            fail("gitProtection", "turning protection off did not allow removing .git: " + removed.getText());
+            return;
+        }
+        pass("gitProtection");
+    }
+
+    private ToolExecution runProtected(Room room, boolean protectGit, String command, int timeoutSeconds) throws Exception {
+        CancelSignal signal = new CancelSignal();
+        WorkspaceShellMount mount = new WorkspaceShellMount(room.workspace.toPath(), WorkspacePermission.WRITE,
+                protectGit, Collections.emptyList(), "repo");
+        try {
+            return shell(room, signal, room.work, () -> List.of("repo"), List.of(mount))
+                    .executeWithOutcome(new JSONObject().put("command", command)
+                            .put("timeoutSeconds", timeoutSeconds).toString());
+        } finally { signal.cancel(); }
+    }
+
+    /** After a root is revoked, a token still naming it cannot write any existing or new child. */
+    private void revokedRootCannotWriteAnyChild() throws Exception {
+        if (!windows) { skip("revokedSubtree"); return; }
+        Room room = room("revoked-subtree");
+        authorize(room, true);
+        ToolExecution seed = run(room, "printf old > existing.txt; mkdir -p dir/sub; printf deep > dir/sub/deep.txt; "
+                + "printf mid > dir/nested.txt", 20);
+        if (seed.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("revokedSubtree", "could not create the child files: " + seed.getText());
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        ToolExecution writes = run(room, "printf x >> existing.txt 2>/dev/null && echo W1; "
+                + "printf x >> dir/nested.txt 2>/dev/null && echo W2; "
+                + "printf x >> dir/sub/deep.txt 2>/dev/null && echo W3; "
+                + "mkdir dir/new 2>/dev/null && echo W4; "
+                + "printf x > new.txt 2>/dev/null && echo W5; true", 20);
+        if (writes.getStatus() != ToolExecution.Status.SUCCEEDED
+                || new JSONObject(writes.getText()).getString("output").matches("(?s).*W[1-5].*")) {
+            fail("revokedSubtree", "a revoked root still wrote a child: " + writes.getText());
+            return;
+        }
+        for (String[] pair : List.of(new String[]{"existing.txt", "old"}, new String[]{"dir/nested.txt", "mid"},
+                new String[]{"dir/sub/deep.txt", "deep"})) {
+            File file = new File(room.workspace, pair[0]);
+            String body = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+            if (!pair[1].equals(body)) {
+                fail("revokedSubtree", "a child file changed after revocation: " + pair[0] + "=" + body);
+                return;
+            }
+        }
+        if (new File(room.workspace, "new.txt").exists() || new File(room.workspace, "dir/new").exists()) {
+            fail("revokedSubtree", "a revoked root created a new child entry");
+            return;
+        }
+        pass("revokedSubtree");
     }
 
     /**
@@ -740,17 +919,19 @@ public final class HostCommandContract {
             if (!readOnly.mkdirs() && !readOnly.isDirectory()) throw new IOException("cannot create " + readOnly);
             Files.writeString(new File(readOnly, "readable.txt").toPath(), "readable", StandardCharsets.UTF_8);
             List<String> before = posix(readOnly);
-            String throughParent = "/workspace/" + inner + "/through-parent.txt";
-            WorkspaceShellMount outer = new WorkspaceShellMount(writableRoot.toPath(), true, List.of(readOnly.toPath()), "outer");
-            WorkspaceShellMount nested = new WorkspaceShellMount(readOnly.toPath(), false, Collections.emptyList(), "inner");
+            File throughParent = new File(readOnly, "through-parent.txt");
+            WorkspaceShellMount outer = new WorkspaceShellMount(writableRoot.toPath(), WorkspacePermission.WRITE, true,
+                    List.of(readOnly.toPath()), "outer");
+            WorkspaceShellMount nested = new WorkspaceShellMount(readOnly.toPath(), WorkspacePermission.READ, true,
+                    Collections.emptyList(), "inner");
             CancelSignal signal = new CancelSignal();
             ToolExecution result;
             try {
                 result = shell(room, signal, writableRoot, () -> List.of("outer", "inner"), List.of(outer, nested))
                         .executeWithOutcome(new JSONObject().put("command",
-                                "printf ok > /workspace/new.txt; cat /workspace-also/inner/readable.txt; "
-                                        + "printf bad > /workspace-also/inner/blocked.txt 2>/dev/null && echo WROTE || echo DENIED; "
-                                        + "printf bad > " + throughParent + " 2>/dev/null && echo WROTE2 || echo DENIED2")
+                                "printf ok > " + shellPath(new File(writableRoot, "new.txt")) + "; cat " + shellPath(new File(readOnly, "readable.txt")) + "; "
+                                        + "printf bad > " + shellPath(new File(readOnly, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED; "
+                                        + "printf bad > " + shellPath(throughParent) + " 2>/dev/null && echo WROTE2 || echo DENIED2")
                                 .put("timeoutSeconds", 20).toString());
             } finally { signal.cancel(); }
             if (!nestedChecks("nestedReadOnly", result, writableRoot, readOnly, "readable", "DENIED2")) return;
@@ -763,7 +944,7 @@ public final class HostCommandContract {
                 return;
             }
             File after = new File(readOnly, "after.txt");
-            ToolExecution again = run(room, "printf after > /workspace/" + inner + "/after.txt", 20);
+            ToolExecution again = run(room, "printf after > " + shellPath(after), 20);
             if (again.getStatus() != ToolExecution.Status.SUCCEEDED || !after.isFile()) {
                 fail("nestedReadOnly", "the root did not become writable again: " + again.getText());
                 return;
@@ -896,8 +1077,12 @@ public final class HostCommandContract {
 
     private static final class RootSpec {
         final File path;
-        final boolean writable;
-        RootSpec(File path, boolean writable) { this.path = path; this.writable = writable; }
+        final WorkspacePermission access;
+        final boolean protectGit;
+        RootSpec(File path, boolean writable) { this(path, writable ? WorkspacePermission.WRITE : WorkspacePermission.READ, true); }
+        RootSpec(File path, WorkspacePermission access, boolean protectGit) {
+            this.path = path; this.access = access; this.protectGit = protectGit;
+        }
     }
 
     private void authorize(Room room, boolean workspaceWritable) throws Exception {
@@ -912,7 +1097,7 @@ public final class HostCommandContract {
         if (!windows) return;
         long began = System.nanoTime();
         List<AuthorizedRoot> authorized = new ArrayList<>();
-        for (RootSpec root : roots) authorized.add(new AuthorizedRoot(root.path, root.writable));
+        for (RootSpec root : roots) authorized.add(new AuthorizedRoot(root.path, root.access, root.protectGit));
         sandbox(room).reconcile(authorized, privatePaths);
         System.out.println("     reconcile: " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) + " ms");
     }
@@ -925,7 +1110,7 @@ public final class HostCommandContract {
     private Reconciled reconcileResult(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
         JSONArray rows = new JSONArray();
         for (RootSpec root : roots) rows.put(new JSONObject().put("path", root.path.getCanonicalPath())
-                .put("writable", root.writable));
+                .put("writable", root.access.getWritable()).put("protectGit", root.protectGit));
         JSONArray holes = new JSONArray();
         for (File path : privatePaths) holes.put(path.getCanonicalPath());
         JSONObject request = new JSONObject().put("op", "reconcile")
@@ -1168,8 +1353,7 @@ public final class HostCommandContract {
             (policy, argv, card) -> windows
                 ? SandboxWire.INSTANCE.windows(policy, argv, card)
                 : SandboxWire.INSTANCE.linux(policy, argv, card));
-        @Override public boolean getReadsRestricted() { return !windows; }
-        @Override public String commandDirectory(File hostDirectory) { return windows ? hostDirectory.getPath() : "/workspace"; }
+        @Override public String commandDirectory(File hostDirectory) { return hostDirectory.getPath(); }
         @Override public void reconcile(List<AuthorizedRoot> authorized, List<? extends File> protectedRoots) { }
         @Override public SandboxResult run(SandboxPolicy policy, List<String> argv, CancelSignal signal,
                                            SandboxCardChannel channel, Function0<Unit> stillAuthorized) {

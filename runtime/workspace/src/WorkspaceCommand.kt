@@ -3,7 +3,7 @@ package com.mindtravel.reduction.runtime.workspace
 import java.io.File
 import java.util.concurrent.CancellationException
 
-data class WorkspaceCommandMount(val directory: File, val writable: Boolean)
+data class WorkspaceCommandMount(val directory: File, val writable: Boolean, val protectGit: Boolean = true)
 
 /** Approved mounts and environment, with a live authorization check supplied by the caller. */
 data class WorkspaceCommandAccess(
@@ -14,6 +14,8 @@ data class WorkspaceCommandAccess(
     val stateRoot: File? = null,
     /** The folder whose path names the stable sandbox identity (the ticket's primary workspace). */
     val identityRoot: File? = null,
+    /** The ticket's primary workspace is full-permission; keep the same run entry without restrictions. */
+    val fullAccess: Boolean = false,
     val checkCurrent: () -> Unit,
 )
 

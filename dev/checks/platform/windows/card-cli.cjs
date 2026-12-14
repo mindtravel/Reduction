@@ -125,7 +125,7 @@ module.exports = async function verifyCardCli(temp, open) {
   try {
     host=await open(profile);
     const settings=JSON.parse(await host.call('loadSettings',[]));
-    Object.assign(settings,{autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'cli',path:workspace,writable:false}]});
+    Object.assign(settings,{autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'cli',path:workspace,access:'read'}]});
     for(const role of Object.values(settings.roleModels)){
       role.plugin='deepseek';role.deepseek={model:'cli-fixture',baseUrl:'http://127.0.0.1:'+model.address().port+'/v1',key:'fixture-only'};
     }

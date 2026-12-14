@@ -384,7 +384,7 @@ class AppCore private constructor(private val context: Context) {
         context.assets.open("skin-catalog.json").use(com.mindtravel.reduction.plugin.standard.settings.InstalledSkins::read)
     }
     private val launcherSkinIcon by lazy { LauncherSkinIcon(context) }
-    internal val petGestures = PetGestures(context)
+    internal val petGestures = PetGestures()
 
     /** The pet that floats over other apps once the system allows drawing over them. */
     val petOverlay: PetOverlay by lazy {
@@ -417,6 +417,20 @@ class AppCore private constructor(private val context: Context) {
             override fun cancelRecording(id: String) = recording.cancelRecording(id)
             override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]")
             override fun sendText(text: String) = conversation.submit(text)
+            override fun tidy(text: String, done: (Result<String>) -> Unit) {
+                scope.launch(Dispatchers.IO) {
+                    val result = runCatching {
+                        com.mindtravel.reduction.runtime.model.tidyDictation(
+                            routingGateway,
+                            settingsRepository.load(),
+                            com.mindtravel.reduction.plugin.skill.PromptPack.resource(
+                                com.mindtravel.reduction.runtime.model.DICTATION_PROMPT_ID).body,
+                            text
+                        )
+                    }
+                    scope.launch { done(result) }
+                }
+            }
         }
         val skin = installedSkins.petAppearance(personalStore.preferences().skin)
         PetOverlay(context, host, skin, petGestures::action).also {

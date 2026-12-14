@@ -163,7 +163,7 @@ async function main() {
     const directories = await Promise.all(Object.keys(permissions).map(async projectId => {
       const folder = path.join(profile, projectId);
       await fs.mkdir(folder);
-      return {projectId, path:folder, writable:false};
+      return {projectId, path:folder, access:'read'};
     }));
     server = http.createServer(async (request, response) => {
       try {

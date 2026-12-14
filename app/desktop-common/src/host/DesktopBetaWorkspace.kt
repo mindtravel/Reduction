@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktopcommon.host
 
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import java.io.File
 import java.nio.file.Files
@@ -16,7 +17,7 @@ class DesktopBetaWorkspace(data: File) {
     private val dataRoot = data.canonicalFile
     val stateDirectory: File = File(dataRoot, "native-runtime/superagent-beta")
     val root: File = File(stateDirectory, "workspace")
-    private val directory = AgentDirectory(root.path, writable = true, projectId = ID)
+    private val directory = AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = ID)
 
     val id get() = ID
 

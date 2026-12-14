@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.TaskHarness
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
@@ -101,7 +103,7 @@ class SuperAgentBetaIsolationTest {
         private val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         private val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            agentDirectories = listOf(AgentDirectory(user.path, access = WorkspacePermission.WRITE, projectId = "demo")),
             roleModels = RoleModels(profile, profile, profile))
         private val settingsGateway = TestSettingsGateway(settings)
         private val emitter = TestEventSink()

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -95,7 +97,7 @@ class BetaConversationIntegrationTest {
         val profile = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            agentDirectories = listOf(AgentDirectory(user.path, access = WorkspacePermission.WRITE, projectId = "demo")),
             roleModels = RoleModels(profile, profile, profile))
         val owner = owner(data, config, user, settings, store, gateway)
         try {
@@ -129,7 +131,7 @@ class BetaConversationIntegrationTest {
             "https://fixture.invalid/v1", "main", "fixture-key")))
         val unconfigured = RoleModelProfile("deepseek", emptyMap())
         val settings = AppSettings(
-            agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
+            agentDirectories = listOf(AgentDirectory(user.path, access = WorkspacePermission.WRITE, projectId = "demo")),
             roleModels = RoleModels(unconfigured, assistant, unconfigured))
         val gateway = Gateway()
         val owner = owner(data, config, user, settings, store, gateway)

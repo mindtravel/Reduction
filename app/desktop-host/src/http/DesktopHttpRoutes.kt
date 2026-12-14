@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.runtime.api.pc.PhoneUpdateRoutes
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
@@ -144,7 +143,7 @@ internal class DesktopHttpRoutes(
     fun handlePhone(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
         val headers = exchange.requestHeaders
-        if (!exchange.remoteAddress.address.isLoopbackAddress || path !in phonePaths() ||
+        if (!exchange.remoteAddress.address.isLoopbackAddress || !phoneRoutes.isPhonePath(path) ||
             headers["Host"]?.size != 1 || (headers["Origin"]?.size ?: 0) > 1 ||
             !LocalOrigin.allows(exchange.localAddress.port, headers.getFirst("Host"), headers.getFirst("Origin"))) {
             replyJson(exchange, 404, "{}"); return
@@ -159,9 +158,6 @@ internal class DesktopHttpRoutes(
         if (!phoneRoutes.isPhonePath(path)) return null
         return phoneRoutes.handle(method, path, query, headers, body, fromRelay = true)
     }
-
-    private fun phonePaths(): Set<String> = setOf("/personal/health", "/personal/pair", "/personal/join",
-        "/personal/exchange", "/personal/parts", "/control/exchange") + PhoneUpdateRoutes.paths
 
     fun handle(exchange: HttpExchange, listenerPort: Int = port) {
         val headers=exchange.requestHeaders
@@ -438,6 +434,7 @@ internal class DesktopHttpRoutes(
                 val args = JSONObject(String(raw, Charsets.UTF_8))
                 val result: Any = when (action) {
                     "mcp-account" -> toolPlugins.account(args)
+                    "mcp-key" -> synchronized(toolPlugins) { toolPlugins.mcpKey(args) }
                     "tool-plugins" -> synchronized(toolPlugins) {
                         if (args.optString("action") == "gaze-module") {
                             val entry = toolPlugins.packages.active("gaze")

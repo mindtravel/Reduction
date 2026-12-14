@@ -10,13 +10,15 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 import {repositoryRoot} from '../../../support/repository.cjs';
 
 // Host data only: this fixture must never create or replace app UI.
-// The catalog-v2/service-settings APIs are proposed in plugin-pages.md, not existing capabilities.
+// The catalog-v2/service-settings APIs and the three plugin pages are future goals in plugin-pages.md, not existing capabilities.
+// Current top-level settings tabs stay 常规 / 插件 / 作者.
 const root=repositoryRoot(import.meta.url);
 const doc='docs/plugin/standard/settings/plugin-pages.md';
 const labels={PP01:'展开读取配置',PP02:'读到当前绑定',PP03:'读取失败',PP04:'重试读取',PP05:'编辑当前服务',
  PP06:'切页再返回保稿',PP07:'迟到列表不覆盖草稿',PP08:'提交当前草稿',PP09:'匹配回执确认保存',
  PP10:'失败或冲突保稿',PP11:'明确放弃修改',PP12:'折叠配置',PP13:'新编辑隔离旧保存回执'};
 const titles={official:'官方插件',extra:'额外插件',hardware:'硬件适配'};
+const currentTitles=['常规','插件','作者'];
 const sourceFiles=[doc,'plugin/standard/settings/ui/settings-pages.js','plugin/standard/settings/ui/tool-plugins.js',
  'plugin/standard/settings/ui/settings-pages.css','plugin/standard/ui/resources/css/text-field.css',
  'plugin/standard/ui/resources/js/core/appearance.js','plugin/standard/ui/resources/js/core/bridge-contract.js',
@@ -112,7 +114,6 @@ function installHost({settings,skin,desktop,activity}) {
   publicCardPrivacy:()=> 'redact-private',capabilitySettings:raw=>JSON.stringify(catalog(JSON.parse(raw))),
   serviceSettings:raw=>JSON.stringify(service(JSON.parse(raw))),
   mikaPhoneSettings:()=>JSON.stringify({enabled:false,configured:false,baseUrl:''}),
-  getPetLongPressSettings:()=> '{"selected":"","options":[]}',
   taskRead:(id)=>setTimeout(()=>window.Native?.onTaskRead(id,'{"value":[]}'),0)};
  if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{state.media++;return Promise.reject(Error('Real media is prohibited in this fixture'));};
  localStorage.setItem('reduction.skin',skin);localStorage.setItem('reduction.lang','zh');
@@ -163,14 +164,19 @@ async function noSideEffects(page){const host=await fixture(page);assert.equal(h
  assert.equal(host.calls.filter(c=>c.kind==='service'&&!['read','save'].includes(c.action)).length,0,'Navigation/configuration must not test services or connect Realtime');assert.deepEqual(page.previewErrors,[]);}
 async function threePages(page,result){
  result.actualTabs=await page.$$eval('#settingsSheet [role="tab"]',nodes=>nodes.map(n=>n.textContent.trim()));
- for(const [id,title]of Object.entries(titles)){
-  assert.equal(result.actualTabs.filter(t=>t===title).length,1,'Expected independent top-level page '+title+'; actual '+result.actualTabs.join(' / '));
-  await selectPage(page,id);
+ assert.deepEqual(result.actualTabs,currentTitles,'设置页先保持现状：常规 / 插件 / 作者；三页是以后的目标');
+ for(const title of currentTitles){
+  const selector=await page.$$eval('#settingsSheet [role="tab"]',(tabs,title)=>{
+   const tab=tabs.find(t=>t.textContent.trim()===title);return tab?'#'+tab.id:null;
+  },title);assert(selector,'Missing top-level tab '+title);await page.click(selector);
   assert.equal(await page.$$eval('#settingsSheet [role="tabpanel"]',panels=>panels.filter(p=>!p.hidden&&p.getClientRects().length).length),1,'One visible panel');
-  assert.match(await page.$eval('[data-plugin-page="'+id+'"] h2',n=>n.textContent),new RegExp(title));
+  const panel=await page.$eval(selector,tab=>tab.getAttribute('aria-controls'));
+  assert(panel,'Tab controls a panel');assert.equal(await page.$eval('#'+panel,n=>n.hidden),false,'Selected tab shows its panel');
  }
 }
 async function layout(page,width,result){
+ if(!Object.values(titles).every(title=>result.actualTabs.includes(title)))
+  throw new Error('三页（官方插件 / 额外插件 / 硬件适配）是以后的目标；当前顶层是「常规 / 插件 / 作者」，见 docs/plugin/standard/settings/plugin-pages.md');
  for(const [id,expected]of Object.entries({official:['fixture-services'],extra:['fixture-extra'],hardware:['fixture-microphone','fixture-extra-device']})){
   await selectPage(page,id);
   await page.waitForSelector('[data-plugin-page="'+id+'"] [data-tool-plugin="'+expected[0]+'"]',{visible:true});await waitCatalog(page,id);

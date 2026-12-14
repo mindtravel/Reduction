@@ -167,9 +167,25 @@ export function bindToolPlugins(section, research, desktop) {
   const retry = section.querySelector('[data-retry-plugins]');
   const desktopPanel = desktop && window.chrome?.webview;
   const rows = new Map();
+  const choiceGroups = new Map();
   let busy = false;
   let known = false;
   let gazeStatus;
+
+  function choiceGroup(item) {
+    if (!item.exclusiveGroup || item.kind === 'agent' || item.sharedOnly) return null;
+    const section = groups.get(catalogGroup(item));
+    const key = catalogGroup(item) + '::' + item.exclusiveGroup;
+    let container = choiceGroups.get(key);
+    if (!container) {
+      container = element('fieldset', 'catalog-choice-group');
+      container.dataset.exclusiveGroup = item.exclusiveGroup;
+      container.setAttribute('role', 'radiogroup');
+      section.append(container);
+      choiceGroups.set(key, container);
+    }
+    return container;
+  }
 
   async function readOrUpdate(change) {
     if (!desktop) {
@@ -370,6 +386,62 @@ export function bindToolPlugins(section, research, desktop) {
     paint();
   }
 
+  function bindKey(card, info, row, item) {
+    const status = element('p','catalog-description mcp-key-status', item.keyConfigured ? '密钥已保存' : '需要填写密钥');
+    status.setAttribute('role','status');
+    card.append(status);
+    info.classList.add('plugin-config');
+    const form = element('form','settings-fields mcp-key-form');
+    const field = element('label','field settings-wide');
+    field.append(element('span','','服务密钥'));
+    const input = element('input');
+    input.type = 'password';
+    input.name = 'key';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = item.keyConfigured ? '已保存，留空保留' : '填写密钥';
+    field.append(input);
+    const actions = element('div','settings-wide settings-actions');
+    const save = element('button','secondary-btn','保存密钥');
+    save.type = 'submit';
+    const clear = element('button','text-btn','清除密钥');
+    clear.type = 'button';
+    clear.hidden = !item.keyConfigured;
+    actions.append(save,clear);
+    form.append(field,actions);
+    info.append(form);
+    row.keyForm = {input,save,clear,status};
+    form.onsubmit = event => {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (!value) { status.textContent = '请填写密钥'; return; }
+      void updateKey(row,{action:'save',id:item.id,key:value});
+    };
+    clear.onclick = () => void updateKey(row,{action:'clear',id:item.id});
+  }
+
+  async function updateKey(row, change) {
+    if (busy) return;
+    busy = true;
+    controls();
+    try {
+      const response = await fetch('/chief/mcp-key', {
+        method:'POST', cache:'no-store', headers:{'Content-Type':'application/json','X-Reduction':'1'},
+        body:JSON.stringify(change)
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({}));
+        throw Error(failure.error || '密钥保存失败');
+      }
+      render(await readOrUpdate());
+    } catch (error) {
+      row.keyForm.status.textContent = error.message || '密钥保存失败';
+    } finally {
+      busy = false;
+      controls();
+    }
+  }
+
   function makeRow(item) {
     const credentials = desktop && item.id === 'alphaxiv' && research;
     const card = credentials || element('section', 'catalog-card');
@@ -440,49 +512,64 @@ export function bindToolPlugins(section, research, desktop) {
     } else if (desktop && item.mcp && item.accountMode) {
       bindAccount(info,row,item);
     }
-    const selectionSwitch = item.exclusiveGroup && item.kind !== 'agent' || item.package || item.mika ||
-      item.kind === 'privacy' && !item.builtIn;
-    if (!item.readOnly && !item.builtIn && !item.sharedOnly && selectionSwitch &&
-        (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
-      row.toggle = element('button','catalog-action tool-plugin-switch');
-      row.toggle.type = 'button';
-      row.toggle.setAttribute('role','switch');
-      row.toggle.onclick = () => item.mika ? updateMika(row, {action:'toggle', enabled:!row.enabled})
-        : update({id:item.id, enabled:!row.enabled, ...(item.package ? {manifestDigest:item.manifestDigest} : {})});
-      actions.append(row.toggle);
-      if (item.package) {
-        const remove = element('button','catalog-action','卸载');
-        remove.type = 'button';
-        remove.onclick = () => { if (window.confirm('卸载 ' + item.name + '？')) update({action:'uninstall',id:item.id}); };
-        actions.append(remove);
-        if (item.exclusiveGroup) {
-          row.revoke = element('button','catalog-action','撤销本机授权');
-          row.revoke.type = 'button';
-          row.revoke.onclick = () => update({id:item.id,enabled:false,manifestDigest:item.manifestDigest});
-          actions.append(row.revoke);
-        }
+    if (desktop && item.mcp && item.installed === true && item.keyRequired) {
+      bindKey(card, info, row, item);
+    }
+    if (item.exclusiveGroup && item.kind !== 'agent' && !item.sharedOnly) {
+      row.radio = element('input','catalog-choice-radio');
+      row.radio.type = 'radio';
+      row.radio.name = 'plugin-exclusive:' + item.exclusiveGroup;
+      row.radio.value = item.id;
+      row.radio.setAttribute('aria-label', item.name);
+      row.radio.onchange = () => {
+        if (row.radio.checked) update({id:item.id, enabled:true,
+          ...(item.package ? {manifestDigest:item.manifestDigest} : {})});
+      };
+      actions.append(row.radio);
+    } else {
+      const selectionSwitch = item.package || item.mika || item.kind === 'privacy' && !item.builtIn;
+      if (!item.readOnly && !item.builtIn && !item.sharedOnly && selectionSwitch &&
+          (desktop || item.package || item.local || item.mika)) {
+        row.toggle = element('button','catalog-action tool-plugin-switch');
+        row.toggle.type = 'button';
+        row.toggle.setAttribute('role','switch');
+        row.toggle.onclick = () => item.mika ? updateMika(row, {action:'toggle', enabled:!row.enabled})
+          : update({id:item.id, enabled:!row.enabled, ...(item.package ? {manifestDigest:item.manifestDigest} : {})});
+        actions.append(row.toggle);
       }
-      if (item.kind === 'device' && item.exclusiveGroup === 'gaze') {
-        if (desktopPanel) {
-          const camera = element('button', 'catalog-action', '摄像头调试');
-          camera.type = 'button';
-          camera.onclick = () => document.querySelector('[aria-controls="cameraDebugSettings"]')?.click();
-          actions.append(camera);
-          row.camera = camera;
-        }
-        row.runtime = element('p', 'catalog-description gaze-plugin-status');
-        row.runtime.hidden = true;
-        row.runtime.setAttribute('role', 'status');
-        if (desktopPanel && item.deviceProvider === 'native-gaze') {
-          row.setup = element('button', 'catalog-action gaze-plugin-setup', '安装运行环境');
-          row.setup.type = 'button';
-          row.setup.hidden = true;
-          row.setup.setAttribute('aria-label', '安装 ' + item.name + ' 运行环境');
-          row.setup.onclick = () => desktopPanel.postMessage('gaze:setup:' + item.id);
-          actions.append(row.setup);
-        }
-        card.append(row.runtime);
+    }
+    if (item.package && !item.sharedOnly) {
+      const remove = element('button','catalog-action','卸载');
+      remove.type = 'button';
+      remove.onclick = () => { if (window.confirm('卸载 ' + item.name + '？')) update({action:'uninstall',id:item.id}); };
+      actions.append(remove);
+      if (item.exclusiveGroup) {
+        row.revoke = element('button','catalog-action','撤销本机授权');
+        row.revoke.type = 'button';
+        row.revoke.onclick = () => update({id:item.id,enabled:false,manifestDigest:item.manifestDigest});
+        actions.append(row.revoke);
       }
+    }
+    if (item.kind === 'device' && item.cameraDebug === true) {
+      if (desktopPanel) {
+        const camera = element('button', 'catalog-action', '摄像头调试');
+        camera.type = 'button';
+        camera.onclick = () => document.querySelector('[aria-controls="cameraDebugSettings"]')?.click();
+        actions.append(camera);
+        row.camera = camera;
+      }
+      row.runtime = element('p', 'catalog-description gaze-plugin-status');
+      row.runtime.hidden = true;
+      row.runtime.setAttribute('role', 'status');
+      if (desktopPanel && item.deviceProvider === 'native-gaze') {
+        row.setup = element('button', 'catalog-action gaze-plugin-setup', '安装运行环境');
+        row.setup.type = 'button';
+        row.setup.hidden = true;
+        row.setup.setAttribute('aria-label', '安装 ' + item.name + ' 运行环境');
+        row.setup.onclick = () => desktopPanel.postMessage('gaze:setup:' + item.id);
+        actions.append(row.setup);
+      }
+      card.append(row.runtime);
     }
     if (desktop && item.id === 'pen-input' && typeof item.autoStart === 'boolean') {
       const label = element('label','switch-row');
@@ -513,13 +600,17 @@ export function bindToolPlugins(section, research, desktop) {
         actions.append(forget);
       }
     }
-    groups.get(catalogGroup(item)).append(card);
+    (choiceGroup(item) || groups.get(catalogGroup(item))).append(card);
     return row;
   }
 
   function controls() {
     retry.disabled = busy;
     for (const row of rows.values()) {
+      if (row.radio) {
+        row.radio.disabled = busy || !known || row.sharedOnly;
+        if (!busy && known) row.radio.checked = row.enabled;
+      }
       if (row.toggle) {
         row.toggle.disabled = busy || !known || (row.kind === 'privacy' && !row.packaged || row.requiredSelection || row.id?.startsWith('system-')) && row.enabled;
         if (row.mikaForm) {
@@ -544,6 +635,10 @@ export function bindToolPlugins(section, research, desktop) {
         row.install.disabled = busy || !known;
         if (busy && row.install.textContent === '安装') row.install.textContent = '正在安装…';
         else if (!busy && row.install.textContent === '正在安装…') row.install.textContent = '安装';
+      }
+      if (row.keyForm) {
+        row.keyForm.input.disabled = row.keyForm.save.disabled = busy || !known;
+        row.keyForm.clear.disabled = busy || !known || row.keyForm.clear.hidden;
       }
       if (row.camera) row.camera.hidden = !known || !row.enabled;
       if (row.autoStartInput) {
@@ -574,8 +669,8 @@ export function bindToolPlugins(section, research, desktop) {
     for (const item of entries) {
       if (!desktop && item.local && ['microphone','recording-priority'].includes(item.deviceProvider)) continue;
       let row = rows.get(item.id);
-      const revision = [item.kind,Boolean(item.mcp),Boolean(item.installed),item.accountMode || '',item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
-        Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability)].join('|');
+      const revision = [item.kind,Boolean(item.mcp),Boolean(item.installed),item.accountMode || '',Boolean(item.keyRequired),Boolean(item.keyConfigured),item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
+        Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability),item.exclusiveGroup || '',Boolean(item.cameraDebug)].join('|');
       if (row && revision !== row.revision) { row.card.remove(); rows.delete(item.id); row = null; }
       row ??= makeRow(item);
       row.revision = revision;
@@ -593,7 +688,13 @@ export function bindToolPlugins(section, research, desktop) {
       row.id = item.id;
       if (row.icon.tagName !== 'IMG') row.icon.textContent = item.mark;
       if (row.toggle) row.toggle.setAttribute('aria-label', item.name+' 启用状态');
+      if (row.radio) row.radio.setAttribute('aria-label', item.name);
       row.enabled = item.enabled;
+      if (row.keyForm) {
+        row.keyForm.status.textContent = item.keyConfigured ? '密钥已保存' : '需要填写密钥';
+        row.keyForm.clear.hidden = !item.keyConfigured;
+        row.keyForm.input.placeholder = item.keyConfigured ? '已保存，留空保留' : '填写密钥';
+      }
       row.refreshAccount?.();
       row.autoStart = item.autoStart;
       if (item.mika) renderMika(row, item.mika);
@@ -603,6 +704,9 @@ export function bindToolPlugins(section, research, desktop) {
     }
     for (const [id,row] of rows) {
       if (!current.has(id)) { row.card.remove(); rows.delete(id); }
+    }
+    for (const [key, container] of choiceGroups) {
+      if (!container.querySelector('.catalog-card')) { container.remove(); choiceGroups.delete(key); }
     }
     known = true;
     if (desktop) {

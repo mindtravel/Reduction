@@ -111,7 +111,7 @@ try {
   host = await fixture.open(profile, library, env);
   const settings = JSON.parse(await host.call('loadSettings',[]));
   settings.opencodeEnabled = true;
-  settings.agentDirectories = [{projectId:project, path:workspace, writable:false}];
+  settings.agentDirectories = [{projectId:project, path:workspace, access:'read'}];
   assert(await settingsFixture.saveSettings(host.call.bind(host),settings));
   // The desktop integration suite seeds a synthetic human-owned order in this same table.
   const db = new DatabaseSync(database);
