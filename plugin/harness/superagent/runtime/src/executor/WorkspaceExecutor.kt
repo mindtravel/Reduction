@@ -110,6 +110,8 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
                             val brief=capped(ticket.execution?.assignment.orEmpty(),ASSIGNMENT_CHARS,"ticket/${ticket.id}/assignment")
                             if(brief.getString("text").isNotEmpty())text.put("assignment",brief.getString("text"))
                             if(brief.has("read"))text.put("assignment_chars",brief.getInt("chars")).put("assignment_read",brief.getString("read"))
+                            val deliverables=host.declaredDeliverables(ticket)
+                            if(deliverables.isNotEmpty())text.put("deliverables",JSONArray(deliverables))
                             if(card!=null)text.put("trigger",card)
                             val batch=ticket.origin.triggerIds.filter {it!=ticket.origin.triggerId}.mapNotNull(host.store.triggers::get).map(::batchLine)
                             if(batch.isNotEmpty())text.put("batch",JSONArray(batch))

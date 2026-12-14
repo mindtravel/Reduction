@@ -155,10 +155,12 @@ internal class DesktopSuperAgent(
         { beta.stateDirectory })
     /** One host-owned authorization sidecar per ticket; no second copy lives in the engine Ticket. */
     private val ticketGrants = TicketGrantStore(File(data, "native-runtime/ticket-grants.json"))
-    /** The ticket's workspaces live beside its grant in the same host-owned sidecar pattern. */
-    private val ticketWorkspaces = TicketWorkspaceStore(File(data, "native-runtime/ticket-workspaces.json"))
-    /** Workspaces staged by the route call before the engine creates the ticket and starts its worker. */
+    /** The ticket's workspaces and declared deliverable kinds live beside its grant in the same host-owned sidecar pattern. */
+    private val ticketWorkspaces = TicketListStore(File(data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
+    private val ticketDeliverables = TicketListStore(File(data, "native-runtime/ticket-deliverables.json"), "ticket-deliverables.json")
+    /** Accept fields staged by the route call before the engine creates the ticket and starts its worker. */
     private val pendingWorkspaces = ConcurrentHashMap<String, List<String>>()
+    private val pendingDeliverables = ConcurrentHashMap<String, List<String>>()
     /** Tickets created after this build started get a fresh allow-list; older ones keep the old gate. */
     private val grantsInstalledAt = java.time.Instant.now()
     private val workspaceAccessLock = Any()
@@ -184,6 +186,7 @@ internal class DesktopSuperAgent(
 
     /** What the host recorded for a ticket; null means no row was written. */
     internal fun ticketWorkspaceNames(ticketId: String): List<String>? = ticketWorkspaces.read(ticketId)
+    internal fun ticketDeclaredFormats(ticketId: String): List<String> = ticketDeliverables.read(ticketId).orEmpty()
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
     init { timer.scheduleWithFixedDelay({ runCatching {
@@ -302,6 +305,7 @@ internal class DesktopSuperAgent(
                 checkCurrent = ::checkBinding,
                 ticketGrant = { ticket -> ticketGrant(binding, ticket) },
                 ticketWorkspaces = { ticket -> ticketWorkspaces.read(ticket.id) ?: emptyList() },
+                ticketDeliverables = { ticket -> ticketDeclaredFormats(ticket.id) },
             ),
             sessions = WorkspaceHostSessions(
                 gateway = conversations.gateway,
@@ -324,8 +328,8 @@ internal class DesktopSuperAgent(
                 repository = repository,
                 toolFactory = factory,
                 cardId = { name -> cards.findCards(name).singleOrNull { it.name == name }?.id },
-                missingCardDelivery = { requests, ids ->
-                    missingCardDelivery(requests, ids, { storage.originals.card(CardId(it)) }, storage.originals::openOriginal)
+                missingCardDelivery = { declared, ids ->
+                    missingCardDelivery(declared, ids, { storage.originals.card(CardId(it)) }, storage.originals::openOriginal)
                 },
             ),
             diagnostics = WorkspaceHostDiagnostics(
@@ -344,6 +348,8 @@ internal class DesktopSuperAgent(
                             val staged = trigger?.let(pendingWorkspaces::remove)
                             // A new ticket that named no workspace records an empty list: unplaced, not old.
                             if (staged != null) ticketWorkspaces.write(id, staged)
+                            val stagedDeliverables = trigger?.let(pendingDeliverables::remove)
+                            if (stagedDeliverables != null) ticketDeliverables.write(id, stagedDeliverables)
                         }
                     }
                     tools.tasksChanged()
@@ -383,9 +389,11 @@ internal class DesktopSuperAgent(
                 wrap = { info, offered ->
                     val master = betaHarnessTools(info, offered)
                     if (info.role == SessionRole.orchestrator)
-                        TicketWorkspaceShelf(master, ::authorizedWorkspaces,
+                        TicketDispatchShelf(master, ::authorizedWorkspaces,
                             { id -> ticketWorkspaces.read(id) }, { id, value -> ticketWorkspaces.write(id, value) },
-                            { trigger, value -> pendingWorkspaces[trigger] = value })
+                            { trigger, value -> pendingWorkspaces[trigger] = value },
+                            { id, value -> ticketDeliverables.write(id, value) },
+                            { trigger, value -> pendingDeliverables[trigger] = value })
                     else master
                 },
             ),

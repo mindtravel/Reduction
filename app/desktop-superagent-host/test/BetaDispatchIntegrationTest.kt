@@ -167,6 +167,8 @@ class BetaDispatchIntegrationTest {
         @Volatile var scriptedTurn: ((JSONObject) -> MasterTurn?)? = null
         /** What the master writes on an accept's workspaces field; null omits it. */
         @Volatile var acceptWorkspaces: List<String>? = null
+        /** What the master declares on an accept's deliverables field; null omits it. */
+        @Volatile var acceptDeliverables: List<String>? = null
         /** What the master adds to a live ticket on a follow-up note. */
         @Volatile var followUpAddsWorkspaces: List<String>? = null
 
@@ -271,6 +273,9 @@ class BetaDispatchIntegrationTest {
                 .putOpt("worktree_name", "organize-cards".takeIf { "worktree_name" in routeFields })
                 .put("acknowledgement", "先给你一份整理清单。")
             acceptWorkspaces?.let { decision.put("workspaces", JSONArray(it)) }
+            acceptDeliverables?.takeIf { "deliverables" in routeFields }?.let {
+                decision.put("deliverables", JSONArray(it))
+            }
             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route",
                 JSONObject().put("decisions", JSONArray().put(decision)).toString()))
         }

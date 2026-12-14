@@ -1,32 +1,10 @@
-// Read the slide data only. Never evaluate a drawing function in the card host.
-function decode(html) {
-  const header = /\bconst\s+slides\s*=\s*(?=\[)/g;
-  if (!header.test(html)) throw Error('没有找到可编辑的分页数据');
-  const start = header.lastIndex;
-  const end = html.indexOf('\n', start);
-  const data = html.slice(start, end < 0 ? undefined : end).match(/^(\[.*\])\s*;/);
-  if (!data) throw Error('不支持这种演示格式');
-  const slides = JSON.parse(data[1]);
-  if (!slides.length || !slides.every(s => typeof s?.draw === 'string')) throw Error('分页数据不完整');
-  return {slides, start, end:start+data[1].length};
-}
-
-function labels(draw) {
-  const tokens = [];
-  for (const match of draw.matchAll(/\b(?:node|label|paragraph)\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g)) {
-    const raw = match[1];
-    const start = match.index + match[0].length - raw.length;
-    const text = raw[0] === '"' ? JSON.parse(raw) : raw.slice(1,-1).replace(/\\(['\\])/g,'$1');
-    tokens.push({start,end:start+raw.length,text});
-  }
-  return tokens;
-}
+import {parseSlideDeck, slideLabels} from './slide-format.js';
 
 const valid = value => typeof value === 'string' && !!value.trim() && value.length <= 1024;
 
 export function openSlides(html, saved = []) {
-  const {slides,start,end} = decode(html);
-  const pages = slides.map(s=>labels(s.draw));
+  const {slides,start,end} = parseSlideDeck(html);
+  const pages = slides.map(s=>slideLabels(s.draw));
   let edits = new Map(), revision = 0;
   const undo = [], redo = [];
   function check({page,index,original}) {

@@ -12,7 +12,7 @@ const editorModules = new Set([
   'js/features/cards/image-edit.js', 'js/features/cards/image-paste.js', 'js/features/cards/attachment-insertion.js',
   'js/components/html/source.js', 'js/core/bridge.js', 'js/core/bridge-contract.js', 'js/core/pictures.js',
   'js/components/html/copy-targets.js',
-  'js/features/cards/card-lifecycle.js', 'js/ui/folder-row-decorations.js', 'js/features/cards/merge.js',
+  'js/features/cards/slide-format.js', 'js/features/cards/card-lifecycle.js', 'js/ui/folder-row-decorations.js', 'js/features/cards/merge.js',
   'js/core/card-media.js', 'js/features/cards/multilingual-pdf/pdf-card-protocol.js',
   'js/features/cards/multilingual-pdf/pdf-layout-blocks.js', 'js/features/cards/card-write.js',
   'js/features/cards/card-write-queue.js', 'js/features/cards/card-write-contract.js',

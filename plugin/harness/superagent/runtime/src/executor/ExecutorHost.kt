@@ -40,6 +40,7 @@ interface WorkspaceExecutorHost {
     fun closing(): Boolean
     fun paused(): Boolean
     fun environment(ticket: Ticket): Map<String,String>
+    fun declaredDeliverables(ticket: Ticket): List<String> = emptyList()
     fun sourceLink(trigger: Trigger): CompletionStage<Map<String,String>>
     fun repliedTo(trigger: Trigger): Trigger?
     /** Uses the main Session's real, durable relay queue and the upstream report projection. */

@@ -1,5 +1,6 @@
 import { releaseAttachment, stageOriginalAttachment } from '../attachment-insertion.js';
 import { cardMediaPath } from '../../../core/card-media.js';
+import { validBlock } from './pdf-layout-blocks.js';
 
 // Keep large page maps in ordinary CARD attachments, so the card body stays editable.
 export function storeTranslationParts(doc, reference, pages) {
@@ -51,10 +52,4 @@ export async function loadTranslationParts(links, reference, count) {
   }
   if (pages.length!==count) throw Error('译文页数与原件不匹配');
   return pages;
-}
-
-function validBlock(block) {
-  const rect = r => Array.isArray(r) && r.length===4 && r.every(n=>Number.isFinite(n)&&Math.abs(n)<3) && r[2]>0 && r[3]>0;
-  return block && typeof block.text==='string' && rect(block.box) && Array.isArray(block.masks) &&
-    block.masks.every(rect) && Number.isFinite(block.size) && block.size>0 && block.size<1;
 }
