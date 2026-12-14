@@ -163,6 +163,7 @@ class BetaDispatchIntegrationTest {
         /** A tool the master calls in its first round, with these arguments. */
         @Volatile var masterCallsFirst: Pair<String, String>? = null
         val workerGate = CountDownLatch(1)
+        @Volatile var workerHoldMillis: Long = 10_000
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var workerMalformedFirst = false
         @Volatile var workerFailure: Throwable? = null
@@ -249,7 +250,11 @@ class BetaDispatchIntegrationTest {
                 workerRequests += request.messages.joinToString("\n") { it.content.orEmpty() }
                 workerTools += request.tools.map { it.name }
                 request.messages.filter { it.role == Role.TOOL }.forEach { workerToolResults += it.content.orEmpty() }
-                runCatching { workerGate.await(10, TimeUnit.SECONDS) }
+                val holdUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(workerHoldMillis)
+                while (!workerGate.await(25, TimeUnit.MILLISECONDS)) {
+                    if (request.cancellation.isCancelled || System.nanoTime() >= holdUntil) break
+                }
+                request.cancellation.ensureActive()
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
                 val first = workerCallsFirst

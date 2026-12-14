@@ -46,7 +46,7 @@ internal class McpInstaller(
             val command = listOf(
                 powershellPath(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-File", File(paths.home, "install.ps1").path,
-                "-Home", paths.home.path,
+                "-HomeDir", paths.home.path,
                 "-AccountsRoot", paths.accounts.path,
                 "-AccountFolders", folders,
                 "-ProbePath", paths.probe.path,
