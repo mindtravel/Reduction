@@ -45,6 +45,8 @@ try {
         "-Duser.home=$work", '-cp', "$classes;$classpath", 'CardPackageCheck')
     & $java @javaArguments 2>&1 | Tee-Object -FilePath $log
     if ($LASTEXITCODE) { throw "CARD export matrix failed. See $log." }
+    & node (Join-Path $PSScriptRoot 'card-export-receipts.mjs') $log
+    if ($LASTEXITCODE) { throw 'CARD export receipt verification failed.' }
     $formats = @(Select-String -LiteralPath $log -Pattern '^PASS export (\w+) ' | ForEach-Object { $_.Matches[0].Groups[1].Value })
     $receipt = [ordered]@{
         formats = $formats

@@ -1,5 +1,5 @@
 {
-  "current": 12,
+  "current": 13,
   "legacy": [1, 2],
   "versions": {
     "1": ["web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility"],
@@ -11,6 +11,7 @@
     "7": ["preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply", "card-directory", "card-directory-workspaces", "dividers"],
     "8": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "card-directory", "card-directory-workspaces", "shared-model-settings", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply"],
     "11": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "optional-model-setup", "chat-diagnostics", "card-directory", "card-directory-workspaces", "card-folder-delete", "shared-model-settings", "voice-service-choice", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply"],
-    "12": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "optional-model-setup", "chat-diagnostics", "card-directory", "card-directory-workspaces", "card-folder-delete", "shared-model-settings", "voice-service-choice", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply", "waiting-questions"]
+    "12": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "optional-model-setup", "chat-diagnostics", "card-directory", "card-directory-workspaces", "card-folder-delete", "shared-model-settings", "voice-service-choice", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply", "waiting-questions"],
+    "13": ["preview", "web-contracts", "themed-controls", "dividers", "phone-connection", "chat-composer", "optional-model-setup", "chat-diagnostics", "card-directory", "card-directory-workspaces", "card-folder-delete", "shared-model-settings", "voice-service-choice", "mika-settings", "design", "accessibility", "card-render-performance", "pet-reply", "waiting-questions", "slide-editing", "slide-viewer", "slide-card", "arxiv-reading", "arxiv-reuse", "task-progress", "audio-status", "plugin-catalog", "phone-refresh-performance", "summary-render-performance"]
   }
 }

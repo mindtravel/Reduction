@@ -310,7 +310,7 @@ class Desktop(
     )
     private val cardSources = CardSources(File(configDir, "card-sources.json"))
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
-    private val cardJobs = CardModelJobs(cardSessions, settings::load)
+    private val cardJobs = CardModelJobs(cardSessions, settings::load) { id, result -> page.onCardJobDone(id, result) }
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
 
     private val workspacesOwner = TaskHarnessOwner<Unit, TaskHarness>(

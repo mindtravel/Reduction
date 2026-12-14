@@ -1,82 +1,7 @@
 import {openSlides} from './slide-editing.js';
 import {cardMediaPath} from '../../core/card-media.js';
-import {callBridge} from '../../core/bridge.js';
-
-const marker = '<script type="application/json" id="card-pages">';
-const svgNS = 'http://www.w3.org/2000/svg';
-const tags = new Set('svg g rect circle ellipse path line text polyline polygon image'.split(' '));
-const attributes = new Set(('viewBox x y x1 y1 x2 y2 cx cy r rx ry width height d points transform opacity '+
- 'font-size font-weight text-anchor stroke-width stroke-linecap stroke-linejoin preserveAspectRatio').split(' '));
-
-function artwork(html) {
-  const start = html.lastIndexOf(marker);
-  if (start < 0) return {};
-  const end = html.indexOf('</script>',start);
-  if (end < 0 || end-start > 2_000_000) throw Error('演示画面数据不完整');
-  const {drawings,start:first} = JSON.parse(html.slice(start+marker.length,end));
-  if(!Array.isArray(drawings)||!drawings.every(s=>typeof s==='string'))throw Error('画面数据格式不正确');
-  let images;
-  return {drawings,first,image:key=>{
-    if(!images){
-      const assets = html.match(/\bconst assets=(\{[^\r\n]*\});/);
-      images=assets?JSON.parse(assets[1]):{};
-    }
-    return Object.hasOwn(images,key)?images[key]:undefined;
-  }};
-}
-
-// Construct fresh SVG elements. Never import the source DOM, CSS, URLs or event handlers.
-function drawing(doc,source,image,labels,choose) {
-  const parsed = new DOMParser().parseFromString(source,'image/svg+xml');
-  if (parsed.documentElement.localName!=='svg') throw Error('无法读取此页画面');
-  function copy(node,parent,depth) {
-    if (!tags.has(node.localName) || depth>24) return;
-    const el = doc.createElementNS(svgNS,node.localName);
-    if(node.localName==='g'&&node.getAttribute('id')==='mark')el.dataset.motion='';
-    for (const {name,value} of node.attributes) {
-      if (attributes.has(name) || (['fill','stroke'].includes(name) && /^(?:#[a-f0-9]{3,8}|[a-z]+)$/i.test(value)))
-        el.setAttribute(name,value);
-    }
-    if (node.style?.mixBlendMode==='difference') el.style.mixBlendMode='difference';
-    if (node.localName==='image') {
-      const data=image(node.getAttribute('data-image'));
-      if (typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,/i.test(data)) return;
-      el.setAttribute('href',data);
-    } else if (node.localName==='text') {
-      const slot=node.getAttribute('data-slot');
-      const label = slot!==null && /^\d+$/.test(slot) && labels[Number(slot)];
-      el.textContent=label ? label.text : node.textContent;
-      if(label && choose) {
-        el.dataset.slot=slot;
-        el.style.cursor='text';
-        el.setAttribute('tabindex','0');
-        el.onclick=()=>choose(label);
-        el.onkeydown=e=>{if(e.key==='Enter')choose(label);};
-      }
-    } else for (const child of node.children) copy(child,el,depth+1);
-    parent.append(el);
-    return el;
-  }
-  const svg=copy(parsed.documentElement,doc.createDocumentFragment(),0);
-  svg.style.cssText='display:block;width:100%;height:auto;background:#101010;font-family:"Microsoft YaHei",sans-serif';
-  return svg;
-}
-
-async function rewrite(input,signal) {
-  const id=callBridge('startCardRewrite',JSON.stringify(input));
-  if(!id) throw Error('改写服务未就绪');
-  try {
-    const until=Date.now()+90000;
-    while(Date.now()<until) {
-      signal.throwIfAborted();
-      const result=JSON.parse(callBridge('pollCardRewrite',id));
-      if (result.error) throw Error(result.error);
-      if (result.text!==undefined) return result.text;
-      await new Promise(resolve=>setTimeout(resolve,250));
-    }
-    throw Error('改写超时，原文已保留');
-  } finally {callBridge('cancelCardRewrite',id);}
-}
+import {artwork, drawing} from './slide-artwork.js';
+import {rewrite} from './slide-rewrite.js';
 
 function show(block,ref,html,{save,canShare}) {
   const doc=block.ownerDocument;
@@ -108,13 +33,6 @@ function show(block,ref,html,{save,canShare}) {
   status.setAttribute('role','status');
   bar.append(prev,number,el('span','/ '+deck.count),next,note);
   if(save)bar.append(undo,redo);
-  if(canShare)bar.append(button('另存 HTML',()=>{
-    if(!canShare()){status.textContent='请先核对私密标记和保存状态';return;}
-    const link=document.createElement('a');
-    link.download='演示-修改版.html';
-    link.href=URL.createObjectURL(new Blob([deck.exportHtml()],{type:'text/html;charset=utf-8'}));
-    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-  }));
   function cancel(){
     deck.invalidate();job?.abort();job=null;ai.disabled=false;status.textContent='';
   }

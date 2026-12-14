@@ -15,15 +15,17 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** One bounded set of background requests per library. No tools, history or storage access. */
-class CardModelJobs(private val sessions: CardModelSessionFactory, private val settings: () -> AppSettings) {
+class CardModelJobs(private val sessions: CardModelSessionFactory, private val settings: () -> AppSettings,
+    private val onDone: (String, String) -> Unit = { _, _ -> }) {
     private class Job {
         val signal = CancelSignal()
         lateinit var expiry: ScheduledFuture<*>
         lateinit var work: Future<*>
-        var result: JSONObject? = null
     }
 
     private val jobs = mutableMapOf<String, Job>()
+    private val executor = pool(2, "card-model")
+    private val timer = pool(1, "card-model-expiry")
 
     fun startTranslation(input: String): String {
         val pdf = PdfTranslation(input)
@@ -67,14 +69,13 @@ class CardModelJobs(private val sessions: CardModelSessionFactory, private val s
                 }
                 decode(text)
             }.getOrElse { errorResult(failure) }
-            synchronized(this) { if (jobs[id] === job) job.result = result }
+            val finished = synchronized(this) {
+                if (jobs[id] !== job) false
+                else { jobs.remove(id); job.expiry.cancel(false); true }
+            }
+            if (finished) onDone(id, result.toString())
         }
         return id
-    }
-
-    @Synchronized fun poll(id: String): String {
-        val job = jobs[id] ?: return errorResult("卡片任务已结束").toString()
-        return job.result?.toString() ?: "{}"
     }
 
     fun cancel(id: String) {
@@ -88,8 +89,6 @@ class CardModelJobs(private val sessions: CardModelSessionFactory, private val s
         fun pool(size: Int, name: String) =
             ScheduledThreadPoolExecutor(size) { task -> Thread(task, name).apply { isDaemon = true } }
                 .apply { removeOnCancelPolicy = true }
-        val executor = pool(2, "card-model")
-        val timer = pool(1, "card-model-expiry")
         fun errorResult(message: String) = JSONObject().put("error",message)
     }
 }

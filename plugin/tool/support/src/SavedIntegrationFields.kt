@@ -7,12 +7,6 @@ import org.json.JSONObject
 internal object SavedIntegrationFields {
     private data class Field(val key: String, val label: String, val type: String = "text")
     private val groups = mapOf(
-        "email" to listOf(Field("EMAIL_API_URL","邮件 API 地址","url"), Field("EMAIL_API_TOKEN","邮件 API 凭据","secret"),
-            Field("SMTP_HOST","SMTP 主机"), Field("SMTP_PORT","SMTP 端口","port"), Field("SMTP_SECURITY","SMTP 安全方式","security"),
-            Field("SMTP_USER","SMTP 用户"), Field("SMTP_PASSWORD","SMTP 密码","secret"),
-            Field("SMTP_FROM","发件地址"), Field("SMTP_TO","默认收件地址")),
-        "wechat" to listOf(Field("WECHAT_WEBHOOK_URL","通知 Webhook（可能包含凭据）","secret-url"),
-            Field("WECHAT_WEBHOOK_TOKEN","通知凭据","secret")),
         "zhihu" to listOf(Field("ZHIHU_FEED_URL","知乎内容源地址","url"), Field("ZHIHU_COOKIE","知乎凭据","secret"))
     )
 
@@ -43,16 +37,10 @@ internal object SavedIntegrationFields {
             val raw=changes.get(f.key) as? String ?: error("设置值必须是文本")
             val value=raw.trim()
             require(value.length<=MAX_INTEGRATION_VALUE_CHARS && value.none(Char::isISOControl)) { "设置值无效" }
-            if(value.isNotEmpty())when(f.type){
-                "url","secret-url" -> parseEndpoint(value)
-                "port" -> require((value.toIntOrNull() ?: 0) in 1..65535) { "SMTP 端口无效" }
-                "security" -> require(value in setOf("ssl","starttls","none")) { "SMTP 安全方式无效" }
-            }
-            if (((f.type=="url" || f.type=="secret-url") || f.key in setOf("SMTP_HOST","SMTP_PORT","SMTP_SECURITY","SMTP_USER")) &&
-                data.optString(f.key)!=value)destinationsChanged.add(f.key)
+            if(value.isNotEmpty() && f.type=="url")parseEndpoint(value)
+            if(f.type=="url" && data.optString(f.key)!=value)destinationsChanged.add(f.key)
         }
-        val scopeFields=mapOf("EMAIL_API_TOKEN" to setOf("EMAIL_API_URL"), "SMTP_PASSWORD" to setOf("SMTP_HOST","SMTP_PORT","SMTP_SECURITY","SMTP_USER"),
-            "WECHAT_WEBHOOK_TOKEN" to setOf("WECHAT_WEBHOOK_URL"), "ZHIHU_COOKIE" to setOf("ZHIHU_FEED_URL"))
+        val scopeFields=mapOf("ZHIHU_COOKIE" to setOf("ZHIHU_FEED_URL"))
         for((key,scope) in scopeFields)if(scope.any(destinationsChanged::contains)) {
             require(data.optString(key).isBlank() || changes.has(key)) { "更换地址或账户时请替换或清除对应凭据" }
         }

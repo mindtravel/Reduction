@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "compare:harness": "node app/desktop-superagent-host/harness-replay.mjs",
     "test:task-progress": "node plugin/standard/ui/task-progress.mjs",
     "test:components": "node --test integration/test-components.test.mjs",
     "preview": "node plugin/standard/ui/run.js && node plugin/standard/ui/card-first-click.mjs",
@@ -38,7 +37,9 @@
     "test:android-startup": "node ../../tests/platform/android/startup/run.mjs",
     "test:performance:unit": "node --test support/performance/evaluator.test.mjs support/performance/reference.test.mjs plugin/standard/ui/performance-probe.test.mjs",
     "freeze:performance": "node plugin/standard/ui/freeze-performance-reference.mjs",
-    "test:docs": "node docs/check-links.mjs"
+    "test:docs": "node docs/check-links.mjs",
+    "test:windows-retention": "node --test dev/release/windows-retention.test.mjs",
+    "test:pointer-context": "node --test platform/windows/pointer-context.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

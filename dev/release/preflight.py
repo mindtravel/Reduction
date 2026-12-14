@@ -211,7 +211,7 @@ def check_powershell(failures):
     for line in output.stdout.splitlines():
         if line.strip():
             failures.append("powershell: " + line.strip())
-    if output.returncode and not output.stdout.strip():
+    if output.returncode:
         failures.append(f"powershell: preflight exited {output.returncode}: {output.stderr.strip()[:200]}")
 
 

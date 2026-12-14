@@ -8,7 +8,8 @@
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/card-export-matrix.ps1",
       "dev/checks/platform/windows/card-original-paths.py",
-      "dev/checks/platform/windows/CardPackageCheck.java"
+      "dev/checks/platform/windows/CardPackageCheck.java",
+      "dev/checks/platform/windows/card-export-receipts.mjs"
     ]
   },
   {

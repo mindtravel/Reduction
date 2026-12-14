@@ -62,6 +62,38 @@ kotlin {
     jvmToolchain(17)
 }
 
+val codexSubscriptionTrace = layout.buildDirectory.file("codex-subscription.json")
+val codexRolesTrace = layout.buildDirectory.file("codex-roles.json")
+tasks.test {
+    environment("REDUCTION_CODEX_TRACE", codexSubscriptionTrace.get().asFile.absolutePath)
+    environment("REDUCTION_CODEX_ROLE_TRACE", codexRolesTrace.get().asFile.absolutePath)
+    doFirst {
+        codexSubscriptionTrace.get().asFile.delete()
+        codexRolesTrace.get().asFile.delete()
+    }
+}
+val verifyCodexChoice by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-choice.mjs"))
+}
+val verifyCodexSubscription by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-subscription.mjs"),
+        codexSubscriptionTrace.get().asFile.absolutePath)
+}
+val verifyCodexRoles by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-roles.mjs"),
+        codexRolesTrace.get().asFile.absolutePath)
+}
+tasks.named("check") { dependsOn(verifyCodexChoice, verifyCodexSubscription, verifyCodexRoles) }
+
 tasks.processResources {
     filePermissions { unix("rw-r--r--") }
 }

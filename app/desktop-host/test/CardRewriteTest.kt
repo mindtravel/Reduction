@@ -38,22 +38,17 @@ class CardRewriteTest {
     private val settings = base.copy(roleModels = base.roleModels.copy(assistant=profile.copy(plugin="deepseek",
         apis=profile.apis + ("deepseek" to ModelApi("https://fixture.invalid","test","offline")))))
     private val request = """{"text":"主助手","instruction":"改成总协调"}"""
-    private fun waitForResult(jobs: CardModelJobs, id: String): JSONObject {
-        repeat(500) {
-            val value = JSONObject(jobs.poll(id))
-            if (value.length() != 0) return value
-            Thread.sleep(5)
-        }
-        error("no result")
-    }
+    private fun waitForResult(results: java.util.concurrent.LinkedBlockingQueue<String>): JSONObject =
+        JSONObject(results.poll(5, SECONDS) ?: error("no result"))
 
     @Test fun actions() {
         val traces = JSONArray()
         for (answer in listOf("""{"text":"总协调"}""", "secret", """{"text":"secret","extra":1}""", "cancel")) {
             val fixture = Fixture(answer)
+            val results = java.util.concurrent.LinkedBlockingQueue<String>()
             val trace = JSONArray()
             fun event(id: String,state: String) { trace.put(JSONObject().put("event",id).put("state",state)) }
-            val jobs = CardModelJobs({fixture}) {settings}
+            val jobs = CardModelJobs({fixture},{settings}) { _, result -> results.add(result) }
             val id = jobs.startRewrite(request)
             assertTrue(id.isNotBlank() && fixture.active.await(5, SECONDS))
             assertTrue(fixture.observed.tools.isEmpty())
@@ -63,15 +58,15 @@ class CardRewriteTest {
             assertEquals("主助手",sent.getString("text"))
             assertEquals("改成总协调",sent.getString("instruction"))
             event("RW01","Waiting")
-            assertEquals("{}",jobs.poll(id))
-            event("RW02","Waiting")
             val release = if (answer=="cancel") {
                 jobs.cancel(id)
                 assertTrue(fixture.observed.cancellation.isCancelled)
+                Thread.sleep(50)
+                assertNull(results.poll())
                 "RW05"
             } else {
                 fixture.proceed.countDown()
-                val result = waitForResult(jobs,id)
+                val result = waitForResult(results)
                 assertEquals(1,result.length())
                 if (answer.contains("总协调")) {
                     assertEquals("总协调",result.getString("text"))
@@ -85,7 +80,7 @@ class CardRewriteTest {
             }
             jobs.cancel(id)
             assertTrue(fixture.closed.await(5, SECONDS))
-            assertTrue(JSONObject(jobs.poll(id)).has("error"))
+            assertNull(results.poll())
             event(release,"Released")
             traces.put(trace)
         }
@@ -94,12 +89,13 @@ class CardRewriteTest {
 
     @Test fun rejectsExtraContextAndPreservesTranslation() {
         val fixture = Fixture("""["中文"]""")
-        val jobs = CardModelJobs({fixture}) {settings}
+        val results = java.util.concurrent.LinkedBlockingQueue<String>()
+        val jobs = CardModelJobs({fixture},{settings}) { _, result -> results.add(result) }
         assertThrows(IllegalArgumentException::class.java) { jobs.startRewrite(JSONObject(request).put("history","secret").toString()) }
         assertThrows(IllegalArgumentException::class.java) { jobs.startRewrite(JSONObject(request).put("text",1).toString()) }
         val id = jobs.startTranslation("""["English"]""")
         fixture.proceed.countDown()
-        assertEquals("中文",waitForResult(jobs,id).getJSONArray("translations").getString(0))
+        assertEquals("中文",waitForResult(results).getJSONArray("translations").getString(0))
         jobs.cancel(id)
         assertTrue(fixture.closed.await(5,SECONDS))
     }

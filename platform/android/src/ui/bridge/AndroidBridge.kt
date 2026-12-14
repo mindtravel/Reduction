@@ -157,13 +157,9 @@ class AndroidBridge(
     @JavascriptInterface
     fun startPdfTranslation(blocks: String): String = cardJobs.startTranslation(blocks)
     @JavascriptInterface
-    fun pollPdfTranslation(id: String): String = cardJobs.poll(id)
-    @JavascriptInterface
     fun cancelPdfTranslation(id: String): Unit = cardJobs.cancel(id)
     @JavascriptInterface
     fun startCardRewrite(input: String): String = cardJobs.startRewrite(input)
-    @JavascriptInterface
-    fun pollCardRewrite(id: String): String = cardJobs.poll(id)
     @JavascriptInterface
     fun cancelCardRewrite(id: String): Unit = cardJobs.cancel(id)
     @JavascriptInterface

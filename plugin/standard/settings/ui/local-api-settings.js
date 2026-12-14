@@ -25,7 +25,7 @@ function bind(details) {
     return field;
   }
   const endpoint = input(id === 'mika' ? '服务地址（留空使用 USB）' : '服务地址', 'endpoint', 'url');
-  const credential = id === 'dot' ? null : input(id === 'mika' ? '令牌文件路径' : id === 'realtime' ? 'OpenAI API 密钥' : '此服务的 API 密钥','credential','password');
+  const credential = input(id === 'mika' ? '令牌文件路径' : id === 'realtime' ? 'OpenAI API 密钥' : '此服务的 API 密钥','credential','password');
   const controls = document.createElement('div');
   controls.className = 'settings-actions';
   function button(text, handler) {
@@ -138,7 +138,7 @@ function bindIntegration(details) {
       const label=document.createElement('label');label.className='field settings-wide';label.append(field.label);
       const input=document.createElement('input');input.name=field.key;
       const secret=field.type.startsWith('secret');
-      input.type=secret?'password':field.type==='url'?'url':field.type==='port'?'number':'text';
+      input.type=secret?'password':field.type==='url'?'url':'text';
       input.autocomplete='off';input.spellcheck=false;
       if(secret)input.placeholder=field.configured?'已保存，留空保留':'未配置';
       else input.value=field.value;

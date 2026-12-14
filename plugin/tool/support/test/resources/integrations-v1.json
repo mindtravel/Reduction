@@ -4,5 +4,20 @@
   "local-api.v1.search": {
     "endpoint": "https://api.example",
     "revision": 2
-  }
+  },
+  "EMAIL_API_TOKEN": "old-email-token",
+  "SMTP_HOST": "smtp.example",
+  "SMTP_PORT": "587",
+  "SMTP_SECURITY": "starttls",
+  "SMTP_USER": "mailer",
+  "SMTP_PASSWORD": "old-smtp-password",
+  "SMTP_FROM": "from@example",
+  "SMTP_TO": "to@example",
+  "WECHAT_WEBHOOK_URL": "https://wechat.example/hook",
+  "WECHAT_WEBHOOK_TOKEN": "old-wechat-token",
+  "local-api.v1.dot": {
+    "endpoint": "http://127.0.0.1:8788/v1/responses",
+    "revision": 2
+  },
+  "integration-revision.v1.wechat": 2
 }

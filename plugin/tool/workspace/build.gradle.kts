@@ -27,3 +27,17 @@ dependencies {
 }
 
 tasks.jar { archiveBaseName.set("workspace-tools") }
+
+val verifyLocalAgentRunner by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/plugin/tool/workspace/local-agent.mjs"))
+}
+val verifyLocalAgentTool by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/plugin/tool/workspace/local-agent-tool.mjs"))
+}
+tasks.named("check") { dependsOn(verifyLocalAgentRunner, verifyLocalAgentTool) }

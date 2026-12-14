@@ -8,7 +8,7 @@ function decode(html) {
   if (!data) throw Error('不支持这种演示格式');
   const slides = JSON.parse(data[1]);
   if (!slides.length || !slides.every(s => typeof s?.draw === 'string')) throw Error('分页数据不完整');
-  return {slides, start, end:start+data[1].length};
+  return {slides};
 }
 
 function labels(draw) {
@@ -25,7 +25,7 @@ function labels(draw) {
 const valid = value => typeof value === 'string' && !!value.trim() && value.length <= 1024;
 
 export function openSlides(html, saved = []) {
-  const {slides,start,end} = decode(html);
+  const {slides} = decode(html);
   const pages = slides.map(s=>labels(s.draw));
   let edits = new Map(), revision = 0;
   const undo = [], redo = [];
@@ -81,20 +81,6 @@ export function openSlides(html, saved = []) {
       if (!change) return;
       apply(change);
       undo.push(change);
-    },
-    exportHtml(){
-      if (!edits.size) return html;
-      const copy = slides.map((slide,i)=>{
-        let draw = slide.draw;
-        for (let j=pages[i].length-1;j>=0;j--) {
-          const item = edits.get((i+1)+'/'+j);
-          if (!item) continue;
-          const token = pages[i][j];
-          draw = draw.slice(0,token.start)+JSON.stringify(item.text)+draw.slice(token.end);
-        }
-        return {...slide,draw};
-      });
-      return html.slice(0,start)+JSON.stringify(copy).replaceAll('<','\\u003c')+html.slice(end);
     },
   };
 }

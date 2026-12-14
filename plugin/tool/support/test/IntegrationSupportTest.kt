@@ -196,15 +196,26 @@ class IntegrationSupportTest {
         try {
             val target = File(directory, "integrations.json").apply { sample.copyTo(this) }
             val config = IntegrationConfig(target, { it }, { it })
-            assertEquals("https://mail.example/send", config.get("EMAIL_API_URL"))
             assertEquals("https://api.example", config.localApi("search").endpoint)
             assertEquals(2L, config.localApi("search").revision)
+            val zhihu = config.integrationSettings(JSONObject().put("id", "zhihu").put("action", "read"))
+            val zhihuKeys = (0 until zhihu.getJSONArray("fields").length())
+                .map { zhihu.getJSONArray("fields").getJSONObject(it).getString("key") }
+            assertEquals(listOf("ZHIHU_FEED_URL", "ZHIHU_COOKIE"), zhihuKeys)
+            assertThrows(IllegalStateException::class.java) {
+                config.integrationSettings(JSONObject().put("id", "email").put("action", "read"))
+            }
+            assertThrows(IllegalStateException::class.java) {
+                config.integrationSettings(JSONObject().put("id", "wechat").put("action", "read"))
+            }
 
             config.alphaXivSettings(JSONObject().put("action", "save").put("key", "abc"))
 
             val saved = JSONObject(target.readText())
             assertEquals("https://mail.example/send", saved.getString("EMAIL_API_URL"))
-            assertEquals(3L, saved.getLong("integration-revision.v1.email"))
+            assertEquals("https://wechat.example/hook", saved.getString("WECHAT_WEBHOOK_URL"))
+            assertEquals("http://127.0.0.1:8788/v1/responses",
+                saved.getJSONObject("local-api.v1.dot").getString("endpoint"))
             assertEquals("https://api.example", saved.getJSONObject("local-api.v1.search").getString("endpoint"))
             assertEquals("abc", saved.getString(IntegrationConfig.ALPHAXIV_KEY))
             assertFalse(saved.has("schema"))

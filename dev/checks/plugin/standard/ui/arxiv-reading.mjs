@@ -25,19 +25,23 @@ try{
       stageCardAttachment:(name,type,raw)=>{window.staged=raw;return 'a'.repeat(32);},
       releaseCardAttachment:()=>true,
       submitCardWrite:raw=>{window.source=JSON.parse(raw).content;return JSON.stringify({status:'created',cardId:'c'.repeat(32)});},
-      startPdfTranslation:raw=>{window.jobs++;window.blocks=JSON.parse(raw);return 'job';},
-      pollPdfTranslation:()=>JSON.stringify(window.fail?{error:'fixture'}:{translations:window.blocks.map(()=>'模拟译文')}),
+      startPdfTranslation:raw=>{window.jobs++;window.blocks=JSON.parse(raw);
+        const result=window.fail?{error:'fixture'}:{translations:window.blocks.map(()=>'模拟译文')};
+        queueMicrotask(()=>window.dispatchEvent(new CustomEvent('reduction-card-job',{detail:{id:'job',result:JSON.stringify(result)}})));
+        return 'job';},
       cancelPdfTranslation:()=>{}
     };
     window.jobs=0;
-    window.acquire=(await import('/js/plugins/paperhelper-import.js')).importArxiv;
+    const {importArxiv}=await import('/js/plugins/paperhelper-import.js');
+    window.acquire=async input=>{const result=await importArxiv(input);window.comparison=result.comparison;return result;};
     const {mountCardPdfs}=await import('/js/features/cards/multilingual-pdf/pdf-inline-reader.js');
     window.mount=()=>{
       const frame=document.createElement('iframe');
       document.body.replaceChildren(frame);
       const doc=frame.contentDocument;
       doc.body.innerHTML=new DOMParser().parseFromString(window.source,'text/html').body.innerHTML;
-      mountCardPdfs(doc,{host:document.body,save:(_group,ref,details,pages)=>{window.saved={ref,count:pages.length};}});
+      const comparison=window.comparison;window.comparison=undefined;
+      mountCardPdfs(doc,{host:document.body,comparison,save:(_group,ref,details,pages)=>{window.saved={ref,count:pages.length};}});
     };
   });
   await assert.rejects(page.evaluate(()=>window.acquire('1706.03762')),/下载失败/);
@@ -93,8 +97,10 @@ try{
       readCard:key=>key===id?card?.content||'':'',cardWriteScope:()=>'b'.repeat(64),
       stageCardAttachment:()=>'a'.repeat(32),releaseCardAttachment:()=>true,
       submitCardWrite:raw=>{card=JSON.parse(raw);return JSON.stringify({status:'created',cardId:id});},
-      startPdfTranslation:()=>{window.requested=true;return 'job';},
-      pollPdfTranslation:()=>'{"error":"fixture"}',cancelPdfTranslation:()=>{}
+      startPdfTranslation:()=>{window.requested=true;
+        queueMicrotask(()=>window.dispatchEvent(new CustomEvent('reduction-card-job',{detail:{id:'job',result:'{"error":"fixture"}'}})));
+        return 'job';},
+      cancelPdfTranslation:()=>{}
     };
   },{settings:JSON.stringify(previewSettings()),activity:previewTaskActivity()});
   await page.route('**/tool-plugins',route=>route.fulfill({json:{plugins:[]}}));

@@ -496,7 +496,7 @@ function render() {
   locateSourceButton.classList.toggle('hidden', !source || !sourceView.info.folder);
 }
 
-function renderOpenCard() {
+function renderOpenCard(options = {}) {
   setTitle(state.cardName);
   if (state.cardName === LEDGER_CARD && setLedgerView(ui.cardPaneActive())) return;
   if (state.cardName === PLAN_CARD) {
@@ -513,7 +513,7 @@ function renderOpenCard() {
     return;
   }
   const editor = createCardEditor(text);
-  renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor);
+  renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison);
 
   const mounted = ui.els.cardBody.querySelector('iframe');
   if (mounted) {
@@ -569,7 +569,7 @@ document.getElementById('cardPdf').onclick = () => {
   picker.click();
 };
 
-function mountReadingBlocks(doc, target) {
+function mountReadingBlocks(doc, target, pdfComparison) {
   const name = state.cardName;
   const writable = () => {
     const card = state.cards.find(item => item.id === state.cardName);
@@ -601,6 +601,7 @@ function mountReadingBlocks(doc, target) {
   }
   mountCardPdfs(doc, {
     host: target,
+    comparison: pdfComparison,
     editNotes: launchPdf,
     save: writable() ? ({group, reference, index}, ref, details, pages) => {
       if (state.cardName !== name || !writable()) throw Error('卡片已切换或锁定');
@@ -625,7 +626,7 @@ function mountReadingBlocks(doc, target) {
 let htmlEditor = null;
 const suggestionsButton = document.getElementById('cardSuggestions');
 const presentCard = document.getElementById('cardPresent');
-function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
+function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pdfComparison) {
   const card = state.cardName;
   if (target === ui.els.cardBody) {
     presentCard.onclick = () => {
@@ -664,7 +665,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
         doc.scrollingElement.scrollBy({top:event.key === 'ArrowDown' ? 1 : -1, behavior:'instant'});
       } else browseAdjacentCard(event);
     });
-    mountReadingBlocks(doc,pane);
+    mountReadingBlocks(doc,pane,pdfComparison);
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
       const pdfLink = event.target.closest('section[data-pdf-group] a[data-asset]');
@@ -1044,10 +1045,10 @@ document.getElementById('cardSourceEdit').addEventListener('click', () => {
 
 /**
  * @param {import('./document-reference.js').DocumentReference} reference
- * @param {{saveDraft?: boolean, activatePage?: boolean}} options
+ * @param {{saveDraft?: boolean, activatePage?: boolean, pdfComparison?: {group: string, ref: string}}} options
  */
 export function openDocument(reference, options = {}) {
-  const { saveDraft = false, activatePage = true } = options;
+  const { saveDraft = false, activatePage = true, pdfComparison = null } = options;
   if (!canLeaveDocument(saveDraft)) return false;
   if (reference.kind !== 'card') {
     const view = reference.kind === 'paper' ? workspacePaperDocument(reference) : mountedDocument(reference.folder, reference.relative);
@@ -1079,7 +1080,7 @@ export function openDocument(reference, options = {}) {
   if (name === PLAN_CARD) syncMemoView();
   if (name !== PLAN_CARD && !Object.prototype.hasOwnProperty.call(state.cardTexts, name)) syncCardText(name);
   enter(CARD_PAGE_EVENTS.openCard);
-  renderOpenCard();
+  renderOpenCard({ pdfComparison });
   if (activatePage) ui.showPage('cards');
   return true;
 }

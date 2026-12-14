@@ -208,6 +208,18 @@
       "source": "plugin/standard/cards/ui/slide-viewer.js"
     },
     {
+      "url": "js/features/cards/card-job.js",
+      "source": "plugin/standard/cards/ui/card-job.js"
+    },
+    {
+      "url": "js/features/cards/slide-artwork.js",
+      "source": "plugin/standard/cards/ui/slide-artwork.js"
+    },
+    {
+      "url": "js/features/cards/slide-rewrite.js",
+      "source": "plugin/standard/cards/ui/slide-rewrite.js"
+    },
+    {
       "url": "js/features/cards/card-write-contract.js",
       "source": "plugin/standard/cards/ui/card-write-contract.js"
     },

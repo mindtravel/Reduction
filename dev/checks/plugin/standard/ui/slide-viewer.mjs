@@ -19,9 +19,9 @@ try{
   const {mountSlides}=await import('/js/features/cards/slide-viewer.js');
   window.Android={
    startCardRewrite:input=>{window.request=JSON.parse(input);return 'job';},
-   pollCardRewrite:()=>window.answer?JSON.stringify({text:window.answer}):'{}',
    cancelCardRewrite:()=>{window.released=true;}
   };
+  window.completeJob=result=>window.dispatchEvent(new CustomEvent('reduction-card-job',{detail:{id:'job',result:JSON.stringify(result)}}));
   window.source='<section data-card-attachment-block data-slides><a data-asset="a_'+'a'.repeat(32)+'">演示.html</a></section>';
   window.mount=()=>{
     const frame=document.createElement('iframe');
@@ -71,18 +71,30 @@ try{
  await page.waitForFunction(()=>window.request);
  assert.deepEqual(await page.evaluate(()=>window.request),{text:'总协调',instruction:'换个说法'});
  await button('下一页').click();
- await page.evaluate(()=>window.answer='修改结果');
  await page.waitForFunction(()=>window.released);
  assert.equal(await page.evaluate(()=>window.source),saved,location('DV07'));
  await button('上一页').click();
+ await page.evaluate(()=>window.request=null);
  await select('总协调');
  await f.getByLabel('修改要求').fill('换个说法');
  await button('AI 修改').click();
+ await page.waitForFunction(()=>window.request);
+ await page.evaluate(()=>window.completeJob({text:'修改结果'}));
  await page.waitForFunction(()=>window.source.includes('修改结果'),undefined,{timeout:4000});
  await button('撤销').click();
  assert.equal(await page.evaluate(()=>window.source),saved);
  await button('重做').click();
  assert((await page.evaluate(()=>window.source)).includes('修改结果'));
+ const timedOut=await page.evaluate(async()=>{
+  const {waitForCardJob}=await import('/js/features/cards/card-job.js');
+  try {
+   await waitForCardJob({start:'startCardRewrite',cancel:'cancelCardRewrite',input:{text:'总协调',instruction:'等不到'},timeoutMs:20,
+    timeoutMessage:'改写超时，原文已保留',unavailable:'改写服务未就绪',invalid:'未能改写，请重试'});
+   return null;
+  }catch(e){return e.message;}
+ });
+ assert.equal(timedOut,'改写超时，原文已保留');
+ assert.equal(await page.evaluate(()=>window.released),true);
  assert.deepEqual(page.previewErrors.filter(e=>!e.startsWith('404 /card-media/')),[]);
  console.log(machine.verifyCoverage([[['DV02','Retry'],['DV03','Page'],['DV04','Page'],['DV05','Draft'],['DV08','Draft'],['DV06','Page']],
  [['DV01','Page'],['DV05','Draft'],['DV07','Page']]].map(trace=>trace.map(([event,state])=>({event,state})))));

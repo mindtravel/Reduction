@@ -33,6 +33,16 @@ class WindowsEnvironmentTest(unittest.TestCase):
         self.assertIn("Get-FileHash -Algorithm SHA256", run.call_args.args[0][-1])
         self.assertIn("Get-FileHash", failures[0])
 
+    def test_nonzero_exit_with_stdout_still_fails(self):
+        failures = []
+        result = subprocess.CompletedProcess([], 1, "parser output before failure\n", "unrelated stderr")
+        with patch.dict(os.environ, REDUCTION_WINDOWS_POWERSHELL="", REDUCTION_POWERSHELL=str(Path(__file__).resolve())), \
+                patch("preflight.shutil.which", return_value=None), \
+                patch("preflight.subprocess.run", return_value=result):
+            preflight.check_powershell(failures)
+        self.assertTrue(any("powershell: parser output before failure" in failure for failure in failures), failures)
+        self.assertTrue(any("powershell: preflight exited 1" in failure for failure in failures), failures)
+
 
 class SigningPreflightTest(unittest.TestCase):
     def setUp(self):

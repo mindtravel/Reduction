@@ -36,19 +36,23 @@ try{
       cardWriteScope:()=>window.scope,readCard:()=>'',
       stageCardAttachment:()=>{stats.stages++;return 'a'.repeat(32);},releaseCardAttachment:()=>true,
       submitCardWrite:raw=>{stats.writes++;window.source=JSON.parse(raw).content;return JSON.stringify({status:'created',cardId:'c'.repeat(32)});},
-      startPdfTranslation:input=>{stats.jobs++;window.blocks=JSON.parse(input);return 'job';},
-      pollPdfTranslation:()=>window.finish?JSON.stringify({translations:window.blocks.map(()=>'模拟译文')}):'{}',
+      startPdfTranslation:input=>{stats.jobs++;window.blocks=JSON.parse(input);
+        const id='job-'+stats.jobs, result={translations:window.blocks.map(()=>'模拟译文')};
+        if(window.finish)queueMicrotask(()=>window.dispatchEvent(new CustomEvent('reduction-card-job',{detail:{id,result:JSON.stringify(result)}})));
+        else window.pendingJob={id,result};
+        return id;},
       cancelPdfTranslation:()=>{}
     };
     const {importArxiv}=await import('/js/plugins/paperhelper-import.js');
     window.acquire=()=>importArxiv('1706.03762');
+    window.completePending=()=>{const p=window.pendingJob;window.pendingJob=null;if(p)window.dispatchEvent(new CustomEvent('reduction-card-job',{detail:{id:p.id,result:JSON.stringify(p.result)}}));};
     const {mountCardPdfs}=await import('/js/features/cards/multilingual-pdf/pdf-inline-reader.js');
-    window.mount=()=>{
+    window.mount=comparison=>{
       const frame=document.createElement('iframe');
       document.body.replaceChildren(frame);
       const authored=new DOMParser().parseFromString(window.source,'text/html');
       frame.contentDocument.body.innerHTML=authored.body.innerHTML;
-      mountCardPdfs(frame.contentDocument,{host:document.body,save:(_group,ref,details)=>{
+      mountCardPdfs(frame.contentDocument,{host:document.body,comparison,save:(_group,ref,details)=>{
         authored.querySelector('section').append(details.cloneNode(true));
         window.source=authored.documentElement.outerHTML;
         window.saved=ref;
@@ -59,15 +63,16 @@ try{
   assert.deepEqual(first,again,location('PR02'));
   assert.equal(calls,1,location('PR02'));
   assert((await page.evaluate(()=>window.source)).includes(hash),location('PR03'));
-  await page.evaluate(()=>window.mount());
+  await page.evaluate(comparison=>window.mount(comparison),first.comparison);
   const frame=page.frameLocator('iframe');
   await page.waitForFunction(()=>window.stats.jobs===1);
   await frame.locator('[data-pdf-mode=compare]').click();
-  await page.evaluate(()=>window.finish=true);
+  await page.evaluate(()=>{window.finish=true;window.completePending();});
   await page.waitForFunction(()=>window.saved);
   mode='saved';
   const reused=await page.evaluate(()=>window.acquire());
   assert.equal(reused.id,first.id,location('PR06'));
+  assert.equal(reused.comparison,undefined);
   await page.evaluate(()=>window.mount());
   await frame.locator('.pdf-scroll[data-facing=true]').waitFor();
   await frame.locator('[data-pdf-mode=compare]').click();

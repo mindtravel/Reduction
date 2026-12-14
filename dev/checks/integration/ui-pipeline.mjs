@@ -86,6 +86,19 @@ async function stage(id, check) {
   }
 }
 
+const nodeChecks = {
+  'slide-editing': 'dev/checks/plugin/standard/ui/slide-editing.mjs',
+  'slide-viewer': 'dev/checks/plugin/standard/ui/slide-viewer.mjs',
+  'slide-card': 'dev/checks/plugin/standard/ui/slide-card.mjs',
+  'arxiv-reading': 'dev/checks/plugin/standard/ui/arxiv-reading.mjs',
+  'arxiv-reuse': 'dev/checks/plugin/standard/ui/arxiv-reuse.mjs',
+  'task-progress': 'dev/checks/plugin/standard/ui/task-progress.mjs',
+  'audio-status': 'dev/checks/plugin/standard/ui/audio-status.mjs',
+  'plugin-catalog': 'dev/checks/plugin/standard/ui/plugin-catalog.mjs',
+  'phone-refresh-performance': 'dev/checks/plugin/standard/ui/phone-refresh-performance.mjs',
+  'summary-render-performance': 'dev/checks/plugin/standard/ui/summary-render-performance.mjs',
+};
+
 const contractScripts = {
   'themed-controls': '../plugin/standard/ui/control-contract.mjs',
   'dividers': '../plugin/standard/ui/divider-contract.mjs',
@@ -184,7 +197,8 @@ const runners = {
   }
 };
 for (const id of quickStages) {
-  const runner = runners[id] || (contractScripts[id] && ((evidence, log) => runContract(id, evidence, log)));
+  const runner = runners[id] || (contractScripts[id] && ((evidence, log) => runContract(id, evidence, log))) ||
+    (nodeChecks[id] && ((_, log) => runNode([nodeChecks[id]], log)));
   if (!runner) throw new Error('No runner for quick UI stage: ' + id);
   await stage(id, runner);
 }

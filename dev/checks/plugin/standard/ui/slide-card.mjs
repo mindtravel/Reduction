@@ -75,17 +75,11 @@ try {
    await number.evaluate(n=>Promise.all(n.closest('section').getAnimations({subtree:true}).map(a=>a.finished)));
  }
  if(process.argv[3])await page.screenshot({path:process.argv[3]});
- await page.evaluate(()=>{window.privateCard=true;window.Android.canShareCard=()=>!window.privateCard;});
- await label('另存 HTML').click();
- await f.getByText(/请先核对私密/).waitFor();
- await page.evaluate(()=>window.privateCard=false);
- const download=page.waitForEvent('download');
- await label('另存 HTML').click();
- assert((await readFile(await (await download).path(),'utf8')).includes('总协调'));
+ assert.equal(await f.getByRole('button',{name:'另存 HTML',exact:true}).count(),0);
  await label('总协调').click();
  await f.getByLabel('选中文字').fill('第二次改写');
  await label('应用').click();
  await page.waitForFunction(()=>window.__cards['演示'].text.includes('第二次改写'));
  assert.deepEqual(page.previewErrors,[]);
- console.log('PASS import → edit → persist → reload → private refusal → export → edit');
+ console.log('PASS import → edit → persist → reload → edit');
 }finally{await preview.close();}

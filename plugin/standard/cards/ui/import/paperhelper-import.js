@@ -1,7 +1,7 @@
 import { callBridge } from '../core/bridge.js';
 import { attachmentReferences } from '../../plugins/card/components.js';
 import { openPdf } from '../core/pdf.js';
-import { appendPdfVersion, requestComparison } from '../features/cards/multilingual-pdf/pdf-card-protocol.js';
+import { appendPdfVersion } from '../features/cards/multilingual-pdf/pdf-card-protocol.js';
 import { releaseAttachment, stageOriginalAttachment } from '../features/cards/attachment-insertion.js';
 import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, runCardWrite } from '../features/cards/card-write.js';
 
@@ -47,21 +47,19 @@ export async function importPaperHelper(files) {
   return importFiles(rootFiles);
 }
 
-let activeDownload;
+const activeDownloads = new Map();
 export async function importArxiv(input) {
   if (pendingPaperHelperImport()) throw Error('请先核对上次导入');
   if (!input.trim()) throw Error('请输入 arXiv 编号或官方链接');
   const scope=currentCardWriteScope();
   if (!scope) throw Error('个人库暂未就绪');
   const key=input.trim();
-  if(activeDownload) {
-    if(activeDownload.scope===scope && activeDownload.key===key)return activeDownload.work;
-    throw Error('已有论文正在导入，请稍后重试');
-  }
-  const work=downloadPaper(key,scope);
-  activeDownload={key,scope,work};
-  try { return await work; }
-  finally { activeDownload=undefined; }
+  const request=scope+'\u0000'+key;
+  const active=activeDownloads.get(request);
+  if(active)return active;
+  const work=downloadPaper(key,scope).finally(()=>{ if(activeDownloads.get(request)===work)activeDownloads.delete(request); });
+  activeDownloads.set(request,work);
+  return work;
 }
 
 async function downloadPaper(input,scope) {
@@ -130,8 +128,7 @@ async function importFiles(rootFiles, arxivId, scope=currentCardWriteScope()) {
     }
     const source='<!doctype html>\n'+doc.documentElement.outerHTML;
     const result = submitImport({action:'create', path:name, content:source, rejectExistingPath:true});
-    if (arxivId) requestComparison(group.dataset.pdfGroup,staged[0]);
-    return result;
+    return arxivId ? {...result, comparison:{group:group.dataset.pdfGroup,ref:staged[0]}} : result;
   } finally {
     releaseSettledAttachments(staged);
   }

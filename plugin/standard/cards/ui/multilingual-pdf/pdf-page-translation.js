@@ -1,32 +1,19 @@
-import { callBridge } from '../../../core/bridge.js';
 import { textBlocks, encodeBlock } from './pdf-layout-blocks.js';
+import { waitForCardJob } from '../card-job.js';
 
 async function translate(input,signal) {
-  signal.throwIfAborted();
-  const id=callBridge('startPdfTranslation',JSON.stringify(input));
-  if (!id) throw Error('当前客户端缺少翻译服务，请更新客户端并配置对话模型');
-  const cancel = () => callBridge('cancelPdfTranslation',id);
-  signal.addEventListener('abort',cancel,{once:true});
-  try {
-    let readFailures = 0;
-    for (;;) {
-      await new Promise(resolve=>setTimeout(resolve,450));
-      signal.throwIfAborted();
-      let result;
-      try {
-        result=JSON.parse(callBridge('pollPdfTranslation',id));
-        readFailures = 0;
-      } catch (error) {
-        if (++readFailures >= 3) throw error;
-        continue;
-      }
-      if(result.error) throw Error(result.error);
-      if(result.translations) return result.translations;
-    }
-  } finally {
-    signal.removeEventListener('abort',cancel);
-    try { cancel(); } catch { /* The host expires jobs whose connection was lost. */ }
-  }
+  const result = await waitForCardJob({
+    start: 'startPdfTranslation',
+    cancel: 'cancelPdfTranslation',
+    input,
+    signal,
+    unavailable: '当前客户端缺少翻译服务，请更新客户端并配置对话模型',
+    timeoutMessage: '翻译超时，请重试',
+    invalid: '翻译结果格式不正确',
+  });
+  if (result.error) throw Error(result.error);
+  if (!Array.isArray(result.translations)) throw Error('翻译结果格式不正确');
+  return result.translations;
 }
 
 export async function translateDocument(pdf,progress,signal,pages=[]) {

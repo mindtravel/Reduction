@@ -24,12 +24,6 @@
 . dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=06,07 --console=plain
 ```
 
-另用 Linux 或 WSL 的 bubblewrap、prlimit 和 Python 3 复核。把 RUN 设为上一步输出的本次运行目录，包含两个用例子目录。只挂载每项任务要求的两个文件及只读系统工具，隔离网络并清空凭据环境。先重跑交付测试，再从外部逐组比较 10 组独立输入。缺少隔离工具时直接失败。此步骤单独报告，不在宿主直接执行生成代码。
-
-```sh
-python3 dev/checks/integration/delivery-benchmarks/verify_code.py "$RUN"
-```
-
 ## 对话用例（`05-talk-then-card`）
 
 这个用例走的是[助手的实时对话](../../../../docs/plugin/harness/assistant-live-conversation.md)那条路：读卡、连着聊、问进度，最后按结果判定：卡片写成、需求完整且同一件事没有交两次。它不在发版门禁里。

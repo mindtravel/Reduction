@@ -106,9 +106,36 @@ tasks.withType<Test>().configureEach {
 
 // DesktopUpdateRoutesTest checks the paired-computer update edges in-process, including the
 // install placement receipt it asks the Python preflight to write.
+val rewriteTrace = layout.buildDirectory.file("rewrite-trace.json")
 tasks.test {
     inputs.files(rootProject.file("dev/checks/dev/release/desktop-update-state.test.mjs"),
         rootProject.file("docs/platform/android/update.md"),
         rootProject.file("dev/release/update_placement.py"),
         rootProject.file("dev/release/test_update_placement.py"))
+    environment("REDUCTION_REWRITE_TRACE", rewriteTrace.get().asFile.absolutePath)
+    doFirst { rewriteTrace.get().asFile.delete() }
 }
+val verifySelectedDesktop by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/app/desktop-host/selected-desktop.mjs"),
+        layout.buildDirectory.file("test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.SelectedDesktopTest.xml").get().asFile.absolutePath)
+}
+val verifySlideAi by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/plugin/standard/cards/slide-ai.mjs"), rewriteTrace.get().asFile.absolutePath)
+}
+val verifyMcpTraces by tasks.registering {
+    group = "verification"
+    dependsOn(tasks.test)
+    doLast {
+        for (script in listOf("voice.mjs", "auth.mjs")) project.exec {
+            workingDir(rootProject.projectDir)
+            commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
+        }
+    }
+}
+tasks.named("check") { dependsOn(verifySelectedDesktop, verifySlideAi, verifyMcpTraces) }

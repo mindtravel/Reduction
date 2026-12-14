@@ -29,6 +29,7 @@ export const events = {
   onPersonalConflict: ['int'],
   onTaskRead: ['string', 'string'],
   onCardExport: ['string'],
+  onCardJobDone: ['string', 'string'],
   onCardsChanged: ['string'],
   onAgentActivity: ['string'],
   onTasksChanged: [],

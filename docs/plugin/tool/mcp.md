@@ -90,7 +90,7 @@ stateDiagram-v2
 
 Windows 受限令牌下 Node 创建子进程管道会返回 EPERM。两个随附的 Node 插件使用 Worker 的双向流与 SDK 通信，调用结束时回收线程。线程共用进程权限，只适用于信任的包。小红书和 RSS 走本机 HTTP。单次输出最多 32000 个字符，超出会提示截断。
 
-先运行 `:app:desktop-host:test --tests '*DesktopMcpTest'`，再运行 `node dev/checks/plugin/tool/mcp/voice.mjs` 核对 V01 至 V05。在源码模块安装锁定依赖后，运行 `node dev/checks/plugin/tool/mcp/contract.mjs` 核对图中五条边。装好本机入口后运行 `node dev/checks/plugin/tool/mcp/windows.mjs`，用 Beta 随附的 ReductionWorkspace.exe 在临时目录创建受限工单，要求拿到真实 echo 回执。追加 `--accounts` 可验证受限工单无法读取账号目录里的无敏感信息探针。
+先运行 `:app:desktop-host:test --tests '*DesktopMcpTest'`，再运行 `node dev/checks/plugin/tool/mcp/voice.mjs` 核对 V01 至 V05。在源码模块安装锁定依赖后，运行 `node dev/checks/plugin/tool/mcp/contract.mjs` 核对图中五条边。桌面受限工单的实际命令边界由 `HostCommandContract` 核对，账号状态机由 `McpAccountsTest` 和 `mcp/auth.mjs` 核对。
 
 ## 工具回图
 

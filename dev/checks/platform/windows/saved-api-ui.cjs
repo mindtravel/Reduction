@@ -7,8 +7,7 @@ async function main(){
  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'saved-api-ui-'));
  let host,browser;
  const poison='https://not-selected.invalid/api';
- const env={...process.env, HOME:profile,USERPROFILE:profile,REDUCTION_DOT_RESPONSES_URL:poison,EMAIL_API_URL:poison,EMAIL_API_TOKEN:'poison-email',
-  WECHAT_WEBHOOK_URL:poison,WECHAT_WEBHOOK_TOKEN:'poison-webhook',ZHIHU_FEED_URL:poison,ZHIHU_COOKIE:'poison-cookie'};
+ const env={...process.env, HOME:profile,USERPROFILE:profile,ZHIHU_FEED_URL:poison,ZHIHU_COOKIE:'poison-cookie'};
  const start=()=>open(profile,undefined,env);
  try{
   host=await start();browser=await puppeteer.launch({executablePath:process.env.REDUCTION_TEST_BROWSER,headless:true,pipe:true});
@@ -17,13 +16,10 @@ async function main(){
   async function select(id){const s='[data-integration-api="'+id+'"]';await page.$eval(s,x=>x.open=true);await page.waitForSelector(s+' input');return s;}
   async function fill(selector,value){await page.$eval(selector,(x,v)=>{x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}));},value);}
   async function save(s){await page.$eval(s+' button[data-draft]',x=>x.click());await page.waitForFunction(s=>document.querySelector(s).dataset.localApiState==='ready',{},s);}
-  await settings();const dot='[data-local-api="dot"]';
-  await page.$eval(dot,x=>x.open=true);await page.waitForFunction(s=>!document.querySelector(s+' [name=endpoint]').disabled,{},dot);
-  assert.equal(await page.$eval(dot+' [name=endpoint]',e=>e.value),'http://127.0.0.1:8788/v1/responses');
-  const selected='http://127.0.0.1:19214/v1/responses';
-  await fill(dot+' [name=endpoint]',selected);await page.$eval(dot+' .settings-actions button',b=>b.click());
-  await page.waitForFunction(s=>document.querySelector(s+' [role=status]').textContent==='连接配置已保存',{},dot);
-  const groups={email:['EMAIL_API_URL','EMAIL_API_TOKEN'],zhihu:['ZHIHU_FEED_URL','ZHIHU_COOKIE'],wechat:['WECHAT_WEBHOOK_URL','WECHAT_WEBHOOK_TOKEN']};
+  await settings();
+  for(const gone of ['[data-integration-api="email"]','[data-integration-api="wechat"]','[data-local-api="dot"]'])
+   assert.equal(await page.$(gone),null,gone+' should be removed');
+  const groups={zhihu:['ZHIHU_FEED_URL','ZHIHU_COOKIE']};
   for(const [id,[address,secret]] of Object.entries(groups)){
    const s=await select(id),read=()=>host.post('/chief/integration-api-settings',{id,action:'read'});
    const before=await read();
@@ -37,8 +33,6 @@ async function main(){
    assert.deepEqual(await read(),stored);
   }
   await host.close();host=await start();await settings();
-  const reopened=await host.post('/chief/local-api-settings',{action:'read',id:'dot'});
-  assert.equal(reopened.endpoint,selected);
   for(const [id,[address,secret]] of Object.entries(groups)){
    const s=await select(id);assert.equal(await page.$eval(s+' [name='+secret+']',x=>x.value),'');
    const read=()=>host.post('/chief/integration-api-settings',{id,action:'read'});
@@ -47,7 +41,7 @@ async function main(){
    const cleared=await host.post('/chief/integration-api-settings',{id,action:'save',revision:before.revision,changes:{[address]:'',[secret]:''}});
    assert(cleared.fields.every(f=>!f.configured && !f.value));
   }
-  await fs.writeFile(evidence,JSON.stringify({status:'passed',variant,dotPersisted:true,ignoredConflictingEnvironment:true,
+  await fs.writeFile(evidence,JSON.stringify({status:'passed',variant,removedLegacyEntries:true,ignoredConflictingEnvironment:true,
    maskedSavedFields:Object.keys(groups),addressChangesGuarded:true,reopenedAndCleared:true},null,2));
  }finally{await browser?.close();await host?.close();await fs.rm(profile,{recursive:true,force:true,maxRetries:4});}
 }

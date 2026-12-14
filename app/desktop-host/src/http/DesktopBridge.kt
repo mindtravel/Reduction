@@ -124,10 +124,8 @@ internal class DesktopBridge(
         "submitPictures" -> { toolPlugins.localTurn(); conversation.submitWithPictures(args.getString(0), args.getString(1)) }
         "cardDraftSnapshot" -> cardFiles.draft(args)
         "startPdfTranslation" -> cardJobs.startTranslation(args.getString(0))
-        "pollPdfTranslation" -> cardJobs.poll(args.getString(0))
         "cancelPdfTranslation" -> { cardJobs.cancel(args.getString(0)); null }
         "startCardRewrite" -> cardJobs.startRewrite(args.getString(0))
-        "pollCardRewrite" -> cardJobs.poll(args.getString(0))
         "cancelCardRewrite" -> { cardJobs.cancel(args.getString(0)); null }
         "reviewCardConflict" -> {
             val id = args.getString(0)

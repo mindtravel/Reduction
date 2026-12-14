@@ -139,6 +139,10 @@ window.Native = bindNativeEvents({
 
   onCardExport(message) { ui.toast(message); },
 
+  onCardJobDone(id, result) {
+    window.dispatchEvent(new CustomEvent('reduction-card-job', {detail:{id, result}}));
+  },
+
   onCardsChanged(name) {
     cards.onChanged(name);
   },

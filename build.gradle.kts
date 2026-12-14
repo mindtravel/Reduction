@@ -64,6 +64,53 @@ gradle.projectsEvaluated {
     }
 }
 
+val verifyToolMedia by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Verify tool image, search and microphone state machines from real unit-test receipts."
+    dependsOn(":app:desktop-host:test", ":platform:android:testReleaseUnitTest")
+    workingDir(projectDir)
+    commandLine("node", file("dev/checks/integration/desktop-windows/tool-media.mjs"))
+}
+val installMcpDependencies by tasks.registering(Exec::class) {
+    workingDir(file("plugin/tool/mcp"))
+    inputs.files(file("plugin/tool/mcp/package.json"), file("plugin/tool/mcp/package-lock.json"))
+    outputs.dir(file("plugin/tool/mcp/node_modules"))
+    commandLine("npm", "ci", "--ignore-scripts", "--no-bin-links", "--no-fund", "--no-audit")
+}
+val verifyMcpContract by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(installMcpDependencies)
+    workingDir(projectDir)
+    commandLine("node", file("dev/checks/plugin/tool/mcp/contract.mjs"))
+}
+val verifyRelayUpdate by tasks.registering(Exec::class) {
+    group = "verification"
+    workingDir(projectDir)
+    commandLine("node", file("dev/checks/platform/windows/relay-update.mjs"))
+}
+val verifyWorkspaceNetwork by tasks.registering(Exec::class) {
+    group = "verification"
+    workingDir(projectDir)
+    commandLine("node", file("dev/checks/platform/wsl/workspace-network.mjs"))
+}
+val verifyHarnessReceipts by tasks.registering {
+    group = "verification"
+    description = "Verify dispatch, card delivery, task card links and correction state machines from test receipts."
+    dependsOn(":app:desktop-superagent-host:test", ":plugin:standard:cards:tools:test",
+        ":dev:checks:integration:superagent-runtime:test")
+    doLast {
+        for (args in listOf(
+            listOf("dev/checks/app/desktop-superagent-host/card-delivery.mjs"),
+            listOf("dev/checks/app/desktop-superagent-host/task-card-links.mjs"),
+            listOf("dev/checks/plugin/harness/superagent/request-correction.mjs",
+                file("dev/checks/integration/superagent-runtime/build/test-results/test/TEST-com.mindtravel.reduction.checks.superagentruntime.RequestCorrectionTest.xml").absolutePath,
+                file("app/desktop-superagent-host/build/queued-correction.json").absolutePath)
+        )) project.exec {
+            workingDir(projectDir)
+            commandLine(listOf("node") + args.map { if (it.startsWith("dev/")) file(it).absolutePath else it })
+        }
+    }
+}
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
     dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts")
@@ -72,6 +119,13 @@ tasks.register("verifyRelease") {
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
     dependsOn(":plugin:model:support:verifyModalities")
+    dependsOn(":app:desktop-host:verifySelectedDesktop", ":app:desktop-host:verifySlideAi", ":app:desktop-host:verifyMcpTraces",
+        ":app:desktop-superagent-host:verifyCodexChoice", ":app:desktop-superagent-host:verifyCodexSubscription",
+        ":app:desktop-superagent-host:verifyCodexRoles",
+        ":plugin:tool:workspace:verifyLocalAgentRunner", ":plugin:tool:workspace:verifyLocalAgentTool",
+        ":platform:android:verifyPhoneTraces",
+        "verifyToolMedia", "verifyMcpContract", "verifyRelayUpdate", "verifyWorkspaceNetwork",
+        "verifyHarnessReceipts")
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",
         ":platform:windows:check", ":dev:checks:integration:desktop-windows:check", ":plugin:standard:cards:format:modelCheck",

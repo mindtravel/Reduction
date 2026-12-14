@@ -232,12 +232,14 @@ async function runImport(work, message, autoOpen=false) {
   if(button.disabled)return;
   link.hidden=true;button.disabled=download.disabled=identifier.disabled=true;status.textContent=message;
   try{
-    const { id, name, reused } = await work();
+    const { id, name, reused, comparison } = await work();
+    let pendingComparison=comparison;
     status.textContent=(reused?'已有论文卡 ':'已导入 ')+name;link.href='#card='+encodeURIComponent(id);link.hidden=false;
     link.onclick=async event=>{
       event.preventDefault();
       const [{openDocument},{closeSheets}]=await Promise.all([import('../cards/cards.js'),import('../../ui/ui.js')]);
-      closeSheets();openDocument({ kind: 'card', name: id });
+      closeSheets();openDocument({ kind: 'card', name: id }, pendingComparison ? { pdfComparison:pendingComparison } : undefined);
+      pendingComparison=null;
     };
     if(autoOpen && !sheet.classList.contains('hidden') && !plugins.hidden && download.getClientRects().length)link.click();
   }catch(error){status.textContent=error.message;}

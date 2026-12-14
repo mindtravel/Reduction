@@ -1,6 +1,6 @@
 import { openPdf, drawTextLayer } from '../../../core/pdf.js';
 import { cardMediaPath } from '../../../core/card-media.js';
-import { versions, pageNotes, takeComparison } from './pdf-card-protocol.js';
+import { versions, pageNotes } from './pdf-card-protocol.js';
 import { loadTranslationParts } from './pdf-translation-storage.js';
 import { readLayout, saveLayout } from './pdf-layout-blocks.js';
 import { drawChinese, translateDocument } from './pdf-page-translation.js';
@@ -323,7 +323,7 @@ function mountReader(doc, anchor, editions, options) {
   void load();
 }
 
-export function mountCardPdfs(doc,{save,editNotes,host}={}) {
+export function mountCardPdfs(doc,{save,editNotes,host,comparison}={}) {
   const candidates=[...doc.querySelectorAll('section[data-pdf-group], img[data-asset$=".pdf"]')];
   if(!candidates.length)return;
   const style=doc.createElement('style');style.textContent=readerStyle+parallelStyle;doc.head.append(style);
@@ -341,7 +341,7 @@ export function mountCardPdfs(doc,{save,editNotes,host}={}) {
     const editions=group?versions(anchor).map(a=>({ref:a.dataset.asset?.slice(2),label:a.textContent})):
       cardMediaPath('a_' + reference,'pdf')?[{ref:reference,label:anchor.alt||'原文'}]:[];
     if(!editions.length)continue;
-    mountReader(doc,anchor,editions,{compare:!!save&&takeComparison(group,editions[0].ref),
+    mountReader(doc,anchor,editions,{compare:!!save&&!!comparison&&comparison.group===group&&comparison.ref===editions[0].ref,
       save:save&&((ref,details,pages)=>save({group,reference,index},ref,details,pages)),
       editNotes:group&&editNotes&&((ref,page)=>editNotes(group,ref,page)),onDispose:fn=>cleanup.push(fn)});
   }
