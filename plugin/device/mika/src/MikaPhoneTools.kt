@@ -87,8 +87,10 @@ class MikaPhoneTools(private val transport: MikaTransport) {
 
     private fun complete(response: JSONObject, taskId: String?, receipt: Boolean): ToolExecution {
         val error = response.optJSONObject("error")?.optString("code")?.takeIf(String::isNotBlank)
-        if (taskId != null && !response.has("task_id")) response.put("task_id", taskId)
-        if (error != null) return ToolExecution(response.toString(), status = ToolExecution.Status.FAILED, errorCode = error)
+        if (error != null) {
+            if (taskId != null && !response.has("task_id")) response.put("task_id", taskId)
+            return ToolExecution(response.toString(), status = ToolExecution.Status.FAILED, errorCode = error)
+        }
         if (taskId != null && response.optString("task_id") != taskId)
             return failure("mika_protocol", "Mika 返回的任务编号与请求不一致", taskId)
         if (receipt) {
