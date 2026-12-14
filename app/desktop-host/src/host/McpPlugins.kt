@@ -16,6 +16,38 @@ internal class McpPlugins(
     fun configure() { mcp?.configure(catalog().toList()) }
     fun isMcp(id: String) = catalog().any { it.optString("id") == id && it.has("mcp") }
     fun installed(id: String) = mcp?.installed(id.removePrefix("mcp-")) == true
+    private fun keyRequired(plugin: JSONObject): Boolean =
+        plugin.optJSONObject("mcpServer")?.optJSONObject("key") != null
+    fun keyState(plugin: JSONObject): String = when {
+        !keyRequired(plugin) -> ""
+        mcp?.keyConfigured(plugin.optString("id").removePrefix("mcp-")) == true -> "configured"
+        else -> "required"
+    }
+    fun ready(plugin: JSONObject): Boolean = keyState(plugin) != "required"
+
+    fun key(input: JSONObject): JSONObject {
+        val id = input.getString("id")
+        val plugin = requireNotNull(catalog().firstOrNull { it.optString("id") == id && it.has("mcp") }) { "未知插件" }
+        require(installed(id)) { "插件尚未安装：$id" }
+        require(keyRequired(plugin)) { "插件不需要密钥：$id" }
+        val server = id.removePrefix("mcp-")
+        val action = input.getString("action")
+        when (action) {
+            "save" -> {
+                require(input.keySet() == setOf("id", "action", "key")) { "请填写密钥" }
+                val value = input.getString("key")
+                require(value.isNotBlank()) { "请填写密钥" }
+                requireNotNull(mcp) { "插件密钥不可用" }.saveKey(server, value)
+            }
+            "clear" -> {
+                require(input.keySet() == setOf("id", "action")) { "清除密钥参数无效" }
+                requireNotNull(mcp) { "插件密钥不可用" }.clearKey(server)
+            }
+            else -> error("不支持的操作：$action")
+        }
+        mcp?.accounts?.invalidate(server)
+        return JSONObject().put("configured", mcp?.keyConfigured(server) == true)
+    }
 
     fun account(input: JSONObject): JSONObject {
         val id = input.getString("id")
@@ -44,7 +76,7 @@ internal class McpPlugins(
         return entries().flatMap { plugin ->
             val id = plugin.optString("id")
             val methods = plugin.optJSONObject("mcp") ?: return@flatMap emptyList()
-            if (!installed(id)) return@flatMap emptyList()
+            if (!installed(id) || !ready(plugin)) return@flatMap emptyList()
             val names = plugin.getJSONArray("tools")
             (0 until names.length()).map { index ->
                 val name = names.getString(index)
@@ -55,7 +87,7 @@ internal class McpPlugins(
 
     fun readGroups(): Set<String> {
         if (mcp == null) return emptySet()
-        return entries().filter { installed(it.optString("id")) }
+        return entries().filter { installed(it.optString("id")) && ready(it) }
             .mapTo(linkedSetOf()) { ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.READ, it.optString("id").removePrefix("mcp-")) }
     }
 

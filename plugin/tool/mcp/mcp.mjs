@@ -29,10 +29,27 @@ function workerTransport(home, launch) {
   return {transport, dispose: () => worker.terminate()};
 }
 
-function httpTransport(url) {
+class MissingKey extends Error {}
+
+function resolveKey(server) {
+  const rule = server.key;
+  if (!rule) return null;
+  const header = typeof rule.header === 'string' ? rule.header.trim() : '';
+  const environment = typeof rule.environment === 'string' ? rule.environment.trim() : '';
+  if (Boolean(header) === Boolean(environment)) throw Error('invalid key declaration');
+  const format = typeof rule.format === 'string' && rule.format.includes('{key}') ? rule.format : '';
+  if (header && !format) throw Error('invalid key format');
+  let value;
+  try { value = readFileSync(rule.path, 'utf8').trim(); } catch { throw new MissingKey(); }
+  if (!value) throw new MissingKey();
+  if (header) return {header: {name: header, value: format.replaceAll('{key}', () => value)}};
+  return {environment: {name: environment, value}};
+}
+
+function httpTransport(url, headers = {}) {
   return {
     transport: new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: {redirect: 'error'},
+      requestInit: {redirect: 'error', headers},
       fetch: (target, init) => fetch(target, {
         ...init, redirect: 'error',
         signal: AbortSignal.any([AbortSignal.timeout(20000), ...(init.signal ? [init.signal] : [])])
@@ -43,20 +60,27 @@ function httpTransport(url) {
 }
 
 async function openSession(server, context) {
+  const key = resolveKey(server);
+  const scoped = {...context, key};
   if (server.adapter) {
     const selected = await adapter(server.adapter);
-    if (selected.open) return selected.open({server, declaration: server, context});
+    if (selected.open) return selected.open({server, declaration: server, context: scoped});
   }
   const launch = server.launch;
   if (!launch) throw Error('missing launch');
   if (launch.type === 'worker') {
+    if (key && !key.environment) throw Error('worker key must be an environment variable');
     const environment = {};
     for (const [name, source] of Object.entries(launch.environment || {})) {
       environment[name] = source.startsWith('account.') ? server.account.files[source.slice(8)] : source;
     }
+    if (key?.environment) environment[key.environment.name] = key.environment.value;
     return workerTransport(context.home, {...launch, environment});
   }
-  if (launch.type === 'http') return httpTransport(launch.url);
+  if (launch.type === 'http') {
+    if (key && !key.header) throw Error('http key must be a request header');
+    return httpTransport(launch.url, key ? {[key.header.name]: key.header.value} : {});
+  }
   throw Error('unknown launch');
 }
 
@@ -125,7 +149,8 @@ async function query(request, config) {
     text = text.slice(0, 32000) + (text.length > 32000 ? '\n[内容已截断]' : '') + (output.textSuffix || '');
     events.push('M02');
     return reply({ok: true, events, text, pictures});
-  } catch {
+  } catch (error) {
+    if (error instanceof MissingKey) return reply({ok: false, events: [...events, 'M06'], code: 'M06'}, 1);
     return reply({ok: false, events: [...events, failure], code: failure}, 1);
   } finally {
     await close(connected);
@@ -139,8 +164,8 @@ async function list(request, config) {
   try {
     connected = await connect(server, {home: config.home, config});
     return reply({ok: true, tools: connected.available.map(({name, inputSchema}) => ({name, inputSchema}))});
-  } catch {
-    return reply({ok: false, code: 'M04'}, 1);
+  } catch (error) {
+    return reply({ok: false, code: error instanceof MissingKey ? 'M06' : 'M04'}, 1);
   } finally {
     await close(connected);
   }

@@ -5,7 +5,7 @@
 ```text
 runtime/api/resources/prompts/catalog/
   catalog.json                    # 条目清单：id、版本、文件、摘要、状态
-  tool/calculator/description.txt # 一个条目一个文件
+  tool/web_search/description.txt # 一个条目一个文件
   tool/submit_reply/param/spoken.txt
   tool/read_more/note.txt
   harness/superagent-beta/master.txt
@@ -40,7 +40,7 @@ runtime/api/resources/prompts/catalog/
 export JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2
 export ANDROID_HOME=/home/mindtravel/android-sdk
 ./gradlew :runtime:api:test :runtime:tool:test :plugin:tool:workspace:test \
-  :plugin:tool:search:test :plugin:tool:calculator:test :plugin:standard:chat:test \
+  :plugin:tool:search:test :plugin:standard:chat:test \
   :app:desktop-superagent-host:test
 ```
 

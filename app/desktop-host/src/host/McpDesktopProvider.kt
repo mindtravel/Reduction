@@ -24,6 +24,7 @@ internal class McpDesktopProvider(
     private val sandbox: () -> WorkspaceSandbox
 ) {
     private val processes = McpProcessRunner()
+    val keys = McpKeyStore(paths.accounts) { isolation(CancelSignal()) }
     private val ready = lazy {
         Files.createDirectories(draft.toPath())
         check(draft.toPath().toRealPath() == draft.toPath())
@@ -141,6 +142,7 @@ internal class McpDesktopProvider(
         }
         return when (json?.optString("code")) {
             "M03" -> throw ToolProblem("permission", "当前工作区未授权该工具")
+            "M06" -> throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
             "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
             else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
         }

@@ -46,7 +46,7 @@ async function main(){
         assert.deepEqual(tools,name===names[0]?['send_request','read_result','read_card',...phoneTools,'submit_reply']:['submit_reply']);
         delta=submitReply.delta('chat-reply-'+name,'已回复。','chat-'+name);
       }else if(role==='work'){
-        assert.deepEqual(tools,['github_repository','calculator',...phoneTools.filter(tool=>tool!=='mika_phone_reply'),
+        assert.deepEqual(tools,['github_repository',...phoneTools.filter(tool=>tool!=='mika_phone_reply'),
           'arxiv_pdf','alphaxiv_discover','shell','read']);
         const input = JSON.parse(body.messages.find(m=>m.role==='user').content);
         assert.deepEqual(input.files,[]);

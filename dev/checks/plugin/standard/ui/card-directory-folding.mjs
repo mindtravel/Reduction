@@ -29,7 +29,7 @@ try {
       loadHistory: () => '[]', canShareCard: () => true, copyText: () => {}, voiceState: () => '{"state":"IDLE"}',
       requestMicPermission: () => {}, submitText: () => true, agentActivity: () => activity, pcConnected: () => true,
       updateState: () => 'idle', getAppInfo: () => ''};
-  }, {settings:previewSettings({pcHost: 'desktop', webSearchEnabled: false, calculatorEnabled: false}), activity:previewTaskActivity()});
+  }, {settings:previewSettings({pcHost: 'desktop', webSearchEnabled: false}), activity:previewTaskActivity()});
   await page.addInitScript(installPreviewCardWrites);
   await page.addInitScript(installTaskPreviewFixture);
   const errors = page.previewErrors;

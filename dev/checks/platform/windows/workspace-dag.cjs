@@ -77,7 +77,6 @@ async function main() {
   function configureStaffExpectations(settings) {
     commonStaffTools=[
       ...(settings.webSearchEnabled?(settings.apiKey?['web_search','github_repository']:['github_repository']):[]),
-      ...(settings.calculatorEnabled?['calculator']:[]),
     ];
   }
   const staffToolsFor=workspace=>researchAndPersonalToolsEnabled?[
@@ -278,7 +277,7 @@ async function main() {
           delta={content:'Assistant can answer a new input'};
         }else if(latestUser==='Read existing status and refuse an undeclared tool'){
           if(turns.length===0){
-            delta={tool_calls:[read(replyRef('alpha',delegated)),ask('calculator',{expression:'1+1'},1),
+            delta={tool_calls:[read(replyRef('alpha',delegated)),ask('shell',{command:'echo x'},1),
               ask('read_card',{card_ref:'Unmentioned private fixture'},2)]};
           }else{
             assert.equal(JSON.parse(turns[0].content).status,'done');

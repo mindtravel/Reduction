@@ -4,6 +4,8 @@
 
 普通对话、语音转写后的对话、实时语音和新工单共用桌面插件目录。每个来源是一个插件，提供一组只读工具。插件决定哪些工具能用，工单授权可以进一步缩小范围。工具组以服务名区分，不能拿小红书组的权限看邮件。桌面不会将本机工具装到配对手机的实时工具列表。
 
+有的服务还要一把密钥。你在「设置 → 插件 → 工具」对应服务的行里填入密钥后，它的工具才会交给模型；没填时这一行显示「需要填写密钥」，模型看不到它的工具。密钥和 MCP 登录凭据放在同一处受保护目录，任务进程读不到。
+
 关于首次扫码、登录过期、多个请求共用登录窗口和连接故障的处理，见[认证与登录状态](./mcp-auth.md)。
 
 ## 语音选工具
@@ -82,6 +84,7 @@ stateDiagram-v2
   Start --> Ready: M01 已安装且服务列出该工具
   Ready --> Done: M02 收到工具结果
   Start --> Denied: M03 未安装或超出清单
+  Start --> Denied: M06 服务需要密钥但未填写
   Start --> Failed: M04 无法发现工具
   Ready --> Failed: M05 调用失败
   Done --> [*]
@@ -89,15 +92,40 @@ stateDiagram-v2
   Failed --> [*]
 ```
 
-插件清单只在软件里解析一次，经标准输入交给 `mcp.mjs`；它不再读安装目录里的第二份目录，也不再读旧开关文件。M01 以服务返回的名称为准，M02 只接受成功的文本结果，图片和文字作为同一份 JSON 结果里的正式字段返回。M03 在连接前结束。M04 包括连接失败和服务版本不匹配，M05 包括错误回执和无文本。失败退出码非零，标准输出仍是一行 JSON，重新执行从初态开始。没有用输出文字或正则猜登录状态，也没有固定间隔轮询和自动重试。卸载不取消已经开始的查询，也不会注销第三方账号。
+插件清单只在软件里解析一次，经标准输入交给 `mcp.mjs`；它不再读安装目录里的第二份目录，也不再读旧开关文件。M01 以服务返回的名称为准，M02 只接受成功的文本结果，图片和文字作为同一份 JSON 结果里的正式字段返回。M03 和 M06 在连接前结束；M06 直接说明服务密钥缺失，不发网络请求。M04 包括连接失败和服务版本不匹配，M05 包括错误回执和无文本。失败退出码非零，标准输出仍是一行 JSON，重新执行从初态开始。没有用输出文字或正则猜登录状态，也没有固定间隔轮询和自动重试。卸载不取消已经开始的查询，也不会注销第三方账号。
+
+## 服务密钥
+
+服务清单在 `mcpServer.key` 声明自己要不要密钥，以及密钥随哪种方式发出：请求头写法写 `header` 和 `format`（例如 `Authorization` 与 `Bearer {key}`），本地服务写法写 `environment`（环境变量名）。`{key}` 是密钥的填充位置。密钥只由设置页写入账号目录里的一个文件；清单只带这个文件的路径，不带密钥内容。每种发送方式都由同一条通用转发路径按声明处理，不为任何服务写分支。
+
+```mermaid
+stateDiagram-v2
+  state "服务已安装" as Installed
+  state "需要填写密钥" as Required
+  state "工具可用" as Offered
+  [*] --> Installed
+  Installed --> Offered: K01 服务不需要密钥
+  Installed --> Required: K02 服务需要密钥且尚未填写
+  Required --> Offered: K03 在设置页保存密钥
+  Offered --> Required: K04 在设置页删除密钥
+```
+
+| 边 | 验收证据 |
+| --- | --- |
+| K01 | 已有的回声示例服务安装后直接出现在工具列表，查询成功 |
+| K02 | 需要密钥的本地假服务没填密钥时不在工具列表，设置行显示「需要填写密钥」 |
+| K03 | 在设置页保存后工具出现；查询请求带着声明的请求头或进程环境变量；密钥文件位于受保护账号目录，任务进程读不到 |
+| K04 | 在设置页清除后工具从列表消失，再次调用被拒绝 |
+
+密钥变化会递增连接代次：正在进行的查询不能把旧密钥的结果带回，也不能在密钥被删后继续使用。远端服务只按清单里的地址与密钥方式建立 Streamable HTTP 连接。
 
 ## 验证和边界
 
-桌面插件 → 授权工具组 → 已有沙箱 → 官方 SDK → 选定服务。工具清单来自 `plugin/standard/ui/resources/plugins/tool-catalog.json`。启动命令、只读方法白名单和默认参数写在清单里每个服务的声明中；确实需要代码的服务适配单独放在以服务命名的文件里。通用层只按声明转发，只按清单取交集，不导入其他客户端配置。安装状态不是授权，不能取代沙箱权限或服务端授权。
+桌面插件 → 授权工具组 → 已有沙箱 → 官方 SDK → 选定服务。工具清单来自 `plugin/standard/ui/resources/plugins/tool-catalog.json`。启动命令、只读方法白名单、默认参数和密钥发送方式写在清单里每个服务的声明中；确实需要代码的服务适配单独放在以服务命名的文件里。通用层只按声明转发，只按清单取交集，不导入其他客户端配置。安装状态不是授权，不能取代沙箱权限或服务端授权。
 
 Windows 受限令牌下 Node 创建子进程管道会返回 EPERM。两个随附的 Node 插件使用 Worker 的双向流与 SDK 通信，调用结束时回收线程。线程共用进程权限，只适用于信任的包。小红书和 RSS 走本机 HTTP。单次输出最多 32000 个字符，超出会提示截断。
 
-先运行 `:app:desktop-host:test`，再运行 `npm run test:mcp --prefix dev/checks`（或逐个运行 `contract.mjs`、`install.mjs`、`auth.mjs`、`voice.mjs`）核对 M01 至 M05、I01 至 I05、AU01 至 AU13 和 V01 至 V05。`contract.mjs` 使用 `plugin/tool/mcp` 的锁定依赖，运行前先执行 `npm ci --prefix plugin/tool/mcp --ignore-scripts --no-bin-links --no-audit --no-fund`。桌面受限工单的实际命令边界由 `HostCommandContract` 核对，账号状态机由 `McpAccountsTest` 和 `mcp/auth.mjs` 核对。
+先运行 `:app:desktop-host:test`，再运行 `npm run test:mcp --prefix dev/checks`（或逐个运行 `contract.mjs`、`install.mjs`、`auth.mjs`、`voice.mjs`、`key.mjs`）核对 M01 至 M06、I01 至 I05、AU01 至 AU13、V01 至 V05、K01 至 K04 和 AK01 至 AK04。`contract.mjs` 使用 `plugin/tool/mcp` 的锁定依赖，运行前先执行 `npm ci --prefix plugin/tool/mcp --ignore-scripts --no-bin-links --no-audit --no-fund`。桌面受限工单的实际命令边界由 `HostCommandContract` 核对，账号状态机由 `McpAccountsTest` 和 `mcp/auth.mjs` 核对。
 
 ## 工具回图
 

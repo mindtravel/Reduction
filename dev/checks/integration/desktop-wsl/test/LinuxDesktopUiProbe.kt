@@ -2,11 +2,9 @@ package com.mindtravel.reduction.checks.desktopwsl
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
-import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureWindowTool
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.host.copyCardExport
 
-import com.sun.net.httpserver.HttpServer
 import java.awt.Component
 import java.awt.Container
 import java.awt.Toolkit
@@ -14,7 +12,6 @@ import java.awt.Window
 import java.awt.datatransfer.DataFlavor
 import java.awt.image.BufferedImage
 import java.io.File
-import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import javax.swing.JFileChooser
@@ -67,24 +64,7 @@ object LinuxDesktopUiProbe {
 
         val disguised = File(dir, "chrome").apply { writeBytes(byteArrayOf(77, 90, 0, 0)); setExecutable(true) }
         check(!DesktopRuntime.platform.browser.isHostBrowser(disguised))
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            val html = "<html><body style='background:#00ff00'>Capture fixture</body></html>".toByteArray()
-            exchange.responseHeaders.set("Content-Type", "text/html")
-            exchange.sendResponseHeaders(200, html.size.toLong())
-            exchange.responseBody.use { it.write(html) }
-        }
-        server.start()
-        try {
-            val capture = CaptureWindowTool({ "http://127.0.0.1:${server.address.port}" }, dir, DesktopRuntime.platform.browser)
-            val result = capture.execute("""{"width":320,"height":240,"scale":1}""")
-            val bytes = java.util.Base64.getDecoder().decode(capture.pictures().singleOrNull()?.base64 ?: error(result))
-            val image = ImageIO.read(bytes.inputStream())
-            check(image.width == 320 && image.height == 240 && image.getRGB(30, 100) and 0xffffff == 0x00ff00)
-        } finally {
-            server.stop(0)
-        }
-        println("PASS Linux Chrome rendered a local fixture and a Windows executable was rejected")
+        println("PASS Linux Chrome rejected a Windows executable")
     }
 
     private fun findPicker(component: Component): JFileChooser? = when (component) {

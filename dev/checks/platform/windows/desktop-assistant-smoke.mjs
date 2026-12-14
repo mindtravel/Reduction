@@ -154,7 +154,6 @@ const settings = JSON.parse(await fs.readFile(path.join(root, 'dev/release/confi
 settings.autoSpeak = false;
 settings.apiKey = 'fixture-only';
 settings.webSearchEnabled = true;
-settings.calculatorEnabled = true;
 settings.roleModels.assistant.plugin = 'deepseek';
 settings.roleModels.assistant.deepseek = {baseUrl:'http://127.0.0.1:' + model.address().port, model:'assistant-smoke', key:'local-smoke'};
 const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : 'java';
@@ -241,7 +240,7 @@ try {
     if (personal) assert(card.function.description.includes(cardInstructions));
     else assert.equal(card, undefined);
   }
-  const expected = ['read','shell','web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover', ...(personal ? ['card','organize_cards'] : [])];
+  const expected = ['read','shell','web_search','github_repository','arxiv_pdf','alphaxiv_discover', ...(personal ? ['card','organize_cards'] : [])];
   assert.deepEqual(chiefWork[0].tools.map(t => t.function.name).sort(), expected.sort());
   assert.deepEqual(JSON.parse(stages[0].messages.at(-1).content).workspaceTools.sort(), expected);
   console.log('verified capabilities', expected);

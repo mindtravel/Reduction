@@ -370,6 +370,62 @@ export function bindToolPlugins(section, research, desktop) {
     paint();
   }
 
+  function bindKey(card, info, row, item) {
+    const status = element('p','catalog-description mcp-key-status', item.keyConfigured ? '密钥已保存' : '需要填写密钥');
+    status.setAttribute('role','status');
+    card.append(status);
+    info.classList.add('plugin-config');
+    const form = element('form','settings-fields mcp-key-form');
+    const field = element('label','field settings-wide');
+    field.append(element('span','','服务密钥'));
+    const input = element('input');
+    input.type = 'password';
+    input.name = 'key';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = item.keyConfigured ? '已保存，留空保留' : '填写密钥';
+    field.append(input);
+    const actions = element('div','settings-wide settings-actions');
+    const save = element('button','secondary-btn','保存密钥');
+    save.type = 'submit';
+    const clear = element('button','text-btn','清除密钥');
+    clear.type = 'button';
+    clear.hidden = !item.keyConfigured;
+    actions.append(save,clear);
+    form.append(field,actions);
+    info.append(form);
+    row.keyForm = {input,save,clear,status};
+    form.onsubmit = event => {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (!value) { status.textContent = '请填写密钥'; return; }
+      void updateKey(row,{action:'save',id:item.id,key:value});
+    };
+    clear.onclick = () => void updateKey(row,{action:'clear',id:item.id});
+  }
+
+  async function updateKey(row, change) {
+    if (busy) return;
+    busy = true;
+    controls();
+    try {
+      const response = await fetch('/chief/mcp-key', {
+        method:'POST', cache:'no-store', headers:{'Content-Type':'application/json','X-Reduction':'1'},
+        body:JSON.stringify(change)
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({}));
+        throw Error(failure.error || '密钥保存失败');
+      }
+      render(await readOrUpdate());
+    } catch (error) {
+      row.keyForm.status.textContent = error.message || '密钥保存失败';
+    } finally {
+      busy = false;
+      controls();
+    }
+  }
+
   function makeRow(item) {
     const credentials = desktop && item.id === 'alphaxiv' && research;
     const card = credentials || element('section', 'catalog-card');
@@ -439,6 +495,9 @@ export function bindToolPlugins(section, research, desktop) {
       card.append(row.installStatus);
     } else if (desktop && item.mcp && item.accountMode) {
       bindAccount(info,row,item);
+    }
+    if (desktop && item.mcp && item.installed === true && item.keyRequired) {
+      bindKey(card, info, row, item);
     }
     const selectionSwitch = item.exclusiveGroup && item.kind !== 'agent' || item.package || item.mika ||
       item.kind === 'privacy' && !item.builtIn;
@@ -545,6 +604,10 @@ export function bindToolPlugins(section, research, desktop) {
         if (busy && row.install.textContent === '安装') row.install.textContent = '正在安装…';
         else if (!busy && row.install.textContent === '正在安装…') row.install.textContent = '安装';
       }
+      if (row.keyForm) {
+        row.keyForm.input.disabled = row.keyForm.save.disabled = busy || !known;
+        row.keyForm.clear.disabled = busy || !known || row.keyForm.clear.hidden;
+      }
       if (row.camera) row.camera.hidden = !known || !row.enabled;
       if (row.autoStartInput) {
         row.autoStartInput.checked = row.autoStart === true;
@@ -574,7 +637,7 @@ export function bindToolPlugins(section, research, desktop) {
     for (const item of entries) {
       if (!desktop && item.local && ['microphone','recording-priority'].includes(item.deviceProvider)) continue;
       let row = rows.get(item.id);
-      const revision = [item.kind,Boolean(item.mcp),Boolean(item.installed),item.accountMode || '',item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
+      const revision = [item.kind,Boolean(item.mcp),Boolean(item.installed),item.accountMode || '',Boolean(item.keyRequired),Boolean(item.keyConfigured),item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
         Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability)].join('|');
       if (row && revision !== row.revision) { row.card.remove(); rows.delete(item.id); row = null; }
       row ??= makeRow(item);
@@ -594,6 +657,11 @@ export function bindToolPlugins(section, research, desktop) {
       if (row.icon.tagName !== 'IMG') row.icon.textContent = item.mark;
       if (row.toggle) row.toggle.setAttribute('aria-label', item.name+' 启用状态');
       row.enabled = item.enabled;
+      if (row.keyForm) {
+        row.keyForm.status.textContent = item.keyConfigured ? '密钥已保存' : '需要填写密钥';
+        row.keyForm.clear.hidden = !item.keyConfigured;
+        row.keyForm.input.placeholder = item.keyConfigured ? '已保存，留空保留' : '填写密钥';
+      }
       row.refreshAccount?.();
       row.autoStart = item.autoStart;
       if (item.mika) renderMika(row, item.mika);

@@ -92,7 +92,7 @@ const settings = fields({
     roleModels: fields({ assistant: roleModel, orchestrator: roleModel, worker: roleModel }),
     assistantName: text, wakePhrase: text, apiKey: text,
     voice: choice('stella', 'tide', 'android-system'), autoSpeak: flag,
-    pcHost: text, pcPort: integer(1, 65535), pcUser: text, webSearchEnabled: flag, calculatorEnabled: flag,
+    pcHost: text, pcPort: integer(1, 65535), pcUser: text, webSearchEnabled: flag,
     wakeWordEnabled: flag, bargeInEnabled: flag, headsetMicEnabled: flag, agentDirectories: array(directory),
     promptLibrary: library,
     settingsContext: optional(decodeSettingsContext), modelSettings: optional(sharedModels)

@@ -9,13 +9,13 @@
 ```json
 {
   "apiVersion": 1,
-  "id": "ext-calculation",
+  "id": "ext-example",
   "version": 1,
   "kind": "harness",
-  "name": "算术节点",
-  "description": "通过节点计算器取得示例结果。",
+  "name": "示例节点",
+  "description": "通过示例工具取得示例结果。",
   "provider": {
-    "steps": [{"tool": "calculator", "arguments": {"expression": "2+2"}}],
+    "steps": [{"tool": "sample", "arguments": {"expression": "2+2"}}],
     "result": "lastTool"
   }
 }

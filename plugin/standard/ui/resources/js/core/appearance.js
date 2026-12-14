@@ -391,7 +391,6 @@ const EN = {
   '男声 Tide': 'Male Tide',
   '自动朗读回复': 'Speak replies automatically',
   '联网搜索': 'Web search',
-  '计算器': 'Calculator',
   '免按住模式（实验）': 'Hands-free mode (experimental)',
   '麦克风': 'Microphone',
   '系统默认': 'System default',
