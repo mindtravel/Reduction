@@ -33,7 +33,7 @@ class PairedContinuationTest {
     @Test fun invalidRemoteSchemaIsEmittedWhileIncompleteFinishCannotReplacePriorOpaqueState() {
         for (fault in listOf("schema", "length")) {
             var exchanges = 0
-            val gateway = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture").gateway { bytes, _, _, _ ->
+            val gateway = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture", com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown).gateway { bytes, _, _, _ ->
                 val wire = JSONObject(bytes.toString(Charsets.UTF_8)).getJSONObject("inference")
                 if (++exchanges == 1) response(firstCall, "tool_calls", "FIRST_OPAQUE_STATE")
                 else {

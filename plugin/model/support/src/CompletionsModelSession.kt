@@ -28,8 +28,7 @@ class CompletionsModelSession(
     private val apiKey: String,
     private val options: ModelPluginOptions = ModelPluginOptions(),
     private val parser: ChatStreamParser = ChatStreamParser(),
-    private val capabilities: com.mindtravel.reduction.runtime.model.ModelCapabilities =
-        com.mindtravel.reduction.runtime.model.ModelCapabilities.host
+    private val capabilities: com.mindtravel.reduction.runtime.model.ModelCapabilities
 ) : BoundModelSession(binding) {
     private data class Reasoning(val call: ToolCall, val text: String)
     private var reasoning = linkedMapOf<String, Reasoning>()

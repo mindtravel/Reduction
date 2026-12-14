@@ -232,12 +232,19 @@ class Conversation(
     fun isBusy(): Boolean = activeOrigins.isNotEmpty() || chat.isBusy()
 
     /** Publish the saved visual summary. Playback and history have distinct identities. */
-    @Volatile var onReplyPreview: (playbackId: String, summary: String, detailId: String?) -> Unit = { _, _, _ -> }
+    @Volatile var onReplyPreview: (playbackId: String, summary: String, detailId: String?, cards: List<com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.LinkTarget>) -> Unit =
+        { _, _, _, _ -> }
+
+    private fun cardLinks(line: ContextLine): List<com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.LinkTarget> {
+        if (line.role != Role.ASSISTANT) return emptyList()
+        val sources = listOfNotNull(line.speech?.takeIf(String::isNotBlank), line.content.takeIf(String::isNotBlank))
+        return com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.links(sources.joinToString("\n\n"))
+    }
 
     private fun preview(line: ContextLine, playbackId: String = line.id) {
         val summary = line.speech?.takeIf(String::isNotBlank) ?: line.content
         val detailId = line.id.takeIf { line.content.isNotEmpty() && line.content != summary }
-        runCatching { onReplyPreview(playbackId, summary, detailId) }
+        runCatching { onReplyPreview(playbackId, summary, detailId, cardLinks(line)) }
     }
 
     private fun reply(id: String, settings: AppSettings, entries: List<ContextLine>, shown: String, skill: TurnSkill? = null): Boolean {
@@ -739,6 +746,10 @@ class Conversation(
             .put("content", line.shown ?: line.content).apply {
                 line.speech?.let { put("speech", it) }
                 line.spoken?.let { put("spoken", it) }
+                val cards = cardLinks(line)
+                if (cards.isNotEmpty()) put("cards", JSONArray(cards.map {
+                    JSONObject().put("title", it.title).put("href", it.href)
+                }))
             }
     })
 

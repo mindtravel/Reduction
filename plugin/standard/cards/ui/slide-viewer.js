@@ -1,13 +1,14 @@
 import {openSlides} from './slide-editing.js';
-import {cardMediaPath} from '../../core/card-media.js';
-import {artwork, drawing} from './slide-artwork.js';
+import {parseArtwork} from './slide-format.js';
+import {drawing} from './slide-artwork.js';
 import {rewrite} from './slide-rewrite.js';
+import {cardMediaPath} from '../../core/card-media.js';
 
 function show(block,ref,html,{save,canShare}) {
   const doc=block.ownerDocument;
   let saved=block.dataset.changes||'[]';
   const deck=openSlides(html,JSON.parse(saved));
-  const {first,drawings,image}=artwork(html);
+  const {first,drawings,image}=parseArtwork(html);
   const key='reduction.slide.'+ref;
   let page=Math.min(deck.count,Math.max(1,parseInt(sessionStorage.getItem(key)||first,10)||1));
   let selected,job;

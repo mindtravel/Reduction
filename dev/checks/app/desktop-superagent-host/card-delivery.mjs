@@ -4,9 +4,10 @@ import {repositoryRoot} from '../../support/repository.cjs';
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
 const root=repositoryRoot(import.meta.url);
 const {machine}=await readDocumentedMachine(join(root,'docs/plugin/harness/card-delivery-check.md'),{
-  section:'核对结果',labels:{CEK01:'论文只有文字卡',CEK02:'演示只有文字卡',CEK03:'未声明要求的卡片',CEK04:'普通卡片',
-    CEK05:'双语页与原件对应',CEK06:'演示画面含可编辑文字',CEK07:'原件或译文损坏',CEK08:'缺少可用画面或可编辑文字',
-    CEK09:'指定 PaperHelper 中英标注',CEK10:'随演示原件要求卡内直接编辑'}
+  section:'核对结果',labels:{CEK01:'声明演示却只交普通卡',CEK02:'未声明时普通卡通过',
+    CEK03:'原话提到中英对照但未声明',CEK04:'清单里的卡不存在',CEK05:'声明演示并交合格演示',
+    CEK06:'声明演示但缺画面或文字',CEK07:'声明中英对照并交合格双语页',
+    CEK08:'声明中英对照但版面损坏',CEK09:'单页演示也符合格式'}
 });
 const traces=[];
 for(const module of ['app/desktop-superagent-host','plugin/standard/cards/tools']){

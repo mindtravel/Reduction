@@ -9,7 +9,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.triggerCard
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.requireCurrentRequest
 import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
@@ -52,10 +51,8 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
         }
         host.effects.handle(EffectKind.delivery,EffectOptions(limit={if(host.paused())0 else 4},quiet=true)) { payload,_->deliverQueued(payload.getString("ticketId")) }
     }
-    fun prepare(ticket:Ticket,outcome:Outcome.Accept):Ticket {
-        host.store.requireCurrentRequest(ticket)
-        return ticket.copy(execution=ticketExecution(ticket,outcome,host.settings(),host.stateDirectory))
-    }
+    fun prepare(ticket:Ticket,outcome:Outcome.Accept):Ticket =
+        ticket.copy(execution=ticketExecution(ticket,outcome,host.settings(),host.stateDirectory))
     override fun start(ticket:Ticket,assignment:Assignment) {
         host.effects.enqueue(EffectKind.launch,assignment.id,JSONObject().put("ticketId",ticket.id).put("assignmentId",assignment.id))
     }
@@ -110,6 +107,8 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
                             val brief=capped(ticket.execution?.assignment.orEmpty(),ASSIGNMENT_CHARS,"ticket/${ticket.id}/assignment")
                             if(brief.getString("text").isNotEmpty())text.put("assignment",brief.getString("text"))
                             if(brief.has("read"))text.put("assignment_chars",brief.getInt("chars")).put("assignment_read",brief.getString("read"))
+                            val deliverables=host.declaredDeliverables(ticket)
+                            if(deliverables.isNotEmpty())text.put("deliverables",JSONArray(deliverables))
                             if(card!=null)text.put("trigger",card)
                             val batch=ticket.origin.triggerIds.filter {it!=ticket.origin.triggerId}.mapNotNull(host.store.triggers::get).map(::batchLine)
                             if(batch.isNotEmpty())text.put("batch",JSONArray(batch))

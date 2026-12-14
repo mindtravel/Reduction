@@ -18,6 +18,8 @@ data class ToolExecution(
     val status: Status = Status.SUCCEEDED,
     val receipts: List<ToolReceipt> = emptyList(),
     val errorCode: String? = null,
+    /** Pictures that belong to this answer, returned as part of the tool result itself. */
+    val pictures: List<ChatImage> = emptyList(),
     /** A host-owned terminal answer. The model loop stops after the current tool batch. */
     val completion: String? = null
 ) {

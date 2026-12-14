@@ -1,25 +1,7 @@
-const marker = '<script type="application/json" id="card-pages">';
 const svgNS = 'http://www.w3.org/2000/svg';
 const tags = new Set('svg g rect circle ellipse path line text polyline polygon image'.split(' '));
 const attributes = new Set(('viewBox x y x1 y1 x2 y2 cx cy r rx ry width height d points transform opacity '+
  'font-size font-weight text-anchor stroke-width stroke-linecap stroke-linejoin preserveAspectRatio').split(' '));
-
-export function artwork(html) {
-  const start = html.lastIndexOf(marker);
-  if (start < 0) return {};
-  const end = html.indexOf('</script>',start);
-  if (end < 0 || end-start > 2_000_000) throw Error('演示画面数据不完整');
-  const {drawings,start:first} = JSON.parse(html.slice(start+marker.length,end));
-  if(!Array.isArray(drawings)||!drawings.every(s=>typeof s==='string'))throw Error('画面数据格式不正确');
-  let images;
-  return {drawings,first,image:key=>{
-    if(!images){
-      const assets = html.match(/\bconst assets=(\{[^\r\n]*\});/);
-      images=assets?JSON.parse(assets[1]):{};
-    }
-    return Object.hasOwn(images,key)?images[key]:undefined;
-  }};
-}
 
 // Construct fresh SVG elements. Never import the source DOM, CSS, URLs or event handlers.
 export function drawing(doc,source,image,labels,choose) {

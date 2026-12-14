@@ -4,7 +4,7 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 const root = new URL('../../../../../',import.meta.url);
 const {machine} = await readDocumentedMachine(new URL('docs/plugin/tool/mcp.md',root), {
   section:'语音选工具', labels:{
-    V01:'插件启用且本机已安装',V02:'插件关闭',V03:'同组调用得到正文',
+    V01:'插件已安装且本机有工具',V02:'插件尚未安装',V03:'同组调用得到正文',
     V04:'保留的工具已撤权',V05:'服务未连接'
   }
 });

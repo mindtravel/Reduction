@@ -184,6 +184,10 @@
       "source": "plugin/standard/cards/ui/card-link-text.js"
     },
     {
+      "url": "js/features/cards/reply-card-links.js",
+      "source": "plugin/standard/cards/ui/reply-card-links.js"
+    },
+    {
       "url": "js/features/cards/card-reference-renderer.js",
       "source": "plugin/standard/cards/ui/card-reference-renderer.js"
     },
@@ -198,6 +202,10 @@
     {
       "url": "js/features/cards/card-presentation.js",
       "source": "plugin/standard/cards/ui/card-presentation.js"
+    },
+    {
+      "url": "js/features/cards/slide-format.js",
+      "source": "plugin/standard/cards/ui/slide-format.js"
     },
     {
       "url": "js/features/cards/slide-editing.js",

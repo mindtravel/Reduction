@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
@@ -96,9 +97,9 @@ class ConversationAssembly(
     val chat: ChatController = ChatController(
         settingsRepository = settings,
         chatEngine = object : ChatEngine {
-            override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String) {
-                current?.conversation()?.queued(previous, origin, text)
-            }
+            override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
+                                images: List<ChatImage>): Boolean =
+                current?.conversation()?.queued(previous, origin, text, images) == true
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) =
                 (current?.conversation() ?: fallbackChat).run(request, tools, callbacks)
         },

@@ -14,9 +14,11 @@ class ChatStreamDisplayParityTest {
         .put("content", "question").put("at", 1))
 
     @Test fun snapshotAfterTtsStartKeepsTheLivePlaybackStatus() {
-        val state = ChatStreamState()
+        var playing: String? = null
+        val state = ChatStreamState { playing }
         state.accept(NativeEvent.ReplyBegin("reply", "question", "origin"))
         state.accept(NativeEvent.ChatToken("reply", "body"))
+        playing = "reply"
         state.accept(NativeEvent.TtsStart("reply"))
         val snapshot = state.snapshot(history())
         assertTrue(snapshot.getBoolean("speaking"))
@@ -26,9 +28,12 @@ class ChatStreamDisplayParityTest {
     }
 
     @Test fun toolStartClearsPlaybackAsTheLiveViewDoes() {
-        val state = ChatStreamState()
+        var playing: String? = null
+        val state = ChatStreamState { playing }
         state.accept(NativeEvent.ReplyBegin("reply", "question", "origin"))
+        playing = "reply"
         state.accept(NativeEvent.TtsStart("reply"))
+        playing = null
         state.accept(NativeEvent.ToolStarted("reply", "calculator", "calculate", "{}"))
         val snapshot = state.snapshot(history())
         assertEquals("tools", snapshot.getJSONObject("active").getString("phase"))

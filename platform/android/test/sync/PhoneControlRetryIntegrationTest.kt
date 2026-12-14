@@ -120,7 +120,7 @@ class PhoneControlRetryIntegrationTest {
 
     private class Fixture(val folder: File, mode: String) : TestPcGateway(), AutoCloseable {
         val profile = PcProfile("fixture.invalid", 22, "reduction-sync")
-        val model = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture")
+        val model = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture", com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown)
         val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "deepseek")
         private val client = SealedPersonalExchange(PersonalStore(JdbcLedger(File(folder, "phone.sqlite3"))))
         private val readerExecutor = Executors.newSingleThreadExecutor()

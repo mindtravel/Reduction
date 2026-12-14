@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardDeliveryEvidence
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.workflow.workspaceNameProblem
@@ -10,12 +11,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Adds the host-owned workspace parameter to the master's dispatch tools. The engine schema is
- * frozen, so the shelf declares the field, takes it off the call before the engine sees it, and
- * stores the accepted ticket's workspace list in the host sidecar. A bad name refuses that one
- * decision before any ticket exists.
+ * Adds the host-owned accept fields to the master's dispatch tools. The engine schema is
+ * frozen, so the shelf declares the fields, takes them off the call before the engine sees it,
+ * and stores accepted values in host sidecars. A bad value refuses that one decision before
+ * any ticket exists.
  */
-internal class TicketWorkspaceShelf(
+internal class TicketDispatchShelf(
     private val wrapped: HarnessTools,
     /** The person's workspace names and writable flags, read fresh on every call. */
     private val authorized: () -> List<Pair<String, Boolean>>,
@@ -23,6 +24,8 @@ internal class TicketWorkspaceShelf(
     private val save: (String, List<String>) -> Unit,
     /** Records an accept's names by trigger before the engine creates and starts the ticket. */
     private val stage: (String, List<String>) -> Unit = { _, _ -> },
+    private val saveDeliverables: (String, List<String>) -> Unit = { _, _ -> },
+    private val stageDeliverables: (String, List<String>) -> Unit = { _, _ -> },
 ) : HarnessTools by wrapped {
     override fun declarations(): List<ToolSpec> = wrapped.declarations().map { spec ->
         when (spec.name) {
@@ -50,21 +53,27 @@ internal class TicketWorkspaceShelf(
             ?: return wrapped.execute(call, executionId, requestId)
         val delegated = JSONArray()
         val requested = linkedMapOf<String, List<String>>()
+        val requestedDeliverables = linkedMapOf<String, List<String>>()
         val refused = linkedMapOf<String, JSONObject>()
         for (index in 0 until original.length()) {
             val decision = JSONObject(original.getJSONObject(index).toString())
             val trigger = decision.optString("trigger_id")
             val accept = decision.optString("kind") == "accept"
             if (accept) {
-                val parsed = runCatching { names(decision.opt("workspaces")) }
-                val problem = parsed.exceptionOrNull()?.let { it.message ?: "工作区列表无效" }
-                    ?: validate(parsed.getOrDefault(emptyList()))
+                val workspaces = runCatching { names(decision.opt("workspaces"), "workspaces") }
+                val deliverables = runCatching { names(decision.opt("deliverables"), "deliverables") }
+                val problem = workspaces.exceptionOrNull()?.let { it.message ?: "工作区列表无效" }
+                    ?: deliverables.exceptionOrNull()?.let { it.message ?: "成品种类列表无效" }
+                    ?: validate(workspaces.getOrDefault(emptyList()))
+                    ?: deliverableProblem(deliverables.getOrDefault(emptyList()))
                 if (problem != null) {
                     refused[trigger] = refusal(trigger, problem)
                     continue
                 }
-                requested[trigger] = parsed.getOrDefault(emptyList())
+                requested[trigger] = workspaces.getOrDefault(emptyList())
+                requestedDeliverables[trigger] = deliverables.getOrDefault(emptyList())
                 stage(trigger, requested.getValue(trigger))
+                stageDeliverables(trigger, requestedDeliverables.getValue(trigger))
             }
             delegated.put(engineDecision(decision))
         }
@@ -92,6 +101,7 @@ internal class TicketWorkspaceShelf(
             if (result.optString("kind") == "accept") {
                 result.optJSONObject("ticket")?.optString("ticket_id")?.takeIf(String::isNotEmpty)?.let { ticketId ->
                     save(ticketId, requested[trigger] ?: emptyList())
+                    saveDeliverables(ticketId, requestedDeliverables[trigger] ?: emptyList())
                 }
             }
             merged.put(result)
@@ -108,7 +118,7 @@ internal class TicketWorkspaceShelf(
             ?: return wrapped.execute(call, executionId, requestId)
         if (!arguments.has("add_workspaces") || arguments.isNull("add_workspaces"))
             return wrapped.execute(call, executionId, requestId)
-        val names = runCatching { names(arguments.opt("add_workspaces")) }.getOrElse { error ->
+        val names = runCatching { names(arguments.opt("add_workspaces"), "add_workspaces") }.getOrElse { error ->
             return failed(error.message ?: "工作区列表无效")
         }
         validate(names)?.let { return failed(it) }
@@ -132,6 +142,7 @@ internal class TicketWorkspaceShelf(
     /** The engine appends the stable ticket id. */
     private fun engineDecision(item: JSONObject): JSONObject {
         item.remove("workspaces")
+        item.remove("deliverables")
         if (item.optString("kind") == "accept") item.put("worktree_name", "ticket")
         return item
     }
@@ -157,6 +168,9 @@ internal class TicketWorkspaceShelf(
             item.getJSONObject("properties").put("workspaces", JSONObject().put("type", "array")
                 .put("description", "accept：这张工单涉及的工作区名，第一个是主工作区；省略或空数组表示与文件夹无关。")
                 .put("items", JSONObject().put("type", "string")))
+            item.getJSONObject("properties").put("deliverables", JSONObject().put("type", "array")
+                .put("description", "accept：可选，声明这次要交的成品种类：paper 是中英逐页对照卡，slides 是卡内可播放编辑的演示。省略时不额外要求格式。")
+                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(listOf("paper", "slides")))))
         } else {
             properties.put("add_workspaces", JSONObject().put("type", "array")
                 .put("description", "给这张进行中的工单补上的工作区名，下一条命令生效。")
@@ -165,12 +179,22 @@ internal class TicketWorkspaceShelf(
         return ToolSpec.fromDeclaration(declaration)
     }
 
-    private fun names(value: Any?): List<String> {
+    private fun names(value: Any?, field: String): List<String> {
         if (value == null || value === JSONObject.NULL) return emptyList()
-        val array = value as? JSONArray ?: throw IllegalArgumentException("workspaces 必须是字符串数组")
+        val array = value as? JSONArray ?: throw IllegalArgumentException("$field 必须是字符串数组")
         return (0 until array.length()).map { index ->
-            array.opt(index) as? String ?: throw IllegalArgumentException("workspaces 必须是字符串数组")
+            array.opt(index) as? String ?: throw IllegalArgumentException("$field 必须是字符串数组")
         }
+    }
+
+    private fun deliverableProblem(kinds: List<String>): String? {
+        val seen = mutableSetOf<String>()
+        for (kind in kinds) {
+            CardDeliveryEvidence.of(kind) ?: return "deliverables 只能填 " +
+                CardDeliveryEvidence.entries.joinToString("、") { it.declared }
+            if (!seen.add(kind)) return "deliverables 不能重复：$kind"
+        }
+        return null
     }
 
     /** null when the names may be used, otherwise the reason the dispatch is refused. */

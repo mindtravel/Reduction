@@ -84,9 +84,19 @@ tasks.processResources {
     filePermissions { unix("rw-r--r--") }
     from(rootProject.tasks.named("buildReleaseSkins"))
     from(rootProject.tasks.named("buildDocumentCatalog"))
+    val mcpRoot = rootProject.file("plugin/tool/mcp")
+    from(mcpRoot) {
+        into("mcp")
+        exclude("node_modules/**")
+    }
     inputs.property("appDisplayVersion", appDisplayVersion)
     doLast {
         destinationDir.resolve("reduction-app-version.txt").writeText(appDisplayVersion.get() + "\n")
+        val files = fileTree(mcpRoot) {
+            include("**/*")
+            exclude("node_modules/**")
+        }.files.sortedBy { it.path }.map { it.relativeTo(mcpRoot).path.replace('\\', '/') }
+        destinationDir.resolve("mcp-files.txt").writeText(files.joinToString("\n") + "\n")
     }
 }
 

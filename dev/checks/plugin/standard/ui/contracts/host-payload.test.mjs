@@ -20,7 +20,7 @@ afterEach(() => { delete globalThis.window; delete globalThis.document; });
 
 test('chat snapshots preserve raw reply whitespace and require identifiable history and complete tool receipts', () => {
   const snapshot = {signal:'chatSnapshot', epoch:'host-a', sequence:4,
-    history:[{id:'origin',at:1,role:'user',content:'问题'}], speaking:false,
+    history:[{id:'origin',at:1,role:'user',content:'问题'}], speaking:false, playingId:null,
     active:{id:'reply',originMessageId:'origin',content:'    code\n\n## 标题\n',phase:'text',status:'回复中…',
       tools:[{name:'read_card',summary:'读取',argumentsJson:'{}',state:'done',durationMs:4,result:'  原始回执\n'}]}};
   assert.deepEqual(decodeChatSnapshot(snapshot), snapshot);
@@ -33,9 +33,9 @@ test('chat snapshots preserve raw reply whitespace and require identifiable hist
     {active:{...snapshot.active,tools:[{name:'read',summary:'',argumentsJson:'{}',state:'running',durationMs:0,result:''}]}}]) {
     assert.throws(() => decodeChatSnapshot({...snapshot,...change}),TypeError);
   }
-  const event = {fn:'onReplyBegin',args:['reply','问题'],epoch:'host-a',sequence:5,originMessageId:'origin'};
+  const event = {fn:'onReplyBegin',args:['reply','问题'],epoch:'host-a',sequence:5,originMessageId:'origin',playingId:null};
   assert.deepEqual(decodeDesktopNative(event,'native'),event);
-  assert.equal(decodeDesktopNative({fn:'onChatToken',args:['reply','\n'],epoch:'host-a',sequence:6},'native').args[1],'\n');
+  assert.equal(decodeDesktopNative({fn:'onChatToken',args:['reply','\n'],epoch:'host-a',sequence:6,playingId:null},'native').args[1],'\n');
   for (const change of [{sequence:0},{sequence:'5'},{args:{}},{epoch:''}])
     assert.throws(() => decodeDesktopNative({...event,...change},'native'),TypeError);
 });

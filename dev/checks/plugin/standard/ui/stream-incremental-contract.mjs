@@ -157,7 +157,7 @@ async function runRestore(preview) {
       const next = history.map((row, index) => index === 25 ? {...row, content: row.content + '（已更新）'} : row);
       window.__history = [...next, {id: 'restore-new', at: 999, role: 'user', content: '新消息'}];
       window.ReductionChatStream.applySnapshot({signal: 'chatSnapshot', epoch: 'restore', sequence: 1,
-        history: window.__history, active: null, speaking: false});
+        history: window.__history, active: null, speaking: false, playingId: null});
       await new Promise(resolve => requestAnimationFrame(resolve));
       const after = [...document.querySelectorAll('#messages > .msg-row')];
       return {rows: after.length, retained: after.filter(row => before.includes(row)).length,

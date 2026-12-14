@@ -2,20 +2,25 @@ package com.mindtravel.reduction.plugin.model.support.codex
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
+import com.mindtravel.reduction.runtime.model.CodexSubscription
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.plugin.model.support.BoundModelSession
 import java.io.File
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-class CodexModelSession(private val executable: File, private val model: String = "default") : BoundModelSession(ModelBinding(CodexSubscription.PROVIDER, model, "stdio")) {
+class CodexModelSession(
+    private val executable: File,
+    private val capabilities: ModelCapabilities,
+    private val model: String = "default"
+) : BoundModelSession(ModelBinding(CodexSubscription.PROVIDER, model, "stdio")) {
     private val lifetime=CancelSignal()
     private var overrides:List<String>?=null
 
     override fun negotiate(input: ModelInput):ModelPlan {
         lifetime.ensureActive()
         validate(input)
-        ModelCapabilities.host.check(input)
+        capabilities.check(input)
         return ModelPlan(when(input.requirement) {
             ToolRequirement.REQUIRED -> ToolEnforcement.HOST_VALIDATED
             ToolRequirement.NONE -> ToolEnforcement.NONE
@@ -28,7 +33,7 @@ class CodexModelSession(private val executable: File, private val model: String 
         val response = try {
             val flags = overrides ?: withServer(input.cancellation, emptyList(),20) { it.isolationOverrides() }
                 .also { overrides=it }
-            withServer(input.cancellation,flags,180) { it.run(input,model) }
+            withServer(input.cancellation,flags,180) { it.run(input,capabilities,model) }
         } catch (failure: Exception) {
             val cause = (failure as? java.util.concurrent.ExecutionException)?.cause ?: failure
             if (cause is ModelFailure && cause.kind == ModelFailureKind.CLEANUP_FAILED) throw cause

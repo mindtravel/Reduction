@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.standard.chat.conversation
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
@@ -87,7 +88,10 @@ class ChatController(
         val resolution = com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(selected, role.wire, facts)
         if (resolution.localReady) return chatEngine
         if (resolution.route !in setOf("desktop", "check")) return null
-        return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model))
+        val capabilities = facts?.optJSONObject("roles")?.optJSONObject(role.wire)?.optJSONObject("capabilities")
+            ?.let(ModelCapabilities::parse)
+            ?: ModelCapabilities.resolve(selected.plugin, resolution.model, selected.api()?.baseUrl.orEmpty())
+        return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model, capabilities))
     }
 
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {
@@ -100,16 +104,18 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Unit, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Boolean, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
             val ahead = (waiting.lastOrNull() ?: current)?.origin
             waiting.add(reply)
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                var joined = false
                 if (previous != null && ahead != null && reply.authorized()) {
-                    try { queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
+                    try { joined = queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
                 }
                 previous?.join()
+                if (joined) return@launch
                 synchronized(lock) {
                     if (!waiting.remove(reply)) return@launch
                     current = reply
@@ -193,7 +199,7 @@ class ChatController(
                 outcome = if (error is CancellationException) "cancelled" else "failed") }
         })
 
-        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText) }) {
+        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText, images) == true }) {
             var receivedReply = false
             try {
                 reply.cancellation.ensureActive()
@@ -278,12 +284,12 @@ class ChatController(
             active?.closed = true
             active to waiting.toList().also { waiting.clear() }
         }
+        if (active != null) speech.stop(notify = false)
         for (reply in listOfNotNull(active) + queued) {
             requestCancellation(reply, "user_or_conversation_interrupt")
             emitter.onChatAborted(reply.id)
         }
         if (active == null) return
-        speech.stop(notify = false)
         Logs.add("chat aborted by ${Throwable().stackTrace.getOrNull(1)?.let { it.className.substringAfterLast('.') + "." + it.methodName }}")
     }
 
@@ -375,6 +381,7 @@ class ChatController(
                     return
                 }
                 emitter.onChatDone(reply.id, delivered)
+                emitter.onHistoryChanged()
                 reply.record("chat.completed", "")
                 synchronized(lock) { reply.generated = true }
                 speech.close(reply.id)
@@ -392,6 +399,7 @@ class ChatController(
                 return
             }
             emitter.onChatDone(reply.id, delivered)
+            emitter.onHistoryChanged()
             reply.record("chat.completed", "")
             synchronized(lock) { reply.generated = true }
             speech.close(reply.id)
@@ -408,9 +416,9 @@ class ChatController(
         if (!isCurrent(reply)) return
         VoiceTrace.mark(reply.id, "modelfailed")
         reply.record("chat.failed", reason)
+        speech.stop(notify = false)
         emitter.onChatError(reply.id, message)
         settle(reply, ok = false)
-        speech.stop(notify = false)
         if (speaks()) say(cue)
     }
 

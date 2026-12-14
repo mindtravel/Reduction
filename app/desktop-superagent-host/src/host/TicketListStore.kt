@@ -7,26 +7,26 @@ import org.json.JSONArray
 import java.io.File
 
 /**
- * Host-owned sidecar with one workspace list per ticket, beside the ticket grant sidecar. The
- * engine Ticket is frozen, so the list lives here. Reading is strict: a row that is not a string
- * array is refused rather than silently dropped. A ticket with no row has no workspace.
+ * Host-owned sidecar with one string list per ticket, beside the ticket grant sidecar.
+ * The engine Ticket is frozen, so host-owned accept fields live here. Reading is strict:
+ * a row that is not a string array is refused rather than silently dropped.
  */
-class TicketWorkspaceStore(private val file: File) {
+class TicketListStore(private val file: File, private val name: String) {
     private val lock = Any()
 
     private val entries = EntryFile<List<String>>(
-        name = "ticket-workspaces.json",
+        name = name,
         writes = 1,
         reads = 1..1,
         parse = { _, value ->
             val array = value as? JSONArray ?: throw IllegalArgumentException("不是数组")
             (0 until array.length()).map { index ->
-                array.opt(index) as? String ?: throw IllegalArgumentException("工作区名不是字符串")
+                array.opt(index) as? String ?: throw IllegalArgumentException("列表项不是字符串")
             }
         },
         render = { JSONArray(it) },
         onUnreadableSave = SavePolicy.BackupThenOverwrite,
-        report = { Logs.add("ticket-workspaces.json：$it") }
+        report = { Logs.add("$name：$it") }
     )
 
     fun read(ticketId: String): List<String>? {
@@ -34,7 +34,7 @@ class TicketWorkspaceStore(private val file: File) {
         return synchronized(lock) { entries.readEntriesStrict(file)[ticketId] }
     }
 
-    fun write(ticketId: String, workspaces: List<String>) = synchronized(lock) {
-        entries.saveEntry(file, ticketId, workspaces)
+    fun write(ticketId: String, values: List<String>) = synchronized(lock) {
+        entries.saveEntry(file, ticketId, values)
     }
 }

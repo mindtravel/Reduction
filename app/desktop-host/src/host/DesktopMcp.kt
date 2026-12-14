@@ -2,103 +2,118 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityResource
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import org.json.JSONObject
 import java.io.File
 
+internal data class McpReply(val text: String, val pictures: List<ChatImage> = emptyList())
+
 /** Only the installed catalogue selects a method. Model arguments are data, never a command. */
 internal class DesktopMcp(
-    val installed: (String) -> Boolean,
+    private val installCheck: (String) -> Boolean,
     val accounts: McpAccounts? = null,
-    private val query: (String, String, JSONObject, CancelSignal) -> String
+    private val query: (String, String, JSONObject, CancelSignal) -> McpReply,
+    private val requiresAccount: (String) -> Boolean = { false },
+    private val onCatalog: ((List<JSONObject>) -> Unit)? = null,
+    val installer: McpInstaller? = null
 ) {
+    private var catalog: List<JSONObject> = emptyList()
+
+    fun configure(plugins: List<JSONObject>) {
+        catalog = plugins
+        onCatalog?.invoke(plugins)
+    }
+
+    fun installed(server: String): Boolean = installCheck(server)
+    fun declarations(): List<JSONObject> = catalog
+    fun requiresAccount(server: String): Boolean = requiresAccount.invoke(server)
+
     fun tool(server: String, name: String, item: JSONObject, signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
         val fields = item.getJSONObject("inputs")
         val method = item.getString("method")
+        val optional = Strings(item.optJSONArray("optional"))
+        val integers = Strings(item.optJSONArray("integers"))
         return object : ChatTool {
-            private val images = ThreadLocal<List<ChatImage>>()
-            override fun pictures() = images.get().orEmpty().also { images.remove() }
-            private fun deliver(reply: String): String {
-                if (!reply.startsWith("RD_MEDIA_V1\n")) return reply
-                val packet = JSONObject(reply.substringAfter('\n'))
-                images.set(ChatImage.listFromJson(packet.getJSONArray("images").toString()))
-                return packet.getString("text")
-            }
-            private val album = server == "xhs" && method == "get_feed_detail"
-            override val spec = ToolSpec(name, item.getString("description"), buildList {
-                fields.keySet().sorted().forEach { add(ToolParam(it, fields.getString(it))) }
-                if (album) add(ToolParam("picture_start","从第几张配图开始看，默认 1，每次最多 4 张",required=false))
+            override val spec = ToolSpec(name, item.getString("description"), fields.keySet().sorted().map { key ->
+                ToolParam(key, fields.getString(key), required = key !in optional,
+                    jsonType = if (key in integers) JsonType.Integer else JsonType.Text)
             })
             override val metadata = CapabilityMetadata(CapabilityRisk.READ,
                 setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), CapabilityProvider.MCP)
-            override fun execute(argumentsJson: String): String {
-                images.remove()
+            override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+            override fun executeWithOutcome(argumentsJson: String): ToolExecution {
                 val raw = JSONObject(argumentsJson)
                 val input = JSONObject()
                 for (key in fields.keySet()) {
-                    val value = raw.getString(key)
-                    require(value.isNotBlank() && value.length <= 2048)
-                    input.put(key, value)
+                    if (!raw.has(key) || raw.isNull(key)) {
+                        require(key in optional) { "缺少参数：$key" }
+                        continue
+                    }
+                    if (key in integers) {
+                        val value = raw.getInt(key)
+                        require(value > 0) { "参数超出范围：$key" }
+                        input.put(key, value)
+                    } else {
+                        val value = raw.getString(key)
+                        require(value.isNotBlank() && value.length <= 2048)
+                        input.put(key, value)
+                    }
                 }
-                if (method == "list-mail-messages") input.put("top",3).put("select","id,subject,receivedDateTime")
-                if (album && raw.has("picture_start")) {
-                    val first = raw.getInt("picture_start")
-                    require(first in 1..1000)
-                    input.put("picture_start",first)
-                }
-                val manager = accounts ?: return deliver(query(server,method,input,signal))
-                val secured = server in setOf("xhs","outlook")
+                val manager = accounts ?: return deliver(query(server, method, input, signal))
+                val secured = requiresAccount(server)
                 val generation = manager.generation(server)
                 fun checkAccess() {
                     signal.ensureActive()
                     if (!allowed() || generation != manager.generation(server))
-                        throw ToolProblem("permission","插件已停用或账号已改变")
+                        throw ToolProblem("permission", "插件不可用或账号已改变")
                 }
-                repeat(2) { attempt ->
-                    checkAccess()
-                    if (secured) manager.ensure(server,interactive,signal)
-                    checkAccess()
-                    try {
-                        val result = query(server,method,input,signal)
-                        checkAccess()
-                        manager.mark(server,"ready")
-                        return deliver(result)
-                    } catch (failure:ToolProblem) {
-                        checkAccess()
-                        if (failure.code!="login_required") {
-                            manager.mark(server,"offline")
-                            throw failure
-                        }
-                        manager.mark(server,"expired")
-                        if (!secured || attempt>0) throw failure
-                    }
+                checkAccess()
+                if (secured) manager.ensure(server, interactive, signal)
+                checkAccess()
+                val reply = query(server, method, input, signal)
+                checkAccess()
+                return deliver(reply)
+            }
+            private fun deliver(reply: McpReply): ToolExecution {
+                val pictures = reply.pictures
+                require(pictures.size == ChatImage.listFromJson(
+                    org.json.JSONArray(pictures.map { JSONObject().put("name", it.name)
+                        .put("mediaType", it.mediaType).put("base64", it.base64) }).toString()).size) {
+                    "工具图片不完整或超限，请分批重试"
                 }
-                error("unreachable")
+                return ToolExecution(reply.text, pictures = pictures)
             }
         }
     }
 
+    private fun Strings(array: org.json.JSONArray?): Set<String> =
+        if (array == null) emptySet() else (0 until array.length()).map { array.getString(it) }.toSet()
+
     companion object {
         fun windows(data: File, sandbox: () -> WorkspaceSandbox): DesktopMcp? {
             if (File.separatorChar != '\\') return null
-            val home = File(System.getenv("LOCALAPPDATA") ?: return null, "ReductionMCP")
-            val node = File(System.getenv("REDUCTION_NODE") ?: return null)
-            val cli = File(home, "mcp.mjs")
+            val paths = McpPaths.windows() ?: return null
             val draft = File(DesktopBetaWorkspace(data).stateDirectory, "work/mcp-queries")
-            val provider = McpDesktopProvider(home,node,draft,sandbox)
-            return DesktopMcp({ server ->
-                node.isFile && cli.isFile && File(home,"tool-catalog.json").isFile &&
-                    (server != "xhs" || File(home,"xhs/xiaohongshu-mcp-windows-amd64.exe").isFile)
-            }, provider.accounts, provider::read)
+            val provider = McpDesktopProvider(paths, draft, sandbox)
+            return DesktopMcp(
+                installCheck = provider::installed,
+                accounts = provider.accounts,
+                query = provider::read,
+                requiresAccount = { server -> provider.server(server)?.optJSONObject("account")?.optString("mode") == "login" },
+                onCatalog = provider::configure,
+                installer = McpInstaller(paths)
+            )
         }
     }
 }

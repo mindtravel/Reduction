@@ -8,6 +8,7 @@ import com.mindtravel.reduction.app.desktophost.host.AccountHandler
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.McpInstallFailure
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
@@ -91,6 +92,7 @@ internal class DesktopHttpRoutes(
     private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>,
     private val firstPaint: () -> Unit,
     private val taskHarnessSettings: (JSONObject) -> JSONObject,
+    private val saveRoleModels: (JSONObject) -> JSONObject,
     private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
 ) {
     private val accountHandler get() = accountProvider()
@@ -159,6 +161,18 @@ internal class DesktopHttpRoutes(
             if (bytes.size > 1024) return replyJson(exchange, 413, "{}")
             return try {
                 replyJson(exchange, 200, taskHarnessSettings(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
+            } catch (error: Exception) {
+                replyJson(exchange, 400, JSONObject().put("error", error.message ?: error.javaClass.simpleName).toString())
+            }
+        }
+        if (path == "/task-harness/models") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            val bytes = exchange.requestBody.readNBytes(65537)
+            if (bytes.size > 65536) return replyJson(exchange, 413, "{}")
+            return try {
+                replyJson(exchange, 200, saveRoleModels(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
             } catch (error: Exception) {
                 replyJson(exchange, 400, JSONObject().put("error", error.message ?: error.javaClass.simpleName).toString())
             }
@@ -451,7 +465,10 @@ internal class DesktopHttpRoutes(
                 if (e.message == null) {
                     System.err.println("Orchestrator $action failed: ${e.javaClass.simpleName}, ${e.stackTrace.take(4).joinToString()}")
                 }
-                replyJson(exchange, 400, JSONObject().put("error", workspaceErrorMessage(e)).toString())
+                val body = JSONObject().put("error", workspaceErrorMessage(e))
+                val failure = sequenceOf(e, e.cause).filterIsInstance<McpInstallFailure>().firstOrNull()
+                failure?.url?.let { body.put("url", it) }
+                replyJson(exchange, 400, body.toString())
             }
         }
         val body = if (path == "/bridge/submitPictures" || path == "/bridge/submitVoice") {

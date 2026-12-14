@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.plugin.model.support.codex.CodexSubscription
+import com.mindtravel.reduction.runtime.model.CodexSubscription
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

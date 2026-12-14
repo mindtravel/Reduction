@@ -1,9 +1,10 @@
-package com.mindtravel.reduction.plugin.model.support.codex
+package com.mindtravel.reduction.runtime.model
 
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -11,9 +12,19 @@ import java.util.concurrent.TimeUnit
 object CodexSubscription {
     const val PROVIDER = "codex-subscription"
     enum class Status { Ready, SignedOut, WrongAuth, Unavailable }
+    data class Identity(val status: Status, val account: String = "", val version: String = "")
+
+    /** The one installation check for the subscription provider and the local Codex tool. */
+    fun executable(path: String?): File? {
+        val file = path?.let(::File) ?: return null
+        return file.takeIf {
+            it.isAbsolute && it.name.equals("codex.exe",ignoreCase=true) &&
+                it.isFile && it.canExecute() && it.canonicalFile == it
+        }
+    }
 
     fun check(executable: File): Status {
-        if (!executable.isAbsolute || !executable.isFile) return Status.Unavailable
+        if (executable(path = executable.path) == null) return Status.Unavailable
         return try {
             probe(command(executable).start(), 10_000)
         } catch (_: Exception) {
@@ -60,7 +71,10 @@ object CodexSubscription {
         return if (interrupted || process.isAlive) Status.Unavailable else result
     }
 
-    fun exchange(input: BufferedReader, output: BufferedWriter, experimental: Boolean = false): Status {
+    fun exchange(input: BufferedReader, output: BufferedWriter, experimental: Boolean = false): Status =
+        identity(input, output, experimental).status
+
+    fun identity(input: BufferedReader, output: BufferedWriter, experimental: Boolean = false): Identity {
         fun send(message: String) {
             output.write(message)
             output.newLine()
@@ -77,18 +91,26 @@ object CodexSubscription {
         }
         return try {
             send("""{"method":"initialize","id":1,"params":{"clientInfo":{"name":"reduction","version":"1"},"capabilities":{"experimentalApi":$experimental}}}""")
-            result(1)
+            val initialize = result(1)
             send("""{"method":"initialized"}""")
             send("""{"method":"account/read","id":2,"params":{"refreshToken":false}}""")
             val account = result(2).get("account")
+            val version = initialize.optString("userAgent")
             when {
-                account === JSONObject.NULL -> Status.SignedOut
-                account !is JSONObject || account.optString("type").isBlank() -> Status.Unavailable
-                account.getString("type") == "chatgpt" -> Status.Ready
-                else -> Status.WrongAuth
+                account === JSONObject.NULL -> Identity(Status.SignedOut, version = version)
+                account !is JSONObject || account.optString("type").isBlank() -> Identity(Status.Unavailable, version = version)
+                account.getString("type") == "chatgpt" -> Identity(Status.Ready,
+                    accountKey(account), version)
+                else -> Identity(Status.WrongAuth, accountKey(account), version)
             }
         } catch (_: Exception) {
-            Status.Unavailable
+            Identity(Status.Unavailable)
         }
+    }
+
+    private fun accountKey(account: JSONObject): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(account.toString().toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 }

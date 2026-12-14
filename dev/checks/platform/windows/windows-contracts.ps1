@@ -246,6 +246,10 @@ function Invoke-ReplyCheck {
         if (!$probe.WaitForExit(45000)) { $probe.Kill(); $probe.WaitForExit(); throw 'Reply contract timed out.' }
         Get-Content -LiteralPath (Join-Path $profile 'reply.out.log')
         if ($probe.ExitCode) { Get-Content -LiteralPath (Join-Path $profile 'reply.err.log'); throw 'Reply contract failed.' }
+        $node = Join-Path $bundle 'card-runtime/node/node.exe'
+        if (!(Test-Path -LiteralPath $node -PathType Leaf)) { throw 'REPLY01 requires the packaged Node runtime.' }
+        & $node (Join-Path $PSScriptRoot 'pet-speech.mjs') (Join-Path $profile 'reply.out.log')
+        if ($LASTEXITCODE) { throw 'Windows speech transition trace failed.' }
     } catch {
         $failure = $_
         throw

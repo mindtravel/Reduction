@@ -198,20 +198,18 @@ class SpeechController(
             }
 
             override fun onDone() {
-                if (isActive(id)) emitter.onTtsDone(id)
-                end(id)
+                end(id) { emitter.onTtsDone(id) }
             }
 
             override fun onError(message: String) {
-                if (isActive(id)) emitter.onTtsError(id, message)
-                end(id)
+                end(id) { emitter.onTtsError(id, message) }
             }
         },speechId=id,diagnosticContext=diagnostic)
     }
 
     private fun isActive(id: String): Boolean = synchronized(lock) { id == activeId }
 
-    private fun end(id: String) {
+    private fun end(id: String, then: (() -> Unit)? = null) {
         val callback = synchronized(lock) {
             if (id != activeId) return
             activeId = null
@@ -220,6 +218,7 @@ class SpeechController(
             streaming = false
             onEnd.also { onEnd = null }
         }
+        then?.invoke()
         callback?.invoke()
     }
 }

@@ -154,6 +154,12 @@ class BetaDispatchIntegrationTest {
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
         val masterRounds = java.util.concurrent.atomic.AtomicInteger()
+        /** Every model-visible user message in each master request, in order. */
+        val masterUserMessages = CopyOnWriteArrayList<List<String>>()
+        /** A test may script a whole master response; true means it emitted the calls itself. */
+        @Volatile var masterTurn: ((ChatRequest, (ChatStreamEvent) -> Unit) -> Boolean)? = null
+        /** Optional real model gateway for live master acceptance; workers keep their fake. */
+        @Volatile var delegate: ChatGateway? = null
         /** A tool the master calls in its first round, with these arguments. */
         @Volatile var masterCallsFirst: Pair<String, String>? = null
         val workerGate = CountDownLatch(1)
@@ -167,6 +173,8 @@ class BetaDispatchIntegrationTest {
         @Volatile var scriptedTurn: ((JSONObject) -> MasterTurn?)? = null
         /** What the master writes on an accept's workspaces field; null omits it. */
         @Volatile var acceptWorkspaces: List<String>? = null
+        /** What the master declares on an accept's deliverables field; null omits it. */
+        @Volatile var acceptDeliverables: List<String>? = null
         /** What the master adds to a live ticket on a follow-up note. */
         @Volatile var followUpAddsWorkspaces: List<String>? = null
 
@@ -178,6 +186,18 @@ class BetaDispatchIntegrationTest {
                 masterMessages += lastUser
                 masterImages += request.messages.lastOrNull { it.role == Role.USER }?.images.orEmpty()
                 masterTools += request.tools.map { it.name }
+                masterUserMessages += request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty() }
+                val live = delegate
+                if (live != null) {
+                    live.stream(request, onEvent)
+                    return
+                }
+                val whole = masterTurn
+                if (whole != null && whole(request, onEvent)) {
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 request.tools.firstOrNull { it.name == "orchestrator_route" }?.let { tool ->
                     routeFields = tool.toJson().getJSONObject("function").getJSONObject("parameters")
                         .getJSONObject("properties").getJSONObject("decisions").getJSONObject("items")
@@ -271,6 +291,9 @@ class BetaDispatchIntegrationTest {
                 .putOpt("worktree_name", "organize-cards".takeIf { "worktree_name" in routeFields })
                 .put("acknowledgement", "先给你一份整理清单。")
             acceptWorkspaces?.let { decision.put("workspaces", JSONArray(it)) }
+            acceptDeliverables?.takeIf { "deliverables" in routeFields }?.let {
+                decision.put("deliverables", JSONArray(it))
+            }
             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route",
                 JSONObject().put("decisions", JSONArray().put(decision)).toString()))
         }
@@ -354,6 +377,9 @@ class BetaDispatchIntegrationTest {
         }
 
         fun runtime(): WorkspaceRuntime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+
+        fun agentConfiguration() = owner.agentConfiguration()
+        fun saveRoleModels(request: JSONObject) = owner.saveRoleModels(request)
 
         fun setPrepare(command: String) {
             val runtime = runtime()
@@ -478,6 +504,36 @@ class BetaDispatchIntegrationTest {
         val rows = prompt.getJSONArray("open_tickets")
         return (0 until rows.length()).map { rows.getJSONObject(it) }
             .first { it.getString("title") == title }.getString("ticket_id")
+    }
+
+    @Test fun roleModelSaveReadsBackAndRollsBackOnTheSecondRoleFailure() {
+        fixture("role-models").use { h ->
+            h.runtime()
+            val configuration = h.agentConfiguration()
+            val workspace = configuration.getJSONObject("workspace")
+            fun request(roles: JSONObject, workerSelection: JSONObject?) = JSONObject()
+                .put("project", workspace.getString("project"))
+                .put("workspaceId", workspace.getString("workspaceId"))
+                .put("workspaceBinding", workspace.getString("workspaceBinding"))
+                .put("changes", JSONObject()
+                    .put("assistant", JSONObject().put("revision", roles.getJSONObject("assistant").getLong("revision"))
+                        .put("selection", JSONObject().put("provider", "deepseek").put("model", "main")))
+                    .put("worker", JSONObject().put("revision", roles.getJSONObject("worker").getLong("revision"))
+                        .put("selection", workerSelection ?: JSONObject.NULL)))
+            val failure = runCatching {
+                h.saveRoleModels(request(configuration.getJSONObject("roles"),
+                    JSONObject().put("provider", "absent").put("model", "none")))
+            }
+            assertTrue(failure.isFailure)
+            assertNull("first role change must roll back", h.runtime().store.settings().eval.model)
+            val saved = h.saveRoleModels(request(h.agentConfiguration().getJSONObject("roles"), null))
+            val assistant = saved.getJSONObject("roles").getJSONObject("assistant")
+            assertTrue(assistant.getBoolean("override"))
+            assertEquals("deepseek", assistant.getString("provider"))
+            assertEquals("main", assistant.getString("model"))
+            assertTrue(assistant.getBoolean("configured"))
+            assertFalse(saved.getJSONObject("roles").getJSONObject("worker").getBoolean("override"))
+        }
     }
 
     @Test fun attachmentOnBetaMessageReachesWorkerInputs() {
@@ -1275,7 +1331,7 @@ class BetaDispatchIntegrationTest {
     @Test fun verifiedCardsFollowTheActualReportIntoTheVisibleSummary() {
         fixture("result-links").use { h ->
             val previews = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
-            h.conversation.onReplyPreview = { _, text, id -> previews.add(text to id) }
+            h.conversation.onReplyPreview = { _, text, id, _ -> previews.add(text to id) }
             val names = listOf("工程/给 Codex 的修复方案", "工程/验证清单")
             val ids = names.map(h::createCard)
             h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "报告".repeat(400))

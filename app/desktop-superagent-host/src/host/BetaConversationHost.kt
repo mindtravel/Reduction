@@ -74,18 +74,22 @@ internal fun betaAttachmentNames(trigger: Trigger): List<String> =
 internal fun betaOpenTickets(runtime: WorkspaceRuntime): List<Ticket> =
     runtime.store.tickets.list().filter(::liveTicket).sortedBy { it.createdAt }
 
-private fun ticketFact(ticket: Ticket): JSONObject =
+private fun ticketFact(ticket: Ticket, source: Trigger?): JSONObject =
     JSONObject().put("ticket_id", ticket.id).put("title", ticket.title)
         .put("state", ticketCardState(ticket)).put("started_at", ticket.createdAt)
+        .also { fact -> source?.let {
+            fact.put("source_trigger_id", it.id).put("source_message", it.text.take(600))
+        } }
 
 /** One card-shaped prompt: the message, the open tickets it may attach to, and the workspaces it may name. */
 internal fun betaPrompt(trigger: Trigger, openTickets: List<Ticket>, workspaces: List<JSONObject> = emptyList(),
-                        progress: (String) -> JSONObject? = { null }): String {
+                        progress: (String) -> JSONObject? = { null },
+                        source: (String) -> Trigger? = { null }): String {
     val value = triggerMessage(trigger).put("kind", "message")
     val attachments = betaAttachmentNames(trigger)
     if (attachments.isNotEmpty()) value.put("attachments", JSONArray(attachments))
     value.put("open_tickets", JSONArray(openTickets.map { ticket ->
-        ticketFact(ticket).also { fact ->
+        ticketFact(ticket, source(ticket.origin.triggerId)).also { fact ->
             if (fact.getString("state") == "working") fact.put("progress", progress(workerSessionId(ticket.id)))
         }
     }))

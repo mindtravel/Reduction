@@ -21,11 +21,9 @@ function element(tag, className, text) {
   return node;
 }
 
-let readingHarness,modelTimer,modelReads=0,modelEpoch=0;
+let readingHarness,modelEpoch=0;
 export function resetHarnessReads(){
-  clearTimeout(modelTimer);
   modelEpoch++;
-  modelReads=0;
   readingHarness=undefined;
 }
 export function readWorkspaceHarnesses(){
@@ -34,7 +32,6 @@ export function readWorkspaceHarnesses(){
 }
 
 async function readHarness(epoch) {
-  clearTimeout(modelTimer);
   try {
     const response = await fetch('/task-harness', {
       method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
@@ -48,15 +45,8 @@ async function readHarness(epoch) {
     if (ids.size !== value.providers.length || !ids.has(value.kind) ||
         value.active !== null && !ids.has(value.active)) throw Error();
     const {roles,tools=[]}=value.configuration || {};
-    // A cold local discovery can take ten seconds. Stop polling after the final read or close.
-    if(value.configuration?.refreshing&&modelReads<7){
-      modelTimer=setTimeout(()=>readWorkspaceHarnesses(),400*++modelReads);
-    }else{
-      modelReads=0;
-      if(value.configuration)value.configuration.refreshing=false;
-    }
     const unresolved=Array.isArray(value.configuration?.models)&&!roles;
-    showTaskModels(unresolved&&!value.configuration.refreshing?null:value.configuration || {});
+    showTaskModels(unresolved?null:value.configuration || {});
     const harnesses=value.providers.map(({id, label}) => ({
       id, kind:'harness', name:label, mark:'SA', readOnly:true,
       description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',
@@ -208,7 +198,12 @@ export function bindToolPlugins(section, research, desktop) {
     const options = {method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'},
       body:JSON.stringify(change || {}), cache:'no-store'};
     const response = await fetch(url, options);
-    if (!response.ok) throw Error('插件清单不可用');
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      const error = new Error(failure.error || '插件清单不可用');
+      if (failure.url) error.url = failure.url;
+      throw error;
+    }
     const data = await response.json();
     const entries = data.plugins;
     if (!Array.isArray(entries) || entries.some(item => typeof item.id !== 'string' ||
@@ -307,57 +302,72 @@ export function bindToolPlugins(section, research, desktop) {
 
   function bindAccount(info, row, item) {
     const group = element('div','settings-actions');
-    const text = element('p','catalog-description','待检查');
+    const text = element('p','catalog-description','待确认');
     text.setAttribute('role','status');
     const buttons = new Map();
-    const needsLogin = item.id !== 'mcp-rss';
+    const needsLogin = item.accountMode === 'login';
     let sequence = 0;
+    let pending = false;
+    let state = {identity:'unknown',health:'unknown',busy:false,waiting:false};
+    function paint() {
+      const identity = {ready:'已登录',required:'需要登录',unknown:'登录待确认',
+        changed:'账号已变化',cancelled:'登录已取消'}[state.identity] || '待确认';
+      const health = {offline:'连接失败，请检查服务',ready:'连接正常',expired:'需要重新验证'}[state.health] || '待检查';
+      text.textContent = pending || state.busy
+        ? (state.waiting || pending && pendingAction === 'login' ? '请在登录窗口完成验证' : '正在检查连接…')
+        : [needsLogin ? identity : '', health].filter(Boolean).join(' · ');
+      for (const [name,button] of buttons) {
+        button.hidden = name==='cancel' ? !(pending || state.busy) : (pending || state.busy) ||
+          (name==='login' && state.identity==='ready');
+        button.disabled = pending || state.busy;
+      }
+      if (pending || state.busy) {
+        const cancel = buttons.get('cancel');
+        if (cancel) { cancel.hidden = false; cancel.disabled = false; }
+      }
+    }
+    let pendingAction = '';
     async function refresh(action = 'status') {
       const current = ++sequence;
-      for (const button of buttons.values()) button.disabled = true;
+      if (action !== 'status') pending = true;
+      pendingAction = action;
+      paint();
       try {
         const response = await fetch('/chief/mcp-account', {
           method:'POST', cache:'no-store', headers:{'Content-Type':'application/json','X-Reduction':'1'},
           body:JSON.stringify({id:item.id,action})
         });
         if (!response.ok) throw Error();
-        const state = await response.json();
+        const next = await response.json();
         if (sequence !== current) return;
-        const identity = {ready:'已登录',required:'需要登录',unknown:'登录待确认',
-          changed:'账号已变化',cancelled:'登录已取消'}[state.identity] || '待确认';
-        const health = {offline:'连接失败，请检查服务',ready:'连接正常',expired:'需要重新验证'}[state.health] || '待检查';
-        text.textContent = state.busy ? (state.waiting ? '请在登录窗口完成验证' : '正在检查连接…')
-          : [needsLogin ? identity : '',row.enabled ? health : '插件已停用'].filter(Boolean).join(' · ');
-        for (const [name,button] of buttons) {
-          button.hidden = name==='cancel' ? !state.busy : state.busy ||
-            (name==='login' && state.identity==='ready');
-          button.disabled = !row.enabled && !['logout','cancel'].includes(name);
-        }
-        if (state.busy && info.open) setTimeout(()=>{
-          if (info.isConnected && info.open && current===sequence) refresh();
-        },800);
+        pending = false;
+        state = {identity:next.identity || 'unknown', health:next.health || 'unknown',
+          busy:Boolean(next.busy), waiting:Boolean(next.waiting)};
+        paint();
       } catch {
-        if (current!==sequence) return;
+        if (sequence !== current) return;
+        pending = false;
         text.textContent = '状态暂时不可用，请重试';
-        buttons.get('check').disabled = false;
+        paint();
       }
     }
     for (const [name,label] of [['check','检查连接'],['login','登录'],['logout','退出登录'],['cancel','取消']]) {
       if (!needsLogin && ['login','logout'].includes(name)) continue;
       const button = element('button','secondary-btn',label);
       button.type='button';
-      button.disabled=true;
       button.hidden=name==='cancel';
       button.onclick=()=>{
         if (name==='logout' && !window.confirm('退出本机的'+item.name+'账号？')) return;
-        refresh(name);
+        if (name==='cancel') { const current=sequence; void refresh('cancel'); return; }
+        void refresh(name);
       };
       group.append(button);
       buttons.set(name,button);
     }
     info.append(text,group);
-    info.addEventListener('toggle',()=>{ if(info.open) refresh(); });
-    row.refreshAccount=()=>{ if(info.open) refresh(); };
+    info.addEventListener('toggle',()=>{ if(info.open && !pending) refresh(); });
+    row.refreshAccount=()=>{ if(info.open && !pending) refresh(); };
+    paint();
   }
 
   function makeRow(item) {
@@ -418,26 +428,28 @@ export function bindToolPlugins(section, research, desktop) {
       actions.append(guide);
     }
     if (item.mika) makeMikaConnection(info, row);
-    if (desktop && item.mcp && item.id!=='mcp-demo') bindAccount(info,row,item);
-    if (!item.readOnly && !item.builtIn && !item.sharedOnly && (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
+    if (desktop && item.mcp && item.installed !== true) {
+      row.install = element('button','catalog-action mcp-install','安装');
+      row.install.type = 'button';
+      row.install.setAttribute('aria-label','安装 ' + item.name);
+      row.install.onclick = () => update({action:'install-mcp',id:item.id});
+      actions.append(row.install);
+      row.installStatus = element('p','catalog-description mcp-install-status','');
+      row.installStatus.setAttribute('role','status');
+      card.append(row.installStatus);
+    } else if (desktop && item.mcp && item.accountMode) {
+      bindAccount(info,row,item);
+    }
+    const selectionSwitch = item.exclusiveGroup && item.kind !== 'agent' || item.package || item.mika ||
+      item.kind === 'privacy' && !item.builtIn;
+    if (!item.readOnly && !item.builtIn && !item.sharedOnly && selectionSwitch &&
+        (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
       row.toggle = element('button','catalog-action tool-plugin-switch');
       row.toggle.type = 'button';
       row.toggle.setAttribute('role','switch');
       row.toggle.onclick = () => item.mika ? updateMika(row, {action:'toggle', enabled:!row.enabled})
         : update({id:item.id, enabled:!row.enabled, ...(item.package ? {manifestDigest:item.manifestDigest} : {})});
       actions.append(row.toggle);
-      if (desktop && item.id === 'pen-input' && typeof item.autoStart === 'boolean') {
-        const label = element('label','switch-row');
-        row.autoStartInput = element('input');
-        row.autoStartInput.type = 'checkbox';
-        row.autoStartInput.dataset.penAutoStart = '';
-        row.autoStartInput.onchange = () => update({id:item.id,autoStart:row.autoStartInput.checked});
-        label.append(element('span','',penAutoStartLabel),row.autoStartInput);
-        const help = element('p','catalog-description','开启后，在其他应用用 M6 落笔也会打开圈画并开始本地录音。');
-        help.id = 'pen-auto-start-help';
-        row.autoStartInput.setAttribute('aria-describedby', help.id);
-        info.append(label,help);
-      }
       if (item.package) {
         const remove = element('button','catalog-action','卸载');
         remove.type = 'button';
@@ -472,6 +484,18 @@ export function bindToolPlugins(section, research, desktop) {
         card.append(row.runtime);
       }
     }
+    if (desktop && item.id === 'pen-input' && typeof item.autoStart === 'boolean') {
+      const label = element('label','switch-row');
+      row.autoStartInput = element('input');
+      row.autoStartInput.type = 'checkbox';
+      row.autoStartInput.dataset.penAutoStart = '';
+      row.autoStartInput.onchange = () => update({id:item.id,autoStart:row.autoStartInput.checked});
+      label.append(element('span','',penAutoStartLabel),row.autoStartInput);
+      const help = element('p','catalog-description','开启后，在其他应用用 M6 落笔也会打开圈画并开始本地录音。');
+      help.id = 'pen-auto-start-help';
+      row.autoStartInput.setAttribute('aria-describedby', help.id);
+      info.append(label,help);
+    }
     if (item.package) {
       const sharedAction = (action) => update({action,id:item.id,version:item.libraryVersion,digest:item.libraryDigest});
       if (item.libraryVersion && (item.sharedOnly || item.libraryVersion > item.version)) {
@@ -496,30 +520,36 @@ export function bindToolPlugins(section, research, desktop) {
   function controls() {
     retry.disabled = busy;
     for (const row of rows.values()) {
-      if (!row.toggle) continue;
-      row.toggle.disabled = busy || !known || (row.kind === 'privacy' && !row.packaged || row.requiredSelection || row.id?.startsWith('system-')) && row.enabled;
-      if (row.mikaForm) {
-        const {url,token,save,check,clear} = row.mikaForm;
-        const state = row.mikaState;
-        const dirty = url.value.trim() !== state.baseUrl || token.value !== '';
-        url.disabled = token.disabled = save.disabled = busy || !known;
-        check.disabled = busy || !known || !state.configured || dirty;
-        clear.disabled = busy || !known || (!state.configured && !state.error);
-        row.toggle.disabled ||= !row.enabled && !state.configured;
+      if (row.toggle) {
+        row.toggle.disabled = busy || !known || (row.kind === 'privacy' && !row.packaged || row.requiredSelection || row.id?.startsWith('system-')) && row.enabled;
+        if (row.mikaForm) {
+          const {url,token,save,check,clear} = row.mikaForm;
+          const state = row.mikaState;
+          const dirty = url.value.trim() !== state.baseUrl || token.value !== '';
+          url.disabled = token.disabled = save.disabled = busy || !known;
+          check.disabled = busy || !known || !state.configured || dirty;
+          clear.disabled = busy || !known || (!state.configured && !state.error);
+          row.toggle.disabled ||= !row.enabled && !state.configured;
+        }
+        if (known) row.toggle.setAttribute('aria-checked', String(row.enabled));
+        else row.toggle.removeAttribute('aria-checked');
+        const available = row.locallyEnabled && !row.enabled;
+        row.toggle.textContent = known ? (row.enabled ? '已启用' : available ? '切换至此提供方' : '已停用') : '状态待确认';
+        if (row.revoke) {
+          row.revoke.hidden = !known || !available;
+          row.revoke.disabled = busy || row.revoke.hidden;
+        }
       }
-      if (known) row.toggle.setAttribute('aria-checked', String(row.enabled));
-      else row.toggle.removeAttribute('aria-checked');
-      const available = row.locallyEnabled && !row.enabled;
-      row.toggle.textContent = known ? (row.enabled ? '已启用' : available ? '切换至此提供方' : '已停用') : '状态待确认';
-      if (row.revoke) {
-        row.revoke.hidden = !known || !available;
-        row.revoke.disabled = busy || row.revoke.hidden;
+      if (row.install) {
+        row.install.disabled = busy || !known;
+        if (busy && row.install.textContent === '安装') row.install.textContent = '正在安装…';
+        else if (!busy && row.install.textContent === '正在安装…') row.install.textContent = '安装';
       }
       if (row.camera) row.camera.hidden = !known || !row.enabled;
       if (row.autoStartInput) {
         row.autoStartInput.checked = row.autoStart === true;
         row.autoStartInput.indeterminate = !known;
-        row.autoStartInput.disabled = busy || !known || !row.enabled || !rows.get('pen-annotation')?.enabled;
+        row.autoStartInput.disabled = busy || !known;
       }
       if (row.setup) {
         row.setup.hidden = !known || !row.enabled;
@@ -544,7 +574,7 @@ export function bindToolPlugins(section, research, desktop) {
     for (const item of entries) {
       if (!desktop && item.local && ['microphone','recording-priority'].includes(item.deviceProvider)) continue;
       let row = rows.get(item.id);
-      const revision = [item.kind,Boolean(item.mcp),item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
+      const revision = [item.kind,Boolean(item.mcp),Boolean(item.installed),item.accountMode || '',item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
         Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability)].join('|');
       if (row && revision !== row.revision) { row.card.remove(); rows.delete(item.id); row = null; }
       row ??= makeRow(item);
@@ -582,6 +612,16 @@ export function bindToolPlugins(section, research, desktop) {
     }
   }
 
+  function setMessage(text, url) {
+    message.replaceChildren(text || '');
+    if (url) {
+      const link = element('a','catalog-action','下载 Node.js');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      message.append(' ', link);
+    }
+  }
   async function update(change) {
     if (busy) return;
     busy = true;
@@ -591,29 +631,36 @@ export function bindToolPlugins(section, research, desktop) {
     const saved = name+'已'+(value?'启用':'停用');
     const lifecycle = change?.action;
     retry.hidden = true;
-    message.textContent = change ? '正在保存'+name+'设置…' : '正在读取插件清单…';
+    setMessage(change ? (lifecycle === 'install-mcp' ? '正在安装'+name+'…' : '正在保存'+name+'设置…') : '正在读取插件清单…');
     controls();
     try {
       render(await readOrUpdate(change));
       const changedRow = change && rows.get(change.id);
+      if (change?.action === 'install-mcp' && changedRow?.installed !== true) throw Error('安装结果未确认');
       if (change && !lifecycle && (changedRow?.[field] !== value ||
           changedRow?.packaged && changedRow.locallyEnabled !== value)) throw Error('插件状态未生效');
-      message.textContent = lifecycle ? (lifecycle === 'forget-shared' ? name + '的库中副本已移除' :
-        lifecycle === 'uninstall' ? name + '已从本机卸载' : name + '已安装，可启用')
-        : change ? saved : '';
+      setMessage(lifecycle === 'install-mcp' ? name + '已安装'
+        : lifecycle ? (lifecycle === 'forget-shared' ? name + '的库中副本已移除' :
+          lifecycle === 'uninstall' ? name + '已从本机卸载' : name + '已安装，可启用')
+        : change ? saved : '');
     } catch (error) {
       known = false;
       if (change) {
         try { render(await readOrUpdate()); } catch { /* The retry button reads the host again. */ }
       }
-      if (lifecycle) {
-        message.textContent = '扩展包操作失败。' + (error?.message || '');
+      if (change?.action === 'install-mcp') {
+        const row = rows.get(change.id);
+        if (row?.installStatus) row.installStatus.textContent = '安装失败：' + (error?.message || '未知原因');
+        setMessage((name || '插件') + '安装失败：' + (error?.message || '未知原因'), error?.url);
+        retry.hidden = known;
+      } else if (lifecycle) {
+        setMessage('扩展包操作失败。' + (error?.message || ''));
         retry.hidden = known;
       } else if (known) {
-        message.textContent = rows.get(change.id)?.[field] === value
-          ? saved : name+'设置未保存，已显示当前状态。';
+        setMessage(rows.get(change.id)?.[field] === value
+          ? saved : name+'设置未保存，已显示当前状态。');
       } else {
-        message.textContent = change ? '保存结果未能确认，请重新读取。' : '无法读取插件清单，请重试。';
+        setMessage(change ? '保存结果未能确认，请重新读取。' : '无法读取插件清单，请重试。');
         retry.hidden = false;
       }
     } finally {

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:model-judged-correction": "node plugin/harness/superagent/request-correction.mjs app/desktop-superagent-host/build/request-correction.json",
     "test:task-progress": "node plugin/standard/ui/task-progress.mjs",
     "test:components": "node --test integration/test-components.test.mjs",
     "preview": "node plugin/standard/ui/run.js && node plugin/standard/ui/card-first-click.mjs",
@@ -11,7 +12,7 @@
     "test:web-assets": "node --test dev/build/assemble-web-assets.test.mjs",
     "test:pet-reply": "node platform/windows/pet-reply-theme.mjs",
     "test:card-directory": "node plugin/standard/ui/card-directory-folding.mjs",
-    "test:card-slides": "node plugin/standard/ui/slide-editing.mjs && node plugin/standard/ui/slide-viewer.mjs && node plugin/standard/ui/slide-card.mjs",
+    "test:card-slides": "node plugin/standard/ui/slide-editing.mjs && node plugin/standard/ui/slide-viewer.mjs && node plugin/standard/ui/slide-card.mjs && node --test ../../plugin/standard/cards/format/test/js/card-format.test.mjs",
     "test:arxiv-reading": "node plugin/standard/ui/arxiv-reading.mjs && node plugin/standard/ui/arxiv-reuse.mjs",
     "test:local-agent": "node plugin/tool/workspace/local-agent.mjs && node plugin/tool/workspace/local-agent-tool.mjs",
     "test:workspace-network": "node platform/wsl/workspace-network.mjs",
@@ -39,7 +40,8 @@
     "freeze:performance": "node plugin/standard/ui/freeze-performance-reference.mjs",
     "test:docs": "node docs/check-links.mjs",
     "test:windows-retention": "node --test dev/release/windows-retention.test.mjs",
-    "test:pointer-context": "node --test platform/windows/pointer-context.mjs"
+    "test:pointer-context": "node --test platform/windows/pointer-context.mjs",
+    "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",
