@@ -8,8 +8,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.receiveConversation
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.withdrawsPrevious
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -50,7 +48,8 @@ internal class BetaConversationRuntime(
  *
  * Before the prompt it records the user message as one engine trigger carrying only its own
  * thread, so the engine never hands the message to a running ticket on its own. The prompt lists
- * the open tickets as facts. An explicit withdrawal invalidates the prior request on intake. No
+ * the open tickets as facts. A message saved while the master is handling a turn is delivered to
+ * that running turn's next step, where the model sees it beside what it already saw. No
  * evaluation pass is requested: the stored trigger is removed from the thread's pending list in
  * the same command.
  */
@@ -62,17 +61,21 @@ internal class BetaConversationEngine(
     private val diagnostics: DiagnosticLog? = null,
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
-    override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String) {
-        if (relay == null || origin.attachments.isNotEmpty() || !withdrawsPrevious(text) ||
-            origin.libraryId != previous.libraryId || origin.conversationId != previous.conversationId) return
-        val runtime = open()
-        val workspace = runtime.workspace ?: return
-        workspace.command {
-            val prior = betaUserTrigger(workspace,previous,"").id
-            if (workspace.store.triggers.get(prior) != null) workspace.quietly {
-                record(workspace,betaUserTrigger(workspace, origin, text.trim()),prior)
-            }
-        }.get()
+    override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
+                        images: List<ChatImage>): Boolean {
+        if (relay == null || origin.libraryId != previous.libraryId ||
+            origin.conversationId != previous.conversationId) return false
+        val runtime = try { open() } catch (_: Throwable) { return false }
+        val workspace = runtime.workspace ?: return false
+        if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId) ||
+            !runtime.sessions.running(runtime.masterId)) return false
+        val prompt = try {
+            val message = receive(workspace, origin, text.trim())
+            betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress,
+                workspace.store.triggers::get)
+        } catch (_: Throwable) { return false }
+        relay.attach(runtime.masterId, runtime.sessions, workspace.inbox, workspace.lifetime)
+        return runCatching { deliver(runtime, "steer:" + origin.messageId, prompt, images) }.isSuccess
     }
 
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -108,7 +111,8 @@ internal class BetaConversationEngine(
                 callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
                 return
             }
-            betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress)
+            betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress,
+                workspace.store.triggers::get)
         } else text
         relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
         if (relay != null) runThroughRelay(runtime, relay, request, prompt, images, callbacks)
@@ -126,17 +130,16 @@ internal class BetaConversationEngine(
         }.get()
     }
 
-    private fun record(workspace: WorkspaceRuntime, trigger: Trigger, previous: String? = null): Trigger {
-        workspace.store.receiveConversation(workspace.engine, trigger, previous)
-        val stored = workspace.store.triggers.get(trigger.id) ?: trigger
-        val key = threadKey(stored.threads.first())
+    private fun record(workspace: WorkspaceRuntime, trigger: Trigger): Trigger =
         workspace.store.atomic {
+            workspace.engine.receive(trigger)
+            val stored = workspace.store.triggers.get(trigger.id) ?: trigger
+            val key = threadKey(stored.threads.first())
             workspace.store.threads.get(key)?.let { thread ->
                 if (thread.pending.remove(stored.id)) workspace.store.threads.save(thread)
             }
+            stored
         }
-        return stored
-    }
 
     private fun runThroughRelay(runtime: BetaConversationRuntime, relay: BetaConversationRelay,
                                 request: ChatRequest, prompt: String, images: List<ChatImage>,

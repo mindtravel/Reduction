@@ -100,16 +100,18 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Unit, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Boolean, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
             val ahead = (waiting.lastOrNull() ?: current)?.origin
             waiting.add(reply)
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                var joined = false
                 if (previous != null && ahead != null && reply.authorized()) {
-                    try { queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
+                    try { joined = queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
                 }
                 previous?.join()
+                if (joined) return@launch
                 synchronized(lock) {
                     if (!waiting.remove(reply)) return@launch
                     current = reply
@@ -193,7 +195,7 @@ class ChatController(
                 outcome = if (error is CancellationException) "cancelled" else "failed") }
         })
 
-        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText) }) {
+        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText, images) == true }) {
             var receivedReply = false
             try {
                 reply.cancellation.ensureActive()

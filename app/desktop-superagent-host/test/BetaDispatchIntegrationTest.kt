@@ -154,6 +154,12 @@ class BetaDispatchIntegrationTest {
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
         val masterRounds = java.util.concurrent.atomic.AtomicInteger()
+        /** Every model-visible user message in each master request, in order. */
+        val masterUserMessages = CopyOnWriteArrayList<List<String>>()
+        /** A test may script a whole master response; true means it emitted the calls itself. */
+        @Volatile var masterTurn: ((ChatRequest, (ChatStreamEvent) -> Unit) -> Boolean)? = null
+        /** Optional real model gateway for live master acceptance; workers keep their fake. */
+        @Volatile var delegate: ChatGateway? = null
         /** A tool the master calls in its first round, with these arguments. */
         @Volatile var masterCallsFirst: Pair<String, String>? = null
         val workerGate = CountDownLatch(1)
@@ -178,6 +184,18 @@ class BetaDispatchIntegrationTest {
                 masterMessages += lastUser
                 masterImages += request.messages.lastOrNull { it.role == Role.USER }?.images.orEmpty()
                 masterTools += request.tools.map { it.name }
+                masterUserMessages += request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty() }
+                val live = delegate
+                if (live != null) {
+                    live.stream(request, onEvent)
+                    return
+                }
+                val whole = masterTurn
+                if (whole != null && whole(request, onEvent)) {
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
                 request.tools.firstOrNull { it.name == "orchestrator_route" }?.let { tool ->
                     routeFields = tool.toJson().getJSONObject("function").getJSONObject("parameters")
                         .getJSONObject("properties").getJSONObject("decisions").getJSONObject("items")
