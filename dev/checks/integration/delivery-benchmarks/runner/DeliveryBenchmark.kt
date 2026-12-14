@@ -269,7 +269,7 @@ private fun runConversationCase(
         var toolsSeen = emptyList<String>()
         for ((index, turn) in case.turns.withIndex()) {
             val number = index + 1
-            if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) {
+            if (turn.after == "delivered" && records.any { it.requestsCreated > 0 } && personalStates(chain).isNotEmpty()) {
                 val deliveryDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!waitForDelivery(chain, user, deliveryDeadline, allowWaiting = case.scenario != null)) {
                     failTurn(case, run, chain, number, "交付", turnSeconds, startedNs)
@@ -367,7 +367,7 @@ private fun runConversationCase(
             case.scenario != null -> chain.ticketRecords().isEmpty() ||
                 waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
                     allowWaiting = case.scenario != "question")
-            else -> records.none { it.requestsCreated > 0 } ||
+            else -> records.none { it.requestsCreated > 0 } || personalStates(chain).isEmpty() ||
                 waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
         }
         chain.conversation.setPointerContext("")

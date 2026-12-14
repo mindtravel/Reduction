@@ -13,6 +13,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.runtime.api.HttpStatusException
 import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.collapseJsWhitespace
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import org.json.JSONObject
@@ -97,9 +99,17 @@ fun inputMessage(input: TicketInput, trigger: JSONObject? = null): String? = whe
     else -> null
 }
 fun transientFailure(error: Throwable): Boolean {
-    // Consume the actual model transport's typed failures before its localized prose.
-    if(error is HttpStatusException)return error.status==408 || error.status==429 || error.status>=500
-    if(error is NetworkException)return true
-    return Regex("ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR|socket hang up|fetch failed|network error|overloaded|rate limit|\\b(?:408|429|50[0-4])\\b",RegexOption.IGNORE_CASE)
-        .containsMatchIn(error.javaClass.simpleName+" "+error.message.orEmpty())
+    val seen=mutableSetOf<Throwable>()
+    var current:Throwable?=error
+    while(current!=null&&seen.add(current)){
+        // Consume the actual model transport's typed failures before its localized prose.
+        if(current is HttpStatusException)return current.status==408 || current.status==429 || current.status>=500
+        if(current is NetworkException)return true
+        // A worker model stream that ended before its terminal event is a transport interruption.
+        if(current is ModelFailure && current.kind==ModelFailureKind.INCOMPLETE)return true
+        if(Regex("ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR|socket hang up|fetch failed|network error|overloaded|rate limit|\\b(?:408|429|50[0-4])\\b",RegexOption.IGNORE_CASE)
+                .containsMatchIn(current.javaClass.simpleName+" "+current.message.orEmpty()))return true
+        current=current.cause
+    }
+    return false
 }

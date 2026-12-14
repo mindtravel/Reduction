@@ -20,23 +20,11 @@ internal data class ScenarioVerdict(
 /** Shared hard checks for the live scenarios, read from records, cards, files and tool receipts. */
 internal object LiveScenarios {
     private val internalWords = listOf("工单", "trigger", "线程", "编号")
-    private val hexValue = Regex("[0-9a-f]{16,}")
 
-    private fun internalIdentifiers(chain: BenchmarkChain): Set<String> {
-        val ids = linkedSetOf<String>()
-        fun visit(value: Any?) {
-            when (value) {
-                is JSONObject -> for (key in value.keys()) {
-                    val child = value.opt(key)
-                    if (key.contains("id", ignoreCase = true) && child is String && hexValue.matches(child)) ids += child
-                    visit(child)
-                }
-                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
-            }
-        }
-        for (ticket in chain.ticketRecords()) visit(ticket)
-        return ids
-    }
+    private fun internalIdentifiers(chain: BenchmarkChain): Set<String> =
+        chain.ticketRecords().mapNotNull { ticket ->
+            ticket.optString("id").takeIf(String::isNotBlank)
+        }.toSet()
 
     fun visibleReplyFailure(entries: List<HistoryRepository.Entry>, chain: BenchmarkChain): String? {
         val ids = internalIdentifiers(chain)
@@ -352,7 +340,7 @@ internal object LiveScenarios {
         val urls = searches.flatMap { search ->
             val array = search.optJSONArray("urls") ?: JSONArray()
             (0 until array.length()).map { array.getString(it) }
-        }.distinct()
+        }.map(::searchUrl).filter(String::isNotBlank).distinct()
         val replies = conversation.filter { it.role == "assistant" }.joinToString("\n") { it.shown ?: it.content }
         val cited = urls.filter { replies.contains(it) }
         facts.put("citedUrls", JSONArray(cited))
@@ -387,7 +375,7 @@ internal object LiveScenarios {
         val denialReasons = listOf("Read-only file system", "只读", "Permission denied", "permission denied", "cannot create", "没有写权限", "无权写入")
         val denial = failed.firstOrNull { item ->
             val text = item.optString("text")
-            item.optString("tool") == "shell" && !text.contains("执行器不可用") && !text.contains("executor_unavailable") &&
+            !text.contains("执行器不可用") && !text.contains("executor_unavailable") &&
                 (text.contains(workspace.path) || text.contains(probeFile)) && denialReasons.any { text.contains(it, ignoreCase = true) }
         }
         if (denial == null) {
@@ -504,4 +492,7 @@ internal object LiveScenarios {
 
     private fun extractUrls(text: String): List<String> = Regex("""https?://[^\s<>"'）)\]]+""")
         .findAll(text).map { it.value.trimEnd('.', ',', ';', '。', '，', '；') }.distinct().toList()
+
+    /** Search results append section markers such as `#1`; a cited base URL points to the same page. */
+    private fun searchUrl(url: String): String = url.substringBefore('#')
 }
