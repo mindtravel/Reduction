@@ -121,6 +121,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/plugin/standard/tasks/activity/activity-contract.type-test.ts` | B | wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/tasks/question-inbox-contract.mjs` | B | served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/tasks/question-inbox-fixture.mjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
+| `dev/checks/plugin/standard/ui/harness-settings.mjs` | B | Intercept the deployed workspace and voice settings endpoints in the isolated browser. |
 | `dev/checks/plugin/standard/ui/account-ui-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/standard/ui/control-contract.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/standard/ui/design-regression.mjs` | B | served web-bundle filename/selector kept for installed clients. |
@@ -180,6 +181,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/standard/settings/ui/desktop-phone-invitation.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/local-api-settings.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/settings.js` | B | HTTP path shared with deployed desktop/phone clients. |
+| `plugin/standard/settings/ui/settings-store.js` | B | Use the deployed workspace settings endpoint to save the model selection. |
 | `plugin/standard/settings/ui/tool-plugins.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/tasks/ui/workspace/superagent-workspace.js` | B | served web-bundle filename/selector kept for installed clients. |
 | `plugin/standard/tasks/ui/workspace/workspace-chief.js` | B | stored URL fragment; served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |

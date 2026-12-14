@@ -846,6 +846,18 @@
     "class": "B"
   },
   {
+    "glob": "plugin/standard/settings/ui/settings-store.js",
+    "pattern": "'/chief/panel'",
+    "reason": "Use the deployed workspace settings endpoint to save the model selection.",
+    "class": "B"
+  },
+  {
+    "glob": "dev/checks/plugin/standard/ui/harness-settings.mjs",
+    "pattern": "'[*][*]/chief/(panel|voice-service-settings)'",
+    "reason": "Intercept the deployed workspace and voice settings endpoints in the isolated browser.",
+    "class": "B"
+  },
+  {
     "glob": "plugin/standard/settings/ui/voice-service-settings.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
