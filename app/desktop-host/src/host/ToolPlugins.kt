@@ -48,7 +48,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     fun assistantTools(exposure: AssistantToolExposure): AssistantToolBinding {
         val installed = packages.installed().filter { it.kind == "tool" }
         val entries = if (exposure == AssistantToolExposure.PAIRED_PHONE) installed.sortedBy { it.id } else installed
-        val tools = packages.tools(entries) + if (exposure == AssistantToolExposure.LOCAL) nativeTools() + mcpTools(CancelSignal()).filter { permits(it.spec.name) } else emptyList()
+        val tools = packages.tools(entries) + if (exposure == AssistantToolExposure.LOCAL) nativeTools() + mcpTools(CancelSignal(),true).filter { permits(it.spec.name) } else emptyList()
         return AssistantToolBinding(tools, entries.map { it.id to it.epoch })
     }
 
@@ -153,7 +153,19 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
             else !plugin.optBoolean("classpathProvider") || id in providers
     }
 
-    private fun mcpTools(signal: CancelSignal): List<ChatTool> {
+    fun closeAccounts() { mcp?.accounts?.close() }
+    fun localTurn() { mcp?.accounts?.foreground() }
+
+    fun account(input:JSONObject):JSONObject {
+        val id=input.getString("id")
+        require(plugins[id]?.has("mcp")==true && installed(id))
+        val action=input.getString("action")
+        require(action in setOf("status","cancel","logout") || enabled(id,overrides()))
+        require(id in setOf("mcp-xhs","mcp-outlook") || id=="mcp-rss" && action in setOf("check","status","cancel"))
+        return requireNotNull(mcp?.accounts).action(id.removePrefix("mcp-"),action)
+    }
+
+    private fun mcpTools(signal: CancelSignal, interactive:Boolean): List<ChatTool> {
         val client = mcp ?: return emptyList()
         return plugins.flatMap { (id, plugin) ->
             val methods = plugin.optJSONObject("mcp") ?: return@flatMap emptyList()
@@ -161,7 +173,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
             val names = plugin.getJSONArray("tools")
             (0 until names.length()).map { index ->
                 val name = names.getString(index)
-                guard(client.tool(id.removePrefix("mcp-"),name,methods.getJSONObject(name),signal))
+                guard(client.tool(id.removePrefix("mcp-"),name,methods.getJSONObject(name),signal,interactive) { permits(name) })
             }
         }
     }
@@ -176,7 +188,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal())
 
     override fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) {
-        for (tool in mcpTools(signal)) {
+        for (tool in mcpTools(signal,catalog.interactive)) {
             val name = tool.spec.name
             catalog.registerHostedTool(tool, owner.getValue(name).removePrefix("mcp-"), true) { permits(name) }
         }
@@ -264,6 +276,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
                 if (enabled == defaultOn) overrides.remove(id) else overrides.add(id)
                 if (!enabled && (id == "pen-input" || id == "pen-annotation")) overrides.remove(PEN_AUTO_START)
                 saveOverrides(overrides)
+                if (plugin.has("mcp")) mcp?.accounts?.invalidate(id.removePrefix("mcp-"))
             }
         }
         val installedPackages = packages.summaries(::supports)

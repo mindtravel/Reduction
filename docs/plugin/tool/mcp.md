@@ -4,6 +4,8 @@
 
 普通对话、语音转写后的对话、实时语音和新工单共用桌面插件目录。每个来源是一个插件，提供一组只读工具。插件决定哪些工具能用，工单授权可以进一步缩小范围。工具组以服务名区分，不能拿小红书组的权限看邮件。桌面不会将本机工具装到配对手机的实时工具列表。
 
+关于首次扫码、登录过期、多个请求共用登录窗口和连接故障的处理，见[认证与登录状态](./mcp-auth.md)。
+
 ## 语音选工具
 
 ```mermaid
@@ -44,23 +46,15 @@ $node = (Get-Content "$env:LOCALAPPDATA\Reduction-beta\installation.json" -Raw |
 
 ### 小红书
 
-使用 [xiaohongshu-mcp v2.8.0](https://github.com/xpzouying/xiaohongshu-mcp/releases/tag/v2.8.0)。下载后按发布页摘要核验两个程序。执行 `./xhs.ps1 install` 后，本人通过 `./xhs.ps1 login` 扫码一次。官方程序首次运行还会下载、校验内置浏览器。已装好时直接打开登录程序即可。之后说“搜一下小红书的露营装备，列三篇笔记”。也可以询问首页推荐，或者接着问其中一篇的详情。
+使用 [xiaohongshu-mcp v2.8.0](https://github.com/xpzouying/xiaohongshu-mcp/releases/tag/v2.8.0)。下载后按发布页摘要核验两个程序。执行 `./xhs.ps1 install` 后，打开插件设置里的小红书，点“登录”并在弹出的窗口扫码。也可直接发起一次前台查询。官方程序首次运行还会下载、校验内置浏览器。已装好时直接打开登录程序即可。之后说“搜一下小红书的露营装备，列三篇笔记”。也可以询问首页推荐，或者接着问其中一篇的详情。
 
-每次查询在沙箱里启动一个本机服务，使用随机的回环端口和临时令牌，结果返回后回收进程。没有需要手动保持的常驻窗口。插件只提供搜索、首页、详情三个工具。第三方程序本身还具备其他能力，不能将浏览器登录凭据交给模型。关闭小红书插件会停止后续调用，账号注销需要另行处理。
+受限查询只提交一次已经绑定的读取请求。桌面按需启动本机服务，使用随机的回环端口和临时令牌，结果返回后回收进程。没有需要手动保持的常驻窗口。插件只提供搜索、首页、详情三个工具。第三方程序本身还具备其他能力，不能将浏览器登录凭据交给模型。关闭小红书插件会停止后续调用，退出本机账号可在插件设置单独操作。
 
 ### Outlook
 
 这里先选 [Microsoft 365 MCP](https://github.com/Softeria/ms-365-mcp-server)。仅适合使用微软邮箱的用户。先检查授权页面所列范围，确认愿意将邮件交给工单使用再授权。插件可能在系统凭据库不可用时把缓存密钥与令牌放在同一目录。此安装禁用原生安装脚本，不能依赖系统凭据库。对密钥存放有要求时请保持关闭。
 
-```powershell
-$ms = './node_modules/@softeria/ms-365-mcp-server/dist/index.js'
-& $node $ms --read-only --enabled-tools '^(list-mail-messages|get-mail-message)$' --login
-# 登录成功后到桌面插件设置启用 Outlook 邮件
-& $node ./mcp.mjs outlook
-& $node ./mcp.mjs outlook list-mail-messages '{"top":3,"select":["subject","receivedDateTime"]}'
-```
-
-示例只取主题和时间。邮件列表和单封正文均为只读。关闭入口请在桌面插件设置停用 Outlook 邮件，另用 `& $node $ms --logout` 注销插件。不会代你发送、删除或标记邮件。
+打开插件设置，启用 Outlook 邮件，点“登录”。由本人在微软页面核对权限。邮件列表和单封正文均为只读。可在同一处检查连接或退出本机账号。不会代你发送、删除或标记邮件。
 
 ### 微信公众号
 
@@ -96,4 +90,4 @@ stateDiagram-v2
 
 Windows 受限令牌下 Node 创建子进程管道会返回 EPERM。两个随附的 Node 插件使用 Worker 的双向流与 SDK 通信，调用结束时回收线程。线程共用进程权限，只适用于信任的包。小红书和 RSS 走本机 HTTP。单次输出最多 32000 个字符，超出会提示截断。
 
-先运行 `:app:desktop-host:test --tests '*DesktopMcpTest'`，再运行 `node dev/checks/plugin/tool/mcp/voice.mjs` 核对 V01 至 V05。在源码模块安装锁定依赖后，运行 `node dev/checks/plugin/tool/mcp/contract.mjs` 核对图中五条边。装好本机入口后运行 `node dev/checks/plugin/tool/mcp/windows.mjs`，用 Beta 随附的 ReductionWorkspace.exe 在临时目录创建受限工单，要求拿到真实 echo 回执。本机装好小红书和内置浏览器时，追加 `--xhs` 可在同一沙箱验证三个工具名，不调用登录或内容接口。
+先运行 `:app:desktop-host:test --tests '*DesktopMcpTest'`，再运行 `node dev/checks/plugin/tool/mcp/voice.mjs` 核对 V01 至 V05。在源码模块安装锁定依赖后，运行 `node dev/checks/plugin/tool/mcp/contract.mjs` 核对图中五条边。装好本机入口后运行 `node dev/checks/plugin/tool/mcp/windows.mjs`，用 Beta 随附的 ReductionWorkspace.exe 在临时目录创建受限工单，要求拿到真实 echo 回执。追加 `--accounts` 可验证受限工单无法读取账号目录里的无敏感信息探针。

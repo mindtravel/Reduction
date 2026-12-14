@@ -23,7 +23,8 @@ class WorkspaceTools(
     private val grants: () -> WorkspaceGrant,
     private val checkActive: () -> Unit,
     /** The ticket authorization a ticket carries; the two-argument constructors keep the legacy gate. */
-    private val ticket: () -> TicketGrant
+    private val ticket: () -> TicketGrant,
+    override val interactive: Boolean = false
 ) : WorkspaceToolCatalog {
     /** Keeps the legacy workspace-only gate for callers that have no ticket grant. */
     constructor(grants: () -> WorkspaceGrant, checkActive: () -> Unit) :

@@ -5,6 +5,7 @@ foreach ($file in 'package.json','package-lock.json','mcp.mjs','xhs.ps1') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../standard/ui/resources/plugins/tool-catalog.json') -Destination $dest
+& (Join-Path $PSScriptRoot 'accounts.ps1')
 Push-Location $dest
 try {
     $node = (Get-Content "$env:LOCALAPPDATA\Reduction-beta\installation.json" -Raw | ConvertFrom-Json).Node

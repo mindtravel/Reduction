@@ -101,7 +101,7 @@ internal static class WorkspaceCommand {
 
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int info, IntPtr buffer, int length, out int needed);
-    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disableCount, IntPtr disableSids, uint deleteCount, IntPtr deleteSids, uint restrictCount, [In] SIDAndAttributes[] restrictSids, out IntPtr newToken);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disableCount, [In] SIDAndAttributes[] disableSids, uint deleteCount, IntPtr deleteSids, uint restrictCount, [In] SIDAndAttributes[] restrictSids, out IntPtr newToken);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateWellKnownSid(int type, IntPtr domain, IntPtr sid, ref int size);
     [DllImport("advapi32.dll", SetLastError=true)] static extern int GetLengthSid(IntPtr sid);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool CopySid(int length, IntPtr target, IntPtr source);
@@ -299,8 +299,13 @@ internal static class WorkspaceCommand {
             }
             entries.Add(new SIDAndAttributes { sid = logon });
             entries.Add(new SIDAndAttributes { sid = world });
+            // The account directory grants the current user access only with an enabled LOCAL SID.
+            // Keep the normal user's read access elsewhere, but never carry this group into tickets.
+            IntPtr local;
+            Check(ConvertStringSidToSid("S-1-2-0", out local), "ConvertStringSidToSid");
+            capabilitySids.Add(local);
             Check(CreateRestrictedToken(baseToken, DisableMaxPrivilege | LuaToken | WriteRestricted,
-                0, IntPtr.Zero, 0, IntPtr.Zero, (uint)entries.Count, entries.ToArray(), out token), "CreateRestrictedToken");
+                1, new[] { new SIDAndAttributes { sid = local } }, 0, IntPtr.Zero, (uint)entries.Count, entries.ToArray(), out token), "CreateRestrictedToken");
             SetDefaultDacl(token, logon);
             EnableChangeNotify(token);
             return token;

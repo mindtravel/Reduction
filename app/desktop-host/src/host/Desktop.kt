@@ -253,7 +253,7 @@ class Desktop(
     }
     private val realtimeVoice by lazy {
         audio?.takeIf { DesktopRuntime.platform.audio.supportsRealtimeVoice }?.let { device ->
-            desktopRealtimeVoice({ frames -> device.openCapture(microphones?.captureInput(),frames) },
+            desktopRealtimeVoice({ frames -> toolPlugins.localTurn(); device.openCapture(microphones?.captureInput(),frames) },
                 { conversation }, { assistantToolBinding(AssistantToolExposure.LOCAL) }, diagnosticLog,
                 ::releaseFailedVoiceCapture, integrationConfig) { message ->
                 page.onError("voice-realtime",message)
@@ -321,6 +321,7 @@ class Desktop(
         else -> "SuperAgent"
     }
     internal fun closeWorkspaces() {
+        toolPlugins.closeAccounts()
         workspaceStartup.close()
         workspacesOwner.close()
         dataLock.close()
@@ -569,7 +570,7 @@ class Desktop(
         val submission = java.util.UUID.randomUUID().toString()
         if (owner == CaptureOwner.Pet) {
             if (purpose == CapturePurpose.Dictation) petSays(text, kind = "dictation")
-            else { petSays(text, kind = "transcript"); conversation.submitVoice(submission, text, "[]") }
+            else { toolPlugins.localTurn(); petSays(text, kind = "transcript"); conversation.submitVoice(submission, text, "[]") }
         } else page.onCaptureText(captureId, submission, text)
     }
 
@@ -608,7 +609,7 @@ class Desktop(
                     if (pet) petSays(text, kind = "transcript")
                     // Page delivery uses its composer snapshot, including pending attachments.
                     // The same submission ID crosses into the persisted conversation for deduplication.
-                    if (pet) conversation.submitVoice(id, text, "[]")
+                    if (pet) { toolPlugins.localTurn(); conversation.submitVoice(id, text, "[]") }
                     else page.onCaptureText(submission.captureId,id,text)
                 }
             }

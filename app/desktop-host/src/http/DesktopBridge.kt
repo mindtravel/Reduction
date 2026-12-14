@@ -119,9 +119,9 @@ internal class DesktopBridge(
         "voiceStart" -> VoiceTrace.start(args.getString(0))
         "voiceRelease" -> VoiceTrace.mark(args.getString(0), "release")
         "voiceAsrFailed" -> VoiceTrace.mark(args.getString(0), "asrfailed")
-        "submitVoice" -> conversation.submitVoice(args.getString(0), args.getString(1), args.getString(2))
-        "submitText" -> conversation.submit(args.getString(0))
-        "submitPictures" -> conversation.submitWithPictures(args.getString(0), args.getString(1))
+        "submitVoice" -> { toolPlugins.localTurn(); conversation.submitVoice(args.getString(0), args.getString(1), args.getString(2)) }
+        "submitText" -> { toolPlugins.localTurn(); conversation.submit(args.getString(0)) }
+        "submitPictures" -> { toolPlugins.localTurn(); conversation.submitWithPictures(args.getString(0), args.getString(1)) }
         "cardDraftSnapshot" -> cardFiles.draft(args)
         "startPdfTranslation" -> pdfTranslation.start(args.getString(0))
         "pollPdfTranslation" -> pdfTranslation.poll(args.getString(0))

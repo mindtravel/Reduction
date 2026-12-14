@@ -32,7 +32,7 @@ class DesktopWorkspaceToolFactory(
         val catalog = WorkspaceTools(binding.grants, {
             binding.signal.ensureActive()
             binding.checkActive()
-        }, binding.ticketGrant ?: { com.mindtravel.reduction.runtime.permissions.TicketGrant.legacy(binding.grants()) })
+        }, binding.ticketGrant ?: { com.mindtravel.reduction.runtime.permissions.TicketGrant.legacy(binding.grants()) }, binding.main)
         val installed = install(context, catalog)
         val business = ToolProvider {
             val previous = catalog.tools.map { it.spec.name }.toSet()

@@ -184,6 +184,61 @@ export function bindToolPlugins(section, research, desktop) {
     }
   }
 
+  function bindAccount(info, row, item) {
+    const group = element('div','settings-actions');
+    const text = element('p','catalog-description','待检查');
+    text.setAttribute('role','status');
+    const buttons = new Map();
+    const needsLogin = item.id !== 'mcp-rss';
+    let sequence = 0;
+    async function refresh(action = 'status') {
+      const current = ++sequence;
+      for (const button of buttons.values()) button.disabled = true;
+      try {
+        const response = await fetch('/chief/mcp-account', {
+          method:'POST', cache:'no-store', headers:{'Content-Type':'application/json','X-Reduction':'1'},
+          body:JSON.stringify({id:item.id,action})
+        });
+        if (!response.ok) throw Error();
+        const state = await response.json();
+        if (sequence !== current) return;
+        const identity = {ready:'已登录',required:'需要登录',unknown:'登录待确认',
+          changed:'账号已变化',cancelled:'登录已取消'}[state.identity] || '待确认';
+        const health = {offline:'连接失败，请检查服务',ready:'连接正常',expired:'需要重新验证'}[state.health] || '待检查';
+        text.textContent = state.busy ? (state.waiting ? '请在登录窗口完成验证' : '正在检查连接…')
+          : [needsLogin ? identity : '',row.enabled ? health : '插件已停用'].filter(Boolean).join(' · ');
+        for (const [name,button] of buttons) {
+          button.hidden = name==='cancel' ? !state.busy : state.busy ||
+            (name==='login' && state.identity==='ready');
+          button.disabled = !row.enabled && !['logout','cancel'].includes(name);
+        }
+        if (state.busy && info.open) setTimeout(()=>{
+          if (info.isConnected && info.open && current===sequence) refresh();
+        },800);
+      } catch {
+        if (current!==sequence) return;
+        text.textContent = '状态暂时不可用，请重试';
+        buttons.get('check').disabled = false;
+      }
+    }
+    for (const [name,label] of [['check','检查连接'],['login','登录'],['logout','退出登录'],['cancel','取消']]) {
+      if (!needsLogin && ['login','logout'].includes(name)) continue;
+      const button = element('button','secondary-btn',label);
+      button.type='button';
+      button.disabled=true;
+      button.hidden=name==='cancel';
+      button.onclick=()=>{
+        if (name==='logout' && !window.confirm('退出本机的'+item.name+'账号？')) return;
+        refresh(name);
+      };
+      group.append(button);
+      buttons.set(name,button);
+    }
+    info.append(text,group);
+    info.addEventListener('toggle',()=>{ if(info.open) refresh(); });
+    row.refreshAccount=()=>{ if(info.open) refresh(); };
+  }
+
   function makeRow(item) {
     const credentials = desktop && item.id === 'alphaxiv' && research;
     const card = credentials || element('section', 'catalog-card');
@@ -228,6 +283,7 @@ export function bindToolPlugins(section, research, desktop) {
       actions.append(guide);
     }
     if (item.mika) makeMikaConnection(info, row);
+    if (desktop && item.mcp && item.id!=='mcp-demo') bindAccount(info,row,item);
     if (!item.readOnly && !item.builtIn && !item.sharedOnly && (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
       row.toggle = element('button','catalog-action tool-plugin-switch');
       row.toggle.type = 'button';
@@ -372,6 +428,7 @@ export function bindToolPlugins(section, research, desktop) {
       if (row.icon.tagName !== 'IMG') row.icon.textContent = item.mark;
       if (row.toggle) row.toggle.setAttribute('aria-label', item.name+' 启用状态');
       row.enabled = item.enabled;
+      row.refreshAccount?.();
       row.autoStart = item.autoStart;
       if (item.mika) renderMika(row, item.mika);
       row.kind = item.kind;

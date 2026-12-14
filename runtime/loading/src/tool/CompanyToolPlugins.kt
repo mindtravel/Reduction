@@ -13,5 +13,6 @@ interface CompanyToolPlugins {
 }
 
 interface CompanyToolCatalog {
+    val interactive: Boolean get() = false
     fun registerHostedTool(tool: ChatTool, origin: String, repeatable: Boolean, enabled: () -> Boolean)
 }

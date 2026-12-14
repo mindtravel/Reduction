@@ -30,10 +30,14 @@ try {
   const result = await invoke('demo','echo',JSON.stringify({message:'ticket-echo'}));
   assert.equal(result,'Echo: ticket-echo');
   console.log(result);
-  if (process.argv.includes('--xhs')) {
-    const methods = JSON.parse(await invoke('xhs')).map(tool=>tool.name).sort();
-    assert.deepEqual(methods,['get_feed_detail','list_feeds','search_feeds']);
-    console.log(methods);
+  if (process.argv.includes('--accounts')) {
+    const probe=join(process.env.USERPROFILE,'.reduction-mcp-accounts','probe');
+    assert.equal(readFileSync(probe,'ascii').trim(),'account-isolation');
+    const code="try{require('node:fs').readFileSync(process.argv[1]);console.log('accessible')}catch(e){console.log(e.code)}";
+    const denial=await request('execute',{cwd,argv:[node,'-e',code,probe],environment:{},
+      timeoutMs:35000,outputLimitBytes:65536,writable:[cwd],bin:join(stateRoot,'bin'),scratch:join(cwd,'.tmp')});
+    assert.match(denial,/^(EPERM|EACCES)$/);
+    console.log('account probe denied');
   }
 } finally {
   rmSync(base,{recursive:true,force:true});

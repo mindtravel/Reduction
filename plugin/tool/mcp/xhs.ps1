@@ -19,6 +19,7 @@ try {
         if ((Get-FileHash -LiteralPath $file).Hash -ne $packages[$file]) { throw "Invalid SHA256 for $file" }
     }
     if ($Action -eq 'login') {
+        $env:COOKIES_PATH = Join-Path $env:USERPROFILE '.reduction-mcp-accounts\xhs\cookies.json'
         & .\xiaohongshu-login-windows-amd64.exe
         if ($LASTEXITCODE) { throw 'XHS login failed' }
     }
