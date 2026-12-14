@@ -2,6 +2,8 @@ package com.mindtravel.reduction.checks.superagentruntime
 
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
@@ -76,7 +78,10 @@ class SuperAgentExecutorTest {
             "429 ordinary body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(429, "Retry later") to true),
             "401 misleading rate limit body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(401, "rate limit") to false),
             "400 misleading timeout body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(400, "network error") to false),
-            "localized timeout cause" to (com.mindtravel.reduction.runtime.api.NetworkException("请求超时", java.net.SocketTimeoutException()) to true)
+            "localized timeout cause" to (com.mindtravel.reduction.runtime.api.NetworkException("请求超时", java.net.SocketTimeoutException()) to true),
+            "incomplete worker model stream" to (ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束") to true),
+            "wrapped incomplete worker model stream" to (IllegalStateException("模型请求失败", ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束")) to true),
+            "truncated invalid output is not a transport failure" to (ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型输出不合法") to false),
         )
         val observed = cases.mapValues { (_, value) -> transientFailure(value.first) }
         assertEquals("Production exception types must follow the pinned transport retry contract",

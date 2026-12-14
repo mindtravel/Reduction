@@ -5,6 +5,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.transientFailure
+import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.HttpStatusException
 import com.mindtravel.reduction.runtime.api.NetworkException
 import org.json.JSONObject
@@ -21,7 +22,8 @@ data class HostFailure(val code: String, val userMessage: String, val detail: St
         const val MODEL = "model_request_failed"
         const val STOPPED = "ticket_stopped"
         fun launch(detail: String) = HostFailure(LAUNCH, "执行环境没能启动", detail)
-        fun model(detail: String) = HostFailure(MODEL, "模型请求失败", detail)
+        fun model(detail: String, reason: String? = null) = HostFailure(MODEL,
+            if (reason.isNullOrBlank()) "模型请求失败" else "模型请求失败：$reason", detail)
         fun stopped(detail: String) = HostFailure(STOPPED, "被停止", detail)
     }
 }
@@ -52,7 +54,8 @@ class HostFailures(
      */
     fun model(runtime: WorkspaceRuntime, ticketId: String, failure: Throwable, detail: String): Throwable {
         if (failure is CancellationException) return failure
-        val host = HostFailure.model(detail)
+        val reason = if (failure is ApiException) detail.take(180).takeIf(String::isNotBlank) else null
+        val host = HostFailure.model(detail, reason)
         record(runtime, ticketId, host)
         val transient = transientFailure(failure)
         if (!transient) announce(host.userMessage)
