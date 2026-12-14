@@ -91,7 +91,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/performance/desktop-requests.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/phone-invitation-host.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/question-card-answer.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/saved-api-settings.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/saved-api-ui.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/source-documents-ui.mjs` | B | HTTP path shared with deployed desktop/phone clients; served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/storage-isolation.cjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |

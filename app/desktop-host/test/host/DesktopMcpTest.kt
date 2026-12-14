@@ -127,35 +127,33 @@ class DesktopMcpTest {
                 .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp")))
         val entries = listOf(echo, keyed)
         val mcp = DesktopMcp({ true }, query = { _, _, _, _ -> McpReply("checked") },
-            keys = McpKeyStore(accounts))
+            home = File(rootDir, "install"), accountRoot = accounts)
         mcp.configure(entries)
-        val plugins = McpPlugins(mcp) { entries }
-        fun names() = plugins.tools(CancelSignal(), false, { it }, { true }).map { it.spec.name }.toSet()
+        fun names() = mcp.tools(CancelSignal(), false, { it }, { true }).map { it.spec.name }.toSet()
 
         val keyTrace = mutableListOf<String>()
         assertTrue("demo_echo" in names())
         println("KEY_TRACE_A K01=Offered")
-        assertEquals("required", plugins.keyState(keyed))
+        assertEquals("required", mcp.keyState(keyed))
         assertFalse("keyed tool must stay hidden without its key", "keyed_check" in names())
         keyTrace += "K02=Required"
-        assertTrue(runCatching { plugins.key(JSONObject().put("id", "mcp-keyed")
+        assertTrue(runCatching { mcp.key(JSONObject().put("id", "mcp-keyed")
             .put("action", "save").put("key", " ")) }.isFailure)
 
-        plugins.key(JSONObject().put("id", "mcp-keyed").put("action", "save").put("key", "fixture-secret"))
+        mcp.key(JSONObject().put("id", "mcp-keyed").put("action", "save").put("key", "fixture-secret"))
         assertEquals("fixture-secret", File(accounts, "keyed/${McpKeyStore.FILE}").readText())
-        assertEquals("configured", plugins.keyState(keyed))
+        assertEquals("configured", mcp.keyState(keyed))
         assertTrue("keyed_check" in names())
-        val retained = plugins.tools(CancelSignal(), false, { it }, { true }).single { it.spec.name == "keyed_check" }
+        val retained = mcp.tools(CancelSignal(), false, { it }, { true }).single { it.spec.name == "keyed_check" }
         assertEquals("checked", retained.execute("{}"))
-        val config = McpPaths(File(rootDir, "install"), accounts, null).config(entries)
-        val declaration = config.getJSONObject("servers").getJSONObject("keyed")
+        val declaration = mcp.configuration.getJSONObject("servers").getJSONObject("keyed")
         assertEquals(File(accounts, "keyed/${McpKeyStore.FILE}").path,
             declaration.getJSONObject("key").getString("path"))
         assertFalse(declaration.toString().contains("fixture-secret"))
         keyTrace += "K03=Offered"
 
-        plugins.key(JSONObject().put("id", "mcp-keyed").put("action", "clear"))
-        assertEquals("required", plugins.keyState(keyed))
+        mcp.key(JSONObject().put("id", "mcp-keyed").put("action", "clear"))
+        assertEquals("required", mcp.keyState(keyed))
         assertFalse("keyed tool must disappear after deleting the key", "keyed_check" in names())
         assertEquals("not_configured", assertThrows(ToolProblem::class.java) { retained.execute("{}") }.code)
         assertFalse(File(accounts, "keyed/${McpKeyStore.FILE}").exists())

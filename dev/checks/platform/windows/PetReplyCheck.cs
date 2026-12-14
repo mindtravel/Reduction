@@ -372,6 +372,7 @@ class PetReplyCheck {
   // Words still being heard change several times a second: they move to one bottom subtitle line.
   static void VerifyLiveWords(Type type,object box,WebView2 web,Window window,TextBox text) {
     var hear=type.GetMethod("Hear");var versionField=type.GetField("version",Fields);
+    var finalField=type.GetField("speechFinal",Fields);
     Action<string> observe = edge => Console.WriteLine("VOICE " + edge + " " + type.GetField("renderState",Fields).GetValue(box));
     Rect work=new Rect(-14000,-12000,1920,1000), pet=new Rect(-13200,-11600,200,200);
     type.GetField("WorkArea").SetValue(box,new Func<Rect>(()=>work));
@@ -399,16 +400,17 @@ class PetReplyCheck {
     hear.Invoke(box,new object[]{"在听…"});
     handle=new WindowInteropHelper(window).Handle;
     observe("VT01");
+    if((bool)finalField.GetValue(box))throw new Exception("pet-reply.md VT01: live words must not be final");
     int version=(int)versionField.GetValue(box);
     Rect first=ActualBounds(window);
-    requireSubtitle("SB01/VT01",first,"Listening");
+    requireSubtitle("SB01/VT01",first,"Speech");
     double height=first.Height, centerX=work.Left+work.Width/2, maxWidth=work.Width*0.6;
     if(height<20||height>60) throw new Exception("SB01: subtitle must be one fixed line high, got "+height);
     double width=first.Width;
     foreach(string words in new[]{"我们","我们讨论","我们讨论报销单。下一","我们讨论报销单。下一句","我们讨论报销。"}) {
       hear.Invoke(box,new object[]{words});
       Rect now=ActualBounds(window);
-      requireSubtitle("SB02",now,"Listening");
+      requireSubtitle("SB02",now,"Speech");
       if(Math.Abs(now.Height-height)>0.01||Math.Abs((now.Left+now.Width/2)-centerX)>0.6)
         throw new Exception("SB02: live words moved the subtitle height or centre at \""+words+"\": "+now);
       width=now.Width;
@@ -418,7 +420,7 @@ class PetReplyCheck {
     string longer=String.Join("",System.Linq.Enumerable.Repeat("这一句说得很长很长。",40));
     hear.Invoke(box,new object[]{longer});
     Rect capped=ActualBounds(window);
-    requireSubtitle("SB02",capped,"Listening");
+    requireSubtitle("SB02",capped,"Speech");
     if(Math.Abs(capped.Width-maxWidth)>1)
       throw new Exception("SB02: long words must stop at the 60% work width cap, got "+capped.Width+" expected "+maxWidth);
     if(capped.Width<=width) throw new Exception("SB02: long words did not widen the subtitle");
@@ -432,21 +434,23 @@ class PetReplyCheck {
       throw new Exception("SB02: newest character is outside the visible text area, rect="+newest+" width="+text.ActualWidth);
     hear.Invoke(box,new object[]{"改短了"});
     Rect shorter=ActualBounds(window);
-    requireSubtitle("SB02",shorter,"Listening");
+    requireSubtitle("SB02",shorter,"Speech");
     if(shorter.Width>=capped.Width-0.6)
       throw new Exception("SB02: shorter words must shrink the subtitle width, got "+shorter.Width+" capped="+capped.Width);
     observe("VT02");
+    if((bool)finalField.GetValue(box))throw new Exception("pet-reply.md VT02: updated live words must not be final");
     var finish=type.GetMethod("FinishSpeech");
     if(finish==null)throw new Exception("pet-reply.md VT03: missing native finalization, Say replaces the transcript");
     finish.Invoke(box,new object[]{"改短了。",60d});
     Action<string> check = edge => {
       Rect now=ActualBounds(window);
-      requireSubtitle(edge,now,"Transcript");
+      requireSubtitle(edge,now,"Speech");
       if(!text.IsVisible || web.Visibility!=Visibility.Collapsed || text.Text!="改短了。" ||
          (int)versionField.GetValue(box)!=version ||
          !Object.ReferenceEquals(Window.GetWindow(text),window) ||
          new WindowInteropHelper(window).Handle!=handle)
         throw new Exception("pet-reply.md "+edge+": expected original native transcript and bounds, got "+now+" web="+web.Visibility+" text="+text.Text);
+      if(!(bool)finalField.GetValue(box))throw new Exception("pet-reply.md "+edge+": speech must be final");
       observe(edge);
     };
     check("VT03");
@@ -456,10 +460,11 @@ class PetReplyCheck {
     check("VT04");
     hear.Invoke(box,new object[]{"下一段"});
     Rect next=ActualBounds(window);
-    requireSubtitle("VT05",next,"Listening");
+    requireSubtitle("VT05",next,"Speech");
     if((int)versionField.GetValue(box)==version || text.Text!="下一段" || Math.Abs(next.Height-height)>0.01)
       throw new Exception("pet-reply.md VT05: next utterance inherited the previous size or version");
     observe("VT05");
+    if((bool)finalField.GetValue(box))throw new Exception("pet-reply.md VT05: next utterance must save as live words");
     var showReply=type.GetMethod("ShowReply");
     if(showReply==null) throw new Exception("ReplyBox.ShowReply is missing");
     string reply="普通回复";

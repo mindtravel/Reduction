@@ -92,6 +92,6 @@ internal class ChatStreamState(private val playingId: () -> String? = { null }) 
         val playing = playingId()
         return JSONObject().put("signal", "chatSnapshot").put("epoch", epoch).put("sequence", sequence)
             .put("history", JSONArray(baseline.toString())).put("active", reply?.json() ?: JSONObject.NULL)
-            .put("speaking", playing != null).put("playingId", playing ?: JSONObject.NULL)
+            .put("playingId", playing ?: JSONObject.NULL)
     }
 }

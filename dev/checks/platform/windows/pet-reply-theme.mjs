@@ -34,7 +34,7 @@ for(const name of ['pet-reply.html','pet-reply.js']) assets.set(name,await readF
 const inputs=['app/desktop-host/resources/pet-reply.html','app/desktop-host/resources/pet-reply.js',
   'app/desktop-host/src/host/Desktop.kt','app/desktop-host/src/http/DesktopHttpRoutes.kt',
   'plugin/standard/settings/src/InstalledSkins.kt','plugin/standard/cards/ui/render/components/index.js',
-  'plugin/standard/cards/ui/reply-card-links.js',
+  'plugin/standard/cards/ui/card-link-text.js',
   'docs/platform/windows/pet-reply.md','dev/build/build-skins.mjs','dev/build/web-layout.json',
   'dev/checks/platform/windows/pet-reply-theme.mjs'];
 const sourceHashes=Object.fromEntries(await Promise.all(inputs.map(async name=>[name,

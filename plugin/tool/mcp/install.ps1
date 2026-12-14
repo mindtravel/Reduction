@@ -17,10 +17,7 @@ function Fail([string]$Code, [string]$Url = '') {
 try {
     $nodeExe = $null
     if ($Node -and (Test-Path -LiteralPath $Node -PathType Leaf)) { $nodeExe = $Node }
-    else {
-        $found = Get-Command node.exe -ErrorAction SilentlyContinue
-        if ($found) { $nodeExe = $found.Source }
-    }
+    else { $found = Get-Command node.exe -ErrorAction SilentlyContinue; if ($found) { $nodeExe = $found.Source } }
     if (-not $nodeExe) { Fail 'node_required' 'https://nodejs.org/en/download' }
     $npm = Join-Path (Split-Path -Parent $nodeExe) 'npm.cmd'
     if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) {
@@ -28,11 +25,8 @@ try {
         if ($found) { $npm = $found.Source }
     }
     if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { Fail 'node_required' 'https://nodejs.org/en/download' }
-
-    $accounts = Join-Path $PSScriptRoot 'accounts.ps1'
-    & $accounts -Root $AccountsRoot -Folders ($AccountFolders -split ',') -ProbePath $ProbePath -ProbeValue $ProbeValue
+    & (Join-Path $PSScriptRoot 'accounts.ps1') -Root $AccountsRoot -Folders ($AccountFolders -split ',') -ProbePath $ProbePath -ProbeValue $ProbeValue
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail 'install_failed' }
-
     $env:PATH = (Split-Path -Parent $nodeExe) + ';' + $env:PATH
     Push-Location $HomeDir
     $previous = $ErrorActionPreference
@@ -45,22 +39,17 @@ try {
         Pop-Location
     }
     if ($code -ne 0) { Fail 'install_failed' }
-
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $ManifestPath | ConvertFrom-Json
     foreach ($asset in @($manifest.assets)) {
         if (!$asset) { continue }
-        $target = [string]$asset.path
-        $expected = [string]$asset.sha256
-        if ((Test-Path -LiteralPath $target -PathType Leaf) -and
-            ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected)) { continue }
+        $target = [string]$asset.path; $expected = [string]$asset.sha256
+        if ((Test-Path -LiteralPath $target -PathType Leaf) -and ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected)) { continue }
         $parent = Split-Path -Parent $target
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
         $download = $target + '.download'
         try {
             Invoke-WebRequest -Uri ([string]$asset.url) -OutFile $download -UseBasicParsing
-            if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
-                throw 'Invalid SHA256'
-            }
+            if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Invalid SHA256' }
             Move-Item -LiteralPath $download -Destination $target -Force
         } catch {
             Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue
@@ -69,6 +58,4 @@ try {
     }
     Write-Output '{"ok":true,"state":"installed"}'
     exit 0
-} catch {
-    Fail 'install_failed'
-}
+} catch { Fail 'install_failed' }

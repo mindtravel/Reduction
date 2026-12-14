@@ -11,6 +11,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceR
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.logging.runtimeadapter.span
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.Role
@@ -65,17 +66,28 @@ internal class BetaConversationEngine(
                         images: List<ChatImage>): Boolean {
         if (relay == null || origin.libraryId != previous.libraryId ||
             origin.conversationId != previous.conversationId) return false
-        val runtime = try { open() } catch (_: Throwable) { return false }
+        val runtime = try { open() } catch (failure: Throwable) {
+            Logs.add("queued message could not open runtime: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}")
+            return false
+        }
         val workspace = runtime.workspace ?: return false
         if (runtime.problem != null || !runtime.sessions.exists(runtime.masterId) ||
             !runtime.sessions.running(runtime.masterId)) return false
         val prompt = try {
-            val message = receive(workspace, origin, text.trim())
-            betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress,
-                workspace.store.triggers::get)
-        } catch (_: Throwable) { return false }
+            preparePrompt(runtime, workspace, origin, text.trim())
+        } catch (failure: Throwable) {
+            Logs.add("queued message could not be recorded: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}")
+            return false
+        }
         relay.attach(runtime.masterId, runtime.sessions, workspace.inbox, workspace.lifetime)
         return runCatching { deliver(runtime, "steer:" + origin.messageId, prompt, images) }.isSuccess
+    }
+
+    private fun preparePrompt(runtime: BetaConversationRuntime, workspace: WorkspaceRuntime,
+                              origin: DispatchOrigin, text: String): String {
+        val message = receive(workspace, origin, text)
+        return betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress,
+            workspace.store.triggers::get)
     }
 
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -107,12 +119,10 @@ internal class BetaConversationEngine(
         }
         val origin = request.origin
         val prompt = if (origin != null && workspace != null && relay != null) {
-            val message = try { receive(workspace, origin, text) } catch (failure: Throwable) {
+            try { preparePrompt(runtime, workspace, origin, text) } catch (failure: Throwable) {
                 callbacks.onFailed(failure.message ?: failure.javaClass.simpleName)
                 return
             }
-            betaPrompt(message.first, message.second, runtime.workspaces, workspace.sessions::progress,
-                workspace.store.triggers::get)
         } else text
         relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
         if (relay != null) runThroughRelay(runtime, relay, request, prompt, images, callbacks)

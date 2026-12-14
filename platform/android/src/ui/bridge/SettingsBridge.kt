@@ -22,7 +22,7 @@ class SettingsBridge(
 
     fun resolveModelProfile(role: String, draft: String): String {
         val paired = try { pairedModels() } catch (_: Exception) { null }
-        val preview = com.mindtravel.reduction.runtime.model.ModelSelectionPreview.preview(role,draft,paired)
+        val preview = com.mindtravel.reduction.runtime.model.TaskModelRoles.preview(role,draft,paired)
         val taskRole = paired?.let { com.mindtravel.reduction.runtime.model.TaskModelRoles.parse(it.optJSONObject("taskRoles")) }
             ?.optJSONObject(role) ?: return preview
         return org.json.JSONObject(preview).put("taskRole",taskRole).toString()

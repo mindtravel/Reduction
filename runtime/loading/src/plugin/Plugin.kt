@@ -12,7 +12,6 @@ data class PluginMetadata(
     val kind: PluginKind,
     val capabilities: Set<String> = emptySet(),
     val tools: List<String> = emptyList(),
-    val defaultEnabled: Boolean = true,
     val exclusiveGroup: String? = null,
 )
 
@@ -33,13 +32,10 @@ interface Plugin {
     /** Tools this plugin contributes, declared before a [PluginContext] is available. */
     val tools: List<String> get() = emptyList()
 
-    /** Whether this plugin is on unless the user turns it off. */
-    val defaultEnabled: Boolean get() = true
-
     /** Plugins sharing a non-null group are mutually exclusive. */
     val exclusiveGroup: String? get() = null
 
-    fun metadata(): PluginMetadata = PluginMetadata(id, kind, capabilities, tools, defaultEnabled, exclusiveGroup)
+    fun metadata(): PluginMetadata = PluginMetadata(id, kind, capabilities, tools, exclusiveGroup)
 }
 
 /** What a host hands to a plugin when it asks for its contribution. */

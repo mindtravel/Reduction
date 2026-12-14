@@ -54,12 +54,11 @@ class PluginsTest {
             override val id = "search"
             override val capabilities = setOf("web-search")
             override val tools = listOf("web_search")
-            override val defaultEnabled = false
             override val exclusiveGroup = "network"
             override fun tools(context: PluginContext): List<ChatTool> = emptyList()
         }
         assertEquals(PluginMetadata("search", PluginKind.TOOL, setOf("web-search"),
-            listOf("web_search"), false, "network"), plugin.metadata())
+            listOf("web_search"), "network"), plugin.metadata())
     }
 
     @Test fun theHostCreatesAPluginByKindAndIdForItsContract() {
@@ -85,7 +84,6 @@ class PluginsTest {
         assertEquals("search", row.getString("id"))
         assertEquals("tool", row.getString("kind"))
         assertEquals(listOf("web_search"), row.getJSONArray("tools").let { array -> (0 until array.length()).map(array::getString) })
-        assertEquals(true, row.getBoolean("default"))
         assertEquals("network", row.getString("exclusiveGroup"))
     }
 }

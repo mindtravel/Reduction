@@ -11,7 +11,6 @@ class MikaPlugin : DevicePlugin {
     override val id = "mika-phone"
     override val capabilities = setOf("phone-control")
     override val tools = listOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
-    override val defaultEnabled = false
 
     override fun repeatable(tool: String) = tool == "mika_phone_status"
 

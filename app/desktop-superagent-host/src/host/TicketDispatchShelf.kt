@@ -20,12 +20,10 @@ internal class TicketDispatchShelf(
     private val wrapped: HarnessTools,
     /** The person's workspace names and writable flags, read fresh on every call. */
     private val authorized: () -> List<Pair<String, Boolean>>,
-    private val stored: (String) -> List<String>?,
-    private val save: (String, List<String>) -> Unit,
-    /** Records an accept's names by trigger before the engine creates and starts the ticket. */
-    private val stage: (String, List<String>) -> Unit = { _, _ -> },
-    private val saveDeliverables: (String, List<String>) -> Unit = { _, _ -> },
-    private val stageDeliverables: (String, List<String>) -> Unit = { _, _ -> },
+    private val stored: (String, String) -> List<String>?,
+    private val save: (String, String, List<String>) -> Unit,
+    /** Records an accept's lists by trigger before the engine creates and starts the ticket. */
+    private val stage: (String, String, List<String>) -> Unit = { _, _, _ -> },
     private val change: (String, String, Any) -> Unit = { _, _, _ -> },
 ) : HarnessTools by wrapped {
     override fun declarations(): List<ToolSpec> = wrapped.declarations().map { spec ->
@@ -73,8 +71,8 @@ internal class TicketDispatchShelf(
                 }
                 requested[trigger] = workspaces.getOrDefault(emptyList())
                 requestedDeliverables[trigger] = deliverables.getOrDefault(emptyList())
-                stage(trigger, requested.getValue(trigger))
-                stageDeliverables(trigger, requestedDeliverables.getValue(trigger))
+                stage(trigger, "workspaces", requested.getValue(trigger))
+                stage(trigger, "deliverables", requestedDeliverables.getValue(trigger))
             }
             delegated.put(engineDecision(decision))
         }
@@ -101,8 +99,8 @@ internal class TicketDispatchShelf(
             if (result == null) continue
             if (result.optString("kind") == "accept") {
                 result.optJSONObject("ticket")?.optString("ticket_id")?.takeIf(String::isNotEmpty)?.let { ticketId ->
-                    save(ticketId, requested[trigger] ?: emptyList())
-                    saveDeliverables(ticketId, requestedDeliverables[trigger] ?: emptyList())
+                    save(ticketId, "workspaces", requested[trigger] ?: emptyList())
+                    save(ticketId, "deliverables", requestedDeliverables[trigger] ?: emptyList())
                 }
             }
             merged.put(result)
@@ -131,7 +129,7 @@ internal class TicketDispatchShelf(
         deliverableProblem(deliverables)?.let { return failed(it) }
         val ticketId = arguments.optString("ticket_id")
         if (ticketId.isBlank()) return failed("缺少工单编号")
-        val before = stored(ticketId) ?: emptyList()
+        val before = stored(ticketId, "workspaces") ?: emptyList()
         val duplicate = names.firstOrNull { name -> before.any { it.equals(name, ignoreCase = true) } }
         if (duplicate != null) return failed("工单已经有工作区：$duplicate")
         val result = wrapped.execute(call.copy(arguments = arguments.also {
@@ -140,11 +138,11 @@ internal class TicketDispatchShelf(
         if (result.succeeded) {
             if (hasWorkspaces) {
                 val next = before + names
-                save(ticketId, next)
+                save(ticketId, "workspaces", next)
                 change(ticketId, "workspaces", JSONArray(next))
             }
             if (hasDeliverables) {
-                saveDeliverables(ticketId, deliverables)
+                save(ticketId, "deliverables", deliverables)
                 change(ticketId, "deliverables", JSONArray(deliverables))
             }
         }

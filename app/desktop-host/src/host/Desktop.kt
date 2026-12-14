@@ -330,11 +330,6 @@ class Desktop(
     }
 
     /** The label names the harness actually selected, not whichever one used to be the default. */
-    private fun saveRoleModels(args: JSONObject): JSONObject =
-        (workspacesOwner.currentOrNull()?.saveRoleModels(args)
-            ?: error("当前工作区尚未启动"))
-
-    /** The label names the harness actually selected, not whichever one used to be the default. */
     private fun harnessLabel(id: String): String = when (id) {
         "superagent-beta" -> "SuperAgent Beta"
         else -> "SuperAgent"
@@ -760,7 +755,7 @@ class Desktop(
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
-            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = ::saveRoleModels, asrReady = ::asrReady,
+            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = { workspacesOwner.currentOrNull()?.saveRoleModels(it) ?: error("当前工作区尚未启动") }, asrReady = ::asrReady,
             onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
             onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) }
         )

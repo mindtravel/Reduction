@@ -56,10 +56,11 @@ class ReplyBox {
   readonly Uri cardPage;
   // One state owns the layer and every visibility decision. Native is both the web fallback
   // and manual editing; it replaces the old Editing state plus the separate fallback flag.
-  enum RenderState { Hidden, Text, Native, Card, Listening, Transcript }
+  enum RenderState { Hidden, Text, Native, Card, Speech }
   enum PageState { Unopened, Loading, Ready, Failed }
   readonly DispatcherTimer renderTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
   RenderState renderState;
+  bool speechFinal;
   PageState pageState;
   bool asking;
   int version;
@@ -179,12 +180,12 @@ class ReplyBox {
   }
 
   static bool NativeLayer(RenderState state) {
-    return state == RenderState.Text || state == RenderState.Native || state == RenderState.Listening || state == RenderState.Transcript;
+    return state == RenderState.Text || state == RenderState.Native || state == RenderState.Speech;
   }
 
   // The bottom subtitle is the same window in its speaking states; no extra state is added.
   static bool Speaking(RenderState state) {
-    return state == RenderState.Listening || state == RenderState.Transcript;
+    return state == RenderState.Speech;
   }
 
   // The transition table: visibility follows only from renderState (and the reply's own data).
@@ -521,11 +522,11 @@ class ReplyBox {
   void BeginText(bool listening, bool withChoices) {
     detailId = null; replyCards = new object[0];
     version++; renderedHeight = 0;
-    kept = false; asking = withChoices;
+    kept = false; asking = withChoices; speechFinal = false;
     answer.MaxLength = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
     options.Children.Clear(); answer.Clear();
-    SetRenderState(listening ? RenderState.Listening : RenderState.Text);
+    SetRenderState(listening ? RenderState.Speech : RenderState.Text);
     if (listening) DismissPage();
   }
 
@@ -541,8 +542,8 @@ class ReplyBox {
   public void FinishSpeech(string words, double seconds) { Speech(words, true, seconds); }
 
   void Speech(string words, bool final, double seconds) {
-    if (renderState != RenderState.Listening) BeginText(true, false);
-    if (final && renderState != RenderState.Transcript) SetRenderState(RenderState.Transcript);
+    if (renderState != RenderState.Speech || speechFinal) BeginText(true, false);
+    speechFinal = final;
     until = DateTime.Now.AddSeconds(seconds);
     if (text.Text != words) {
       setting = true; text.Text = words; setting = false;

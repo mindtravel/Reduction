@@ -1,9 +1,4 @@
-param(
-    [Parameter(Mandatory=$true)][string]$Root,
-    [Parameter(Mandatory=$true)][string[]]$Folders,
-    [Parameter(Mandatory=$true)][string]$ProbePath,
-    [Parameter(Mandatory=$true)][string]$ProbeValue
-)
+param([Parameter(Mandatory=$true)][string]$Root,[Parameter(Mandatory=$true)][string[]]$Folders,[Parameter(Mandatory=$true)][string]$ProbePath,[Parameter(Mandatory=$true)][string]$ProbeValue)
 $ErrorActionPreference = 'Stop'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 function Protect-AccountItem([string]$Path) {

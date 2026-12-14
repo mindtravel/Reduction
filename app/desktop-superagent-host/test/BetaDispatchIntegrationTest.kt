@@ -447,7 +447,7 @@ class BetaDispatchIntegrationTest {
 
         /** What the host recorded for this ticket; null means no row was written. */
         fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
-        fun declaredFormats(ticketId: String): List<String> = owner.ticketDeclaredFormats(ticketId)
+        fun declaredFormats(ticketId: String): List<String> = runtime().store.ticketDeliverables(ticketId)
 
         /** A card the worker may attach to, created in the same library the worker writes. */
         fun createCard(title: String): String = cards.create(title, "<p>fixture</p>").value
@@ -555,11 +555,11 @@ class BetaDispatchIntegrationTest {
             assertNull("first role change must roll back", h.runtime().store.settings().eval.model)
             val saved = h.saveRoleModels(request(h.agentConfiguration().getJSONObject("roles"), null))
             val assistant = saved.getJSONObject("roles").getJSONObject("assistant")
-            assertTrue(assistant.getBoolean("override"))
+            assertTrue(saved.getJSONObject("roleSettings").getJSONObject("assistant").getBoolean("override"))
             assertEquals("deepseek", assistant.getString("provider"))
             assertEquals("main", assistant.getString("model"))
             assertTrue(assistant.getBoolean("configured"))
-            assertFalse(saved.getJSONObject("roles").getJSONObject("worker").getBoolean("override"))
+            assertFalse(saved.getJSONObject("roleSettings").getJSONObject("worker").getBoolean("override"))
         }
     }
 

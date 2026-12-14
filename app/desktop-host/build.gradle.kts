@@ -84,17 +84,11 @@ tasks.processResources {
     from(rootProject.tasks.named("buildReleaseSkins"))
     from(rootProject.tasks.named("buildDocumentCatalog"))
     val mcpRoot = rootProject.file("plugin/tool/mcp")
-    from(mcpRoot) {
-        into("mcp")
-        exclude("node_modules/**")
-    }
+    from(mcpRoot) { into("mcp"); exclude("node_modules/**") }
     inputs.property("appDisplayVersion", appDisplayVersion)
     doLast {
         destinationDir.resolve("reduction-app-version.txt").writeText(appDisplayVersion.get() + "\n")
-        val files = fileTree(mcpRoot) {
-            include("**/*")
-            exclude("node_modules/**")
-        }.files.sortedBy { it.path }.map { it.relativeTo(mcpRoot).path.replace('\\', '/') }
+        val files = fileTree(mcpRoot) { include("**/*"); exclude("node_modules/**") }.files.sortedBy { it.path }.map { it.relativeTo(mcpRoot).path.replace('\\', '/') }
         destinationDir.resolve("mcp-files.txt").writeText(files.joinToString("\n") + "\n")
     }
 }
@@ -125,25 +119,19 @@ tasks.test {
     doFirst { rewriteTrace.get().asFile.delete() }
 }
 val verifySelectedDesktop by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
+    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
     commandLine("node", rootProject.file("dev/checks/app/desktop-host/selected-desktop.mjs"),
         layout.buildDirectory.file("test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.SelectedDesktopTest.xml").get().asFile.absolutePath)
 }
 val verifySlideAi by tasks.registering(Exec::class) {
-    group = "verification"
-    dependsOn(tasks.test)
-    workingDir(rootProject.projectDir)
+    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
     commandLine("node", rootProject.file("dev/checks/plugin/standard/cards/slide-ai.mjs"), rewriteTrace.get().asFile.absolutePath)
 }
 val verifyMcpTraces by tasks.registering {
-    group = "verification"
-    dependsOn(tasks.test)
+    group = "verification"; dependsOn(tasks.test)
     doLast {
         for (script in listOf("voice.mjs", "auth.mjs", "key.mjs")) project.exec {
-            workingDir(rootProject.projectDir)
-            commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
+            workingDir(rootProject.projectDir); commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
         }
     }
 }

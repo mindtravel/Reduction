@@ -4,7 +4,7 @@ import { renderText } from '../rendering/text.js';
 import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
-import { renderReplyCardLinks } from '../features/cards/reply-card-links.js';
+import { renderReplyCardLinks } from '../features/cards/card-link-text.js';
 
 /** @param {string} id @returns {HTMLElement} */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));

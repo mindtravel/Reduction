@@ -18,12 +18,13 @@ const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
 let roleModels;
 let taskConfig, taskChanges={};
 const taskRole=role=>taskConfig?.roles?.[role];
+const taskRoleState=role=>taskConfig?.roleSettings?.[role];
 const waitingForModels=()=>desktopFolders&&taskConfig===undefined;
 const taskId=({provider,model})=>'task:'+encodeURIComponent(provider)+'/'+encodeURIComponent(model);
 function taskModel(role) {
   if(taskChanges[role])return taskChanges[role].selection;
   const current=taskRole(role);
-  return current?.override?current:null;
+  return taskRoleState(role)?.override?current:null;
 }
 function taskOption(select,role) {
   const selected=taskModel(role);
@@ -47,7 +48,7 @@ function taskOption(select,role) {
     }
     select.value=value;
   }
-  select.disabled=!!taskRole(role)?.locked||taskConfig===null||waitingForModels();
+  select.disabled=!!taskRoleState(role)?.locked||taskConfig===null||waitingForModels();
   if((taskConfig===null||waitingForModels())&&!taskChanges[role])select.value='';
   return selected;
 }
@@ -86,14 +87,14 @@ function describeModel(role) {
   }else if(roleModels&&taskConfig!==null&&!waitingForModels()){
     const draft=roleModels[role];
     const config=draft[draft.plugin];
-    if(!effective?.override&&effective?.provider===draft.plugin&&effective?.model===config?.model&&!roleDirty(role))
+    if(!taskRoleState(role)?.override&&effective?.provider===draft.plugin&&effective?.model===config?.model&&!roleDirty(role))
       capabilities=effective.capabilities;
     if(!capabilities&&config){
       try{capabilities=modelResolution(role,draft).capabilities;}catch{}
     }
   }
   if(capabilities)parts.push(capabilityText(capabilities));
-  if(effective?.locked)parts.push('此工作区已锁定模型');
+  if(taskRoleState(role)?.locked)parts.push('此工作区已锁定模型');
   return parts.join(' · ');
 }
 function renderRoleSelectors() {
@@ -341,8 +342,9 @@ for (const panel of rolePanels) {
     const id=event.target.value;
     const {task,model}=event.target.selectedOptions[0].dataset;
     const current=taskRole(role);
-    if(task||current?.override){
-      if(current?.override&&current.provider===task&&current.model===model)delete taskChanges[role];
+    const state=taskRoleState(role);
+    if(task||state?.override){
+      if(state?.override&&current.provider===task&&current.model===model)delete taskChanges[role];
       else taskChanges[role]={
         revision:taskChanges[role]?.revision??current.revision,
         workspaceBinding:taskChanges[role]?.workspaceBinding??taskConfig.workspace.workspaceBinding,

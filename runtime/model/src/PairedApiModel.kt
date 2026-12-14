@@ -27,12 +27,7 @@ enum class PairedModelRole(val wire: String) {
 }
 
 /** The phone forwards opaque continuation envelopes; the desktop owns credentials and provider rules. */
-data class PairedApiModel(
-    val role: PairedModelRole,
-    val plugin: String,
-    val model: String,
-    val capabilities: ModelCapabilities
-) {
+data class PairedApiModel(val role: PairedModelRole, val plugin: String, val model: String, val capabilities: ModelCapabilities) {
     fun gateway(exchange: (ByteArray, CancelSignal, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, (String) -> Unit) -> String): ChatGateway =
         object : ModelSessionGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)

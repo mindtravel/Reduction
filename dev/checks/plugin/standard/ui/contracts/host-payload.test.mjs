@@ -20,14 +20,14 @@ afterEach(() => { delete globalThis.window; delete globalThis.document; });
 
 test('chat snapshots preserve raw reply whitespace and require identifiable history and complete tool receipts', () => {
   const snapshot = {signal:'chatSnapshot', epoch:'host-a', sequence:4,
-    history:[{id:'origin',at:1,role:'user',content:'问题'}], speaking:false, playingId:null,
+    history:[{id:'origin',at:1,role:'user',content:'问题'}], playingId:null,
     active:{id:'reply',originMessageId:'origin',content:'    code\n\n## 标题\n',phase:'text',status:'回复中…',
       tools:[{name:'read_card',summary:'读取',argumentsJson:'{}',state:'done',durationMs:4,result:'  原始回执\n'}]}};
   assert.deepEqual(decodeChatSnapshot(snapshot), snapshot);
   assert.deepEqual(decodeDesktopSignal(snapshot), snapshot);
   assert.equal(decodeChatSnapshot({...snapshot,active:null}).active,null);
   assert.equal(decodeChatSnapshot({...snapshot,active:{...snapshot.active,originMessageId:''}}).active.originMessageId,'');
-  for (const change of [{epoch:''},{sequence:-1},{sequence:Number.MAX_SAFE_INTEGER + 1},{speaking:'false'},
+  for (const change of [{epoch:''},{sequence:-1},{sequence:Number.MAX_SAFE_INTEGER + 1},{playingId:1},{speaking:false},
     {history:[]},{active:{...snapshot.active,phase:'unknown'}},
     {active:{...snapshot.active,tools:[{name:'read',summary:'',argumentsJson:'{}',state:'done'}]}},
     {active:{...snapshot.active,tools:[{name:'read',summary:'',argumentsJson:'{}',state:'running',durationMs:0,result:''}]}}]) {

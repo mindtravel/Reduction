@@ -333,14 +333,10 @@ export function bindToolPlugins(section, research, desktop) {
         ? (state.waiting || pending && pendingAction === 'login' ? '请在登录窗口完成验证' : '正在检查连接…')
         : [needsLogin ? identity : '', health].filter(Boolean).join(' · ');
       for (const [name,button] of buttons) {
-        button.hidden = name==='cancel' ? !(pending || state.busy) : (pending || state.busy) ||
-          (name==='login' && state.identity==='ready');
+        button.hidden = name==='cancel' ? !(pending || state.busy) : (pending || state.busy) || (name==='login' && state.identity==='ready');
         button.disabled = pending || state.busy;
       }
-      if (pending || state.busy) {
-        const cancel = buttons.get('cancel');
-        if (cancel) { cancel.hidden = false; cancel.disabled = false; }
-      }
+      if (pending || state.busy) { const cancel = buttons.get('cancel'); if (cancel) { cancel.hidden = false; cancel.disabled = false; } }
     }
     let pendingAction = '';
     async function refresh(action = 'status') {
@@ -362,9 +358,7 @@ export function bindToolPlugins(section, research, desktop) {
         paint();
       } catch {
         if (sequence !== current) return;
-        pending = false;
-        text.textContent = '状态暂时不可用，请重试';
-        paint();
+        pending = false; text.textContent = '状态暂时不可用，请重试'; paint();
       }
     }
     for (const [name,label] of [['check','检查连接'],['login','登录'],['logout','退出登录'],['cancel','取消']]) {

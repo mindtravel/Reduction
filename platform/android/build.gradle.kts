@@ -383,23 +383,14 @@ val checkPairedHarnessDependencies by tasks.registering {
     }
 }
 tasks.register("verifyPhoneTraces") {
-    group = "verification"
-    description = "Verify documented phone state machines from real unit-test receipts."
-    dependsOn("testReleaseUnitTest")
+    group = "verification"; description = "Verify documented phone state machines from real unit-test receipts."; dependsOn("testReleaseUnitTest")
     doLast {
-        project.exec {
-            workingDir(rootProject.projectDir)
-            commandLine("node", rootProject.file("dev/checks/platform/android/manual-input.mjs"))
-        }
-        project.exec {
-            workingDir(rootProject.projectDir)
-            commandLine("node", rootProject.file("dev/checks/platform/android/mika-actions.mjs"),
-                layout.buildDirectory.file("test-results/testReleaseUnitTest/TEST-com.mindtravel.reduction.platform.android.mika.MikaActionsTest.xml").get().asFile.absolutePath)
-        }
-        project.exec {
-            workingDir(rootProject.projectDir)
-            commandLine("node", rootProject.file("dev/checks/platform/android/update-connection.mjs"))
-        }
+        for (command in listOf(
+            listOf("node", rootProject.file("dev/checks/platform/android/manual-input.mjs").absolutePath),
+            listOf("node", rootProject.file("dev/checks/platform/android/mika-actions.mjs").absolutePath,
+                layout.buildDirectory.file("test-results/testReleaseUnitTest/TEST-com.mindtravel.reduction.platform.android.mika.MikaActionsTest.xml").get().asFile.absolutePath),
+            listOf("node", rootProject.file("dev/checks/platform/android/update-connection.mjs").absolutePath)
+        )) project.exec { workingDir(rootProject.projectDir); commandLine(command) }
     }
 }
 tasks.named("check") { dependsOn(checkPairedHarnessDependencies, "verifyPhoneTraces") }

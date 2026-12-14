@@ -184,10 +184,6 @@
       "source": "plugin/standard/cards/ui/card-link-text.js"
     },
     {
-      "url": "js/features/cards/reply-card-links.js",
-      "source": "plugin/standard/cards/ui/reply-card-links.js"
-    },
-    {
       "url": "js/features/cards/card-reference-renderer.js",
       "source": "plugin/standard/cards/ui/card-reference-renderer.js"
     },

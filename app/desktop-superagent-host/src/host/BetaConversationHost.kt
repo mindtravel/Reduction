@@ -10,6 +10,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceR
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCardState
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerPreview
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
@@ -78,7 +79,7 @@ private fun ticketFact(ticket: Ticket, source: Trigger?): JSONObject =
     JSONObject().put("ticket_id", ticket.id).put("title", ticket.title)
         .put("state", ticketCardState(ticket)).put("started_at", ticket.createdAt)
         .also { fact -> source?.let {
-            fact.put("source_trigger_id", it.id).put("source_message", it.text.take(600))
+            fact.put("source_trigger_id", it.id).put("source_message", triggerPreview(it.text))
         } }
 
 /** One card-shaped prompt: the message, the open tickets it may attach to, and the workspaces it may name. */

@@ -258,7 +258,7 @@ const streamTool = (value, path) => {
 const activeReply = fields({ id: streamIdentity, originMessageId: text, content: text,
     phase: choice('thinking', 'tools', 'text'), status: text, tools: array(streamTool) });
 const chatSnapshot = fields({ signal: choice('chatSnapshot'), epoch: streamIdentity, sequence: count,
-    history: decodeHistory, active: (v, p) => v === null ? null : activeReply(v, p), speaking: flag,
+    history: decodeHistory, active: (v, p) => v === null ? null : activeReply(v, p),
     playingId: (v, p) => v === null ? null : text(v, p) });
 export function decodeChatSnapshot(value) {
     const result = chatSnapshot(value, 'chatSnapshot');

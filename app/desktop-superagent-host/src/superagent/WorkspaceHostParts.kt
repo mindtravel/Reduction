@@ -36,8 +36,6 @@ class WorkspaceHostAuthority(
     val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
     /** The ticket's persisted workspace names; empty means the ticket named none. Pure read. */
     val ticketWorkspaces: (Ticket) -> List<String> = { emptyList() },
-    /** The deliverable kinds the master declared when accepting this ticket. Pure read. */
-    val ticketDeliverables: (Ticket) -> List<String> = { emptyList() },
 )
 
 /** The models this workspace calls and the person's conversation it reads from and writes back into. */
@@ -66,7 +64,6 @@ class WorkspaceHostStorage(
     val toolFactory: ToolFactory,
     /** Stable ID of the unique card at the full path. */
     val cardId: (String) -> String?,
-    val missingCardDelivery: (List<String>, List<String>) -> String? = { _,_ -> null },
 )
 
 /** Diagnostic spans and observations a workspace records. */

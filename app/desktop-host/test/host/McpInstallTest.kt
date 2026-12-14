@@ -21,14 +21,15 @@ class McpInstallTest {
             File(root, "node/npm.cmd").writeText("fixture")
             File(home, "node_modules/@modelcontextprotocol/sdk").mkdirs()
         }
-        val paths = McpPaths(home, accounts, if (nodePresent) node else null)
         val trace = mutableListOf<String>()
-        var catalog: List<JSONObject> = emptyList()
-        val installer = McpInstaller(paths, env = mapOf("PATH" to "")) { command, _, _ ->
+        val desktop = DesktopMcp(
+            home = home, accountRoot = accounts, node = if (nodePresent) node else null,
+            env = mapOf("PATH" to "")
+        ) { command, _, _ ->
             val manifest = File(command[command.indexOf("-ManifestPath") + 1])
             val selection = mode()
             if (selection == "failed") {
-                McpScriptOutcome(1, """{"ok":false,"code":"download_failed"}""")
+                1 to """{"ok":false,"code":"download_failed"}"""
             } else {
                 val assets = JSONObject(manifest.readText()).optJSONArray("assets")
                 if (assets != null) for (i in 0 until assets.length()) {
@@ -42,19 +43,9 @@ class McpInstallTest {
                 for (module in listOf("@modelcontextprotocol/server-everything", "@softeria/ms-365-mcp-server")) {
                     File(home, "node_modules/$module/package.json").apply { parentFile.mkdirs(); writeText("{}") }
                 }
-                McpScriptOutcome(0, """{"ok":true,"state":"installed"}""")
+                0 to """{"ok":true,"state":"installed"}"""
             }
         }
-        val desktop = DesktopMcp(
-            installCheck = { server ->
-                val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
-                    ?.optJSONObject("mcpServer")
-                declaration != null && paths.installed(declaration)
-            },
-            query = { _, _, _, _ -> McpReply("") },
-            onCatalog = { catalog = it },
-            installer = installer
-        )
         return ToolPlugins(root, desktop) to trace
     }
 

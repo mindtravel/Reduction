@@ -1,9 +1,9 @@
-import {parseSlideDeck, slideLabels} from './slide-format.js';
+import {parseSlideDocument, slideLabels} from './slide-format.js';
 
 const valid = value => typeof value === 'string' && !!value.trim() && value.length <= 1024;
 
 export function openSlides(html, saved = []) {
-  const {slides} = parseSlideDeck(html);
+  const {slides} = typeof html === 'string' ? parseSlideDocument(html) : html;
   const pages = slides.map(s=>slideLabels(s.draw));
   let edits = new Map(), revision = 0;
   const undo = [], redo = [];
@@ -68,10 +68,11 @@ export function openSlides(html, saved = []) {
 // their matching draw() literals and any static card-pages slots. The playback script
 // and every other byte of the original file stay untouched.
 export function applySlideChanges(html, saved = []) {
-  const deck = openSlides(html, saved);
+  const parsed = parseSlideDocument(html);
+  const deck = openSlides(parsed, saved);
   const changes = deck.changes();
   if (!changes.length) return html;
-  const {slides, start, end} = parseSlideDeck(html);
+  const {slides, start, end} = parsed;
   const edits = new Map(changes.map(item => [item.page + '/' + item.index, item]));
   const updated = slides.map((slide, pageIndex) => {
     const tokens = slideLabels(slide.draw);

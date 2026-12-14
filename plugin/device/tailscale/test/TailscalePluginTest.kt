@@ -57,7 +57,6 @@ class TailscalePluginTest {
         val plugin = TailscalePlugin()
         assertEquals(setOf("device:tailscale", "transport:tailscale"), plugin.capabilities)
         assertEquals(listOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"), plugin.tools)
-        assertFalse(plugin.defaultEnabled)
         assertEquals("tailscale", plugin.id)
     }
 

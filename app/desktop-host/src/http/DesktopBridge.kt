@@ -107,7 +107,7 @@ internal class DesktopBridge(
     private fun bridge(method: String, args: JSONArray): Any? = when (method) {
         "loadSettings" -> settings.loadForUi()
         "modelSettingsConflict" -> modelSettingsConflict { args.getString(0) }
-        "resolveModelProfile" -> com.mindtravel.reduction.runtime.model.ModelSelectionPreview.preview(args.getString(0), args.getString(1))
+        "resolveModelProfile" -> com.mindtravel.reduction.runtime.model.TaskModelRoles.preview(args.getString(0), args.getString(1))
         "saveSettings" -> saveSettings { args.getString(0) }
         "loadAppearance" -> appearance.export().toString()
         "setAppearance" -> appearance.set(args.getString(0), args.getString(1))
