@@ -28,6 +28,8 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.plugin.standard.cards.format.CardTableProblem
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDeliveryEvidence
+import org.jsoup.Jsoup
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -62,7 +64,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         private val declaredActions = CardAction.declaredActions()
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
-            CardReadTools.CARD_WRITING, listOf(
+            CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"help\":true} 看演示格式和挂载方法。", listOf(
             ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
             ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"blocks\":true} 读取组件的 ref 和 tag。用 {\"help\":true} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
@@ -152,6 +154,10 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 append("- ").append(field.name).append(' ').append(field.description)
                 if (field.choices.isNotEmpty()) append(" 可选值 ").append(field.choices.joinToString("、")).append('。')
                 appendLine()
+            }
+            if (CardDeliveryEvidence.SLIDES.guide.isNotBlank()) {
+                appendLine()
+                append("卡内演示卡（slides）：").append(CardDeliveryEvidence.SLIDES.guide)
             }
         }.trimEnd()
     }
@@ -392,7 +398,29 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                     "已挂载"
                 }
             }
-            ATTACH -> { synchronized(cards) { require(!cards.isProgramCard(name)) { "这是程序生成的只读卡片" };fileAction("import","path",op.getString("attach")) }; "已挂载" }
+            ATTACH -> synchronized(cards) {
+                require(!cards.isProgramCard(name)) { "这是程序生成的只读卡片" }
+                val path = op.getString("attach")
+                val file = scopedFile(path)
+                val imported = JSONObject(fileAction("import","path",path))
+                if (file.extension.lowercase() in setOf("html","htm") && file.isFile &&
+                    runCatching { CardDeliveryEvidence.SLIDES.acceptsHtml(file.readText()) }.getOrDefault(false)) {
+                    val target = CardWriteTarget.read(cards,name)
+                    val source = requireNotNull(target.source)
+                    val doc = Jsoup.parse(com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(source))
+                    doc.outputSettings().prettyPrint(false)
+                    doc.body().appendElement("section")
+                        .attr("data-card-attachment-block","")
+                        .attr("data-slides","")
+                        .appendElement("a")
+                        .attr("data-asset","a_" + imported.getString("id"))
+                        .text(imported.getString("name"))
+                    val output = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(
+                        "<!doctype html>\n" + doc.child(0).outerHtml())
+                    check(commit.save(cards,target,output) == "saved") { "演示块写入失败" }
+                }
+                "已挂载"
+            }
             ATTACHMENT_DELETE -> synchronized(cards) {
                 val cardId = cards.idOf(name).value
                 val attachmentId = resolve(op.getString("id")).getString("id")

@@ -13,9 +13,13 @@ import org.jsoup.parser.Parser
 import java.io.InputStream
 
 /** Check the card formats a task declared at accept. Never follow links or run attached HTML. */
-enum class CardDeliveryEvidence(val declared: String, val missing: String) {
-    PAPER("paper", "缺少中英逐页对照卡。请附可打开的英文 PDF，并保存与原件页码对应的中文译文"),
-    SLIDES("slides", "缺少卡内可播放编辑的演示。请附带分页画面和可选文字的演示 HTML");
+private const val SLIDES_GUIDE = "先在工作区写一个演示 HTML：其中必须有一行 const slides=[{\"draw\":\"node('封面',0,0)\"},...];（每页一个对象，draw 用 node('文字',x,y)、label('文字',x,y) 或 paragraph('文字',x,y) 标出可编辑文字）；文件末尾放 <script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'>封面</text></svg>\",...]}</script>，drawings 与 slides 页数相同，每页一个含图形或文字的 SVG，data-slot 是这页 draw 中可编辑文字从 0 开始的序号，至少一页有非空且不超过 1024 字的可编辑文字。用 card 建卡后，用 attach 传这个 HTML 在工作区的路径，工具会挂上原件并在正文末尾插入 <section data-card-attachment-block data-slides><a data-asset=\"a_附件ID\">文件名</a></section>；报告完成时把这张卡填进 deliverables。"
+
+enum class CardDeliveryEvidence(val declared: String, val missing: String, val guide: String) {
+    PAPER("paper", "缺少中英逐页对照卡。请附可打开的英文 PDF，并保存与原件页码对应的中文译文", ""),
+    SLIDES("slides", "缺少卡内可播放编辑的演示。$SLIDES_GUIDE", SLIDES_GUIDE);
+
+    fun acceptsHtml(html: String): Boolean = this == SLIDES && presentation(html)
 
     fun matches(card: Card, open: (AttachmentId) -> InputStream): Boolean {
         var remaining = 64 * 1024 * 1024

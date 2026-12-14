@@ -61,6 +61,7 @@ dependencies {
     implementation(project(":plugin:model:support"))
     implementation(project(":plugin:model:deepseek"))
     implementation(project(":plugin:standard:cards"))
+    implementation(project(":plugin:standard:cards:format"))
     implementation(project(":plugin:standard:cards:tools"))
     implementation(project(":plugin:standard:chat"))
     implementation(project(":plugin:standard:settings"))

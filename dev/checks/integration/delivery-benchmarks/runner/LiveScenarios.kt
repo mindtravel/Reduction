@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardDeliveryEvidence
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDeliveryEvidence
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.Card

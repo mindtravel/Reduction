@@ -22,4 +22,6 @@ interface WorkspaceCardLibrary : CardPublication {
     fun deliverableProblem(kinds: List<String>): String?
     /** Return the first declared format that no listed card satisfies. */
     fun missingCardDelivery(declared: List<String>, ids: List<String>): String?
+    /** Facts the worker needs to build the declared kinds, empty when none. */
+    fun deliverableGuide(kinds: List<String>): String? = null
 }

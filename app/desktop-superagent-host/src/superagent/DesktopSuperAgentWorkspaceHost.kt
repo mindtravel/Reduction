@@ -81,6 +81,7 @@ class DesktopSuperAgentWorkspaceHost(
     private var subagents: SuperAgentChildren? = null
 
     override fun checkWorkspace(workspace: AssistantWorkspaceRef) = access.checkWorkspace(workspace)
+    override fun deliverableGuide(kinds: List<String>): String? = storage.cardLibrary.deliverableGuide(kinds)
     override fun openDatabase(file:File)=JdbcSqliteDatabase(file)
 
     /** The source owner authenticates the caller; this layer additionally checks the actual injected library. */

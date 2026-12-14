@@ -440,6 +440,9 @@ class CardRepository(
     }
     override fun missingCardDelivery(declared: List<String>, ids: List<String>): String? =
         missingDeclaredCardDelivery(declared, ids, { id -> store.card(CardId(id)) }, ::openOriginal)
+    override fun deliverableGuide(kinds: List<String>): String? =
+        kinds.mapNotNull { CardDeliveryEvidence.of(it)?.guide?.takeIf(String::isNotBlank) }
+            .joinToString("\n").takeIf(String::isNotBlank)
     fun attachment(id: String) = store.attachment(AttachmentId(id))
     fun attach(reference: String, filename: String, mediaType: String, input: InputStream): AttachmentRef {
         require(!isProgramCard(reference))
