@@ -1801,8 +1801,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("changes-lab").canonicalFile
         val papers = folder.newFolder("changes-papers").canonicalFile
         fixture("ticket-changes", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = emptyList()
             h.gateway.workerCallsFirst = "orchestrator_report" to JSONObject().put("state", "progress").put("summary", "working").toString()
             h.submit("先做一件事")
