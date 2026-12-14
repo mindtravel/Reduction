@@ -374,6 +374,18 @@ ui.els.sendBtn.addEventListener('click', sendFromInput);
 
 document.addEventListener('click', (event) => {
   if (event.defaultPrevented || !(event.target instanceof Element)) return;
+  if (document.documentElement.classList.contains('desktop-client') &&
+      !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    const original = event.target.closest('a.message-original');
+    const image = original ? original.querySelector('img') :
+      event.target.matches('.bubble img, .picture-thumb img, .chief-original-preview img') &&
+      !event.target.closest('a,button') ? event.target : null;
+    if (image instanceof HTMLImageElement) {
+      event.preventDefault();
+      ui.previewDesktopImage(image);
+      return;
+    }
+  }
   const link = event.target.closest('a[href^="#card="],a[href^="#workspace-report="],a[href^="#chief-report="],a[href^="#task-original="]');
   if (!link) return;
   event.preventDefault();

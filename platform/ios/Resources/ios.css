@@ -1,0 +1,16 @@
+/* iOS 使用系统音频路由和应用版本更新入口。 */
+#cardFloat,
+#phoneInvitationForm,
+#petGestureSettings, #wakePhrase,
+label:has(#wakePhrase),
+#updatePill,
+#shareDiagnostics,
+label:has(#wakeWordInput),
+label:has(#bargeInInput),
+label:has(#headsetMicInput),
+label:has(#opencodeSessionInput) { display: none !important; }
+
+/* 原生键盘布局已给出可用高度，滚动只发生在对话、卡片和设置面板内部。 */
+html.ios-client, html.ios-client body { overflow: clip; }
+html.ios-client .app { height: 100%; max-height: 100%; top: 0; }
+html.ios-client :is(input, textarea, select) { font-size: max(16px, 1em); }

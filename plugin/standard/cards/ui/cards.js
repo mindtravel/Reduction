@@ -519,7 +519,11 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
           return;
         }
         if (event.isTrusted && /^https?:\/\//i.test(link.getAttribute('href') || '')) window.open(link.href, '_blank', 'noopener,noreferrer');
-      } else if (event.target.closest('audio,video,img')) return;
+      } else if (event.target.closest('audio,video,img')) {
+        if (!editing() && target === ui.els.cardBody && event.target.matches('img') &&
+            !event.target.closest('button,[contenteditable=true]')) ui.previewDesktopImage(event.target);
+        return;
+      }
       else if (editing() || target === livePane || pageMode.state === 'source') return;
       else if (!doc.getSelection()?.toString()) {
         const heading = event.target.closest('h1,h2,h3,h4,h5,h6');
@@ -646,6 +650,7 @@ function renderPlan(plan = ui.els.cardPlan) {
     ['没日期', data.undated],
   ];
   for (const [title, items] of blocks) {
+    if (items === data.undated && !items.length) continue;
     const head = document.createElement('div');
     head.className = 'plan-head';
     head.textContent = title;

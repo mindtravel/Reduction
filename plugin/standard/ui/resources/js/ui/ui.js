@@ -189,6 +189,33 @@ export function applyPanes() {
 }
 
 // ── The space there is to use ────────────────────────────────────────────────────────────────
+/** @param {HTMLImageElement} source */
+export function previewDesktopImage(source) {
+  if (!document.documentElement.classList.contains('desktop-client')) return;
+  const url = source.currentSrc || source.src;
+  if (!url || document.querySelector('.desktop-image-preview[open]')) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'desktop-image-preview';
+  const english = document.documentElement.lang === 'en';
+  dialog.setAttribute('aria-label', english ? 'Image preview' : '图片预览');
+  const image = document.createElement('img');
+  image.alt = source.alt;
+  image.src = url;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.autofocus = true;
+  close.textContent = english ? '× Close' : '× 关闭';
+  close.title = english ? 'Close (Esc)' : '关闭图片预览 (Esc)';
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  dialog.append(image, close);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 // The on-screen keyboard can cover the page without shrinking the window it is laid out in. The
 // app is kept to the part that can be seen, so the one input stays at the bottom, above it.
 
@@ -230,6 +257,7 @@ function scheduleFit() {
 
 /** Reads the visible height once, and keeps it right as the keyboard, window or zoom changes it. */
 export function initViewport() {
+  if (document.documentElement.classList.contains('ios-client')) return;
   fitUsableHeight();
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', fitUsableHeight);
@@ -480,6 +508,11 @@ export function showTextMode() {
   els.voiceMode.classList.add('hidden');
   els.textMode.classList.remove('hidden');
   updateControls();
+  if (document.documentElement.classList.contains('ios-client')) {
+    // WebKit 需要在点击事件中取得焦点，延迟处理可能无法唤起键盘。
+    els.textInput.focus({preventScroll:true});
+    return;
+  }
   setTimeout(() => {
     try { els.textInput.focus(); } catch (_) {}
   }, 60);

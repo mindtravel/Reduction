@@ -1,4 +1,41 @@
 /* The phone's page on a wide screen: one comfortable column, the rest left dark. */
+.message-original img, .bubble-pictures img, .picture-thumb img, .chief-original-preview img {
+  cursor: zoom-in;
+}
+.desktop-image-preview[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 62px 16px 22px;
+  border: 0;
+  background: transparent;
+  color: white;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+}
+.desktop-image-preview::backdrop { background: rgb(0 0 0 / 86%); }
+.desktop-image-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.desktop-image-preview button {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  min-height: 36px;
+  padding: 6px 14px;
+  color: white;
+  background: #262626;
+  border: 1px solid #aaa;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.desktop-image-preview button:hover { background: #444; }
+.desktop-image-preview button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+
 .card-list button[data-gaze-selected] {
   outline: 2px solid currentColor;
   outline-offset: -2px;
