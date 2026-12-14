@@ -94,7 +94,8 @@
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
-      "dev/checks/platform/windows/PetReplyCheck.cs"
+      "dev/checks/platform/windows/PetReplyCheck.cs",
+      "dev/checks/platform/windows/pet-speech.mjs"
     ]
   }
 ]

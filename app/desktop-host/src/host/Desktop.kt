@@ -154,7 +154,7 @@ class Desktop(
     private val main = Executors.newSingleThreadExecutor { Thread(it, "reduction-main").apply { isDaemon = true } }
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
-    private val page = PageLink()
+    private val page: PageLink = PageLink(playingId = { speech.playingId })
     private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
@@ -280,7 +280,7 @@ class Desktop(
     }
     val usesSystemAudio: Boolean get() = audio != null
     private val pageSpeech = PageSpeech(page, onMain)
-    private val speech = SpeechController(
+    private val speech: SpeechController = SpeechController(
         voiceSettings, ReplyStreamer(synthesizer, audio?.Speech(onMain) ?: pageSpeech, scope,
             streaming = doubaoSpeech, streamingActive = { integrationConfig.voiceService().usesDoubao }), ttsCache, page
     )
@@ -537,14 +537,16 @@ class Desktop(
 
     // ── the pet: the small figure on the desktop that stands for all this ────
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)
-    private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?, val detailId: String? = null)
+    private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?, val detailId: String? = null,
+                               val cards: List<com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.LinkTarget> = emptyList())
     private var petLine = PetLine(0L, "", "say", null)
     @Volatile private var petReview: Pair<String, String>? = null
     private val petWait = Object()
 
     /** [kind] distinguishes replies from speech ("partial", "transcript", or "dictation" for clipboard output). */
-    private fun petSays(line: String, kind: String = "say", replyId: String? = null, detailId: String? = null) = synchronized(petWait) {
-        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId)
+    private fun petSays(line: String, kind: String = "say", replyId: String? = null, detailId: String? = null,
+                        cards: List<com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.LinkTarget> = emptyList()) = synchronized(petWait) {
+        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId, cards)
         petWait.notifyAll()
     }
 
@@ -576,6 +578,7 @@ class Desktop(
         })
         .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
         .putOpt("detailId", line.detailId)
+        .put("cards", JSONArray(line.cards.map { JSONObject().put("title", it.title).put("href", it.href) }))
         .put("readingLine", playback != null && playback == line.replyId)
         .apply {
             installedSkins?.petAppearance(skin)?.let { palette ->
@@ -710,8 +713,8 @@ class Desktop(
         conversation.onWorkspaceDeliveryReady = {
             workspacesOwner.currentOrNull()?.wake()
         }
-        conversation.onReplyPreview = { playbackId, summary, detailId ->
-            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId)
+        conversation.onReplyPreview = { playbackId, summary, detailId, cards ->
+            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId, cards = cards)
         }
         conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {

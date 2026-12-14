@@ -112,6 +112,25 @@ class ConversationHistoryTest {
         assertEquals(0, JSONArray(reopened.historyJson()).length())
     }
 
+    @Test fun replyRecordsExposeTheSameCardLinksToChatAndThePet() {
+        val dir = temp.newFolder()
+        seed(dir, JSONArray().put(line("source", "整理卡片")))
+        val conversation = open(dir, runEngine = { _, _ -> })
+        var previewed: List<Pair<String, String>> = emptyList()
+        conversation.onReplyPreview = { _, _, _, cards -> previewed = cards.map { it.title to it.href } }
+        assertTrue(conversation.acceptStandingReply("cards-preview", "摘要 [甲](#card=one)", "口播", 2,
+            "正文 [乙](#card=two) 和 [再看甲](#card=one)"))
+        assertEquals(listOf("甲" to "#card=one", "乙" to "#card=two"), previewed)
+        val row = JSONArray(conversation.historyJson()).getJSONObject(1)
+        assertEquals("摘要 [甲](#card=one)", row.getString("speech"))
+        assertEquals(2, row.getJSONArray("cards").length())
+        assertEquals("甲", row.getJSONArray("cards").getJSONObject(0).getString("title"))
+        assertEquals("#card=one", row.getJSONArray("cards").getJSONObject(0).getString("href"))
+        assertEquals("乙", row.getJSONArray("cards").getJSONObject(1).getString("title"))
+        val reopened = JSONArray(open(dir).historyJson()).getJSONObject(1)
+        assertEquals(row.getJSONArray("cards").toString(), reopened.getJSONArray("cards").toString())
+    }
+
     @Test fun deliverySummarizesOnceAndPreservesOriginalLinksAndQuestion() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("source", "比较论文")))

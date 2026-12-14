@@ -20,9 +20,14 @@ async function fixture(t, entry, componentOnly = false) {
   t.after(() => page.browserContext().close());
   await page.setViewport({width:1050,height:900});
   await page.evaluateOnNewDocument(({settings, history}) => {
-    const f = window.speechMenuFixture = {history, spoken:[], copied:[]};
+    const f = window.speechMenuFixture = {history, spoken:[], copied:[], loadHistoryCalls:0, loadDelayMs:0};
     window.Android = {
-      loadSettings:() => JSON.stringify(settings), loadHistory:() => JSON.stringify(f.history),
+      loadSettings:() => JSON.stringify(settings), loadHistory:() => {
+        f.loadHistoryCalls++;
+        const until = performance.now() + f.loadDelayMs;
+        while (performance.now() < until) {}
+        return JSON.stringify(f.history);
+      },
       listCards:() => '[]', hasMicPermission:() => true, chatPageState:() => true,
       recordChatDraft:() => true, acknowledgeChatRender:() => true,
       speak:(_id, text) => { f.spoken.push(text); }, copyText:text => { f.copied.push(text); },
@@ -76,6 +81,16 @@ test('speech-regression: a summary with Markdown renders as formatted text, not 
   assert.equal(view.text.includes('**'), false);
 });
 
+test('speech-regression: reply card links appear below the reply only when present', async t => {
+  const withCards = await fixture(t, message({speech:summary, spoken, cards:[{title:'报告卡',href:'#card=row-card'}]}));
+  const listed = await withCards.page.$eval('#messages .bubble .reply-card-links', row => ({
+    text: row.textContent, hrefs: [...row.querySelectorAll('a')].map(a => a.getAttribute('href'))
+  }));
+  assert.deepEqual(listed, {text:'报告卡', hrefs:['#card=row-card']});
+  const withoutCards = await fixture(t, message({speech:summary, spoken}));
+  assert.equal(await withoutCards.page.$('.reply-card-links'), null);
+});
+
 test('speech-regression: host history shows the written summary before the full answer', async t => {
   const f = await fixture(t, message({speech:summary, spoken}));
   const view = await f.page.$eval('#messages .bubble', node => ({
@@ -122,6 +137,23 @@ test('speech-regression: expanding reveals the full answer and collapsing hides 
   }));
   assert.equal(collapsed.hidden, true);
   assert.equal(collapsed.label, '展开');
+});
+
+test('speech-regression: speaking is only a projection of the host playing id', async t => {
+  const f = await fixture(t, message({speech:summary, spoken}), true);
+  const observed = await f.page.evaluate(async () => {
+    const {state} = await import('/js/core/state.js');
+    const descriptor = Object.getOwnPropertyDescriptor(state, 'speaking');
+    const initial = state.speaking;
+    window.Native.onTtsStart('line-1');
+    const started = state.speaking;
+    window.Native.onTtsDone('other-line');
+    const afterOther = state.speaking;
+    window.Native.onTtsDone('line-1');
+    const finished = state.speaking;
+    return {initial, started, afterOther, finished, hasSetter: typeof descriptor?.set === 'function'};
+  });
+  assert.deepEqual(observed, {initial:false, started:true, afterOther:true, finished:false, hasSetter:false});
 });
 
 test('speech-regression: menu reads spoken and copies exact Markdown response independently', async t => {
@@ -188,16 +220,31 @@ test('pet opens only the saved reply, including after switching pages', async t 
     const history = window.speechMenuFixture.history;
     history.unshift({...history[0],id:'other',content:'另一条正文'});
     history.push({...history[0],id:'short',content:history[0].speech});
+    window.Native.onHistoryChanged();
     document.getElementById('tabCards').click();
+    window.__expandLongTasks = [];
+    window.__expandObserver = new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) window.__expandLongTasks.push(entry.duration);
+    });
+    window.__expandObserver.observe({type:'longtask', buffered:true});
+    window.speechMenuFixture.loadHistoryCalls = 0;
+    window.speechMenuFixture.loadDelayMs = 150;
   });
   for (const edge of ['PR02','PR04']) {
     await open('speech-menu-result');
     await page.waitForSelector('.assistant-detail:not(.hidden)', {visible:true});
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.deepEqual(await page.$$eval('.assistant-detail:not(.hidden)', nodes => nodes.map(n=>n.id)),
       ['assistant-detail-speech-menu-result'], diagram.location(edge));
   }
+  const expandObservation = await page.evaluate(() => ({
+    longTasks: window.__expandLongTasks.slice(), loadHistoryCalls: window.speechMenuFixture.loadHistoryCalls
+  }));
+  assert.equal(expandObservation.loadHistoryCalls, 0, 'Expanding must use the current conversation snapshot instead of a synchronous history read');
+  assert.ok(Math.max(0, ...expandObservation.longTasks) <= 100,
+    'Expanding must not leave a main-thread long task over 100 ms: ' + JSON.stringify(expandObservation.longTasks));
   assert.equal(await page.$$eval('.bubble-expand',nodes=>nodes.length),2,diagram.location('PR05'));
-  await page.evaluate(()=>window.speechMenuFixture.history.splice(1,1));
+  await page.evaluate(()=>{window.speechMenuFixture.history.splice(1,1);window.Native.onHistoryChanged();});
   await open('speech-menu-result');
   await page.waitForFunction(()=>document.body.innerText.includes('这条回复已不在当前对话中'));
   assert.equal(await page.$('#assistant-detail-other:not(.hidden)'),null,diagram.location('PR03'));

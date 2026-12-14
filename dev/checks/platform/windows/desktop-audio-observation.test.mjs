@@ -28,7 +28,7 @@ async function player({rejectFirst=false}={}) {
   },{filename,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
   await connected;
   const emit=event=>socket.onmessage({data:JSON.stringify(event)});
-  emit({signal:'chatSnapshot',epoch:'fixture',sequence:0,history:[],active:null,speaking:false});
+  emit({signal:'chatSnapshot',epoch:'fixture',sequence:0,history:[],active:null,speaking:false,playingId:null});
   const chunk=(session=7,playbackGeneration='generation-a')=>emit({signal:'audio',session,playbackGeneration,pcm:'AQACAAMA'});
   return {posts,nodes,timers,emit,chunk,open:()=>socket.onopen(),facts:()=>posts.filter(row=>row.path==='/audio-observed').map(row=>row.body)};
 }

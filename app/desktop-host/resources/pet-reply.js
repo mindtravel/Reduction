@@ -1,5 +1,6 @@
 import {mountHtml} from './js/components/html/index.js';
 import {htmlFields} from './js/features/cards/html-fields.js';
+import {renderReplyCardLinks} from './js/features/cards/reply-card-links.js';
 
 const channel = /** @type {WebViewHost} */ (window.chrome?.webview);
 const root = document.documentElement;
@@ -199,6 +200,7 @@ channel.addEventListener('message', async ({data}) => {
     const editor = htmlFields(result, value => {
       if (version !== current) return;
       const body = new DOMParser().parseFromString(value, 'text/html').body;
+      body.querySelectorAll('.reply-card-links').forEach(row => row.remove());
       const text = body.innerText;
       channel.postMessage('edited:' + version + ':' + btoa(unescape(encodeURIComponent(text))));
     }, () => {}, null);
@@ -219,6 +221,7 @@ channel.addEventListener('message', async ({data}) => {
         doc.body.style.display = 'flow-root';
         linkifyReplyText(doc);
         doc.querySelectorAll('[data-card-copy]').forEach(button => button.remove());
+        renderReplyCardLinks(doc.body, data.cards);
         editor.bind(doc);
         const measure = () => {
           if (reader.hidden && version === current && renderedDocument === doc && root.dataset.replyState === 'shown') {

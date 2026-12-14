@@ -159,7 +159,6 @@ export function sendText(raw, voiceId) {
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */
 export function handleBegin(id, text, originMessageId = '') {
   if (state.busy) closeReply();
-  state.speaking = false;
   activeReceipt = markReceived(drawUserMessage(text, originMessageId).bubble);
   startAssistantReply(id, originMessageId);
 }
@@ -167,7 +166,6 @@ export function handleBegin(id, text, originMessageId = '') {
 // Status notices were already persisted on the assistant side. Only the reply streams here.
 export function handleReportBegin(id, originMessageId = '') {
   if (state.busy) closeReply();
-  state.speaking = false;
   state.messages = loadHistory();
   ui.renderAll();
   startAssistantReply(id, originMessageId);
@@ -211,7 +209,7 @@ export function restoreSnapshot(snapshot) {
   state.messages = snapshot.history.slice(-100);
   state.chatId = snapshot.active?.id ?? null;
   state.busy = snapshot.active !== null;
-  state.speaking = snapshot.speaking;
+  state.playingId = snapshot.playingId;
   ui.renderAll();
   const active = snapshot.active;
   if (active) {
@@ -289,7 +287,6 @@ export function handleToolStarted(id, name, summary, argumentsJson) {
   if (id !== state.chatId) return;
   clearReceipt();
   // What came before a tool call is a preamble; the answer starts over after the tool.
-  state.speaking = false;
   if (state.assistantMsg) {
     state.assistantMsg.content = '';
     if (state.assistantBubble) {
@@ -348,7 +345,6 @@ export function handleDone(id, full) {
 
 export function handleError(id, message) {
   if (id !== state.chatId) return;
-  state.speaking = false;
   closeReply();
   ui.setStatus('');
   ui.toast(message || '请求失败');
@@ -357,29 +353,28 @@ export function handleError(id, message) {
 /** The app abandoned this reply (the user interrupted it). What was drawn so far stays. */
 export function handleAborted(id) {
   if (id !== state.chatId) return;
-  state.speaking = false;
   state.chatId = null;
   closeReply();
 }
 
-export function handleTtsStart() {
-  state.speaking = true;
+export function handleTtsStart(id) {
+  if (typeof id === 'string' && id) state.playingId = id;
   ui.setStatus('播放中…');
 }
 
-export function handleTtsDone() {
-  state.speaking = false;
+export function handleTtsDone(id) {
+  if (!id || state.playingId === id) state.playingId = null;
   if (!state.busy) ui.setStatus('');
 }
 
-export function handleTtsError(message) {
-  state.speaking = false;
+export function handleTtsError(id, message) {
+  if (!id || state.playingId === id) state.playingId = null;
   if (!state.busy) ui.setStatus('');
   ui.toast(message || '朗读失败');
 }
 
-export function handleTtsStopped() {
-  state.speaking = false;
+export function handleTtsStopped(id) {
+  if (!id || state.playingId === id) state.playingId = null;
   ui.setStatus('已停止朗读');
 }
 
