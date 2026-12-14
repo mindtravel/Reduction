@@ -404,11 +404,18 @@ class NativeSessions(
                 "tool_interrupted",call.id,call.id)
             host.observe(binding.info,"tool.unconfirmed",JSONObject().put("call",call.toJson()))
         }
-        val stored=inbox.messages(binding.info.id,SessionBox.history)
-        val pictures=stored.filter { it.source().optString("event")=="tool_result" && it.source().has("requestId") }
-            .groupBy { it.source().getString("requestId") }
+        val assembled=hashSetOf<String>()
+        val pictures=linkedMapOf<String,MutableList<SessionMessage>>()
+        for(row in inbox.messages(binding.info.id,SessionBox.history)) {
+            val source=row.source()
+            when(source.optString("event")) {
+                "tool_picture_assembly" -> assembled.add(row.id)
+                "tool_result" -> if(source.has("requestId"))
+                    pictures.getOrPut(source.getString("requestId")) { mutableListOf() }.add(row)
+            }
+        }
         for((request,rows) in pictures) {
-            if(stored.any { it.id=="$request/pictures" && it.source().optString("event")=="tool_picture_assembly" })continue
+            if("$request/pictures" in assembled)continue
             val images=rows.flatMap { decodeMessage(it.message()).images }.take(8)
             if(images.isNotEmpty())persist(binding,ChatMessage(Role.USER,"［程序补充，不是用户说的话］已确认工具回执中的画面："+images.joinToString("、"){it.name},images=images),
                 "tool_picture_assembly","$request/pictures")

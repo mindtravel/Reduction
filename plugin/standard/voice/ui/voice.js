@@ -74,7 +74,8 @@ function formatElapsed() {
   const seconds = Math.max(0, Math.floor((Date.now() - state.recStartedAt) / 1000));
   const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
   const ss = String(seconds % 60).padStart(2, '0');
-  ui.setRecordingTime(`${mm}:${ss}`);
+  const elapsed = `${mm}:${ss}`;
+  if (ui.els.recordingTime.textContent !== elapsed) ui.setRecordingTime(elapsed);
 }
 
 export function handleMicPermission(granted) {

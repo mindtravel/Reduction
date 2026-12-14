@@ -61,6 +61,7 @@ import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
+import com.mindtravel.reduction.plugin.tool.support.LocalApiConnection
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -188,30 +189,34 @@ class Desktop(
     private val personalLog = PersonalLog(File(data, "personal-log"))
     /** To-dos, kept as the phone keeps them; a computer has no alarms, so the review card is the reminder. */
     private val memos = MemoStore(personalStore)
+    private fun audioCredential(connection: LocalApiConnection) =
+        if (connection.revision == 0L) settings.loadForEdit().apiKey else connection.credential
+
+    // Status only needs to know whether a handle exists. Resolve the actual handle afresh at use.
+    private fun asrReady() = integrationConfig.voiceService().usesDoubao ||
+        audioCredential(integrationConfig.localApi("asr")).isNotBlank()
+
     private fun audioBinding(id: String): com.mindtravel.reduction.runtime.config.AudioServiceBinding? {
-        require(id in setOf("asr","tts"))
+        require(id == "asr" || id == "tts")
         val connection = integrationConfig.localApi(id)
         val legacy = connection.revision == 0L
-        val key = if (legacy) settings.loadForEdit().apiKey else connection.credential
+        val key = audioCredential(connection)
         if (key.isBlank()) return null
-        val epoch = if(legacy)java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
-            .joinToString("") { "%02x".format(it) } else connection.revision.toString()
+        val epoch = if (legacy) audioDigest(key) else connection.revision.toString()
         val handle = personalStore.libraryId.value + "/" + id + "/" + epoch
         return com.mindtravel.reduction.runtime.config.AudioServiceBinding(handle,connection.endpoint,key,legacy)
     }
-    private fun doubaoHandle(): String {
-        val voice = integrationConfig.voiceService()
-        if (!voice.usesDoubao) return ""
-        val epoch = java.security.MessageDigest.getInstance("SHA-256")
-            .digest((voice.doubaoCredential + "\u0000" + voice.doubaoVoice).toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        return personalStore.libraryId.value + "/doubao/" + epoch
-    }
+    private fun audioDigest(value: String) = java.util.HexFormat.of().formatHex(
+        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
+
     private val voiceSettings = object : com.mindtravel.reduction.runtime.config.SettingsGateway {
         override fun load()=settings.load()
-        override fun audioHandle(service:String)=
-            if (integrationConfig.voiceService().usesDoubao) doubaoHandle()
-            else audioBinding(service)?.handle.orEmpty()
+        override fun audioHandle(service: String): String {
+            val voice = integrationConfig.voiceService()
+            if (!voice.usesDoubao) return audioBinding(service)?.handle.orEmpty()
+            val epoch = audioDigest(voice.doubaoCredential + "\u0000" + voice.doubaoVoice)
+            return personalStore.libraryId.value + "/doubao/" + epoch
+        }
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
     private val modelHttp = ModelHttp(
@@ -571,7 +576,7 @@ class Desktop(
             }
             petReview?.let { (id, name) -> put("reviewId", id).put("reviewCard", name) }
         }
-        .put("ready", voiceSettings.audioHandle("asr").isNotBlank())
+        .put("ready", asrReady())
         .toString()
     }
 
@@ -751,7 +756,7 @@ class Desktop(
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
-            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, asrReady = {voiceSettings.audioHandle("asr").isNotEmpty()}
+            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, asrReady = ::asrReady
         )
     }
 

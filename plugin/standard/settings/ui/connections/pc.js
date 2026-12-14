@@ -33,8 +33,7 @@ export function refreshLibraryState(connection) {
     try { status = JSON.parse(rawStatus); } catch (_) {}
   }
   const library = status?.state ?? callBridge('pcLibraryState');
-  const current = callBridge('pcState');
-  const transport = ui.setPcConnection(detail?.state ?? current ?? connection, detail);
+  const transport = ui.setPcConnection(detail?.state ?? callBridge('pcState') ?? connection, detail);
   const labels = {
     connected: '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
     'pairing-required': '请配对个人库', 'authorization-required': '请在电脑授权这台手机',

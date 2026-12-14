@@ -680,7 +680,6 @@ export function renderAssistantSummary(bubble, message) {
   const detail = document.createElement('div');
   detail.className = 'assistant-detail hidden';
   detail.id = 'assistant-detail-' + (message.id || Math.random().toString(36).slice(2));
-  renderAssistantContent(detail, message.content);
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'bubble-expand';
@@ -688,9 +687,14 @@ export function renderAssistantSummary(bubble, message) {
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', detail.id);
   if (expanded) {
+    renderAssistantContent(detail, full);
     detail.classList.remove('hidden');
     toggle.setAttribute('aria-expanded', 'true');
     toggle.textContent = '收起';
+  } else {
+    // Keep the original text in the collapsed row. Format this revision only on first reveal.
+    detail.textContent = full;
+    toggle.addEventListener('click', () => renderAssistantContent(detail, full), {once:true});
   }
   toggle.addEventListener('click', () => {
     const open = detail.classList.toggle('hidden') === false;
