@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.platform.android.sync
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.checks.phonecontrol.PhoneTaskControlDesktop
 import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
@@ -180,7 +182,7 @@ class PhoneTaskAuthorityTest {
         @Volatile var binding="mount-one"
         @Volatile var activeLibrary=personal
         @Volatile var generation=1L
-        @Volatile var config=AppSettings(agentDirectories=listOf(AgentDirectory(File(root,"workspace").apply{mkdirs()}.path,true,projectId="lab")))
+        @Volatile var config=AppSettings(agentDirectories=listOf(AgentDirectory(File(root,"workspace").apply{mkdirs()}.path, WorkspacePermission.WRITE,projectId="lab")))
         private val queue=Executors.newSingleThreadExecutor()
         var beforeWork:()->Unit={};var afterWork:()->Unit={};var afterReply:()->Unit={}
         var mutations=0;var views=0;var reads=0;var peerUnlocked=false

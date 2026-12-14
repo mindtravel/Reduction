@@ -13,7 +13,7 @@ module.exports = async function verifyCalls(host, profile, java, lib) {
   await fs.mkdir(folder,{recursive:true});
   const settings = JSON.parse(await host.call('loadSettings',[]));
   settings.opencodeEnabled = true;
-  settings.agentDirectories = [{path:folder,projectId:'paper',writable:false}];
+  settings.agentDirectories = [{path:folder,projectId:'paper',access:'read'}];
   assert(await saveSettings(host.call.bind(host), settings));
   const request = {project:'paper',goal:'获取 Attention Is All You Need 的原文 PDF',arxivId:'1706.03762v7',files:[]};
   const methods = [{id:1,method:'tools/list'}];

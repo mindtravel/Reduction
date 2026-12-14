@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolBinding
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
@@ -68,8 +70,8 @@ class SuperAgentWorkspaceToolsTest {
         val execution=File(state,"execution").apply{mkdirs()}
         val cancellation=CancelSignal()
         var settings=AppSettings(agentDirectories=listOf(
-            AgentDirectory(bound.absolutePath,true,projectId="beta"),
-            AgentDirectory(workspace.absolutePath,writable,projectId="personal")))
+            AgentDirectory(bound.absolutePath, WorkspacePermission.WRITE,projectId="beta"),
+            AgentDirectory(workspace.absolutePath, if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, projectId="personal")))
         var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),cardNames=names,denyTools=denied)
         val library=File(state,"personal.sqlite3")
         val receiptDb=JdbcLedger(File(state,"tool-receipts.sqlite3")).also { db->db.transaction { it.execute("CREATE TABLE receipt(id TEXT PRIMARY KEY,tool TEXT NOT NULL,status TEXT NOT NULL,result TEXT NOT NULL,pictures TEXT NOT NULL)") } }
@@ -224,8 +226,8 @@ class SuperAgentWorkspaceToolsTest {
         assertThrows(RuntimeException::class.java){h.card("New",JSONObject().put("create","<p>No</p>"))}
         assertTrue(h.outcomes.isEmpty());assertNull(h.cards.document("New"))
         h.settings=h.settings.copy(agentDirectories=listOf(
-            AgentDirectory(h.bound.path,true,projectId="beta"),
-            AgentDirectory(h.workspace.path,true,projectId="personal")))
+            AgentDirectory(h.bound.path, WorkspacePermission.WRITE,projectId="beta"),
+            AgentDirectory(h.workspace.path, WorkspacePermission.WRITE,projectId="personal")))
         h.cancellation.cancel()
         assertThrows(CancellationException::class.java){h.call("shell",JSONObject().put("command","touch /work/no"))}
         assertFalse(File(h.execution,"no").exists())

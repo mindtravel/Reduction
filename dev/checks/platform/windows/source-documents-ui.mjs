@@ -213,7 +213,7 @@ export async function verifySourceDocuments(host, writable, readonly) {
     await first.waitForSelector(editor,{visible:true});
     await append(first, 'unsaved');
     const settings = JSON.parse(await host.call('loadSettings',[]));
-    settings.agentDirectories.find(grant=>grant.path === writable).writable = false;
+    settings.agentDirectories.find(grant=>grant.path === writable).access = 'read';
     assert(await settingsFixture.saveSettings(host.call.bind(host),settings));
     await clickButton(first,'保存文件');
     await first.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('文件已不可写'),{},status);

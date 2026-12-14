@@ -131,7 +131,7 @@ async function main() {
     const settings=JSON.parse((await post('/bridge/loadSettings',[])).result);
     settings.opencodeEnabled=true; settings.autoSpeak=false;
     if (feedback) settings.webSearchEnabled=true;
-    settings.agentDirectories=[{path:workspace,projectId:'links',writable:false}];
+    settings.agentDirectories=[{path:workspace,projectId:'links',access:'read'}];
     for(const [name,role] of Object.entries(settings.roleModels)){
       role.plugin='deepseek'; role.deepseek={baseUrl:'http://127.0.0.1:'+api.address().port+'/v1',model:'fixture-'+name,key:'local-fixture'};
     }

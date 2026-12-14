@@ -68,7 +68,7 @@ async function configure(host, workspace, writable) {
   settings.autoSpeak = false;
   settings.calculatorEnabled = true;
   settings.opencodeEnabled = true;
-  settings.agentDirectories = [{projectId:'alpha', path:workspace, writable}];
+  settings.agentDirectories = [{projectId:'alpha', path:workspace, access: writable ? 'write' : 'read'}];
   for (const row of Object.values(settings.roleModels)) row.plugin = 'dot-astra';
   assert(await saveSettings(host.call.bind(host), settings));
 }

@@ -13,7 +13,7 @@ data class AssistantWorkspaceAccess(
     override val bindings: List<Pair<AgentDirectory, String>>
 ) : com.mindtravel.reduction.runtime.permissions.AssistantWorkspaceBindings {
     fun version() = JSONArray(listOf(read, write, JSONArray(bindings.map { (directory, scope) ->
-        JSONArray(listOf(directory.projectId, scope, directory.writable))
+        JSONArray(listOf(directory.projectId, scope, directory.access.wire, directory.protectGit))
     })))
 
     companion object {

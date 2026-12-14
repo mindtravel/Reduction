@@ -47,7 +47,7 @@ internal class LocalAgentTool private constructor(
         fun forTicket(project: String, draft: File, sandbox: WorkspaceSandbox, access: WorkspaceCommandAccess,
                       signal: CancelSignal, assigned: () -> Boolean, grant: () -> TicketGrant,
                       started: (() -> Unit)? = null, env: Map<String,String> = System.getenv()): LocalAgentTool? {
-            if (!LocalAgent.enabled(project,env) || sandbox.readsRestricted || !assigned()) return null
+            if (!LocalAgent.enabled(project,env) || !assigned()) return null
             val original = grant()
             if (!original.permitsGroup("workspace.mutate") || !original.workspace.permitsTool("shell") ||
                 !original.workspace.permitsTool("local_agent")) return null

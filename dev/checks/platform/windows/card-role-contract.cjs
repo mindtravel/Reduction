@@ -333,7 +333,7 @@ async function main() {
     const roots = Object.fromEntries(['personal','research'].map(project=>[project,path.join(profile,project)]));
     await Promise.all(Object.values(roots).map(root=>fs.mkdir(root)));
     settings = JSON.parse(await host.call('loadSettings',[]));
-    settings.agentDirectories = Object.entries(roots).map(([projectId,root])=>({projectId,path:root,writable:false}));
+    settings.agentDirectories = Object.entries(roots).map(([projectId,root])=>({projectId,path:root,access:'read'}));
     assert(await saveSettings(host.call.bind(host),settings));
     await ask('assistant-chief-consult','@research 请查询风帆卡片并读取进度。',[
       {event:'CT01',state:'Found'},{event:'CT02',state:'Read'},{event:'CT03',state:'Answered'}]);

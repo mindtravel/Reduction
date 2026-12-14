@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.workspace
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
@@ -26,9 +28,9 @@ class WorkspaceShellInputsMountsTest {
         File(home, "visible.txt").writeText("visible")
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(bound.path, true, projectId = "beta"),
-                AgentDirectory(workspace.path, true, projectId = "work"),
-                AgentDirectory(home.path, true, projectId = "home")
+                AgentDirectory(bound.path, WorkspacePermission.WRITE, projectId = "beta"),
+                AgentDirectory(workspace.path, WorkspacePermission.WRITE, projectId = "work"),
+                AgentDirectory(home.path, WorkspacePermission.WRITE, projectId = "home")
             )
         }
         val paths = mapOf(bound.path to bound, workspace.path to workspace, home.path to home)
@@ -60,10 +62,10 @@ class WorkspaceShellInputsMountsTest {
         val paths = mapOf(bound.path to bound, primary.path to primary, readOnly.path to readOnly, writable.path to writable)
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(bound.path, true, projectId = "beta"),
-                AgentDirectory(primary.path, true, projectId = "work"),
-                AgentDirectory(readOnly.path, false, projectId = "ro"),
-                AgentDirectory(writable.path, true, projectId = "rw")
+                AgentDirectory(bound.path, WorkspacePermission.WRITE, projectId = "beta"),
+                AgentDirectory(primary.path, WorkspacePermission.WRITE, projectId = "work"),
+                AgentDirectory(readOnly.path, WorkspacePermission.READ, projectId = "ro"),
+                AgentDirectory(writable.path, WorkspacePermission.WRITE, projectId = "rw")
             )
         }
         val roots: () -> List<Pair<Path, Boolean>> = {
@@ -80,7 +82,7 @@ class WorkspaceShellInputsMountsTest {
 
         val access = inputs.access {}
 
-        assertEquals(listOf("/workspace-also/ro", "/workspace-also/rw"), access.additional.map { it.path })
+        assertEquals(listOf(readOnly.toPath().toRealPath().toString(), writable.toPath().toRealPath().toString()), access.additional.map { it.path })
         assertEquals(listOf(false, true), access.additional.map { it.writable })
         assertEquals(listOf(readOnly.toPath().toRealPath(), writable.toPath().toRealPath()),
             access.additional.map { it.source })
@@ -105,8 +107,8 @@ class WorkspaceShellInputsMountsTest {
         File(unreadable, "inside.txt").writeText("x")
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(bound.path, true, projectId = "beta"),
-                AgentDirectory(checkout.path, true, projectId = "code"))
+                AgentDirectory(bound.path, WorkspacePermission.WRITE, projectId = "beta"),
+                AgentDirectory(checkout.path, WorkspacePermission.WRITE, projectId = "code"))
         }
         val paths = mapOf(bound.path to bound, checkout.path to checkout)
         val policy = WorkspaceFileAccess(paths::getValue, "beta", bound, { grants }, emptyList(),
@@ -129,9 +131,9 @@ class WorkspaceShellInputsMountsTest {
         val paths = mapOf(bound.path to bound, readOnly.path to readOnly, writable.path to writable)
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(bound.path, true, projectId = "work"),
-                AgentDirectory(readOnly.path, false, projectId = "ro"),
-                AgentDirectory(writable.path, true, projectId = "rw")
+                AgentDirectory(bound.path, WorkspacePermission.WRITE, projectId = "work"),
+                AgentDirectory(readOnly.path, WorkspacePermission.READ, projectId = "ro"),
+                AgentDirectory(writable.path, WorkspacePermission.WRITE, projectId = "rw")
             )
         }
         val roots: () -> List<Pair<Path, Boolean>> = {
@@ -149,7 +151,7 @@ class WorkspaceShellInputsMountsTest {
 
         assertEquals(writable.toPath().toRealPath(), access.root)
         assertTrue(access.writable)
-        assertEquals(listOf("/workspace-also/ro"), access.additional.map { it.path })
+        assertEquals(listOf(readOnly.toPath().toRealPath().toString()), access.additional.map { it.path })
         assertEquals(readOnly.toPath().toRealPath(), access.additional.single().source)
         assertFalse(access.additional.single().writable)
     }

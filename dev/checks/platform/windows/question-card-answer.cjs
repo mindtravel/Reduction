@@ -98,7 +98,7 @@ async function runChecks(evidence, result) {
     settings.autoSpeak = false;
     const workdir = path.join(dir,'alpha');
     fs.mkdirSync(workdir);
-    settings.agentDirectories = [{projectId:'alpha',path:workdir,writable:false}];
+    settings.agentDirectories = [{projectId:'alpha',path:workdir,access:'read'}];
     for (const [role, item] of Object.entries(settings.roleModels)) {
       item.plugin = 'deepseek';
       item.deepseek = {baseUrl:'http://127.0.0.1:'+modelPort+'/v1',model:'fixture-'+role,key:'fixture-only'};

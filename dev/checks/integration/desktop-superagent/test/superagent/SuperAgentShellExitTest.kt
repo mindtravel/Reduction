@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
@@ -40,7 +42,7 @@ class SuperAgentShellExitTest {
         val log = DiagnosticLog(File(state, "diagnostics"), freeSpace = { Long.MAX_VALUE })
         val signal = CancelSignal()
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", workspace,
-            { AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, false, projectId = "personal"))) },
+            { AppSettings(agentDirectories = listOf(AgentDirectory(workspace.path, WorkspacePermission.READ, projectId = "personal"))) },
             CardSources(File(state, "mounts.json")), listOf(state), permissions = { WorkspaceGrant(personal = true) },
             roots = { listOf(workspace.toPath().toRealPath() to false) })
         val shell = WorkspaceFileToolProvider.shell(DesktopRuntime.company, signal, { policy.requireBinding() },
@@ -121,10 +123,10 @@ class SuperAgentShellExitTest {
         val work = directory.newFolder("mount-work")
         val signal = CancelSignal()
         val settings = AppSettings(agentDirectories = listOf(
-            AgentDirectory(bound.path, true, projectId = "beta"),
-            AgentDirectory(primary.path, true, projectId = "personal"),
-            AgentDirectory(readOnly.path, false, projectId = "readonly"),
-            AgentDirectory(writable.path, true, projectId = "writable")))
+            AgentDirectory(bound.path, WorkspacePermission.WRITE, projectId = "beta"),
+            AgentDirectory(primary.path, WorkspacePermission.WRITE, projectId = "personal"),
+            AgentDirectory(readOnly.path, WorkspacePermission.READ, projectId = "readonly"),
+            AgentDirectory(writable.path, WorkspacePermission.WRITE, projectId = "writable")))
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "beta", bound, { settings },
             CardSources(File(state, "mounts.json")), listOf(state), { WorkspaceGrant(personal = true) }, null,
             roots = {

@@ -34,7 +34,7 @@ export const decodeCardSuggestions = array(fields({
     updated: integer(0, Number.MAX_SAFE_INTEGER)
 }));
 const library = fields({ versions: array(version), assistantId: text });
-const directory = fields({ path: text, writable: flag, projectId: (v, p) => v === undefined ? undefined : text(v, p) });
+const directory = fields({ path: text, access: choice('read', 'write', 'full'), protectGit: (v, p) => v === undefined ? true : flag(v, p), projectId: (v, p) => v === undefined ? undefined : text(v, p) });
 const modelUrl = (value, path) => {
     const address = text(value, path);
     if (address.trim() === '')

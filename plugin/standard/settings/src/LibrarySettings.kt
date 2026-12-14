@@ -17,6 +17,7 @@ import com.mindtravel.reduction.data.storage.library.PersonalTransaction
 import com.mindtravel.reduction.data.storage.library.RoleNameMigration
 import com.mindtravel.reduction.data.storage.library.RoleNameMigrationReceipt
 import com.mindtravel.reduction.runtime.api.requiredText
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import org.json.JSONObject
 
 /** Model profiles belong to the encrypted personal library; device bindings stay local. */
@@ -101,7 +102,14 @@ class LibrarySettings(private val store: PersonalStore,
     private fun PersonalTransaction.readSettings(cipher: SettingsCipher): AppSettings {
         val encrypted = meta(deviceRecord)
         val raw = encrypted?.let(cipher::open)
-        val local = decode(raw)
+        val migrated = raw?.let { text ->
+            val json = JSONObject(text)
+            if (AgentDirectory.migrateLegacyRows(json)) {
+                setMeta(deviceRecord, cipher.seal(json.toString()))
+                json.toString()
+            } else text
+        }
+        val local = decode(migrated)
         val prefs = preferences().portable
         val legacy = raw?.let(::JSONObject)?.has("roleModels") == true
         if (raw == null) check(meta(orchestratorChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }

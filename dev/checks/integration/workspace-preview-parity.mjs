@@ -74,7 +74,7 @@ async function run(kind) {
     }
     assert(original,'Preview did not start');
     const selected = structuredClone(original);
-    selected.agentDirectories=[{projectId:'Knowledge',path:workspace,writable:true}];
+    selected.agentDirectories=[{projectId:'Knowledge',path:workspace,access:'write'}];
     selected.calculatorEnabled=true;
     for (const role of ['assistant','orchestrator','worker']) {
       const model=selected.roleModels[role];

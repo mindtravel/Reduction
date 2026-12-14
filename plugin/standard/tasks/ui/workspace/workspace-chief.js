@@ -126,7 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
     row.classList.add('directory-workspace');
     row.dataset.folderWorkspace=workspace.id;
     const meta=make('span',undefined,'directory-workspace-meta');
-    meta.append(make('small',!available?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
+    meta.append(make('small',!available?'目录不可用':workspace.access==='full'?'完全权限':workspace.writable?'读写':'只读','directory-access'));
     if(!workspace.folderOnly && hasFourCounts(workspace.taskCounts)){
       meta.append(taskMetrics(workspace.taskCounts, false));
     }else if(!workspace.folderOnly && workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.ConversationAssembly
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
@@ -76,7 +78,7 @@ internal class BenchmarkChain(
 
     @Volatile
     var settings = ProfileTemplate.settings(template, key).copy(
-        agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = projectId)),
+        agentDirectories = listOf(AgentDirectory(workspace.path, access = WorkspacePermission.WRITE, projectId = projectId)),
     )
     /**
      * The benchmark profile is throwaway, so the credential is sealed with a local identity rather

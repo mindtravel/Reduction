@@ -568,7 +568,7 @@ async function checkSync() {
     await fs.mkdir(workspace);
     const cfg=JSON.parse(await desktop('loadSettings',[]));
     cfg.opencodeEnabled=true;
-    cfg.agentDirectories=[{projectId:'invite-only',path:workspace,writable:false}];
+    cfg.agentDirectories=[{projectId:'invite-only',path:workspace,access:'read'}];
     assert(await desktop('saveSettings',[JSON.stringify(cfg)]));
     await pairPhone();
     await until('pinned SSH ready',()=>phone('Android.pcConnected()'));
@@ -616,7 +616,7 @@ async function checkSync() {
           const workspace = path.join(lab,project);
           await fs.mkdir(workspace);
           const settings = JSON.parse(await desktop('loadSettings', []));
-          settings.agentDirectories = [{projectId:project, path:workspace, writable:false}];
+          settings.agentDirectories = [{projectId:project, path:workspace, access:'read'}];
           settings.roleModels.assistant.plugin = 'dot-sol';
           settings.autoSpeak = false;
           assert(await desktop('saveSettings', [JSON.stringify(settings)]));
@@ -748,7 +748,7 @@ async function checkSync() {
     await fs.mkdir(workspace);
     const settings=JSON.parse(await desktop('loadSettings',[]));
     settings.opencodeEnabled=true;
-    settings.agentDirectories=[{projectId:'desktop-witness',path:workspace,writable:false}];
+    settings.agentDirectories=[{projectId:'desktop-witness',path:workspace,access:'read'}];
     assert(await desktop('saveSettings',[JSON.stringify(settings)]));
     const {checkModelRoute}=await import('./model-route.mjs');
     await checkModelRoute(phone,adb,until,{project:'desktop-witness',host,lab,desktop,sshRelay,dotRequests,

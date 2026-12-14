@@ -7,7 +7,6 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
-import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,7 +26,6 @@ internal class McpDesktopProvider(
     private val ready = lazy {
         Files.createDirectories(draft.toPath())
         check(draft.toPath().toRealPath() == draft.toPath())
-        (sandbox() as WorkspaceDraftRegistrar).registerDraft(draft)
     }
     @Volatile private var configuration: JSONObject = JSONObject().put("servers", JSONObject())
     @Volatile private var plugins: List<JSONObject> = emptyList()
@@ -56,7 +54,7 @@ internal class McpDesktopProvider(
             catch(e){process.exitCode=['EPERM','EACCES'].includes(e.code)?0:2}"""
         val runner = WorkspaceProcessRunner(sandbox(), {})
         val result = try {
-            runner.executeShell("mcp-probe", listOf(WorkspaceMountRequest("/workspace", draft, true)), emptyList(),
+            runner.executeShell("mcp-probe", listOf(WorkspaceMountRequest(draft.path, draft, true)), emptyList(),
                 sandbox().commandDirectory(draft), listOf(node().path, "-e", code, paths.probe.path), emptyMap(),
                 signal, 30, null, null, { signal.ensureActive() }, null)
         } catch (cancelled: WorkspaceCommandCancelled) {
@@ -110,7 +108,7 @@ internal class McpDesktopProvider(
             .then(r=>r.json()).then(r=>{if(!r.ok)process.exitCode=1})"""
         val runner = WorkspaceProcessRunner(sandbox(), {})
         val command = try {
-            runner.executeShell("mcp-query", listOf(WorkspaceMountRequest("/workspace", draft, true)), emptyList(),
+            runner.executeShell("mcp-query", listOf(WorkspaceMountRequest(draft.path, draft, true)), emptyList(),
                 sandbox().commandDirectory(draft), listOf(node().path, "-e", code), emptyMap(), signal, 45,
                 null, channel, ::active, null)
         } catch (cancelled: WorkspaceCommandCancelled) {

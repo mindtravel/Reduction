@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace
 import com.mindtravel.reduction.runtime.api.workflow.ticketWorkspaceLayout
 
@@ -22,17 +23,26 @@ class WorkspaceShellInputs(
     /** The ticket's workspace names; empty means the ticket named none. */
     private val workspaces: () -> List<String> = { emptyList() },
 ) {
-    /** One additional authorized root, mounted at its own namespace path with its own boundary. */
-    data class Mount(val path: String, val source: Path, val writable: Boolean, val excluded: JSONArray)
+    /** One additional authorized root at its real path with its own boundary. */
+    data class Mount(
+        val path: String,
+        val source: Path,
+        val access: WorkspacePermission,
+        val protectGit: Boolean,
+        val excluded: JSONArray,
+    ) {
+        val writable: Boolean get() = access.writable
+    }
 
     data class Access(
         val root: Path,
-        val writable: Boolean,
+        val access: WorkspacePermission,
+        val protectGit: Boolean,
         val excluded: JSONArray,
         val additional: List<Mount> = emptyList(),
         val check: () -> Unit
     ) {
-        fun description() = JSONObject().put("path","/workspace").put("writable",writable)
+        val writable: Boolean get() = access.writable
     }
 
     private val inputs by lazy { originals.inputReferences(ticket) }
@@ -47,7 +57,7 @@ class WorkspaceShellInputs(
         val binding = policy.shellBinding()
         val checkBinding = binding.check
         val check = { checkAccess(); checkBinding() }
-        val draftMount = ShellWorkspace("/workspace", real(draft), true)
+        val draftMount = ShellWorkspace("/workspace", real(draft), WorkspacePermission.WRITE, protectGit = true)
         val layout = ticketWorkspaceLayout(workspaces(), binding.mounts, draftMount)
         // An authorized folder is handed over whole, as Codex and Claude Code do: nothing inside it is
         // walked or picked over, so a command starts as fast in a large checkout as in an empty folder.
@@ -59,14 +69,10 @@ class WorkspaceShellInputs(
                 .put("directory", Files.isDirectory(it, java.nio.file.LinkOption.NOFOLLOW_LINKS)) })
         val primary = layout.workspace
         val additional = layout.also.map { workspace ->
-            Mount(workspace.mountPath, workspace.source, workspace.writable, hidden(workspace))
+            Mount(workspace.source.toString(), workspace.source, workspace.access, workspace.protectGit, hidden(workspace))
         }
-        return Access(primary.source, primary.writable, hidden(primary), additional, check)
+        return Access(primary.source, primary.access, primary.protectGit, hidden(primary), additional, check)
     }
-
-    fun description() = JSONObject().put("path","/workspace").put("writable",
-        ticketWorkspaceLayout(workspaces(), policy.shellBinding().mounts,
-            ShellWorkspace("/workspace", real(draft), true)).workspace.writable)
 
     fun copyTo(destination: Path, checkAccess: () -> Unit) {
         val pages = WorkspaceSourcePages(draft, policy::requireFile, checkAccess)

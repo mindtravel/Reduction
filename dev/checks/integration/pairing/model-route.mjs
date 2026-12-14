@@ -191,7 +191,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       const desktopSettings=JSON.parse(await desktop('loadSettings',[]));
       const personalRoot=path.join(lab,'personal');
       await fs.mkdir(personalRoot);
-      desktopSettings.agentDirectories.push({projectId:'personal',path:personalRoot,writable:false});
+      desktopSettings.agentDirectories.push({projectId:'personal',path:personalRoot,access:'read'});
       const endpoint='http://127.0.0.1:'+port+'/v1';
       for(const [role,model] of [['assistant','fixture-desktop-orchestrator'],['worker','fixture-desktop-worker']]){
         desktopSettings.roleModels[role].plugin='deepseek';
