@@ -60,7 +60,7 @@ internal class PhoneWorkspaceControl(
         val key = pcGateway.pairedHostKey(profile) ?: return ComputerAccess.PAIRING_REQUIRED
         val pair = library(profile, key)
         if (pair == null) {
-            val endpoint = controlEndpoint(profile, key, null, cancellation)
+            val endpoint = endpoints.select(profile, key, cancellation).endpoint
             val raw = pcGateway.sendToPinnedHost(profile, key, endpoint.command(PhoneBackendRoute.HEALTH), byteArrayOf(), cancellation)
             val health = JSONObject(raw)
             require(health.optString("protocol") == PersonalWire.PROTOCOL &&
@@ -96,9 +96,10 @@ internal class PhoneWorkspaceControl(
     }
 
     private val questions = PhoneWorkspaceQuestions(questionsFolder)
-    @Volatile private var verifiedEndpoint: VerifiedEndpoint? = null
-
-    private data class VerifiedEndpoint(val profile: PcProfile, val hostKey: String, val identity: String, val endpoint: PhoneBackendEndpoint)
+    val endpoints = PhoneBackendSelection(pcGateway) { profile, key ->
+        val pair = library(profile, key)
+        PhoneBackendSelection.Binding(connectionGeneration(profile), pair?.library?.value, pair?.identity, localLibraryId())
+    }
     private fun library(profile: PcProfile, hostKey: String): SealedPersonalExchange.Pairing? {
         require(configuredProfile()==profile && pcGateway.pairedHostKey(profile)==hostKey) { "工作区控制连接已变化" }
         return exchange.controlPairing(BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value)
@@ -469,7 +470,7 @@ internal class PhoneWorkspaceControl(
         return try {
             sendPacket(profile, payload, hostKey, cancellation, reconnect, expectedPeer)
         } catch (error: Exception) {
-            verifiedEndpoint = null
+            endpoints.invalidate()
             val failure = when (error) {
                 is org.json.JSONException -> ApiException("电脑返回了无效的控制回执", error)
                 is java.io.IOException -> NetworkException("电脑连接传输中断", error)
@@ -486,47 +487,14 @@ internal class PhoneWorkspaceControl(
         val pair=library(profile,hostKey) ?: error("请先完成个人库直连配对")
         require(expectedPeer == null || pair.identity == expectedPeer) { "个人库配对已变化" }
         val request=exchange.controlRequest(pair,payload)
-        val endpoint = controlEndpoint(profile, hostKey, pair, cancellation)
-        val raw = try {
-            pcGateway.sendToPinnedHost(profile,hostKey,endpoint.command(PhoneBackendRoute.CONTROL),request.packet.toString().toByteArray(Charsets.UTF_8),cancellation)
-        } catch (failure: Exception) {
-            verifiedEndpoint = null
-            throw failure
-        }
-        require(configuredProfile()==profile && pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile)==hostKey) { "控制回执的连接已变化" }
-        require(library(profile,hostKey)?.identity == pair.identity) { "控制回执的个人库配对已变化" }
-        if(raw.isBlank()) { verifiedEndpoint = null; throw NetworkException("电脑没有返回控制回执") }
-        return try { exchange.controlReply(request,JSONObject(raw)) } catch (failure: Exception) {
-            verifiedEndpoint = null
-            throw failure
-        }
-    }
-
-    private fun controlEndpoint(profile: PcProfile, hostKey: String, pair: SealedPersonalExchange.Pairing?,
-                                cancellation: CancelSignal?): PhoneBackendEndpoint {
-        val direct = PhoneBackendEndpoint.configured
-        if (profile.syncOnly) return direct // The restricted relay matches this exact command.
-        verifiedEndpoint?.takeIf { it.profile == profile && it.hostKey == hostKey && it.identity == pair?.identity }?.let { return it.endpoint }
-        fun probe(command: String): String? {
-            cancellation?.ensureActive()
-            check(configuredProfile() == profile && pcGateway.pairedHostKey(profile) == hostKey) { "电脑配对已变化" }
-            return try { pcGateway.sendToPinnedHost(profile, hostKey, command, byteArrayOf(), cancellation).trim() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { cancellation?.ensureActive(); null }
-        }
-        fun matches(endpoint: PhoneBackendEndpoint): Boolean {
-            val raw = probe(endpoint.command(PhoneBackendRoute.HEALTH)) ?: return false
-            val reply = try { JSONObject(raw) } catch (_: org.json.JSONException) { return false }
-            return reply.keys().asSequence().toSet() == setOf("protocol", "library") &&
-                reply.opt("protocol") == PersonalWire.PROTOCOL && reply.optString("library").isNotBlank() &&
-                (pair == null || reply.opt("library") == pair.library.value)
-        }
-        val selected = if (matches(direct)) direct else {
-            PhoneBackendEndpoint(direct.port, windows = true).takeIf(::matches)
-                ?: throw ApiException("SSH 主机没有返回已配对的个人库，请重新连接到正确的桌面")
-        }
-        if (pair != null) verifiedEndpoint = VerifiedEndpoint(profile, hostKey, pair.identity, selected)
-        return selected
+        val selected = endpoints.select(profile, hostKey, cancellation)
+        require(selected.binding.peer == pair.identity) { "个人库配对已变化" }
+        val raw = pcGateway.sendToPinnedHost(profile,hostKey,selected.endpoint.command(PhoneBackendRoute.CONTROL),request.packet.toString().toByteArray(Charsets.UTF_8),cancellation)
+        require(configuredProfile() == profile && pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile) == hostKey &&
+            connectionGeneration(profile) == selected.binding.generation) { "控制回执的连接已变化" }
+        require(library(profile,hostKey)?.identity == pair.identity && localLibraryId() == selected.binding.local) { "控制回执的个人库配对已变化" }
+        if(raw.isBlank()) throw NetworkException("电脑没有返回控制回执")
+        return exchange.controlReply(request,JSONObject(raw))
     }
 
     private fun pause(milliseconds: Long, cancellation: CancelSignal) {

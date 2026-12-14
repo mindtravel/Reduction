@@ -477,7 +477,6 @@ class AppCore private constructor(private val context: Context) {
         cloudSelected = { cloudComputer.isCloudSelected }
     )
 
-    val updateSource = PairedUpdateSource(pcGateway) { settingsRepository.load().pcProfile() }
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
     val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)
@@ -502,6 +501,7 @@ class AppCore private constructor(private val context: Context) {
             }
         }
     )
+    val updateSource = PairedUpdateSource(pcGateway, workspaceControl.endpoints) { settingsRepository.load().pcProfile() }
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
         onApplied = { result ->
@@ -519,7 +519,8 @@ class AppCore private constructor(private val context: Context) {
             ui.onPcLibraryState()
         },
         cloudComputer = cloudComputer,
-        onLibraryProgressChanged = ui::onPcLibraryState
+        onLibraryProgressChanged = ui::onPcLibraryState,
+        endpoints = workspaceControl.endpoints
     )
 
     fun refreshAccountComputer() {

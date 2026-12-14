@@ -3,6 +3,13 @@ package com.mindtravel.reduction.platform.android.sync
 import com.mindtravel.reduction.BuildConfig
 import com.mindtravel.reduction.runtime.api.pc.PhoneUpdateRoutes
 import java.net.URI
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import org.json.JSONObject
+import java.util.concurrent.CancellationException
 
 /** Direct SSH pairing is local to the paired desktop and has no account relay action. */
 internal enum class PhoneBackendRoute(val path: String, val accountAction: String? = null) {
@@ -50,5 +57,47 @@ internal class PhoneBackendEndpoint(val port: Int, windows: Boolean = false) {
         private val relayAlternate = PhoneBackendEndpoint(BuildConfig.RELAY_ALTERNATE_PORT)
 
         fun relayAction(url: String): String? = configured.accountAction(url) ?: relayAlternate.accountAction(url)
+    }
+}
+
+/** Share only the choice of curl executable. Permission checks remain with each request. */
+internal class PhoneBackendSelection(
+    private val gateway: PcGateway,
+    private val binding: (PcProfile, String) -> Binding
+) {
+    data class Binding(val generation: Long, val library: String?, val peer: String?, val local: String)
+    data class Selected(val profile: PcProfile, val key: String, val binding: Binding, val endpoint: PhoneBackendEndpoint)
+    @Volatile private var verified: Selected? = null
+
+    fun invalidate() { verified = null }
+
+    fun current(selected: Selected) = gateway.pairedHostKey(selected.profile) == selected.key &&
+        binding(selected.profile, selected.key) == selected.binding
+
+    fun select(profile: PcProfile, key: String, signal: CancelSignal? = null): Selected {
+        val context = binding(profile,key)
+        check(context.generation >= 0 && gateway.pairedHostKey(profile) == key) { "电脑连接已变化" }
+        val direct = Selected(profile,key,context,PhoneBackendEndpoint.configured)
+        if (profile.syncOnly) return direct // Restricted commands must match the relay exactly.
+        verified?.takeIf { it.profile == profile && it.key == key && it.binding == context }?.let { return it }
+        fun matches(candidate: Selected): Boolean {
+            signal?.ensureActive()
+            check(current(candidate)) { "电脑配对已变化" }
+            val reply = try {
+                JSONObject(gateway.sendToPinnedHost(profile,key,candidate.endpoint.command(PhoneBackendRoute.HEALTH),byteArrayOf(),signal))
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { signal?.ensureActive(); return false }
+            return reply.keys().asSequence().toSet() == setOf("protocol","library") &&
+                reply.opt("protocol") == PersonalWire.PROTOCOL && reply.optString("library").isNotBlank() &&
+                (context.library == null || reply.opt("library") == context.library)
+        }
+        val selected = if (matches(direct)) direct else {
+            direct.copy(endpoint = PhoneBackendEndpoint(direct.endpoint.port, windows = true)).takeIf(::matches)
+                ?: throw ApiException("SSH 主机没有返回已配对的个人库，请重新连接到正确的桌面")
+        }
+        signal?.ensureActive()
+        check(current(selected)) { "电脑配对已变化" }
+        verified = selected
+        return selected
     }
 }

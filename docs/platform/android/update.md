@@ -12,7 +12,9 @@
 
 ## 更新从哪里来：已配对的电脑
 
-你在电脑上发一版之后，手机下次连上这台电脑时会发现新版，直接从电脑把安装包拿过来，校验后在顶部显示“可以安装”。中间不经过任何服务器，走的就是手机和电脑已经在用的那条配对连接（Tailscale 或局域网里的 SSH）。电脑没开机时手机收不到更新，等下次连上再拿。
+电脑发版后，手机在前台通过已配对的 SSH 连接检查更新，从电脑取到安装包并校验后，在顶部显示“可以安装”。局域网和 Tailscale 可以直连，受限 SSH 需要中继支持转发更新请求。手机和电脑不能通过账户或云端配对下载更新。电脑没开机时，下次连上再拿。
+
+正常检查间隔为 15 分钟。想马上检查，可点设置里的「检查并自动下载更新」。中继连接失败时，自动检查从 15 秒开始逐步延长重试间隔，最长 5 分钟，手动检查会说明失败原因。
 
 ```mermaid
 flowchart LR
@@ -182,3 +184,28 @@ stateDiagram-v2
 PcNativeAuditTest 把真实 PcController 回调接到 UpdateController 和受控电脑来源，观察首次连接验证、三轮连接验证和前台检查的请求数。第一次进入已验证触发一次清单请求；后续续约只更新连接有效期，不重复请求。清单和安装包都只来自已核对主机指纹的配对连接，安装调用保持为零。
 
 原生 bridge 审查另外记录当前 Native PcInfo 的 relay 字段和导出方法，以及 PcBridge 状态读取的设置加载次数。受控 SQLite 占锁记录只证明该调用路径可以等待存储事务，不代表用户手机上的卡顿原因。
+
+## 更新与电脑连接共用入口
+
+手机已经能向电脑派任务时，检查更新应沿着刚刚核实过的同一条连接走。比如电脑只认 `curl.exe`，任务、同步和更新都沿用它。换电脑、换指纹、换库或重连后先重新核实，旧连接迟到的清单不会生效。仅完成 SSH 配对时也能检查更新。受限 SSH 继续用固定的清单、整包、补丁和续传命令，账户和云端连接没有更新能力。
+
+原问题的第一条偏差在下图 UC02。预期任务可用的 Windows 连接也能取清单，实际旧手机仍用默认命令，失败时回到空闲，用户看不到原因。现在手动检查失败会说明原因，自动检查失败会等待后重试。已有可用安装包仍保留。
+
+```mermaid
+stateDiagram-v2
+  state "等待检查" as Idle
+  state "已验证连接" as Verified
+  state "收到版本清单" as Known
+  state "连接已变" as Changed
+  state "已反馈检查失败" as Failed
+  [*] --> Idle
+  Idle --> Verified: UC01 核实直连电脑
+  Verified --> Known: UC02 沿用验证过的入口读清单
+  Known --> Changed: UC03 换连接或换库后拒绝旧回执
+  Idle --> Known: UC04 受限连接读取清单
+  Idle --> Failed: UC05 手动检查中继不可用
+  Changed --> [*]
+  Failed --> [*]
+```
+
+验收从测试网关记录实际命令、探测次数、切换后的异常和界面错误事件。先运行 `./gradlew :platform:android:testReleaseUnitTest --tests '*UpdateConnectionTest*'`，再运行 `node dev/checks/platform/android/update-connection.mjs`。

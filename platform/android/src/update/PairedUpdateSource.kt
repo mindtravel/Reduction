@@ -3,8 +3,10 @@ package com.mindtravel.reduction.platform.android.update
 import com.mindtravel.reduction.platform.android.sync.AccountComputerGateway
 import com.mindtravel.reduction.platform.android.sync.CloudComputerGateway
 import com.mindtravel.reduction.platform.android.sync.PhoneBackendEndpoint
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendSelection
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.pc.PcCommandFailed
+import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.PcTransportException
@@ -15,16 +17,24 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /** Reads manifests and update files from the paired computer's local service over SSH. */
-class PairedUpdateSource internal constructor(
+class PairedUpdateSource private constructor(
     private val gateway: PcGateway,
     private val endpoint: PhoneBackendEndpoint,
+    private val endpoints: PhoneBackendSelection?,
     private val profile: () -> PcProfile
 ) : UpdateSource {
     constructor(gateway: PcGateway, profile: () -> PcProfile) :
-        this(gateway, PhoneBackendEndpoint.configured, profile)
+        this(gateway, PhoneBackendEndpoint.configured, null, profile)
 
-    override fun available(): Boolean {
-        val target = profile()
+    internal constructor(gateway: PcGateway, endpoint: PhoneBackendEndpoint, profile: () -> PcProfile) :
+        this(gateway, endpoint, null, profile)
+
+    internal constructor(gateway: PcGateway, endpoints: PhoneBackendSelection, profile: () -> PcProfile) :
+        this(gateway, PhoneBackendEndpoint.configured, endpoints, profile)
+
+    override fun available() = available(profile())
+
+    private fun available(target: PcProfile): Boolean {
         if (target == CloudComputerGateway.PROFILE || target == AccountComputerGateway.PROFILE) return false
         if (target.host.isBlank() || target.user.isBlank()) return false
         if (gateway.pairedHostKey(target) == null) return false
@@ -33,9 +43,9 @@ class PairedUpdateSource internal constructor(
 
     override fun fetch(): UpdateManifest? {
         val target = paired()
-        val result = pinned(target) { key ->
+        val result = pinned(target) { key, route ->
             gateway.executePinned(target, key,
-                endpoint.updateManifestCommand(), byteArrayOf())
+                route.updateManifestCommand(), byteArrayOf())
         }
         if (result.exitCode != 0) throw UpdateUnavailable("电脑更新服务不可用（退出码 ${result.exitCode}）")
         val split = result.stdout.lastIndexOf('\n')
@@ -91,11 +101,9 @@ class PairedUpdateSource internal constructor(
             }
             var offset = if (partial.isFile) partial.length() else 0L
             repeat(2) {
-                val key = gateway.pairedHostKey(target) ?: throw UpdateUnavailable("请先连接电脑")
-                if (!gateway.isConnectedTo(target)) throw UpdateUnavailable("电脑连接已断开")
-                val result = pinned(target) {
+                val result = pinned(target) { key, route ->
                     gateway.receivePinned(target, key,
-                        endpoint.updateFileCommand(name, offset),
+                        route.updateFileCommand(name, offset),
                         partial, append = offset > 0)
                 }
                 if (result.exitCode != 0) {
@@ -119,16 +127,27 @@ class PairedUpdateSource internal constructor(
     }
 
     private fun paired(): PcProfile {
-        if (!available()) throw UpdateUnavailable("请先连接电脑")
-        return profile()
+        val target = profile()
+        if (!available(target)) throw UpdateUnavailable("请先连接电脑")
+        return target
     }
 
-    private fun <T> pinned(target: PcProfile, block: (String) -> T): T {
+    private fun pinned(target: PcProfile, block: (String, PhoneBackendEndpoint) -> PcCommandResult): PcCommandResult {
+        if (target != profile() || !gateway.isConnectedTo(target)) throw UpdateUnavailable("电脑连接已变化，请重试")
         val key = gateway.pairedHostKey(target) ?: throw UpdateUnavailable("请先连接电脑")
         return try {
-            block(key)
+            val selected = endpoints?.select(target, key)
+            val result = block(key, selected?.endpoint ?: endpoint)
+            if (target != profile() || !gateway.isConnectedTo(target) || gateway.pairedHostKey(target) != key ||
+                (selected != null && endpoints?.current(selected) != true)) throw UpdateUnavailable("电脑连接或个人库已变化，请重试")
+            if (result.exitCode != 0) {
+                endpoints?.invalidate()
+                if (target.syncOnly && result.exitCode != 22) throw UpdateUnavailable("更新中继不可用，请确认中继已升级，或直连电脑后重试")
+            }
+            result
         } catch (error: PcTransportException) {
-            throw UpdateUnavailable(error.message ?: "电脑连接不可用", error)
+            endpoints?.invalidate()
+            throw UpdateUnavailable(if (target.syncOnly) "更新中继连接中断，请重新连接电脑" else "电脑连接中断，请重试", error)
         }
     }
 

@@ -24,7 +24,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
-class PhoneSync(
+class PhoneSync internal constructor(
     private val sync: SealedPersonalExchange,
     private val pcGateway: PcGateway,
     private val settings: SettingsGateway,
@@ -36,7 +36,8 @@ class PhoneSync(
     private val onLibraryStateChanged: () -> Unit = {},
     private val accountComputer: AccountComputerGateway? = null,
     private val cloudComputer: CloudComputerGateway? = null,
-    private val onLibraryProgressChanged: () -> Unit = {}
+    private val onLibraryProgressChanged: () -> Unit = {},
+    private val endpoints: PhoneBackendSelection? = null
 ) {
     private enum class LibraryState(val wire: String) {
         WAITING("waiting"), PAIRING_REQUIRED("pairing-required"), SYNCING("syncing"), SYNCED("synced"), RETRY("retry")
@@ -236,7 +237,7 @@ class PhoneSync(
             check(connected()) { "请先连接电脑" }
             val bootstrap = if (useAccount) requireNotNull(accountComputer).pairing(key,cancellation,::connected) else null
             try {
-                val health = bootstrap?.health()?.let(::parseReply) ?: send(profile,key,PhoneBackendRoute.HEALTH,byteArrayOf(),cancellation)
+                val health = bootstrap?.health()?.let(::parseReply) ?: send(profile,key,PhoneBackendRoute.HEALTH,byteArrayOf(),cancellation, joining=true)
                 cancellation.ensureActive(); check(connected()) { "配对连接已变化" }
                 val library = libraryFromHealth(health)
                 val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
@@ -246,7 +247,7 @@ class PhoneSync(
                 retryJoin = attempt to request
                 cancellation.ensureActive(); check(connected()) { "配对连接已变化" }
                 val reply = bootstrap?.join(request.packet)?.let(::parseReply)
-                    ?: send(profile,key,PhoneBackendRoute.JOIN,request.packet.toString().toByteArray(Charsets.UTF_8),cancellation)
+                    ?: send(profile,key,PhoneBackendRoute.JOIN,request.packet.toString().toByteArray(Charsets.UTF_8),cancellation, joining=true)
                 if (bootstrap != null) bootstrap.commit { select -> sync.finishInvitation(request,reply,select,::connected) }
                 else {
                     sync.finishInvitation(request,reply,::connected)
@@ -339,12 +340,21 @@ class PhoneSync(
         return RelayCheck()
     }
 
-    private fun send(profile: PcProfile, hostKey: String, route: PhoneBackendRoute, input: ByteArray, cancellation: CancelSignal? = null): JSONObject {
+    private fun send(profile: PcProfile, hostKey: String, route: PhoneBackendRoute, input: ByteArray, cancellation: CancelSignal? = null,
+                     joining: Boolean = false): JSONObject {
         cancellation?.ensureActive()
-        val command = PhoneBackendEndpoint.configured.command(route)
-        val output = pcGateway.sendToPinnedHost(profile, hostKey, command, input, cancellation)
-        cancellation?.ensureActive()
-        return parseReply(output)
+        // An invitation may name a new profile before the user commits that selection.
+        val selected = if (joining) null else endpoints?.select(profile, hostKey, cancellation)
+        val command = (selected?.endpoint ?: PhoneBackendEndpoint.configured).command(route)
+        try {
+            val output = pcGateway.sendToPinnedHost(profile, hostKey, command, input, cancellation)
+            cancellation?.ensureActive()
+            check(selected == null || endpoints!!.current(selected)) { "同步连接或个人库已变化" }
+            return parseReply(output)
+        } catch (error: Exception) {
+            if (selected != null) endpoints?.invalidate()
+            throw error
+        }
     }
 
     private fun parseReply(output: String): JSONObject {

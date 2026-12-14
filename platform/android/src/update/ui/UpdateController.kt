@@ -112,7 +112,8 @@ class UpdateController(
                 throw error
             } catch (error: UpdateUnavailable) {
                 Logs.add("Update source unavailable: ${error.message}")
-                nextCheckAt = now()
+                scheduleRetry()
+                if (manualCheckRequested) emitter.onUpdateError(error.message ?: "电脑更新服务不可用，请重试")
                 setStatus(if (ready != null) "ready" else "idle", ready?.versionName.orEmpty())
             } catch (error: Exception) {
                 Logs.add("Update check failed: ${error.message}")
