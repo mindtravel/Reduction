@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reduction · 从一句话到交付</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#282823;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main,header,footer{width:min(1140px,90%);margin:auto}header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:24px}
+header,footer{padding:22px 0}header{border-bottom:1px solid #dedacf}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+strong{font-size:22px;letter-spacing:-.04em}strong:before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;margin-right:9px;background:#b74832;box-shadow:inset 5px 0 #eaa577}
+main{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:6%;padding:clamp(36px,6vw,90px) 0}
+small{font-weight:700;color:#a03a23;letter-spacing:.12em}h1{font-size:clamp(40px,5vw,72px);line-height:1.19;letter-spacing:-.055em;margin:20px 0}
+p{color:#625f55;max-width:29em}details{border-bottom:1px solid #dedacf;padding:15px 0}summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:15px;font-size:19px;font-weight:600}
+summary::-webkit-details-marker{display:none}summary:after{content:"＋";margin-left:auto}details[open] summary:after{content:"−"}details[open] summary{color:#a03a23}
+details p{margin:8px 0 4px 38px;font-size:15px}details a{color:#8d321f;text-decoration:underline;text-underline-offset:4px}
+aside{background:#214d43;border-radius:24px;padding:clamp(22px,4vw,60px);color:white;overflow:hidden}
+aside small{color:#d7e9d9}blockquote{font-size:21px;margin:22px 0 36px;text-wrap:balance}
+article{background:#fffdf7;color:#252c26;border-radius:12px;padding:8%;box-shadow:0 12px 20px #0a2d2533;transform:rotate(-2deg)}
+article small{color:#a03a23}h2{margin:6px 0 16px;font-size:26px}article p{padding:10px 0;border-top:1px solid #ece7de;margin:0}
+b{color:#216454;margin-right:8px}aside div{margin-top:36px;font-size:14px;color:#d7e9d9}
+footer{border-top:1px solid #dedacf;font-size:14px;color:#625f55}footer a{font-weight:bold}
+@media(max-width:760px){main{grid-template-columns:1fr;gap:32px}nav{gap:12px}header,footer{font-size:13px}strong{font-size:19px}footer{align-items:start;flex-direction:column;gap:6px}}
+</style>
+<header><strong>Reduction</strong><nav><a href="#features">功能</a><a href="https://github.com/mindtravel/Reduction">GitHub ↗</a></nav></header>
+<main id="features">
+<section>
+<small>手机随身听 · 电脑接手做</small>
+<h1>说出要做的事，<br>回来验收结果。</h1>
+<p>路上用耳机交代任务。电脑查资料、跑测试，遇到需要你决定的事再问你。打开手机，先看摘要，再点进卡片核对细节。</p>
+<details name="story" open><summary><small>01</small> 随口说，接着聊</summary><p>说「Hi Reduction」唤醒手机，熄屏也能交办。回到电脑前，用桌宠继续讨论，或用笔圈出屏幕里看不懂的地方。</p></details>
+<details name="story"><summary><small>02</small> 查资料，核对来源</summary><p>查论文、看订阅、搜小红书。按需连接账号，在对话里查看用了哪些工具。<a href="https://github.com/mindtravel/Reduction/blob/beta/docs/plugin/tool/mcp.md">连接工具</a></p></details>
+<details name="story"><summary><small>03</small> 派给电脑，跟进任务</summary><p>把报错和复现步骤交给已授权的工作区。查看进度，回答追问，检查改了什么、哪些测试通过了。<a href="https://github.com/mindtravel/Reduction/blob/beta/docs/plugin/harness/superagent.md">了解工作区</a></p></details>
+<details name="story"><summary><small>04</small> 打开卡片，带走成果</summary><p>把结论、依据和原始附件放在一起。编辑后按隐私规则导出 PDF、长图或 ZIP 交付包。</p></details>
+</section>
+<aside aria-label="交办示例">
+<small>一次交办 · 示例</small>
+<blockquote>“把昨天的仓库进展整理成日报。要我拍板的事，放在最前面。”</blockquote>
+<article><small>项目组 / 每日报告</small><h2>昨天的进展</h2>
+<p><b>待你决定</b>新功能是否进入下一次内测？</p>
+<p><b>已完成</b>修复断线后下载从头开始的问题。</p>
+<p><b>待验证</b>换一部手机确认升级后能继续连接。</p>
+<p>附 · 变更记录、测试报告</p></article>
+<div>手机交办　→　电脑执行　→　卡片交付</div>
+</aside>
+</main>
+<footer>部分功能需要配对电脑、配置模型或登录对应服务。<a href="https://github.com/mindtravel/Reduction/tree/beta">查看使用说明 ↗</a></footer>
+</html>

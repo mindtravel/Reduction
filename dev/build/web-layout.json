@@ -528,6 +528,50 @@
       "source": "plugin/standard/ui/resources/plugins/icons/arxiv.png"
     },
     {
+      "url": "plugins/icons/block-private.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/block-private.svg"
+    },
+    {
+      "url": "plugins/icons/card.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/card.svg"
+    },
+    {
+      "url": "plugins/icons/github.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/github.svg"
+    },
+    {
+      "url": "plugins/icons/mcp-demo.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/mcp-demo.svg"
+    },
+    {
+      "url": "plugins/icons/mcp-outlook.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/mcp-outlook.svg"
+    },
+    {
+      "url": "plugins/icons/mcp-rss.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/mcp-rss.svg"
+    },
+    {
+      "url": "plugins/icons/mcp-xhs.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/mcp-xhs.svg"
+    },
+    {
+      "url": "plugins/icons/pen-annotation.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/pen-annotation.svg"
+    },
+    {
+      "url": "plugins/icons/pen-input.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/pen-input.svg"
+    },
+    {
+      "url": "plugins/icons/redact-private.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/redact-private.svg"
+    },
+    {
+      "url": "plugins/icons/tailscale.svg",
+      "source": "plugin/standard/ui/resources/plugins/icons/tailscale.svg"
+    },
+    {
       "url": "plugins/icons/zhihu.png",
       "source": "plugin/standard/ui/resources/plugins/icons/zhihu.png"
     },

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+import {openPreview, previewTaskActivity} from '../../../support/browser/playwright-fixture.mjs';
+import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+
+const {machine, location} = await readDocumentedMachine(
+  new URL('../../../../../docs/plugin/standard/settings/plugin-catalog.md', import.meta.url),
+  {section:'浏览工具', labels:{PC01:'选择工具', PC02:'展开小红书', PC03:'收起说明', PC04:'图标加载失败', PC05:'点击项目标签'}});
+const preview = await openPreview();
+try {
+ for (const desktop of [false,true]) {
+  const page = await preview.newPage({viewport:{width:desktop ? 840 : 390,height:844}});
+  if (desktop) {
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (document.documentElement) {
+          document.documentElement.classList.add('desktop-client');
+          observer.disconnect();
+        }
+      });
+      observer.observe(document,{childList:true});
+    });
+    const plugins = (await (await fetch(preview.origin+'/plugins/tool-catalog.json')).json())
+      .map(item=>({...item,enabled:false,kind:'tool',mcp:Boolean(item.mcp)}));
+    plugins.push({id:'tailscale',kind:'device',enabled:false,name:'Tailscale',mark:'TS',description:'fixture'});
+    await page.route('**/chief/tool-plugins',route=>route.fulfill({json:{plugins}}));
+    await page.route('**/chief/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
+    await page.route('**/task-harness',route=>route.fulfill({json:{providers:[]}}));
+  }
+  await page.route('**/icons/tailscale.svg', route => route.abort());
+  await page.addInitScript(({settings, activity}) => {
+    window.Android = {loadSettings:()=>settings, loadHistory:()=>'[]', agentActivity:()=>activity,
+      publicCardPrivacy:()=>'redact-private', voiceState:()=>'{"state":"IDLE"}', updateState:()=>'idle',
+      getAppInfo:()=>'', pcConnected:()=>true, requestMicPermission:()=>{}};
+  }, {settings:JSON.stringify(previewSettings()), activity:previewTaskActivity()});
+  page.setDefaultTimeout(4500);
+  await page.goto(preview.origin, {waitUntil:'networkidle'});
+  await page.locator('#splash').waitFor({state:'hidden'});
+  await page.click('#settingsBtn');
+  await page.click('#settings-page-tab-1');
+  await page.locator('[data-tool-plugin="mcp-xhs"]').waitFor({state:'attached'});
+  await page.click('input[name="pluginGroup"][value="tools"]');
+  const tools = page.locator('#toolPlugins');
+  const ids = await page.locator('#toolPlugins [data-tool-plugin]').evaluateAll(rows=>rows.map(r=>r.dataset.toolPlugin));
+  assert.equal(new Set(ids).size,ids.length,location('PC01'));
+  assert.equal(await tools.locator('summary a.catalog-tag[data-mcp]').count(),4,location('PC01'));
+  const xhs = tools.locator('[data-tool-plugin="mcp-xhs"]');
+  assert.equal(await xhs.locator('[role=switch]').count(),desktop ? 1 : 0,location('PC01'));
+  const link = xhs.locator('summary a');
+  assert(await link.isVisible(),location('PC01'));
+  await xhs.locator('h3').click();
+  assert.equal(await xhs.locator('a').first().getAttribute('href'),'https://github.com/xpzouying/xiaohongshu-mcp',location('PC02'));
+  assert(await xhs.locator('img').evaluate(img=>img.naturalWidth>0),location('PC02'));
+  assert.equal(await xhs.locator('[aria-checked=true]').count(),0,location('PC02'));
+
+  await xhs.locator('h3').click();
+  assert(await xhs.locator('.catalog-description:not([role])').isHidden(),location('PC03'));
+  assert.equal(await page.locator('[data-tool-plugin="tailscale"] .catalog-icon').textContent(),'TS',location('PC04'));
+  await page.context().route('https://github.com/**',route=>route.fulfill({body:'fixture'}));
+  const [project] = await Promise.all([page.waitForEvent('popup'),link.click()]);
+  await project.waitForLoadState();
+  assert.equal(project.url(),'https://github.com/xpzouying/xiaohongshu-mcp',location('PC05'));
+  assert(await xhs.locator('.catalog-description:not([role])').isHidden(),location('PC05'));
+  assert.equal(await xhs.locator('[aria-checked=true]').count(),0,location('PC05'));
+  await project.close();
+  console.log(machine.verifyCoverage([[{event:'PC01',state:'Tools'}, {event:'PC02',state:'Detail'},
+    {event:'PC03',state:'Tools'}, {event:'PC04',state:'Tools'}, {event:'PC05',state:'Tools'}]]));
+  if (process.argv[2]) await page.screenshot({path:(desktop?'desktop-':'')+process.argv[2]});
+  await page.close();
+ }
+} finally { await preview.close(); }

@@ -236,3 +236,22 @@ html.desktop-client #phoneInvitationForm { display:none; }
   content: "›";
   color: var(--muted);
 }
+
+#toolPlugins > section:not(:has(.catalog-card)) { display:none; }
+#settingsSheet .catalog-label { margin:18px 0 4px; font-size:.76rem; letter-spacing:.05em; color:var(--muted); font-weight:600; }
+#settingsSheet #nativeTools .catalog-label { margin-top:6px; }
+.catalog-heading .catalog-tag {
+  flex:none; padding:2px 6px; border-radius:5px; background:var(--panel-2); color:var(--muted);
+  font-size:.7rem; line-height:1.5; font-weight:500; white-space:nowrap; text-decoration:none;
+}
+.catalog-heading a.catalog-tag[data-mcp]::before {
+  content:""; display:inline-block; width:1em; height:1em; vertical-align:-.13em; margin-right:.32em;
+  background:currentColor; mask:url("../plugins/icons/github.svg") center/contain no-repeat;
+}
+.catalog-heading a.catalog-tag:is(:hover,:focus-visible) { color:var(--text); text-decoration:underline; }
+@media (max-width:480px) {
+  #settingsSheet .catalog-card .catalog-heading { gap:5px; }
+  .catalog-card { column-gap:6px; }
+}
+.catalog-card:has(+ .catalog-card)::after { opacity:.45; }
+.catalog-card:last-child::after { display:none; }

@@ -35,7 +35,8 @@ async function readWorkspaceHarnesses() {
 function catalogGroup(item) {
   if (item.kind === 'harness' || item.kind === 'agent' || item.id === mikaId) return 'agent';
   if (item.kind === 'device' || item.id === 'pen-annotation') return 'interaction';
-  return 'tools';
+  if (item.kind === 'privacy') return 'privacy';
+  return 'native';
 }
 
 function mikaSettings(change = {action:'status'}) {
@@ -52,6 +53,7 @@ function mikaSettings(change = {action:'status'}) {
 export function bindToolPlugins(section, research, desktop) {
   const groups = new Map(Array.from(section.querySelectorAll('[data-catalog-group]'),
     group => [group.dataset.catalogGroup, group]));
+  for (const key of ['native','privacy']) groups.set(key, section.querySelector('#'+key+'Tools'));
   const message = section.querySelector('[data-plugin-status]');
   const retry = section.querySelector('[data-retry-plugins]');
   const desktopPanel = desktop && window.chrome?.webview;
@@ -110,6 +112,13 @@ export function bindToolPlugins(section, research, desktop) {
     return [...catalog.values()];
   }
 
+  const vectorMarks = new Set(['github','tailscale','mcp-xhs','mcp-rss','mcp-outlook','mcp-demo','card','block-private','redact-private','pen-input','pen-annotation']);
+  const repositories = new Map([
+    ['mcp-xhs','xpzouying/xiaohongshu-mcp'], ['mcp-outlook','Softeria/ms-365-mcp-server'],
+    ['mcp-rss','sansan0/TrendRadar'], ['mcp-demo','modelcontextprotocol/servers/tree/main/src/everything'],
+    ['tailscale','tailscale/tailscale'], ['mika-phone','wangzan101/Mika'], ['card','mindtravel/Reduction/tree/beta/plugin/standard/cards'],
+    ['eyetrax','ck-zhang/eyetrax'], ['eyegestures','NativeSensors/EyeGestures'], ['webgazer','brownhci/WebGazer']
+  ]);
   const officialMarks = new Set(['zhihu', 'arxiv', 'alphaxiv']);
 
   function makeMikaConnection(info, row) {
@@ -258,12 +267,26 @@ export function bindToolPlugins(section, research, desktop) {
       info.append(title,description);
       card.append(info);
     }
-    if (officialMarks.has(item.id) && icon.tagName !== 'IMG') {
+    if ((vectorMarks.has(item.id) || officialMarks.has(item.id)) && icon.tagName !== 'IMG') {
       const image = element('img', 'catalog-icon catalog-brand');
-      image.src = new URL('../../../plugins/icons/' + item.id + '.png', import.meta.url).href;
+      image.onerror = () => { icon.textContent = item.mark; image.replaceWith(icon); };
+      image.src = new URL('../../../plugins/icons/' + item.id + (vectorMarks.has(item.id) ? '.svg' : '.png'), import.meta.url).href;
       image.alt = '';
       icon.replaceWith(image);
-      icon = image;
+    }
+    const repository = !item.package && repositories.get(item.id);
+    if (repository || item.mcp) {
+      const tag = element(repository ? 'a' : 'span', 'catalog-tag', item.mcp ? 'MCP' : 'GitHub');
+      if (item.mcp) tag.dataset.mcp = '';
+      if (repository) {
+        tag.href = 'https://github.com/' + repository;
+        tag.target = '_blank';
+        tag.rel = 'noopener noreferrer';
+        tag.title = item.name + ' · GitHub';
+        tag.setAttribute('aria-label', tag.title);
+        tag.append(' ↗');
+      }
+      heading.after(tag);
     }
     card.dataset.toolPlugin = item.id;
     card.dataset.kind = item.kind;
@@ -408,12 +431,12 @@ export function bindToolPlugins(section, research, desktop) {
     const current = new Set();
     for (const item of entries) {
       let row = rows.get(item.id);
-      const revision = [item.kind,item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
+      const revision = [item.kind,Boolean(item.mcp),item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
         Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability)].join('|');
       if (row && revision !== row.revision) { row.card.remove(); rows.delete(item.id); row = null; }
       row ??= makeRow(item);
       row.revision = revision;
-      row.heading.textContent = item.name;
+      row.heading.textContent = item.id === 'mcp-demo' ? '回声测试' : item.name;
       if (row.availability) row.availability.textContent = item.availability;
       let description = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
       if (item.kind === 'privacy') description += ' 所选规则随个人库同步。';

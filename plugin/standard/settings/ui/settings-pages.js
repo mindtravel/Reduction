@@ -25,14 +25,18 @@ plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
 </section>
 <section class="catalog-group" id="toolPlugins" data-catalog-group="tools" aria-labelledby="pluginsTools">
   <p data-phone-plugins hidden>桌面工具由配对电脑管理。</p>
-  <section class="catalog-card">
-    <details class="catalog-info"><summary class="catalog-heading">
-      <span class="catalog-icon catalog-paper" aria-hidden="true"></span><h3>PaperHelper</h3>
-    </summary><p class="catalog-description">将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p></details>
-    <div class="catalog-actions"><button type="button" class="catalog-action" data-import-paper>导入论文目录</button></div>
-    <input type="file" webkitdirectory multiple hidden data-paper-files>
-    <p role="status" data-import-status></p><a data-open-paper hidden>打开卡片</a>
+  <section id="nativeTools" aria-label="常用工具">
+    <h3 class="catalog-label">常用工具</h3>
+    <section class="catalog-card">
+      <details class="catalog-info"><summary class="catalog-heading">
+        <span class="catalog-icon catalog-paper" aria-hidden="true"></span><h3>PaperHelper</h3><a class="catalog-tag" href="https://github.com/csdiyfree/PaperHelper" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </summary><p class="catalog-description">将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p></details>
+      <div class="catalog-actions"><button type="button" class="catalog-action" data-import-paper>导入论文目录</button></div>
+      <input type="file" webkitdirectory multiple hidden data-paper-files>
+      <p role="status" data-import-status></p><a data-open-paper hidden>打开卡片</a>
+    </section>
   </section>
+  <section id="privacyTools" aria-label="导出隐私"><h3 class="catalog-label">导出隐私</h3></section>
 </section>
 <section class="catalog-group" id="agentPlugins" data-catalog-group="agent" aria-labelledby="pluginsAgent"></section>
 <p data-plugin-status role="status"></p>
@@ -50,7 +54,7 @@ authors.innerHTML=`<h2><a href="https://github.com/mindtravel/Reduction" target=
 plugins.querySelector('[data-windows-microphones]').before(general.querySelector('#skinPlugin'));
 const research=general.querySelector('#researchSettings');
 const desktop=document.documentElement.classList.contains('desktop-client');
-if(desktop && research)plugins.querySelector('[data-catalog-group="tools"]').append(research);
+if(desktop && research)plugins.querySelector('#nativeTools').append(research);
 const catalogGroups=plugins.querySelectorAll('[data-catalog-group]');
 plugins.querySelector('.catalog-switch').onchange=event=>{
   const selected = event.target.value;
