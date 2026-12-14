@@ -69,7 +69,9 @@ android {
         // The installed app's identity. Changing it would make Android treat this as a different app:
         // no update in place, settings and cards left behind.
         applicationId = "com.mindtravel.deepseekassistant"
-        testInstrumentationRunner = "com.mindtravel.reduction.platform.android.CardRenderInstrumentation"
+        testInstrumentationRunner = if (providers.gradleProperty("manualInputSmoke").orNull == "true")
+            "com.mindtravel.reduction.platform.android.ManualInputInstrumentation"
+        else "com.mindtravel.reduction.platform.android.CardRenderInstrumentation"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode

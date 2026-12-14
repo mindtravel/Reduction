@@ -185,7 +185,7 @@ class LibrarySettings(private val store: PersonalStore,
                 val originalRoles = original.roleModels.toJson()
                 val nextRoles = proposed.roleModels.toJson()
                 checkContext(context, roleNames.filter {
-                    !originalRoles.getJSONObject(it).similar(nextRoles.getJSONObject(it))
+                    !sameSettingsValue(originalRoles.getJSONObject(it), nextRoles.getJSONObject(it))
                 })
             }
             beforeCommit(current)
@@ -255,7 +255,7 @@ class LibrarySettings(private val store: PersonalStore,
         val prefs = preferences()
         val beforeRoles = current.roleModels.toJson()
         val nextRoles = next.roleModels.toJson()
-        for (name in roleNames) if (!beforeRoles.getJSONObject(name).similar(nextRoles.getJSONObject(name))) {
+        for (name in roleNames) if (!sameSettingsValue(beforeRoles.getJSONObject(name), nextRoles.getJSONObject(name))) {
             val status = modelSettings.status(name)
             if (status.conflictIds.isNotEmpty()) throw SettingsEdit.UnresolvedModelConflict()
             modelSettings.write(name, nextRoles.getJSONObject(name), status.revision)
@@ -351,7 +351,10 @@ class LibrarySettings(private val store: PersonalStore,
                 configurationBoundary("published")
                 store.transaction {
                     val current=JSONObject(meta("plugin.configuration.outbox.v1") ?: "{}")
-                    if(current.optJSONArray(operation)?.similar(events)==true) { current.remove(operation);setMeta("plugin.configuration.outbox.v1",current.toString()) }
+                    if (sameSettingsValue(current.optJSONArray(operation), events)) {
+                        current.remove(operation)
+                        setMeta("plugin.configuration.outbox.v1", current.toString())
+                    }
                 };sent++
             };sent
         } catch(_:Exception) { 0 }
@@ -370,6 +373,10 @@ class LibrarySettings(private val store: PersonalStore,
         check(delivery.getString("eventId")==request.getString("eventId") && delivery.getJSONObject("dataRef").getString("sha256")==request.getJSONObject("dataRef").getString("sha256"))
         JSONObject().put("verified",true).put("evidence",JSONObject(receipt.toString()).put("source","immutable_personal_transaction_receipt").put("historicalVersion",true))
     } }.getOrElse { JSONObject().put("verified",false).put("reason",it.javaClass.simpleName) }
+    // Android's platform JSON classes lack the desktop library's similar() methods.
+    private fun sameSettingsValue(left: Any?, right: Any?) =
+        PluginConfigurationReceipts.canonical(left) == PluginConfigurationReceipts.canonical(right)
+
     private fun configurationHash(value: JSONObject)=PluginConfigurationReceipts.digest(PluginConfigurationReceipts.canonical(value).toByteArray(Charsets.UTF_8))
 
 }

@@ -77,3 +77,9 @@ stateDiagram-v2
 ```
 
 读取输入协调器里的实际持有人、录音帧许可和硬件释放回执。MI04 拒绝抢占，不排队复活已拒绝的请求。MI06 关闭失败的那次申请，不允许跳过录音权限检查。音乐播放期间不启用耳机通话模式。蓝牙音质由真机验收，模拟状态不证明耳机音质。
+
+### 在隔离模拟器验证
+
+MI01 的前置步骤也要在 Android 上运行。保存唤醒选项曾调用桌面 JSON 库才有的 `similar`，导致 Android 在保存时抛出 `NoSuchMethodError`。设置与插件回执现在使用同一套规范化比较。
+
+在全新、已授权麦克风的调试模拟器上使用 `./gradlew :platform:android:assembleDebug :platform:android:assembleDebugAndroidTest -PmanualInputSmoke=true`，安装两个调试 APK。运行 `adb shell am instrument -w com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.platform.android.ManualInputInstrumentation`。测试切换唤醒设置并回读，单独录音一次，再用真实音频输入模拟后台监听，连续三次交给手动录音并取回，确认最后没有活跃录音。通过回执包含 `settingsRoundTrip=true`、`manual=true`、`handovers=3` 和 `released=true`。不启动关键词模型，不发送音频。
