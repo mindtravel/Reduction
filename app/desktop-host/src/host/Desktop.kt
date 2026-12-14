@@ -287,7 +287,8 @@ class Desktop(
     private val captures by lazy { CaptureCoordinator(audio?.let { microphone ->
         { microphone.openCapture(microphones?.captureInput()) }
     }, ::acceptCapture, realtime = realtimeVoice, streaming = streamingVoice,
-        yieldOutput = { speech.stop(notify = false) }) }
+        yieldOutput = { speech.stop(notify = false) },
+        onRecordingChanged = { owner, active -> if (owner == CaptureOwner.Pet) page.onPointerHold(active) }) }
     private val cues = SpokenCues(
         settingsRepository = voiceSettings,
         synthesizer = synthesizer,

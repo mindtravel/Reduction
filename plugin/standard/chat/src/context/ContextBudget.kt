@@ -14,14 +14,85 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** What the pointer was over when the user sent a message. The model gets it beside the user's own words. */
+internal data class PointerContext(
+    val cardId: String, val cardName: String, val kind: String,
+    val text: String? = null, val row: Int? = null, val column: Int? = null,
+    val rowLabel: String? = null, val columnLabel: String? = null, val page: Int? = null
+) {
+    init {
+        require(cardId.isNotBlank() && cardId.length <= 200)
+        require(cardName.isNotBlank() && cardName.length <= 260)
+        require(kind in KINDS)
+        require(text == null || text.length <= 8_000)
+        require(rowLabel == null || rowLabel.length <= 1_000)
+        require(columnLabel == null || columnLabel.length <= 1_000)
+        require(row == null || row > 0)
+        require(column == null || column > 0)
+        require(page == null || page > 0)
+        if (kind == "table-cell") require(row != null && column != null)
+        if (kind == "pdf-page" || kind == "slide-page") require(page != null)
+    }
+
+    fun toJson(): JSONObject = JSONObject().put("cardId", cardId).put("cardName", cardName).put("kind", kind).apply {
+        text?.let { put("text", it) }
+        row?.let { put("row", it) }
+        column?.let { put("column", it) }
+        rowLabel?.let { put("rowLabel", it) }
+        columnLabel?.let { put("columnLabel", it) }
+        page?.let { put("page", it) }
+    }
+
+    companion object {
+        private const val MAX_JSON = 20_000
+        private val KINDS = setOf("heading", "paragraph", "list-item", "table", "table-cell", "chart", "image", "audio", "video", "pdf-page", "slide-page")
+        private val KEYS = setOf("cardId", "cardName", "kind", "text", "row", "column", "rowLabel", "columnLabel", "page")
+        fun parse(raw: String?): PointerContext? {
+            val source = raw?.trim().orEmpty()
+            if (source.isEmpty()) return null
+            require(source.length <= MAX_JSON) { "鼠标上下文过长" }
+            val json = JSONObject(source)
+            require(json.keys().asSequence().all { it in KEYS }) { "鼠标上下文字段无效" }
+            fun string(key: String, max: Int): String? {
+                if (!json.has(key) || json.isNull(key)) return null
+                return json.get(key).let { value ->
+                    require(value is String) { "鼠标上下文字段类型无效：$key" }
+                    value.also { require(it.length <= max) { "鼠标上下文过长：$key" } }
+                }
+            }
+            fun number(key: String): Int? {
+                if (!json.has(key) || json.isNull(key)) return null
+                return json.get(key).let { value ->
+                    require(value is Int) { "鼠标上下文字段类型无效：$key" }
+                    value
+                }
+            }
+            return PointerContext(
+                cardId = requireNotNull(string("cardId", 200)) { "鼠标上下文缺少卡片" },
+                cardName = requireNotNull(string("cardName", 260)) { "鼠标上下文缺少卡片名称" },
+                kind = requireNotNull(string("kind", 40)) { "鼠标上下文缺少块类型" },
+                text = string("text", 8_000),
+                row = number("row"), column = number("column"),
+                rowLabel = string("rowLabel", 1_000), columnLabel = string("columnLabel", 1_000),
+                page = number("page")
+            )
+        }
+    }
+}
+
 /** A persisted conversation line. Tool calls and their results live only in ChatSession. */
 internal data class ContextLine(
     val id: String, val role: Role, val content: String, val at: Long,
     val images: List<ChatImage> = emptyList(), val shown:String? = null,
     val attachmentManifest: Lazy<String>? = null, val authoredText: String? = null,
-    val speech: String? = null, val spoken: String? = null
+    val speech: String? = null, val spoken: String? = null,
+    val pointerContext: PointerContext? = null
 ) {
-    val modelContent: String get() = attachmentManifest?.let { content + "\n\n" + it.value } ?: content
+    val modelContent: String get() = buildString {
+        append(content)
+        attachmentManifest?.let { append("\n\n").append(it.value) }
+        pointerContext?.let { append("\n\n用户此刻鼠标所指：\n").append(it.toJson()) }
+    }
     val namedCardText: String get() = authoredText ?: shown ?: content
     @Volatile private var encoded: IntArray? = null
     fun textTokens(checkActive: () -> Unit) = encoded ?: DeepSeekTokenizer.encode(modelContent, checkActive).also { encoded = it }

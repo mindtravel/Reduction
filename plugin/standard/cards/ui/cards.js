@@ -15,7 +15,7 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { planMerge } from './merge.js';
-import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue, runCardWrite } from './card-write.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -127,6 +127,7 @@ function refreshWindow(name, target) {
   const previous = target.querySelector('iframe')?.contentDocument?.scrollingElement?.scrollTop || 0;
   mountHtml(target, text, doc => {
     if (doc.scrollingElement) doc.scrollingElement.scrollTop = previous;
+    bindCardPointer(doc, name, target);
     mountCardPdfs(doc,{host:target});
     doc.addEventListener('click', event => {
       const link=event.target.closest('a');
@@ -445,6 +446,7 @@ function enter(event) {
 function startEditing() { if (pageMode.state === 'edit') render(); else enter(CARD_PAGE_EVENTS.startEdit); }
 function render() {
   const mode = pageMode.state;
+  if (!ui.cardPaneActive() || mode !== 'read') { clearPointerContext(); clearEditNotice(); }
   if (mode === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
   // An open card takes the place of the list under the tabs; the tabs, and the way back to speech, stay.
   // On a computer the same card sits in its own pane while the conversation stays in the other.
@@ -512,6 +514,10 @@ function renderOpenCard(options = {}) {
     frame.contentDocument.dispatchEvent(new Event('card-suggestions-changed'));
     return;
   }
+  clearEditNotice();
+  pendingCardChange = options.external && frame?.cardName === state.cardName &&
+    typeof frame.cardSource === 'string' && frame.cardSource !== text
+    ? {cardId: state.cardName, from: frame.cardSource} : null;
   const editor = createCardEditor(text);
   renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison);
 
@@ -623,6 +629,237 @@ function mountReadingBlocks(doc, target, pdfComparison) {
     } : null
   });
 }
+// What the pointer is over in a card: one structured fact reported to the host for every message.
+let pointerPayload = null, pointerElement = null, pointerDoc = null, pointerHoldActive = false, pointerLastSerialized = '';
+let pendingCardChange = null;
+let editNoticeCleanup = null;
+
+function cleanPointerText(element, limit = 4000) {
+  if (!element) return '';
+  const copy = element.cloneNode(true);
+  copy.querySelectorAll('[data-card-copy],button,input,select,textarea,.card-copy,.card-source-head,.card-text-format,.slide-bar,.pdf-options,.pdf-status').forEach(node => node.remove());
+  return String(copy.textContent || '').replace(/\s+/gu, ' ').trim().slice(0, limit);
+}
+
+function pointerCard(cardId, kind, fields = {}) {
+  const info = state.cards.find(card => card.id === cardId);
+  const payload = {cardId, cardName: info?.name || cardPath(cardId) || cardId, kind};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== null && value !== '') payload[key] = value;
+  }
+  return payload;
+}
+
+function pointerTableCell(cell) {
+  const row = cell.parentElement;
+  const table = cell.closest('table');
+  const rowNumber = row?.rowIndex >= 0 ? row.rowIndex + 1 : 1;
+  const columnNumber = cell.cellIndex + 1;
+  const rows = table ? [...table.rows] : [];
+  const header = rows[0];
+  const columnLabel = header && header !== row && header.cells[columnNumber - 1]
+    ? cleanPointerText(header.cells[columnNumber - 1], 1000) : '';
+  const rowLabel = row && row.cells.length > 1 && columnNumber > 1
+    ? cleanPointerText(row.cells[0], 1000) : '';
+  return {
+    row: rowNumber, column: columnNumber,
+    ...(rowLabel ? {rowLabel} : {}), ...(columnLabel ? {columnLabel} : {}),
+    text: cleanPointerText(cell)
+  };
+}
+
+function cardPointerAt(target, cardId) {
+  const element = target?.nodeType === 1 ? target : target?.parentElement;
+  if (!element) return null;
+  if (element.closest('button,input,select,textarea,.card-copy,.card-margin-notes,.card-text-format,.card-privacy-control,.card-source-head')) return null;
+  const pdf = element.closest('.card-inline-pdf');
+  if (pdf) {
+    const page = element.closest('.pdf-page');
+    if (!page) return null;
+    const title = cleanPointerText(pdf.querySelector(':scope > header strong'), 500);
+    return {payload: pointerCard(cardId, 'pdf-page', {page: Number(page.dataset.page) || 1, ...(title ? {text: title} : {})}), element: page};
+  }
+  const slide = element.closest('.slide-reader');
+  if (slide) {
+    const page = Number(slide.dataset.pointerPage || slide.querySelector('[data-slide-number]')?.value) || 1;
+    const text = cleanPointerText({textContent: slide.dataset.pointerText || ''}) || cleanPointerText(slide);
+    return {payload: pointerCard(cardId, 'slide-page', {page, ...(text ? {text} : {})}), element: slide};
+  }
+  const chartOutput = element.closest('.reduction-chart-output');
+  const chartTable = element.closest('table[data-chart]');
+  if (chartOutput || chartTable) {
+    const previous = chartOutput?.previousElementSibling;
+    const table = chartTable || (previous?.matches?.('table') ? previous : previous?.querySelector?.('table[data-chart]'));
+    const cell = chartTable ? element.closest('td,th') : null;
+    if (cell) return {payload: pointerCard(cardId, 'chart', pointerTableCell(cell)), element: chartOutput || chartTable || table || cell};
+    const caption = cleanPointerText(table?.querySelector(':scope > caption')) || cleanPointerText(chartOutput || table);
+    return {payload: pointerCard(cardId, 'chart', caption ? {text: caption} : {}), element: chartOutput || table || chartTable};
+  }
+  const table = element.closest('table');
+  if (table) {
+    const cell = element.closest('td,th');
+    if (cell) return {payload: pointerCard(cardId, 'table-cell', pointerTableCell(cell)), element: cell};
+    const text = cleanPointerText(table.querySelector(':scope > caption')) || cleanPointerText(table);
+    return {payload: pointerCard(cardId, 'table', text ? {text} : {}), element: table};
+  }
+  const media = element.closest('img,svg,audio,video');
+  if (media) {
+    const figure = media.closest('figure');
+    const caption = cleanPointerText(figure?.querySelector(':scope > figcaption')) ||
+      (media.getAttribute('alt') || '').trim().slice(0, 4000) || (media.getAttribute('title') || '').trim().slice(0, 4000);
+    const kind = media.localName === 'audio' ? 'audio' : media.localName === 'video' ? 'video' : 'image';
+    const unit = figure && figure.querySelectorAll('img,svg,audio,video').length === 1 ? figure : media;
+    return {payload: pointerCard(cardId, kind, caption ? {text: caption} : {}), element: unit};
+  }
+  const heading = element.closest('h1,h2,h3,h4,h5,h6');
+  if (heading) {
+    const text = cleanPointerText(heading);
+    return {payload: pointerCard(cardId, 'heading', text ? {text} : {}), element: heading};
+  }
+  const item = element.closest('li');
+  if (item) {
+    const text = cleanPointerText(item);
+    return {payload: pointerCard(cardId, 'list-item', text ? {text} : {}), element: item};
+  }
+  const block = element.closest('p,blockquote,dd,dt,figcaption,pre,aside');
+  if (block) {
+    const text = cleanPointerText(block);
+    return {payload: pointerCard(cardId, 'paragraph', text ? {text} : {}), element: block};
+  }
+  return null;
+}
+
+function setPointerHighlight() {
+  if (pointerElement?.isConnected) pointerElement.classList.toggle('card-pointer-target', pointerHoldActive);
+}
+
+function publishPointer(hit, doc) {
+  const payload = hit?.payload || null;
+  if (!payload) {
+    if (!pointerPayload) return;
+    pointerElement?.classList.remove('card-pointer-target');
+    pointerPayload = null; pointerElement = null; pointerDoc = null;
+    if (pointerLastSerialized !== '') {
+      pointerLastSerialized = '';
+      callBridge('setPointerContext', '');
+    }
+    return;
+  }
+  if (pointerElement && pointerElement !== hit.element) pointerElement.classList.remove('card-pointer-target');
+  pointerPayload = payload; pointerElement = hit.element; pointerDoc = doc;
+  setPointerHighlight();
+  const serialized = JSON.stringify(payload);
+  if (serialized !== pointerLastSerialized) {
+    pointerLastSerialized = serialized;
+    callBridge('setPointerContext', serialized);
+  }
+}
+
+function clearPointerContext() {
+  publishPointer(null, null);
+}
+
+function bindCardPointer(doc, cardId, target) {
+  const update = event => {
+    if (event.pointerType === 'touch') return;
+    const hit = cardPointerAt(event.target, cardId);
+    publishPointer(hit, doc);
+  };
+  doc.addEventListener('pointermove', update, {passive: true});
+  doc.addEventListener('mouseover', update, {passive: true});
+  doc.addEventListener('mouseleave', () => { if (pointerDoc === doc) clearPointerContext(); });
+  doc.addEventListener('mouseout', event => { if (!event.relatedTarget && pointerDoc === doc) clearPointerContext(); });
+  doc.defaultView?.addEventListener('pagehide', () => { if (pointerDoc === doc) clearPointerContext(); }, {once: true});
+}
+
+function clearEditNotice() {
+  const dispose = editNoticeCleanup;
+  editNoticeCleanup = null;
+  if (dispose) dispose();
+}
+
+function changedTopLevelBlocks(from, to) {
+  const oldBlocks = [...new DOMParser().parseFromString(from, 'text/html').body.children];
+  const newBlocks = [...new DOMParser().parseFromString(to, 'text/html').body.children];
+  if (!oldBlocks.length || !newBlocks.length) return [];
+  const signature = node => {
+    let target = node;
+    if (target.matches?.('.text-table-scroll,.card-copy-wrap')) {
+      const inner = [...target.children].find(child => !child.matches?.('button,[data-card-copy]'));
+      if (inner) target = inner;
+    }
+    const copy = target.cloneNode(true);
+    copy.querySelectorAll('[data-card-copy],button,.card-copy,.card-source-head,.card-text-format,.card-margin-notes,.card-privacy-control').forEach(el => el.remove());
+    return copy.localName + '|' + (copy.textContent || '').replace(/\s+/gu, ' ').trim();
+  };
+  if (oldBlocks.length === newBlocks.length) {
+    const changed = [];
+    for (let i = 0; i < oldBlocks.length; i++) if (signature(oldBlocks[i]) !== signature(newBlocks[i])) changed.push(i);
+    return changed;
+  }
+  let prefix = 0;
+  while (prefix < oldBlocks.length && prefix < newBlocks.length && signature(oldBlocks[prefix]) === signature(newBlocks[prefix])) prefix++;
+  let suffix = 0;
+  while (suffix < oldBlocks.length - prefix && suffix < newBlocks.length - prefix &&
+    signature(oldBlocks[oldBlocks.length - 1 - suffix]) === signature(newBlocks[newBlocks.length - 1 - suffix])) suffix++;
+  return Array.from({length: newBlocks.length - prefix - suffix}, (_, i) => prefix + i);
+}
+
+function showExternalChangeNotice(doc, cardId, previous) {
+  clearEditNotice();
+  const changed = changedTopLevelBlocks(previous, doc.documentElement.outerHTML);
+  const elements = changed.map(index => doc.body.children[index]).filter(Boolean);
+  if (!elements.length) return;
+  for (const element of elements) element.classList.add('card-edit-just-changed');
+  const first = elements[0];
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = 'card-privacy-control card-edit-undo';
+  button.textContent = '撤销';
+  const place = () => {
+    const rect = first.getBoundingClientRect();
+    const width = doc.documentElement.clientWidth || 600;
+    button.style.top = Math.max(4, rect.top) + 'px';
+    button.style.left = Math.max(4, Math.min(rect.right - 48, width - 64)) + 'px';
+  };
+  place();
+  doc.body.append(button);
+  doc.defaultView?.addEventListener('scroll', place, true);
+  let timer;
+  const dispose = () => {
+    clearTimeout(timer);
+    doc.defaultView?.removeEventListener('scroll', place, true);
+    for (const element of elements) element.classList.remove('card-edit-just-changed');
+    button.remove();
+  };
+  timer = setTimeout(() => { if (editNoticeCleanup === dispose) clearEditNotice(); }, 6000);
+  editNoticeCleanup = dispose;
+  button.onclick = () => {
+    const snapshot = readEditorSnapshot(cardId);
+    if (!snapshot) { ui.toast('卡片已变化，请重试'); return; }
+    const result = runCardWrite('card-undo:' + cardId + ':' + snapshot.revision,
+      {action: 'save', cardId, revision: snapshot.revision, content: previous}, snapshot.scope);
+    if (result.status !== 'saved' && result.status !== 'saved-move-rejected') {
+      ui.toast('撤销未完成，请重试');
+      return;
+    }
+    clearEditNotice();
+    state.cardTexts[cardId] = previous;
+    if (state.cardName === cardId && pageMode.state === 'read') renderOpenCard();
+  };
+}
+
+window.addEventListener('reduction-pointer-hold', event => {
+  pointerHoldActive = Boolean(event.detail);
+  if (!pointerHoldActive) pointerElement?.classList.remove('card-pointer-target');
+  setPointerHighlight();
+});
+document.addEventListener('pointermove', event => {
+  if (pointerDoc && !(event.target instanceof HTMLIFrameElement)) clearPointerContext();
+}, {capture: true, passive: true});
+window.addEventListener('pagehide', clearPointerContext);
+callBridge('setPointerContext', '');
+
 let htmlEditor = null;
 const suggestionsButton = document.getElementById('cardSuggestions');
 const presentCard = document.getElementById('cardPresent');
@@ -666,6 +903,14 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pd
       } else browseAdjacentCard(event);
     });
     mountReadingBlocks(doc,pane,pdfComparison);
+    if (target === ui.els.cardBody) {
+      bindCardPointer(doc, card, target);
+      if (pendingCardChange && pendingCardChange.cardId === card) {
+        const change = pendingCardChange;
+        pendingCardChange = null;
+        showExternalChangeNotice(doc, card, change.from);
+      }
+    }
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
       const pdfLink = event.target.closest('section[data-pdf-group] a[data-asset]');
@@ -958,7 +1203,7 @@ function refreshOpenCard() {
     return;
   }
   if (pageMode.state === 'read') {
-    if (exists(state.cardName)) renderOpenCard();
+    if (exists(state.cardName)) renderOpenCard({ external: true });
     else enter(CARD_PAGE_EVENTS.close);
   }
   if (pageMode.state === 'edit' && exists(state.cardName)) {
@@ -1076,6 +1321,9 @@ export function openDocument(reference, options = {}) {
     ui.toast('找不到这张卡片');
     return false;
   }
+  clearPointerContext();
+  clearEditNotice();
+  pendingCardChange = null;
   state.cardName = name;
   if (name === PLAN_CARD) syncMemoView();
   if (name !== PLAN_CARD && !Object.prototype.hasOwnProperty.call(state.cardTexts, name)) syncCardText(name);

@@ -107,7 +107,7 @@ object PersonalWire {
                 checked(row, { PersonalRows.memo(id, row) }, PersonalRows::encode)
             },
             messages = records(obj.getJSONArray("messages"), ::MessageId) { id, row ->
-                checked(row, { PersonalRows.message(id, row, attachments(row.getJSONArray(3))) }, ::message)
+                checked(row, { PersonalRows.message(id, row, attachments(row.getJSONArray(4))) }, ::message)
             },
             suggestions = records(obj.getJSONArray("suggestions"), ::SuggestionId) { id, row ->
                 checked(row, { PersonalRows.suggestion(id, row) }, PersonalRows::encode)

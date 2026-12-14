@@ -33,9 +33,11 @@ internal object PersonalRows {
         row.optionalString(2), row.getBoolean(3), row.getLong(4), row.getLong(5), row.getLong(6),
         if (row.length() > 7) row.optionalString(7) else null)
 
-    fun encode(row: PersonalMessage) = array(row.role, row.content, row.at)
+    fun encode(row: PersonalMessage) = array(row.role, row.content, row.at, row.pointerContext)
     fun message(id: MessageId, row: JSONArray, attachments: List<AttachmentRef>) =
-        PersonalMessage(id, row.getString(0), row.getString(1), row.getLong(2), attachments)
+        require(row.length() in 4..5) { "Invalid message row" }.let {
+            PersonalMessage(id, row.getString(0), row.getString(1), row.getLong(2), attachments, row.optionalString(3))
+        }
 
     fun encode(row: CardSuggestion) = array(row.cardId.value, row.quote, row.before, row.after, row.note, row.resolved, row.updated)
     fun suggestion(id: SuggestionId, row: JSONArray) = CardSuggestion(id, CardId(row.getString(0)), row.getString(1),

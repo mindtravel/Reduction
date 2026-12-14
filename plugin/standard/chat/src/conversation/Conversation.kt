@@ -22,6 +22,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.V
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextLine
+import com.mindtravel.reduction.plugin.standard.chat.context.PointerContext
 import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
@@ -55,6 +56,7 @@ class Conversation(
     private val diagnosticNotificationSource: () -> String? = { null }
 ) {
     private val lines = ArrayList<ContextLine>()
+    private var livePointerContext: PointerContext? = null
     private val budget = ContextBudget()
     private var clearedAt = 0L
     private var previous: ContextBudget.Snapshot? = null
@@ -106,9 +108,12 @@ class Conversation(
             val files = item.attachments.takeIf { it.isNotEmpty() }?.let {
                 history.attachmentManifest(DispatchOrigin(item.id,item.at,it))
             }
+            val pointer = runCatching { PointerContext.parse(item.pointerContext) }.onFailure {
+                Logs.add("Saved pointer context unreadable: ${it.message}")
+            }.getOrNull()
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
                 attachmentManifest = files, authoredText = item.authoredText, speech = item.speech,
-                spoken = item.spoken)
+                spoken = item.spoken, pointerContext = pointer)
         }
         lines.addAll(restoredLines)
         workspaceDeliveryReceipts.addAll(restoredReceipts)
@@ -187,7 +192,8 @@ class Conversation(
         if (skill != null && !skill.authorized()) { diagnostics.rejected(lineId, "authorization_changed"); return false }
         val names = uploads.map { it.name }
         val authored = if (names.isEmpty()) null else ChatUpload.authoredText(shown, names)
-        val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if (shown != text) shown else null, authoredText = authored)
+        val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if (shown != text) shown else null, authoredText = authored,
+            pointerContext = livePointerContext)
         val inputEvents = diagnostics.prepared(lineId, "conversation.input.persisted",
             JSONObject().put("text", text).put("shown", shown).put("messageId", lineId)
                 .put("attachments", JSONArray(uploads.mapNotNull { submittedDiagnostic?.blob(it.bytes, it.mime, it.name) })),
@@ -225,6 +231,17 @@ class Conversation(
             return true
         }
         return reply(id, settings, lines.toList(), shown.trim().ifEmpty { text }, skill = skill)
+    }
+
+    /** The page reports what the pointer is over; every submission attaches this one snapshot. */
+    @Synchronized
+    fun setPointerContext(raw: String) {
+        livePointerContext = try {
+            PointerContext.parse(raw)
+        } catch (error: Exception) {
+            Logs.add("Pointer context rejected: ${error.message}")
+            null
+        }
     }
 
     /** Includes accepted submissions, queued requests and replies still being spoken. */
@@ -736,7 +753,8 @@ class Conversation(
             }
             HistoryRepository.Entry(line.id, if (line.role == Role.USER) "user" else "assistant", line.content,
                 line.at, shown = line.shown, originals = originals,
-                speech = line.speech, spoken = line.spoken)
+                speech = line.speech, spoken = line.spoken,
+                pointerContext = line.pointerContext?.toJson()?.toString())
         }, clearTime, receipts.toSet())
 
     /** JSON is only the host-to-Web transcript format; storage uses typed snapshots. */
@@ -746,6 +764,7 @@ class Conversation(
             .put("content", line.shown ?: line.content).apply {
                 line.speech?.let { put("speech", it) }
                 line.spoken?.let { put("spoken", it) }
+                line.pointerContext?.let { put("pointer", it.toJson()) }
                 val cards = cardLinks(line)
                 if (cards.isNotEmpty()) put("cards", JSONArray(cards.map {
                     JSONObject().put("title", it.title).put("href", it.href)

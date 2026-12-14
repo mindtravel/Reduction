@@ -45,6 +45,7 @@ export const events = {
     onPcInfo: ['string', 'string'],
     onPcStatus: ['string', 'string'],
     onPcError: ['string', 'string'],
+    onPointerHold: ['boolean'],
     onError: ['string', 'string'],
 };
 export function bindNativeEvents(handlers) {
