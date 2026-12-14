@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -260,7 +259,11 @@ func (s *relayService) handleTunnelFrame(t *relayTunnel, frame tunnelFrame) erro
 			}
 		}
 	case "allow":
-		if err := s.db.allowPhone(frame.Credential, frame.Phone); err != nil {
+		if frame.Credential == "" && frame.Phone == "" {
+			if err := s.db.clearPhones(); err != nil {
+				log.Printf("relay allow clear rejected: %v", err)
+			}
+		} else if err := s.db.allowPhone(frame.Credential, frame.Phone); err != nil {
 			log.Printf("relay allow rejected: %v", err)
 		}
 		if frame.ID != "" {

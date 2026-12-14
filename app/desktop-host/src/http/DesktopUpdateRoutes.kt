@@ -74,8 +74,7 @@ class DesktopUpdateRoutes(
             if (!file.isFile || file.canonicalFile.parentFile != directory.canonicalFile) return json(404, "{}")
             files.put(JSONObject().put("name", name).put("size", file.length()).put("sha256", hash))
         }
-        val body = JSONObject(manifest.toString()).put("files", files)
-        body.put("signature", pair.signManifest(body))
+        val body = pair.manifestSigned(JSONObject(manifest.toString()).put("files", files))
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
         val replyHeaders = mapOf(
             "Content-Type" to "application/json; charset=utf-8",

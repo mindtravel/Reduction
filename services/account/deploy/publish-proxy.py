@@ -32,6 +32,9 @@ def render_account(old):
     check(old.count(anchor) == 1, "Ambiguous account site")
     if fragment in old:
         return old
+    legacy_fragment = b"\n".join(fragment.splitlines()[:-5]) + b"\n"
+    if old.count(legacy_fragment) == 1:
+        return old.replace(legacy_fragment, fragment, 1)
     check(all(path.encode() not in old for path in account_paths), "Unrecognized existing account routes")
     return old.replace(anchor, anchor + fragment, 1)
 
@@ -72,8 +75,8 @@ def verify_account(previous, proposed, previous_path, proposed_path):
 
 
 def publish(expected_hash, evidence, dry_run=False, *, backend=None):
-    with local.open("http://127.0.0.1:18794/Reduction/account/healthz", timeout=5) as response:
-        check(response.status == 200, "Account health failed")
+    with local.open("http://127.0.0.1:18794/Reduction/relay/healthz", timeout=5) as response:
+        check(response.status == 200, "Relay health failed")
     return ConfigTransaction(config, lock, backend).run(
         expected_hash, render_account, verify_account, evidence, validate_only=dry_run)
 

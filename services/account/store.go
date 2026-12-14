@@ -55,21 +55,55 @@ func (s *store) read(fn func(*bolt.Tx) error) error  { return s.transaction(fals
 func (s *store) write(fn func(*bolt.Tx) error) error { return s.transaction(true, fn) }
 
 // allowPhone stores only the re-digest of the credential the desktop derived from the pairing key.
+// A desktop has one paired phone, so its announcement replaces the previous allowance.
 func (s *store) allowPhone(credential, phone string) error {
 	if !validToken(credential) || len(phone) != 64 {
 		return errors.New("invalid phone credential")
 	}
 	return s.write(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte(bucketPhones)).Put([]byte(digest(credential)), []byte(phone))
+		b := tx.Bucket([]byte(bucketPhones))
+		keys := [][]byte{}
+		if err := b.ForEach(func(key, _ []byte) error {
+			keys = append(keys, append([]byte(nil), key...))
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err := b.Delete(key); err != nil {
+				return err
+			}
+		}
+		return b.Put([]byte(digest(credential)), []byte(digest(phone)))
+	})
+}
+
+func (s *store) clearPhones() error {
+	return s.write(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucketPhones))
+		keys := [][]byte{}
+		if err := b.ForEach(func(key, _ []byte) error {
+			keys = append(keys, append([]byte(nil), key...))
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if err := b.Delete(key); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
 func (s *store) revokePhone(phone string) error {
+	target := digest(phone)
 	return s.write(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(bucketPhones))
 		keys := []string{}
 		if err := b.ForEach(func(key, value []byte) error {
-			if string(value) == phone {
+			if string(value) == target {
 				keys = append(keys, string(key))
 			}
 			return nil

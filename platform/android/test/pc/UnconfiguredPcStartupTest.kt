@@ -53,7 +53,7 @@ class UnconfiguredPcStartupTest {
                     TestEventSink(events), scope,
                     { _, _ -> error("Startup must not probe a relay") },
                     configuredProfile = { gateway.profile(profile) },
-                    cloudSelected = { gateway.profile(profile) == ComputerGateway.PROFILE },
+                    relaySelected = { gateway.profile(profile) == ComputerGateway.PROFILE },
                     clock = { 0L }, ioDispatcher = Dispatchers.Unconfined)
                 try {
                     controller.connectSaved()

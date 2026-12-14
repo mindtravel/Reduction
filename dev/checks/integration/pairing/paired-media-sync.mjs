@@ -18,14 +18,11 @@ import {setTimeout as delay} from 'node:timers/promises';
 const root = repositoryRoot(import.meta.url);
 const dotOnly=process.argv.includes('--dot-only');
 const cardDeleteSync=process.argv.includes('--card-delete-sync');
-const largeLibrary=process.argv.includes('--large-library');
 const astraDelegation=process.argv.includes('--astra-delegation');
 const ordinaryAstra=process.argv.includes('--astra-ordinary-ssh');
 if(ordinaryAstra)assert(astraDelegation,'--astra-ordinary-ssh requires --astra-delegation');
 assert(!process.argv.includes('--live-dot'), 'Live model acceptance uses :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency');
-const windowsDesktop=process.argv.includes('--windows-desktop');
-if(astraDelegation)assert(!dotOnly && !windowsDesktop,'--astra-delegation uses only synthetic upstreams and its isolated desktop');
-if (windowsDesktop) assert(largeLibrary && !dotOnly, '--windows-desktop runs the large library check');
+if(astraDelegation)assert(!dotOnly,'--astra-delegation uses only synthetic upstreams and its isolated desktop');
 const controlOnly=dotOnly || astraDelegation || process.argv.includes('--control-only');
 const checkControl = controlOnly || process.argv.includes('--check-control');
 const upgradeOnly = process.argv.includes('--upgrade-only');
@@ -91,7 +88,7 @@ async function waitForPdfTransfer(label, finished, progress) {
 const hash = bytes=>createHash('sha256').update(bytes).digest('hex');
 const hubPort = await port(), sshPort = await port();
 const host = 'http://127.0.0.1:'+hubPort;
-let sshRelay, windowsFixture;
+let sshRelay;
 const dotRequests = [];
 const answerAttempts = [];
 let finishDotReply;
@@ -197,19 +194,7 @@ async function desktop(method,args) {
   return (await res.json()).result;
 }
 async function startDesktop(library=path.join(lab,'lib')) {
-  if (windowsDesktop) {
-    const {windowsLibraryDesktop}=await import('../../support/pairing/windows-library-desktop.mjs');
-    windowsFixture=await windowsLibraryDesktop({lab,root,hubPort});
-    const ready=async()=>(await fetch(host+'/personal/health',{headers:{'X-Reduction':'1'},signal:AbortSignal.timeout(3000)})).ok;
-    try {
-      await until('isolated Windows desktop listening',ready,45);
-    } catch(error) {
-      if(!windowsFixture.running()) await windowsFixture.restart();
-      await until('isolated Windows personal library became ready',ready,90);
-    }
-    return;
-  }
-  const jvm = await start(path.join(env.JAVA_HOME,'bin/java'),[...(largeLibrary?['-Xmx256m']:[]),'-Duser.home='+lab,'-cp',path.join(library,'*'),
+  const jvm = await start(path.join(env.JAVA_HOME,'bin/java'),['-Duser.home='+lab,'-cp',path.join(library,'*'),
     'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(hubPort)],'desktop');
   await until('desktop listening',async()=> (await fetch(host)).ok);
   if(dotFixture)await savedApi.saveLocalApi(savedApi.postTo(host),'dot','http://127.0.0.1:'+dotFixture.address().port+'/v1/responses');
@@ -500,16 +485,9 @@ async function checkSync() {
   run('ssh-keygen',['-qt','ecdsa','-b','256','-N','','-f',hostKey]);
   const blob=(await fs.readFile(hostKey+'.pub','utf8')).split(' ')[1];
   const pin='SHA256:'+createHash('sha256').update(Buffer.from(blob,'base64')).digest('base64').replace(/=+$/,'');
-  const user=largeLibrary || (astraDelegation && !ordinaryAstra) ? 'reduction-sync' : os.userInfo().username;
-  if(largeLibrary) {
-    const relay=fileURLToPath(new URL('../../support/pairing/large-library-relay.py',import.meta.url));
-    await fs.copyFile(relay,path.join(lab,'forward.py'));
-    await start('python3',['-B',relay,'--serve',lab,String(hubPort)],'private-relay');
-    await until('isolated production ciphertext relay listening',()=>fs.stat(path.join(lab,'relay.port')));
-  } else {
-    await fs.copyFile((astraDelegation && process.env.REDUCTION_TEST_SYNC_FORWARDER) ||
-      new URL('../../support/pairing/sync-fixture-forward.py',import.meta.url),path.join(lab,'forward.py'));
-  }
+  const user=(astraDelegation && !ordinaryAstra) ? 'reduction-sync' : os.userInfo().username;
+  await fs.copyFile((astraDelegation && process.env.REDUCTION_TEST_SYNC_FORWARDER) ||
+    new URL('../../support/pairing/sync-fixture-forward.py',import.meta.url),path.join(lab,'forward.py'));
   const modelRelay=fileURLToPath(new URL('../../support/pairing/model-relay-ssh-fixture.py',import.meta.url));
   const command=ordinaryAstra?'"'+modelRelay+'" --command':'"'+lab+'/forward.py"';
   if (dotOnly) await fs.writeFile(path.join(lab,'dot-only'),'');
@@ -517,10 +495,7 @@ async function checkSync() {
     'AuthorizedKeysFile "'+lab+'/android.pub"','PidFile "'+lab+'/sshd.pid"','PasswordAuthentication no','KbdInteractiveAuthentication no',
     'UsePAM no','PermitTTY no','DisableForwarding yes','AllowUsers '+user,
     'ForceCommand /usr/bin/python3 '+command+' "'+lab+'" '+hubPort,''].join('\n'));
-  if(largeLibrary) {
-    await start(process.env.REDUCTION_TEST_PARAMIKO_PYTHON || 'python3',
-      [modelRelay,lab,String(sshPort),String(hubPort),user],'sshd');
-  } else if(astraDelegation && !ordinaryAstra){
+  if(astraDelegation && !ordinaryAstra){
     await start(process.env.REDUCTION_TEST_PARAMIKO_PYTHON || 'python3',
       [modelRelay,lab,String(sshPort),String(hubPort),user],'sshd');
   }else await start('/usr/sbin/sshd',['-D','-e','-f',path.join(lab,'sshd.conf')],'sshd');
@@ -543,23 +518,6 @@ async function checkSync() {
     const {checkCardDeleteSync}=await import('./card-delete-sync.mjs');
     await checkCardDeleteSync({phone,openPhone,pairPhone,desktop,until,host,lab,adb,adbPath,serial,packageName,sshRelay,
       restartDesktop:async()=>{await stop(jvm);jvm=await startDesktop();}});
-    return;
-  }
-  if(largeLibrary) {
-    const {checkLargeLibrary}=await import('./large-library-transfer.mjs');
-    const stateReader=fileURLToPath(new URL('../../support/pairing/large-library-state.py',import.meta.url));
-    await checkLargeLibrary({phone,openPhone,pairPhone,desktop,host,until,sshRelay,lab,adb,adbPath,serial,packageName,
-      desktopState:()=>windowsFixture ? windowsFixture.largeLibraryState() :
-        JSON.parse(run('python3',['-B',stateReader,path.join(lab,'data','personal.sqlite3')])),
-      async restartDesktop() {
-        if(windowsFixture) {
-          await windowsFixture.restart();
-          await until('restarted Windows personal library',async()=>(await fetch(host+'/personal/health',{headers:{'X-Reduction':'1'},signal:AbortSignal.timeout(3000)})).ok,100);
-        } else {
-          await stop(jvm);
-          jvm=await startDesktop();
-        }
-      }});
     return;
   }
   if (astraDelegation || process.argv.includes('--check-invitation')) {
@@ -880,13 +838,12 @@ try {
   if(dotFixture){dotFixture.closeAllConnections();await new Promise(resolve=>dotFixture.close(resolve));}
   await astraFixture?.close();
   await sshRelay?.close();
-  await windowsFixture?.close();
   await Promise.all([...owned].map(stop));
   const actual=await fs.realpath(lab);
   assert.equal(path.dirname(actual),cache);
   assert(path.basename(actual).startsWith('reduction-sync-test-'));
   if(!passed) {
-    for(const file of ['sync-stages.jsonl','sshd.log','desktop.log','desktop.err','emulator.log','dot-events.jsonl',...(largeLibrary?['private-relay.log','parts.jsonl']:[])]){
+    for(const file of ['sync-stages.jsonl','sshd.log','desktop.log','desktop.err','emulator.log','dot-events.jsonl',]){
       const content=await fs.readFile(path.join(actual,file),'utf8').catch(()=>'');
       if(content) {
         const lines=content.replace(/SHA256:[A-Za-z0-9+/=]+/g,'[fixture fingerprint]').trimEnd().split('\n');

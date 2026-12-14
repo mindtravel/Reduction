@@ -20,7 +20,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $bundle 'release-id.txt'), $releaseId)
     $hashes = @{}
     foreach ($file in Get-ChildItem -LiteralPath $bundle -Recurse -File) { $hashes[$file.FullName.Substring($bundle.Length + 1).Replace('\','/')] = Get-FileSha256 $file.FullName }
-    [IO.File]::WriteAllText((Join-Path $bundle 'release-manifest.json'), (@{schema=2;releaseId=$releaseId;sourceVersion=('a'*64);personalLibraryRecovery=1;publicRelayRecovery=1;files=$hashes}|ConvertTo-Json -Depth 8))
+    [IO.File]::WriteAllText((Join-Path $bundle 'release-manifest.json'), (@{schema=2;releaseId=$releaseId;sourceVersion=('a'*64);personalLibraryRecovery=1;files=$hashes}|ConvertTo-Json -Depth 8))
     $options = @{DataHome=$fixture;DesktopDirectory=([IO.Directory]::CreateDirectory((Join-Path $fixture 'Desktop')).FullName);
         StartupDirectory=([IO.Directory]::CreateDirectory((Join-Path $fixture 'Startup')).FullName);GlobalKeys='Disabled'}
     $plan = New-InstallationPlan $install $bundle $null $options

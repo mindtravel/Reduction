@@ -18,7 +18,7 @@ class PairingQrPayloadTest {
     private fun payload(value: JSONObject) = "reduction:pair:v2:" + Base64.getUrlEncoder().withoutPadding()
         .encodeToString(value.toString().toByteArray(StandardCharsets.UTF_8))
 
-    @Test fun acceptsOnlyTheCurrentCloudPayload() {
+    @Test fun acceptsOnlyTheCurrentRelayPayload() {
         val relay = payload(JSONObject().put("version", 2).put("code", code).put("transport", "relay"))
         assertEquals(PairingQrPayload.Value(code, "relay"), PairingQrPayload.parse(relay))
         for (invalid in listOf<String?>(

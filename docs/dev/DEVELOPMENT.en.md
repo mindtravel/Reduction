@@ -74,7 +74,7 @@ See [Architecture](../overview/architecture.md) and [Plugin architecture](../ove
 | Chat, cards, settings, tasks | [Chat](../plugin/standard/chat.md) · [Cards](../plugin/standard/cards.en.md) · [Settings](../plugin/standard/settings.md) · [Tasks](../plugin/standard/tasks.md) |
 | Android, Windows, desktop host | [Android](../platform/android.md) · [Windows](../platform/windows.md) · [Desktop host](../app/desktop.md) |
 | Personal library, sync, transactions | [Storage and sync](../data/storage.md) |
-| Account and device connection | [Account and connection](../services/account.md) |
+| Phone relay | [Relay service](../services/account.md) |
 | Skins and form control styling | [Skins](../plugin/skin.en.md) |
 
 ## Add an interface skin

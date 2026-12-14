@@ -46,7 +46,6 @@ try {
         return json({ok: true, id: body.id, ...local[body.id]});
       }
       if (['/chief/questions', '/chief/topics', '/chief/directory'].includes(url.pathname)) return json([]);
-      if (url.pathname === '/account-client') return json({status: 'signed-out'});
       if (url.pathname === '/task-harness' && init?.method === 'POST') {
         const body = JSON.parse(init.body);
         if (Object.keys(body).length === 0) return json({kind: 'superagent', active: 'superagent',

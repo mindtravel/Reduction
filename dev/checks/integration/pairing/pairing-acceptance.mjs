@@ -187,7 +187,7 @@ const steps = [
   {
     id: 'disconnect-reconnect',
     title: '断线、取消与重新连接',
-    coverage: '关闭或断线会取消实际请求；迟到回执、账户变化和显式重连各自保持正确状态。',
+    coverage: '关闭或断线会取消实际请求；迟到回执、连接变化和显式重连各自保持正确状态。',
     type: 'gradle',
     module: 'android',
     classes: [

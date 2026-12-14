@@ -352,15 +352,20 @@ class Desktop(
     private fun openRelayTunnel(): RelayTunnel? {
         val file = File(configDir, "relay-client.json")
         if (!file.isFile) return null
-        val settings = JSONObject(file.readText(Charsets.UTF_8))
-        val url = settings.getString("url")
-        val tokenFile = File(settings.getString("tokenFile"))
-        require(tokenFile.isAbsolute && tokenFile.isFile) { "Relay token file is unavailable" }
-        val token = tokenFile.readText(Charsets.UTF_8).trim()
-        require(token.matches(Regex("[a-fA-F0-9]{64}"))) { "Relay desktop token is invalid" }
-        return RelayTunnel(url, token, { method, target, headers, body ->
-            http.handleRelayPhone(method, target, headers, body)
-        }, currentCredential = { sync.currentPairing()?.let { it.phone to it.relayCredential() } })
+        return runCatching {
+            val settings = JSONObject(file.readText(Charsets.UTF_8))
+            val url = settings.getString("url")
+            val tokenFile = File(settings.getString("tokenFile"))
+            require(tokenFile.isAbsolute && tokenFile.isFile) { "Relay token file is unavailable" }
+            val token = tokenFile.readText(Charsets.UTF_8).trim()
+            require(token.matches(Regex("[a-fA-F0-9]{64}"))) { "Relay desktop token is invalid" }
+            RelayTunnel(url, token, { method, target, headers, body ->
+                http.handleRelayPhone(method, target, headers, body)
+            }, currentCredential = { sync.currentPairing()?.let { it.phone to it.relayCredential() } })
+        }.getOrElse {
+            Logs.add("Relay tunnel configuration invalid: ${it.javaClass.simpleName}")
+            null
+        }
     }
 
     private val relayTunnel: RelayTunnel? by lazy { openRelayTunnel() }

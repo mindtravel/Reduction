@@ -28,7 +28,7 @@ flowchart TB
 - **运行机制**提供模型会话、工具声明、配置、加载和生命周期。[运行机制](runtime/loading.md) · [生命周期](runtime/lifecycle.md)
 - **标准组件**提供对话、卡片、设置、任务和语音。[对话](plugin/standard/chat.md) · [卡片](plugin/standard/cards.md) · [设置](plugin/standard/settings.md) · [任务](plugin/standard/tasks.md)
 - **数据**保存卡片、会话、待办、建议、原件和可同步设置，为事务、版本与同步提供唯一事实。[存储与同步](data/storage.md)
-- **服务**连接账户、电脑和手机配对。[账户与连接](services/account.md)
+- **服务**让手机经服务器转接连接电脑。[转接服务](services/account.md)
 
 ## CARD 与文件交付
 

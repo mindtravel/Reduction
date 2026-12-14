@@ -181,7 +181,7 @@ class PhoneSync internal constructor(
     }
 
     /** Scan/paste the desktop code through the relay. The desktop validates the code before the pairing key is issued. */
-    fun joinCloud(code: String, stillCurrent: () -> Boolean = { true }, cancellation: CancelSignal = CancelSignal()) {
+    fun joinRelay(code: String, stillCurrent: () -> Boolean = { true }, cancellation: CancelSignal = CancelSignal()) {
         awaitJoinTurn(cancellation, stillCurrent)
         try {
             cancellation.ensureActive()

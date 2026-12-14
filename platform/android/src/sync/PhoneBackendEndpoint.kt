@@ -11,8 +11,8 @@ import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
-/** Direct SSH pairing is local to the paired desktop and has no account relay action. */
-internal enum class PhoneBackendRoute(val path: String, val accountAction: String? = null) {
+/** Direct SSH pairing is local to the paired desktop; relay routes use the same sealed protocol. */
+internal enum class PhoneBackendRoute(val path: String, val relayAction: String? = null) {
     HEALTH("/personal/health", "health"),
     PAIR("/personal/pair"),
     JOIN("/personal/join", "join"),
@@ -49,14 +49,14 @@ internal class PhoneBackendEndpoint(val port: Int, windows: Boolean = false) {
         return request(PhoneUpdateRoutes.FILE, " -S -f$range", "name=$name", timeout = 600)
     }
 
-    fun accountAction(url: String): String? = PhoneBackendRoute.entries.find { url == this.url(it.path) }?.accountAction
+    fun relayRoute(url: String): String? = PhoneBackendRoute.entries.find { url == this.url(it.path) }?.relayAction
 
     companion object {
         private val UPDATE_FILE = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
         val configured = PhoneBackendEndpoint(BuildConfig.PHONE_BACKEND_PORT)
         private val relayAlternate = PhoneBackendEndpoint(BuildConfig.RELAY_ALTERNATE_PORT)
 
-        fun relayAction(url: String): String? = configured.accountAction(url) ?: relayAlternate.accountAction(url)
+        fun relayAction(url: String): String? = configured.relayRoute(url) ?: relayAlternate.relayRoute(url)
     }
 }
 

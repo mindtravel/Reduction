@@ -87,6 +87,7 @@ private class FakeRelay(val library: String, private val desktopToken: String) {
     private val jobs = JSONArray()
     private var tunnel: TunnelConnection? = null
     private var tunnelConnections = 0
+    @Volatile private var delivered = 0
     @Volatile private var corruptUpdate = false
     @Volatile private var corruptManifest = false
 
@@ -129,6 +130,7 @@ private class FakeRelay(val library: String, private val desktopToken: String) {
             .put("body", Base64.getEncoder().encodeToString(body))
         try {
             conn.sendText(frame.toString())
+            delivered++
         } catch (error: Exception) {
             pending.remove(id)
             return json(503, JSONObject().put("error", "desktop_unavailable"))
@@ -151,9 +153,13 @@ private class FakeRelay(val library: String, private val desktopToken: String) {
             bytes[0] = (bytes[0].toInt() xor 1).toByte()
         }
         if (corruptManifest && path == "/update/manifest" && status == 200 && bytes.isNotEmpty()) {
-            val json = JSONObject(String(bytes, Charsets.UTF_8))
-            json.put("versionCode", json.optInt("versionCode") + 1)
-            bytes = json.toString().toByteArray(Charsets.UTF_8)
+            val text = String(bytes, Charsets.UTF_8)
+            val marker = "\"signature\":\""
+            val at = text.indexOf(marker)
+            check(at >= 0) { "fixture manifest lacks the expected signature" }
+            val index = at + marker.length
+            val changed = if (text[index] == 'A') 'B' else 'A'
+            bytes = (text.substring(0, index) + changed + text.substring(index + 1)).toByteArray(Charsets.UTF_8)
         }
         return HttpResponse(status, responseHeaders + mapOf("Content-Type" to (responseHeaders["Content-Type"] ?: "application/json; charset=utf-8")), bytes)
     }
@@ -233,7 +239,7 @@ private class FakeRelay(val library: String, private val desktopToken: String) {
         if (path == "/debug/state") {
             val allowedJson = JSONObject()
             for ((key, value) in allowed) allowedJson.put(key, value)
-            return json(200, JSONObject().put("tunnelConnections", tunnelConnections)
+            return json(200, JSONObject().put("tunnelConnections", tunnelConnections).put("delivered", delivered)
                 .put("allowed", allowedJson).put("jobs", JSONArray(jobs.toString()))
                 .put("corruptUpdate", corruptUpdate).put("corruptManifest", corruptManifest))
         }
@@ -278,7 +284,11 @@ private class FakeRelay(val library: String, private val desktopToken: String) {
                             "allow" -> {
                                 val cred = frame.optString("credential")
                                 val phone = frame.optString("phone")
-                                allowed[sha256(cred)] = phone
+                                if (cred.isEmpty() && phone.isEmpty()) allowed.clear()
+                                else {
+                                    allowed.clear()
+                                    allowed[sha256(cred)] = phone
+                                }
                                 if (frame.optString("id").isNotEmpty()) connection.sendText(JSONObject().put("type", "ack").put("id", frame.optString("id")).toString())
                             }
                             "revoke" -> {

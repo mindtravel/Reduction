@@ -478,12 +478,12 @@ test('runtime platform contracts have one owner and either launcher can load the
 test('a distribution-only packaging configuration ships a separate program without a code edge', t => {
   const report=fixture(t);
   const windows=additionalProductionModule(report,':platform:windows','platform/windows');
-  sourceOwner(report,':platform:relay-supervisor','platform/relay-supervisor');
-  windows.declaredProjects=[{name:'relaySupervisorProgram',projects:[':platform:relay-supervisor'],packaging:true}];
+  sourceOwner(report,':platform:fixture-program','platform/fixture-program');
+  windows.declaredProjects=[{name:'fixtureProgram',projects:[':platform:fixture-program'],packaging:true}];
   assert.equal(verifyReport(report).status,'passed',
     'The copy spec may ship a program the backend does not depend on');
   windows.declaredProjects[0].packaging=false;
-  assert.throws(()=>verifyReport(report),/BM01.*relaySupervisorProgram.*relay-supervisor/,
+  assert.throws(()=>verifyReport(report),/BM01.*fixtureProgram.*fixture-program/,
     'The same configuration is a forbidden dependency when it is not packaging-only');
 });
 

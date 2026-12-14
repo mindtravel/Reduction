@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"strings"
@@ -14,8 +15,8 @@ import (
 )
 
 const (
-	clientVersionError  = "client_version_too_old"
-	clientVersionText   = "版本过旧，请同时升级电脑、服务器和手机上的 Reduction"
+	clientVersionError = "client_version_too_old"
+	clientVersionText  = "版本过旧，请同时升级电脑、服务器和手机上的 Reduction"
 )
 
 type relayService struct {

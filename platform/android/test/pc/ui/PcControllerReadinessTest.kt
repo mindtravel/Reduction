@@ -24,7 +24,7 @@ import java.security.MessageDigest
 import java.time.Instant
 
 class PcControllerReadinessTest {
-    private class Fixture(timeout: Long = 5_000, val account: Boolean = false) : AutoCloseable {
+    private class Fixture(timeout: Long = 5_000, val relay: Boolean = false) : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val executor = Executors.newFixedThreadPool(4) as ThreadPoolExecutor
         val dispatcher = executor.asCoroutineDispatcher()
@@ -67,7 +67,7 @@ class PcControllerReadinessTest {
                 signals += signal
                 checked.countDown()
                 verify(profile, signal)
-            }, configuredProfile = ::profile, cloudSelected = { account }, clock = time::get,
+            }, configuredProfile = ::profile, relaySelected = { relay }, clock = time::get,
             checkTimeoutMs = timeout, ioDispatcher = dispatcher)
         private val initialObservation = JSONObject(controller.statusJson())
         fun observe(event: String, details: JSONObject = JSONObject()) {
@@ -133,8 +133,8 @@ class PcControllerReadinessTest {
         }
     }
 
-    @Test fun accountCredentialsCannotProveThatTheComputerIsReachable() {
-        Fixture(account = true).use { f ->
+    @Test fun relayCredentialsCannotProveThatTheComputerIsReachable() {
+        Fixture(relay = true).use { f ->
             f.controller.connect()
             f.awaitState("unavailable")
             assertFalse(f.controller.isConnected())
@@ -360,8 +360,8 @@ class PcControllerReadinessTest {
         }
     }
 
-    @Test fun documentedAccountHandshakeHasTheSameReadinessContract() {
-        Fixture(account = true).use { f ->
+    @Test fun documentedRelayHandshakeHasTheSameReadinessContract() {
+        Fixture(relay = true).use { f ->
             val probe = Probe().also { it.install(f) }
             f.controller.connect(); probe.awaitEntered(); f.observe("PC01")
             probe.finish(f, "connected"); f.observe("PC02")
@@ -369,7 +369,7 @@ class PcControllerReadinessTest {
             assertEquals("relay", status.getString("transport"))
             assertFalse(status.getBoolean("sshConnected"))
             f.controller.close(); f.observe("PC11")
-            f.saveScenario("account-verified")
+            f.saveScenario("relay-verified")
         }
     }
 

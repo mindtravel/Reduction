@@ -27,7 +27,7 @@ class PcController(
     private val configuredProfile: () -> PcProfile = {
         settingsRepository.load().let { PcProfile(it.pcHost, it.pcPort, it.pcUser) }
     },
-    private val cloudSelected: () -> Boolean = { false },
+    private val relaySelected: () -> Boolean = { false },
     private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val checkTimeoutMs: Long = 10_000,
     private val freshnessMs: Long = 15_000,
@@ -69,8 +69,8 @@ class PcController(
     }
 
     @Synchronized fun statusJson(): String = JSONObject().put("state", state())
-        .put("transport", if (cloudSelected()) "relay" else "ssh")
-        .put("sshConnected", !cloudSelected() && pcGateway.isConnectedTo(profile()))
+        .put("transport", if (relaySelected()) "relay" else "ssh")
+        .put("sshConnected", !relaySelected() && pcGateway.isConnectedTo(profile()))
         .put("generation", connectionGeneration)
         .put("checkedAt", checkedAt ?: JSONObject.NULL)
         .put("validForMs", if (state() == "connected") (validUntil - clock()).coerceAtLeast(0) else 0)
@@ -266,9 +266,9 @@ class PcController(
                     requestId?.let {
                         if (access == ComputerAccess.READY) emitter.onPcInfo(it,
                             com.mindtravel.reduction.runtime.api.pc.PcInfo(
-                                hostname = if (cloudSelected()) "电脑" else target.host,
-                                user = if (cloudSelected()) "" else target.user,
-                                hostKey = if (cloudSelected()) selectedKey.orEmpty() else selectedKey.orEmpty(),
+                                hostname = if (relaySelected()) "电脑" else target.host,
+                                user = if (relaySelected()) "" else target.user,
+                                hostKey = selectedKey.orEmpty(),
                                 relay = com.mindtravel.reduction.runtime.api.pc.RelayCheck(checkedAt!!)).toJson().toString())
                         else emitter.onPcError(it,
                             if (access == ComputerAccess.PAIRING_REQUIRED) "请先配对个人库" else "请在电脑授权这台手机")

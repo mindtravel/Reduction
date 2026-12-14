@@ -29,6 +29,6 @@ test('a partial or unsafe route is refused', () => {
     { ...route, hostKey: 'not-a-fingerprint' },
     { ...route, port: 0 },
     { ...route, transport: 'ssh' },
-    { ...route, transport: 'account' }
+    { ...route, transport: 'cloud' }
   ]) assert.throws(() => pairingQrPayload(code, invalid), TypeError);
 });

@@ -202,48 +202,93 @@ stateDiagram-v2
 
 ## 换装步骤
 
-不做新旧兼容：电脑、服务器、手机三处一起换，换完重新扫一次码。以下是操作者在自己的电脑、服务器和手机上执行的步骤；集成前先在隔离环境演练同样的备份和验证。
+不做新旧兼容：电脑、服务器、手机三处一起换，换完重新扫一次码。以下是操作者在自己的电脑、服务器和手机上执行的步骤；集成前先在隔离环境演练同样的备份和验证。全程不卸载手机旧应用，不删除电脑个人库。
 
 ### 1. 先换电脑（先备份）
 
-备份现有安装目录和配置目录，保留原来的 `installation.json`、`public-sync.json`、`public-sync/` 目录和旧的 `%LOCALAPPDATA%\Reduction\public-sync`。在原位置保留一份带时间戳的目录副本。
-
-用新包执行升级安装（与平时一致，安装器只复制已经封存的字节）：
+设 `$install` 为现有安装目录（默认 `%LOCALAPPDATA%\Reduction`，内测或历史安装以其中的 `installation.json` 为准）。读出旧配置位置、个人库位置和端口，并在原位置之外保留一份带时间戳的目录副本：
 
 ~~~powershell
-.\install-package.ps1 -InstallDir "$env:LOCALAPPDATA\Reduction" -BackupOnly
+$install = "$env:LOCALAPPDATA\Reduction"
+$old = Get-Content -LiteralPath (Join-Path $install 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$config = $old.ConfigDir
+$data = $old.DataDir
+$port = [int]$old.BackendPort
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$backup = Join-Path $env:USERPROFILE "Reduction-backup-$stamp"
+New-Item -ItemType Directory -Path $backup | Out-Null
+Copy-Item -LiteralPath $install -Destination (Join-Path $backup 'Reduction') -Recurse
+Copy-Item -LiteralPath $config -Destination (Join-Path $backup 'config') -Recurse
+Copy-Item -LiteralPath $data -Destination (Join-Path $backup 'data') -Recurse
+foreach ($extra in @('public-sync.json', 'public-sync')) {
+  $path = Join-Path $install $extra
+  if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $backup -Recurse }
+}
+$oldTask = Join-Path $env:LOCALAPPDATA 'Reduction\public-sync'
+if (Test-Path -LiteralPath $oldTask) { Copy-Item -LiteralPath $oldTask -Destination (Join-Path $backup 'localappdata-public-sync') -Recurse }
+Get-ScheduledTask -TaskName 'Reduction-PublicPhoneSync-*' -ErrorAction SilentlyContinue |
+  ForEach-Object { Export-ScheduledTask -TaskName $_.TaskName | Set-Content -LiteralPath (Join-Path $backup ($_.TaskName + '.xml')) }
 ~~~
 
-按 `installation.json` 的 BackendPort 和服务器地址，在配置目录写入新的 `relay-client.json`（权限只给当前用户）：
+生成服务端和桌面共享的 64 位十六进制随机数 `desktop-relay.token`，写入桌面配置目录；把同一份字节通过本人可控的管理通道传到服务器，步骤 2 会把它放到 `/etc/reduction-account/desktop.token`。再写入 `relay-client.json`，两份文件只允许当前用户读取：
 
-~~~json
-{"url":"https://ai.7-sunday.com/Reduction/relay","tokenFile":"C:\\path\\to\\private\\desktop-relay.token"}
+~~~powershell
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+$tokenPath = Join-Path $config 'desktop-relay.token'
+[IO.File]::WriteAllText($tokenPath, $token + "`n")
+@{url='https://ai.7-sunday.com/Reduction/relay'; tokenFile=$tokenPath} |
+  ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $config 'relay-client.json') -Encoding ASCII
+foreach ($file in @($tokenPath, (Join-Path $config 'relay-client.json'))) {
+  icacls $file /inheritance:r /grant:r "$($env:USERNAME):(F)" | Out-Null
+}
 ~~~
 
-`desktop-relay.token` 是服务端和桌面共享的 64 位十六进制随机数，文件只允许当前用户读取。启动新版桌面，确认日志出现桌面已启动且旧计划任务 `Reduction-PublicPhoneSync-*` 不再运行；确认旧的 `public-sync/` 脚本已随新版移除，并删除旧计划任务（删除前已在备份里）：
+从新解压的 Windows 安装包目录运行升级安装（安装器校验并复制封存字节，自动停旧进程并启动新版；`-InstallDir` 指向同一安装目录，其他已保存选项会沿用）：
+
+~~~powershell
+.\install-package.ps1 -InstallDir $install
+~~~
+
+删除已随新版移除的旧计划任务和旧脚本目录（删除前已在备份里），然后启动新版桌面并核对隧道配置已加载：
 
 ~~~powershell
 Get-ScheduledTask -TaskName 'Reduction-PublicPhoneSync-*' -ErrorAction SilentlyContinue |
   Unregister-ScheduledTask -Confirm:$false
-Remove-Item "$env:LOCALAPPDATA\Reduction\public-sync" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Reduction\public-sync') -Recurse -Force -ErrorAction SilentlyContinue
+Start-Process -FilePath (Join-Path $install 'Reduction.vbs')
 ~~~
-验证：`GET http://127.0.0.1:<BackendPort>/personal/health` 返回 `personal-library-v3` 和同一个个人库标识；打开设置里的「手机委派授权」，生成一个连接码。
 
-若电脑启动失败：停止新进程，恢复备份的安装目录和配置目录，再按原安装器启动旧版。验证旧版启动后原来的卡片库可读。
+验证：
+
+~~~powershell
+$health = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/personal/health" -Headers @{'X-Reduction'='1'}
+$health.Content
+Get-Content -LiteralPath (Join-Path $config 'relay-client.json') -Raw
+Get-ScheduledTask -TaskName 'Reduction-PublicPhoneSync-*' -ErrorAction SilentlyContinue
+~~~
+
+`/personal/health` 返回 `personal-library-v3` 和同一个个人库标识；`relay-client.json` 的 `url`、`tokenFile` 正确且令牌文件存在；旧计划任务查询为空。打开设置里的「手机委派授权」，生成一个连接码，确认二维码正常显示。
+
+若电脑启动失败：停止新进程，恢复备份的安装目录和配置目录，再按原安装器启动旧版。验证旧版启动后原来的卡片库可读：
+
+~~~powershell
+& (Join-Path $install 'start-windows.ps1') -InstallDir $install -Stop
+Remove-Item -LiteralPath $install -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $backup 'Reduction') -Destination $install -Recurse
+Remove-Item -LiteralPath $config -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $backup 'config') -Destination $config -Recurse
+Remove-Item -LiteralPath $data -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $backup 'data') -Destination $data -Recurse
+& (Join-Path $install 'start-windows.ps1') -InstallDir $install
+~~~
+
+恢复后检查 `http://127.0.0.1:$port/personal/health` 返回原库标识，打开应用能读到原卡片。
 
 ### 2. 再换服务器（先备份）
 
-在服务器上以管理员身份备份数据库、配置、凭据和旧二进制：
-
-~~~sh
-install -d -m 700 /var/backups/reduction-relay
-cp -a /var/lib/reduction-account/account.db /var/backups/reduction-relay/account.db.bak
-cp -a /etc/reduction-account /var/backups/reduction-relay/etc-reduction-account.bak
-cp -a /usr/local/libexec/reduction-account/account /var/backups/reduction-relay/account.bin.bak
-cp -a /etc/systemd/system/reduction-account.service /var/backups/reduction-relay/reduction-account.service.bak
-~~~
-
-在仓库根目录构建静态程序并核对健康检查与版本过旧答复（此时不覆盖正在运行的服务）：
+在仓库根目录构建要部署的静态文件并核对摘要（此时不覆盖正在运行的服务）。本机没有 Go 1.26.11 时先安装该工具链；`go.mod` 也锁定 `toolchain go1.26.11`：
 
 ~~~sh
 cd services/account
@@ -253,22 +298,92 @@ GOTOOLCHAIN=go1.26.11 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
 sha256sum /tmp/reduction-relay
 ~~~
 
-停止服务，替换二进制，把 `/etc/reduction-account/sync.json` 改成只保留库标识和桌面凭据文件（字段 `library` 和 `tokenFile`，删除 `owner` 与 `port`），保留原桌面 token 文件和权限，再启动服务：
+产物 `/tmp/reduction-relay` 是可直接复制到服务器运行的单文件静态程序；记下它的 SHA-256，并核对测试通过。步骤 2 的替换命令会把同一文件安装到 `/usr/local/libexec/reduction-account/account`。
+
+在服务器上以管理员身份备份数据库、配置、凭据、旧二进制、systemd 单元和 Caddy 配置校验所需文件：
+
+~~~sh
+stamp=$(date +%Y%m%d-%H%M%S)
+backup=/var/backups/reduction-relay-$stamp
+install -d -m 700 -o root -g root "$backup"
+cp -a /var/lib/reduction-account/account.db "$backup/account.db.bak"
+cp -a /etc/reduction-account "$backup/etc-reduction-account.bak"
+cp -a /usr/local/libexec/reduction-account/account "$backup/account.bin.bak"
+cp -a /etc/systemd/system/reduction-account.service "$backup/reduction-account.service.bak"
+cp -a /etc/caddy/Caddyfile "$backup/Caddyfile.bak"
+~~~
+
+把步骤 1 在电脑上生成的同一份 `desktop-relay.token` 传到服务器临时位置（如 `/tmp/desktop-relay.token`，只允许管理员读取）。停止服务，替换二进制、systemd 单元和桌面凭据，写入只含个人库标识和凭据路径的 `sync.json`，再启动：
 
 ~~~sh
 systemctl stop reduction-account.service
 install -o root -g root -m 755 /tmp/reduction-relay /usr/local/libexec/reduction-account/account
+install -o root -g root -m 644 services/account/deploy/reduction-account.service /etc/systemd/system/reduction-account.service
+install -d -m 750 -o root -g reduction-account /etc/reduction-account
+install -o root -g reduction-account -m 640 /tmp/desktop-relay.token /etc/reduction-account/desktop.token
+cat > /etc/reduction-account/sync.json <<'EOF'
+{"library":"<步骤 1 的健康检查返回的个人库标识>","tokenFile":"/etc/reduction-account/desktop.token"}
+EOF
+chown root:reduction-account /etc/reduction-account/sync.json
+chmod 640 /etc/reduction-account/sync.json
+rm -f /tmp/desktop-relay.token
+systemctl daemon-reload
 systemctl start reduction-account.service
-curl -fsS http://127.0.0.1:18794/Reduction/relay/healthz
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18794/Reduction/account/api/session
 ~~~
 
-预期 `healthz` 返回 `{"status":"ok"}`，旧接口返回 `426` 且响应包含 `client_version_too_old`；数据库里只保留允许的手机凭证摘要，不出现配对密钥明文。
+验证程序健康，并确认旧接口和旧客户端得到明确答复：
 
-若服务没有通过健康检查：`systemctl stop`，恢复备份的二进制、`/etc/reduction-account` 和 `account.db`，`systemctl start` 后重新核对旧接口与桌面连接。
+~~~sh
+curl -fsS http://127.0.0.1:18794/Reduction/relay/healthz
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-Reduction-Relay: 1' http://127.0.0.1:18794/Reduction/account/api/session
+curl -sS http://127.0.0.1:18794/Reduction/account/api/session
+systemctl is-active reduction-account.service
+~~~
+
+预期 `healthz` 返回 `{"status":"ok"}`，旧接口返回 `426` 且响应包含 `client_version_too_old` 与“版本过旧”文字。把反向代理切到 `/Reduction/relay/` 并验证公网入口：
+
+~~~sh
+sha256sum /etc/caddy/Caddyfile
+python3 -I -B services/account/deploy/publish-proxy.py \
+  --expected-sha256 "<上一条命令输出的 64 位十六进制摘要>" \
+  --evidence "$backup/caddy-evidence.json"
+curl -fsS https://ai.7-sunday.com/Reduction/relay/healthz
+~~~
+
+`publish-proxy.py` 用当前 `Caddyfile.fragment` 替换仓库里的旧账户路由并加入 `/Reduction/relay/*` 反向代理，只允许改动这两类路径。验证数据库里只保留允许的手机凭证再摘要，不出现配对密钥或原始凭证：可选在写入一份手机允许记录后检查 `/var/lib/reduction-account/account.db` 不包含 32 字节配对密钥明文。
+
+若服务没有通过健康检查或旧接口答复：停止服务，恢复备份的二进制、`/etc/reduction-account`、`account.db`、systemd 单元和 Caddy 配置，重新加载并启动，核对旧健康接口与桌面连接：
+
+~~~sh
+systemctl stop reduction-account.service
+install -o root -g root -m 755 "$backup/account.bin.bak" /usr/local/libexec/reduction-account/account
+rm -rf /etc/reduction-account
+cp -a "$backup/etc-reduction-account.bak" /etc/reduction-account
+cp -a "$backup/account.db.bak" /var/lib/reduction-account/account.db
+cp -a "$backup/reduction-account.service.bak" /etc/systemd/system/reduction-account.service
+cp -a "$backup/Caddyfile.bak" /etc/caddy/Caddyfile
+systemctl daemon-reload
+caddy validate --config /etc/caddy/Caddyfile
+systemctl restart caddy
+systemctl start reduction-account.service
+curl -fsS http://127.0.0.1:18794/Reduction/account/healthz
+~~~
 
 ### 3. 最后换手机并重新扫码
 
-先在电脑上确认新桌面已连上服务器隧道（隧道在线时手机健康检查能到达电脑）。把新封存的 APK 安装到手机（覆盖安装，保留原应用数据；不要卸载）；启动后旧令牌、`cloud-pairing.v1`、`account-session.v1` 和旧电脑连接选择会被删除。旧版客户端连新服务器只会收到“版本过旧，请同时升级电脑、服务器和手机上的 Reduction”。
+先在电脑上确认新桌面已连上服务器隧道（电脑日志无持续重连；手机健康检查能经转接到达电脑才说明隧道在线）。把新封存的 APK 覆盖安装到手机，保留原应用数据，不卸载：
 
-在手机的「电脑连接」扫描电脑生成的二维码；Tailscale 路由可用时先直连，否则走转接。验证：手机显示个人库已同步，卡片目录与电脑一致；电脑端「移除这台手机」后，手机上用旧连接发请求立刻在服务器被拒；在电脑上放置一版新的 Android 更新文件，手机检查更新能读到已签名清单并校验安装包。若扫码失败，在电脑上重新生成连接码；回退手机时恢复原 APK 和备份数据并不能绕过服务器版本检查，需三处一起回退到备份版本。
+~~~sh
+adb install -r <新封存的 Reduction APK 路径>
+~~~
+
+启动后旧令牌、`cloud-pairing.v1`、`account-session.v1` 和旧电脑连接选择会被删除；打开「电脑连接」确认没有旧连接。旧版客户端连新服务器只会收到“版本过旧，请同时升级电脑、服务器和手机上的 Reduction”。
+
+在手机的「电脑连接」扫描电脑生成的二维码；Tailscale 路由可用时先直连，否则走转接。验证：
+
+- 手机显示个人库已同步，卡片目录与电脑一致；
+- 电脑端「移除这台手机」后，手机上用旧连接发请求立刻被拒绝（提示配对已失效，服务器记录 401，电脑没有收到该请求）；
+- 在电脑上放置一版新的 Android 更新文件（由发版安装阶段把新 APK、补丁和清单放进电脑更新目录），手机检查更新能读到已签名清单并校验安装包，顶部显示可以安装；
+- 关闭再打开应用、重启电脑桌面后仍可用同一配对，不需要重新扫码。
+
+若扫码失败，在电脑上重新生成连接码；若更新校验失败，检查电脑更新目录里的清单签名文件和安装包摘要是否来自同一版本。回退手机时恢复原 APK 和备份数据并不能绕过服务器版本检查，需电脑、服务器、手机三处一起按上面的备份回退到旧版本，然后重新扫码连接。

@@ -396,6 +396,32 @@ func TestTunnelReconnectDropsPendingRequest(t *testing.T) {
 	}
 }
 
+func TestAllowedPhoneAnnouncementReplacesAndClears(t *testing.T) {
+	service, server, token := fixtureService(t)
+	first := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32))
+	second := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{6}, 32))
+	firstPhone := strings.Repeat("1", 64)
+	secondPhone := strings.Repeat("2", 64)
+	desktop := dialDesktop(t, server.URL, token)
+	defer desktop.close()
+	desktop.serve()
+	_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "a1", Phone: firstPhone, Credential: first})
+	time.Sleep(50 * time.Millisecond)
+	if !service.db.phoneAllowed(first) {
+		t.Fatal("first phone was not allowed")
+	}
+	_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "a2", Phone: secondPhone, Credential: second})
+	time.Sleep(50 * time.Millisecond)
+	if service.db.phoneAllowed(first) || !service.db.phoneAllowed(second) {
+		t.Fatal("announcement did not replace the previous phone")
+	}
+	_ = desktop.writeFrame(tunnelFrame{Type: "allow", ID: "a3", Phone: "", Credential: ""})
+	time.Sleep(50 * time.Millisecond)
+	if service.db.phoneAllowed(second) {
+		t.Fatal("empty announcement did not clear the allowed phone")
+	}
+}
+
 func TestSyncEnvelopeShapeAndLimits(t *testing.T) {
 	_, server, token := fixtureService(t)
 	desktop := dialDesktop(t, server.URL, token)

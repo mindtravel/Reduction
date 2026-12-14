@@ -309,7 +309,8 @@ class AppCore private constructor(private val context: Context) {
                         val args = org.json.JSONObject(raw)
                         when (operation) {
                             "join-relay" -> {
-                                phoneSync.joinCloud(args.getString("code"), stillCurrent = current, cancellation = signal)
+                                phoneSync.joinRelay(args.getString("code"), stillCurrent = current, cancellation = signal)
+                                settingsRepository.update { it.copy(pcHost = "", pcPort = 22, pcUser = "") }
                                 pc.profileChanged()
                             }
                             "join-tailscale" -> {
@@ -479,7 +480,7 @@ class AppCore private constructor(private val context: Context) {
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
         configuredProfile = { settingsRepository.load().pcProfile() },
-        cloudSelected = { settingsRepository.load().pcProfile() == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE }
+        relaySelected = { settingsRepository.load().pcProfile() == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE }
     )
 
 

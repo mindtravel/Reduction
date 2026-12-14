@@ -214,7 +214,7 @@ class PairedRelayEndToEndTest {
 
         // PR02: valid pairing leaves the same 32-byte key on both personal libraries; the server keeps only re-digests.
         val code = desktopExchange.issueInvitation()
-        phoneSync.joinCloud(code)
+        phoneSync.joinRelay(code)
         val desktopPair = requireNotNull(desktopExchange.currentPairing())
         val phonePair = requireNotNull(phoneExchange.pairing(LibraryId(library), phoneId))
         assertEquals(desktopPair.keyMaterial(), phonePair.keyMaterial())
@@ -244,6 +244,21 @@ class PairedRelayEndToEndTest {
         assertFalse(jobsAfterExchange.toString().contains("phone marker 5a8b"))
         record("DT", "DT02" to "Relay", "DT09" to "Relay")
 
+        // TN04: while the desktop tunnel reconnects, phone requests stop at the server (503) and never reach the desktop.
+        val phoneCredential = phonePair.relayCredential()
+        debugDropTunnel(port)
+        waitUntil("desktop tunnel did not enter reconnect") { tunnel!!.state == "reconnecting" }
+        val deliveredDuringDisconnect = debugState(port).optInt("delivered")
+        val disconnectFailure = runCatching { relayClient.sync("health", phoneCredential, null) }.exceptionOrNull()
+        assertTrue("request while disconnected must fail: $disconnectFailure",
+            disconnectFailure?.message?.contains("电脑暂时不可用") == true)
+        assertEquals(deliveredDuringDisconnect, debugState(port).optInt("delivered"))
+        waitUntil("desktop tunnel did not reconnect") {
+            tunnel!!.state == "online" && debugState(port).optInt("tunnelConnections") >= 2 &&
+                debugState(port).getJSONObject("allowed").optString(sha(phoneCredential)) == phoneId
+        }
+        assertTrue(relayClient.sync("health", phoneCredential, null).optString("library") == library)
+
         // UR01-UR06: signed manifest, tamper rejection, chunked offsets, resume, changed bytes, update state machine.
         val source = PairedUpdateSource(computer, { ComputerGateway.PROFILE }, computer::currentPairing)
         val manifest = requireNotNull(source.fetch())
@@ -257,6 +272,8 @@ class PairedRelayEndToEndTest {
         val manifestFailure = runCatching { source.fetch() }.exceptionOrNull()
         debugToggle(port, "/debug/corrupt-manifest", false)
         assertNotNull("a changed manifest must be refused", manifestFailure)
+        assertTrue("a changed manifest must fail signature verification, saw: $manifestFailure",
+            manifestFailure?.message?.contains("签名") == true)
         val fileJobsAfterTamper = debugState(port).getJSONArray("jobs").let { jobs ->
             (0 until jobs.length()).count { jobs.getJSONObject(it).optString("path").startsWith("/update/file") }
         }
@@ -391,17 +408,23 @@ class PairedRelayEndToEndTest {
         val nextCode = desktopExchange.issueInvitation()
         assertNotEquals(code, nextCode)
         record("PR", "PR01" to "Offered", "PR02" to "Paired", "PR08" to "Revoked", "PR09" to "Revoked", "PR10" to "Offered")
-        phoneSync.joinCloud(nextCode)
+        phoneSync.joinRelay(nextCode)
         val newPair = requireNotNull(phoneExchange.pairing(LibraryId(library), phoneId))
         assertNotEquals(oldPair.keyMaterial(), newPair.keyMaterial())
         assertNotEquals(oldPair.relayCredential(), newPair.relayCredential())
+        waitUntil("server allowance did not switch to the new phone credential") {
+            val allowedNow = debugState(port).getJSONObject("allowed")
+            allowedNow.length() == 1 && allowedNow.has(sha(newPair.relayCredential()))
+        }
         val oldKeyPacket = phoneExchange.controlRequest(oldPair, JSONObject().put("action", "old key"))
         assertThrows(Exception::class.java) {
             desktopExchange.acceptControl(oldKeyPacket.packet) { _, _ -> JSONObject() }
         }
+        val jobsBeforeOldCredential = debugState(port).getJSONArray("jobs").length()
         assertThrows(IllegalStateException::class.java) {
             relayClient.sync("control", beforeRevokeCredential, oldKeyPacket.packet)
         }
+        assertEquals(jobsBeforeOldCredential, debugState(port).getJSONArray("jobs").length())
         val newCard = CardId("new-card")
         desktopStore.transaction { put(Card(newCard, "after re-pair")) }
         phoneSync.exchangeWith(ComputerGateway.PROFILE)

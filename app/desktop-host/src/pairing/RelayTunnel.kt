@@ -89,9 +89,8 @@ class RelayTunnel(
                 connected.set(true)
                 state = "online"
                 delayMs = 1_000L
-                currentCredential()?.let { (phone, credential) ->
-                    runCatching { announce(webSocket, phone, credential) }
-                }
+                val current = currentCredential()
+                workers.submit { runCatching { announce(webSocket, current?.first ?: "", current?.second ?: "") } }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -119,7 +118,7 @@ class RelayTunnel(
     }
 
     private fun onDisconnected(webSocket: WebSocket) {
-        if (socket.compareAndSet(webSocket, null) || connected.get()) {
+        if (socket.compareAndSet(webSocket, null)) {
             connected.set(false)
             failAcks()
             if (!closed.get()) {
@@ -154,10 +153,7 @@ class RelayTunnel(
 
     fun revoke(phone: String) {
         val ws = socket.get()
-        if (ws == null) {
-            // The desktop already dropped the key; a stale server allowance cannot pass the desktop check.
-            return
-        }
+        if (ws == null) return // The next tunnel connection announces the current pairing or clears the list.
         val id = java.util.UUID.randomUUID().toString()
         val waiter = CompletableFuture<Unit>()
         acks[id] = waiter

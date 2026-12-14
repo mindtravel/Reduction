@@ -1,4 +1,4 @@
-"""First install on the existing Reduction relay. Starts the account service on loopback only."""
+"""First install on the existing Reduction relay. Starts the relay service on loopback only."""
 import argparse
 import grp
 import hashlib

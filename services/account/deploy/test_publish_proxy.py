@@ -43,6 +43,21 @@ class AccountRoutes(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cannot publish files"):
             proxy.verify_account(before, after, Path("before"), Path("after"))
 
+    def test_account_render_replaces_the_legacy_account_only_fragment(self):
+        legacy = b"""\nai.7-sunday.com {
+    redir /Reduction/account /Reduction/account/ 308
+    handle /Reduction/account/* {
+        reverse_proxy 127.0.0.1:18794 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+}
+"""
+        proposed = proxy.render_account(legacy)
+        self.assertIn(b"handle /Reduction/account/*", proposed)
+        self.assertIn(b"handle /Reduction/relay/*", proposed)
+        self.assertEqual(proposed.count(b"reverse_proxy 127.0.0.1:18794"), 2)
+
     def test_failed_account_health_cannot_start_config_transaction(self):
         with tempfile.TemporaryDirectory() as temporary:
             evidence = Path(temporary) / "not-created"

@@ -102,7 +102,6 @@ function installHost({settings,skin,desktop,activity}) {
   }
   if(p==='/capture/v2/microphones')return response(microphones(request));
   if(['/chief/questions','/chief/topics','/chief/directory'].includes(p))return response([]);
-  if(p==='/account-client')return response({status:'signed-out'});
   return originalFetch(input,init);
  };
  window.Android={loadAppearance:()=>JSON.stringify({language:{value:'zh'},skin:{value:skin}}),setAppearance:()=>true,
