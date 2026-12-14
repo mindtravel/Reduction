@@ -7,8 +7,6 @@ export const bridgeMethods = {
     loadSettings: ['string'],
     saveSettings: ['string', 'string'],
     modelSettingsConflict: ['string', 'string'],
-    getPetLongPressSettings: ['string'],
-    setPetLongPress: ['boolean', 'string'],
     loadHistory: ['string'],
     chatPageState: ['boolean', 'string'],
     acknowledgeChatRender: ['boolean', 'string'],
@@ -113,8 +111,8 @@ export const desktopOnlyMethods = [
 ];
 /** Android capabilities with no equivalent desktop action. */
 export const androidOnlyMethods = [
-    'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
-    'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
+  'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
+  'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
     'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ];
 function isField(value, type) {

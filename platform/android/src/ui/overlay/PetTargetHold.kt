@@ -1,43 +1,91 @@
 package com.mindtravel.reduction.platform.android.ui.overlay
 
-internal enum class PetAction(val label: String) {
-    RECORD("语音"), CAPTURE("截屏"), STOP("停止"), CANCEL("取消录音")
+import kotlin.math.abs
+
+internal enum class HoldIntent(val mark: String, val word: String) {
+    SEND("●", "发送"), CANCEL("↑", "取消"), SCREEN("↔", "附图"), TIDY("↓", "整理");
+
+    val label get() = "$mark $word"
 }
 
-internal data class PetHeldTarget(val action: PetAction, val readyAt: Long, val ready: Boolean)
-
-/** A target becomes eligible on release after the pointer settles inside it. */
-internal class PetTargetHold(private val drift: Float, private val delayMs: Long = 260) {
-    private var action: PetAction? = null
-    private var anchorX = 0f
-    private var anchorY = 0f
-    private var readyAt = 0L
-
-    fun update(target: PetAction?, x: Float, y: Float, whenMs: Long): PetHeldTarget? {
-        if (target == null || target == PetAction.STOP || target == PetAction.CANCEL) {
-            reset()
-            return null
-        }
-        val dx = x - anchorX
-        val dy = y - anchorY
-        if (action != target || dx * dx + dy * dy > drift * drift) {
-            action = target
-            anchorX = x
-            anchorY = y
-            readyAt = whenMs + delayMs
-        }
-        return PetHeldTarget(target, readyAt, whenMs >= readyAt)
-    }
-
-    fun reset() {
-        action = null
-    }
+internal fun holdIntent(dx: Float, dy: Float, threshold: Int): HoldIntent {
+    val ax = abs(dx)
+    val ay = abs(dy)
+    if (maxOf(ax, ay) < threshold) return HoldIntent.SEND
+    if (ay >= ax) return if (dy < 0) HoldIntent.CANCEL else HoldIntent.TIDY
+    return HoldIntent.SCREEN
 }
 
-internal enum class HoldIntent { SEND, CANCEL, SCREEN }
+internal enum class PetTouchPhase { IDLE, PRESS, DRAG, TALK }
 
-internal fun holdIntent(dx: Float, dy: Float, threshold: Int): HoldIntent = when {
-    dy <= -threshold -> HoldIntent.CANCEL
-    kotlin.math.abs(dx) >= threshold -> HoldIntent.SCREEN
-    else -> HoldIntent.SEND
+/** One finger on the pet: pressing, pulling it out by dragging, or holding to talk. */
+internal class PetTouch(private val slop: Float) {
+    var phase = PetTouchPhase.IDLE
+        private set
+    var parked = false
+        private set
+    var pulledOut = false
+        private set
+    var dx = 0f
+        private set
+    var dy = 0f
+        private set
+    private var downX = 0f
+    private var downY = 0f
+
+    val dragged get() = phase == PetTouchPhase.DRAG
+    val holding get() = phase == PetTouchPhase.TALK
+
+    /** Starts a touch. Returns true when long-press timing should start from this down. */
+    fun down(x: Float, y: Float, parked: Boolean, armLongPress: Boolean): Boolean {
+        phase = PetTouchPhase.PRESS
+        this.parked = parked
+        pulledOut = false
+        dx = 0f
+        dy = 0f
+        downX = x
+        downY = y
+        return armLongPress
+    }
+
+    /** Records movement. Returns true when the long-press timer should restart after pulling out. */
+    fun move(x: Float, y: Float, armLongPress: Boolean): Boolean {
+        dx = x - downX
+        dy = y - downY
+        return when (phase) {
+            PetTouchPhase.PRESS -> if (abs(dx) > slop || abs(dy) > slop) {
+                phase = PetTouchPhase.DRAG
+                if (parked) {
+                    pulledOut = true
+                    armLongPress
+                } else false
+            } else false
+            PetTouchPhase.DRAG -> pulledOut && armLongPress
+            else -> false
+        }
+    }
+
+    /** The long-press delay elapsed. Starts talking when still pressing or after pulling out. */
+    fun longPress(): Boolean {
+        if (phase == PetTouchPhase.PRESS || (phase == PetTouchPhase.DRAG && pulledOut)) {
+            phase = PetTouchPhase.TALK
+            return true
+        }
+        return false
+    }
+
+    /** Ends the touch and returns the phase it was in. */
+    fun up(): PetTouchPhase {
+        val previous = phase
+        phase = PetTouchPhase.IDLE
+        dx = 0f
+        dy = 0f
+        return previous
+    }
+
+    fun cancel() {
+        phase = PetTouchPhase.IDLE
+        dx = 0f
+        dy = 0f
+    }
 }
