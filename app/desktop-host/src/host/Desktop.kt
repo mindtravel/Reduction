@@ -117,7 +117,7 @@ internal val WORKSPACE_HARNESS = DesktopDefaults.taskHarness
 internal fun deliverPetTranscript(purpose: CapturePurpose, text: String, write: () -> String,
                                   show: (String,String) -> Unit) {
     if (purpose != CapturePurpose.Dictation) return show(text,"transcript")
-    show("整理中…","say")
+    show("整理中…","dictation-progress")
     val written = runCatching(write).getOrNull()?.takeIf { it.isNotBlank() }
     show(written ?: text,"dictation")
 }

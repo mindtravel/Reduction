@@ -16,7 +16,7 @@ class DictationTest {
                 println("IME_TRACE IM02=Chat")
             } else {
                 assertEquals(1,calls)
-                assertEquals(listOf("say" to "整理中…","dictation" to expected),lines)
+                assertEquals(listOf("dictation-progress" to "整理中…","dictation" to expected),lines)
                 println("IME_TRACE IM01=Writing "+if(expected=="原话") "IM04=Original" else "IM03=Written")
             }
         }

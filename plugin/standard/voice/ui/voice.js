@@ -86,7 +86,11 @@ export function handleMicPermission(granted) {
 
 export function onMicDown(event) {
   if (event) event.preventDefault();
-  if (state.recording) return;
+  if (state.recording) {
+    if (isHandsFree()) finishTurn();
+    else endRecording(event);
+    return;
+  }
   if (isHandsFree()) leaveHandsFree();
   if (state.speaking) chat.stopSpeaking();
 

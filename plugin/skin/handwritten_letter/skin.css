@@ -167,12 +167,9 @@ html[data-skin="handwritten_letter"] .mic-btn.big.recording {
   border-color: var(--danger);
   animation: none;
 }
-html[data-skin="handwritten_letter"] :is(.sheet, .toast, .message-menu, .card-folder-menu, .agent-activity, .pc-output, .recording-bar) {
+html[data-skin="handwritten_letter"] :is(.sheet, .toast, .message-menu, .card-folder-menu, .agent-activity, .pc-output) {
   background: var(--panel);
   color: var(--text);
   border-color: var(--border);
 }
-html[data-skin="handwritten_letter"] .recording-bar { background: var(--accent-soft); }
-html[data-skin="handwritten_letter"] .recording-bar .text-btn:not(select) { color: var(--text); }
-html[data-skin="handwritten_letter"] .recording-bar #cancelRecording { color: var(--danger); }
 html[data-skin="handwritten_letter"] :focus-visible:not(input):not(select):not(textarea) { outline: 2px solid var(--field-focus); outline-offset: 2px; }
