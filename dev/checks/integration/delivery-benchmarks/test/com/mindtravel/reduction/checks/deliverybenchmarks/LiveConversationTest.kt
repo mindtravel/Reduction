@@ -26,6 +26,7 @@ class LiveConversationTest {
                   "turns":[{"say":"问一件旧事"},{"say":"改一条规则"},{"say":"卡好了吗","after":"delivered"}],
                   "confirmationTurn":2,
                   "liveTurnBudgetSeconds":7,
+                  "turnTimeoutSeconds":480,
                   "cards":[{"title":"报销流程","document":"<p>旧流程</p>"}],
                   "promptDraft":"cases/drafts/assistant-dialogue.draft.txt",
                   "persona":"想记一张卡",
@@ -42,6 +43,7 @@ class LiveConversationTest {
             assertEquals("delivered", case.turns[2].after)
             assertEquals(2, case.confirmationTurn)
             assertEquals(7L, case.liveTurnBudgetSeconds)
+            assertEquals(480L, case.turnTimeoutSeconds)
             assertEquals(listOf("报销流程"), case.cards.map { it.title })
             assertEquals("<p>旧流程</p>", case.cards.single().document)
             assertEquals("cases/drafts/assistant-dialogue.draft.txt", case.promptDraft)

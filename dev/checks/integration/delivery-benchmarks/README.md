@@ -32,7 +32,7 @@
 . dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=05 --console=plain
 ```
 
-每一轮都有自己的等待上限（`-PturnTimeoutSeconds`，默认 300 秒；单轮超时先记下当时的轮次、工单状态和最后事件，再让用例失败，不会等到整轮预算用完）。`{"say":"…","after":"delivered"}` 的交付等待也用同一个上限。
+每一轮都有自己的等待上限（`-PturnTimeoutSeconds`，默认 300 秒；用例文件可在 `turnTimeoutSeconds` 为单个用例指定上限；单轮超时先记下当时的轮次、工单状态和最后事件，再让用例失败，不会等到整轮预算用完）。`{"say":"…","after":"delivered"}` 的交付等待也用同一个上限。
 
 用例文件里，`turns` 按顺序写下用户要说的话。上一轮助手的回复保存进对话后，下一轮才发出，不靠 sleep 猜。`{"say":"…","after":"delivered"}` 表示先等前面交出去的活结束再发这句。`cards` 在开跑前把卡片放进 personal 卡库，给第 1 步读。想试一版还没定稿的助手对话提示词时，给用例加 `promptDraft` 指向那份文本：它只写进本次运行自己的 `<config>/workflow/prompts/assistant-dialogue.txt`，不改仓库里的正式提示词。第 05 个用例现在用的是正式提示词。`confirmationTurn` 只用于报告：标出用户说「记成卡片」的那一轮，并据此标记这一轮之前的慢轮次；它不再决定通过与否。用例可以在 `workerRules` 里列出执行者输入必须覆盖的规则关键词，供 [硬规则](#硬规则)检查；基准只运行桌面默认的 `superagent-beta`。
 

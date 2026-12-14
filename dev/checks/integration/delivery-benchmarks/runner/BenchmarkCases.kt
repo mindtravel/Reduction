@@ -53,6 +53,8 @@ internal data class BenchmarkCase(
     val confirmationTurn: Int = 0,
     /** A pre-confirmation turn slower than this is reported as slow (speed is not model-judged). */
     val liveTurnBudgetSeconds: Long = 20,
+    /** Optional per-case bound for one conversation turn; null uses the runner's -PturnTimeoutSeconds. */
+    val turnTimeoutSeconds: Long? = null,
     /**
      * For the beta rule set: every rule the user stated that the ticket's worker inputs must carry.
      * The old chain has no such list; the checks read its rewritten briefs instead.
@@ -168,6 +170,9 @@ internal object BenchmarkCases {
                 promptDraft = row.optString("promptDraft").takeIf(String::isNotBlank),
                 confirmationTurn = confirmationTurn,
                 liveTurnBudgetSeconds = row.optLong("liveTurnBudgetSeconds", 20),
+                turnTimeoutSeconds = row.optLong("turnTimeoutSeconds", 0).takeIf { it != 0L }?.also {
+                    require(it > 0) { "${row.getString("id")}: turnTimeoutSeconds must be positive" }
+                },
                 workerRules = workerRules,
                 requiredFiles = if (!row.has("requiredFiles")) emptyList() else row.getJSONArray("requiredFiles").let { files ->
                     List(files.length()) { files.getString(it).also { name ->

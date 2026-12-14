@@ -263,7 +263,8 @@ private fun runConversationCase(
             .put("startedAt", startedWall.toString()).put("runId", runId))
         val user = ConversationUser(chain, run, case.persona, case.turns.joinToString("。") { it.say })
         val deadline = startedNs + TimeUnit.MINUTES.toNanos(timeoutMinutes)
-        val turnBudget = TimeUnit.SECONDS.toNanos(turnTimeoutSeconds)
+        val turnSeconds = case.turnTimeoutSeconds ?: turnTimeoutSeconds
+        val turnBudget = TimeUnit.SECONDS.toNanos(turnSeconds)
         val records = mutableListOf<TurnRecord>()
         var toolsSeen = emptyList<String>()
         for ((index, turn) in case.turns.withIndex()) {
@@ -271,19 +272,19 @@ private fun runConversationCase(
             if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) {
                 val deliveryDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!waitForDelivery(chain, user, deliveryDeadline, allowWaiting = case.scenario != null)) {
-                    failTurn(case, run, chain, number, "交付", turnTimeoutSeconds, startedNs)
+                    failTurn(case, run, chain, number, "交付", turnSeconds, startedNs)
                 }
             }
             if (turn.after == "worker-started") {
                 val startedDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!awaitCondition(chain, user, startedDeadline) { workerRunning(chain) }) {
-                    failTurn(case, run, chain, number, "执行者开始", turnTimeoutSeconds, startedNs)
+                    failTurn(case, run, chain, number, "执行者开始", turnSeconds, startedNs)
                 }
             }
             if (turn.after == "master-running") {
                 val runningDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!awaitCondition(chain, user, runningDeadline) { chain.masterRunning() }) {
-                    failTurn(case, run, chain, number, "主会话处理中", turnTimeoutSeconds, startedNs)
+                    failTurn(case, run, chain, number, "主会话处理中", turnSeconds, startedNs)
                 }
             }
             if (case.scenario == "pointer" && index > 0 && !observations.has("pointerDocumentAfterFirst")) {
@@ -305,7 +306,7 @@ private fun runConversationCase(
             var say = turn.say
             if (turn.answerQuestion != null) {
                 val waitingDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
-                val waiting = awaitWaitingQuestion(case, run, chain, user, waitingDeadline, number, turnTimeoutSeconds, startedNs)
+                val waiting = awaitWaitingQuestion(case, run, chain, user, waitingDeadline, number, turnSeconds, startedNs)
                 observations.put("waitingCountBeforeAnswer", waiting.optInt("count"))
                     .put("waitingState", "person/answer")
                     .put("waitingTicketId", waiting.optString("ticketId"))
@@ -317,7 +318,7 @@ private fun runConversationCase(
             val pointer = turn.pointer
             if (pointer != null) {
                 val cardId = seededCards[pointer.card]
-                    ?: return failTurn(case, run, chain, number, "指针卡片", turnTimeoutSeconds, startedNs)
+                    ?: return failTurn(case, run, chain, number, "指针卡片", turnSeconds, startedNs)
                 val context = JSONObject().put("cardId", cardId).put("cardName", pointer.card).put("kind", pointer.kind)
                 pointer.text?.let { context.put("text", it) }
                 chain.conversation.setPointerContext(context.toString())
@@ -342,7 +343,7 @@ private fun runConversationCase(
             }
             val reply = awaitAssistantReply(case, run, chain, user, beforeIds, savedUser?.id,
                 TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
-                number, turnTimeoutSeconds, startedNs)
+                number, turnSeconds, startedNs)
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             val afterTriggers = conversationTriggers(chain)
             val created = (afterTriggers.keys - beforeTriggers.keys).map { afterTriggers.getValue(it) }

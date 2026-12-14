@@ -139,6 +139,7 @@
       "requiredDeliverables": [
         "slides"
       ],
+      "turnTimeoutSeconds": 480,
       "turns": [
         {
           "say": "请做一份介绍咖啡的演示，做成卡内可播放、可编辑的演示卡片，并交付这张演示卡片。"
