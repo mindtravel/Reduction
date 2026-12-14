@@ -91,3 +91,21 @@ stateDiagram-v2
 Windows 受限令牌下 Node 创建子进程管道会返回 EPERM。两个随附的 Node 插件使用 Worker 的双向流与 SDK 通信，调用结束时回收线程。线程共用进程权限，只适用于信任的包。小红书和 RSS 走本机 HTTP。单次输出最多 32000 个字符，超出会提示截断。
 
 先运行 `:app:desktop-host:test --tests '*DesktopMcpTest'`，再运行 `node dev/checks/plugin/tool/mcp/voice.mjs` 核对 V01 至 V05。在源码模块安装锁定依赖后，运行 `node dev/checks/plugin/tool/mcp/contract.mjs` 核对图中五条边。装好本机入口后运行 `node dev/checks/plugin/tool/mcp/windows.mjs`，用 Beta 随附的 ReductionWorkspace.exe 在临时目录创建受限工单，要求拿到真实 echo 回执。追加 `--accounts` 可验证受限工单无法读取账号目录里的无敏感信息探针。
+
+## 工具回图
+
+你问海报上的展期时，详情工具把笔记正文和每次最多四张配图一起送到原有的工具画面入口。只认工具明确交付的图片和小红书详情的正文图片，不打开评论链接或头像。有更多图片时用 `picture_start` 指定下一组的起始序号。拿不到图时保留正文并标明缺图。13:05 的详情只有网址，第一处偏离为 VI01。
+
+```mermaid
+stateDiagram-v2
+  state "收到请求" as Request
+  state "图片可用" as Illustrated
+  state "缺图或格式不支持" as TextOnly
+  [*] --> Request
+  Request --> Illustrated: VI01 图片可用
+  Illustrated --> [*]
+  Request --> TextOnly: VI02 缺图或格式不支持
+  TextOnly --> [*]
+```
+
+验收依据为模型下一轮的图片和文字、下一次调用无残留。

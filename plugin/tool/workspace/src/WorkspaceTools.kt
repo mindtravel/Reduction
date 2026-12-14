@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
@@ -60,6 +61,8 @@ class WorkspaceTools(
         val scope = when (tool.metadata.provider) {
             CapabilityProvider.HARNESS -> "worker"
             CapabilityProvider.MCP -> requireNotNull(origin)
+            // Main gets individual read plugins. Workers retain their persisted plugin.read grant.
+            CapabilityProvider.PLUGIN -> origin.takeIf { interactive && tool.metadata.risk == CapabilityRisk.READ }
             else -> null
         }
         registerGroup(ToolGroup.of(tool, scope))

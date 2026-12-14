@@ -74,7 +74,12 @@ class TurnListener(
         settleJob = null
         val startedAt = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
-            val switched = useHeadsetMic && !headsetActive && headsetMic.start(HeadsetMicController.User.TURN)
+            val wanted = headsetMic.wantsHeadset(useHeadsetMic)
+            if (!wanted && headsetActive) {
+                headsetMic.release(HeadsetMicController.User.TURN)
+                headsetActive = false
+            }
+            val switched = wanted && !headsetActive && headsetMic.start(HeadsetMicController.User.TURN)
             if (switched) headsetActive = true
             recorder.warmUp(useCommunicationSource = headsetActive)
             val live = if (headsetActive) recorder.awaitAudio(ROUTE_SWITCH_LIMIT_MS) else true

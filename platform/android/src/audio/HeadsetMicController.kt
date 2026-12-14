@@ -20,10 +20,15 @@ import com.mindtravel.reduction.logging.diagnostics.Logs
 /** One system communication route, shared by wake listening, hands-free turns and push-to-talk. */
 class HeadsetMicController internal constructor(
     private val route: HeadsetRoute,
-    private val sessions: AndroidAudioSessionCoordinator? = null
+    private val sessions: AndroidAudioSessionCoordinator? = null,
+    private val policy: () -> Boolean = { false },
+    private val preferHeadset: () -> Boolean = { false }
 ) {
     constructor(context: Context) : this(AndroidHeadsetRoute(context))
-    constructor(context: Context, sessions: AndroidAudioSessionCoordinator?) : this(AndroidHeadsetRoute(context), sessions)
+    constructor(context: Context, sessions: AndroidAudioSessionCoordinator?, devices: AndroidDeviceProviders) :
+        this(AndroidHeadsetRoute(context), sessions, devices::phoneOnly, { devices.priority() == RecordingPriority.HEADSET })
+
+    fun wantsHeadset(requested: Boolean) = !policy() && (requested || preferHeadset())
 
     enum class User { WAKE, TURN, PUSH_TO_TALK }
 
@@ -33,7 +38,7 @@ class HeadsetMicController internal constructor(
     /** Forget a removed endpoint even if a recording still holds its share of the old route. */
     @Synchronized
     fun refreshDevice(): Int? {
-        val available = route.availableDevice()
+        val available = if (policy()) null else route.availableDevice()
         if (device != null && device != available) {
             route.clear()
             sessions?.routeInactive()
@@ -44,7 +49,7 @@ class HeadsetMicController internal constructor(
 
     @Synchronized
     fun request(user: User, target: Int? = refreshDevice()): Boolean {
-        if (target == null) {
+        if (target == null || policy()) {
             release(user)
             return false
         }
@@ -115,6 +120,10 @@ class HeadsetMicController internal constructor(
                 override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) = changed()
             }
             manager.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
+            val playback = object : AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(configs: List<android.media.AudioPlaybackConfiguration>) = changed()
+            }
+            manager.registerAudioPlaybackCallback(playback,Handler(Looper.getMainLooper()))
             val stopWatchingRoute: () -> Unit
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val listener = AudioManager.OnCommunicationDeviceChangedListener { changed() }
@@ -129,6 +138,7 @@ class HeadsetMicController internal constructor(
             }
             return {
                 manager.unregisterAudioDeviceCallback(devices)
+                manager.unregisterAudioPlaybackCallback(playback)
                 stopWatchingRoute()
             }
         }

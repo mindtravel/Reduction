@@ -17,6 +17,15 @@ import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal enum class RecordingPriority(val id:String, val title:String, val description:String) {
+    MUSIC("system-recording-priority","音乐优先","播放音乐时用手机麦克风，其余时间沿用原设置"),
+    PHONE("phone-recording-priority","手机麦克风优先","始终用手机内置麦克风，不开启耳机通话模式"),
+    HEADSET("headset-recording-priority","耳机麦克风优先","语音对话优先用耳机，可能降低音乐音质");
+
+    fun phoneOnly(music:Boolean) = this == PHONE || (this == MUSIC && music)
+    companion object { const val GROUP = "recording-priority" }
+}
+
 /** Re-resolve physical devices on each capture. AudioDeviceInfo.id is valid only while connected. */
 class AndroidDeviceProviders(
     private val context: Context,
@@ -58,6 +67,7 @@ class AndroidDeviceProviders(
     }
     private fun physical() = microphones.enumerate(audio?.getDevices(AudioManager.GET_DEVICES_INPUTS).orEmpty().toList(), ::describe)
     private fun selected(group: String): String {
+        if (group == RecordingPriority.GROUP) return priority().id
         val connected = if (group == inputKey) connectedSelection else null
         val local = connected ?: preferences.getString(group,"system-$group")!!
         val synced = packages.preferences?.selection(group)
@@ -73,6 +83,10 @@ class AndroidDeviceProviders(
             .put("kind","device").put("deviceProvider",group).put("exclusiveGroup",group).put("mark",if (group == inputKey) "麦" else "铃")
             .put("enabled",selected(group) == id).put("local",true).put("tools",JSONArray())
         return buildList {
+            RecordingPriority.values().forEach { policy ->
+                add(row(policy.id,policy.title,RecordingPriority.GROUP)
+                    .put("description",policy.description).put("mark","音"))
+            }
             add(row("system-microphone","系统麦克风",inputKey))
             devices.forEach { (id, device) -> add(row(id, device.productName.toString() + " · " + id.takeLast(6),inputKey)) }
             if (mic.startsWith("mic-") && mic !in devices) add(row(mic,"已选麦克风（未连接）",inputKey))
@@ -90,14 +104,20 @@ class AndroidDeviceProviders(
         val temporary = group == inputKey && ConnectedMicrophones.isTemporary(value)
         val saved = if (temporary) "system-microphone" else value
         check(preferences.edit().putString(group,saved).commit())
+        if (group == RecordingPriority.GROUP) return
         if (group == inputKey) connectedSelection = value.takeIf { temporary }
         if (packages.active(group) != null) packages.clearGroup(group)
         packages.preferences?.select(group,if (value.startsWith("mic-")) "system-microphone" else value)
     }
 
+    internal fun priority() = RecordingPriority.values().firstOrNull {
+        it.id == preferences.getString(RecordingPriority.GROUP,null)
+    } ?: RecordingPriority.MUSIC
+    internal fun phoneOnly() = priority().phoneOnly(audio?.isMusicActive == true)
     fun binding(group: String) = selected(group) to packages.active(group)?.epoch
     fun newMicrophone(owner: AudioSessionPolicy.Owner = AudioSessionPolicy.Owner.TURN): PcmInput = SelectedInput(owner)
     private fun input(route: PcmInput.Route, owner: AudioSessionPolicy.Owner): Pair<PcmInput,PcmInput.Route?> {
+        if (phoneOnly()) return PcmCapture(context,allowShared=false,owner=owner,sessions=audioSessions) to PcmInput.Route.BUILT_IN
         val extension = packages.active(inputKey)
         if (extension != null) return PcmCapture(context,allowShared=false,owner=owner,sessions=audioSessions) to PcmInput.Route.valueOf(extension.provider.getString("route"))
         val id = selected(inputKey)

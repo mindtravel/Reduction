@@ -3,6 +3,7 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityMetadata
 import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
@@ -24,11 +25,23 @@ internal class DesktopMcp(
         val fields = item.getJSONObject("inputs")
         val method = item.getString("method")
         return object : ChatTool {
-            override val spec = ToolSpec(name, item.getString("description"),
-                fields.keySet().sorted().map { ToolParam(it, fields.getString(it)) })
+            private val images = ThreadLocal<List<ChatImage>>()
+            override fun pictures() = images.get().orEmpty().also { images.remove() }
+            private fun deliver(reply: String): String {
+                if (!reply.startsWith("RD_MEDIA_V1\n")) return reply
+                val packet = JSONObject(reply.substringAfter('\n'))
+                images.set(ChatImage.listFromJson(packet.getJSONArray("images").toString()))
+                return packet.getString("text")
+            }
+            private val album = server == "xhs" && method == "get_feed_detail"
+            override val spec = ToolSpec(name, item.getString("description"), buildList {
+                fields.keySet().sorted().forEach { add(ToolParam(it, fields.getString(it))) }
+                if (album) add(ToolParam("picture_start","从第几张配图开始看，默认 1，每次最多 4 张",required=false))
+            })
             override val metadata = CapabilityMetadata(CapabilityRisk.READ,
                 setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), CapabilityProvider.MCP)
             override fun execute(argumentsJson: String): String {
+                images.remove()
                 val raw = JSONObject(argumentsJson)
                 val input = JSONObject()
                 for (key in fields.keySet()) {
@@ -37,7 +50,12 @@ internal class DesktopMcp(
                     input.put(key, value)
                 }
                 if (method == "list-mail-messages") input.put("top",3).put("select","id,subject,receivedDateTime")
-                val manager = accounts ?: return query(server,method,input,signal)
+                if (album && raw.has("picture_start")) {
+                    val first = raw.getInt("picture_start")
+                    require(first in 1..1000)
+                    input.put("picture_start",first)
+                }
+                val manager = accounts ?: return deliver(query(server,method,input,signal))
                 val secured = server in setOf("xhs","outlook")
                 val generation = manager.generation(server)
                 fun checkAccess() {
@@ -53,7 +71,7 @@ internal class DesktopMcp(
                         val result = query(server,method,input,signal)
                         checkAccess()
                         manager.mark(server,"ready")
-                        return result
+                        return deliver(result)
                     } catch (failure:ToolProblem) {
                         checkAccess()
                         if (failure.code!="login_required") {

@@ -40,8 +40,10 @@ data class ToolGroup(
                 require(!scope.isNullOrBlank()) { "MCP 工具组必须指定服务器" }
             } else if (provider == CapabilityProvider.HARNESS) {
                 require(!scope.isNullOrBlank()) { "harness 工具组必须指定角色" }
+            } else if (provider == CapabilityProvider.PLUGIN && scope != null) {
+                require(scope.isNotBlank() && risk == CapabilityRisk.READ) { "插件作用域仅限只读工具" }
             } else {
-                require(scope == null) { "只有 MCP 或 harness 工具组带作用域" }
+                require(scope == null) { "该工具组不支持作用域" }
             }
             val prefix = if (scope == null) provider.id else "${provider.id}.$scope"
             return "$prefix.${unit(risk)}"

@@ -180,13 +180,24 @@ async function query() {
       console.log(JSON.stringify(available.map(({name,inputSchema})=>({name,inputSchema}))));
     } else {
       const input = args[0] === '-' ? await process.stdin.toArray().then(parts=>Buffer.concat(parts).toString()) : args.join(' ');
-      const result = await client.callTool({name,arguments:JSON.parse(input || '{}')},undefined,options);
+      const params=JSON.parse(input || '{}');
+      const first=id==='xhs' && name==='get_feed_detail' ? params.picture_start ?? 1 : 1;
+      if (id==='xhs' && name==='get_feed_detail') delete params.picture_start;
+      const result = await client.callTool({name,arguments:params},undefined,options);
       const text = result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n');
-      if (result.isError || !text || !enabled(id)) {
+      const media = process.env.REDUCTION_TOOL_MEDIA==='1';
+      if (result.isError || (!text && !(media && result.content?.some(item=>item.type==='image'))) || !enabled(id)) {
         if (result.isError && /未登录|请先登录|登录过期|interaction_required|invalid_grant|not logged in/i.test(text||'')) failure='AUTH_REQUIRED';
         throw Error();
       }
-      console.log(text.slice(0,32000) + (text.length>32000 ? '\n[内容已截断]' : ''));
+      const body=text.slice(0,32000) + (text.length>32000 ? '\n[内容已截断]' : '');
+      if (!media) console.log(body);
+      else {
+        const {mediaReply}=await import('./media.mjs');
+        const reply=await mediaReply(id,name,result.content,body,first);
+        if (!enabled(id)) throw Error();
+        console.log(reply);
+      }
     }
     emit('M02');
   } catch {

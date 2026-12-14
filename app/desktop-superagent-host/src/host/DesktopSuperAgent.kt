@@ -394,7 +394,9 @@ internal class DesktopSuperAgent(
     private fun ticketGrant(binding: DesktopWorkspaceBinding, ticket: Ticket?): TicketGrant {
         if (ticket == null) {
             val snapshot = settings()
-            return TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpReadGroups()).readOnly()
+            val search = if (snapshot.webSearchEnabled)
+                setOf(TicketGrant.SEARCH_READ) else emptySet()
+            return TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpReadGroups() + search).readOnly()
         }
         return ticketGrants.ensure(ticket.id) {
             // A ticket created before this build has no grant; derive it once with the old gate.

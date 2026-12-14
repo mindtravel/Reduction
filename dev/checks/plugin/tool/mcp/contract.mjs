@@ -6,6 +6,32 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
+import {mediaReply} from '../../../../../plugin/tool/mcp/media.mjs';
+
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const requests=[];
+const imageList=['http://sns-webpic-qc.xhscdn.com/1','https://127.0.0.1/private',
+  'https://sns-webpic-qc.xhscdn.com.invalid/3','https://sns-webpic-qc.xhscdn.com/4',
+  'https://sns-webpic-qc.xhscdn.com/5'].map(urlDefault=>({urlDefault}));
+const parts=[{type:'text',text:JSON.stringify({data:{note:{imageList}}})}];
+async function reply(content,first) {
+  const wire=await mediaReply('xhs','get_feed_detail',content,'fixture',first,async (url,options)=>{
+    assert.equal(options.redirect,'error');
+    requests.push(url.href);
+    if(url.pathname==='/4') throw Error('offline');
+    return new Response(Buffer.from(png,'base64'));
+  });
+  assert.ok(wire.startsWith('RD_MEDIA_V1\n'));
+  return JSON.parse(wire.split('\n')[1]);
+}
+const first=await reply(parts,1);
+assert.equal(first.images.length,1);
+assert.equal(first.images[0].base64,png);
+assert.match(first.text,/picture_start=5/);
+assert.deepEqual(requests,['https://sns-webpic-qc.xhscdn.com/1','https://sns-webpic-qc.xhscdn.com/4']);
+assert.equal((await reply(parts,5)).images[0].name,'配图 5');
+assert.equal((await reply([{type:'image',data:png}],1)).images.length,1);
+assert.equal((await reply([{type:'image',data:'aHRtbA=='}],1)).images.length,0);
 const root = new URL('../../../../../', import.meta.url);
 const {machine} = await readDocumentedMachine(new URL('docs/plugin/tool/mcp.md', root), {
   section:'一次查询', labels:{

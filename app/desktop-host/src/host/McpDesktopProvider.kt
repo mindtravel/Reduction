@@ -49,7 +49,9 @@ internal class McpDesktopProvider(
 
     private fun invoke(id:String,method:String,input:JSONObject,signal:CancelSignal):String {
         signal.ensureActive()
-        val child=ProcessBuilder(node.path,cli.path,id,method,"-").directory(home).start()
+        val child=ProcessBuilder(node.path,cli.path,id,method,"-").apply {
+            if (!method.startsWith("@")) environment()["REDUCTION_TOOL_MEDIA"]="1"
+        }.directory(home).start()
         fun stop() {
             child.descendants().toList().asReversed().forEach { it.destroyForcibly() }
             child.destroyForcibly()

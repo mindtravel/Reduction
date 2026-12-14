@@ -35,7 +35,9 @@ import org.json.JSONObject
 import java.io.File
 
 /** Install-wide tool switches and selections for exclusive plugin groups. */
-internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null, private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
+internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
+    private val search: com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch? = null,
+    private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
     { com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint("", "") }) : CompanyToolPlugins {
     override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(configDir)
     private val file = File(configDir, "tool-plugins.json")
@@ -48,7 +50,15 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     fun assistantTools(exposure: AssistantToolExposure): AssistantToolBinding {
         val installed = packages.installed().filter { it.kind == "tool" }
         val entries = if (exposure == AssistantToolExposure.PAIRED_PHONE) installed.sortedBy { it.id } else installed
-        val tools = packages.tools(entries) + if (exposure == AssistantToolExposure.LOCAL) nativeTools() + mcpTools(CancelSignal(),true).filter { permits(it.spec.name) } else emptyList()
+        val tools = buildList {
+            addAll(packages.tools(entries))
+            if (exposure == AssistantToolExposure.LOCAL) {
+                val signal = CancelSignal()
+                addAll(nativeTools())
+                addAll(mcpTools(signal,true).filter { permits(it.spec.name) })
+                if (search?.enabled() == true && permits("web_search")) add(search.binding(signal).tool)
+            }
+        }
         return AssistantToolBinding(tools, entries.map { it.id to it.epoch })
     }
 

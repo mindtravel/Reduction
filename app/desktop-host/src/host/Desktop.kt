@@ -112,6 +112,15 @@ import java.util.concurrent.Semaphore
 /** The desktop has one workspace harness; the identifier stays stable for stored references. */
 internal val WORKSPACE_HARNESS = DesktopDefaults.taskHarness
 
+/** Both recognizers enter here once, after commit. Only dictation may call the writing model. */
+internal fun deliverPetTranscript(purpose: CapturePurpose, text: String, write: () -> String,
+                                  show: (String,String) -> Unit) {
+    if (purpose != CapturePurpose.Dictation) return show(text,"transcript")
+    show("整理中…","say")
+    val written = runCatching(write).getOrNull()?.takeIf { it.isNotBlank() }
+    show(written ?: text,"dictation")
+}
+
 class Desktop(
     private val data: File,
     val configDir: File,
@@ -160,7 +169,8 @@ class Desktop(
     }
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
-    private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data) { company.workspaceSandbox() }) {
+    private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data) { company.workspaceSandbox() },
+        com.mindtravel.reduction.app.desktopcommon.host.DesktopSearch(integrationConfig) { settings.load() }) {
         val connection=integrationConfig.localApi("mika")
         com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint(connection.endpoint, connection.credential)
     }
@@ -245,7 +255,7 @@ class Desktop(
                 if (owner == CaptureOwner.Page) page.onVoicePartial(finalized, tentative)
                 else petSays(finalized + tentative, kind = "partial")
             },
-            final = { owner, purpose, captureId, text -> deliverStreamingText(owner, purpose, captureId, text) },
+            final = { owner, purpose, captureId, text -> deliverCaptureText(owner, purpose, captureId, text) },
             error = { owner, captureId, message ->
                 if (owner == CaptureOwner.Page) page.onAsrResult(captureId, false, message) else petSays(message)
             }
@@ -565,13 +575,20 @@ class Desktop(
         .toString()
     }
 
-    /** The realtime listen chain's final text: no "识别中", no model tidy, straight to the user. */
-    private fun deliverStreamingText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String) {
-        val submission = java.util.UUID.randomUUID().toString()
-        if (owner == CaptureOwner.Pet) {
-            if (purpose == CapturePurpose.Dictation) petSays(text, kind = "dictation")
-            else { toolPlugins.localTurn(); petSays(text, kind = "transcript"); conversation.submitVoice(submission, text, "[]") }
-        } else page.onCaptureText(captureId, submission, text)
+    private fun deliverCaptureText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String,
+                                   submission: String = java.util.UUID.randomUUID().toString(),
+                                   diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
+        if (owner != CaptureOwner.Pet) {
+            page.onCaptureText(captureId, submission, text)
+            return
+        }
+        deliverPetTranscript(purpose, text, { tidy(settings.load(), text, diagnostic) }) { line, kind ->
+            petSays(line, kind = kind)
+        }
+        if (purpose != CapturePurpose.Dictation) {
+            toolPlugins.localTurn()
+            conversation.submitVoice(submission, text, "[]")
+        }
     }
 
     /** Only committed capture receipts can enter transcription; UI loss cannot replay this operation. */
@@ -584,7 +601,6 @@ class Desktop(
         personalLog.audio(id, if (dictate) "dictate" else "talk", bytes)
         if (pet) petSays("识别中…") else page.onStatus(submission.captureId,"识别中")
         scope.launch(Dispatchers.IO) {
-            val cfg = settings.load()
             VoiceTrace.mark(id, "asrstart")
             val heard = runCatching { audioGateway.transcribe(voiceSettings.audioHandle("asr"), bytes) }
             val text = heard.getOrDefault("").let { (EndWords.strip(it) ?: it).trim() }
@@ -600,18 +616,8 @@ class Desktop(
                     val message = if (heard.isFailure) "识别失败：" + (heard.exceptionOrNull()?.message ?: "网络不通") else "没听清，再说一遍？"
                     if (pet) petSays(message) else page.onAsrResult(submission.captureId,false,message)
                 }
-                dictate -> {
-                    petSays("整理中…")
-                    val written = runCatching { tidy(cfg, text, submission.diagnostic) }
-                    petSays(written.getOrNull()?.takeIf { it.isNotBlank() } ?: text, kind = "dictation")
-                }
-                else -> {
-                    if (pet) petSays(text, kind = "transcript")
-                    // Page delivery uses its composer snapshot, including pending attachments.
-                    // The same submission ID crosses into the persisted conversation for deduplication.
-                    if (pet) { toolPlugins.localTurn(); conversation.submitVoice(id, text, "[]") }
-                    else page.onCaptureText(submission.captureId,id,text)
-                }
+                else -> deliverCaptureText(submission.owner, submission.purpose, submission.captureId,
+                    text, id, submission.diagnostic)
             }
         }
     }

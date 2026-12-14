@@ -115,6 +115,30 @@ class ModelLoopTest {
         assertEquals("模型没有返回内容", seen.failure)
     }
 
+    @Test fun toolPicturesReachTheNextModelRequestAlongsideTheReceipt() {
+        val image = com.mindtravel.reduction.runtime.api.model.ChatImage("poster","image/png","iVBORw0KGgo=")
+        val tools = object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String) =
+                HarnessToolResult("poster text", true, pictures=listOf(image))
+        }
+        var requests = 0
+        val session = Session { request, emit ->
+            if (requests++ == 0) calls(emit) else {
+                val (receipt, pictures) = request.messages.takeLast(2)
+                assertEquals("call-1", receipt.toolCallId)
+                assertEquals("poster text", receipt.content)
+                val part = pictures.toJson().getJSONArray("content").getJSONObject(1)
+                assertEquals("data:image/png;base64,iVBORw0KGgo=", part.getJSONObject("image_url").getString("url"))
+                emit(ChatStreamEvent.Content("seen"))
+                emit(ChatStreamEvent.Finished("stop"))
+                emit(ChatStreamEvent.Done)
+            }
+        }
+        assertEquals("seen", ModelLoop(session, tools, Observations()).run(input()))
+        assertEquals(2,requests)
+    }
+
     @Test fun borrowedSessionRunsActualToolsAndPreservesReceiptsBeforeFinalAnswer() {
         var requests = 0
         var executions = 0

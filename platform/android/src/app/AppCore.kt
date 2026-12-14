@@ -92,7 +92,7 @@ import java.time.LocalDate
  * A UI attaches through [ui] to show what is going on and to send the user's taps. It
  * owns nothing here and can come and go.
  */
-class AppCore private constructor(context: Context) {
+class AppCore private constructor(private val context: Context) {
     init {
         val config = File(context.filesDir,"config")
         com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(config)
@@ -141,7 +141,7 @@ class AppCore private constructor(context: Context) {
     // ── hardware ────────────────────────────────────────────────────────────
     internal val newMicrophone: () -> PcmInput = { devices.newMicrophone(AudioSessionPolicy.Owner.TURN) }
     internal fun microphone(owner: AudioSessionPolicy.Owner): PcmInput = devices.newMicrophone(owner)
-    internal val headsetMic = HeadsetMicController(context, audioSessions)
+    internal val headsetMic = HeadsetMicController(context, audioSessions, devices)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
@@ -258,6 +258,8 @@ class AppCore private constructor(context: Context) {
                 if (local != null) {
                     require(args.keys().asSequence().toSet() == setOf("id","enabled") && args.get("enabled") is Boolean)
                     devices.select(id,args.getBoolean("enabled"))
+                    if (group == com.mindtravel.reduction.platform.android.audio.RecordingPriority.GROUP)
+                        WakeWordService.refreshHeadset(context)
                 }
                 else packages.manage(args,::supportsPackage)
             } finally {

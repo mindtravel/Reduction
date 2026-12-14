@@ -34,6 +34,24 @@ class WakeMicrophoneTest {
     private val route = Route()
     private val headset = HeadsetMicController(route)
 
+    @Test fun musicPreemptsTheCommunicationRoute() {
+        var music=false
+        val controller=HeadsetMicController(route, policy={ RecordingPriority.MUSIC.phoneOnly(music) })
+        assertTrue(controller.request(User.WAKE))
+        assertEquals(1,route.selected.size)
+        music=true
+        assertFalse(controller.request(User.TURN))
+        assertEquals(1,route.releases)
+        assertEquals(1,route.selected.size)
+        assertTrue(RecordingPriority.PHONE.phoneOnly(false))
+        assertFalse(RecordingPriority.HEADSET.phoneOnly(true))
+        music=false
+        route.accepts=false
+        assertFalse(controller.request(User.TURN))
+        assertEquals(2,route.selected.size)
+        println("MP01=Phone MP02=Headset MP03=Fallback")
+    }
+
     @Test fun wakeAndSuccessiveRecordingsKeepOneConnectionUntilWakeStops() = runBlocking {
         val wake = WakeMicrophone(headset, this) {}
         wake.refresh(true, resume = true)

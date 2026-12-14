@@ -35,7 +35,7 @@ data class TicketGrant(
     fun readOnly(): TicketGrant = copy(
         workspace = workspace.copy(card = workspace.card.intersect(READ_EFFECTS)),
         capabilities = emptySet(),
-        groups = READ_ONLY_GROUPS + groups.filter { it.startsWith("mcp.") && it.endsWith(".read") }
+        groups = READ_ONLY_GROUPS + groups.filter { it == SEARCH_READ || it.startsWith("mcp.") && it.endsWith(".read") }
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -58,6 +58,7 @@ data class TicketGrant(
 
         /** The harness group a main session carries; members are registered by the harness. */
         const val HARNESS_MAIN = "harness.main.read"
+        const val SEARCH_READ = "plugin.search.read"
 
         /** The main session's whole authority: its own reads, card reads and every workspace's reads. */
         val READ_ONLY_GROUPS: Set<String> = linkedSetOf(HARNESS_MAIN, "card.read", "workspace.read")

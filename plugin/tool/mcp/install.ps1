@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $dest = Join-Path $env:LOCALAPPDATA 'ReductionMCP'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-foreach ($file in 'package.json','package-lock.json','mcp.mjs','xhs.ps1') {
+foreach ($file in 'package.json','package-lock.json','mcp.mjs','media.mjs','xhs.ps1') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dest
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../standard/ui/resources/plugins/tool-catalog.json') -Destination $dest
