@@ -10,9 +10,9 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.card.CardLinks
-import com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
@@ -36,21 +36,27 @@ internal class BetaConversationRelay(
         Thread(task, "superagent-beta-conversation").apply { isDaemon = true }
     },
     /** The one place a standing reply is persisted; a test can hold it to expose concurrent flushes. */
-    private val deliver: (String, String, String?, Long, String?) -> Boolean =
-        { id, summary, spoken, at, full -> conversation().acceptStandingReply(id, summary, spoken, at, full) },
+    private val deliver: (String, String, String?, Long, String?, List<CardLinks.Link>) -> Boolean =
+        { id, summary, spoken, at, full, cards ->
+            conversation().acceptStandingReply(id, summary, spoken, at, full, cards)
+        },
 ) : AutoCloseable {
     /** One chat turn waiting for the master's terminal output, and the steps it shows meanwhile. */
     internal class Turn(val sessionId: String, val callbacks: ChatCallbacks) {
         internal val answer = CompletableFuture<String>()
         internal val calls = LinkedHashMap<String, StartedStep>()
-        internal fun claim(text: String) { answer.complete(text) }
+        @Volatile internal var cards: List<CardLinks.Link> = emptyList()
+        internal fun claim(text: String, cards: List<CardLinks.Link>) {
+            this.cards = cards
+            answer.complete(text)
+        }
         internal fun fail(failure: Throwable) { answer.completeExceptionally(failure) }
     }
 
     internal class StartedStep(val name: String, val at: Long)
 
     private data class Standing(val id: String, val summary: String, val spoken: String?,
-                                val fullReply: String?, val at: Long)
+                                val fullReply: String?, val at: Long, val cards: List<CardLinks.Link>)
 
     private data class Cause(val sentence: String, val at: Long)
 
@@ -59,8 +65,10 @@ internal class BetaConversationRelay(
     private val flushing = AtomicBoolean()
     private var masterId: String? = null
     private var inbox: SessionInbox? = null
-    private var reportCards: (String) -> Map<String, String> = { emptyMap() }
+    private var reportCards: (String) -> List<CardLinks.Link> = { emptyList() }
     private val inputs = linkedSetOf<String>()
+    private val readCards = ArrayList<CardLinks.Link>()
+    private val callNames = HashMap<String, String>()
     private var sessions: WorkerSessions? = null
     private var subscription: AutoCloseable? = null
     private val turns = ArrayDeque<Turn>()
@@ -83,7 +91,7 @@ internal class BetaConversationRelay(
     fun deliverHostCause(sentence: String) {
         if (sentence.isEmpty()) return
         val at = System.currentTimeMillis()
-        val item = Standing("host-cause:" + sentence.hashCode() + ":" + at, sentence, sentence, null, at)
+        val item = Standing("host-cause:" + sentence.hashCode() + ":" + at, sentence, sentence, null, at, emptyList())
         synchronized(lock) { pending.putIfAbsent(item.id, item) }
         schedule()
     }
@@ -96,16 +104,21 @@ internal class BetaConversationRelay(
         override fun output(sessionId: String, text: String) {
             if (sessionId != masterId) return
             val turn = synchronized(lock) { turns.removeFirstOrNull() }
+            val cause = takeCause()
+            val cards = if (cause != null) {
+                clearCards()
+                emptyList()
+            } else takeCards()
             // The host's sentence stands in for the master's words in the same reply shape, so a
             // live turn accepts it exactly as a standing reply does.
-            val content = takeCause()?.let { JSONObject().put("summary", it).put("spoken", it).toString() }
-                ?: withReportCards(text)
-            if (turn != null) { turn.claim(content); return }
-            standing(sessionId, content)
+            val content = cause?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
+            if (turn != null) { turn.claim(content, cards); return }
+            standing(sessionId, content, cards)
         }
 
         override fun error(sessionId: String, failure: Throwable) {
             if (sessionId != masterId) return
+            synchronized(lock) { readCards.clear(); callNames.clear() }
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
             turn.fail(failure)
@@ -113,7 +126,11 @@ internal class BetaConversationRelay(
 
         override fun idle(sessionId: String, cancelled: Boolean) {
             if (sessionId != masterId) return
-            synchronized(lock) { inputs.clear() }
+            synchronized(lock) {
+                inputs.clear()
+                readCards.clear()
+                callNames.clear()
+            }
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
             turn.fail(
@@ -122,25 +139,19 @@ internal class BetaConversationRelay(
         }
     }
 
-    private fun withReportCards(text: String): String {
-        val (ids, resolve) = synchronized(lock) { inputs.toList() to reportCards }
-        val cards = ids.flatMap { id -> runCatching { resolve(id) }.getOrNull().orEmpty().entries }
-        if (cards.isEmpty()) return text
-        val reply = StructuredReply.parse(text) ?: return text
-        val included = CardLinkMarkdown.targets(reply.summary).toMutableSet()
-        val summary = buildString {
-            append(reply.summary)
-            for ((id, name) in cards) {
-                val href = CardLinks.href(id)
-                if (included.add(href)) append("\n\n").append(CardLinks.label(name, href))
-            }
+    private fun takeCards(): List<CardLinks.Link> {
+        val (ids, resolve, reads) = synchronized(lock) {
+            Triple(inputs.toList(), reportCards, readCards.toList().also { readCards.clear() })
         }
-        return reply.copy(summary = summary).toJson().toString()
+        val verified = ids.flatMap { id -> runCatching { resolve(id) }.getOrNull().orEmpty() }
+        return CardLinks.distinct(verified + reads)
     }
+
+    private fun clearCards() = synchronized(lock) { readCards.clear() }
 
     /** Idempotent, and rebinds when a restarted runtime brings a new session owner. */
     fun attach(masterId: String, sessions: WorkerSessions, inbox: SessionInbox?, lifetime: CancelSignal? = null,
-               reportCards: (String) -> Map<String, String> = { emptyMap() }) {
+               reportCards: (String) -> List<CardLinks.Link> = { emptyList() }) {
         var previous: AutoCloseable? = null
         synchronized(lock) {
             if (this.masterId == masterId && this.sessions === sessions) return
@@ -149,6 +160,8 @@ internal class BetaConversationRelay(
             this.inbox = inbox
             this.reportCards = reportCards
             inputs.clear()
+            readCards.clear()
+            callNames.clear()
             this.sessions = sessions
             subscription = sessions.subscribe(listener)
         }
@@ -165,8 +178,10 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
-            reportCards = { emptyMap() }
+            reportCards = { emptyList() }
             inputs.clear()
+            readCards.clear()
+            callNames.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }
@@ -178,7 +193,7 @@ internal class BetaConversationRelay(
         Turn(sessionId, callbacks).also { synchronized(lock) { turns.addLast(it) } }
 
     fun cancelTurn(turn: Turn) {
-        synchronized(lock) { turns.remove(turn) }
+        synchronized(lock) { turns.remove(turn); readCards.clear() }
         failPending(turn)
         turn.fail(CancellationException("回复已取消"))
     }
@@ -200,9 +215,12 @@ internal class BetaConversationRelay(
         val function = call.optJSONObject("function") ?: return
         val name = function.optString("name")
         val arguments = function.optString("arguments")
-        if (name.isEmpty() || !showsStep(name, arguments)) return
+        if (name.isEmpty()) return
+        val callId = call.optString("id")
+        if (callId.isNotEmpty()) synchronized(lock) { callNames[callId] = name }
+        if (!showsStep(name, arguments)) return
         val turn = synchronized(lock) { turns.firstOrNull { it.sessionId == sessionId } } ?: return
-        synchronized(lock) { turn.calls[call.optString("id")] = StartedStep(name, System.nanoTime()) }
+        synchronized(lock) { turn.calls[callId] = StartedStep(name, System.nanoTime()) }
         val phrase = stepPhrase(name, arguments)
         turn.callbacks.onToolStarted(name, phrase ?: name, arguments)
         if (phrase != null) turn.callbacks.onToolStep(phrase)
@@ -213,8 +231,14 @@ internal class BetaConversationRelay(
         if (callId.isEmpty()) return
         val turn = synchronized(lock) {
             turns.firstOrNull { it.sessionId == sessionId && it.calls.containsKey(callId) }
-        } ?: return
-        val step = synchronized(lock) { turn.calls.remove(callId) } ?: return
+        }
+        val step = turn?.let { synchronized(lock) { it.calls.remove(callId) } }
+        val name = synchronized(lock) { callNames.remove(callId) } ?: step?.name
+        if (name != null && value.optBoolean("succeeded")) {
+            val found = ConversationToolProtocol.receiptCardLinks(name, value.optString("result"))
+            if (found.isNotEmpty()) synchronized(lock) { readCards.addAll(found) }
+        }
+        if (turn == null || step == null) return
         turn.callbacks.onToolFinished(step.name, (System.nanoTime() - step.at) / 1_000_000,
             value.optBoolean("succeeded"), value.optString("result"))
     }
@@ -250,7 +274,7 @@ internal class BetaConversationRelay(
         runCatching { JSONObject(arguments).getJSONArray("decisions").getJSONObject(0).optString("kind") }
             .getOrNull()
 
-    private fun standing(sessionId: String, text: String) {
+    private fun standing(sessionId: String, text: String, cards: List<CardLinks.Link>) {
         val reply = StructuredReply.parse(text)
         val summary = reply?.summary ?: text.trim()
         if (summary.isEmpty()) return
@@ -260,7 +284,7 @@ internal class BetaConversationRelay(
             ?.id ?: return
         synchronized(lock) {
             pending.putIfAbsent(deliveryId, Standing(deliveryId, summary, reply?.spoken ?: summary,
-                reply?.fullReply, System.currentTimeMillis()))
+                reply?.fullReply, System.currentTimeMillis(), cards))
         }
         schedule()
     }
@@ -276,7 +300,7 @@ internal class BetaConversationRelay(
         synchronized(lock) { queued = pending.values.toList() }
         var retry = false
         for (item in queued) {
-            val saved = runCatching { deliver(item.id, item.summary, item.spoken, item.at, item.fullReply) }
+            val saved = runCatching { deliver(item.id, item.summary, item.spoken, item.at, item.fullReply, item.cards) }
                 .getOrDefault(false)
             if (saved) synchronized(lock) { pending.remove(item.id) } else retry = true
         }
@@ -299,8 +323,10 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
-            reportCards = { emptyMap() }
+            reportCards = { emptyList() }
             inputs.clear()
+            readCards.clear()
+            callNames.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }

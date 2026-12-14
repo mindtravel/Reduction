@@ -152,7 +152,9 @@ internal class BetaConversationEngine(
         try {
             deliver(runtime, request.turnId, prompt, images)
                 .toCompletableFuture().get(turnTimeoutMs, TimeUnit.MILLISECONDS)
-            callbacks.onCompleted(turn.answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS))
+            val answer = turn.answer.get(turnTimeoutMs, TimeUnit.MILLISECONDS)
+            callbacks.onReplyCards(turn.cards)
+            callbacks.onCompleted(answer)
         } catch (failure: TimeoutException) {
             // Release the session so this turn cannot occupy the next one; the user still gets a
             // readable terminal result instead of waiting forever.

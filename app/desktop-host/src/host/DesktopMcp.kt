@@ -25,6 +25,7 @@ internal class DesktopMcp(
     val accounts: McpAccounts? = null,
     private val query: (String, String, JSONObject, CancelSignal) -> McpReply,
     private val requiresAccount: (String) -> Boolean = { false },
+    val keys: McpKeyStore? = null,
     private val onCatalog: ((List<JSONObject>) -> Unit)? = null,
     val installer: McpInstaller? = null
 ) {
@@ -38,6 +39,9 @@ internal class DesktopMcp(
     fun installed(server: String): Boolean = installCheck(server)
     fun declarations(): List<JSONObject> = catalog
     fun requiresAccount(server: String): Boolean = requiresAccount.invoke(server)
+    fun keyConfigured(server: String): Boolean = keys?.configured(server) == true
+    fun saveKey(server: String, value: String) { requireNotNull(keys) { "插件密钥不可用" }.save(server, value) }
+    fun clearKey(server: String) { requireNotNull(keys) { "插件密钥不可用" }.clear(server) }
 
     fun tool(server: String, name: String, item: JSONObject, signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
         val fields = item.getJSONObject("inputs")
@@ -70,6 +74,9 @@ internal class DesktopMcp(
                         input.put(key, value)
                     }
                 }
+                val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
+                if (declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null && !keyConfigured(server))
+                    throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
                 val manager = accounts ?: return deliver(query(server, method, input, signal))
                 val secured = requiresAccount(server)
                 val generation = manager.generation(server)
@@ -111,6 +118,7 @@ internal class DesktopMcp(
                 accounts = provider.accounts,
                 query = provider::read,
                 requiresAccount = { server -> provider.server(server)?.optJSONObject("account")?.optString("mode") == "login" },
+                keys = provider.keys,
                 onCatalog = provider::configure,
                 installer = McpInstaller(paths)
             )

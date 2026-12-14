@@ -8,6 +8,7 @@ export const LEDGER_CARD = '/task-ledger';
  * @property {string} [role]
  * @property {string} [content]
  * @property {any} [id]
+ * @property {boolean} [merged]
  */
 
 /**
@@ -64,6 +65,7 @@ export const state = {
   recording: false,
   // Projection of the host SpeechController.playingId; speaking is derived, never assigned.
   playingId: null,
+  get speaking() { return this.playingId !== null; },
   micGranted: false,
   // Hands-free state as reported by the app: IDLE, PREPARING, LISTENING, TURN_ACK or REPLYING.
   voice: 'IDLE',
@@ -79,11 +81,6 @@ export const state = {
   longPressTriggered: false,
   micPressed: false
 };
-
-Object.defineProperty(state, 'speaking', {
-  enumerable: true,
-  get() { return this.playingId !== null; }
-});
 
 export function uid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);

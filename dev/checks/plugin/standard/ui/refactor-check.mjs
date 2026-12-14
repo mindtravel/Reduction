@@ -37,7 +37,7 @@ await page.evaluateOnNewDocument((settings, emptyActivity) => {
     updateState: () => 'idle',
     getAppInfo: () => ''
   };
-}, previewSettings({pcHost:'desktop', webSearchEnabled:false, calculatorEnabled:false}), previewTaskActivity());
+}, previewSettings({pcHost:'desktop', webSearchEnabled:false}), previewTaskActivity());
 await page.evaluateOnNewDocument(installPreviewCardWrites);
 
 await page.goto(preview.origin, { waitUntil: 'networkidle0' });

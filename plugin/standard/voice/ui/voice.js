@@ -55,8 +55,13 @@ export function showPartial(finalized, tentative) {
   if (state.voice === 'LISTENING' || state.recording) ui.setStatus(settled + current || '正在听…');
 }
 
+function pointerHold(held) {
+  window.dispatchEvent(new CustomEvent('reduction-pointer-hold', {detail: held}));
+}
+
 export function showVoiceError(message) {
   ui.clearVoicePartial();
+  pointerHold(false);
   ui.toast(message || '免按住录音失败');
 }
 
@@ -86,7 +91,11 @@ export function handleMicPermission(granted) {
 
 export function onMicDown(event) {
   if (event) event.preventDefault();
-  if (state.recording) return;
+  if (state.recording) {
+    if (isHandsFree()) finishTurn();
+    else endRecording(event);
+    return;
+  }
   if (isHandsFree()) leaveHandsFree();
   if (state.speaking) chat.stopSpeaking();
 
@@ -155,12 +164,14 @@ export function startRecording() {
   state.recTimer = setInterval(formatElapsed, 200);
   ui.setStatus('正在录音…');
   callBridge('vibrate', 18);
+  pointerHold(true);
   callBridge('beginCapture', state.recId);
 }
 
 export function endRecording(event) {
   if (event) event.preventDefault();
   if (!state.recording) return;
+  pointerHold(false);
   const realtime = document.documentElement.dataset.realtimeVoice === 'true';
   const streaming = !realtime && document.documentElement.dataset.voiceService === 'doubao';
   ui.hideRecordingBar();
@@ -179,6 +190,7 @@ export function cancelRecording() {
   clearTimeout(state.longPressTimer);
   state.longPressTimer = null;
   state.longPressTriggered = false;
+  pointerHold(false);
   ui.hideRecordingBar();
   ui.clearVoicePartial();
   const id = state.recId;
@@ -189,6 +201,7 @@ export function cancelRecording() {
 
 export function handleDiscarded(id, outcome) {
   if (id !== state.recId) return;
+  pointerHold(false);
   state.recId = '';
   ui.hideRecordingBar();
   ui.clearVoicePartial();
@@ -227,6 +240,7 @@ export function handleRecordingLimit(id) {
 
 export function handleAsrResult(id, ok, text) {
   if (id !== state.recId) return;
+  pointerHold(false);
   ui.hideRecordingBar();
   ui.clearVoicePartial();
   if (ok && text) {

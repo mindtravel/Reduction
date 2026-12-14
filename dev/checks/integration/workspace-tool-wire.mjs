@@ -14,7 +14,7 @@ const controls = {
 };
 
 export const requiredBusiness = ['arxiv_pdf', 'alphaxiv_discover', 'organize_cards',
-  'read_card', 'search_cards', 'card', 'read', 'shell', 'web_search', 'github_repository', 'calculator'];
+  'read_card', 'search_cards', 'card', 'read', 'shell', 'web_search', 'github_repository'];
 
 function agentRole(kind, refs) {
   if (kind === 'legacy') return ['chief', 'staff'].includes(refs.actor) ? refs.actor : null;

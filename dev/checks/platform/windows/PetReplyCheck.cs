@@ -22,6 +22,9 @@ class PetReplyCheck {
   static bool useSystemBrowser;
   static FixtureDesktopGuard desktopGuard;
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+  const int GWL_EXSTYLE = -20;
+  const long WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x08000000;
 
   // Only this test UI thread is hooked. Other applications and user windows are untouched.
   sealed class FixtureDesktopGuard : IDisposable {
@@ -344,38 +347,106 @@ class PetReplyCheck {
     finally { view.Dispose(); window.Close(); }
   }
 
-  // Words still being heard change several times a second: the box keeps its size and place through them.
+  static Rect ActualBounds(Window window) {
+    return new Rect(window.Left, window.Top, window.Width, window.Height);
+  }
+
+  static ScrollViewer FindScrollViewer(DependencyObject node) {
+    if (node == null) return null;
+    var view = node as ScrollViewer;
+    if (view != null) return view;
+    int count = VisualTreeHelper.GetChildrenCount(node);
+    for (int i = 0; i < count; i++) {
+      var found = FindScrollViewer(VisualTreeHelper.GetChild(node, i));
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  static long ExtendedStyle(Window window) {
+    var handle = new WindowInteropHelper(window).Handle;
+    if (handle == IntPtr.Zero) throw new Exception("Native reply window has no handle");
+    return GetWindowLongPtr(handle, GWL_EXSTYLE).ToInt64();
+  }
+
+  // Words still being heard change several times a second: they move to one bottom subtitle line.
   static void VerifyLiveWords(Type type,object box,WebView2 web,Window window,TextBox text) {
     var hear=type.GetMethod("Hear");var versionField=type.GetField("version",Fields);
     Action<string> observe = edge => Console.WriteLine("VOICE " + edge + " " + type.GetField("renderState",Fields).GetValue(box));
-    hear.Invoke(box,new object[]{"在听…松开发送"});
+    Rect work=new Rect(-14000,-12000,1920,1000), pet=new Rect(-13200,-11600,200,200);
+    type.GetField("WorkArea").SetValue(box,new Func<Rect>(()=>work));
+    type.GetField("PetBounds").SetValue(box,new Func<Rect>(()=>pet));
+    Action<string,Rect,string> requireSubtitle = (edge,bounds,expectedState) => {
+      string state=(string)type.GetField("renderState",Fields).GetValue(box).ToString();
+      if(state!=expectedState) throw new Exception("pet-reply.md "+edge+": expected state "+expectedState+" got "+state);
+      if(Math.Abs(bounds.Bottom-work.Bottom)>0.6)
+        throw new Exception("pet-reply.md "+edge+": subtitle bottom must sit on work area bottom, got "+bounds.Bottom+" expected "+work.Bottom);
+      if(Math.Abs((bounds.Left+bounds.Width/2)-(work.Left+work.Width/2))>0.6)
+        throw new Exception("pet-reply.md "+edge+": subtitle must be horizontally centred, got "+(bounds.Left+bounds.Width/2)+" expected "+(work.Left+work.Width/2));
+      if(bounds.Width>work.Width*0.6+0.6)
+        throw new Exception("pet-reply.md "+edge+": subtitle exceeded 60% work width: "+bounds.Width+" > "+(work.Width*0.6));
+      long ex=ExtendedStyle(window);
+      if((ex&(WS_EX_TRANSPARENT|WS_EX_NOACTIVATE))!=(WS_EX_TRANSPARENT|WS_EX_NOACTIVATE))
+        throw new Exception("pet-reply.md "+edge+": subtitle must pass clicks through and never activate, ex=0x"+ex.ToString("X"));
+      if(!window.AllowsTransparency) throw new Exception("pet-reply.md "+edge+": subtitle window must allow translucent background");
+      var card=(Border)window.Content;
+      var brush=card.Background as SolidColorBrush;
+      if(brush==null||brush.Color.A==0||brush.Color.A==255)
+        throw new Exception("pet-reply.md "+edge+": subtitle background must be semi-transparent, alpha="+(brush==null?-1:brush.Color.A));
+      if(window.IsActive) throw new Exception("pet-reply.md "+edge+": subtitle took focus");
+    };
+    IntPtr handle=new WindowInteropHelper(window).Handle;
+    hear.Invoke(box,new object[]{"在听…"});
+    handle=new WindowInteropHelper(window).Handle;
     observe("VT01");
     int version=(int)versionField.GetValue(box);
-    double width=window.Width,height=window.Height,left=window.Left,top=window.Top;
-    if(height<60)throw new Exception("Live words: the listening box must open with room for three lines, height "+height);
+    Rect first=ActualBounds(window);
+    requireSubtitle("SB01/VT01",first,"Listening");
+    double height=first.Height, centerX=work.Left+work.Width/2, maxWidth=work.Width*0.6;
+    if(height<20||height>60) throw new Exception("SB01: subtitle must be one fixed line high, got "+height);
+    double width=first.Width;
     foreach(string words in new[]{"我们","我们讨论","我们讨论报销单。下一","我们讨论报销单。下一句","我们讨论报销。"}) {
       hear.Invoke(box,new object[]{words});
-      if(window.Width!=width||window.Height!=height||window.Left!=left||window.Top!=top)
-        throw new Exception("Live words: the box moved or changed size at \""+words+"\": "+window.Width+"x"+window.Height+" from "+width+"x"+height);
+      Rect now=ActualBounds(window);
+      requireSubtitle("SB02",now,"Listening");
+      if(Math.Abs(now.Height-height)>0.01||Math.Abs((now.Left+now.Width/2)-centerX)>0.6)
+        throw new Exception("SB02: live words moved the subtitle height or centre at \""+words+"\": "+now);
+      width=now.Width;
       if(text.Text!=words||!text.IsVisible||web.IsVisible||(int)versionField.GetValue(box)!=version)
         throw new Exception("Live words: live words must stay plain text in the same reply at \""+words+"\"");
     }
     string longer=String.Join("",System.Linq.Enumerable.Repeat("这一句说得很长很长。",40));
     hear.Invoke(box,new object[]{longer});
-    double grown=window.Height;
-    if(grown<=height||window.Width!=width)throw new Exception("Live words: longer words make the box taller only");
+    Rect capped=ActualBounds(window);
+    requireSubtitle("SB02",capped,"Listening");
+    if(Math.Abs(capped.Width-maxWidth)>1)
+      throw new Exception("SB02: long words must stop at the 60% work width cap, got "+capped.Width+" expected "+maxWidth);
+    if(capped.Width<=width) throw new Exception("SB02: long words did not widen the subtitle");
+    if(Math.Abs(capped.Height-height)>0.01) throw new Exception("SB02: long words changed the subtitle height");
+    text.UpdateLayout();
+    var scroll=FindScrollViewer(text);
+    if(scroll==null||scroll.ScrollableWidth<=0||scroll.ScrollableWidth-scroll.HorizontalOffset>1)
+      throw new Exception("SB02: overflowing subtitle must scroll to the newest words, scrollable="+(scroll==null?-1:scroll.ScrollableWidth)+" offset="+(scroll==null?-1:scroll.HorizontalOffset));
+    Rect newest=text.GetRectFromCharacterIndex(text.Text.Length-1,true);
+    if(newest.Left< -1||newest.Right>text.ActualWidth+1)
+      throw new Exception("SB02: newest character is outside the visible text area, rect="+newest+" width="+text.ActualWidth);
     hear.Invoke(box,new object[]{"改短了"});
-    if(window.Height!=grown)throw new Exception("Live words: a rewrite must not make the box smaller");
+    Rect shorter=ActualBounds(window);
+    requireSubtitle("SB02",shorter,"Listening");
+    if(shorter.Width>=capped.Width-0.6)
+      throw new Exception("SB02: shorter words must shrink the subtitle width, got "+shorter.Width+" capped="+capped.Width);
     observe("VT02");
-    left=window.Left; top=window.Top;
     var finish=type.GetMethod("FinishSpeech");
     if(finish==null)throw new Exception("pet-reply.md VT03: missing native finalization, Say replaces the transcript");
     finish.Invoke(box,new object[]{"改短了。",60d});
     Action<string> check = edge => {
+      Rect now=ActualBounds(window);
+      requireSubtitle(edge,now,"Transcript");
       if(!text.IsVisible || web.Visibility!=Visibility.Collapsed || text.Text!="改短了。" ||
-         (int)versionField.GetValue(box)!=version || window.Width!=width || window.Height!=grown ||
-         window.Left!=left || window.Top!=top || !Object.ReferenceEquals(Window.GetWindow(text),window))
-        throw new Exception("pet-reply.md "+edge+": expected original native transcript and bounds, got "+window.Width+"x"+window.Height+" web="+web.Visibility+" text="+text.Text);
+         (int)versionField.GetValue(box)!=version ||
+         !Object.ReferenceEquals(Window.GetWindow(text),window) ||
+         new WindowInteropHelper(window).Handle!=handle)
+        throw new Exception("pet-reply.md "+edge+": expected original native transcript and bounds, got "+now+" web="+web.Visibility+" text="+text.Text);
       observe(edge);
     };
     check("VT03");
@@ -384,9 +455,40 @@ class PetReplyCheck {
     receive.Invoke(box,new object[]{"fallback:"+version});
     check("VT04");
     hear.Invoke(box,new object[]{"下一段"});
-    if((int)versionField.GetValue(box)==version || text.Text!="下一段" || window.Height!=height)
+    Rect next=ActualBounds(window);
+    requireSubtitle("VT05",next,"Listening");
+    if((int)versionField.GetValue(box)==version || text.Text!="下一段" || Math.Abs(next.Height-height)>0.01)
       throw new Exception("pet-reply.md VT05: next utterance inherited the previous size or version");
     observe("VT05");
+    var showReply=type.GetMethod("ShowReply");
+    if(showReply==null) throw new Exception("ReplyBox.ShowReply is missing");
+    string reply="普通回复";
+    showReply.Invoke(box,new object[]{reply,60d,null,null,null});
+    Rect placed=ActualBounds(window);
+    if(type.GetField("renderState",Fields).GetValue(box).ToString()!="Text" || text.Text!=reply || !text.IsVisible || web.IsVisible)
+      throw new Exception("SB04: reply did not return to the plain reply layer");
+    long replyEx=ExtendedStyle(window);
+    if((replyEx&(WS_EX_TRANSPARENT|WS_EX_NOACTIVATE))!=0)
+      throw new Exception("SB04: subtitle styles leaked into the reply bubble, ex=0x"+replyEx.ToString("X"));
+    var replyCard=(Border)window.Content;
+    var replyBrush=replyCard.Background as SolidColorBrush;
+    if(replyBrush==null||replyBrush.Color.A!=255)
+      throw new Exception("SB04: reply background must be opaque again");
+    if(text.TextWrapping!=TextWrapping.Wrap||!text.AcceptsReturn)
+      throw new Exception("SB04: reply text did not restore wrapping");
+    if(new WindowInteropHelper(window).Handle!=handle)
+      throw new Exception("SB04: reply used a different window handle");
+    if(!work.Contains(placed)) throw new Exception("SB04: reply escaped the work area: "+placed);
+    Rect margin=pet;margin.Inflate(11.9,11.9);
+    if(placed.IntersectsWith(margin)) throw new Exception("SB04: reply overlapped the pet: "+placed+" pet="+pet);
+    if(Math.Abs(placed.Bottom-work.Bottom)<1&&Math.Abs((placed.Left+placed.Width/2)-centerX)<1)
+      throw new Exception("SB04: reply stayed in the bottom subtitle position: "+placed);
+    var finished=type.GetMethod("FinishSpeech");
+    finished.Invoke(box,new object[]{"整理结果",0.05});
+    Thread.Sleep(120);
+    type.GetMethod("Tick").Invoke(box,new object[]{false});
+    if(window.IsVisible || type.GetField("renderState",Fields).GetValue(box).ToString()!="Hidden")
+      throw new Exception("SB05: subtitle result did not dismiss itself after its few seconds");
     Console.WriteLine("PASS native speech keeps its text control and bounds through finalization");
   }
   static void VerifyGeometry(Type type) {
@@ -414,6 +516,15 @@ class PetReplyCheck {
           throw new Exception("RP12: reply outside work area or overlapping pet at DPI "+dpi+": "+result+" / "+actualPet+" / "+actualWork);
         for(int repeat=0;repeat<5;repeat++)
           if((Rect)choose.Invoke(null,arguments)!=result)throw new Exception("RP12: placement oscillated without new geometry");
+        var subtitleMethod=type.GetMethod("SubtitleBounds",BindingFlags.Public|BindingFlags.Static);
+        if(subtitleMethod!=null) {
+          double subtitleWidth=Math.Min(400d,actualWork.Width*0.6);
+          Rect subtitle=(Rect)subtitleMethod.Invoke(null,new object[]{actualWork,subtitleWidth,38d});
+          if(subtitle.IsEmpty||!actualWork.Contains(subtitle)||Math.Abs(subtitle.Bottom-actualWork.Bottom)>0.01||
+             Math.Abs((subtitle.Left+subtitle.Width/2)-(actualWork.Left+actualWork.Width/2))>0.01||
+             Math.Abs(subtitle.Width-subtitleWidth)>0.01||Math.Abs(subtitle.Height-38d)>0.01)
+            throw new Exception("SB06: subtitle bounds do not sit centred on the bottom at DPI "+dpi+": "+subtitle+" / "+actualWork);
+        }
         cases++;
       }
     }

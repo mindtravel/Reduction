@@ -296,7 +296,7 @@ export function handleToolStarted(id, name, summary, argumentsJson) {
     }
   }
   ui.addToolTrace(state.assistantTrace, name, summary, argumentsJson);
-  const label = name === 'web_search' ? '联网搜索中…' : name === 'calculator' ? '计算中…' : '使用工具…';
+  const label = name === 'web_search' ? '联网搜索中…' : '使用工具…';
   ui.setStatus(label);
 }
 

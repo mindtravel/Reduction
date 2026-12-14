@@ -1,29 +1,52 @@
 package com.mindtravel.reduction.platform.android.ui.overlay
 
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.TestChatGateway
+import com.mindtravel.reduction.runtime.model.tidyDictation
+import android.view.HapticFeedbackConstants
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PetTargetHoldTest {
     @Test fun petVoiceMatchesDocumentedTransitions() {
         val screen = PetScreen()
         val observed = JSONArray()
-        var talk = PetTalk("early", hold = true)
+        val tidyCallbacks = ArrayDeque<(Result<String>) -> Unit>()
+        val copied = mutableListOf<String>()
+        val shown = mutableListOf<String>()
+        val dictation = PetDictation(
+            tidy = { _, done -> tidyCallbacks.addLast(done) },
+            copy = { copied.add(it) },
+            show = { shown.add(it) }
+        )
+        var talk = PetTalk("early")
+        fun state() = when {
+            screen.pending -> "capture"
+            dictation.phase == PetDictation.Phase.TIDYING -> "tidying"
+            else -> talk.phase.name.lowercase()
+        }
         fun record(event: String) {
-            val state = if (screen.pending) "capture" else talk.phase.name.lowercase()
-            observed.put(JSONObject().put("event", event).put("state", state))
+            observed.put(JSONObject().put("event", event).put("state", state()))
         }
         record("PV01")
         assertFalse("PV02 early release cannot transcribe", talk.stop(HoldIntent.SEND))
         assertFalse(talk.started("early"))
         record("PV02")
         fun speaking(id: String) {
-            talk = PetTalk(id, hold = true)
+            talk = PetTalk(id)
             record("PV01")
             assertTrue(talk.started(id))
             record("PV03")
@@ -55,17 +78,69 @@ class PetTargetHoldTest {
         assertTrue(screen.finish(denied))
         assertFalse(screen.deliver(denied) { error("PV10 rejected capture cannot send") })
         record("PV10")
-        val standalone = screen.begin(null)
-        record("PV08")
+        fun capture(id: String): String {
+            val next = PetTalk(id)
+            talk = next
+            record("PV01")
+            assertTrue(next.started(id))
+            record("PV03")
+            assertTrue(next.stop(HoldIntent.SCREEN))
+            record("PV05")
+            val result = NativeEvent.AsrResult(id, true, "截屏")
+            assertEquals(HoldIntent.SCREEN, next.destinationFor(result.id))
+            return screen.begin(result).also { record("PV07") }
+        }
+        val first = capture("capture-one")
+        assertTrue(screen.deliver(first) { it.text == "截屏" })
+        record("PV09")
+        val current = capture("capture-two")
         assertFalse(screen.finish(denied))
         assertFalse(screen.deliver(denied) { error("PV13 old frame cannot send") })
         record("PV13")
-        assertTrue(screen.deliver(standalone) { assertNull(it); true })
-        assertFalse(screen.deliver(standalone) { error("PV09 duplicate submission") })
+        assertTrue(screen.deliver(current) { it.text == "截屏" })
         record("PV09")
-        val accepted = screen.begin(voice)
-        assertFalse(screen.deliver(accepted) { assertEquals(voice, it); false })
-        assertFalse(screen.deliver(accepted) { error("PV09 rejected submission must not retry") })
+
+        fun finishWithTidy(id: String, text: String): (Result<String>) -> Unit {
+            talk = PetTalk(id)
+            record("PV01")
+            assertTrue(talk.started(id))
+            record("PV03")
+            assertTrue(talk.stop(HoldIntent.TIDY))
+            record("PV05")
+            val result = NativeEvent.AsrResult(id, true, text)
+            val destination = talk.destinationFor(result.id)
+            assertEquals(HoldIntent.TIDY, destination)
+            deliverPetResult(result, destination!!,
+                send = { error("tidy must not send to the conversation") },
+                capture = { error("tidy must not request a screenshot") },
+                tidy = { dictation.start(it) },
+                fail = { error("recognized text must reach tidy") })
+            record("PV15")
+            return tidyCallbacks.removeFirst()
+        }
+        val written = finishWithTidy("tidy-written", "原话")
+        assertEquals("整理中…", shown.last())
+        written(Result.success("整理稿"))
+        assertEquals("整理稿", dictation.copied)
+        assertEquals("整理稿 · 已复制", shown.last())
+        record("PV16")
+
+        val blank = finishWithTidy("tidy-blank", "还是原话")
+        blank(Result.success(" "))
+        assertEquals("还是原话", dictation.copied)
+        assertTrue(shown.last().contains("原文"))
+        record("PV17")
+
+        val late = finishWithTidy("tidy-stale", "上一轮")
+        val copiedBefore = copied.toList()
+        val shownBefore = shown.toList()
+        dictation.cancel()
+        talk = PetTalk("fresh")
+        record("PV18")
+        late(Result.success("迟到的整理"))
+        record("PV19")
+        assertEquals(copiedBefore, copied)
+        assertEquals(shownBefore, shown)
 
         val verifier = ProcessBuilder("node", System.getProperty("reduction.petVoiceCheck"), observed.toString())
             .redirectErrorStream(true).start()
@@ -74,7 +149,7 @@ class PetTargetHoldTest {
     }
 
     @Test fun onlyReleaseCanAuthorizeTheMatchingTranscript() {
-        val talk = PetTalk("one", hold = true)
+        val talk = PetTalk("one")
         assertTrue(talk.holding)
         assertNull(talk.destinationFor("one"))
         assertTrue(talk.started("one"))
@@ -86,46 +161,207 @@ class PetTargetHoldTest {
     }
 
     @Test fun cancellationCannotBeReversedByALateRelease() {
-        val talk = PetTalk("one", hold = true)
+        val talk = PetTalk("one")
         assertFalse(talk.stop(HoldIntent.CANCEL))
         assertFalse(talk.stop(HoldIntent.SEND))
         assertNull(talk.destinationFor("one"))
     }
 
-    @Test fun menuRecordingWaitsForAnExplicitStop() {
-        val talk = PetTalk("menu", hold = false)
-        assertFalse(talk.holding)
-        assertTrue(talk.started("menu"))
-        assertNull(talk.destinationFor("menu"))
-        assertTrue(talk.stop(HoldIntent.SEND))
-        assertTrue(talk.destinationFor("menu") == HoldIntent.SEND)
-    }
-
     @Test fun releaseIntentUsesTheLastPointerPosition() {
-        assertTrue(holdIntent(0f, 0f, 60) == HoldIntent.SEND)
-        assertTrue(holdIntent(-60f, 0f, 60) == HoldIntent.SCREEN)
-        assertTrue(holdIntent(60f, 0f, 60) == HoldIntent.SCREEN)
-        assertTrue(holdIntent(-80f, -60f, 60) == HoldIntent.CANCEL)
-        assertTrue(holdIntent(-59f, -59f, 60) == HoldIntent.SEND)
+        assertEquals(HoldIntent.SEND, holdIntent(0f, 0f, 60))
+        assertEquals(HoldIntent.CANCEL, holdIntent(0f, -60f, 60))
+        assertEquals(HoldIntent.TIDY, holdIntent(0f, 60f, 60))
+        assertEquals(HoldIntent.SCREEN, holdIntent(-60f, 0f, 60))
+        assertEquals(HoldIntent.SCREEN, holdIntent(60f, 0f, 60))
+        assertEquals(HoldIntent.CANCEL, holdIntent(-59f, -60f, 60))
+        assertEquals(HoldIntent.SEND, holdIntent(-59f, -59f, 60))
+        assertEquals(HoldIntent.SCREEN, holdIntent(-80f, -60f, 60))
+        assertEquals(HoldIntent.CANCEL, holdIntent(-60f, -80f, 60))
+        assertEquals(HoldIntent.TIDY, holdIntent(80f, 120f, 60))
+        assertEquals(HoldIntent.CANCEL, holdIntent(60f, -60f, 60))
+        assertEquals(setOf("发送", "取消", "附图", "整理"), HoldIntent.entries.map { it.word }.toSet())
+        assertEquals(4, HoldIntent.entries.map { it.mark }.toSet().size)
     }
 
-    @Test fun aBriefPassCanNeverConfirmEitherAction() {
-        for (action in listOf(PetAction.RECORD, PetAction.CAPTURE)) {
-            val hold = PetTargetHold(8f)
-            assertFalse(hold.update(action, 20f, 20f, 100)!!.ready)
-            assertFalse(hold.update(action, 20f, 20f, 359)!!.ready)
-            assertTrue(hold.update(action, 22f, 20f, 360)!!.ready)
+    @Test fun pullingOutThenReleasingTriggersNothing() {
+        val touch = PetTouch(10f)
+        assertTrue(touch.down(100f, 100f, parked = true, armLongPress = true))
+        assertEquals(PetTouchPhase.PRESS, touch.phase)
+        assertTrue(touch.move(70f, 100f, armLongPress = true))
+        assertEquals(PetTouchPhase.DRAG, touch.phase)
+        assertTrue(touch.pulledOut)
+        assertEquals(PetTouchPhase.DRAG, touch.up())
+        assertEquals(PetTouchPhase.IDLE, touch.phase)
+        assertFalse(touch.longPress())
+        assertEquals(PetTouchPhase.IDLE, touch.phase)
+        assertTrue(touch.dx == 0f && touch.dy == 0f)
+    }
+
+    @Test fun pullingPetOutTriggersLightHapticFeedbackOnce() {
+        val feedback = mutableListOf<PetHaptic>()
+        val touch = PetTouch(10f) { feedback.add(it) }
+        assertTrue(touch.down(100f, 100f, parked = true, armLongPress = true))
+        assertFalse(touch.move(95f, 100f, armLongPress = true))
+        assertTrue(feedback.isEmpty())
+        assertTrue(touch.move(70f, 100f, armLongPress = true))
+        assertEquals(listOf(PetHaptic.PULL_OUT), feedback)
+        assertEquals(HapticFeedbackConstants.CLOCK_TICK, feedback.single().feedback)
+        touch.move(60f, 100f, armLongPress = true)
+        assertTrue(touch.longPress())
+        touch.up()
+        assertEquals(1, feedback.size)
+    }
+
+    @Test fun recordingStartTriggersStrongerHapticFeedbackOnce() {
+        val feedback = mutableListOf<PetHaptic>()
+        val touch = PetTouch(10f) { error("Pressing the pet must not trigger $it") }
+        assertTrue(touch.down(100f, 100f, parked = false, armLongPress = true))
+        assertTrue(touch.longPress())
+        assertTrue(feedback.isEmpty())
+        val talk = PetTalk("voice") { feedback.add(it) }
+        assertTrue(talk.started("voice"))
+        assertEquals(listOf(PetHaptic.RECORDING_START), feedback)
+        assertEquals(HapticFeedbackConstants.LONG_PRESS, feedback.single().feedback)
+        assertNotEquals(PetHaptic.PULL_OUT.feedback, PetHaptic.RECORDING_START.feedback)
+        assertFalse(talk.started("voice"))
+        assertTrue(talk.stop(HoldIntent.SEND))
+        assertEquals(1, feedback.size)
+        val cancelled = PetTalk("cancel") { feedback.add(it) }
+        assertFalse(cancelled.stop(HoldIntent.CANCEL))
+        assertEquals(1, feedback.size)
+    }
+
+    @Test fun recordingStateNoLongerHasAGreenHalo() {
+        val source = File(requireNotNull(System.getProperty("reduction.petOverlaySource"))).readText()
+        listOf("halo", "RadialGradient", "recordingGlow", "140, 232, 190").forEach { removed ->
+            assertFalse("Recording halo remnant must be removed: $removed", source.contains(removed))
         }
     }
 
-    @Test fun leavingMovingOrChangingTargetsRestartsTheHold() {
-        val hold = PetTargetHold(8f)
-        hold.update(PetAction.RECORD, 20f, 20f, 100)
-        assertFalse(hold.update(PetAction.RECORD, 27f, 27f, 361)!!.ready)
-        assertFalse(hold.update(PetAction.CAPTURE, 27f, 27f, 700)!!.ready)
-        assertNull(hold.update(null, 27f, 27f, 999))
-        assertFalse(hold.update(PetAction.CAPTURE, 27f, 27f, 1_000)!!.ready)
-        hold.reset()
-        assertFalse(hold.update(PetAction.CAPTURE, 27f, 27f, 1_500)!!.ready)
+    @Test fun pullingOutThenHoldingEntersRecording() {
+        val touch = PetTouch(10f)
+        assertTrue(touch.down(100f, 100f, parked = true, armLongPress = true))
+        assertTrue(touch.move(70f, 100f, armLongPress = true))
+        assertEquals(PetTouchPhase.DRAG, touch.phase)
+        assertTrue(touch.longPress())
+        assertEquals(PetTouchPhase.TALK, touch.phase)
+        assertTrue(touch.holding)
+        assertEquals(PetTouchPhase.TALK, touch.up())
+        assertEquals(PetTouchPhase.IDLE, touch.phase)
+    }
+
+    @Test fun draggingAnExpandedPetCannotStartRecording() {
+        val touch = PetTouch(10f)
+        touch.down(100f, 100f, parked = false, armLongPress = true)
+        assertFalse(touch.move(70f, 100f, armLongPress = true))
+        assertEquals(PetTouchPhase.DRAG, touch.phase)
+        assertFalse(touch.pulledOut)
+        assertFalse(touch.longPress())
+        assertEquals(PetTouchPhase.DRAG, touch.phase)
+    }
+
+    @Test fun tidySuccessFailureAndBlankCopyTheRightText() {
+        fun run(result: Result<String>): Triple<PetDictation, List<String>, List<String>> {
+            val copied = mutableListOf<String>()
+            val shown = mutableListOf<String>()
+            var callback: ((Result<String>) -> Unit)? = null
+            val dictation = PetDictation(
+                tidy = { _, done -> callback = done },
+                copy = { copied.add(it) },
+                show = { shown.add(it) }
+            )
+            dictation.start("原话")
+            assertEquals(PetDictation.Phase.TIDYING, dictation.phase)
+            assertEquals("整理中…", shown.last())
+            callback!!(result)
+            assertEquals(PetDictation.Phase.IDLE, dictation.phase)
+            return Triple(dictation, copied, shown)
+        }
+        val (written, writtenCopy, writtenShow) = run(Result.success("整理稿"))
+        assertEquals("整理稿", written.copied)
+        assertEquals(listOf("整理稿"), writtenCopy)
+        assertEquals("整理稿 · 已复制", writtenShow.last())
+
+        val (failed, failedCopy, failedShow) = run(Result.failure(IllegalStateException("offline")))
+        assertEquals("原话", failed.copied)
+        assertEquals(listOf("原话"), failedCopy)
+        assertTrue(failedShow.last().contains("原文"))
+
+        val (blank, blankCopy, blankShow) = run(Result.success(" \n "))
+        assertEquals("原话", blank.copied)
+        assertEquals(listOf("原话"), blankCopy)
+        assertTrue(blankShow.last().contains("原文"))
+    }
+
+    @Test fun recognitionFailureDoesNotTouchClipboard() {
+        val copied = mutableListOf<String>()
+        val shown = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        val dictation = PetDictation(
+            tidy = { _, _ -> error("recognition failure must not call tidy") },
+            copy = { copied.add(it) },
+            show = { shown.add(it) }
+        )
+        deliverPetResult(NativeEvent.AsrResult("bad", false, "识别失败：网络不通"), HoldIntent.TIDY,
+            send = { error("no send") },
+            capture = { error("no capture") },
+            tidy = { dictation.start(it) },
+            fail = { failures.add(it) })
+        assertEquals(PetDictation.Phase.IDLE, dictation.phase)
+        assertTrue(copied.isEmpty())
+        assertTrue(shown.isEmpty())
+        assertEquals(listOf("识别失败：网络不通"), failures)
+
+        deliverPetResult(NativeEvent.AsrResult("empty", true, " "), HoldIntent.TIDY,
+            send = { error("no send") },
+            capture = { error("no capture") },
+            tidy = { dictation.start(it) },
+            fail = { failures.add(it) })
+        assertTrue(copied.isEmpty())
+        assertEquals("没有识别到内容", failures.last())
+    }
+
+    @Test fun sharedTidyUsesTheDictationPromptAndAssistantModel() {
+        val roles = AppSettings().roleModels
+        val api = ModelApi("https://api.deepseek.com/v1", "assistant-fixture", "fixture-key")
+        val settings = AppSettings(roleModels = RoleModels(
+            roles.assistant.copy(plugin = "deepseek", apis = roles.assistant.apis + ("deepseek" to api)),
+            roles.orchestrator, roles.worker))
+        var captured: ChatRequest? = null
+        val gateway = TestChatGateway { request, emit ->
+            captured = request
+            emit(ChatStreamEvent.Content("  整理后\n\n文字  "))
+        }
+        assertEquals("整理后 文字", tidyDictation(gateway, settings, "整理提示词", "原话"))
+        val request = captured!!
+        assertEquals("assistant-fixture", request.model)
+        assertEquals("fixture-key", request.apiKey)
+        assertEquals("deepseek", request.modelPlugin)
+        assertEquals(0.2, request.temperature, 0.0)
+        assertTrue(request.tools.isEmpty())
+        assertEquals(listOf(Role.SYSTEM, Role.USER), request.messages.map { it.role })
+        assertEquals("整理提示词", request.messages[0].content)
+        assertEquals("原话", request.messages[1].content)
+        val failed = runCatching {
+            tidyDictation(TestChatGateway { _, emit -> emit(ChatStreamEvent.Failure("离线")) }, settings, "整理提示词", "原话")
+        }
+        assertTrue(failed.isFailure)
+    }
+
+    @Test fun staleTidyResultCannotOverwriteANewRound() {
+        val copied = mutableListOf<String>()
+        val shown = mutableListOf<String>()
+        var late: ((Result<String>) -> Unit)? = null
+        val dictation = PetDictation(
+            tidy = { _, done -> late = done },
+            copy = { copied.add(it) },
+            show = { shown.add(it) }
+        )
+        dictation.start("上一轮")
+        dictation.cancel()
+        late!!(Result.success("迟到的整理"))
+        assertEquals(PetDictation.Phase.IDLE, dictation.phase)
+        assertTrue(copied.isEmpty())
+        assertEquals(listOf("整理中…"), shown)
     }
 }

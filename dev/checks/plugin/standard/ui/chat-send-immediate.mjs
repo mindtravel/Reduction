@@ -472,6 +472,53 @@ try {
   assert.deepEqual(expandEvidence.cards, [['报告卡', '#card=card-1']], pending + ': reply card links listed below');
   scene.steps.push({step:'expand without synchronous host read', expandEvidence});
   assert.deepEqual(page.previewErrors, []);
+
+  const replyCards = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/chat.md', import.meta.url), {
+    section: '回复下方的卡片链接',
+    labels: {
+      CL01: '有已核实成品或本轮工具回执里的卡片',
+      CL02: '没有软件已知的卡片',
+      CL03: '刷新或重启读回同一条记录',
+      CL04: '正文只写卡片名或链接不改变这一行',
+    }
+  });
+  await scenario('reply-card-links-follow-the-saved-record', {
+    seedHistory: [
+      {id:'origin', at:1, role:'user', content:'请整理'},
+      {id:'linked', at:2, role:'assistant', speech:'交付完成。', spoken:'交付完成。', content:'交付完成。',
+       cards:[{title:'甲',href:'#card=card-a'},{title:'乙',href:'#card=card-b'},{title:'甲重复',href:'#card=card-a'}]},
+      {id:'name-only', at:3, role:'assistant', speech:'卡片叫甲。', spoken:'卡片叫甲。', content:'卡片叫甲。'},
+      {id:'body-link', at:4, role:'assistant', speech:'正文自己写[丙](#card=card-c)。', spoken:'正文自己写丙。',
+       content:'正文自己写[丙](#card=card-c)。'},
+      {id:'plain', at:5, role:'assistant', speech:'好了。', spoken:'好了。', content:'好了。'}
+    ]
+  });
+  const readReplyCards = () => page.$$eval('.msg-row.assistant .bubble', nodes => nodes.map(bubble => ({
+    row: bubble.querySelector('.reply-card-links')
+      ? [...bubble.querySelectorAll('.reply-card-links a')].map(a => [a.textContent, a.getAttribute('href')]) : null,
+    all: [...bubble.querySelectorAll('a[href^="#card="]')].map(a => [a.textContent, a.getAttribute('href')])
+  })));
+  const linked = [['甲','#card=card-a'],['乙','#card=card-b']];
+  let cardsView = await readReplyCards();
+  assert.equal(cardsView.length, 4);
+  assert.deepEqual(cardsView[0], {row: linked, all: linked}, pending + ': task cards listed once below the reply');
+  assert.deepEqual(cardsView[1], {row: null, all: []}, pending + ': a card name in the body adds no row');
+  assert.deepEqual(cardsView[2], {row: null, all: [['丙','#card=card-c']]}, pending + ': body link is not the row source');
+  assert.deepEqual(cardsView[3], {row: null, all: []}, pending + ': no cards means no row');
+  const replyCardTraces = [
+    [{event:'CL01', state:'Linked'}, {event:'CL03', state:'Linked'}],
+    [{event:'CL02', state:'Hidden'}],
+    [{event:'CL02', state:'Hidden'}, {event:'CL04', state:'Hidden'}],
+  ];
+  await page.reload({waitUntil:'load'});
+  await page.waitForSelector('#splash', {hidden:true});
+  await page.waitForSelector('.msg-row.assistant .bubble', {visible:true});
+  cardsView = await readReplyCards();
+  assert.deepEqual(cardsView.map(row => row.row), [linked, null, null, null], pending + ': reload keeps the same card rows');
+  assert.deepEqual(page.previewErrors, []);
+  report.replyCardLinks = replyCards.machine.verifyCoverage(replyCardTraces);
+  scene.steps.push({step:'reply cards come from the saved record', cardsView, machine: report.replyCardLinks});
+
   if (trace.length) traces.push([...trace]);
   report.covered = machine.verifyCoverage(traces);
   report.status = 'passed';

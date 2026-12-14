@@ -16,7 +16,6 @@ data class AppSettings(
     override val pcPort: Int = ReleaseSettings.defaults.pcPort,
     override val pcUser: String = ReleaseSettings.defaults.pcUser,
     override val webSearchEnabled: Boolean = ReleaseSettings.defaults.webSearchEnabled,
-    override val calculatorEnabled: Boolean = ReleaseSettings.defaults.calculatorEnabled,
     val wakeWordEnabled: Boolean = ReleaseSettings.defaults.wakeWordEnabled,
     val bargeInEnabled: Boolean = ReleaseSettings.defaults.bargeInEnabled,
     val headsetMicEnabled: Boolean = ReleaseSettings.defaults.headsetMicEnabled,
@@ -54,7 +53,6 @@ data class AppSettings(
         put("pcPort", pcPort)
         put("pcUser", pcUser)
         put("webSearchEnabled", webSearchEnabled)
-        put("calculatorEnabled", calculatorEnabled)
         put("wakeWordEnabled", wakeWordEnabled)
         put("bargeInEnabled", bargeInEnabled)
         put("headsetMicEnabled", headsetMicEnabled)
@@ -65,7 +63,7 @@ data class AppSettings(
         val SUPPORTED_VOICES = DeepSeekVoices.ALL + "android-system"
         fun fromJson(raw: String): AppSettings {
             val json = JSONObject(raw)
-            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
+            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
             // Retired fields are dropped on read: a previous default project, and the removed OpenCode tool switches.
             val retired = setOf("pcProject", "opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled")
             require(json.keys().asSequence().toSet() - retired == keys) { "设置字段与协议不符" }
@@ -89,7 +87,6 @@ data class AppSettings(
                 wakePhrase = json.requiredText("wakePhrase"),
                 autoSpeak = json.requiredFlag("autoSpeak"),
                 webSearchEnabled = json.requiredFlag("webSearchEnabled"),
-                calculatorEnabled = json.requiredFlag("calculatorEnabled"),
                 wakeWordEnabled = json.requiredFlag("wakeWordEnabled"),
                 bargeInEnabled = json.requiredFlag("bargeInEnabled"),
                 headsetMicEnabled = json.requiredFlag("headsetMicEnabled"),

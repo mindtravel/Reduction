@@ -50,7 +50,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   "pcPort": 22,
   "pcUser": "",
   "webSearchEnabled": true,
-  "calculatorEnabled": true,
   "wakeWordEnabled": false,
   "bargeInEnabled": true,
   "headsetMicEnabled": false,

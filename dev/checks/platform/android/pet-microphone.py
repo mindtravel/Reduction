@@ -2,8 +2,8 @@
 
 The debug build needs overlay/microphone permission, a fixture API key and wake-word listening off.
 Start the AVD read-only, with audio hardware and localhost token-authenticated gRPC. Keep the
-host microphone disabled. The check cancels synthetic takes and optionally exercises
-sending while the emulator has no external network.
+host microphone disabled. The check starts recording by holding the pet, cancels by sliding up
+before release, and optionally releases without moving while the emulator has no external network.
 """
 import argparse
 import math
@@ -14,7 +14,6 @@ import struct
 import subprocess
 import tempfile
 import time
-import uuid
 
 PACKAGE = "com.mindtravel.deepseekassistant.debug"
 METHOD = "android.emulation.control.EmulatorController"
@@ -87,44 +86,6 @@ def until(probe, label, seconds=6):
     raise AssertionError(label)
 
 
-
-def release_early(adb, serial, x, y):
-    """Inject MOVE and UP from one Android process so host delays do not count as dwell."""
-    assert re.fullmatch(r"emulator-\d+", serial), "Synthetic touch requires a disposable AVD"
-    prefix = [adb, "-s", serial]
-
-    def remote(*args):
-        return subprocess.check_output([*prefix, *args], text=True, timeout=15).strip()
-
-    assert remote("shell", "getprop", "ro.kernel.qemu") == "1"
-    avd = remote("emu", "avd", "name").splitlines()[0]
-    assert re.fullmatch(r"reduction_sync_[a-z0-9]+", avd), "Use the disposable test AVD"
-    sdk = Path(os.environ["ANDROID_SDK_ROOT"])
-    platform = sdk / "platforms/android-35/android.jar"
-    compilers = sorted(sdk.glob("build-tools/*/d8"))
-    assert compilers, "Android Build Tools are required"
-    d8 = compilers[-1]
-    javac = Path(os.environ["JAVA_HOME"]) / "bin/javac"
-    with tempfile.TemporaryDirectory(prefix="reduction-pet-pointer-") as folder:
-        path = Path(folder)
-        source = path / "PetPointerFixture.java"
-        jar = path / "fixture.jar"
-        source.write_text("import android.os.SystemClock;\nimport android.view.InputDevice;\nimport android.view.InputEvent;\nimport android.view.MotionEvent;\nimport java.lang.reflect.Method;\n\npublic final class PetPointerFixture {\n    private static void event(Method inject, Object manager, long start, long time, int action,\n            float x, float y, int device) throws Exception {\n        MotionEvent motion = MotionEvent.obtain(start, time, action, x, y, 1, 1, 0, 1, 1, device, 0);\n        try {\n            motion.setSource(InputDevice.SOURCE_TOUCHSCREEN);\n            if (!Boolean.TRUE.equals(inject.invoke(manager, motion, 0))) {\n                throw new IllegalStateException(\"Android rejected a fixture touch event\");\n            }\n        } finally {\n            motion.recycle();\n        }\n    }\n\n    public static void main(String[] args) throws Exception {\n        Class<?> type = Class.forName(\"android.hardware.input.InputManagerGlobal\");\n        Object manager = type.getMethod(\"getInstance\").invoke(null);\n        Method inject = type.getMethod(\"injectInputEvent\", InputEvent.class, int.class);\n        int device = 0;\n        for (int id : InputDevice.getDeviceIds()) {\n            InputDevice input = InputDevice.getDevice(id);\n            if (input != null && input.supportsSource(InputDevice.SOURCE_TOUCHSCREEN)) {\n                device = id;\n                break;\n            }\n        }\n        float x = Float.parseFloat(args[0]), y = Float.parseFloat(args[1]);\n        long move = SystemClock.uptimeMillis();\n        event(inject, manager, move, move, MotionEvent.ACTION_MOVE, x, y, device);\n        SystemClock.sleep(35);\n        long up = SystemClock.uptimeMillis();\n        event(inject, manager, move, up, MotionEvent.ACTION_UP, x, y, device);\n        System.out.println(up - move);\n    }\n}\n", encoding="utf-8")
-        subprocess.run([str(javac), "--release", "8", "-classpath", str(platform), "-d", str(path), str(source)],
-                       timeout=25, check=True, stdout=subprocess.DEVNULL)
-        subprocess.run([str(d8), "--min-api", "26", "--lib", str(platform), "--output", str(jar), str(path / "PetPointerFixture.class")],
-                       timeout=25, check=True, stdout=subprocess.DEVNULL)
-        device_jar = "/data/local/tmp/reduction-pet-pointer-" + uuid.uuid4().hex + ".jar"
-        remote("push", str(jar), device_jar)
-        try:
-            remote("shell", "chmod", "444", device_jar)
-            elapsed = int(remote("shell", f"CLASSPATH={device_jar} app_process /system/bin PetPointerFixture {x} {y}"))
-            assert 0 < elapsed < 260, f"Synthetic release took {elapsed}ms on the emulator"
-            print(f"Fixture early release: {elapsed}ms between Android events")
-        finally:
-            remote("shell", "rm", "-f", device_jar)
-
-
 def check(adb, serial, port, check_send):
     assert re.fullmatch(r"emulator-\d+", serial)
     rpc = controller(serial, port)
@@ -137,8 +98,7 @@ def check(adb, serial, port, check_send):
     density = int(re.findall(r"(?:Physical|Override) density: (\d+)", device("shell", "wm", "density"))[-1]) / 160
     screen_width = int(re.findall(r"(\d+)x\d+", device("shell", "wm", "size"))[-1])
     pet_size, parked_width = 68, 68 * .38
-    targets_width, targets_height = 168, 54
-    notice_width, notice_height, cancel_width = 168, 48, 76
+    prompt_width, prompt_height = 300, 48
 
     def bounds(width_dp, height_dp):
         windows = device("shell", "dumpsys", "window", "windows")
@@ -158,9 +118,6 @@ def check(adb, serial, port, check_send):
     def motion(action, position):
         device("shell", "cmd", "input", "motionevent", action, *position)
 
-    def release_immediately(target):
-        release_early(adb, serial, *target)
-
     def recording():
         return next((row for row in device("shell", "dumpsys", "audio").splitlines()
                      if row.lstrip().startswith("session:") and f"pack:{PACKAGE} " in row), "")
@@ -176,60 +133,28 @@ def check(adb, serial, port, check_send):
         return re.findall(r"Microphone cancelled: samples=(\d+), peak=(\d+)", audio_log())
 
     def assert_idle(label):
-        assert not recording() and not foreground() and not bounds(notice_width, notice_height), label
+        assert not recording() and not foreground() and not bounds(prompt_width, prompt_height), label
 
-    def record_target():
+    def start_gesture():
         def settled():
             first = bounds(parked_width, pet_size)
             if first:
                 time.sleep(.28)
                 return first if bounds(parked_width, pet_size) == first else None
-        pet = until(settled, "Pet overlay did not settle", seconds=10)
-        x = (max(0, pet[0]) + min(screen_width, pet[2])) // 2
-        y = (pet[1] + pet[3]) // 2
+        parked = until(settled, "Pet overlay did not settle", seconds=10)
+        x = (max(0, parked[0]) + min(screen_width, parked[2])) // 2
+        y = (parked[1] + parked[3]) // 2
         motion("DOWN", (x, y))
         try:
-            motion("MOVE", (round(x - 24*density), y))
-            menu = until(lambda: bounds(targets_width, targets_height), "Pull-left options did not appear")
+            prompt = until(lambda: bounds(prompt_width, prompt_height), "Hold prompt did not appear")
+            until(lambda: bounds(pet_size, pet_size), "Expanded pet is missing during recording")
         except BaseException:
             motion("CANCEL", (x, y))
             raise
-        left, top, right, bottom = menu
-        fraction = .75 if x > screen_width / 2 else .25
-        return (round(left + (right-left) * fraction), (top+bottom)//2), (x, y)
-
-    def check_rejected_gesture(leave_target=False):
-        target, origin = record_target()
-        if leave_target:
-            motion("MOVE", target)
-            time.sleep(.35)
-            assert_idle("Holding the menu choice started recording before release")
-            motion("MOVE", origin)
-            motion("UP", origin)
-        else:
-            release_immediately(target)
-        deadline = time.monotonic() + .9
-        while time.monotonic() < deadline:
-            assert_idle("Moving away or releasing early started recording")
-            time.sleep(.12)
-
-    def start_gesture():
-        target, origin = record_target()
-        released = False
-        try:
-            motion("MOVE", target)
-            time.sleep(.35)
-            assert_idle("Recording started before the stable touch was released")
-            motion("UP", target)
-            released = True
-        finally:
-            if not released:
-                motion("CANCEL", origin)
         until(lambda: "silenced:false" in recording() and foreground(), "Android silenced the pet microphone")
         pet = until(lambda: bounds(pet_size, pet_size), "Expanded pet is missing during recording")
-        notice = until(lambda: bounds(notice_width, notice_height), "Recording prompt and cancel control are missing")
-        assert notice[3] <= pet[1] or notice[1] >= pet[3], "The recording prompt overlaps the pet"
-        return pet, notice
+        assert prompt[3] <= pet[1] or prompt[1] >= pet[3], "The recording prompt overlaps the pet"
+        return pet, prompt, (x, y)
 
     def check_recording_visuals(pet, notice):
         # Read only the disposable emulator's synthetic screen. Keep raw pixels in memory.
@@ -252,14 +177,11 @@ def check(adb, serial, port, check_send):
             angle = i * math.tau / 40
             red, green, blue = rgb(round(cx + math.cos(angle)*radius), round(cy + math.sin(angle)*radius))
             halo += green >= red + 14 and green >= blue + 8
-        assert halo >= 24, f"Recording halo not visible at expected radius ({halo}/40 points)"
-        cancel_x = notice[2] - round(cancel_width * density / 2)
-        red, green, blue = rgb(cancel_x, notice[3] - round(7*density))
-        assert max(abs(red-72), abs(green-47), abs(blue-49)) < 12, "Cancel control fill is not visible"
+        assert halo < 24, f"Recording halo must not be drawn ({halo}/40 points)"
         x0, y0, x1, y1 = notice
         readable = 0
         for y in range(y0 + (y1-y0)//4, y1 - (y1-y0)//4, 2):
-            for x in range(x0, x1 - round(cancel_width*density), 2):
+            for x in range(x0, x1, 2):
                 readable += min(rgb(x, y)) > 200
         assert readable >= 15, "Recording prompt text is not visible"
 
@@ -267,37 +189,35 @@ def check(adb, serial, port, check_send):
     device("shell", "input", "keyevent", "KEYCODE_HOME")
     takes = []
     try:
-        check_rejected_gesture()
-        check_rejected_gesture(leave_target=True)
-        print("PASS early release and moving away from a held choice did not start recording")
         for amplitude in (2400, 12000):
             previous = len(stats())
-            pet, notice = start_gesture()
+            pet, notice, origin = start_gesture()
             check_recording_visuals(pet, notice)
             assert rpc("injectAudio", b"".join(tone(amplitude))) == bytes(5)
             time.sleep(.25)
-            device("shell", "input", "tap", notice[2] - round(cancel_width*density/2), center(notice)[1])
-            until(lambda: not recording() and not foreground() and not bounds(notice_width, notice_height),
-                  "Cancel did not release the microphone and hide the prompt")
+            motion("MOVE", (origin[0], round(origin[1] - 80*density)))
+            motion("UP", (origin[0], round(origin[1] - 80*density)))
+            until(lambda: not recording() and not foreground() and not bounds(prompt_width, prompt_height),
+                  "Sliding up and releasing did not cancel and release the microphone")
             result = until(lambda: stats()[previous:], "No PCM capture diagnostic")
             samples, peak = map(int, result[-1])
             takes.append((amplitude, samples, peak))
-            print(f"Tone {amplitude}: {samples} captured samples, peak {peak}. Cancel released the microphone.")
+            print(f"Tone {amplitude}: {samples} captured samples, peak {peak}. Up-slide cancelled and released the microphone.")
         if check_send:
-            # Only exercise sending in an offline fixture. ASR receives no external traffic.
+            # Only exercise release-to-send in an offline fixture. ASR receives no external traffic.
             connectivity = device("shell", "dumpsys", "connectivity")
             assert re.search(r"(?im)^\s*Active default network:\s*(none|null)\s*$", connectivity), "Disable networking for the send check"
             previous = audio_log().count("Microphone stopped:")
-            pet, _ = start_gesture()
+            pet, _, origin = start_gesture()
             assert rpc("injectAudio", b"".join(tone(6000))) == bytes(5)
-            device("shell", "input", "tap", *center(pet))
-            until(lambda: not recording() and not foreground() and not bounds(notice_width, notice_height),
-                  "Tapping the pet did not stop the recording service and hide the prompt")
+            motion("UP", origin)
+            until(lambda: not recording() and not foreground() and not bounds(prompt_width, prompt_height),
+                  "Releasing the hold did not stop the recording service and hide the prompt")
             until(lambda: audio_log().count("Microphone stopped:") > previous, "No stopped recording diagnostic")
-            print("PASS tapping the pet sent the synthetic take and released microphone and foreground notification")
+            print("PASS releasing the hold sent the synthetic take and released microphone and foreground notification")
         assert all(samples >= 16000 and peak >= amplitude for amplitude, samples, peak in takes), takes
         assert takes[1][2] > takes[0][2] * 1.7, f"Captured amplitudes did not track the fixture: {takes}"
-        print("PASS recording halo and prompt displayed; synthetic peaks matched")
+        print("PASS recording prompt displayed without halo; synthetic peaks matched")
 
     finally:
         if recording() or foreground():
@@ -309,12 +229,9 @@ if __name__ == "__main__":
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", required=True)
     parser.add_argument("--grpc-port", type=int)
-    parser.add_argument("--inject-early-release", type=int, nargs=2)
     parser.add_argument("--check-send-offline", action="store_true")
     args = parser.parse_args()
-    if args.inject_early_release:
-        release_early(args.adb, args.serial, *args.inject_early_release)
-    elif args.grpc_port is not None:
+    if args.grpc_port is not None:
         check(args.adb, args.serial, args.grpc_port, args.check_send_offline)
     else:
         parser.error("--grpc-port is required for the audio check")

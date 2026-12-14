@@ -31,6 +31,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.missingCardDelivery
 import com.mindtravel.reduction.plugin.tool.workspace.LocalAgent
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.CodexRole
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
@@ -232,12 +233,13 @@ internal class DesktopSuperAgent(
     override fun scope(project: String): String =
         if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
     /** Only a consumed, host-issued report can supply a link. Never resolve a replacement by title. */
-    private fun reportCards(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): Map<String, String> {
-        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return emptyMap()
-        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyMap()
-        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyMap()
+    private fun reportCards(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): List<CardLinks.Link> {
+        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return emptyList()
+        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyList()
+        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyList()
         checkBinding(binding)
         return visibleCards(binding,ticket,items,storage.personalCards.list().associate { it.id to it.name })
+            .entries.map { (id, name) -> CardLinks.link(id, name) }
     }
 
     private fun visibleCards(binding: DesktopWorkspaceBinding, ticket: Ticket, items: JSONArray,

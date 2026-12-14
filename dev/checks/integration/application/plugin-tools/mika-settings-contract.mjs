@@ -16,8 +16,7 @@ function installBridge({settings, baseUrl, token, legacy, rejectToggle}) {
   window.Android = {
     loadSettings: () => JSON.stringify(settings),
     listCards: () => '[]', loadHistory: () => '[]',
-    publicCardPrivacy: () => 'redact-private', capabilitySettings: () => '[]',
-    getPetLongPressSettings: () => '{"selected":"","options":[]}'
+    publicCardPrivacy: () => 'redact-private', capabilitySettings: () => '[]'
   };
   if (legacy) return;
   const empty = {configured:false, enabled:false, baseUrl, checking:false};

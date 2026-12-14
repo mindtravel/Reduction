@@ -112,6 +112,7 @@ internal class DesktopBridge(
         "loadAppearance" -> appearance.export().toString()
         "setAppearance" -> appearance.set(args.getString(0), args.getString(1))
         "loadHistory" -> conversation.historyJson()
+        "setPointerContext" -> { conversation.setPointerContext(args.getString(0)); null }
         "chatPageState" -> conversation.chatPageState(args.getString(0))
         "acknowledgeChatRender" -> conversation.acknowledgeChatRender(args.getString(0))
         "recordChatDraft" -> conversation.recordChatDraft(args.getString(0))

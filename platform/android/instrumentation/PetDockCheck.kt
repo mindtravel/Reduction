@@ -128,31 +128,6 @@ internal fun verifyPetDock(test: Instrumentation): String {
         "Logo origin error=$errorDp dp, reversal scale jump=$jump, home drift=${distance(home,restored.center)} px"
     }
     val pet=ui { WindowInspector.getGlobalWindowViews().first { it.javaClass.simpleName=="PetView" } }
-    val down=SystemClock.uptimeMillis()
-    fun touch(action: Int, downAt: Long = down) = ui {
-        val event=MotionEvent.obtain(downAt,SystemClock.uptimeMillis(),action,pet.width*.5f,pet.height*.5f,0)
-        try { pet.dispatchTouchEvent(event) } finally { event.recycle() }
-    }
-    val savedGesture = org.json.JSONObject(app.petGestures.longPressSettings()).getString("selected")
-    check(app.petGestures.setLongPress("show-tools"))
-    try {
-        touch(MotionEvent.ACTION_DOWN)
-        val record=until("long-press actions") { ui {
-            val menu=WindowInspector.getGlobalWindowViews().filterIsInstance<LinearLayout>().find { group ->
-                (0 until group.childCount).map { (group.getChildAt(it) as? TextView)?.text.toString() }.toSet()==setOf("语音","截屏")
-            }
-            menu?.let { group -> (0 until group.childCount).map(group::getChildAt).filterIsInstance<TextView>().firstOrNull { it.text=="语音" && it.isLaidOut } }
-        } }
-        ui {
-            val bounds=IntArray(2);record.getLocationOnScreen(bounds)
-            val centerX=restored.center.x
-            check(centerX > bounds[0]+4*density && centerX < bounds[0]+record.width-4*density &&
-                bounds[1]+record.height <= restored.center.y) { "Straight upward slide missed the record button" }
-        }
-    } finally {
-        touch(MotionEvent.ACTION_CANCEL)
-        check(app.petGestures.setLongPress(savedGesture))
-    }
     val metrics = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics
     val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
         android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.systemGestures() or
@@ -167,7 +142,7 @@ internal fun verifyPetDock(test: Instrumentation): String {
             abs(location[0]+pet.width-right)<=1 && location[1] + pet.height <= bottom)
             PointF(location[0]+pet.width/2f,location[1]+pet.height/2f) else null
     } }
-    fun verifyPullMenu() {
+    fun verifyPullOut() {
         val exposed = parked()
         val dragStart = SystemClock.uptimeMillis()
         fun pointer(action: Int, x: Float) {
@@ -177,22 +152,20 @@ internal fun verifyPetDock(test: Instrumentation): String {
         pointer(MotionEvent.ACTION_DOWN, exposed.x)
         pointer(MotionEvent.ACTION_MOVE, exposed.x - 24*density)
         pointer(MotionEvent.ACTION_UP, exposed.x - 24*density)
-        until("leftward pull revealed both choices above the pet") { ui {
-            val menu = WindowInspector.getGlobalWindowViews().filterIsInstance<LinearLayout>().find { group ->
+        until("leftward pull expanded the pet without a menu") { ui {
+            check(WindowInspector.getGlobalWindowViews().filterIsInstance<LinearLayout>().none { group ->
                 (0 until group.childCount).map { (group.getChildAt(it) as? TextView)?.text.toString() }.toSet() == setOf("语音", "截屏")
-            } ?: return@ui null
-            val origin = IntArray(2)
-            menu.getLocationOnScreen(origin)
+            }) { "Pulling the pet out showed the removed menu" }
             val petOrigin = IntArray(2)
             pet.getLocationOnScreen(petOrigin)
-            true.takeIf { pet.height == pet.width && petOrigin[0] < exposed.x && menu.height > 0 && origin[1] + menu.height <= petOrigin[1] }
+            PointF(petOrigin[0] + pet.width/2f, petOrigin[1] + pet.height/2f)
+                .takeIf { pet.height == pet.width && petOrigin[0] < exposed.x }
         } }
         parked()
     }
-    verifyPullMenu()
+    verifyPullOut()
     val card = "Pet host fixture"
     val staleCard = "Missing pinned card fixture"
-    val previousLongPress = org.json.JSONObject(app.petGestures.longPressSettings()).getString("selected")
     try {
         check(app.cardRepository.save(staleCard, "<p>Temporary card for the stale pin.</p>"))
         val staleId = app.cardRepository.idOf(staleCard).value
@@ -221,21 +194,11 @@ internal fun verifyPetDock(test: Instrumentation): String {
         until("double tap opened the newest card despite a stale pin", ::cardDisplayed)
         ui { app.cardOverlay.unpin() }
         parked()
-        check(app.petGestures.setLongPress("open-card"))
-        val heldAt = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, heldAt)
-        try {
-            until("long press used the saved mapping and displayed the card", ::cardDisplayed)
-        } finally {
-            touch(MotionEvent.ACTION_UP, heldAt)
-        }
-        ui { app.cardOverlay.unpin() }
-        verifyPullMenu()
+        verifyPullOut()
     } finally {
-        check(app.petGestures.setLongPress(previousLongPress))
         ui { app.cardOverlay.unpin() }
         app.cardRepository.delete(staleCard)
         app.cardRepository.delete(card)
     }
-    return "right docking, navigation clearance, left pull-to-menu, retraction, double-tap and remapped long-press card opening verified, logo error=${errorDp.toInt()} dp, reversal scale delta=$jump"
+    return "right docking, navigation clearance, pull-out without menu, retraction and double-tap card opening verified, logo error=${errorDp.toInt()} dp, reversal scale delta=$jump"
 }

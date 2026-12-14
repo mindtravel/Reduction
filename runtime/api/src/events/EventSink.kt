@@ -47,6 +47,7 @@ sealed class NativeEvent(val wire: String, vararg val arguments: Any) {
     class PcInfo(val id: String, val json: String) : NativeEvent("onPcInfo", id, json)
     class PcStatus(val id: String, val text: String) : NativeEvent("onPcStatus", id, text)
     class PcError(val id: String, val message: String) : NativeEvent("onPcError", id, message)
+    class PointerHold(val held: Boolean) : NativeEvent("onPointerHold", held)
     class Error(val id: String, val message: String) : NativeEvent("onError", id, message)
 }
 
@@ -101,5 +102,6 @@ interface EventSink {
     fun onPcInfo(id: String, json: String) = emit(NativeEvent.PcInfo(id, json))
     fun onPcStatus(id: String, text: String) = emit(NativeEvent.PcStatus(id, text))
     fun onPcError(id: String, message: String) = emit(NativeEvent.PcError(id, message))
+    fun onPointerHold(held: Boolean) = emit(NativeEvent.PointerHold(held))
     fun onError(id: String, message: String) = emit(NativeEvent.Error(id, message))
 }

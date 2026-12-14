@@ -169,6 +169,7 @@ class BetaDispatchIntegrationTest {
         /** A tool the master calls in its first round, with these arguments. */
         @Volatile var masterCallsFirst: Pair<String, String>? = null
         val workerGate = CountDownLatch(1)
+        @Volatile var workerHoldMillis: Long = 10_000
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var workerMalformedFirst = false
         @Volatile var workerFailure: Throwable? = null
@@ -260,7 +261,11 @@ class BetaDispatchIntegrationTest {
                 workerBlock?.let { runCatching { it.get(15, TimeUnit.SECONDS) } }
                 workerTools += request.tools.map { it.name }
                 request.messages.filter { it.role == Role.TOOL }.forEach { workerToolResults += it.content.orEmpty() }
-                runCatching { workerGate.await(10, TimeUnit.SECONDS) }
+                val holdUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(workerHoldMillis)
+                while (!workerGate.await(25, TimeUnit.MILLISECONDS)) {
+                    if (request.cancellation.isCancelled || System.nanoTime() >= holdUntil) break
+                }
+                request.cancellation.ensureActive()
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
                 val first = workerCallsFirst
@@ -1348,7 +1353,11 @@ class BetaDispatchIntegrationTest {
     @Test fun verifiedCardsFollowTheActualReportIntoTheVisibleSummary() {
         fixture("result-links").use { h ->
             val previews = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
-            h.conversation.onReplyPreview = { _, text, id, _ -> previews.add(text to id) }
+            val previewCards = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
+            h.conversation.onReplyPreview = { _, text, id, cards ->
+                previews.add(text to id)
+                previewCards[text] = cards.map { it.title to it.href }
+            }
             val names = listOf("工程/给 Codex 的修复方案", "工程/验证清单")
             val ids = names.map(h::createCard)
             h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "报告".repeat(400))
@@ -1359,16 +1368,25 @@ class BetaDispatchIntegrationTest {
             h.await("worker result line") { h.resultRows().size == 1 }
             val line = h.resultRows().single()
             h.await("PR01 pet-reply.md") { previews.contains(line.getString("speech") to line.getString("id")) }
-            assertEquals("LK01 superagent-conversation-delivery.md",
-                "第一张卡可以合并。" + names.zip(ids).joinToString("") { (name, id) -> "\n\n[$name](#card=$id)" },
-                line.getString("speech"))
+            assertEquals("第一张卡可以合并。", line.getString("speech"))
             assertEquals("整理完成。", line.getString("spoken"))
             assertEquals("整理完成：第一张卡可以合并。", line.getString("content"))
+            assertFalse(line.getString("speech").contains("#card="))
+            assertFalse(line.getString("content").contains("#card="))
+            val expected = names.zip(ids).map { (name, id) -> name to "#card=$id" }
+            assertEquals(expected, previewCards[line.getString("speech")])
+            val cards = line.getJSONArray("cards")
+            assertEquals(expected, (0 until cards.length()).map {
+                cards.getJSONObject(it).getString("title") to cards.getJSONObject(it).getString("href")
+            })
+            h.conversation.reloadPersonalMessages()
+            assertEquals(cards.toString(), h.resultRows().single().getJSONArray("cards").toString())
             assertFalse(h.assistantRows().first().getString("speech").contains("#card="))
             h.gateway.scriptedTurn = { MasterTurn(summary = "不用派工。", spoken = "不用派工。") }
             h.submit("下一句只要简单回答")
             h.await("LK02 next answer") { h.assistantRows().size == 3 }
             assertEquals("不用派工。", h.assistantRows().last().getString("speech"))
+            assertFalse("普通回答没有涉及卡片", h.assistantRows().last().has("cards"))
             h.await("PR05 pet-reply.md") { previews.lastOrNull() == ("不用派工。" to null) }
             h.gateway.scriptedTurn = { MasterTurn(summary = "短摘要", spoken = "读音", full = "不同的长正文") }
             h.submit("给我详细版本")
@@ -1389,7 +1407,102 @@ class BetaDispatchIntegrationTest {
             h.await("dispatch answer") { h.assistantRows().isNotEmpty() }
             h.gateway.workerGate.countDown()
             h.await("worker result line") { h.resultRows().size == 1 }
-            assertEquals(1, h.resultRows().single().getString("speech").split("#card=$id").size - 1)
+            val line = h.resultRows().single()
+            assertEquals(1, line.getString("speech").split("#card=$id").size - 1)
+            assertEquals(1, line.getJSONArray("cards").length())
+            assertEquals(name, line.getJSONArray("cards").getJSONObject(0).getString("title"))
+            assertEquals("#card=$id", line.getJSONArray("cards").getJSONObject(0).getString("href"))
+            assertFalse("软件不应再往正文后面接卡片链接", line.getString("content").contains("\n\n[$name]"))
+        }
+    }
+
+    @Test fun ordinaryReplyCardsComeFromToolReceiptsAndBodyNamesDoNotAddLinks() {
+        fixture("read-card-links").use { h ->
+            val names = listOf("验收/甲", "验收/乙")
+            val ids = names.map(h::createCard)
+            h.gateway.masterTurn = { request, onEvent ->
+                val prompt = runCatching {
+                    JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty())
+                }.getOrNull()
+                if (prompt?.optString("kind") == "message") {
+                    if (request.messages.none { it.role == Role.TOOL }) {
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "read_card",
+                            JSONObject().put("card_ref", ids[0]).toString()))
+                        onEvent(ChatStreamEvent.ToolCallDelta(1, UUID.randomUUID().toString(), "search_cards",
+                            JSONObject().put("query", "验收").toString()))
+                    } else {
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "submit_reply",
+                            StructuredReply("只写卡片名：" + names.joinToString("、"), "读到了两张卡。").toJson().toString()))
+                    }
+                    true
+                } else false
+            }
+            h.submit("看看这两张卡")
+            h.await("reply saved") {
+                h.assistantRows().size == 1 && h.assistantRows().single().getString("content").contains("只写卡片名")
+            }
+            val row = h.assistantRows().single()
+            assertEquals("只写卡片名：验收/甲、验收/乙", row.getString("content"))
+            assertFalse(row.getString("content").contains("#card="))
+            val cards = row.getJSONArray("cards")
+            assertEquals(names, (0 until cards.length()).map { cards.getJSONObject(it).getString("title") })
+            assertEquals(ids.map { "#card=$it" }, (0 until cards.length()).map { cards.getJSONObject(it).getString("href") })
+            h.gateway.masterTurn = null
+            h.gateway.scriptedTurn = { prompt ->
+                when (prompt.optString("text")) {
+                    "只是提一下名字" -> MasterTurn(summary = "卡片叫验收/甲。", spoken = "卡片叫验收/甲。")
+                    "普通回答" -> MasterTurn(summary = "好了。", spoken = "好了。")
+                    else -> null
+                }
+            }
+            h.submit("只是提一下名字")
+            h.await("card name answer") {
+                h.assistantRows().size == 2 && h.assistantRows().last().getString("content") == "卡片叫验收/甲。"
+            }
+            assertFalse("正文只写卡片名不产生下方链接", h.assistantRows().last().has("cards"))
+            h.submit("普通回答")
+            h.await("plain answer") {
+                h.assistantRows().size == 3 && h.assistantRows().last().getString("content") == "好了。"
+            }
+            assertFalse("没有涉及卡片时不显示链接行", h.assistantRows().last().has("cards"))
+        }
+    }
+
+    @Test fun deliveredCardReadInTheSameTurnIsListedOnce() {
+        fixture("delivered-and-read").use { h ->
+            val name = "验收/成品"
+            val id = h.createCard(name)
+            var reads = 0
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "已整理")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.gateway.masterTurn = { request, onEvent ->
+                val prompt = runCatching {
+                    JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty())
+                }.getOrNull()
+                if (prompt?.optString("kind") == "worker_report") {
+                    val userIndex = request.messages.indexOfLast { it.role == Role.USER }
+                    val currentTools = request.messages.drop(userIndex + 1).count { it.role == Role.TOOL }
+                    if (currentTools == 0) {
+                        reads++
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "read_card",
+                            JSONObject().put("card_ref", id).toString()))
+                    } else {
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "submit_reply",
+                            StructuredReply("已经交付并核对。", "已经交付。").toJson().toString()))
+                    }
+                    true
+                } else false
+            }
+            h.submit("交付一张卡并读一下")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val line = h.resultRows().single()
+            assertEquals(1, reads)
+            assertEquals(1, line.getJSONArray("cards").length())
+            assertEquals(name, line.getJSONArray("cards").getJSONObject(0).getString("title"))
+            assertEquals("#card=$id", line.getJSONArray("cards").getJSONObject(0).getString("href"))
+            assertFalse(line.getString("content").contains("#card="))
         }
     }
 

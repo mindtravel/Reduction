@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.chat.history
 
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextCheckpoint
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
@@ -41,7 +42,9 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                      val shown: String? = null,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
                      val speech: String? = null, val spoken: String? = null,
-                     val attachments: List<OriginAttachment> = emptyList(), val merged: Boolean = false) {
+                     val attachments: List<OriginAttachment> = emptyList(), val merged: Boolean = false,
+                     val cards: List<CardLinks.Link> = emptyList(),
+                     val pointerContext: String? = null) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
         }
@@ -295,9 +298,11 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         val privateKey = "history.local." + row.id
         if (WorkspaceDeliveryNaming.isResultLine(row.id)) {
             val results = JSONObject(meta("history.results") ?: "{}")
-            results.put(row.id, JSONObject().put("id", row.id).put("role", row.role)
+            val entry = JSONObject().put("id", row.id).put("role", row.role)
                 .put("content", row.content).put("at", row.at)
-                .putOpt("speech", row.speech).putOpt("spoken", row.spoken))
+                .putOpt("speech", row.speech).putOpt("spoken", row.spoken)
+            if (row.cards.isNotEmpty()) entry.put("cards", CardLinks.linksJson(row.cards))
+            results.put(row.id, entry)
             setMeta("history.results", results.toString())
             return
         }
@@ -310,12 +315,13 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         setMeta("history.speech." + row.id, row.speech)
         setMeta("history.spoken." + row.id, row.spoken)
         setMeta("history.merged." + row.id, if (row.merged) "1" else null)
+        setMeta("history.cards." + row.id, if (row.cards.isEmpty()) null else CardLinks.linksJson(row.cards).toString())
         val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
             require(original.name.isNotBlank() && original.name !in setOf(".", "..") &&
                 original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
             AttachmentRef(AttachmentId.new(), original.name, original.mime, putBlob(original.bytes.inputStream()))
         }
-        val next = PersonalMessage(id, row.role, row.visible, row.at, attachments)
+        val next = PersonalMessage(id, row.role, row.visible, row.at, attachments, row.pointerContext)
         if (existing != next) put(next)
     }
 
@@ -400,20 +406,26 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 }
                 val modelContent = local?.opt("modelContent") as? String
                 val summary = meta("history.speech." + message.id.value)
+                val cards = runCatching {
+                    meta("history.cards." + message.id.value)?.let { CardLinks.linksFromJson(JSONArray(it)) }
+                }.getOrNull().orEmpty()
                 Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
                     shown = message.content.takeIf { modelContent != null },
                     authoredText = authored,
                     speech = summary,
                     spoken = meta("history.spoken." + message.id.value) ?: summary,
                     attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) },
-                    merged = meta("history.merged." + message.id.value) == "1")
+                    merged = meta("history.merged." + message.id.value) == "1",
+                    cards = cards,
+                    pointerContext = message.pointerContext)
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {
                 val row = results.getJSONObject(key)
                 entries += Entry(row.getString("id"), row.getString("role"), row.getString("content"), row.getLong("at"),
                     speech = row.opt("speech") as? String,
-                    spoken = (row.opt("spoken") as? String) ?: (row.opt("speech") as? String))
+                    spoken = (row.opt("spoken") as? String) ?: (row.opt("speech") as? String),
+                    cards = CardLinks.linksFromJson(row.optJSONArray("cards")))
             }
             val order = JSONObject(meta("history.tieOrder") ?: "{}")
             val header = JSONObject(meta("history.header") ?: "{}")
@@ -452,6 +464,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         setMeta("history.speech." + id, null)
                         setMeta("history.spoken." + id, null)
                         setMeta("history.merged." + id, null)
+                        setMeta("history.cards." + id, null)
                     }
                     setMeta("history.results", null)
                     setMeta("history.pendingJournalClear", snapshot.clearedAt.toString())

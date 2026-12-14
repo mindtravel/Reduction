@@ -343,17 +343,8 @@ async function checkSettingsUi() {
   await until('English settings', () => phone('document.getElementById("settingsTitle").textContent.trim() === "Settings"'));
   assert.deepEqual(await roleLabels(), ['Assistant · Chat and dispatch', 'Worker · Does the work']);
   assert.equal(await phone('document.getElementById("assistantName").value'), '中文 fixture');
-  assert.equal(await phone('document.getElementById("petLongPress").value'),
-    (await phone('JSON.parse(Android.getPetLongPressSettings())')).selected);
-  assert.deepEqual(await phone('Array.from(document.getElementById("petLongPress").options, option => option.value)'),
-    (await phone('JSON.parse(Android.getPetLongPressSettings())')).options.map(option=>option.id));
-  await phone(`(() => {
-    const choice = document.getElementById('petLongPress');
-    choice.value = 'open-card';
-    choice.dispatchEvent(new Event('change', { bubbles:true }));
-  })()`);
-  assert.equal(await phone('JSON.parse(Android.getPetLongPressSettings()).selected'), 'open-card');
-  assert.equal(await phone('Android.setPetLongPress("unknown")'), false);
+  assert.equal(await phone('Boolean(document.getElementById("petLongPress"))'), false);
+  assert.equal(await phone('Boolean(document.getElementById("petGestureSettings"))'), false);
   const beforeAudition = await phone('JSON.parse(Android.loadSettings())');
   assert(await phone('!!document.querySelector("#voiceSelect option[value=android-system]")'));
   await phone(`(() => {
@@ -376,8 +367,9 @@ async function checkSettingsUi() {
   assert.equal(await phone('JSON.parse(Android.loadSettings()).assistantName'), '中文 fixture', 'Saved name after Android restart');
   await openSettings();
   assert.equal(await phone('document.documentElement.lang'), 'en');
-  assert.equal(await phone('document.getElementById("petLongPress").value'), 'open-card');
-  console.log('PASS Android pet gesture preference changed immediately, rejected an invalid action and survived restart');
+  assert.equal(await phone('Boolean(document.getElementById("petLongPress"))'), false);
+  assert.equal(await phone('Boolean(document.getElementById("petGestureSettings"))'), false);
+  console.log('PASS Android settings kept the saved name and removed the old long-press gesture menu');
   assert.equal(await phone('document.getElementById("assistantName").value'), '中文 fixture');
   assert.equal(await phone('document.getElementById("autoSpeakInput").checked'), !original);
   await language('zh');
@@ -860,15 +852,6 @@ try {
     }
     if (petAudio) {
       const phone=await openPhone();
-      if (petUi) {
-        const {checkPetCapture}=await import('../../platform/android/pet-capture.mjs');
-        for(const transitionScale of ['1','2']){
-          adb('shell','settings','put','global','transition_animation_scale',transitionScale);
-          await checkPetCapture(phone,adb,until,packageName);
-          await until('capture foreground service released',()=>!adb('shell','dumpsys','activity','services',packageName+'/com.mindtravel.reduction.platform.android.ui.overlay.PetCaptureService').includes('isForeground=true'));
-        }
-        adb('shell','settings','put','global','transition_animation_scale','1');
-      }
       await checkOfflinePetAudio(phone);
     }
   } else if(!upgradeOnly) await checkSync();

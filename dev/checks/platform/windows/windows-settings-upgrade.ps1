@@ -74,7 +74,7 @@ function Save-Settings($Original,$Settings,[bool]$Legacy) {
     Assert-True (Call-Bridge 'saveSettings' @((ConvertTo-Json -InputObject $form -Depth 15 -Compress))) 'settings bridge accepted fixture'
 }
 function Assert-Settings($Actual,$Expected,[bool]$Legacy = $false) {
-    foreach ($property in 'apiKey','assistantName','wakePhrase','voice','autoSpeak','calculatorEnabled','webSearchEnabled','opencodeEnabled','opencodeWriteEnabled','headsetMicEnabled','bargeInEnabled') {
+    foreach ($property in 'apiKey','assistantName','wakePhrase','voice','autoSpeak','webSearchEnabled','opencodeEnabled','opencodeWriteEnabled','headsetMicEnabled','bargeInEnabled') {
         Assert-True ($Actual.$property -ceq $Expected.$property) ('preserved settings field ' + $property)
     }
     if ($Legacy) { Assert-True ($Actual.pcProject -ceq $Expected.pcProject) 'legacy runtime retains original project setting' }
@@ -147,7 +147,6 @@ try {
     $settings.wakePhrase = 'Hello QA Migration'
     $settings.voice = 'tide'
     $settings.autoSpeak = !$original.autoSpeak
-    $settings.calculatorEnabled = !$original.calculatorEnabled
     $settings.webSearchEnabled = !$original.webSearchEnabled
     $settings.headsetMicEnabled = !$original.headsetMicEnabled
     $settings.bargeInEnabled = !$original.bargeInEnabled

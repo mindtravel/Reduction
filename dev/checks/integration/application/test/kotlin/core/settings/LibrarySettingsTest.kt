@@ -449,7 +449,7 @@ class LibrarySettingsTest {
             role.keys().asSequence().toList().forEach { role.getJSONObject(it).remove("model") }
         }
         assertEquals(setOf("apiKey", "pcHost", "pcPort", "pcUser", "pcProject", "roleModels", "agentDirectories",
-            "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled",
+            "webSearchEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled",
             "opencodeEnabled", "opencodeWriteEnabled", "opencodeSessionId"), keySet())
     }
 

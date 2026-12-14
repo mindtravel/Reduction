@@ -34,7 +34,7 @@ class ChatStreamDisplayParityTest {
         playing = "reply"
         state.accept(NativeEvent.TtsStart("reply"))
         playing = null
-        state.accept(NativeEvent.ToolStarted("reply", "calculator", "calculate", "{}"))
+        state.accept(NativeEvent.ToolStarted("reply", "fixture_tool", "calculate", "{}"))
         val snapshot = state.snapshot(history())
         assertEquals("tools", snapshot.getJSONObject("active").getString("phase"))
         assertEquals("", snapshot.getJSONObject("active").getString("content"))

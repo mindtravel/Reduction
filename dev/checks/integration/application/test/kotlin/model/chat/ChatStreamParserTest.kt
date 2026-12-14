@@ -15,16 +15,22 @@ import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolCallAccumulator
-import com.mindtravel.reduction.plugin.tool.calculator.CalculatorTool
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.plugin.model.support.ChatStreamParser
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ToolParam
 import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+
+private class FixtureTool : ChatTool {
+    override val spec = ToolSpec("fixture_tool", "fixture", listOf(ToolParam("expression", "expression", true)))
+    override fun describe(argumentsJson: String): String = "fixture：1+1"
+    override fun execute(argumentsJson: String): String = "2"
+}
 
 class ChatStreamParserTest {
 
@@ -57,14 +63,14 @@ class ChatStreamParserTest {
     @Test
     fun `tool call delta is typed`() {
         val events = parser.parse(
-            """data: {"choices":[{"delta":{"content":null,"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"calculator","arguments":"{\"expression\":\"1+1\"}"}}]}}]}"""
+            """data: {"choices":[{"delta":{"content":null,"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"fixture_tool","arguments":"{\"expression\":\"1+1\"}"}}]}}]}"""
         )
         assertEquals(
             listOf(
                 ChatStreamEvent.ToolCallDelta(
                     index = 0,
                     id = "call_1",
-                    name = "calculator",
+                    name = "fixture_tool",
                     arguments = """{"expression":"1+1"}"""
                 )
             ),
@@ -108,10 +114,10 @@ class ToolCallAccumulatorTest {
     @Test
     fun `arguments are appended across deltas`() {
         val accumulator = ToolCallAccumulator()
-        accumulator.apply(ChatStreamEvent.ToolCallDelta(0, "call_1", "calculator", "{\"expr"))
+        accumulator.apply(ChatStreamEvent.ToolCallDelta(0, "call_1", "fixture_tool", "{\"expr"))
         accumulator.apply(ChatStreamEvent.ToolCallDelta(0, null, null, "ession\":\"1+1\"}"))
         assertEquals(
-            listOf(ToolCall("call_1", "calculator", "{\"expression\":\"1+1\"}")),
+            listOf(ToolCall("call_1", "fixture_tool", "{\"expression\":\"1+1\"}")),
             accumulator.build()
         )
     }
@@ -119,7 +125,7 @@ class ToolCallAccumulatorTest {
     @Test
     fun `missing id fails`() {
         val accumulator = ToolCallAccumulator()
-        accumulator.apply(ChatStreamEvent.ToolCallDelta(0, null, "calculator", "{}"))
+        accumulator.apply(ChatStreamEvent.ToolCallDelta(0, null, "fixture_tool", "{}"))
         try {
             accumulator.build()
             fail("expected ApiException")
@@ -179,7 +185,7 @@ class ChatSessionTest {
                     ChatStreamEvent.ToolCallDelta(
                         0,
                         "call_1",
-                        "calculator",
+                        "fixture_tool",
                         """{"expression":"1+1","summary":""}"""
                     ),
                     ChatStreamEvent.Finished("tool_calls")
@@ -204,17 +210,17 @@ class ChatSessionTest {
                 tools = emptyList(),
                 modelPlugin = "fixture"
             ),
-            ToolRegistry(listOf(CalculatorTool())),
+            ToolRegistry(listOf(FixtureTool())),
             callbacks
         )
 
         assertEquals("答案是 2", callbacks.completed.lastOrNull())
         assertEquals(listOf("答案", "是 2"), callbacks.tokens)
-        assertEquals(listOf("calculator｜计算：1+1"), callbacks.toolSteps)
+        assertEquals(listOf("fixture_tool｜fixture：1+1"), callbacks.toolSteps)
         assertEquals(2, api.requests.size)
         assertEquals(4, api.requests[1].messages.size)
         assertEquals(Role.ASSISTANT, api.requests[1].messages[2].role)
-        assertEquals("calculator", api.requests[1].messages[2].toolCalls.single().name)
+        assertEquals("fixture_tool", api.requests[1].messages[2].toolCalls.single().name)
         assertEquals(Role.TOOL, api.requests[1].messages[3].role)
         assertEquals("2", api.requests[1].messages[3].content)
     }

@@ -117,7 +117,6 @@ function renderRoleSelectors() {
   }
 }
 renderRoleSelectors();
-const petLongPress = /** @type {HTMLSelectElement} */ (field('petLongPress'));
 let openedSettings;
 let savedForm;
 let formState='Closed', formEpoch=0, liveSettings, pollTimer, unconfirmed=false, priorSettingsBack;
@@ -234,7 +233,7 @@ field('discardSettingsDraft').addEventListener('click',()=>{
   ++formEpoch;conflicts.close();clearTimeout(pollTimer);
   taskConfig=undefined;taskChanges={};roleModels=undefined;openedSettings=undefined;liveSettings=undefined;savedForm=undefined;unconfirmed=false;
   for(const input of ui.els.settingsSheet.querySelectorAll('input,select,textarea')){
-    if(['skinSelect','languageSelect','petLongPress'].includes(input.id))continue;
+    if(['skinSelect','languageSelect'].includes(input.id))continue;
     if(input.type==='checkbox')input.checked=false;else input.value='';
   }
   directoryList.replaceChildren();
@@ -245,7 +244,7 @@ field('discardSettingsDraft').addEventListener('click',()=>{
 
 function settingsFormSnapshot() {
   const fields = [...ui.els.settingsSheet.querySelectorAll('input, select, textarea')]
-    .filter(field => !['skinSelect', 'languageSelect', 'petLongPress', ...Object.values(roleSelectors)].includes(field.id))
+    .filter(field => !['skinSelect', 'languageSelect', ...Object.values(roleSelectors)].includes(field.id))
     .map(field => [field.id, field.type, field.value, field.checked]);
   return JSON.stringify([fields, roleModels, promptLibraryValue(), taskChanges]);
 }
@@ -255,21 +254,6 @@ export function updateInstallBlockReason() {
     ? '设置中有未保存或未确认的修改，请先保存、重新读取或放弃修改，再安装更新' : null;
 }
 registerUpdateBlocker(updateInstallBlockReason);
-
-function loadPetGestures() {
-  const raw = callBridge('getPetLongPressSettings');
-  field('petGestureSettings').hidden = raw === undefined;
-  if (raw === undefined) return;
-  const { selected, options } = JSON.parse(raw);
-  petLongPress.replaceChildren(...options.map(({ id, label }) => new Option(label, id)));
-  petLongPress.value = selected;
-}
-
-petLongPress.addEventListener('change', () => {
-  if (callBridge('setPetLongPress', petLongPress.value) === true) return;
-  loadPetGestures();
-  ui.toast('桌宠手势保存失败');
-});
 
 function captureRole(role) {
   const draft = roleModels[role];
@@ -583,7 +567,6 @@ function populateSettings(actual) {
   ui.els.wakeWordInput.checked = !!state.settings.wakeWordEnabled;
   ui.els.bargeInInput.checked = state.settings.bargeInEnabled !== false;
   ui.els.headsetMicInput.checked = state.settings.headsetMicEnabled === true;
-  loadPetGestures();
   directoryList.replaceChildren();
   state.settings.agentDirectories.forEach(entry => addDirectory(entry));
 
@@ -657,7 +640,6 @@ function currentSettingsFromForm() {
     voice: ui.els.voiceSelect.value || openedSettings.voice,
     autoSpeak: ui.els.autoSpeakInput.checked,
     webSearchEnabled: state.settings.webSearchEnabled,
-    calculatorEnabled: state.settings.calculatorEnabled,
     wakeWordEnabled: ui.els.wakeWordInput.checked,
     bargeInEnabled: ui.els.bargeInInput.checked,
     headsetMicEnabled: ui.els.headsetMicInput.checked,

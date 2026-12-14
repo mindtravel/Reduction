@@ -483,20 +483,41 @@
   }
 
   .voice-mode {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
     align-items: center;
-    gap: 7px;
+    column-gap: 10px;
     padding: 4px 0 2px;
   }
 
   .voice-mode.hidden, .text-mode.hidden { display: none; }
+  .voice-mode > .mic-btn.big { grid-column: 2; grid-row: 1; }
+  .voice-mode > .composer-hint { grid-column: 1 / -1; grid-row: 2; margin-top: 7px; }
+  .voice-mode > .voice-live { display: contents; }
+  .voice-mode #voicePartial { grid-column: 1; grid-row: 1; justify-self: stretch; text-align: right; }
+  .voice-mode #recordingBar { grid-column: 3; grid-row: 1; justify-self: start; max-width: 100%; }
 
   .text-mode {
     display: flex;
     align-items: center;
     gap: 9px;
   }
+
+  /* In text mode the live line reuses the bottom row without moving anything: the row keeps
+     its boxes, while the live line sits over them. */
+  .text-mode > .voice-live { display: none; }
+  .text-mode:has(> .voice-live:has(> :not(.hidden))) > :not(.voice-live) { visibility: hidden; }
+  .text-mode > .voice-live:has(> :not(.hidden)) {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    gap: 9px;
+    z-index: 2;
+  }
+  .text-mode > .voice-live #voicePartial { flex: 1; min-width: 0; text-align: left; }
+  .text-mode > .voice-live #recordingBar { flex: none; }
 
   .mode-btn {
     width: 44px;
@@ -565,30 +586,30 @@
     50% { box-shadow: 0 0 0 10px rgba(255,255,255,0); }
   }
 
-  .recording-bar {
+  .voice-controls {
     display: flex;
     align-items: center;
-    gap: 9px;
-    margin: 0 2px 9px;
-    padding: 9px 12px;
-    border-radius: 14px;
-    background: rgba(255,255,255,0.08);
-    border: 1px solid var(--border);
-    font-size: 13px;
-    color: #F2F2F2;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+    white-space: nowrap;
   }
 
-  .recording-bar.hidden { display: none; }
+  .voice-controls.hidden { display: none; }
 
   .recording-dot {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
+    flex: none;
     border-radius: 50%;
     background: var(--danger);
     animation: blink 1s steps(2, start) infinite;
   }
 
-  .recording-hint { color: var(--muted); }
+  .voice-controls #recordingTime { flex: none; font-variant-numeric: tabular-nums; }
+  .recording-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 
   .text-btn:not(select) {
     margin-left: auto;
@@ -599,26 +620,18 @@
     padding: 4px 2px;
   }
 
-  .recording-bar .text-btn + .text-btn:not(select) { margin-left: 8px; }
+  .voice-controls .text-btn:not(select) { margin-left: 0; flex: none; padding: 2px; font-size: 12px; line-height: 1.2; cursor: pointer; }
+  .voice-controls .text-btn:focus-visible { outline: 2px solid var(--field-focus); outline-offset: 2px; }
 
-  /* The realtime chain's words, in the place the user is already looking. Finalized sentences
-     stay in the normal colour; only the sentence still being heard is muted. */
+  /* The realtime chain's words, in the bottom row the user is already looking at. Finalized
+     sentences stay in the normal colour; only the sentence still being heard is muted. */
   .voice-partial {
-    margin: 0 2px 9px;
-    padding: 9px 12px;
-    border-radius: 14px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    min-width: 0;
     color: var(--text);
     font-size: var(--type-size-body);
     line-height: 1.45;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    overflow-y: auto;
-    /* Three lines from the moment listening starts, and always three: words arriving, a sentence
-       being rewritten or settled never move the page around it. Longer text scrolls inside. */
-    height: calc(3 * 1.45em + 20px);
-    scrollbar-gutter: stable;
+    white-space: nowrap;
+    overflow: hidden;
     overflow-anchor: none;
   }
 

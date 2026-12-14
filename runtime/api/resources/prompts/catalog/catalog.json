@@ -177,13 +177,6 @@
       "status": "referenced"
     },
     {
-      "id": "tool/calculator/description",
-      "version": 1,
-      "file": "tool/calculator/description.txt",
-      "sha256": "674129562e7c0344bb40c6d1142e2f09e2781eac480b82a37f47cdbc4a4537e4",
-      "status": "referenced"
-    },
-    {
       "id": "tool/github_repository/description",
       "version": 1,
       "file": "tool/github_repository/description.txt",
@@ -685,13 +678,6 @@
       "version": 1,
       "file": "tool/zhihu/param/url.txt",
       "sha256": "024a02d5aa3245738c1666c556527ba6db705c317431b2865493248a24a808b0",
-      "status": "referenced"
-    },
-    {
-      "id": "tool/capture_window/description",
-      "version": 1,
-      "file": "tool/capture_window/description.txt",
-      "sha256": "3d98f7ac6247ce6a3fddab0dd34e03ca2f5e5d70276cfc131c469ed4129d1ff3",
       "status": "referenced"
     },
     {

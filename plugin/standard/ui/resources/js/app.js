@@ -209,6 +209,10 @@ window.Native = bindNativeEvents({
     pc.handlePcError(id, message);
   },
 
+  onPointerHold(held) {
+    window.dispatchEvent(new CustomEvent('reduction-pointer-hold', {detail: held}));
+  },
+
   onError(id, message) {
     if (id === 'diagnostic-storage') {
       ui.toast(message || '诊断日志保存异常，请检查磁盘并迁移日志。');
@@ -445,22 +449,13 @@ window.addEventListener('pointercancel', voice.onMicCancel);
 ui.els.micBtn.addEventListener('click', (event) => {
   event.preventDefault();
   // Pointer presses already handle tap and hold. Keyboard and assistive activation send a click without a pointer.
-  if (event.detail === 0 && !state.recording) {
+  if (event.detail === 0) {
     voice.onMicDown();
     voice.onMicUp();
   }
 });
 ui.els.micBtn.addEventListener('contextmenu', (event) => event.preventDefault());
 ui.els.voiceBtn.addEventListener('click', ui.showVoiceMode);
-
-ui.els.finishRecording.addEventListener('click', (event) => {
-  event.preventDefault();
-  if (voice.isHandsFree()) {
-    voice.finishTurn();
-  } else if (state.recording) {
-    voice.endRecording();
-  }
-});
 
 ui.els.cancelRecording.addEventListener('click', (event) => {
   event.preventDefault();

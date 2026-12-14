@@ -196,14 +196,14 @@ class SystemPromptTest {
         assertFalse("The list of things that must be handed over is gone", prompt.contains("必须派工"))
         assertFalse(prompt.contains("Chief"))
         assertFalse(prompt.contains("delegate_task"))
-        listOf("run_agent","read_card","zhihu_cli","web_search","calculator").forEach { assertFalse(prompt.contains(it)) }
+        listOf("run_agent","read_card","zhihu_cli","web_search").forEach { assertFalse(prompt.contains(it)) }
     }
 
     @Test fun unavailableDelegationLeavesChatToolFree() {
-        val settings = AppSettings(webSearchEnabled = true, calculatorEnabled = true)
+        val settings = AppSettings(webSearchEnabled = true)
         val system = SystemPrompt.build(PromptPack, settings, "2026-01-02", "电脑")
         assertTrue(system.contains("纯聊天"))
-        for (tool in listOf("run_agent", "web_search", "calculator", "read_card")) {
+        for (tool in listOf("run_agent", "web_search", "read_card")) {
             assertFalse(system.contains(tool))
         }
     }

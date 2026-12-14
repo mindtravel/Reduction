@@ -66,8 +66,7 @@ async function configure(host, workspace, writable) {
   // Model readiness changes when this fixture switches the configured provider.
   delete settings.modelSettings;
   settings.autoSpeak = false;
-  settings.calculatorEnabled = true;
-  settings.opencodeEnabled = true;
+    settings.opencodeEnabled = true;
   settings.agentDirectories = [{projectId:'alpha', path:workspace, writable}];
   for (const row of Object.values(settings.roleModels)) row.plugin = 'dot-astra';
   assert(await saveSettings(host.call.bind(host), settings));
