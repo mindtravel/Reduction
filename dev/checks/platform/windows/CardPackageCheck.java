@@ -459,6 +459,18 @@ public class CardPackageCheck {
         var observations = new JSONArray();
         for (String fmt : formats) {
             var req = new JSONObject().put("action", "export").put("card", name).put("format", fmt);
+            if (fmt.equals("html")) {
+                // EH02 (docs/plugin/standard/cards/slide-editing.md): this fixture card has no slide deck, so
+                // HTML export refuses. Exporting a deck is covered by SlideHtmlExportTest.
+                try {
+                    tool.execute(req.toString());
+                    throw new AssertionError("HTML export accepted a card without a slide deck");
+                } catch (IllegalArgumentException expected) {
+                    require(String.valueOf(expected.getMessage()).contains("没有演示附件"), "HTML refusal lost its reason: " + expected.getMessage());
+                }
+                System.out.println("PASS refused html export without a slide deck");
+                continue;
+            }
             var first = new JSONObject();
             var samples = new JSONArray();
             for (int sample = 0; sample < (report == null ? 1 : repetitions + 3); sample++) {
