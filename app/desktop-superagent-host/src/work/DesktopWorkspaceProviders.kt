@@ -103,6 +103,7 @@ fun workspaceToolFactory(
     }
     fun allowed(name: String) = binding.grants().permitsTool(name) &&
         (researchSettings?.permits?.invoke(binding.project, name) != false)
+    val sandbox = platform.workspaceSandbox()
     val shell = WorkspaceFileToolProvider.shell(platform, context.signal, {
         check()
         catalog.authorize("shell", JSONObject())
@@ -110,7 +111,7 @@ fun workspaceToolFactory(
     }, protectedDirectories + root, state,
         WorkspaceShellInputs(work, policy, originals, selection, workspaces = binding.workspaces),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
-        workingDirectory = work, environmentVariables = binding.environment,
+        workingDirectory = work, environmentVariables = binding.environment, sandbox = sandbox,
         stateDirectory = File(platform.configDir, "native-workspace"),
         shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
         shellMaximumTimeoutSeconds = binding.shellMaximumTimeoutSeconds).also {
@@ -158,7 +159,7 @@ fun workspaceToolFactory(
         }
     }.tools()
     DesktopWorkspaceProviders(card, WorkspaceFileToolProvider(catalog, shell, read,
-        WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json"))),
+        WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json")), sandbox),
         WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
             discoveryEnabled = { allowed("alphaxiv_discover") },
             organizeEnabled = { binding.grants().personal && binding.grants().permitsTool("organize_cards") },

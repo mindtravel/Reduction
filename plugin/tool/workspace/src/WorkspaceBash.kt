@@ -57,7 +57,9 @@ internal class WorkspaceBash(
         else JSONObject().put("path", access.root.toString()).put("writable", access.writable)
 
     private fun environment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject =
-        if (sandbox.readsRestricted) namedEnvironment() else realEnvironment(access, input, work)
+        (if (sandbox.readsRestricted) namedEnvironment() else realEnvironment(access, input, work))
+            .put("network", true).put("defaultTimeoutSeconds", shellDefaultTimeoutSeconds)
+            .put("maximumTimeoutSeconds", shellMaximumTimeoutSeconds)
 
     private fun realEnvironment(access: WorkspaceShellInputs.Access?, input: Path?, work: Path?): JSONObject {
         val root = access?.root?.toString() ?: workingDirectory.canonicalPath
@@ -67,8 +69,6 @@ internal class WorkspaceBash(
             .put("input", JSONObject().put("path", inputPath).put("writable", false))
             .put("work", JSONObject().put("path", workPath).put("writable", true))
             .put("workspace", JSONObject().put("path", root).put("writable", access?.writable ?: true))
-            .put("network", true).put("defaultTimeoutSeconds", shellDefaultTimeoutSeconds)
-            .put("maximumTimeoutSeconds", shellMaximumTimeoutSeconds)
     }
 
     // Both execution layers start in /workspace: the ticket's primary workspace, or its draft.
@@ -76,10 +76,8 @@ internal class WorkspaceBash(
         JSONObject().put("cwd","/workspace")
             .put("input",JSONObject().put("path","/input").put("writable",false))
             .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
-        .put("network",false).put("defaultTimeoutSeconds",shellDefaultTimeoutSeconds)
-        .put("maximumTimeoutSeconds",shellMaximumTimeoutSeconds)
 
-    override fun environment(): JSONObject = if (sandbox.readsRestricted) namedEnvironment() else realEnvironment(null, null, null)
+    override fun environment(): JSONObject = environment(null, null, null)
 
     private data class Mounts(val input: Path, val work: Path)
     private var mounted: Mounts? = null

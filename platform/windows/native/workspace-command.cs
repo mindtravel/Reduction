@@ -589,6 +589,10 @@ internal static class WorkspaceCommand {
         string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var path = new List<string>();
         if (!String.IsNullOrEmpty(request.bin)) path.Add(FullLocal(request.bin));
+        // Schannel cannot acquire credentials under a write-restricted token.
+        // Only the ticket's curl uses the packaged TLS client. Keep the host PATH intact.
+        string curl = Path.Combine(HERE, "curl");
+        if (File.Exists(Path.Combine(curl, "curl.exe"))) path.Add(curl);
         string configured;
         env.TryGetValue("PATH", out configured);
         // Preserve program lookup without inheriting credentials, profile scripts or a relative search root.

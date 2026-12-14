@@ -738,11 +738,14 @@ def seal_bundle(bundle, channel="stable"):
             if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
                 raise ValueError("Missing compiled Windows workspace supervisor")
             lock = json.loads(source_bytes(hashes, layout.windows + "/workspace-shell.lock"))
-            if {row["name"] for row in lock} != {"busybox.exe", "busybox-source.tgz"}:
+            # Older source snapshots predate the standalone TLS client.
+            required = {"busybox.exe", "busybox-source.tgz"}
+            if {row["name"] for row in lock} not in (required, required | {"curl/curl.exe"}):
                 raise ValueError("Invalid Windows workspace shell dependencies")
             for row in lock:
                 dependency = bundle / "shell" / row["name"]
-                if not dependency.is_file() or digest(dependency.read_bytes()) != row["sha256"]:
+                expected = row["binarySha256"] if row["name"] == "curl/curl.exe" else row["sha256"]
+                if not dependency.is_file() or digest(dependency.read_bytes()) != expected:
                     raise ValueError(f"Windows workspace dependency differs from its pinned digest: {row['name']}")
             git_lock = json.loads(source_bytes(hashes, layout.windows + "/git-shell.lock"))
             if (not isinstance(git_lock, list) or len(git_lock) != 1 or not isinstance(git_lock[0], dict)

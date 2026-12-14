@@ -330,7 +330,16 @@ internal class DesktopHttpRoutes(
                 if (arxiv) {
                     val id = ArxivPaper.pin(raw.decodeToString())
                     exchange.responseHeaders.set("X-Arxiv-Id", id)
-                    ArxivPaper.download(id)
+                    val paper = try {
+                        ArxivPaper.forReader(id, cards::resolve, cards::openOriginal)
+                    } catch (_: IllegalStateException) {
+                        return replyJson(exchange, 409, """{"error":"paper_conflict"}""")
+                    }
+                    paper.existing?.let { card ->
+                        exchange.responseHeaders.set("Cache-Control","no-store")
+                        return replyJson(exchange, 200, JSONObject().put("cardId",card.value).put("name",paper.name).toString())
+                    }
+                    requireNotNull(paper.bytes)
                 } else {
                     val args = bridgeArguments(raw)
                     cardSources.readPdf(args.getString(0), args.getString(1), settings.load())

@@ -8,5 +8,12 @@
     "name": "busybox-source.tgz",
     "file": "busybox-w32-FRP-6354-g5f09fb446.tgz",
     "sha256": "950d2c73e979e54c65c7723668406d1d6e740fc474f41516a82ddae805fbf24b"
+  },
+  {
+    "name": "curl/curl.exe",
+    "file": "curl-8.24.0_1-win64-mingw.zip",
+    "url": "https://curl.se/windows/dl-8.24.0_1/curl-8.24.0_1-win64-mingw.zip",
+    "sha256": "12ebcfb9d525207a0857bebbaa06e7d5864cce0c862ea8b26aaa58ee70698d4a",
+    "binarySha256": "e89ae4f459552197bef2d1b15f310b4e844a05de01a7eaacb9fc9ceea123c83b"
   }
 ]

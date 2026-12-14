@@ -86,7 +86,32 @@ stateDiagram-v2
 
 目标模型是“所有地方可以读，然后一部分可以写”，Windows 已经这样：命令以当前用户的受限令牌启动，读和联网就是用户自己的权限，写要过可写根的能力 SID。
 
-Linux 这次仍保留 bwrap 的只读挂载模型：命令只能看到宿主交进来的挂载名（`/workspace`、`/work`、`/input`、`/workspace-also/<名>`）。原因：bwrap 的 `--unshare-all` 同时隔离网络，改成全盘可读需要另开一套设备与挂载协议；本任务不要求 Linux 也变成全盘可读，只要求它和 Windows 共用同一个 `run`/`reconcile`、同一种“退出码即成败”的结果。文档在这里写明差异，等 Linux 执行层迁移时再统一“读”的范围。
+Linux 继续使用 bwrap 的只读挂载。命令能看到宿主交进来的挂载名（`/workspace`、`/work`、`/input`、`/workspace-also/<名>`），网络跟随执行这条命令的系统。能联网不改变哪个文件夹能写。
+
+## 工单联网
+
+你让助手在工单里下载资料，普通命令和指定助手都能直接访问网络，也能访问执行环境自己的本机服务。无需逐个授权域名。遇到断网或证书错误，返回实际失败，不能把连接失败说成沙箱禁网。
+
+```mermaid
+stateDiagram-v2
+  state "工单已授权" as Ready
+  state "请求已发出" as Running
+  state "收到回复" as Received
+  state "连接失败" as Failed
+  state "已停止" as Stopped
+  [*] --> Ready
+  Ready --> Running: NW01 启动联网命令
+  Running --> Received: NW02 收到预期字节
+  Running --> Failed: NW03 对端拒绝连接
+  Running --> Stopped: NW04 请求中取消
+  Received --> [*]
+  Failed --> [*]
+  Stopped --> [*]
+```
+
+NW01–04 对应 SA05–08。新用例使用本机随机端口、随机响应和真实监督进程。成功要核对随机内容、DNS 配置、根证书、草稿写入与只读目录不变。拒绝要看到非零退出，取消要看到服务端连接关闭与监督进程退出。原先 Linux 在 SA05 已经启动，但 NW02 连 localhost 都无法解析。Windows 同一条边还要检查 HTTPS，系统 curl 曾在握手时报 SEC_E_NO_CREDENTIALS，单测 TCP 连通不能证明下载成功。构建在 Windows 工单路径中优先提供带 LibreSSL 的 curl，按锁文件检查下载包及程序摘要，保留证书验证。用工单内的 curl 查询版本并向 arXiv 请求 1706.03762v7，实际读取响应。系统路径和文件授权保持原样。工作区的网络能力与文件读取范围分别判定，给模型的命令环境统一声明 `network=true`。
+
+在 WSL 用 `npm run test:workspace-network --prefix dev/checks` 单独运行 NW01–04。下文旧版跨平台合同中的 network 跳过记录仅代表该套件。NW01 还检查本机已安装的命令在工单内可启动。Linux 将用户安装的程序目录和包目录只读交给工单，不引入整个用户目录。真实命令能执行版本查询，未安装的命令不虚报可用。
 
 因此 `SandboxPolicy.readOnlyRoots` 在 Windows 上只用于记录与诊断（读本来不受限），在 Linux 上决定只读挂载。`mounts` 只在读受限的平台使用；Windows 用 `writableRoots` 决定令牌里的 SID。
 

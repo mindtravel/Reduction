@@ -479,9 +479,9 @@
     },
     {
       "id": "tool/shell/description",
-      "version": 1,
+      "version": 2,
       "file": "tool/shell/description.txt",
-      "sha256": "a0c031c2ba75b0086dfced5c30aadfd52acd6bd19c0264dfa6141aa26a151662",
+      "sha256": "5fd0fd53fccaf4bd2079f52ed9003b14d2fb451b89fb74e586b2698aa4426d12",
       "status": "referenced"
     },
     {
@@ -615,6 +615,27 @@
       "version": 1,
       "file": "tool/web_search/description.txt",
       "sha256": "7310a5994bb68ea2da2dcb31ac77dead30947f0d2ef8b7f438e06b82307c31ef",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/local_agent/description",
+      "version": 1,
+      "file": "tool/local_agent/description.txt",
+      "sha256": "1ae48f8fc97a012dc9a67611d1e947ac4a62760fbbfa7f85d564660c6beb8b18",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/local_agent/param/agent",
+      "version": 1,
+      "file": "tool/local_agent/param/agent.txt",
+      "sha256": "3a8bb9a1b8513d8e8e4d2382473b9469e99829ce2193a83a92f78bbec3bcd627",
+      "status": "referenced"
+    },
+    {
+      "id": "tool/local_agent/param/task",
+      "version": 1,
+      "file": "tool/local_agent/param/task.txt",
+      "sha256": "4aff50bf5e0aef5e8eab73143f63ae705a8fe449d8d762cf10114835412c690d",
       "status": "referenced"
     },
     {

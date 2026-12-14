@@ -424,6 +424,11 @@ jobs:
           for row in lock:
               name = row['file']
               destination = target / name
+              if row.get('url'):
+                  urllib.request.urlretrieve(row['url'], destination)
+                  if checksum(destination) != row['sha256']:
+                      raise SystemExit(f"checksum mismatch: {name}")
+                  continue
               result = subprocess.run(
                   ['gh', 'release', 'download', 'build-inputs', '--pattern', name, '--dir', str(target)],
                   capture_output=True, text=True)

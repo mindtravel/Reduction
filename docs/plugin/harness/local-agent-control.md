@@ -1,4 +1,4 @@
-# 让本机的编程助手接单（评审稿）
+# 让本机的编程助手接单
 
 你说「让 Claude Code 给当前项目补测试」，Reduction 创建一张工单，把工作目录、目标和验收要求交给本机 Claude Code。你再说「接着桌上 Antigravity 那一条改」，先要看清你指的窗口、项目和会话。如果目标不唯一，就列出候选让你选。找不到原会话时停住，不能悄悄另开一次任务。
 
@@ -33,6 +33,37 @@ flowchart LR
 | 继续 Antigravity 桌面会话 | [官方 ACP 限制](https://antigravity.google/docs/ide/extensions/acp/)说明 CLI 无法加载桌面历史。评估 [Cua Driver](https://github.com/trycua/cua) 读取控件并定位选定窗口 | 每次发送前再核对窗口和项目。切窗、控件不可读或输入框有草稿时停止，保留草稿 |
 | 给 Claude Code CLI 派任务 | 优先试 [Claude Agent ACP](https://github.com/agentclientprotocol/claude-agent-acp)，与 [acpx](https://github.com/openclaw/acpx) 组合验证 | 实测授权、流式反馈、取消和断线重连。不能只看进程退出码 |
 | 让 dsh 做一件事 | 当前 WSL 安装的 DeepSeek Harness 提供 `dsh --profile headless` | 首先验证单次任务和返回结果。内置 DSH 会话与系统安装的 dsh 分别标注，不能假定能互相续接 |
+
+## 从工单选择命令行助手
+
+你说「用 Codex 检查工单里的代码」。电脑只在事先选定的项目里提供本机助手，工单只能选助手和描述任务。电脑在该工单自己的草稿目录里检查登录，再把任务交给同一个程序。助手的回答只供验收，测试和差异仍需工单核实。你可以停掉工单，已有目录和正式卡库不会被当作助手的写入目录。
+
+```mermaid
+stateDiagram-v2
+  state "核对工单" as Bound
+  state "不提供本机工具" as Hidden
+  state "已提供给执行者" as Listed
+  state "拒绝本次执行" as Denied
+  state "已在工单内检查" as Checked
+  state "等待核对产物" as Review
+  state "执行未完成" as Failed
+  [*] --> Bound
+  Bound --> Hidden: LT01 没有匹配授权
+  Bound --> Listed: LT02 工单获得本机工具
+  Listed --> Denied: LT03 拒绝越界参数或撤权
+  Listed --> Checked: LT04 运行环境检查通过
+  Listed --> Denied: LT05 账号或环境检查未通过
+  Checked --> Review: LT06 工具返回待验收结果
+  Checked --> Failed: LT07 工具没有交付
+  Hidden --> [*]
+  Denied --> [*]
+  Review --> [*]
+  Failed --> [*]
+```
+
+LT01–03 查实际工具列表、保留句柄及启动次数。仅限有当前派工的一级执行者，同时要求工作区允许 Shell 和本机助手，拒绝旧工单的通配授权。LT04–05 查沙箱收到的参数、工作目录和退出证据。Codex 要求 ChatGPT 登录，Claude Code 要求已登录，dsh 只支持检查 headless 入口，账号由该程序执行时自行核对。检查失败不传任务。LT06–07 查返回状态，复用 LA01–09 的进程监督。工单按原工具调用编号保存回执，不自动重发结果未知的调用。
+
+本机默认关闭。给启动桌面程序的进程指定 `REDUCTION_LOCAL_AGENT_PROJECT` 为单个项目名，再指定 `REDUCTION_CODEX_EXE`、`REDUCTION_CLAUDE_EXE` 或 `REDUCTION_DSH_EXE` 中需要的可信程序绝对路径。只指定订阅模型不会开启工单工具。允许这个项目里的工单将任务送给所选程序和它配置的服务。Windows 沙箱沿用当前用户的读取权限，外部程序的扩展和服务也要可信。不要传私密资料。普通工单和本机助手都能联网，写入范围沿用工单原授权。Windows 和 Linux 各用本机安装的程序。能找到程序与已登录分开核对，未登录时不冒充可接单。
 
 ## 实现边界
 

@@ -220,8 +220,8 @@ async function runImport(work, message, autoOpen=false) {
   if(button.disabled)return;
   link.hidden=true;button.disabled=download.disabled=identifier.disabled=true;status.textContent=message;
   try{
-    const { id, name } = await work();
-    status.textContent='已导入 '+name;link.href='#card='+encodeURIComponent(id);link.hidden=false;
+    const { id, name, reused } = await work();
+    status.textContent=(reused?'已有论文卡 ':'已导入 ')+name;link.href='#card='+encodeURIComponent(id);link.hidden=false;
     link.onclick=async event=>{
       event.preventDefault();
       const [{openDocument},{closeSheets}]=await Promise.all([import('../cards/cards.js'),import('../../ui/ui.js')]);

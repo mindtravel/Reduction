@@ -59,6 +59,27 @@ $contentCache = if ($WorkspaceDependencyCache) { $WorkspaceDependencyCache }
 $dependencies = Get-Content -Raw -LiteralPath (Join-Path $source 'workspace-shell.lock') | ConvertFrom-Json
 foreach ($dependency in $dependencies) {
     $target = Join-Path $output $dependency.Name
+    if ($dependency.Name -eq 'curl/curl.exe') {
+        $zip = Join-Path $output 'curl.zip'
+        Get-PinnedDownload -Url $dependency.url -Sha256 $dependency.sha256 -Target $zip `
+            -CacheDirectory $contentCache -CacheName $dependency.file
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $base = [IO.Path]::GetFileNameWithoutExtension($dependency.file)
+            $dir = [IO.Directory]::CreateDirectory((Split-Path -Parent $target)).FullName
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry("$base/bin/curl.exe"), $target)
+            foreach ($entry in $archive.Entries) {
+                if ($entry.FullName -match '^[^/]+/((?:dep/[a-zA-Z0-9_-]+/)?(?:LICENSE|COPYING)\.txt)$') {
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dir ($Matches[1] -replace '/', '-')))
+                }
+            }
+        } finally {
+            $archive.Dispose()
+            Remove-Item -LiteralPath $zip
+        }
+        if ((Get-FileHash -LiteralPath $target).Hash -ine $dependency.binarySha256) { throw 'Invalid curl binary' }
+        continue
+    }
     $provided = if ($WorkspaceDependencyCache) { Join-Path $WorkspaceDependencyCache $dependency.File } else { $null }
     if ($provided -and (Test-Path -LiteralPath $provided -PathType Leaf)) {
         if ((Get-FileHash -Algorithm SHA256 -LiteralPath $provided).Hash -ieq $dependency.sha256) {

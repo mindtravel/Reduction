@@ -57,25 +57,32 @@ internal class CodexWire(private val input: BufferedReader, private val output: 
         }
     }
 
-    fun run(request: ModelInput): List<ChatStreamEvent> {
-        request.cancellation.ensureActive()
+    private fun restrictions() = JSONObject().put("environments",JSONArray()).put("approvalPolicy","never")
+
+    fun prepareThread(): String {
         check(isolationOverrides().isEmpty())
-        val restrictions=JSONObject().put("environments",JSONArray()).put("approvalPolicy","never")
-        val thread=call(4,"thread/start",JSONObject(restrictions.toString())
+        val thread=call(4,"thread/start",restrictions()
             .put("modelProvider","openai").put("allowProviderModelFallback",false)
             .put("sandbox","read-only").put("ephemeral",true)
             .put("baseInstructions","Respond to the supplied conversation according to its system messages. Return JSON only. For a final reply set text, leave tool empty and set arguments to {} as a string. For one host tool request set tool to its declared name, arguments to a JSON object encoded as a string, and text to empty. Do not execute anything."))
         check(thread.getString("modelProvider")=="openai")
         val sandbox=thread.getJSONObject("sandbox")
         check(sandbox.getString("type")=="readOnly" && (!sandbox.has("networkAccess") || sandbox.get("networkAccess")==false))
-        val threadId=thread.getJSONObject("thread").getString("id")
-        val context=JSONObject().put("messages",JSONArray(request.messages.map { it.toJson() }))
-            .put("tools",JSONArray(request.tools.map { it.toJson() })).put("toolRequirement",request.requirement.name)
+        val identity=thread.getJSONObject("thread")
+        check(identity.opt("ephemeral") != false)
         // Recheck after thread startup and before disclosing any conversation content.
         val account=call(5,"account/read",JSONObject().put("refreshToken",false))
         check(account.getJSONObject("account").getString("type")=="chatgpt")
+        return identity.getString("id").also { check(it.isNotBlank()) }
+    }
+
+    fun run(request: ModelInput): List<ChatStreamEvent> {
         request.cancellation.ensureActive()
-        val turn=call(6,"turn/start",restrictions.put("threadId",threadId).put("outputSchema",schema)
+        val threadId=prepareThread()
+        val context=JSONObject().put("messages",JSONArray(request.messages.map { it.toJson() }))
+            .put("tools",JSONArray(request.tools.map { it.toJson() })).put("toolRequirement",request.requirement.name)
+        request.cancellation.ensureActive()
+        val turn=call(6,"turn/start",restrictions().put("threadId",threadId).put("outputSchema",schema)
             .put("input",JSONArray().put(JSONObject().put("type","text").put("text",context.toString()))))
         val turnId=turn.getJSONObject("turn").getString("id")
         var reply:String?=null

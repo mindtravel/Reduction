@@ -314,7 +314,11 @@ function mountReader(doc, anchor, editions, options) {
       return;
     }
     if(mode==='original')original.click();
-    else {facing=mode==='compare';chinese.click();}
+    else {
+      facing=mode==='compare';
+      if(translation)flags();
+      else chinese.click();
+    }
   };
   void load();
 }

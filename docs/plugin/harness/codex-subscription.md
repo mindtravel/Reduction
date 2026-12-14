@@ -62,6 +62,8 @@ CR01 检查本机程序、当前登录、工具开关和官方提供方。CR02 �
 
 ### 只读检查与限制
 
+CR01 的本机检查还要实际创建两个不同的临时线程。每个线程只能读、不能联网，启动后重新检查账号。缺少线程编号或重复使用同一个编号不能算作双角色验证。检查到此为止，不发送 `turn/start`，不读取其他会话，也不能据此推断计费成功。
+
 - 项目标识按完整字符串匹配，通配符无效。指定项目后，其他项目即使保存了订阅覆盖也不能借用该启动配置。Windows 进程必须能找到指定的 codex.exe。角色列表中的本地可用仅表示安装位置符合要求。
 - 运行 `./gradlew :app:desktop-superagent-host:test --tests '*CodexRoleTest'`。Windows 设置了上述程序路径时，测试还会实际读取账号、检查本次进程是否禁用扩展和本机工具。测试不会提交真实推理。若设置了 `REDUCTION_CODEX_ROLE_TRACE`，用 `node dev/checks/app/desktop-superagent-host/codex-roles.mjs <临时文件>` 读取结果。
 - 当前使用 [App Server](https://developers.openai.com/codex/app-server/) 的实验字段 `environments` 禁用本地环境，另设只读沙箱。版本升级后需复查。执行时每次都会转交本轮需要的完整文字历史和可用工具定义给 Codex，两角色共享 [ChatGPT 套餐限额](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)。若出现未识别的本机操作，放弃本轮结果。尚未进行真实模型验收。

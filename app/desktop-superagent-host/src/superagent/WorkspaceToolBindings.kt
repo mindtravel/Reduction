@@ -168,7 +168,12 @@ internal class WorkspaceToolBindings(
                 shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
                 shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
                 processStarted = started, diagnostic = trace, workRecord = artifacts,
-                main = main
+                main = main,
+                assignedWorker = {
+                    !main && child == null && assignment != null && ticket(runtime,info)?.let {
+                        it.id == workspaceTicket && liveTicket(it) && latestAssignment(it)?.id == assignment
+                    } == true
+                }
             )))
         }
         fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,

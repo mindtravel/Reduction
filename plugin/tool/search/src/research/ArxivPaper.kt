@@ -12,6 +12,9 @@ import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import org.jsoup.Jsoup
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.InputStream
+import java.security.MessageDigest
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -44,6 +47,40 @@ object ArxivPaper {
     fun download(identifier: String, cancellation: CancelSignal = CancelSignal()): ByteArray {
         val source = PaperOriginal.pdfUrl(PaperOriginal.identify(identifier))
         return PaperOriginal.checkedPdf(remote(source, "application/pdf", PaperOriginal.MAX_BYTES, cancellation))
+    }
+
+    data class ReaderPaper(val name: String, val existing: CardId?, val bytes: ByteArray?)
+
+    /** The path is a lookup hint. Only an intact attachment matching this pinned version can be reused. */
+    fun forReader(version: String, resolve: (String) -> Card?, open: (AttachmentId) -> InputStream,
+                  fetchPdf: (String) -> ByteArray = { download(it) }): ReaderPaper {
+        require(PaperOriginal.identify(version) == version && PaperOriginal.versioned(version))
+        val name = "论文精读/" + ("arXiv " + version.replace('/', ' ')).take(55).trim()
+        val card = resolve(name) ?: return ReaderPaper(name, null, fetchPdf(version))
+        val group = checkNotNull(Jsoup.parse(card.document).select("section[data-pdf-group][data-arxiv-id]")
+            .singleOrNull { it.attr("data-arxiv-id") == version })
+        val digest = group.attr("data-arxiv-sha256")
+        val links = group.select("p[data-pdf-version] > a[data-asset]").eachAttr("data-asset")
+        val original = checkNotNull(card.attachments.singleOrNull {
+            it.mediaType == "application/pdf" && it.content.value == digest && "a_" + it.id.value in links
+        })
+        val sha = MessageDigest.getInstance("SHA-256")
+        open(original.id).buffered().use { stream ->
+            val header = stream.readNBytes(5)
+            check(header.decodeToString() == "%PDF-")
+            sha.update(header)
+            val buffer = ByteArray(65536)
+            var total = header.size
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                check(total <= PaperOriginal.MAX_BYTES)
+                sha.update(buffer, 0, count)
+            }
+        }
+        check(BlobHash.fromDigest(sha.digest()) == original.content)
+        return ReaderPaper(name, card.id, null)
     }
 
     fun fetch(identifier: String, dir: Path, cancellation: CancelSignal = CancelSignal()): String {

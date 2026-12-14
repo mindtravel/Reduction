@@ -30,8 +30,15 @@ SYSTEM_ROOTS = ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64")
 # Programs share the host's system installation, including their data and font configuration.
 SHELL_ROOTS = SYSTEM_ROOTS + ("/usr/local/bin", "/usr/local/lib", "/usr/local/share", "/usr/share",
                               "/etc/fonts", "/etc/paperspecs", "/etc/texmf", "/var/lib/texmf", "/var/cache/fontconfig")
-SHELL_PATH = "/usr/local/bin:/usr/bin:/bin"
-RESERVED_TARGETS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev", "/sys", "/run")
+LOCAL = Path.home() / ".local"
+LOCAL_TOOLS = tuple(path for path in (
+    LOCAL / "bin", LOCAL / "lib/node_modules", LOCAL / "share/pnpm/global",
+    *LOCAL.glob("lib/python*/site-packages"),
+) if path.is_dir() and path.resolve() == path)
+SHELL_PATH = f"{LOCAL}/bin:/usr/local/bin:/usr/bin:/bin"
+RESERVED_TARGETS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev", "/sys", "/run", "/etc")
+NETWORK_FILES = ("/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/etc/gai.conf",
+                 "/etc/services", "/etc/ssl/certs", "/etc/ssl/openssl.cnf")
 REFUSED_EXIT = 125
 HARD_GRACE_MS = 15_000
 CARD_SOCKET = "/run/card"
@@ -156,13 +163,20 @@ def base_args(path=None):
         path = SHELL_PATH
     bwrap = host_tool("REDUCTION_BWRAP", "bwrap", "/usr/bin/bwrap")
     return [bwrap,
-            "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns",
+            "--die-with-parent", "--new-session", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns",
             "--cap-drop", "ALL", "--clearenv", "--tmpfs", "/", "--dir", "/usr", "--dev", "/dev", "--proc", "/proc",
             "--size", str(32 * 1024 * 1024), "--tmpfs", "/tmp",
             "--setenv", "HOME", "/tmp", "--setenv", "PATH", path, "--setenv", "LANG", "C.UTF-8"]
 
 
 def add_system(args, roots=SHELL_ROOTS):
+    for directory in LOCAL_TOOLS:
+        args.extend(("--ro-bind", str(directory), str(directory)))
+    # WSL and systemd-resolved can put the resolver outside the mounted directories.
+    # Bind its target, without exposing the rest of /etc, /run or /mnt/wsl.
+    for path in NETWORK_FILES:
+        if os.path.exists(path):
+            args.extend(("--ro-bind", os.path.realpath(path), path))
     for path in roots:
         real = os.path.realpath(path)
         if os.path.islink(path):
@@ -216,6 +230,8 @@ def request_mounts(data):
         if type(entry) is not dict or type(entry.get("writable")) is not bool:
             raise field("mounts", "entries need path, source and a boolean writable")
         target = sandbox_path(entry.get("path"), "mounts")
+        if any(overlaps(target, path) for path in LOCAL_TOOLS):
+            raise PrepareError("invalid_mount", "Workspace overlaps an installed program")
         if target == Path("/tmp") or any(target == Path(root) or target.is_relative_to(root)
                                          for root in RESERVED_TARGETS):
             raise PrepareError("invalid_mount", "Invalid workspace mount path")

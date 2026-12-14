@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import org.json.JSONObject
 
 enum class LocalAgent {
     CODEX, CLAUDE, DSH;
@@ -16,6 +17,23 @@ enum class LocalAgent {
         CODEX -> listOf("exec", "--sandbox", "workspace-write", "--", task)
         CLAUDE -> listOf("--print", "--permission-mode", "manual", "--", task)
         DSH -> listOf("--profile", "headless", task)
+    }
+
+    internal fun checkArguments() = when (this) {
+        CODEX -> listOf("login", "status")
+        CLAUDE -> listOf("auth", "status", "--json")
+        DSH -> listOf("--profile", "headless", "--help")
+    }
+
+    internal fun accepts(result: WorkspaceCommandResult): Boolean {
+        if (result.exitCode != 0 || !result.processTreeExited || result.stdoutTruncated || result.stderrTruncated)
+            return false
+        return when (this) {
+            CODEX -> (result.stderr.lineSequence() + result.stdout.lineSequence())
+                .any { it.trim() == "Logged in using ChatGPT" }
+            CLAUDE -> runCatching { JSONObject(result.stdout).opt("loggedIn") == true }.getOrDefault(false)
+            DSH -> result.stdout.lineSequence().any { it.startsWith("Usage: dsh --profile headless ") }
+        }
     }
 }
 
@@ -36,7 +54,8 @@ class LocalAgentRunner(
     private val executable: File,
     private val authorized: () -> Boolean
 ) {
-    fun run(task: String, signal: CancelSignal, timeoutSeconds: Long, onStarted: (Long) -> Unit): LocalAgentReceipt {
+    fun run(task: String, signal: CancelSignal, timeoutSeconds: Long, checkInstallation: Boolean = false,
+            onStarted: (Long) -> Unit): LocalAgentReceipt {
         val root = directory.toPath().toAbsolutePath().normalize()
         var started = false
         var recorded: WorkspaceCommandResult? = null
@@ -64,12 +83,20 @@ class LocalAgentRunner(
             checkGrant()
             // A private runner leaves command arguments, reasoning and credentials out of transport logs.
             val runner=WorkspaceProcessRunner(sandbox,{ recorded=it })
-            val command=runner.executeShell("local-agent",listOf(WorkspaceMountRequest("/workspace",root.toFile(),true)),
-                access.excluded,sandbox.commandDirectory(root.toFile()),listOf(program.path)+agent.arguments(task),
-                emptyMap(),signal,timeoutSeconds,null,null,::checkGrant) { pid ->
-                    started=true
-                    onStarted(pid)
-                }
+            fun execute(args: List<String>, seconds: Long, callback: ((Long) -> Unit)?) =
+                runner.executeShell("local-agent", listOf(WorkspaceMountRequest("/workspace",root.toFile(),true)),
+                    access.excluded,sandbox.commandDirectory(root.toFile()),listOf(program.path)+args,
+                    emptyMap(),signal,seconds,null,null,::checkGrant,callback)
+            if (checkInstallation) {
+                val probe = execute(agent.checkArguments(), 10, null)
+                if (!agent.accepts(probe)) return result(LocalAgentState.REFUSED)
+                recorded = null
+                checkGrant()
+            }
+            val command=execute(agent.arguments(task),timeoutSeconds) { pid ->
+                started=true
+                onStarted(pid)
+            }
             result(if(command.exitCode==0 && !command.stdoutTruncated && command.stdout.isNotBlank())
                 LocalAgentState.REVIEW else LocalAgentState.FAILED)
         } catch (stop: WorkspaceCommandCancelled) {
