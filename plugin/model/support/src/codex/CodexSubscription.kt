@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktopsuperagent.superagent
+package com.mindtravel.reduction.plugin.model.support.codex
 
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 
 /** Read only the managed ChatGPT identity. This grants no execution authority. */
 object CodexSubscription {
+    const val PROVIDER = "codex-subscription"
     enum class Status { Ready, SignedOut, WrongAuth, Unavailable }
 
     fun check(executable: File): Status {
@@ -20,7 +21,7 @@ object CodexSubscription {
         }
     }
 
-    internal fun command(executable: File) = ProcessBuilder(
+    fun command(executable: File) = ProcessBuilder(
         executable.absolutePath, "app-server", "--listen", "stdio://"
     ).apply {
         directory(executable.parentFile)
@@ -28,7 +29,7 @@ object CodexSubscription {
         redirectError(ProcessBuilder.Redirect.DISCARD)
     }
 
-    internal fun probe(process: Process, timeoutMillis: Long): Status {
+    fun probe(process: Process, timeoutMillis: Long): Status {
         val task = FutureTask {
             process.inputStream.bufferedReader().use { input ->
                 process.outputStream.bufferedWriter().use { output -> exchange(input, output) }
@@ -59,7 +60,7 @@ object CodexSubscription {
         return if (interrupted || process.isAlive) Status.Unavailable else result
     }
 
-    internal fun exchange(input: BufferedReader, output: BufferedWriter, experimental: Boolean = false): Status {
+    fun exchange(input: BufferedReader, output: BufferedWriter, experimental: Boolean = false): Status {
         fun send(message: String) {
             output.write(message)
             output.newLine()

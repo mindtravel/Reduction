@@ -253,7 +253,7 @@ tasks.withType<Test>().configureEach {
     val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
     val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
     val workspaceEvidence = layout.buildDirectory.dir("reports/phone-workspaces/$name")
-    val workspaceTraces = listOf("saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer")
+    val workspaceTraces = listOf("saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer","paired-models")
         .map { workspaceEvidence.get().file("traces/$it.json").asFile }
     systemProperty("reduction.phoneWorkspaceEvidence", workspaceEvidence.get().dir("traces").asFile.absolutePath)
     val retryEvidence = providers.gradleProperty("phoneControlRetryEvidence").orNull?.let(::File)

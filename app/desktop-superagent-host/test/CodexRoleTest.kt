@@ -1,9 +1,12 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.plugin.model.support.codex.CodexModelSession
+import com.mindtravel.reduction.plugin.model.support.codex.CodexWire
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.model.ModelSelections
+import com.mindtravel.reduction.runtime.model.LocalModelCatalog
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
@@ -28,9 +31,9 @@ class CodexRoleTest {
         assertTrue(selection.locked)
         assertFalse(CodexRole("other",exe.path,"my-project").locked)
         assertFalse(CodexRole("other",exe.path,"*").locked)
-        assertTrue(selection.selected(null))
-        assertTrue(CodexRole("other",null,null).selected(RoleModel("codex-subscription","default")))
-        assertFalse(CodexRole("other",null,null).selected(null))
+        assertTrue(LocalModelCatalog(selection).selected(null))
+        assertTrue(LocalModelCatalog(CodexRole("other",null,null)).selected("codex-subscription"))
+        assertFalse(LocalModelCatalog(CodexRole("other",null,null)).selected(null))
     }
 
     @Test fun roleCheckDoesNotRequireGlobalApi() {
@@ -38,7 +41,7 @@ class CodexRoleTest {
         fun models(project:String, path:String?) = WorkspaceRoleModels(
             { RoleModels(empty,empty,empty) },ModelSelections(emptyList()),
             TestChatGateway { _,_ -> error("unexpected API fallback") },{error("no diagnostics needed")},{_,_,_->},
-            project=project,codexExecutable=path,codexProject="only-this")
+            localModels=LocalModelCatalog(CodexRole(project,path,"only-this")))
         assertEquals(CodexRole.UNAVAILABLE,models("only-this",null).configurationProblem(null))
         assertFalse(models("another",null).configured(null))
         val exe=System.getenv("REDUCTION_CODEX_EXE") ?: return

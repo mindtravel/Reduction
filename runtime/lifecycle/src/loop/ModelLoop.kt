@@ -186,7 +186,7 @@ class ModelLoop(
             }
             if (shown.isNotEmpty()) append(ChatMessage(Role.USER,
                 "［程序补充，不是用户说的话］上面工具结果提到的画面，按顺序是：" + shown.joinToString("、") { it.name },
-                images = shown.take(8)), "tool_picture_assembly", "$requestId/pictures")
+                images = ChatImage.toolBatch(shown)), "tool_picture_assembly", "$requestId/pictures")
             correction?.let { failure ->
                 if (!correct(failure)) return null
             }

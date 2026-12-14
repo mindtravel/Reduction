@@ -7,6 +7,7 @@
       "credential": "required",
       "defaultBaseUrl": "https://api.deepseek.com",
       "defaultModel": "deepseek-flash",
+      "inputs": ["text", "image"],
       "environmentCredential": "DEEPSEEK_API_KEY",
       "officialBaseUrls": ["https://api.deepseek.com", "https://api.deepseek.com/v1"],
       "reasoningEfforts": ["low", "high", "max"],
@@ -14,7 +15,7 @@
       "reasoningContent": true,
       "promptCache": true,
       "profiles": [
-        { "id": "deepseek", "label": "DeepSeek · API" }
+        { "id": "deepseek", "label": "DeepSeek V4.1 Flash · 1214（默认）" }
       ]
     },
     {

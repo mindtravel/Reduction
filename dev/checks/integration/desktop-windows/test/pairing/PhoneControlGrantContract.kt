@@ -27,7 +27,15 @@ internal fun verifyPhoneControlGrant(temp:File) {
         .put("provider",JSONObject().put("tool","ext_phone_parity").put("before","[").put("after","]"))
     packages.install(manifest,false)
     packages.enable("ext-phone-parity",true)
+    var modelReads=0
+    var beforeModelReturn: () -> Unit = {}
+    val roles=JSONObject().put("privateRole", "private").put("assistant",JSONObject()
+        .put("provider","fixture").put("model","assistant-model").put("configured",true).put("revision",9)
+        .put("credential","private").put("username","private").put("workspace","private")
+        .put("capabilities",JSONObject().put("inputs",JSONArray(listOf("text","image","private")))
+            .put("outputs",JSONArray(listOf("text"))).put("tools",true).put("source","discovered").put("path","private")))
     fun open() = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
+        taskRoles={modelReads++;beforeModelReturn();roles},
         diagnosticLog={diagnostics}, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
             views++
             when (action) {
@@ -44,6 +52,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val view=request("task").put("action","directory").put("args",JSONObject())
     val catalog=request("catalog").put("turn","capabilities")
     check(send(catalog).getJSONObject("value").length() == 0)
+    check(modelReads==0)
     check(send(request("api-start").put("id",java.util.UUID.randomUUID().toString()).put("request",JSONObject())).has("error"))
     check(send(view).has("error") && views==0)
     val peer = endpoint.manage("status").getString("peer")
@@ -57,6 +66,22 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(view).getJSONObject("value").getBoolean("ok") && views==1)
     val grantedCatalog = send(catalog).getJSONObject("value")
     check(grantedCatalog.has("apiModels"))
+    val taskRoles=grantedCatalog.getJSONObject("taskRoles")
+    check(!taskRoles.toString().contains("private") && taskRoles.keySet()==setOf("assistant"))
+    val assistant=taskRoles.getJSONObject("assistant")
+    check(assistant.getString("model")=="assistant-model" && assistant.getInt("revision")==9)
+    check(assistant.getJSONObject("capabilities").getJSONArray("inputs").length()==2)
+    check(send(request("notifications")).getJSONObject("taskRoles").similar(taskRoles))
+    roles.put("worker",JSONObject().put("model","fixture/model").put("provider","fixture")
+        .put("capabilities",JSONObject().put("inputs",JSONArray().put(JSONObject().put("key","private")))
+            .put("outputs","image").put("tools","true").put("source","private")))
+    val worker=send(catalog).getJSONObject("value").getJSONObject("taskRoles").getJSONObject("worker")
+    check(!worker.toString().contains("private") && !worker.getBoolean("configured"))
+    val caps=worker.getJSONObject("capabilities")
+    check(caps.getString("source")=="unknown" && !caps.getBoolean("tools"))
+    check(caps.getJSONArray("inputs").length()==0 && caps.getJSONArray("outputs").length()==0)
+    roles.getJSONObject("worker").put("model","https://private/path")
+    check(!send(catalog).getJSONObject("value").getJSONObject("taskRoles").has("worker"))
     val declarations = grantedCatalog.getJSONArray("extensions")
     check(declarations.length() == 1)
     val extension = com.mindtravel.reduction.runtime.api.model.ToolSpec.fromDeclaration(declarations.getJSONObject(0))
@@ -73,7 +98,20 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(renewed).getJSONObject("value").getString("text") == "[same input]")
     check(events(diagnostics).filter { it.first.getString("eventType")=="phone.model.request" }.isEmpty())
     println("PASS authenticated phone control grants workspace tools without exposing model transports")
+    // Revocation while the task store is read must prevent release of the captured status.
+    var outsideLock=false
+    beforeModelReturn={
+        outsideLock=!Thread.holdsLock(endpoint)
+        endpoint.manage("revoke")
+    }
+    val stale=send(catalog)
+    check(outsideLock && stale.has("error") && !stale.has("value"))
+    beforeModelReturn={}
+    endpoint.authorizeLibraryPeer(identity)
     endpoint.manage("revoke")
+    val readsBefore=modelReads
+    check(send(catalog).getJSONObject("value").length()==0 && !send(request("notifications")).has("taskRoles"))
+    check(modelReads==readsBefore)
     check(send(renewed).has("error"))
     check(send(view).has("error") && views==1)
     endpoint = open()

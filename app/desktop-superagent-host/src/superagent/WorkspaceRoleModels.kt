@@ -6,6 +6,8 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.LocalModelCatalog
+import com.mindtravel.reduction.runtime.model.ModelSelections
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelInput
@@ -29,12 +31,9 @@ class WorkspaceRoleModels(
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     observe: (SessionInfo?, String, JSONObject) -> Unit,
     private val failures: HostFailures = HostFailures(),
-    project: String = "",
-    codexExecutable: String? = System.getenv("REDUCTION_CODEX_EXE"),
-    codexProject: String? = System.getenv("REDUCTION_CODEX_PROJECT"),
+    private val localModels: LocalModelCatalog,
 ) {
     private val diagnostics = WorkspaceModelDiagnostics(roles, observe)
-    private val codex = CodexRole(project,codexExecutable,codexProject)
 
     private fun configuredRole(role: SessionRole): RoleModelProfile = roles().let {
         if (role == SessionRole.orchestrator) it.assistant else it.worker
@@ -42,11 +41,15 @@ class WorkspaceRoleModels(
 
     private fun selected(runtime: WorkspaceRuntime?, role: SessionRole): RoleModelProfile {
         val override = runtime?.store?.settings()?.let { if (role == SessionRole.orchestrator) it.eval.model else it.executor.model }
-        if (codex.selected(override)) {
-            return CodexRole.profile(override?.takeIf { it.provider==CodexRole.PROVIDER }?.model ?: "default")
+        return resolve(role,override)
+    }
+
+    private fun resolve(role: SessionRole, override: RoleModel?): RoleModelProfile {
+        if (localModels.selected(override?.provider)) {
+            return localModels.profile(override?.provider,override?.model)
         }
         val current = configuredRole(role)
-        require(current.plugin != CodexRole.PROVIDER) { "Codex 订阅需要在工作区单独启用" }
+        require(current.plugin != localModels.provider) { "本机订阅需要在工作区单独启用" }
         return override?.let { selector.select(current, it.provider, it.model, it.reasoningEffort) } ?: current
     }
 
@@ -55,11 +58,19 @@ class WorkspaceRoleModels(
     fun status(runtime: WorkspaceRuntime): JSONObject {
         val roles = JSONObject()
         for ((key,role) in listOf("assistant" to SessionRole.orchestrator,"worker" to SessionRole.worker)) {
-            val profile = selected(runtime,role)
-            val local = profile.plugin == CodexRole.PROVIDER
+            val (override,revision) = runtime.store.atomic {
+                val settings = runtime.store.settings()
+                if (role == SessionRole.orchestrator) settings.eval.model to runtime.store.blockRevision("eval")
+                else settings.executor.model to runtime.store.blockRevision("executor")
+            }
+            val profile = resolve(role,override)
+            val local = profile.plugin == localModels.provider
             roles.put(key,JSONObject().put("provider",profile.plugin).put("model",profile.model())
-                .put("configured",if (local) codex.installed else !profile.missingApi())
-                .put("override",local || profile != configuredRole(role)))
+                .put("configured",if (local) localModels.installed else !profile.missingApi())
+                .put("capabilities",(if (local) localModels.capabilities(profile.model()) else
+                    ModelSelections.capabilities(profile.plugin,profile.model(),profile.api()?.baseUrl.orEmpty())).toJson())
+                .put("revision",revision).put("locked",localModels.locked)
+                .put("override",local || override != null))
         }
         return roles
     }
@@ -75,8 +86,8 @@ class WorkspaceRoleModels(
             SessionRole.worker to "执行者",
         ).filter { (role, _) ->
             val profile = selected(runtime, role)
-            if (profile.plugin == CodexRole.PROVIDER) {
-                if (!codex.installed) return CodexRole.UNAVAILABLE
+            if (profile.plugin == localModels.provider) {
+                if (!localModels.installed) return localModels.unavailable
                 false
             } else profile.missingApi()
         }
@@ -85,23 +96,28 @@ class WorkspaceRoleModels(
     }
 
     fun validate(role: SessionRole, candidate: RoleModel) {
-        if (codex.selected(candidate)) return codex.validate(candidate)
+        if (localModels.selected(candidate.provider)) return localModels.validate(candidate.provider,candidate.model,candidate.reasoningEffort)
         val selected = selector.select(configuredRole(role), candidate.provider, candidate.model, candidate.reasoningEffort)
         check(!selected.missingApi()) { "Workspace model is not configured: " + ModelProfileResolver.resolve(selected).reason }
     }
 
     fun catalog(provider: String?): JSONObject = roles().let {
         selector.catalog(linkedMapOf("orchestrator" to it.assistant, "worker" to it.worker), provider).apply {
-            if (codex.locked) {
+            if (localModels.locked) {
                 put("providers",JSONArray()).put("models",JSONArray()).put("unavailableConfigurations",JSONArray())
-                put("available",false).put("reason",if (codex.installed) "workspace_locked" else "not_installed")
+                put("available",false).put("reason",if (localModels.installed) "workspace_locked" else "not_installed")
             }
-            if (codex.installed && (provider == null || provider == CodexRole.PROVIDER)) {
+            if (localModels.installed && (provider == null || provider == localModels.provider)) {
                 put("known",true).put("available",true).put("reason","")
-                getJSONArray("providers").put(JSONObject().put("id",CodexRole.PROVIDER).put("adapter","stdio"))
-                for (role in SessionRole.entries) getJSONArray("models").put(JSONObject()
-                    .put("role",role.name).put("provider",CodexRole.PROVIDER).put("profile",CodexRole.PROVIDER)
-                    .put("model","default").put("source","local_cli").put("localReady",true).put("roleDefault",codex.locked))
+                getJSONArray("providers").put(JSONObject().put("id",localModels.provider).put("adapter","stdio"))
+                val options = localModels.choices()
+                for (role in SessionRole.entries) for (i in 0 until options.length()) {
+                    val option = options.getJSONObject(i)
+                    getJSONArray("models").put(JSONObject().put("role",role.name).put("provider",localModels.provider)
+                        .put("profile",localModels.provider).put("model",option.getString("model"))
+                        .put("capabilities",option.getJSONObject("capabilities"))
+                        .put("source","local_cli").put("localReady",true).put("roleDefault",localModels.locked && i==0))
+                }
             }
         }
     }
@@ -112,7 +128,7 @@ class WorkspaceRoleModels(
     fun open(runtime: WorkspaceRuntime, info: SessionInfo, checkActive: () -> Unit): ModelSession =
         SelectingModelSession({ selected(runtime, info.role) }, { selected ->
             val context = diagnostic(info)
-            val model = if (selected.plugin == CodexRole.PROVIDER) codex.open(selected.model()) else {
+            val model = if (selected.plugin == localModels.provider) localModels.open(selected.model()) else {
                 check(!selected.missingApi()) { "Role model is not configured: " + ModelProfileResolver.resolve(selected).reason }
                 val api = selected.api()
                 diagnostics.register(api?.key.orEmpty(), context)

@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.plugin.model.support.codex.CodexModelSession
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import java.io.File
 

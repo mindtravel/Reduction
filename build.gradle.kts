@@ -71,6 +71,7 @@ tasks.register("verifyRelease") {
     dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
+    dependsOn(":plugin:model:support:verifyModalities")
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
         "verifyDesktopDistributionResources",
         ":platform:windows:check", ":dev:checks:integration:desktop-windows:check", ":plugin:standard:cards:format:modelCheck",

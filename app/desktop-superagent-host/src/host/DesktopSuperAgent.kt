@@ -652,6 +652,11 @@ internal class DesktopSuperAgent(
                                target: String, notify: Boolean, authority: WorkspaceAuthorization?) =
         AssistantToolsBinding(emptyList()) { it }
 
+    override fun refreshModelCatalog() {
+        val context = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id } ?: return
+        context.host.localModels.refresh(io,context.runtime.lifetime)
+    }
+
     override fun agentConfiguration(): JSONObject {
         val context = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id }
         val env = System.getenv()
@@ -663,6 +668,10 @@ internal class DesktopSuperAgent(
                 .put("provider",if (agent == LocalAgent.CODEX) CodexRole.PROVIDER else null)
         }
         return JSONObject().put("tools",JSONArray(agents))
+            .put("models",context?.host?.localModels?.choices() ?: JSONArray())
+            .put("refreshing",context?.host?.localModels?.refreshing ?: true)
+            .put("workspace",context?.binding?.let { JSONObject().put("project",it.project)
+                .put("workspaceId",it.workspace.id).put("workspaceBinding",it.authorizationId) })
             .put("roles",context?.let { it.host.roleStatus(it.runtime) })
     }
 

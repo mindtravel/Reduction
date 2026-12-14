@@ -491,6 +491,7 @@ class AppCore private constructor(private val context: Context) {
             else conversation.acceptWorkspaceNotification(event)
         }, { phoneSync.changed() },
         connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
+        taskModelsChanged = ui::onPcTaskModelsChanged,
         notificationReceipt = { event ->
             if (event.optString("protocol") != ConversationDeliveryProtocol.PROTOCOL) null
             else historyRepository.workspaceDeliveryReceipt(event.getString("id"), event.getString("originMessageId"),

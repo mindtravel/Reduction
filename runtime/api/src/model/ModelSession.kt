@@ -15,6 +15,9 @@ data class ModelPlan(val enforcement: ToolEnforcement, val reason: String = "")
 /** Public identity plus an opaque configuration fingerprint; it never contains a credential. */
 data class ModelBinding(val provider: String, val model: String, val configuration: String)
 
+/** Content types are independent of tool permissions and any speech conversion done by the host. */
+enum class ModelContent { TEXT, IMAGE, AUDIO }
+
 /** One inference. Credentials and endpoint configuration belong to the bound model session. */
 data class ModelInput(
     val messages: List<ChatMessage>,
@@ -24,7 +27,8 @@ data class ModelInput(
     val cancellation: CancelSignal = CancelSignal(),
     val diagnostic: DiagnosticSpan? = null,
     val diagnosticSources: JSONArray = JSONArray(),
-    val diagnosticRequestId: String? = null
+    val diagnosticRequestId: String? = null,
+    val requiredOutput: ModelContent = ModelContent.TEXT
 )
 
 /** Only the owning adapter reads payload. Hosts preserve it without inspecting provider state. */

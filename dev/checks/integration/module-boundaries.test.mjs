@@ -671,6 +671,20 @@ test('provider wire fields stay in model plugins or the diagnostic redactor', t 
   assert.throws(() => verifyReport(phrase), /BM04.*thinking mode disabled/);
 });
 
+test('subscription transport and modality discovery cannot move to the workspace or lifecycle', t => {
+  for(const field of ['inputModalities','allowProviderModelFallback','turn/start','thread/start','model/list']){
+    for(const owner of [':app:desktop-superagent-host',':plugin:harness:superagent:runtime',':runtime:lifecycle']){
+      const report=fixture(t);
+      sourceOwner(report,owner,owner.slice(1).replaceAll(':','/'));
+      fs.writeFileSync(report.sourceOwners.at(-1).sourceFiles[0], 'package example\nval request="'+field+'"\n');
+      assert.deepEqual(providerProtocolProblems(report).map(row=>row.field),[field]);
+    }
+    const plugin=fixture(t);
+    fs.writeFileSync(path.join(plugin.modules[1].sourceRoots[0],'Entry.kt'),'package model\nval wire="'+field+'"\n');
+    assert.deepEqual(providerProtocolProblems(plugin),[]);
+  }
+});
+
 test('provider protocol problems are reported from the single field list', t => {
   const report = fixture(t);
   fs.writeFileSync(path.join(report.modules[0].sourceRoots[0], 'Entry.kt'),

@@ -427,7 +427,7 @@ class NativeSessions(
         }
         for((request,rows) in pictures) {
             if("$request/pictures" in assembled)continue
-            val images=rows.flatMap { decodeMessage(it.message()).images }.take(8)
+            val images=ChatImage.toolBatch(rows.flatMap { decodeMessage(it.message()).images })
             if(images.isNotEmpty())persist(binding,ChatMessage(Role.USER,"［程序补充，不是用户说的话］已确认工具回执中的画面："+images.joinToString("、"){it.name},images=images),
                 "tool_picture_assembly","$request/pictures")
         }

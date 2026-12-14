@@ -18,7 +18,8 @@ import org.json.JSONObject
 /** Binds a chat request to a Chat Completions wire session on one endpoint. */
 class CompletionsGateway(private val http: ModelHttp, private val parser: ChatStreamParser = ChatStreamParser()) : ModelSessionGateway {
     override fun openModelSession(request: ChatRequest): ModelSession =
-        CompletionsModelSession(modelBinding(request), http, request.apiKey, request.pluginOptions, parser)
+        CompletionsModelSession(modelBinding(request), http, request.apiKey, request.pluginOptions, parser,
+            com.mindtravel.reduction.runtime.model.ModelSelections.capabilities(request.modelPlugin,request.model,request.apiBase))
     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)
 }
 

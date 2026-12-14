@@ -13,6 +13,7 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol
 import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -62,6 +63,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     private val harnessActivation: () -> String = { "" },
     private val cardsThroughWorkspace: () -> Boolean = { false },
     private val workspaceAccess: (AppSettings) -> AssistantWorkspaceAccess = { AssistantWorkspaceAccess.resolve(it, workspaceScope) },
+    private val taskRoles: () -> JSONObject? = { null },
     private val createWorkspaceTools: (AppSettings, AssistantWorkspaceAccess, PhoneWorkspaceTurn) -> AssistantToolsBinding
 ) {
     private val digestFile = File(config, "workspace-control.sha256")
@@ -390,8 +392,9 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             }
             if (operation == "notifications") {
                 require(payload.keySet() == setOf("protocol", "operation", "credential")) { "通知查询格式无效" }
+                val roles = taskModelCatalog()
                 return withAuthorization(phone) {
-                    response.put("value",pendingNotifications(phone.source)).put("apiModels",apiModelCatalog())
+                    response.put("value",pendingNotifications(phone.source)).put("apiModels",apiModelCatalog()).putOpt("taskRoles",roles)
                 }
             }
             if (operation == "ack-notification") {
@@ -415,13 +418,14 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                         .put("cardsThroughWorkspace", cardsThroughWorkspace())
                         .put("notifications", true)
                     if (selected != null) value.put("scope", selected.scope)
+                    val roles = taskModelCatalog()
                     return withAuthorization(phone) {
                         val currentAccess = workspaceAccess(settings())
                         val currentAuthorization = authorizationScope(phone, currentAccess, sourceLibraryId())
                         selected?.authorization?.withCurrent { }
                         require(selected == null || selected.authorizationScope == currentAuthorization) { "工作区授权已变化，请重新读取目录" }
                         val bound = assistantTools()
-                        response.put("value", value.put("apiModels",apiModelCatalog())
+                        response.put("value", value.put("apiModels",apiModelCatalog()).putOpt("taskRoles",roles)
                             .put("extensionScope", bound.scope(phone.source, turn)).put("extensions", JSONArray(bound.registry.specs().map { it.toResponsesJson() }))
                             .put("assistantQuestionScope",questionBinding(phone, "")).put("authorizationScope", currentAuthorization))
                     }
@@ -473,6 +477,24 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         } catch (_: Exception) {
             response.put("error", "电脑暂时无法委派，请稍后重试")
         }
+    }
+
+    /** Read the task store outside the phone grant lock, then recheck the grant before disclosing.
+     * Display-only. This directory never authorizes phone model forwarding. */
+    private fun taskModelCatalog(): JSONObject? {
+        val roles = try { taskRoles() } catch (_: Exception) { null } ?: return null
+        val visible = JSONObject()
+        val identifier = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,119}(?:/[A-Za-z0-9_.-]{1,100})?")
+        for (name in listOf("assistant","worker")) {
+            val role = roles.optJSONObject(name) ?: continue
+            val provider = (role.opt("provider") as? String)?.takeIf(identifier::matches) ?: continue
+            val model = (role.opt("model") as? String)?.takeIf(identifier::matches) ?: continue
+            val view = JSONObject().put("provider",provider).put("model",model)
+                .put("configured",role.opt("configured")==true).putOpt("revision",role.opt("revision") as? Number)
+            role.optJSONObject("capabilities")?.let { view.put("capabilities",ModelCapabilities.publicView(it)) }
+            visible.put(name,view)
+        }
+        return visible
     }
 
     private fun apiModelCatalog(): JSONObject {

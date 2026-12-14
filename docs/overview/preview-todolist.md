@@ -72,7 +72,7 @@
 | V02–03 | [三个 CLI](../plugin/harness/local-agent-control.md) LA01–09 用隔离子进程验证拒绝和退出。[桌面选择](../plugin/harness/desktop-session.md) DS01–08 覆盖切窗、忙碌和回执丢失 | LT01–07 已接工单。Windows 用模拟助手完成隔离代码修复和目录外拒写，WSL 普通工单实测能启动 Claude、Codex、dsh 并下载原论文。仍需实际账号交付和跨端进度。桌面驱动只能分步输入和回车，无法证明会话与草稿仍匹配，真实写入未开放 |
 | V05 | [指针取景](../platform/windows/mouse-context.md) MP01–08，隔离 Windows 桌面实际生成 PNG，点发送前没有提交。旧笔输入回归通过 | 物理多屏与桌宠快捷键联调。现支持单帧，确认后转写 |
 | M01–03 | [手机本机 Mika](../plugin/device/mika.md) MK01–07 和 8 项单测通过。美团仅查询，网易云要求后台，无法后台时停止 | 必须由 Reduction 真机触发。Mika 只能接收目标，不能保证每一次点击，未开放订单提交 |
-| S01–02 | [订阅登录](../plugin/harness/codex-subscription.md) Windows 本机只读检查确认 ChatGPT 身份及两个独立临时线程，其他身份拒绝 | 未向 Codex 实际发模型请求，未验收完整工单、额度和隔离开发 |
+| S01–02 | [订阅登录](../plugin/harness/codex-subscription.md) Windows 本机只读检查确认 ChatGPT 身份及两个独立临时线程，其他身份拒绝。2026-12-14 隔离桌面实测助手和执行者都能在订阅与 DeepSeek 之间切换、保存和重开。按[图文接入](../plugin/model/model-modalities.md)回放 IO01–10，官方 DeepSeek 实测从聊天入口读出随机三色图的顺序 | 未向 Codex 实际发模型请求，未验收完整工单、额度和隔离开发 |
 | C01–05 | [演示改字](../plugin/standard/cards/slide-editing.md) DE01–09、DV01–08 和真实浏览器卡片操作通过。[改字服务](../plugin/standard/cards/slide-ai.md) RW01–07 使用隔离回包。带画面数据的副本在卡片里从第 18 页打开，手改后保存、刷新、再改、拒绝私密导出和普通另存都通过。30 次翻页同步布局中位 4.5 毫秒，第 95 百分位 12.4 毫秒，不含图片解码与播放 | 另在实际 Windows 桌面与隔离宿主保存、重开、导出第 18 页。30 次翻页同步布局中位 7.7 毫秒，第 95 百分位 21 毫秒。原脚本版需先补画面数据。真机同步、语音改字、真实模型和完整动画仍待验收 |
 | P01–02 | [论文阅读](../plugin/standard/cards/arxiv-reading.md) 实际下载 1706.03762v7 原件 2,215,244 字节，Edge 阅读 15 页。AR01–07 测试翻译失败、保存和重开 | PR01–10 通过，隔离宿主重复打开同一版本返回原卡，未重传 PDF。真实翻译和手机同步待验收 |
 

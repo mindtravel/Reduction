@@ -1,5 +1,5 @@
 import { importArxiv, importPaperHelper, pendingPaperHelperImport, retryPaperHelperImport } from '../../plugins/paperhelper-import.js';
-import { bindPhoneAudio, bindToolPlugins, readWorkspaceHarnesses } from './tool-plugins.js';
+import { bindPhoneAudio, bindToolPlugins, readWorkspaceHarnesses, resetHarnessReads } from './tool-plugins.js';
 
 const sheet=document.getElementById('settingsSheet');
 const body=sheet.querySelector('.sheet-body');
@@ -77,7 +77,10 @@ if (desktop) {
     if(!plugins.hidden)refreshPlugins();
     else if(!general.hidden)readWorkspaceHarnesses();
   };
-  window.addEventListener('reduction-task-harness-changed',syncHarness);
+  window.addEventListener('reduction-task-harness-changed',()=>{
+    resetHarnessReads();
+    syncHarness();
+  });
   window.addEventListener('focus',syncHarness);
 }
 const microphones=plugins.querySelector('[data-windows-microphones]');
@@ -201,7 +204,7 @@ function select(index){
   else if(index===0 && desktop && !sheet.classList.contains('hidden'))readWorkspaceHarnesses();
 }
 new MutationObserver(()=>{
-  if(sheet.classList.contains('hidden'))return;
+  if(sheet.classList.contains('hidden')){resetHarnessReads();return;}
   if(!plugins.hidden)refreshPluginPage();
   else if(desktop && !general.hidden)readWorkspaceHarnesses();
 }).observe(sheet,{attributes:true,attributeFilter:['class']});

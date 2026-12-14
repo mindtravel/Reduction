@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
+import com.mindtravel.reduction.plugin.model.support.codex.CodexModelSession
+import com.mindtravel.reduction.plugin.model.support.codex.CodexWire
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,6 +41,11 @@ object CodexModelPreflight {
     @JvmStatic fun main(args:Array<String>) {
         val executable=File(requireNotNull(System.getenv("REDUCTION_CODEX_EXE")))
         val model=args.single()
+        val metadata = CodexRole("preview",executable.path,"preview").discover(CancelSignal())
+        check(metadata.login=="ready")
+        val selected = requireNotNull(metadata.models[model])
+        check(com.mindtravel.reduction.runtime.api.model.ModelContent.IMAGE in selected.inputs)
+        println("PASS ChatGPT discovery $model "+selected.toJson())
         val ids=List(2) {
             CodexModelSession(executable,model).use { session ->
                 val flags=session.withServer(CancelSignal(),emptyList(),20) { it.isolationOverrides() }

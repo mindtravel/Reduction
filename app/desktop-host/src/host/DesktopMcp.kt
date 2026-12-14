@@ -30,7 +30,10 @@ internal class DesktopMcp(
             private fun deliver(reply: String): String {
                 if (!reply.startsWith("RD_MEDIA_V1\n")) return reply
                 val packet = JSONObject(reply.substringAfter('\n'))
-                images.set(ChatImage.listFromJson(packet.getJSONArray("images").toString()))
+                val pictures = packet.getJSONArray("images")
+                val received = ChatImage.listFromJson(pictures.toString())
+                require(received.size == pictures.length()) { "工具图片不完整或超限，请分批重试" }
+                images.set(received)
                 return packet.getString("text")
             }
             private val album = server == "xhs" && method == "get_feed_detail"

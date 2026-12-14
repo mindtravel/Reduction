@@ -38,6 +38,7 @@ export const events = {
     onAssetsUpdated: ['string'],
     onPcConnection: ['string'],
     onPcLibraryState: [],
+    onPcTaskModelsChanged: [],
     onUpdateError: ['string'],
     onPcHostVerified: ['string'],
     onPcInfo: ['string', 'string'],

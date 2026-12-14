@@ -28,6 +28,47 @@ import java.io.File
 class PhoneWorkspaceReadToolTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun desktopTaskModelsStayBoundToTheCurrentAuthorizedConnection() {
+        val f = Fixture(temporary.newFolder())
+        val trace = JSONArray()
+        fun observe(event: String, expected: String?) {
+            val calls=f.operations()
+            val facts=f.control.modelAvailability()
+            val role=facts?.optJSONObject("taskRoles")?.optJSONObject("assistant")
+            assertEquals(event,expected,role?.getString("model"))
+            assertFalse(facts?.optJSONObject("roles")?.has("assistant")==true)
+            assertEquals(event,calls,f.operations())
+            trace.put(JSONObject().put("event",event).put("role",role?:JSONObject.NULL).put("requests",calls.size))
+        }
+        fun authorize() {
+            f.authorized=true
+            f.model="test-a"
+            f.control.verifyConnection(f.profile,CancelSignal())
+            observe("PM01",f.model)
+        }
+        authorize()
+        assertEquals(1,f.changes)
+        f.control.drain(f.profile)
+        assertEquals("No duplicate event for identical roles",1,f.changes)
+        f.model="test-b"
+        f.control.drain(f.profile)
+        observe("PM02",f.model)
+        assertEquals(2,f.changes)
+        f.generation++
+        observe("PM03",null)
+        authorize()
+        f.authorized=false
+        f.control.verifyConnection(f.profile,CancelSignal())
+        observe("PM04",null)
+        assertEquals(4,f.changes)
+        authorize()
+        f.replacePeer()
+        observe("PM05",null)
+        System.getProperty("reduction.phoneWorkspaceEvidence")?.let {
+            File(it,"paired-models.json").apply { parentFile.mkdirs();writeText(trace.toString()) }
+        }
+    }
+
     @Test fun declaredReadToolForwardsCurrentScopeArgumentsAndStructuredPages() {
         val fixture = Fixture(temporary.newFolder())
         val registry = fixture.registry()
@@ -171,7 +212,12 @@ class PhoneWorkspaceReadToolTest {
             ToolParam("project", "已授权工作区", required = false),
             ToolParam("offset", "分页偏移", required = false, jsonType = JsonType.Integer)
         )).toResponsesJson()
-        private val control = PhoneWorkspaceControl(client, this, { profile }, File(folder, "questions"), { true }, {})
+        var generation=1L
+        var changes=0
+        var model="test-a"
+        var authorized=true
+        val control = PhoneWorkspaceControl(client, this, { profile }, File(folder, "questions"), { true }, {},
+            connectionGeneration={generation},taskModelsChanged={changes++})
 
         init { if (paired) pairCurrentDesktop() }
 
@@ -217,12 +263,16 @@ class PhoneWorkspaceReadToolTest {
                 packetPeers += identity
                 extension = packet.getString("operation") == "extension-call"
                 val response = JSONObject().put("protocol", "workspace-control-v1")
+                val taskRoles=JSONObject().put("assistant",JSONObject().put("provider","fixture")
+                    .put("model",model).put("configured",true))
                 when {
                     packet.getString("credential") != identity -> response.put("error", "手机授权已撤销")
+                    !authorized -> response.put("value",JSONObject())
+                    packet.getString("operation")=="notifications" -> response.put("taskRoles",taskRoles).put("value",JSONArray())
                     packet.getString("operation") == "catalog" -> response.put("value", JSONObject()
                         .put("workspaceProtocol",workspaceProtocol).put("workspaceTools",JSONArray()).put("authorizationScope","read-auth-generation")
                         .put("extensionScope", scope).put("extensions", JSONArray().put(declaration))
-                        .put("assistantQuestionScope", "questions-scope").put("apiModels", JSONObject()))
+                        .put("assistantQuestionScope", "questions-scope").put("apiModels", JSONObject()).put("taskRoles",taskRoles))
                     extension && packet.getString("scope") != scope -> response.put("error", "桌面工具授权已变化")
                     extension -> {
                         assertEquals("read_workspace", packet.getString("tool"))

@@ -27,7 +27,9 @@ class CompletionsModelSession(
     private val http: ModelHttp,
     private val apiKey: String,
     private val options: ModelPluginOptions = ModelPluginOptions(),
-    private val parser: ChatStreamParser = ChatStreamParser()
+    private val parser: ChatStreamParser = ChatStreamParser(),
+    private val capabilities: com.mindtravel.reduction.runtime.model.ModelCapabilities =
+        com.mindtravel.reduction.runtime.model.ModelCapabilities.host
 ) : BoundModelSession(binding) {
     private data class Reasoning(val call: ToolCall, val text: String)
     private var reasoning = linkedMapOf<String, Reasoning>()
@@ -37,6 +39,7 @@ class CompletionsModelSession(
 
     override fun negotiate(input: ModelInput): ModelPlan {
         validate(input)
+        capabilities.check(input)
         val fields = validatedCompletionOptions(binding.provider, options)
         if (input.requirement == ToolRequirement.NONE || input.tools.isEmpty()) return ModelPlan(ToolEnforcement.NONE)
         if (input.requirement == ToolRequirement.AUTO) return ModelPlan(ToolEnforcement.AUTO)

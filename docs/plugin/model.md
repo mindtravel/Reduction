@@ -4,7 +4,7 @@
 
 ## 提供方预设
 
-每个角色都只需要“地址 + 密钥 + 模型”。目录里的提供方只是一行预设数据：id、显示名、默认地址、默认模型和已有的能力字段（会话请求头、可选推理强度、thinking、reasoning内容、promptCache）。设置页选择预设时填入默认值；选择“自定义”即可使用任意 OpenAI 兼容的 Chat Completions 地址。新增预设只加一行数据，不安装代码。
+每个角色在同一行选择本机订阅或共享 API。订阅使用本机登录，API 需要地址、密钥和模型。设置、发送和配对展示共用[模型和多模态接入设计](model/model-modalities.md)中的能力判断。目录里的提供方只是一行预设数据：id、显示名、默认地址、默认模型和已有的能力字段（会话请求头、可选推理强度、thinking、reasoning内容、promptCache）。设置页选择预设时填入默认值；选择“自定义”即可使用任意 OpenAI 兼容的 Chat Completions 地址。新增预设只加一行数据，不安装代码。
 
 通用 Chat Completions 适配器位于 `plugin/model/completions`，不放在某个厂商插件里；DeepSeek 只保留自己的 thinking 选项和网页搜索。
 

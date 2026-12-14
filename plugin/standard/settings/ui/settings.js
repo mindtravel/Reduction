@@ -3,7 +3,7 @@ import { CUSTOM_PROFILE, MODEL_PROFILES, modelResolution, pairedApiRoute } from 
 import { decodeAppInfo } from "../../core/host-payload.js";
 import { callBridge } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
-import { readSettingsForEdit, saveSettings as persistSettings, settingsFailure } from './settings-store.js';
+import { readSettingsForEdit, saveSettings as persistSettings, saveTaskModels, settingsFailure } from './settings-store.js';
 import {createModelConflictView} from './model-settings-conflicts.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
@@ -16,6 +16,88 @@ const field = id => document.getElementById(id);
 const roleSelectors = {assistant: 'assistantProfile', worker: 'workerPlugin'};
 const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
 let roleModels;
+let taskConfig, taskChanges={};
+const taskRole=role=>taskConfig?.roles?.[role];
+const waitingForModels=()=>desktopFolders&&(taskConfig===undefined||taskConfig?.refreshing&&!taskConfig.roles);
+const taskId=({provider,model})=>'task:'+encodeURIComponent(provider)+'/'+encodeURIComponent(model);
+function taskModel(role) {
+  if(taskChanges[role])return taskChanges[role].selection;
+  const current=taskRole(role);
+  return current?.override?current:null;
+}
+function taskOption(select,role) {
+  const selected=taskModel(role);
+  const ids=new Set();
+  for(const option of select.querySelectorAll('[data-task]'))option.remove();
+  for(const entry of taskConfig?.models||[]){
+    if(!entry.installed||!entry.provider||!entry.model||ids.has(taskId(entry)))continue;
+    const option=new Option(entry.name+' · '+entry.model,taskId(entry));
+    ids.add(option.value);
+    option.dataset.task=entry.provider;
+    option.dataset.model=entry.model;
+    option.disabled=!taskRole(role)||!taskConfig.workspace?.workspaceBinding;
+    select.insertBefore(option,select.querySelector('option[value="custom"]'));
+  }
+  if(selected){
+    const value=taskId(selected);
+    if(!ids.has(value)){
+      const option=new Option(selected.model+'（当前工作区）',value);
+      option.dataset.task=selected.provider;option.dataset.model=selected.model;
+      option.disabled=true;select.append(option);
+    }
+    select.value=value;
+  }
+  select.disabled=!!taskRole(role)?.locked||taskConfig===null||waitingForModels();
+  if((taskConfig===null||waitingForModels())&&!taskChanges[role])select.value='';
+  return selected;
+}
+window.addEventListener('reduction-task-models',({detail})=>{
+  if(!roleModels||formState==='Saving'||ui.els.settingsSheet.classList.contains('hidden'))return;
+  taskConfig=detail;
+  rolePanels.forEach(panel=>showRole(panel,true));
+  renderSharedStatus();
+});
+
+function formats(types) {
+  const names={text:'文字',image:'图片',audio:'音频'};
+  return types?.map(type=>names[type]||type).join('、')||'待确认';
+}
+function capabilityText(capabilities) {
+  if(!capabilities)return '';
+  if(capabilities.source==='unknown')return '能力待确认';
+  const parts=['输入 '+formats(capabilities.inputs),'输出 '+formats(capabilities.outputs)];
+  if(capabilities.tools)parts.push('工具调用');
+  return parts.join(' · ');
+}
+function describeModel(role) {
+  const selected=taskModel(role);
+  const effective=taskRole(role);
+  let capabilities;
+  const parts=[];
+  if(selected){
+    const entry=taskConfig?.models?.find(item=>taskId(item)===taskId(selected));
+    if(entry?.installed){
+      const login={ready:'已登录',signed_out:'未登录',wrong_auth:'登录方式不符'};
+      parts.push(login[entry.login]||'登录待确认');
+      capabilities=entry.capabilities;
+    }else if(taskConfig?.refreshing)parts.push('正在核对本机模型…');
+    else if(!taskChanges[role]&&effective?.configured){
+      capabilities=effective.capabilities;
+    }else parts.push('本机模型暂不可用');
+  }else if(roleModels&&taskConfig!==null&&!waitingForModels()){
+    const draft=roleModels[role];
+    const config=draft[draft.plugin],profile=MODEL_PROFILES[draft.plugin];
+    if(!effective?.override&&effective?.provider===draft.plugin&&effective?.model===config?.model&&!roleDirty(role))
+      capabilities=effective.capabilities;
+    if(!capabilities&&profile?.inputs?.length&&config?.model===profile.defaultModel&&
+      (profile.officialBaseUrls||[profile.defaultBaseUrl]).includes(config.baseUrl?.replace(/\/+$/,''))){
+      parts.push('预设输入 '+formats(profile.inputs));
+    }
+  }
+  if(capabilities)parts.push(capabilityText(capabilities));
+  if(effective?.locked)parts.push('此工作区已锁定模型');
+  return parts.join(' · ');
+}
 function renderRoleSelectors() {
   for (const select of Object.values(roleSelectors).map(field)) {
     select.replaceChildren();
@@ -44,6 +126,7 @@ let formState='Closed', formEpoch=0, liveSettings, pollTimer, unconfirmed=false,
 const clone=value=>JSON.parse(JSON.stringify(value));
 function markSettings(next,message='') {
   formState=next;ui.els.settingsSheet.dataset.modelState=next;
+  ui.els.settingsSheet.querySelector('.sheet-body').inert=next==='Saving';
   field('modelSettingsMessage').textContent=message;
   field('saveSettings').disabled=['Reading','Saving','Unavailable'].includes(next);
   field('reloadModelSettings').disabled=['Reading','Saving'].includes(next);
@@ -65,8 +148,13 @@ function renderSharedStatus(snapshot=liveSettings||openedSettings) {
   for(const panel of rolePanels){
     const role=panel.dataset.modelRole,details=snapshot?.modelSettings?.roles?.[role];
     const status=panel.querySelector('[data-model-sync]'),button=panel.querySelector('[data-model-conflict]');
+    const description=panel.querySelector('[data-model-capabilities]');
+    const detailsText=describeModel(role);
+    if(description.textContent!==detailsText)description.textContent=detailsText;
+    description.hidden=!detailsText;
     const changed=openedSettings&&snapshot?.settingsContext?.roleRevisions?.[role]!==openedSettings.settingsContext?.roleRevisions?.[role];
-    status.textContent=formState==='Unavailable'?'共享配置暂不可用':changed?'资料库中此角色已更新，请重新读取':
+    status.textContent=taskConfig===null?'本机模型暂时无法读取':Object.hasOwn(taskChanges,role)?'模型选择尚未保存':taskModel(role)?
+      '仅用于本机任务':formState==='Unavailable'?'共享配置暂不可用':changed?'资料库中此角色已更新，请重新读取':
       roleDirty(role)?'本页模型修改尚未保存':syncLabel(details);
     button.hidden=!details?.conflictIds?.length;
     button.disabled=!openedSettings||['Reading','Saving','Unavailable'].includes(formState)||conflicts.busy;
@@ -100,15 +188,18 @@ const conflicts=createModelConflictView({
   commit:rebaseResolvedRole,scopeChanged:libraryChanged
 });
 for(const panel of rolePanels){
+  const capabilities=document.createElement('p');capabilities.className='model-sync-state';
+  capabilities.dataset.modelCapabilities='';capabilities.setAttribute('aria-live','polite');
+  const paired=document.createElement('p');paired.className='model-sync-state';paired.dataset.pairedTask='';paired.hidden=true;
   const summary=document.createElement('p');summary.className='model-sync-state';summary.dataset.modelSync='';
   const review=document.createElement('button');review.type='button';review.className='secondary-btn';
   review.dataset.modelConflict=panel.dataset.modelRole;review.textContent='查看完整配置冲突';review.hidden=true;
   review.onclick=()=>conflicts.open(panel.dataset.modelRole);
-  panel.append(summary,review);
+  panel.append(capabilities,paired,summary,review);
 }
 function noteSettingsEdit() {
   if(!openedSettings||['Reading','Saving','Unavailable'].includes(formState))return;
-  if(formDirty()&&formState==='Ready')markSettings('Editing','修改尚未保存到资料库。');
+  if(formDirty()&&formState==='Ready')markSettings('Editing','修改尚未保存。');
   renderSharedStatus();
 }
 function scheduleStatusRefresh() {
@@ -143,7 +234,7 @@ for(const id of ['closeSettings','settingsBackdrop'])field(id).addEventListener(
 field('discardSettingsDraft').addEventListener('click',()=>{
   if(!['Editing','Conflict','Unavailable'].includes(formState)||conflicts.busy)return;
   ++formEpoch;conflicts.close();clearTimeout(pollTimer);
-  roleModels=undefined;openedSettings=undefined;liveSettings=undefined;savedForm=undefined;unconfirmed=false;
+  taskConfig=undefined;taskChanges={};roleModels=undefined;openedSettings=undefined;liveSettings=undefined;savedForm=undefined;unconfirmed=false;
   for(const input of ui.els.settingsSheet.querySelectorAll('input,select,textarea')){
     if(['skinSelect','languageSelect','petLongPress'].includes(input.id))continue;
     if(input.type==='checkbox')input.checked=false;else input.value='';
@@ -156,9 +247,9 @@ field('discardSettingsDraft').addEventListener('click',()=>{
 
 function settingsFormSnapshot() {
   const fields = [...ui.els.settingsSheet.querySelectorAll('input, select, textarea')]
-    .filter(field => !['skinSelect', 'languageSelect', 'petLongPress'].includes(field.id))
+    .filter(field => !['skinSelect', 'languageSelect', 'petLongPress', ...Object.values(roleSelectors)].includes(field.id))
     .map(field => [field.id, field.type, field.value, field.checked]);
-  return JSON.stringify([fields, roleModels, promptLibraryValue()]);
+  return JSON.stringify([fields, roleModels, promptLibraryValue(), taskChanges]);
 }
 export function updateInstallBlockReason() {
   if(formState==='Saving'||conflicts.busy)return '设置正在保存，请等待确认后再安装更新';
@@ -184,7 +275,7 @@ petLongPress.addEventListener('change', () => {
 
 function captureRole(role) {
   const draft = roleModels[role];
-  if (!draft[draft.plugin]) return;
+  if (taskModel(role)||!draft[draft.plugin]) return;
   draft[draft.plugin] = {
     ...draft[draft.plugin],
     baseUrl: field(role + 'Base').value.trim(), model: field(role + 'Model').value.trim(), key: field(role + 'Key').value.trim()
@@ -196,9 +287,24 @@ function roleStatus(panel) {
   const draft = roleModels[role];
   const config = draft[draft.plugin];
   const status = panel.querySelector('.plugin-status');
+  const task=taskModel(role);
+  status.toggleAttribute('data-harness-model',!!task);
+  if(task||taskConfig===null||waitingForModels()){
+    status.translate=!task;
+    status.textContent=task?.model||(waitingForModels()?'正在读取模型…':'任务配置暂时不可用');
+    return;
+  }
   const profile = MODEL_PROFILES[draft.plugin];
+  const paired=panel.querySelector('[data-paired-task]');
+  paired.textContent='';paired.hidden=true;
   let resolution;
   try {resolution=modelResolution(role,draft);}catch{status.translate=true;status.textContent='暂时无法读取模型配置';return;}
+  const remote=resolution.taskRole;
+  if(!desktopFolders&&remote?.model){
+    paired.textContent=[role==='assistant'?'电脑派工':'电脑执行',remote.model,
+      remote.configured?capabilityText(remote.capabilities):'未配置'].filter(Boolean).join(' · ');
+    paired.hidden=false;
+  }
   const route = resolution.route;
   if (route === 'desktop' || route === 'check') {
     const name = document.createElement('span');
@@ -214,7 +320,13 @@ function roleStatus(panel) {
     : !resolution.known ? '此设备未安装所选模型' : profile?.model ? profile.label : model || '待配置';
 }
 
-function showRole(panel) {
+for(const event of ['reduction-phone-workspace-access-changed','reduction-phone-task-models-changed']){
+  window.addEventListener(event,()=>{
+    if(!desktopFolders&&roleModels&&!ui.els.settingsSheet.classList.contains('hidden'))rolePanels.forEach(roleStatus);
+  });
+}
+
+function showRole(panel,keepFields=false) {
   const role = panel.dataset.modelRole;
   const draft = roleModels[role];
   const selector = field(roleSelectors[role]);
@@ -226,10 +338,13 @@ function showRole(panel) {
   }
   selector.value = draft.plugin;
   const config = draft[draft.plugin];
-  panel.querySelector('[data-model-api]').classList.toggle('hidden', !config);
-  field(role + 'Base').value = config?.baseUrl || '';
-  field(role + 'Model').value = config?.model || '';
-  field(role + 'Key').value = config?.key || '';
+  const task=taskOption(selector,role);
+  panel.querySelector('[data-model-api]').classList.toggle('hidden', !!task || !config || taskConfig===null || waitingForModels());
+  if(!keepFields){
+    field(role + 'Base').value = config?.baseUrl || '';
+    field(role + 'Model').value = config?.model || '';
+    field(role + 'Key').value = config?.key || '';
+  }
   roleStatus(panel);
 }
 
@@ -242,6 +357,17 @@ for (const panel of rolePanels) {
   field(roleSelectors[role]).addEventListener('change', event => {
     captureRole(role);
     const id=event.target.value;
+    const {task,model}=event.target.selectedOptions[0].dataset;
+    const current=taskRole(role);
+    if(task||current?.override){
+      if(current?.override&&current.provider===task&&current.model===model)delete taskChanges[role];
+      else taskChanges[role]={
+        revision:taskChanges[role]?.revision??current.revision,
+        workspaceBinding:taskChanges[role]?.workspaceBinding??taskConfig.workspace.workspaceBinding,
+        selection:task?{provider:task,model}:null
+      };
+    } else delete taskChanges[role];
+    if(task){showRole(panel);return;}
     roleModels[role].plugin = id;
     const profile=MODEL_PROFILES[id];
     if(profile){
@@ -446,8 +572,9 @@ function populateSettings(actual) {
   document.getElementById('assistantName').value = state.settings.assistantName || '';
   document.getElementById('wakePhrase').value = state.settings.wakePhrase || '';
   ui.els.apiKeyInput.value = state.settings.apiKey || '';
+  taskChanges={};
   roleModels = JSON.parse(JSON.stringify(state.settings.roleModels));
-  renderRoleSelectors();rolePanels.forEach(showRole);
+  renderRoleSelectors();rolePanels.forEach(panel=>showRole(panel));
   openPromptLibrary(state.settings.promptLibrary);
   if (window.Android?.checkUpdate && !document.documentElement.classList.contains('desktop-client') &&
       !ui.els.voiceSelect.querySelector('option[value="android-system"]')) {
@@ -469,10 +596,12 @@ function populateSettings(actual) {
 export function openSettings() {
   if(formState==='Saving'||conflicts.busy)return;
   if(window.onAndroidBack!==settingsBack){priorSettingsBack=window.onAndroidBack;window.onAndroidBack=settingsBack;}
+  taskConfig=undefined;
   ++formEpoch;markSettings('Reading','正在读取资料库设置…');
   ui.openSheet(ui.els.settingsSheet,ui.els.settingsBackdrop);
   try {populateSettings(readSettingsForEdit());}
   catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
+  if(desktopFolders)window.dispatchEvent(new Event('reduction-task-harness-changed'));
   scheduleStatusRefresh();
 }
 
@@ -542,18 +671,16 @@ function currentSettingsFromForm() {
 
 export function saveSettingsForm() {
   if(!openedSettings||['Reading','Saving','Unavailable'].includes(formState)||conflicts.busy)return;
-  // The voice-service choice is part of this one save. It is the only part that has to ask the
-  // host over the network, so the save waits for it only when the person changed it; saving any
-  // other setting stays immediate.
+  // Only edited services need a separate host receipt.
   if(!voiceServiceEdited())return saveSharedSettings();
   const turn=formEpoch;
-  return persistVoiceService().then(()=>{ if(turn===formEpoch)saveSharedSettings(); },error=>{
+  return persistVoiceService().then(()=>{ if(turn===formEpoch)return saveSharedSettings(); },error=>{
     ui.toast(error?.message || '语音服务未能保存');
     markSettings('Editing', error?.message || '语音服务未能保存');
   });
 }
 
-function saveSharedSettings() {
+async function saveSharedSettings() {
   const next=currentSettingsFromForm();if(!next)return;
   const turn=formEpoch,libraryId=openedSettings.settingsContext.libraryId;
   markSettings('Saving','正在保存并读回设置…');unconfirmed=true;
@@ -570,11 +697,23 @@ function saveSharedSettings() {
     return;
   }
   if(result.settings.settingsContext.libraryId!==libraryId){libraryChanged();return;}
+  const taskEdited=Object.keys(taskChanges).length>0;
+  if(taskEdited){
+    try{
+      const saved=await saveTaskModels(taskConfig,taskChanges);
+      if(turn!==formEpoch)return;
+      taskConfig=saved;
+    }catch{
+      if(turn!==formEpoch)return;
+      markSettings('Conflict','资料库已保存，本机模型未能确认。请重新读取设置后再试。');
+      renderSharedStatus();return;
+    }
+  }
   populateSettings(result.settings);ui.updateHint();
   callBridge('setWakeWordEnabled',result.settings.wakeWordEnabled);
   if(result.settings.headsetMicEnabled)callBridge('requestBluetoothPermission');
   ui.closeSheets();window.dispatchEvent(new Event('workspace-bindings-saved'));
-  ui.toast('设置已保存到资料库，同步状态以对端确认为准。');
+  ui.toast(taskEdited?'设置已保存，已确认本机模型。':'设置已保存到资料库，同步状态以对端确认为准。');
 }
 
 export function testTts() {

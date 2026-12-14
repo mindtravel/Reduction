@@ -3,8 +3,8 @@ import { MODEL_PLUGIN_CATALOG } from './settings-template.js';
 import { callBridge } from './bridge.js';
 
 const profiles = providers => Object.fromEntries(providers.flatMap(
-  ({id:provider, credential, defaultBaseUrl, defaultModel, profiles}) => profiles.map(profile => [
-    profile.id, Object.freeze({...profile, provider, credential, defaultBaseUrl, defaultModel})
+  ({id:provider, credential, defaultBaseUrl, defaultModel, profiles, officialBaseUrls, inputs}) => profiles.map(profile => [
+    profile.id, Object.freeze({...profile, provider, credential, defaultBaseUrl, defaultModel, officialBaseUrls, inputs})
   ])
 ));
 export const MODEL_PROFILES = profiles(MODEL_PLUGIN_CATALOG.providers);

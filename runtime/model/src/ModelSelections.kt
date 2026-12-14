@@ -11,6 +11,15 @@ import org.json.JSONObject
 
 /** Resolves an installed model using only the supplied role's saved configuration. */
 class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelector {
+    companion object {
+        fun capabilities(provider: String, model: String, base: String): ModelCapabilities {
+            val declared = ModelPlugins.provider(provider) ?: return ModelCapabilities.unknown
+            if (declared.inputs.isEmpty() || declared.defaultModel != model ||
+                base.trimEnd('/') !in declared.officialBaseUrls) return ModelCapabilities.unknown
+            return ModelCapabilities.received(declared.inputs,"preset")
+        }
+    }
+
     private fun owner(provider: ModelPlugins.Provider) =
         plugins.firstOrNull { provider.id in it.providers } ?: plugins.firstOrNull { provider.adapter in it.adapters }
 
@@ -43,6 +52,7 @@ class ModelSelections(private val plugins: List<ModelPlugin>) : RoleModelSelecto
             val row=JSONObject().put("role",role).put("provider",providerId).put("profile",id)
                 .put("localReady",reason.isEmpty()).put("reason",reason)
                 .put("roleDefault",current.plugin==id).put("source",if(profile?.model!=null)"installed_profile" else "saved_role_configuration")
+            row.put("capabilities",capabilities(providerId,name,saved?.baseUrl.orEmpty()).toJson())
             if(name.isNotBlank())models.put(row.put("model",name)) else unavailable.put(row)
         }
         val ready=(0 until models.length()).any{models.getJSONObject(it).getBoolean("localReady")}

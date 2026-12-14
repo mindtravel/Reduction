@@ -43,6 +43,20 @@ function observe(record) {
   });
 }
 const results=[];
+if(gradleResults) {
+  const section='手机查看电脑任务模型';
+  const labels={PM01:'授权目录返回电脑角色', PM02:'通知回执更新角色', PM03:'连接代次变化', PM04:'电脑撤销授权', PM05:'更换配对身份'};
+  const {machine}=await readDocumentedMachine(document,{section,labels});
+  const receipts=JSON.parse(await readFile(path.join(location,'traces/paired-models.json'),'utf8'));
+  const trace=receipts.map(({event,role})=>{
+    if(role)assert.equal(role.model,event==='PM02'?'test-b':'test-a');
+    return {event,state:role?'Known':'Empty'};
+  });
+  machine.verifyCoverage([trace]);
+  const stale=structuredClone(trace);stale.at(-1).state='Known';
+  assert.throws(()=>machine.verifyTrace(stale),/PM05/);
+  results.push({section,edges:Object.keys(labels),staleRejected:true});
+}
 for(const group of groups) {
   const {machine}=await readDocumentedMachine(document,{section:group.section,labels:group.labels});
   const records=await Promise.all(group.names.map(async name=>JSON.parse(await readFile(path.join(location,'traces',name+'.json'),'utf8'))));

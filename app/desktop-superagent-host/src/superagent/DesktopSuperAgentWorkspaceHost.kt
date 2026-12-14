@@ -59,7 +59,9 @@ class DesktopSuperAgentWorkspaceHost(
     private val access = WorkspaceAccessPolicy(binding, storage.originals, storage.repository, authority.checkCurrent, execution.io)
     private val root get() = access.root
     private val failures = HostFailures({ type, value -> diagnostics.observation(null, type, value) }, diagnostics.hostCause, diagnostics.hostNotice)
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, project=binding.project)
+    internal val localModels = com.mindtravel.reduction.runtime.model.LocalModelCatalog(
+        CodexRole(binding.project,System.getenv("REDUCTION_CODEX_EXE"),System.getenv("REDUCTION_CODEX_PROJECT")))
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), sessions.gateway, diagnostics.span, diagnostics.observation, failures, localModels)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null

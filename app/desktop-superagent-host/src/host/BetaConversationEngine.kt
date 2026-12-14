@@ -78,7 +78,11 @@ internal class BetaConversationEngine(
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
         val userMessage = request.messages.lastOrNull { it.role == Role.USER }
         val text = userMessage?.content?.trim().orEmpty()
-        val images = userMessage?.images.orEmpty().take(ChatImage.MAX_PER_MESSAGE)
+        val images = userMessage?.images.orEmpty()
+        if (images.size > ChatImage.MAX_PER_MESSAGE) {
+            callbacks.onFailed("图片数量超过单条消息上限，请分批发送")
+            return
+        }
         if (text.isEmpty()) {
             callbacks.onFailed("没有可发送的对话内容")
             return
@@ -170,14 +174,14 @@ internal class BetaConversationEngine(
     /**
      * A master prompt with the pictures from this turn. The fixed session transport takes text
      * only, so the message is written straight to its step inbox with the same `ChatMessage`
-     * image shape the chat history already uses. If that is unavailable, the words still go
-     * through the ordinary text-only path rather than failing the turn.
+     * image shape the chat history already uses. Never dispatch a partial prompt.
      */
     private fun deliver(runtime: BetaConversationRuntime, requestId: String, prompt: String,
                         images: List<ChatImage>): java.util.concurrent.CompletionStage<Unit> {
         val inbox = runtime.workspace?.inbox ?: runtime.inbox
-        if (images.isEmpty() || inbox == null)
+        if (images.isEmpty())
             return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
+        if (inbox == null) rejectImages(runtime.masterId, "inbox_unavailable")
         val message = SessionMessage(
             runtime.sessions.promptedId(requestId),
             JSONObject().put("role", Role.USER.wire).put("content", prompt)
@@ -189,28 +193,22 @@ internal class BetaConversationEngine(
         val append = runCatching { inbox.append(runtime.masterId, message, SessionBox.nextStep) }
         val appended = append.getOrDefault(false)
         if (!appended && !inbox.holds(runtime.masterId, message.deliveryId().orEmpty()))
-            return deliverText(runtime, requestId, prompt, "inbox_rejected: " +
+            rejectImages(runtime.masterId, "inbox_rejected: " +
                 (append.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "message was not stored"))
         return runCatching { runtime.sessions.resume(runtime.masterId) }
-            .getOrElse { failure -> deliverText(runtime, requestId, prompt, "resume_failed: " +
+            .getOrElse { failure -> rejectImages(runtime.masterId, "resume_failed: " +
                 (failure.message ?: failure.javaClass.simpleName)) }
     }
 
-    /** The words still go through as text, and the reason the pictures did not is never silent. */
-    private fun deliverText(runtime: BetaConversationRuntime, requestId: String, prompt: String,
-                            reason: String): java.util.concurrent.CompletionStage<Unit> {
-        recordImageFallback(runtime.masterId, reason)
-        return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
-    }
-
-    private fun recordImageFallback(sessionId: String, reason: String) {
-        val log = diagnostics ?: DiagnosticLog.current ?: return
+    private fun rejectImages(sessionId: String, reason: String): Nothing {
+        val log = diagnostics ?: DiagnosticLog.current
         runCatching {
-            log.span("superagent-beta-conversation-" + sessionId, "workspace.conversation",
+            log?.span("superagent-beta-conversation-" + sessionId, "workspace.conversation",
                 JSONObject().put("sessionId", sessionId))
-                .event("conversation.image.fallback",
+                ?.event("conversation.image.rejected",
                     JSONObject().put("sessionId", sessionId).put("reason", reason), "incomplete")
         }
+        error("无法确认图片已送达，已停止本轮，请检查会话后重试")
     }
 
     /** Transport-only path for tests that do not open a real runtime. */

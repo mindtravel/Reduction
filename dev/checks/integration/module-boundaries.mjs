@@ -23,6 +23,7 @@ export const providerWireProtocolFields = Object.freeze([
   'reasoning_content',
   'dots_tool_lease',
   'dots_release_tool_lease',
+  'inputModalities', 'allowProviderModelFallback', 'turn/start', 'thread/start', 'model/list',
 ]);
 // A few vendors describe a mode in prose instead of a stable field name. These stay patterns
 // because the surrounding sentence is provider-specific, but they live here with the field list.

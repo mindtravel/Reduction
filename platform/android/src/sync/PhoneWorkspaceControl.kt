@@ -46,13 +46,24 @@ internal class PhoneWorkspaceControl(
     private val connectionFailed: (PcProfile, Long, Throwable) -> Unit = { _, _, _ -> },
     private val closeTimeoutMs: Long = 3_000,
     private val notificationReceipt: (JSONObject) -> JSONObject? = { null },
+    private val taskModelsChanged: () -> Unit = {},
     /** Re-read the full original before/after the existing sync queue; return the actually committed source identity. */
     private val synchronizeOriginal: (PcProfile, String, String, DispatchOrigin, CancelSignal) -> DispatchOrigin = { _, _, _, _, _ ->
         error("当前手机未接入原始消息同步，请更新后重试")
     }
 ) {
-    private data class ApiCatalog(val profile: PcProfile, val hostKey: String, val peer: String, val roles: String)
-    @Volatile private var apiCatalog: ApiCatalog? = null
+    private data class ModelCatalog(val profile: PcProfile, val hostKey: String, val peer: String,
+                                    val generation: Long, val roles: String, val taskRoles: String?)
+    @Volatile private var modelCatalog: ModelCatalog? = null
+
+    private fun rememberModels(profile: PcProfile, key: String, peer: String, generation: Long, value: JSONObject?) {
+        if (generation < 0 || generation != connectionGeneration(profile)) return
+        val next = value?.let { ModelCatalog(profile,key,peer,generation,it.optJSONObject("apiModels")?.toString() ?: "{}",
+            it.optJSONObject("taskRoles")?.toString()) }
+        val previous = modelCatalog
+        modelCatalog = next
+        if (previous != next && (previous?.taskRoles != null || next?.taskRoles != null)) taskModelsChanged()
+    }
 
     fun verifyConnection(profile: PcProfile, cancellation: CancelSignal): ComputerAccess {
         cancellation.ensureActive()
@@ -69,12 +80,16 @@ internal class PhoneWorkspaceControl(
         }
         val request = JSONObject().put("protocol", "workspace-control-v1").put("operation", "catalog")
             .put("credential", pair.identity).put("turn", "connection-check").put("workspaceProtocol", WorkspaceAssistantProtocol.PROTOCOL)
+        val generation = connectionGeneration(profile)
         val reply = send(profile, request, key, cancellation, expectedPeer = pair.identity)
             ?: throw NetworkException("电脑没有返回连接检查回执")
         require(reply.optString("protocol") == "workspace-control-v1") { "电脑连接协议不兼容" }
         if (reply.has("error")) throw ApiException(reply.getString("error"))
         val value = reply.getJSONObject("value")
-        if (value.length() == 0) return ComputerAccess.AUTHORIZATION_REQUIRED
+        if (value.length() == 0) {
+            rememberModels(profile,key,pair.identity,generation,null)
+            return ComputerAccess.AUTHORIZATION_REQUIRED
+        }
         require(value.opt("workspaceProtocol") == WorkspaceAssistantProtocol.PROTOCOL && value.optJSONArray("workspaceTools") != null &&
             (value.opt("authorizationScope") as? String)?.isNotBlank() == true) { "工作区协议不兼容，请更新配对两端" }
         val extensionScope = value.opt("extensionScope")
@@ -82,7 +97,7 @@ internal class PhoneWorkspaceControl(
         require(extensionScope is String && extensionScope.isNotBlank() && value.optJSONArray("extensions") != null &&
             questionScope is String && questionScope.isNotBlank()) { "电脑没有返回当前助手权限目录" }
         cancellation.ensureActive()
-        apiCatalog = ApiCatalog(profile, key, pair.identity, value.optJSONObject("apiModels")?.toString() ?: "{}")
+        rememberModels(profile,key,pair.identity,generation,value)
         return ComputerAccess.READY
     }
 
@@ -91,8 +106,14 @@ internal class PhoneWorkspaceControl(
         val profile = configuredProfile()
         val hostKey = pcGateway.pairedHostKey(profile) ?: return null
         val peer = library(profile,hostKey)?.identity ?: return null
-        val known = apiCatalog?.takeIf { it.profile == profile && it.hostKey == hostKey && it.peer == peer && pcGateway.isConnectedTo(profile) }
-        return JSONObject().apply { if (known != null) put("roles",JSONObject(known.roles)) }
+        val known = modelCatalog?.takeIf { it.profile == profile && it.hostKey == hostKey && it.peer == peer &&
+            it.generation == connectionGeneration(profile) && pcGateway.isConnectedTo(profile) }
+        return JSONObject().apply {
+            if (known != null) {
+                put("roles",JSONObject(known.roles))
+                known.taskRoles?.let { put("taskRoles",JSONObject(it)) }
+            }
+        }
     }
 
     private val questions = PhoneWorkspaceQuestions(questionsFolder)
@@ -257,9 +278,10 @@ internal class PhoneWorkspaceControl(
         val credential = pair.identity
         fun request(operation: String) = JSONObject().put("protocol", "workspace-control-v1")
             .put("operation", operation).put("credential", credential)
+        val generation = connectionGeneration(profile)
         val reply = send(profile, request("notifications"), hostKey, expectedPeer=pair.identity) ?: return
         if (reply.optString("protocol") != "workspace-control-v1") return
-        apiCatalog = ApiCatalog(profile,hostKey,pair.identity,reply.optJSONObject("apiModels")?.toString() ?: "{}")
+        rememberModels(profile,hostKey,pair.identity,generation,reply.takeUnless { it.has("error") })
         val events = reply.optJSONArray("value") ?: return
         for (index in 0 until events.length()) {
             if (configuredProfile() != profile || pcGateway.pairedHostKey(profile) != hostKey || library(profile, hostKey)?.identity != pair.identity) return
@@ -305,7 +327,10 @@ internal class PhoneWorkspaceControl(
             require(response.opt("protocol") == "workspace-control-v1") { "电脑控制协议不兼容" }
             if (response.has("error")) throw ApiException(response.getString("error"))
             val value = response.optJSONObject("value") ?: error("电脑助手目录格式无效")
-            if (value.length() == 0) return value
+            if (value.length() == 0) {
+                rememberModels(profile,hostKey,pair.identity,generation,null)
+                return value
+            }
             require(value.opt("workspaceProtocol") == WorkspaceAssistantProtocol.PROTOCOL && value.optJSONArray("workspaceTools") != null &&
                 (value.opt("authorizationScope") as? String)?.isNotBlank() == true && !value.has("tool")) { "电脑返回了旧版工作区目录，请更新配对两端" }
             checkPeer()
@@ -328,7 +353,7 @@ internal class PhoneWorkspaceControl(
         val capability = catalog(boundOrigin)
         if (capability.length() == 0) return local()
         if (adoptionAuthorization != null) require(capability.getString("authorizationScope") == adoptionAuthorization) { "同步期间电脑授权已变化，请重新发送这条消息" }
-        apiCatalog = ApiCatalog(profile,hostKey,pair.identity,capability.optJSONObject("apiModels")?.toString() ?: "{}")
+        rememberModels(profile,hostKey,pair.identity,generation,capability)
         require(capability.has("extensionScope")) { "电脑没有返回当前助手权限目录" }
         val declarations = capability.getJSONArray("extensions")
         val extensionScope = capability.getString("extensionScope")

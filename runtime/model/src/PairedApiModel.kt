@@ -42,7 +42,7 @@ data class PairedApiModel(val role: PairedModelRole, val plugin: String, val mod
                     }
                     override fun negotiate(input: ModelInput): ModelPlan {
                         checkOpen()
-                        input.cancellation.ensureActive()
+                        ModelCapabilities.host.check(input)
                         if (input.requirement == ToolRequirement.REQUIRED && input.tools.isEmpty())
                             throw ModelFailure(ModelFailureKind.INVALID_INPUT, "必需工具调用没有声明工具")
                         if (input.requirement != ToolRequirement.NONE) input.tools.forEach {

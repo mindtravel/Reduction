@@ -45,4 +45,5 @@ interface TaskHarness : AutoCloseable {
     fun conversation(): ChatEngine? = null
     /** Effective local selections for settings. Never expose paths, prompts or account data. */
     fun agentConfiguration(): JSONObject = JSONObject()
+    fun refreshModelCatalog() = Unit
 }

@@ -29,7 +29,8 @@ class WorkspaceRoleModelsTest {
             }
         }
         val models = WorkspaceRoleModels({ RoleModels(assistant, orchestrator, worker) }, selector,
-            TestChatGateway { _, _ -> error("unused") }, { error("unused") }, { _, _, _ -> })
+            TestChatGateway { _, _ -> error("unused") }, { error("unused") }, { _, _, _ -> },
+            localModels=com.mindtravel.reduction.runtime.model.LocalModelCatalog(CodexRole("test",null,null)))
 
         models.validate(SessionRole.orchestrator, RoleModel("deepseek", "assistant-model"))
         assertEquals("assistant-model", selected.last().api()?.model)

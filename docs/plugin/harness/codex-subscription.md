@@ -36,7 +36,7 @@ CS01 用指定的本机程序通过标准输入输出启动 [Codex App Server](h
 
 先在 Windows 运行 `codex login status`。只有 ChatGPT 登录可以继续。给启动 Reduction 的进程指定 `REDUCTION_CODEX_EXE` 为可信的 Windows 官方 codex.exe 绝对路径。再指定 `REDUCTION_CODEX_PROJECT=beta`，启动桌面 Beta 后，内部项目 beta 的调度和执行都用这份 CLI，其他项目保持原设置。退出后去掉这两个变量就恢复原来的配置。上线前先在隔离工作区验证，不把变量写成系统默认值。
 
-也可以只设置程序路径，在已有的工作区管理入口读取 settings/eval 或 settings/executor，保留原有值和修订号，只将 model 改为 `{"provider":"codex-subscription","model":"default"}` 后按原流程保存。显式指定项目时两种角色都锁定到订阅。订阅不覆盖听写整理、识图、论文翻译等其他模型调用。会话含图片时本次请求停止，不能默默丢掉附件。
+也可以只设置程序路径，在已有的工作区管理入口读取 settings/eval 或 settings/executor，保留原有值和修订号，只将 model 改为 `{"provider":"codex-subscription","model":"default"}` 后按原流程保存。显式指定项目时两种角色都锁定到订阅。订阅不覆盖听写整理、识图、论文翻译等其他模型调用。会话含图片时先核对实际模型能否接收原图，无法确认就保留材料并说明原因。
 
 ## 选定模型和查看状态
 
@@ -44,7 +44,7 @@ CS01 用指定的本机程序通过标准输入输出启动 [Codex App Server](h
 
 Windows 启动时优先用配置好的程序。如果该位置已经失效，只在用户的 OpenAI Codex 安装目录内寻找签名有效的官方程序。没有可用文件时提示未找到，不改用别人的密钥。
 
-两个角色沿用工作区的模型设置。填入 `codex-subscription` 和指定的模型名（例如 `gpt-6.3-astra`）后，每个新线程先按[官方协议](https://learn.chatgpt.com/docs/app-server)指定模型并核对返回值，成功才交给它本轮文字。选择 `default` 才跟随 CLI 默认值。清空该角色的覆盖即可恢复应用模型。订阅模式仍只支持文字。
+两个角色沿用工作区的模型设置。填入 `codex-subscription` 和指定的模型名（例如 `gpt-6.3-astra`）后，每个新线程先按[官方协议](https://learn.chatgpt.com/docs/app-server)指定模型并核对返回值，成功才交给它本轮内容。选择 `default` 才跟随 CLI 默认值。清空该角色的覆盖即可恢复应用模型。文字和图片按[模型和多模态接入设计](../model/model-modalities.md)分别传输。用户和工具引用同一张图时，保留两处引用，只发送一份图像。
 
 ```mermaid
 stateDiagram-v2
@@ -63,24 +63,61 @@ stateDiagram-v2
 
 ## 设置里的同一份状态
 
-「常规」里的模型表单保存个人库配置。本机任务另选了模型时，标题显示当前选择，展开再说明下面的设置用于个人库。「插件 → Agent」同时显示对应的程序和它正在承担的角色。两处都从同一次运行配置读回。界面不维护第二份程序名单，也不根据程序名字猜登录状态。
+在「常规」展开助手或执行者，在同一个下拉框选 DeepSeek、Codex 或其他模型。选 Codex 时用电脑上的订阅，隐藏 API 字段。选回 DeepSeek 时显示原来的地址和密钥。两个角色各选各的，点保存后生效。「插件 → Agent」只展示程序和承担的角色。
+
+同一订阅下的模型各占一项。选中后，下方显示本机的登录状态和能收发的内容。模型支持看图并不代表它能生成图片。电脑未能确认时显示「待确认」。切回 API 或换了地址后，旧订阅的登录状态和能力立即消失。
+
+在手机上，普通聊天所选服务与电脑任务分别显示。展开助手时，「电脑派工」只说明配对电脑用什么模型派工。展开执行者时，「电脑执行」说明工单实际使用的模型。这两行只读，失去连接或授权时隐藏，不改变手机的选择。
 
 ```mermaid
 stateDiagram-v2
   state "读取配置" as Reading
   state "显示当前任务模型" as Selected
   state "显示共享模型" as Shared
+  state "显示电脑任务模型" as Paired
   state "状态不可用" as Unknown
   [*] --> Reading
   Reading --> Selected: CA01 两角色选用订阅
   Selected --> Selected: CA02 改变模型与工具配置
   Selected --> Shared: CA03 清空覆盖
   Selected --> Unknown: CA04 配置读取失败
+  Reading --> Paired: CA05 查看电脑派工与执行
+  Paired --> Paired: CA06 电脑模型更新
+  Paired --> Unknown: CA07 电脑状态失效
   Shared --> [*]
   Unknown --> [*]
 ```
 
 检查角色标题、Agent 行、工具启用状态和刷新后的旧值消失，表单草稿始终不变。配置源是执行时选择模型的函数和组装本机助手工具时读取的程序、项目设置。工单自身还要通过权限及登录检查。
+
+## 保存角色选择
+
+```mermaid
+stateDiagram-v2
+  state "已读当前选择" as Ready
+  state "重新显示原值" as Dropped
+  state "保留本页选择" as Draft
+  state "读回已保存选择" as Saved
+  state "保留修改并提示" as Failed
+  [*] --> Ready
+  Ready --> Draft: MS01 选择另一种模型
+  Draft --> Saved: MS02 读回订阅
+  Draft --> Saved: MS03 读回共享配置
+  Draft --> Failed: MS04 版本变化或读回不符
+  Draft --> Dropped: MS05 放弃修改
+  Draft --> Draft: MS06 切换同一服务下的模型
+  Draft --> Draft: MS07 刷新能力与登录状态
+  Draft --> Failed: MS08 另一角色保存失败
+  Failed --> [*]
+  Saved --> [*]
+  Dropped --> [*]
+```
+
+下拉框合并共享配置目录和本机返回的模型选项。标题跟随选中项，Agent 页只显示实际运行状态。订阅选择只修改当前工作区对应角色的模型，保存时核对工作区和版本，保留其他字段。选回共享配置时清空该角色的本机选择。共享配置沿用原有保存与冲突检查，订阅不进入同步数据。
+
+在同一工作区内用服务标识和模型标识一起定位选项。候选来自执行端返回的模型目录，工具行只读工具配置。刷新时允许登录状态和能力更新，保留草稿及编辑前的角色版本。两角色均被修改时，先检查两份版本。第二项保存失败时，用第一项的保存回执尝试撤回，不覆盖其他窗口的新修改。撤回未确认时也要保留草稿，提示重新读取。
+
+用浏览器在同一选择器切换，核对字段是否隐藏、关闭后重开、提交的角色与版本、运行时读回，以及失败时草稿仍可见。共享配置已经保存但本机未确认时明确提示，不能报告整体成功。
 
 ## 请求状态
 

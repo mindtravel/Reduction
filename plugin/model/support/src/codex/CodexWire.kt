@@ -1,8 +1,9 @@
-package com.mindtravel.reduction.app.desktopsuperagent.superagent
+package com.mindtravel.reduction.plugin.model.support.codex
 
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -10,7 +11,7 @@ import java.io.BufferedWriter
 import java.util.UUID
 
 /** Stdio protocol. The only output is a candidate model response for the existing harness. */
-internal class CodexWire(private val input: BufferedReader, private val output: BufferedWriter) {
+class CodexWire(private val input: BufferedReader, private val output: BufferedWriter) {
     companion object {
         val disabled = setOf("shell_tool","unified_exec","view_image","image_generation","apps","hooks","multi_agent",
             "multi_agent_v2","js_repl","memories","remote_control","browser_use","computer_use")
@@ -57,19 +58,74 @@ internal class CodexWire(private val input: BufferedReader, private val output: 
         }
     }
 
+    /** Called only for explicit discovery or for a request needing native non-text input. */
+    fun models(includeHidden: Boolean = false): Map<String,ModelCapabilities> {
+        val rows = linkedMapOf<String,ModelCapabilities>()
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        do {
+            val result = call(7,"model/list",JSONObject().putOpt("cursor",cursor).put("includeHidden",includeHidden))
+            val entries = result.getJSONArray("data")
+            for (i in 0 until entries.length()) {
+                val item = entries.getJSONObject(i)
+                val name = item.getString("model")
+                if (!name.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}"))) continue
+                val kinds = item.optJSONArray("inputModalities")
+                rows[name] = if (kinds == null) ModelCapabilities.unknown else
+                    ModelCapabilities.received((0 until kinds.length()).map { kinds.getString(it) },"discovered")
+            }
+            cursor = result.optString("nextCursor").takeIf(String::isNotBlank)
+            check(cursor==null || seen.add(cursor))
+        } while (cursor!=null)
+        return rows
+    }
+
+    fun discover(): Pair<CodexSubscription.Status,Map<String,ModelCapabilities>> {
+        val status = CodexSubscription.exchange(input,output,experimental=true)
+        return status to if (status == CodexSubscription.Status.Ready) models() else emptyMap()
+    }
+
+    /** Attachments refer to 1-based native inputs following the single transcript item. */
+    private fun encode(request: ModelInput): JSONArray {
+        val images = linkedMapOf<Pair<String,String>,Int>()
+        val messages = JSONArray()
+        for (message in request.messages) {
+            request.cancellation.ensureActive()
+            val data = message.copy(images=emptyList()).toJson()
+            if (message.images.isNotEmpty()) data.put("images",JSONArray(message.images.map { image ->
+                val number = images.getOrPut(image.mediaType to image.base64) { images.size+1 }
+                JSONObject().put("name",image.name).put("imageNumber",number)
+            }))
+            messages.put(data)
+        }
+        val context = JSONObject().put("messages",messages)
+            .put("tools",JSONArray(if(request.requirement==ToolRequirement.NONE) emptyList() else request.tools.map { it.toJson() }))
+            .put("toolRequirement",request.requirement.name)
+        val parts = JSONArray().put(JSONObject().put("type","text").put("text",context.toString()))
+        for ((type,data) in images.keys) {
+            request.cancellation.ensureActive()
+            parts.put(JSONObject().put("type","image").put("url","data:$type;base64,$data"))
+        }
+        return parts
+    }
+
     private fun restrictions() = JSONObject().put("environments",JSONArray()).put("approvalPolicy","never")
 
-    fun prepareThread(model: String = "default"): String {
+    fun prepareThread(model: String = "default", request: ModelInput? = null): String {
         check(isolationOverrides().isEmpty())
         val thread=call(4,"thread/start",restrictions()
             .putOpt("model",model.takeUnless { it=="default" })
             .put("modelProvider","openai").put("allowProviderModelFallback",false)
             .put("sandbox","read-only").put("ephemeral",true)
-            .put("baseInstructions","Respond to the supplied conversation according to its system messages. Return JSON only. For a final reply set text, leave tool empty and set arguments to {} as a string. For one host tool request set tool to its declared name, arguments to a JSON object encoded as a string, and text to empty. Do not execute anything."))
+            .put("baseInstructions","Respond to the supplied conversation according to its system messages. An imageNumber refers to the following images in order, starting at 1. Return JSON only. For a final reply set text, leave tool empty and set arguments to {} as a string. For one host tool request set tool to its declared name, arguments to a JSON object encoded as a string, and text to empty. Do not execute anything."))
         check(thread.getString("modelProvider")=="openai")
         check(model=="default" || thread.optString("model")==model) { "Codex 未使用指定模型" }
         val sandbox=thread.getJSONObject("sandbox")
         check(sandbox.getString("type")=="readOnly" && (!sandbox.has("networkAccess") || sandbox.get("networkAccess")==false))
+        if (request!=null && request.messages.any { it.images.isNotEmpty() }) {
+            val actual=thread.getString("model")
+            (models(includeHidden=true)[actual] ?: ModelCapabilities.unknown).check(request)
+        }
         val identity=thread.getJSONObject("thread")
         check(identity.opt("ephemeral") != false)
         // Recheck after thread startup and before disclosing any conversation content.
@@ -80,12 +136,12 @@ internal class CodexWire(private val input: BufferedReader, private val output: 
 
     fun run(request: ModelInput, model: String = "default"): List<ChatStreamEvent> {
         request.cancellation.ensureActive()
-        val threadId=prepareThread(model)
-        val context=JSONObject().put("messages",JSONArray(request.messages.map { it.toJson() }))
-            .put("tools",JSONArray(request.tools.map { it.toJson() })).put("toolRequirement",request.requirement.name)
+        ModelCapabilities.host.check(request)
+        val threadId=prepareThread(model,request)
+        val parts=encode(request)
         request.cancellation.ensureActive()
         val turn=call(6,"turn/start",restrictions().put("threadId",threadId).put("outputSchema",schema)
-            .put("input",JSONArray().put(JSONObject().put("type","text").put("text",context.toString()))))
+            .put("input",parts))
         val turnId=turn.getJSONObject("turn").getString("id")
         var reply:String?=null
         while(true) {
@@ -114,6 +170,7 @@ internal class CodexWire(private val input: BufferedReader, private val output: 
     }
 
     private fun decode(request:ModelInput, answer:JSONObject):List<ChatStreamEvent> {
+        check(answer.keySet()==setOf("text","tool","arguments"))
         val text=answer.getString("text")
         val tool=answer.getString("tool")
         val args=JSONObject(answer.getString("arguments"))

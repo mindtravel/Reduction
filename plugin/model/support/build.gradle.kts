@@ -27,3 +27,12 @@ dependencies {
     testImplementation(project(":logging:runtime-adapter"))
 }
 tasks.jar { archiveBaseName.set("model-support") }
+
+val modalityEvidence = layout.buildDirectory.file("codex-modalities.json")
+tasks.test { outputs.file(modalityEvidence) }
+val verifyModalities by tasks.registering(Exec::class) {
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node","dev/checks/plugin/model/support/modalities.mjs",modalityEvidence.get().asFile)
+}
+tasks.check { dependsOn(verifyModalities) }

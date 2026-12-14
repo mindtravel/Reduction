@@ -10,27 +10,8 @@ const mikaDefaultUrl = `http://127.0.0.1:${
 const penAutoStartLabel = 'M6 落笔自动启动';
 const desktopClient = document.documentElement.classList.contains('desktop-client');
 
-function showTaskModels(roles) {
-  for(const panel of document.querySelectorAll('[data-model-role]')){
-    const shared=panel.querySelector('.plugin-status');
-    const current=roles?.[panel.dataset.modelRole];
-    if(!shared)continue;
-    let label=panel.querySelector('[data-harness-model]');
-    if(!label){
-      label=element('span','plugin-status');
-      label.dataset.harnessModel='';
-      shared.after(label);
-      const help=element('p','settings-help');
-      help.textContent='本机任务使用上方模型。下面是个人库的共享配置。';
-      help.dataset.harnessHelp='';
-      panel.querySelector('summary').after(help);
-    }
-    shared.hidden=roles===null || Boolean(current?.override);
-    label.hidden=!shared.hidden;
-    label.textContent=roles===null?'任务配置暂时不可用':shared.hidden?
-      (current.model || current.provider)+(current.configured?'':' · 未配置'):'';
-    panel.querySelector('[data-harness-help]').hidden=!current?.override;
-  }
+function showTaskModels(configuration) {
+  window.dispatchEvent(new CustomEvent('reduction-task-models',{detail:configuration}));
 }
 
 function element(tag, className, text) {
@@ -40,25 +21,42 @@ function element(tag, className, text) {
   return node;
 }
 
-let readingHarness;
+let readingHarness,modelTimer,modelReads=0,modelEpoch=0;
+export function resetHarnessReads(){
+  clearTimeout(modelTimer);
+  modelEpoch++;
+  modelReads=0;
+  readingHarness=undefined;
+}
 export function readWorkspaceHarnesses(){
-  return readingHarness ??= readHarness().finally(()=>{readingHarness=undefined;});
+  const epoch=modelEpoch;
+  return readingHarness ??= readHarness(epoch).finally(()=>{if(epoch===modelEpoch)readingHarness=undefined;});
 }
 
-async function readHarness() {
+async function readHarness(epoch) {
+  clearTimeout(modelTimer);
   try {
     const response = await fetch('/task-harness', {
       method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
     });
     if (!response.ok) throw Error();
     const value = await response.json();
+    if(epoch!==modelEpoch)return [];
     if (!Array.isArray(value.providers) || value.providers.some(item =>
       typeof item.id !== 'string' || typeof item.label !== 'string')) throw Error();
     const ids = new Set(value.providers.map(item => item.id));
     if (ids.size !== value.providers.length || !ids.has(value.kind) ||
         value.active !== null && !ids.has(value.active)) throw Error();
     const {roles,tools=[]}=value.configuration || {};
-    showTaskModels(roles);
+    // A cold local discovery can take ten seconds. Stop polling after the final read or close.
+    if(value.configuration?.refreshing&&modelReads<7){
+      modelTimer=setTimeout(()=>readWorkspaceHarnesses(),400*++modelReads);
+    }else{
+      modelReads=0;
+      if(value.configuration)value.configuration.refreshing=false;
+    }
+    const unresolved=Array.isArray(value.configuration?.models)&&!roles;
+    showTaskModels(unresolved&&!value.configuration.refreshing?null:value.configuration || {});
     const harnesses=value.providers.map(({id, label}) => ({
       id, kind:'harness', name:label, mark:'SA', readOnly:true,
       description:desktopClient?'按文件夹编排任务、派工，并把结果送回原对话。':'按工作区编排任务、派工，并把结果送回原对话。',
@@ -77,7 +75,7 @@ async function readHarness() {
         enabled:Boolean(active || tool.enabled)});
     }
     return harnesses;
-  } catch { showTaskModels(null); }
+  } catch { if(epoch===modelEpoch)showTaskModels(null); }
   return [];
 }
 

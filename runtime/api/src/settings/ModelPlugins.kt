@@ -12,6 +12,7 @@ object ModelPlugins {
         val credential: Credential,
         val defaultBaseUrl: String = "",
         val defaultModel: String = "",
+        val inputs: List<String> = emptyList(),
         val environmentCredential: String = "",
         val officialBaseUrls: List<String> = emptyList(),
         /**
@@ -58,6 +59,9 @@ object ModelPlugins {
                 credential = credential,
                 defaultBaseUrl = entry.optString("defaultBaseUrl").trimEnd('/'),
                 defaultModel = entry.optString("defaultModel"),
+                inputs = entry.optJSONArray("inputs")?.let { kinds ->
+                    (0 until kinds.length()).map { kinds.getString(it) }
+                }.orEmpty(),
                 environmentCredential = entry.optString("environmentCredential"),
                 officialBaseUrls = officialBaseUrls,
                 sessionHeader = entry.optString("sessionHeader").also { name ->

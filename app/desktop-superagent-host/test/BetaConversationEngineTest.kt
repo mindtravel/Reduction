@@ -134,7 +134,7 @@ class BetaConversationEngineTest {
         assertEquals(emptyList<String>(), callbacks.failed)
     }
 
-    @Test fun inboxAppendFailureFallsBackToTextAndLeavesADiagnosticRecord() {
+    @Test fun inboxAppendFailureStopsBeforeTextAndLeavesADiagnosticRecord() {
         val log = DiagnosticLog(folder.newFolder("diagnostics"), "engine-test", freeSpace = { Long.MAX_VALUE })
         SessionInbox(JdbcSqliteDatabase(File(folder.newFolder("sessions"), "sessions.sqlite"))).use { inbox ->
             val sessions = FakeSessions(master)
@@ -150,19 +150,21 @@ class BetaConversationEngineTest {
                 emptyList(), turnId = "turn-image")
             engine.run(withPicture, ToolRegistry(emptyList()), callbacks)
 
-            assertEquals(listOf("纯文本也收到了"), callbacks.completed)
-            assertEquals("请按这张图整理", sessions.promptedText)
+            assertTrue("model-modalities.md IO04",callbacks.completed.isEmpty())
+            assertEquals(null,sessions.promptedText)
+            assertTrue(callbacks.failed.single().contains("图片"))
+            assertEquals(image,withPicture.messages.single().images.single())
 
             val events = log.traceIds().flatMap { trace ->
                 val rows = log.readTrace(trace)
                 (0 until rows.length()).map { rows.getJSONObject(it) }
             }
-            val fallback = events.single { it.getString("eventType") == "conversation.image.fallback" }
+            val fallback = events.single { it.getString("eventType") == "conversation.image.rejected" }
             assertEquals("superagent-beta-conversation-" + master, fallback.getString("traceId"))
             assertEquals("incomplete", fallback.getString("outcome"))
             val data = JSONObject(log.readEvidence(fallback.getJSONObject("dataRef")).toString(Charsets.UTF_8))
             assertEquals(master, data.getString("sessionId"))
-            assertTrue("the record must say why the text path was used: " + data,
+            assertTrue("the record must say why the image request stopped: " + data,
                 data.getString("reason").startsWith("inbox_rejected:") && data.getString("reason").contains("Session not found"))
         }
     }

@@ -19,6 +19,7 @@
     "alphaXiv": "https://api.alphaxiv.org/mcp/v1",
     "github": "https://api.github.com"
   },
+  "codexModel": "gpt-6.3-astra",
   "realtimeModel": "gpt-realtime",
   "realtimeVoice": "marin",
   "linuxTools": {

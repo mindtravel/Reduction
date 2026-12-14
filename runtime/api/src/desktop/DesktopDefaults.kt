@@ -21,6 +21,7 @@ object DesktopDefaults {
     val githubHost: String get() = values.getString("githubHost")
     val pcHost: String get() = values.getString("pcHost")
     val wakeWordEnabled: Boolean get() = values.getBoolean("wakeWordEnabled")
+    val codexModel: String get() = requiredText("codexModel")
     val realtimeModel: String get() = requiredText("realtimeModel")
     val realtimeVoice: String get() = requiredText("realtimeVoice")
 

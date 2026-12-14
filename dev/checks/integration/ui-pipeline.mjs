@@ -151,6 +151,7 @@ const runners = {
       {...process.env, REDUCTION_UI_EVIDENCE:evidence});
     await runNode(['dev/checks/plugin/standard/ui/card-first-click.mjs'], log);
     await runNode(['dev/checks/plugin/standard/ui/refactor-check.mjs'], log);
+    await runNode(['dev/checks/plugin/standard/ui/harness-settings.mjs'], log);
   },
   'web-contracts': (_, log) => runNode(['--test', 'dev/checks/dev/build/skin-catalog.test.mjs',
     'dev/checks/plugin/standard/ui/appearance-cache.test.mjs', 'dev/checks/plugin/standard/ui/contracts/bridge.test.mjs',

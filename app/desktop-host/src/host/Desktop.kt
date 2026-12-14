@@ -326,6 +326,7 @@ class Desktop(
             "The desktop has one workspace harness"
         }
         val current = workspacesOwner.currentOrNull()
+        current?.refreshModelCatalog()
         return JSONObject().put("kind", WORKSPACE_HARNESS)
             .put("configuration",current?.agentConfiguration())
             .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", harnessLabel(WORKSPACE_HARNESS))))
@@ -352,6 +353,7 @@ class Desktop(
         { workspaces.scope(it) }, libraryIdentity = { sync.desktopControlIdentity() },
         sourceLibraryId = { personalStore.libraryId.value },
         pendingNotifications = { workspaces.pending(it) },
+        taskRoles = { workspacesOwner.currentOrNull()?.agentConfiguration()?.optJSONObject("roles") },
         acknowledgeNotification = { source, id, receipt -> workspaces.acknowledge(source, id, receipt) },
         apiGateway = routingGateway,
         assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
