@@ -28,7 +28,8 @@ object ChatStreamRecoveryContract {
 
     internal fun offlineTurnsAndHistoryWindow() {
         val history = AtomicReference(JSONArray().put(row("uA", "user", "Question A")).toString())
-        val page = PageLink({ history.get() })
+        val playing = AtomicReference<String?>(null)
+        val page = PageLink({ history.get() }, playingId = { playing.get() })
         check(snapshot(page).isNull("active"))
         page.onReplyBegin("A", "Question A", "uA")
         page.onChatToken("A", "unfinished A")
@@ -49,6 +50,7 @@ object ChatStreamRecoveryContract {
         page.onToolFinished("B", "lookup", 9, false, "second failed")
         val content = "    code\n\n## title\n"
         content.forEach { page.onChatToken("B", it.toString()) }
+        playing.set("B")
         page.onTtsStart("B")
         page.onChatDone("A", "late A")
         val active = snapshot(page)
@@ -60,7 +62,7 @@ object ChatStreamRecoveryContract {
         history.set(JSONArray(history.get()).put(row("aB", "assistant", content)).toString())
         page.onHistoryChanged()
         check(snapshot(page).getJSONArray("history").length() == 3) { "CR10 published final appeared beside active reply" }
-        page.onChatDone("B", content); page.onTtsDone("B")
+        page.onChatDone("B", content); playing.set(null); page.onTtsDone("B")
         val complete = snapshot(page)
         check(complete.isNull("active") && !complete.getBoolean("speaking"))
         check(complete.getJSONArray("history").getJSONObject(3).getString("content") == content)

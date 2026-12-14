@@ -10,9 +10,10 @@ import java.util.Base64
 import java.util.concurrent.Executors
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 
-class PageLink(initialHistoryReader: () -> String = { "[]" }, private val queueCapacity: Int = 128) : EventSink {
+class PageLink(initialHistoryReader: () -> String = { "[]" }, private val queueCapacity: Int = 128,
+               playingId: () -> String? = { null }) : EventSink {
     private val lock = Any()
-    private val chat = ChatStreamState()
+    private val chat = ChatStreamState(playingId)
     private val pages = linkedSetOf<Subscription>()
     @Volatile var historyReader: () -> String = initialHistoryReader
     fun hasSubscribers(): Boolean = synchronized(lock) { pages.any { !it.closed } }

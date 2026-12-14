@@ -141,6 +141,7 @@ export function decodeModelSettingsConflict(value: unknown) {
   if(new Set(result.candidates.map(row=>row.id)).size!==result.candidates.length)invalid('model conflict receipt.candidates','unique candidate IDs');
   return result;
 }
+const replyCard = fields({title:text, href:text});
 const historyLine = fields({
   id:text, at:integer(0,Number.MAX_SAFE_INTEGER), role:choice('user','assistant'), content:text,
   diagnostic:optional(fields({conversationId:text, originMessageId:text, contentDigest:(value:unknown,path:string) => {
@@ -150,16 +151,19 @@ const historyLine = fields({
   attachments:optional(array(fields({id:text, name:text, mime:text}))),
   speech:optional(text),
   spoken:optional(text),
+  cards:optional(array(replyCard)),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken'> & {
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'cards'> & {
   attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
   speech?: string; spoken?: string;
+  cards?: {title:string;href:string}[];
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, ...line}) => ({
+  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, cards, ...line}) => ({
     ...line, ...(attachments ? {attachments} : {}),
-    ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken})
+    ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken}),
+    ...(cards === undefined ? {} : {cards})
   }));
 }
 
@@ -241,7 +245,8 @@ const streamTool = (value: unknown,path: string) => {
 const activeReply = fields({id:streamIdentity, originMessageId:text, content:text,
   phase:choice('thinking','tools','text'), status:text, tools:array(streamTool)});
 const chatSnapshot = fields({signal:choice('chatSnapshot'), epoch:streamIdentity, sequence:count,
-  history:decodeHistory, active:(v,p) => v === null ? null : activeReply(v,p), speaking:flag});
+  history:decodeHistory, active:(v,p) => v === null ? null : activeReply(v,p), speaking:flag,
+  playingId:(v,p) => v === null ? null : text(v,p)});
 export function decodeChatSnapshot(value: unknown) {
   const result = chatSnapshot(value,'chatSnapshot');
   if (result.active?.originMessageId && !result.history.some(line =>
@@ -250,9 +255,15 @@ export function decodeChatSnapshot(value: unknown) {
   }
   return result;
 }
-export const decodeDesktopNative = fields({fn:text,
+const desktopNative = fields({fn:text,
   args:(v:unknown,p:string) => Array.isArray(v) ? v as unknown[] : invalid(p,'an argument array'),
-  epoch:streamIdentity, sequence:integer(1,Number.MAX_SAFE_INTEGER), originMessageId:optional(text)});
+  epoch:streamIdentity, sequence:integer(1,Number.MAX_SAFE_INTEGER), originMessageId:optional(text),
+  playingId:(v,p) => v === null ? null : text(v,p)});
+export function decodeDesktopNative(value: unknown, path: string) {
+  const result = desktopNative(value, path);
+  if (result.originMessageId === undefined) delete (result as {originMessageId?: unknown}).originMessageId;
+  return result;
+}
 export function decodeDesktopSignal(value:unknown) {
   const row = object(value,'desktop signal');
   switch (row.signal) {

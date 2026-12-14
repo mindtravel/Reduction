@@ -6,11 +6,10 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Display state only. PageLink owns its lock; this never runs a task, reads storage or replays audio. */
-internal class ChatStreamState {
+internal class ChatStreamState(private val playingId: () -> String? = { null }) {
     var epoch: String = UUID.randomUUID().toString(); private set
     var sequence = 0L; private set
     var historyRevision = 0L; private set
-    private var speaking = false
     private var active: Active? = null
 
     private class Active(val id: String, val origin: String) {
@@ -31,11 +30,10 @@ internal class ChatStreamState {
             is NativeEvent.ReplyBegin -> begin(event.id, event.originMessageId)
             is NativeEvent.AgentReplyBegin -> begin(event.id, event.originMessageId)
             is NativeEvent.ChatToken -> current(event.id)?.apply {
-                content.append(event.token); phase = "text"; status = if (speaking) "播放中…" else "回复中…"
+                content.append(event.token); phase = "text"; status = if (playingId() != null) "播放中…" else "回复中…"
             }
             is NativeEvent.Status -> current(event.id)?.status = event.status
             is NativeEvent.ToolStarted -> current(event.id)?.apply {
-                speaking = false
                 content.setLength(0); phase = "tools"
                 status = when (event.name) { "web_search" -> "联网搜索中…"; "calculator" -> "计算中…"; else -> "使用工具…" }
                 tools += JSONObject().put("name", event.name).put("summary", event.summary)
@@ -49,13 +47,12 @@ internal class ChatStreamState {
                 status = if (event.success) "工具完成，继续回答…" else "工具失败，继续回答…"
             }
             is NativeEvent.ChatDone -> finish(event.id)
-            is NativeEvent.ChatError -> { if (finish(event.id)) speaking = false }
-            is NativeEvent.ChatAborted -> { if (finish(event.id)) speaking = false }
+            is NativeEvent.ChatError -> finish(event.id)
+            is NativeEvent.ChatAborted -> finish(event.id)
             is NativeEvent.TtsStart -> {
-                speaking = true
-                active?.status = "播放中…"
+                if (playingId() != null) active?.status = "播放中…"
             }
-            is NativeEvent.TtsDone, is NativeEvent.TtsError, is NativeEvent.TtsStopped -> speaking = false
+            is NativeEvent.TtsDone, is NativeEvent.TtsError, is NativeEvent.TtsStopped -> Unit
             is NativeEvent.HistoryChanged -> if (active == null) historyRevision++
             else -> Unit
         }
@@ -66,11 +63,12 @@ internal class ChatStreamState {
                     is NativeEvent.AgentReplyBegin -> putOpt("originMessageId", event.originMessageId)
                     else -> Unit
                 }
+                put("playingId", playingId() ?: JSONObject.NULL)
             }
     }
 
     private fun begin(id: String, origin: String?) {
-        active = Active(id, origin.orEmpty()); historyRevision++; speaking = false
+        active = Active(id, origin.orEmpty()); historyRevision++
     }
     private fun current(id: String) = active?.takeIf { it.id == id }
     private fun finish(id: String): Boolean {
@@ -91,8 +89,9 @@ internal class ChatStreamState {
             }
             requireNotNull(reply.history)
         }
+        val playing = playingId()
         return JSONObject().put("signal", "chatSnapshot").put("epoch", epoch).put("sequence", sequence)
             .put("history", JSONArray(baseline.toString())).put("active", reply?.json() ?: JSONObject.NULL)
-            .put("speaking", speaking)
+            .put("speaking", playing != null).put("playingId", playing ?: JSONObject.NULL)
     }
 }

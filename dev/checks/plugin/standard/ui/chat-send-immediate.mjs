@@ -16,9 +16,10 @@ const input = '#textInput';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function installHost({settings, autoBegin, blockMs}) {
+function installHost({settings, autoBegin, blockMs, seedHistory}) {
   const ledger = 'fixture.sendHistory';
-  if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
+  if (Array.isArray(seedHistory)) localStorage.setItem(ledger, JSON.stringify(seedHistory));
+  else if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
   // The host answers over the network: the page keeps painting and typing until it does.
   const longTasks = [];
   try { new PerformanceObserver(list => { for (const entry of list.getEntries()) longTasks.push(entry.duration); }).observe({type: 'longtask', buffered: true}); } catch (_) {}
@@ -28,6 +29,8 @@ function installHost({settings, autoBegin, blockMs}) {
     autoBegin,
     blockMs,
     longTasks,
+    loadHistoryCalls: 0,
+    loadDelayMs: 0,
     queue: [],
     seq: 0,
     frame: null,
@@ -78,7 +81,12 @@ function installHost({settings, autoBegin, blockMs}) {
   window.Android = {
     loadSettings: () => JSON.stringify(settings),
     listCards: () => '[]',
-    loadHistory: () => localStorage.getItem(ledger),
+    loadHistory: () => {
+      host.loadHistoryCalls++;
+      const until = performance.now() + host.loadDelayMs;
+      while (performance.now() < until) {}
+      return localStorage.getItem(ledger);
+    },
     hasMicPermission: () => true,
     submitText(text) {
       return answer(() => host.submissions.push({kind: 'text', text}),
@@ -126,7 +134,8 @@ async function scenario(id, options) {
   await page.evaluateOnNewDocument(installHost, {
     settings: previewSettings(),
     autoBegin: options?.autoBegin !== false,
-    blockMs: options?.blockMs ?? 0
+    blockMs: options?.blockMs ?? 0,
+    seedHistory: options?.seedHistory
   });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
   await openInput();
@@ -384,6 +393,32 @@ try {
   observe('S02', 'Accepted');
   scene.steps.push({step: 'attachment-only send', rows: await rows(), pictures: await picturesInBubbles()});
 
+  await scenario('expand-keeps-the-main-thread-responsive', {
+    seedHistory: [
+      {id:'expand-origin', at:1, role:'user', content:'展开我'},
+      {id:'expand-target', at:2, role:'assistant', speech:'摘要内容', content:'完整正文\n\n第二段',
+       cards:[{title:'报告卡', href:'#card=card-1'}]}
+    ]
+  });
+  await page.waitForSelector('.bubble-expand');
+  await page.evaluate(() => {
+    window.sendFixture.longTasks.length = 0;
+    window.sendFixture.loadHistoryCalls = 0;
+    window.sendFixture.loadDelayMs = 150;
+    window.dispatchEvent(new CustomEvent('reduction-open-reply', {detail:'expand-target'}));
+  });
+  await page.waitForSelector('.assistant-detail:not(.hidden)', {visible:true});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const expandEvidence = await page.evaluate(() => ({
+    longTasks: window.sendFixture.longTasks.slice(),
+    loadHistoryCalls: window.sendFixture.loadHistoryCalls,
+    cards: [...document.querySelectorAll('.reply-card-links a')].map(a => [a.textContent, a.getAttribute('href')])
+  }));
+  assert.equal(expandEvidence.loadHistoryCalls, 0, pending + ': expanding must not call sync loadHistory');
+  assert.ok(Math.max(0, ...expandEvidence.longTasks) <= 100,
+    pending + ': no main-thread task over 100 ms while expanding ' + JSON.stringify(expandEvidence.longTasks));
+  assert.deepEqual(expandEvidence.cards, [['报告卡', '#card=card-1']], pending + ': reply card links listed below');
+  scene.steps.push({step:'expand without synchronous host read', expandEvidence});
   assert.deepEqual(page.previewErrors, []);
   if (trace.length) traces.push([...trace]);
   report.covered = machine.verifyCoverage(traces);

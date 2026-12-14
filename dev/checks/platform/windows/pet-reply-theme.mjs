@@ -34,6 +34,7 @@ for(const name of ['pet-reply.html','pet-reply.js']) assets.set(name,await readF
 const inputs=['app/desktop-host/resources/pet-reply.html','app/desktop-host/resources/pet-reply.js',
   'app/desktop-host/src/host/Desktop.kt','app/desktop-host/src/http/DesktopHttpRoutes.kt',
   'plugin/standard/settings/src/InstalledSkins.kt','plugin/standard/cards/ui/render/components/index.js',
+  'plugin/standard/cards/ui/reply-card-links.js',
   'docs/platform/windows/pet-reply.md','dev/build/build-skins.mjs','dev/build/web-layout.json',
   'dev/checks/platform/windows/pet-reply-theme.mjs'];
 const sourceHashes=Object.fromEntries(await Promise.all(inputs.map(async name=>[name,
@@ -282,8 +283,10 @@ try{
     trace.push({event,state:await page.$eval('html',e=>e.dataset.reader)});
   }
   await page.setViewport({width:378,height:268,deviceScaleFactor:2});
-  await send({version:6,words:'NOTES',skin:'white_minimal',previewCards:true});
+  await send({version:6,words:'NOTES',skin:'white_minimal',previewCards:true,cards:[{title:'西湖散步路线',href:'#card=walk'}]});
   await release('NOTES');await shown(6,'西湖');
+  const cardRow=await (await page.$('main iframe')).contentFrame().then(frame=>frame.$eval('.reply-card-links',row=>({text:row.textContent,hrefs:[...row.querySelectorAll('a')].map(a=>a.getAttribute('href'))})));
+  assert.deepEqual(cardRow,{text:'西湖散步路线',hrefs:['#card=walk']});
   const original=await (await page.$('main iframe')).contentFrame();
   const clickCard=async()=> (await (await page.$('main iframe')).contentFrame()).click('a[href="#card=walk"]');
   await page.screenshot({path:path.join(out,'reply.png')});
@@ -300,6 +303,7 @@ try{
   assert((await page.evaluate(i=>window.__petMessages.slice(i),previous)).includes('card:6:walk'));
   responseMode='late';await clickCard();await observed('RC01','loading');
   await send({version:7,words:'NEXT',previewCards:true});await release('NEXT');await shown(7,'西湖');
+  assert.equal(await (await page.$('main iframe')).contentFrame().then(frame=>frame.$('.reply-card-links')),null,'A newer reply without cards must not keep the old row');
   await releasePreview();await settle();await observed('RC05','reply');
   assert.equal(await page.$('#readerContent iframe'),null);
   await clickCard();await observed('RC01','loading');

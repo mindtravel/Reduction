@@ -278,12 +278,12 @@ class ChatController(
             active?.closed = true
             active to waiting.toList().also { waiting.clear() }
         }
+        if (active != null) speech.stop(notify = false)
         for (reply in listOfNotNull(active) + queued) {
             requestCancellation(reply, "user_or_conversation_interrupt")
             emitter.onChatAborted(reply.id)
         }
         if (active == null) return
-        speech.stop(notify = false)
         Logs.add("chat aborted by ${Throwable().stackTrace.getOrNull(1)?.let { it.className.substringAfterLast('.') + "." + it.methodName }}")
     }
 
@@ -375,6 +375,7 @@ class ChatController(
                     return
                 }
                 emitter.onChatDone(reply.id, delivered)
+                emitter.onHistoryChanged()
                 reply.record("chat.completed", "")
                 synchronized(lock) { reply.generated = true }
                 speech.close(reply.id)
@@ -392,6 +393,7 @@ class ChatController(
                 return
             }
             emitter.onChatDone(reply.id, delivered)
+            emitter.onHistoryChanged()
             reply.record("chat.completed", "")
             synchronized(lock) { reply.generated = true }
             speech.close(reply.id)
@@ -408,9 +410,9 @@ class ChatController(
         if (!isCurrent(reply)) return
         VoiceTrace.mark(reply.id, "modelfailed")
         reply.record("chat.failed", reason)
+        speech.stop(notify = false)
         emitter.onChatError(reply.id, message)
         settle(reply, ok = false)
-        speech.stop(notify = false)
         if (speaks()) say(cue)
     }
 

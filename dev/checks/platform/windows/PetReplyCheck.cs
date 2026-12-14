@@ -179,7 +179,7 @@ class PetReplyCheck {
       rt.GetMethod("Say").Invoke(box,new object[]{expected,120d,null});
       int version=(int)rt.GetField("version",Fields).GetValue(box);
       rt.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{"fallback:"+version});
-      if(rt.GetField("renderState",Fields).GetValue(box).ToString()!="Text" ||
+      if(rt.GetField("renderState",Fields).GetValue(box).ToString()!="Native" ||
          ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).IsVisible ||
          !((TextBox)rt.GetField("text",Fields).GetValue(box)).IsVisible)
         throw new Exception("A failed render did not fall back to the shared native text layer");
@@ -317,7 +317,7 @@ class PetReplyCheck {
       string target = null;
       type.GetField("OpenReply").SetValue(box,new Action<string>(id => target=id));
       var expand = (Button)type.GetField("expand",Fields).GetValue(box);
-      type.GetMethod("ShowReply").Invoke(box,new object[]{"摘要 [报告](#card=verified)",60d,null,"saved-id"});
+      type.GetMethod("ShowReply").Invoke(box,new object[]{"摘要 [报告](#card=verified)",60d,null,"saved-id",null});
       if (!expand.IsVisible || text.Text != "摘要 [报告](#card=verified)") throw new Exception("pet-reply.md PR01");
       expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
       if (target != "saved-id" || window.IsVisible) throw new Exception("pet-reply.md PR02");
@@ -428,7 +428,6 @@ class PetReplyCheck {
     var apply=type.GetMethod("ApplySkin");var versionField=type.GetField("version",Fields);
     var draft=(TextBox)type.GetField("answer",Fields).GetValue(box);
     var send=(Button)type.GetField("send",Fields).GetValue(box);
-    var cite=(Button)type.GetField("cite",Fields).GetValue(box);
     var options=(WrapPanel)type.GetField("options",Fields).GetValue(box);
     var card=(Border)window.Content;
     const string words="Theme reply [card](#card=theme-id)\n\nSecond paragraph.";
@@ -451,9 +450,9 @@ class PetReplyCheck {
     var expectedSurface=(Color)ColorConverter.ConvertFromString((string)colors["surface"]);
     var expectedInk=(Color)ColorConverter.ConvertFromString((string)colors["ink"]);
     var expectedBorder=(Color)ColorConverter.ConvertFromString((string)colors["border"]);
-    foreach(Brush brush in new[]{window.Background,card.Background,text.Background,draft.Background,send.Background,cite.Background})
+    foreach(Brush brush in new[]{window.Background,card.Background,text.Background,draft.Background,send.Background})
       if(BrushColor(brush)!=expectedSurface)throw new Exception("RP07: a native surface did not use replyTheme");
-    foreach(Brush brush in new[]{text.Foreground,draft.Foreground,send.Foreground,cite.Foreground})
+    foreach(Brush brush in new[]{text.Foreground,draft.Foreground,send.Foreground})
       if(BrushColor(brush)!=expectedInk)throw new Exception("RP07: native ink did not use replyTheme");
     if(BrushColor(card.BorderBrush)!=expectedBorder || web.DefaultBackgroundColor.R!=expectedSurface.R ||
        web.DefaultBackgroundColor.G!=expectedSurface.G || web.DefaultBackgroundColor.B!=expectedSurface.B)
@@ -472,7 +471,7 @@ class PetReplyCheck {
     apply.Invoke(box,new object[]{"black_minimal",colors});
     if(web.IsVisible || !text.IsVisible || (int)versionField.GetValue(box)!=version || text.Text!=words ||
        text.SelectionStart!=1 || text.SelectionLength!=3 || draft.Text!="fallback draft" || options.Children.Count!=1 ||
-       type.GetField("renderState",Fields).GetValue(box).ToString()!="Text")
+       type.GetField("renderState",Fields).GetValue(box).ToString()!="Native")
       throw new Exception("RP10: fallback theme update reset source, selection, options or state");
     if(window.Left>-9000 || window.Top>-9000)throw new Exception("Native reply fixture escaped its offscreen position");
     Console.WriteLine("PASS RP07/RP10/RP12: linked CARD stays readable; native surfaces/ink/border follow supplied theme; skin-only preserves version, iframe, selection and answer draft");

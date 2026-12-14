@@ -110,20 +110,20 @@ window.Native = bindNativeEvents({
     chat.handleAborted(id);
   },
 
-  onTtsStart() {
-    chat.handleTtsStart();
+  onTtsStart(id) {
+    chat.handleTtsStart(id);
   },
 
-  onTtsDone() {
-    chat.handleTtsDone();
+  onTtsDone(id) {
+    chat.handleTtsDone(id);
   },
 
   onTtsError(id, message) {
-    chat.handleTtsError(message);
+    chat.handleTtsError(id, message);
   },
 
-  onTtsStopped() {
-    chat.handleTtsStopped();
+  onTtsStopped(id) {
+    chat.handleTtsStopped(id);
   },
 
   onUpdateState(state, version, progress) {
@@ -238,7 +238,7 @@ if(composerDrafts.warning)ui.toast(composerDrafts.warning);
 window.addEventListener('reduction-open-reply', event => {
   const id = /** @type {CustomEvent} */ (event).detail;
   if (!id || typeof id !== 'string') return;
-  if (!state.busy) window.Native?.onHistoryChanged();
+  // The live conversation snapshot already holds the saved reply: expanding must not block on a host read.
   if (!ui.revealReply(id)) ui.toast(state.busy ? '请等当前回复完成后再展开' : '这条回复已不在当前对话中');
 });
 
@@ -557,6 +557,7 @@ try {
       if (typeof handler !== 'function') throw new TypeError('Unknown native event ' + event.fn);
       const previous = incomingReplyOrigin;
       incomingReplyOrigin = ['onReplyBegin', 'onAgentReplyBegin'].includes(event.fn) ? event.originMessageId ?? '' : '';
+      if (Object.hasOwn(event, 'playingId')) state.playingId = event.playingId;
       try { handler(...event.args); } finally { incomingReplyOrigin = previous; }
     },
     applySnapshot(snapshot) {

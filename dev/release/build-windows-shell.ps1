@@ -39,7 +39,7 @@ $references = @('WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/
     ForEach-Object { '/r:' + (Join-Path $framework $_) }
 $references += @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll') |
     ForEach-Object { '/r:' + (Join-Path $output $_) }
-$sources = @('pet.cs','pet-capture.cs','pet-gestures.cs','pet-gaze.cs','pet-annotation.cs','pet-annotation-media.cs','pet-m6-input.cs') | ForEach-Object { Join-Path $native $_ }
+$sources = @('pet.cs','pet-face.cs','pet-reply.cs','pet-panel.cs','pet-capture.cs','pet-gestures.cs','pet-gaze.cs','pet-annotation.cs','pet-annotation-media.cs','pet-m6-input.cs') | ForEach-Object { Join-Path $native $_ }
 $defaults = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../runtime/api/resources/desktop-defaults.json')).Path
 $exe = Join-Path $output 'ReductionPet.exe'
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/resource:$defaults,Reduction.desktop-defaults.json" "/win32icon:$(Join-Path $output 'reduction.ico')" @references @sources

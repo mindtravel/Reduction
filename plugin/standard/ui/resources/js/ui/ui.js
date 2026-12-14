@@ -4,6 +4,7 @@ import { renderText } from '../rendering/text.js';
 import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
+import { renderReplyCardLinks } from '../features/cards/reply-card-links.js';
 
 /** @param {string} id @returns {HTMLElement} */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -633,7 +634,7 @@ function createMessageNode(message) {
   if (message.role === 'assistant' && typeof message.speech === 'string' && message.speech.trim()) {
     renderAssistantSummary(bubble, message);
   } else if (message.role === 'assistant') {
-    renderAssistantContent(bubble, message.content);
+    renderAssistantContent(bubble, message.content, message.cards);
   } else {
     renderText(bubble, message.content);
   }
@@ -675,6 +676,7 @@ export function renderAssistantSummary(bubble, message) {
   bubble.append(speech);
   if (!hasFull) {
     if (message.id) expandedSummaries.delete(message.id);
+    renderReplyCardLinks(bubble, message.cards);
     return;
   }
   const detail = document.createElement('div');
@@ -705,10 +707,11 @@ export function renderAssistantSummary(bubble, message) {
     toggle.textContent = open ? '收起' : '展开';
   });
   bubble.append(toggle, detail);
+  renderReplyCardLinks(bubble, message.cards);
 }
 
 /** Draws a reply: the text that is read aloud, as Markdown. */
-export function renderAssistantContent(bubble, text) {
+export function renderAssistantContent(bubble, text, cards) {
   if (!bubble) return;
   const scrollable = '.text-table-scroll, pre, .katex-display';
   const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
@@ -716,6 +719,7 @@ export function renderAssistantContent(bubble, text) {
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
   }
+  if (cards !== undefined) renderReplyCardLinks(bubble, cards);
 }
 
 // Each element is a block already drawn, in order: its boundary key and the nodes that belong to it.

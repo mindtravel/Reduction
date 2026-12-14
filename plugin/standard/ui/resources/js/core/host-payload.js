@@ -149,6 +149,7 @@ export function decodeModelSettingsConflict(value) {
         invalid('model conflict receipt.candidates', 'unique candidate IDs');
     return result;
 }
+const replyCard = fields({ title: text, href: text });
 const historyLine = fields({
     id: text, at: integer(0, Number.MAX_SAFE_INTEGER), role: choice('user', 'assistant'), content: text,
     diagnostic: optional(fields({ conversationId: text, originMessageId: text, contentDigest: (value, path) => {
@@ -158,11 +159,13 @@ const historyLine = fields({
     attachments: optional(array(fields({ id: text, name: text, mime: text }))),
     speech: optional(text),
     spoken: optional(text),
+    cards: optional(array(replyCard)),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, cards, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}),
-        ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken })
+        ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken }),
+        ...(cards === undefined ? {} : { cards })
     }));
 }
 const count = integer(0, Number.MAX_SAFE_INTEGER);
@@ -243,7 +246,8 @@ const streamTool = (value, path) => {
 const activeReply = fields({ id: streamIdentity, originMessageId: text, content: text,
     phase: choice('thinking', 'tools', 'text'), status: text, tools: array(streamTool) });
 const chatSnapshot = fields({ signal: choice('chatSnapshot'), epoch: streamIdentity, sequence: count,
-    history: decodeHistory, active: (v, p) => v === null ? null : activeReply(v, p), speaking: flag });
+    history: decodeHistory, active: (v, p) => v === null ? null : activeReply(v, p), speaking: flag,
+    playingId: (v, p) => v === null ? null : text(v, p) });
 export function decodeChatSnapshot(value) {
     const result = chatSnapshot(value, 'chatSnapshot');
     if (result.active?.originMessageId && !result.history.some(line => line.id === result.active.originMessageId && line.role === 'user')) {
@@ -251,9 +255,15 @@ export function decodeChatSnapshot(value) {
     }
     return result;
 }
-export const decodeDesktopNative = fields({ fn: text,
+const desktopNative = fields({ fn: text,
     args: (v, p) => Array.isArray(v) ? v : invalid(p, 'an argument array'),
-    epoch: streamIdentity, sequence: integer(1, Number.MAX_SAFE_INTEGER), originMessageId: optional(text) });
+    epoch: streamIdentity, sequence: integer(1, Number.MAX_SAFE_INTEGER), originMessageId: optional(text),
+    playingId: (v, p) => v === null ? null : text(v, p) });
+export function decodeDesktopNative(value, path) {
+    const result = desktopNative(value, path);
+    if (result.originMessageId === undefined) delete result.originMessageId;
+    return result;
+}
 export function decodeDesktopSignal(value) {
     const row = object(value, 'desktop signal');
     switch (row.signal) {

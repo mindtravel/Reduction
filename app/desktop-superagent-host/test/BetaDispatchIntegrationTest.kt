@@ -1275,7 +1275,7 @@ class BetaDispatchIntegrationTest {
     @Test fun verifiedCardsFollowTheActualReportIntoTheVisibleSummary() {
         fixture("result-links").use { h ->
             val previews = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
-            h.conversation.onReplyPreview = { _, text, id -> previews.add(text to id) }
+            h.conversation.onReplyPreview = { _, text, id, _ -> previews.add(text to id) }
             val names = listOf("工程/给 Codex 的修复方案", "工程/验证清单")
             val ids = names.map(h::createCard)
             h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "报告".repeat(400))
