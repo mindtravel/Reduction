@@ -48,12 +48,18 @@ export function mountCard(target, source, options = {}) {
   const markdown = options.renderMarkdown?.(source);
   const shell = options.renderMarkdown
     ? owner.implementation.createHTMLDocument('').documentElement : sanitizeCard(source, true, purifier);
-  if (options.renderMarkdown) shell.querySelector('body').className = 'markdown';
+  // Publish the body and bind its interactions in the same turn. Loading the
+  // original images in srcdoc would expose inert text until the last image loads.
+  const body = shell.querySelector('body');
+  if (options.renderMarkdown) body.className = 'markdown';
+  else body.replaceWith(shell.ownerDocument.createElement('body'));
   shell.querySelector('head').prepend(...prepareHead(shell.ownerDocument, options));
   frame.onload = () => {
     const doc = frame.contentDocument;
     if (!doc || !frame.isConnected) return;
+    frame.onload = null;
     if (options.renderMarkdown) doc.body.innerHTML = markdown;
+    else doc.body.replaceWith(doc.importNode(body, true));
     mounted.set(doc, context);
     options.prepare?.(doc, frame);
     renderCardContents(doc, context);

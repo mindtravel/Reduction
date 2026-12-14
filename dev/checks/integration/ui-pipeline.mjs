@@ -149,6 +149,7 @@ const runners = {
   preview: async (evidence, log) => {
     await runNode(['dev/checks/plugin/standard/ui/run.js'], log,
       {...process.env, REDUCTION_UI_EVIDENCE:evidence});
+    await runNode(['dev/checks/plugin/standard/ui/card-first-click.mjs'], log);
     await runNode(['dev/checks/plugin/standard/ui/refactor-check.mjs'], log);
   },
   'web-contracts': (_, log) => runNode(['--test', 'dev/checks/dev/build/skin-catalog.test.mjs',
