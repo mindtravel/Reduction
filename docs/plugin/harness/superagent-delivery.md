@@ -102,6 +102,7 @@ stateDiagram-v2
   Waiting --> Visible: CL02 成品通过核验
   Visible --> Visible: CL03 重读同一报告
   Visible --> Hidden: CL04 原件已删除或授权收回
+  Hidden --> [*]
 ```
 
 只从最近一次完成报告读取卡片 ID，核对当前授权、工单授权和卡片是否仍然存在。以任务行实际返回的链接为准。删除旧卡再建同名卡，原工单不会链接到替代品。
