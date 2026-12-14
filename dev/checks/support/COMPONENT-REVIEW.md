@@ -87,7 +87,7 @@
 
 审计集合的 O(n²) 是依据 CopyOnWrite 的逐次复制机制做出的静态成本分析，不是本轮测得的时延回归。状态/集合风险也不等于已发生业务错误；优先用可观察合同限定行为后再实现。
 
-不要过度抽象：已经正确的 `PersonalStore` 事务入口、`Blob` 防御性复制、类型化个人库 ID、`ModelToolLimits`、冻结预算和真实服务 Driver 应继续复用。不要新建与现有 Registry/Store 长期并存的第二套框架；不要为每个 primitive 都新增包装类型。先覆盖跨模块、跨线程、持久化和授权边界。
+不要过度抽象：已经正确的 `PersonalStore` 事务入口、`Blob` 防御性复制、类型化个人库 ID、冻结预算和真实服务 Driver 应继续复用。不要新建与现有 Registry/Store 长期并存的第二套框架；不要为每个 primitive 都新增包装类型。先覆盖跨模块、跨线程、持久化和授权边界。
 
 特别注意：`FAILED + COMMITTED` 可能是“写入已发生，但随后取消或撤权，不再向模型暴露结果”的合法事实。不能简单加 `status==failed => effect!=committed` 检查。类型设计要分离副作用事实与结果可见性，例如 `Committed(receipt, Visible(value)|Withheld(reason))`；`Unknown(operationRef)` 必须保留核对入口。
 

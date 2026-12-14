@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 4,
+      "version": 5,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "6e4c2e3c791a5643f78de6f328fa803785e7a37904bb155ed281ede4ea2d5c25",
+      "sha256": "ad6a6aefc9fd4593ca2522a343de1a31ea314c570eb637d059177150a6142eb0",
       "status": "referenced"
     },
     {
@@ -591,9 +591,9 @@
     },
     {
       "id": "tool/submit_reply/param/summary",
-      "version": 1,
+      "version": 2,
       "file": "tool/submit_reply/param/summary.txt",
-      "sha256": "a94c4be660ae04cad118d3bc387afde95241c9608789981fd0c05916a1a1a7b3",
+      "sha256": "006f49779ecd9d7d057ea10a5c9a6f1ab53809810bb6cd746c692cf338e9ca59",
       "status": "referenced"
     },
     {

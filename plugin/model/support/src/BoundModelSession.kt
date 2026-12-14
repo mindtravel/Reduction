@@ -7,7 +7,6 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
 import com.mindtravel.reduction.runtime.api.model.ToolArguments
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
@@ -77,7 +76,6 @@ class ModelOutput {
     private data class Parts(var id: String? = null, var name: String? = null, val arguments: StringBuilder = StringBuilder())
     private val calls = sortedMapOf<Int, Parts>()
     private val text = StringBuilder()
-    private var argumentSize = 0L
     var finish: String? = null
         private set
     var done = false
@@ -90,12 +88,9 @@ class ModelOutput {
             ChatStreamEvent.Done -> done = true
             is ChatStreamEvent.Failure -> throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, event.message)
             is ChatStreamEvent.ToolCallDelta -> {
-                if (event.index !in 0 until ModelToolLimits.MAX_CALLS) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型同轮工具调用过多")
                 val call = calls.getOrPut(event.index) { Parts() }
                 event.id?.let { if (call.id != null && call.id != it) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具调用身份改变"); call.id = it }
                 event.name?.let { if (call.name != null && call.name != it) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具调用名称改变"); call.name = it }
-                argumentSize += event.arguments.orEmpty().length
-                if (argumentSize > ModelToolLimits.MAX_ARGUMENT_CHARS) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具参数超过 64000 字")
                 call.arguments.append(event.arguments.orEmpty())
             }
         }

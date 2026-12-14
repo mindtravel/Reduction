@@ -6,12 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** One response has the same bound before adapter state commit and before host dispatch. */
-object ModelToolLimits {
-    const val MAX_CALLS = 32
-    const val MAX_ARGUMENT_CHARS = 64000
-}
-
 /** One declared call whose arguments cannot make it executable; the model receives it as that tool's failure. */
 data class InvalidToolCall(val call: ToolCall, val failure: ModelFailure)
 
@@ -53,8 +47,6 @@ fun inspectModelCalls(calls: List<ToolCall>, tools: List<ToolSpec>, requirement:
 /** Violations that belong to the whole response and cannot be attributed to one call. */
 fun validateModelCallEnvelope(calls: List<ToolCall>, tools: List<ToolSpec>, requirement: ToolRequirement,
                               previousMessages: List<ChatMessage> = emptyList()) {
-    if (calls.size > ModelToolLimits.MAX_CALLS || calls.sumOf { it.arguments.length.toLong() } > ModelToolLimits.MAX_ARGUMENT_CHARS)
-        throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型工具调用超过本轮数量或参数长度限制")
     val declarations = tools.associateBy { it.name }
     if (declarations.size != tools.size) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "工具声明包含重复名称")
     if (requirement == ToolRequirement.NONE && calls.isNotEmpty()) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "当前请求未声明可执行工具")

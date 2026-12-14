@@ -79,11 +79,6 @@ class AppSettingsTest {
             assertEquals(raw, saved.toString())
             assertEquals(restored, AppSettings.fromJson(restored.toJson().toString()))
         }
-        val invalid = expected.toJson().put("pcProject", "/retired").put("unrecognizedProject", "/other")
-        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AppSettings.fromJson(invalid.toString()) }
-        invalid.remove("unrecognizedProject")
-        invalid.remove("agentDirectories")
-        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AppSettings.fromJson(invalid.toString()) }
     }
 
     @Test fun oldRoleAndPromptSelectionAreRejectedWithoutChangingTheInput() {
@@ -105,9 +100,21 @@ class AppSettingsTest {
         assertEquals(snapshot,oldSelection.toString())
         assertEquals(config,AppSettings.fromJson(original))
     }
-    @Test fun missingUnknownAndCoercedSettingsAreRejected() {
+    @Test fun settingsSavedByAnotherVersionStillLoad() {
+        // A removed setting left in saved data is dropped; a setting added since takes its default.
+        val saved = AppSettings(assistantName = "阿澄", wakeWordEnabled = true).toJson()
+            .put("calculatorEnabled", true).put("extra", org.json.JSONObject().put("nested", 1))
+        saved.remove("headsetMicEnabled")
+        saved.put("agentDirectories", org.json.JSONArray("""[{"path":"/work","access":"write","retired":1}]"""))
+        val loaded = AppSettings.fromJson(saved.toString())
+        assertEquals("阿澄", loaded.assistantName)
+        assertTrue(loaded.wakeWordEnabled)
+        assertEquals(AppSettings().headsetMicEnabled, loaded.headsetMicEnabled)
+        assertEquals("/work", loaded.agentDirectories.single().path)
+        assertTrue(listOf("calculatorEnabled", "extra").none(loaded.toJson()::has))
+    }
+    @Test fun coercedAndMalformedSettingsAreRejected() {
         for (change in listOf<(org.json.JSONObject) -> Unit>(
-            { it.remove("promptLibrary") }, { it.remove("roleModels") }, { it.put("extra", false) },
             { it.put("wakeWordEnabled", "true") }, { it.put("pcPort", "22") },
             { it.getJSONObject("roleModels").getJSONObject("orchestrator").put("plugin", "../invalid") },
             { it.getJSONObject("roleModels").getJSONObject("worker").put("constructor", org.json.JSONObject()) },

@@ -63,17 +63,21 @@ data class AppSettings(
     companion object {
         val SUPPORTED_VOICES = DeepSeekVoices.ALL + "android-system"
         fun fromJson(raw: String): AppSettings {
-            val json = JSONObject(raw)
-            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
-            // Retired fields are dropped on read: a previous default project, and the removed OpenCode tool switches.
-            val retired = setOf("pcProject", "opencodeSessionId", "opencodeEnabled", "opencodeWriteEnabled")
-            require(json.keys().asSequence().toSet() - retired == keys) { "设置字段与协议不符" }
+            // Only the current fields are read: a field this version does not know is dropped, and a
+            // missing one takes its default, so removing a setting never makes saved settings unreadable.
+            val given = JSONObject(raw)
+            val json = JSONObject(ReleaseSettings.template)
+            for (key in json.keySet().toList()) if (given.has(key)) json.put(key, given.get(key))
+            return complete(json)
+        }
+
+        /** Reads a record that carries every current field. */
+        internal fun complete(json: JSONObject): AppSettings {
             val port = json.get("pcPort")
             require(port is Int && port in 1..65535) { "pcPort 需要 1 到 65535 的整数" }
             val grants = json.getJSONArray("agentDirectories")
             val dirs = (0 until grants.length()).map { index ->
                 val entry = grants.getJSONObject(index)
-                require(entry.keys().asSequence().all { it in setOf("path", "access", "protectGit", "projectId") })
                 val path = entry.requiredText("path")
                 require(path.isNotBlank()) { "目录不能为空" }
                 AgentDirectory(path, WorkspacePermission.fromWire(entry.requiredText("access")),

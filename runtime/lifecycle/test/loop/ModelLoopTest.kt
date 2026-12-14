@@ -11,7 +11,6 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelPlan
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
@@ -397,49 +396,14 @@ class ModelLoopTest {
         }
     }
 
-    @Test fun tooManyCallsRejectTheWholeBatchWithoutToolEffects() {
-        assertEquals(32, ModelToolLimits.MAX_CALLS)
-        assertRejectedWithoutEffects { emit ->
-            repeat(ModelToolLimits.MAX_CALLS + 1) { index ->
-                emit(ChatStreamEvent.ToolCallDelta(index, "call-$index", "lookup", "{\"topic\":\"one\"}"))
-            }
-            emit(ChatStreamEvent.Finished("tool_calls"))
-            emit(ChatStreamEvent.Done)
-        }
-    }
-
-    @Test fun oversizedArgumentsRejectTheWholeBatchWithoutToolEffects() {
-        assertEquals(64000, ModelToolLimits.MAX_ARGUMENT_CHARS)
-        val valid = "{\"topic\":\"one\"}"
-        // The complete argument remains valid JSON; only its declared transport size is invalid.
-        val oversized = valid + " ".repeat(ModelToolLimits.MAX_ARGUMENT_CHARS + 1 - valid.length)
-        assertEquals(64001, oversized.length)
-        assertRejectedWithoutEffects { emit -> calls(emit, arguments = oversized) }
-    }
-
-    private fun assertRejectedWithoutEffects(reply: ((ChatStreamEvent) -> Unit) -> Unit) {
-        var collectorRequests = 0
-        val failure = assertThrows(ModelFailure::class.java) {
-            ModelResponseCollector.collect(Session { _, emit -> collectorRequests++; reply(emit) }, input())
-        }
-        assertEquals(ModelFailureKind.INVALID_OUTPUT, failure.kind)
-        assertEquals(1, collectorRequests)
-
-        var loopRequests = 0
-        var effects = 0
-        val seen = Observations()
-        ModelLoop(Session { _, emit -> loopRequests++; reply(emit) }, object : HarnessTools {
-            override fun declarations() = listOf(tool)
-            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
-                effects++
-                return HarnessToolResult("must not execute", true)
-            }
-        }, seen).run(input())
-        assertTrue(seen.failure.isNotEmpty())
-        assertEquals("", seen.completed)
-        assertEquals(1, loopRequests)
-        assertEquals(0, seen.retries)
-        assertEquals(0, effects)
+    @Test fun aLongArgumentIsDeliveredWhole() {
+        // The software sets no length limit on what the model writes into one tool call.
+        val long = "{\"topic\":\"" + "长".repeat(200_000) + "\"}"
+        val calls = ToolCallAccumulator().apply {
+            apply(ChatStreamEvent.ToolCallDelta(0, "call-1", "lookup", long.take(90_000)))
+            apply(ChatStreamEvent.ToolCallDelta(0, null, null, long.drop(90_000)))
+        }.build()
+        assertEquals(long, calls.single().arguments)
     }
 
     @Test fun cancellationAfterPermissionHookPreventsExecution() {
