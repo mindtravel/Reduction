@@ -104,7 +104,9 @@ class BenchmarkWorkspaceTest {
 
         assertEquals(
             listOf("01-orca-research", "02-crypto-data-platform", "03-kaoyan-english-essays",
-                "04-official-files-card", "05-talk-then-card", "06-sandbox-totals", "07-sandbox-ranges"),
+                "04-official-files-card", "05-talk-then-card", "06-sandbox-totals", "07-sandbox-ranges",
+                "08-parallel-three-cards", "09-midway-change", "10-declared-deliverables", "11-answer-question",
+                "12-search-source", "13-permission-readonly", "14-merged-two-sentences", "15-pointer-paragraph"),
             cases.map { it.id },
         )
 

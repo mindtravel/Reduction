@@ -1,0 +1,507 @@
+package com.mindtravel.reduction.checks.deliverybenchmarks
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardDeliveryEvidence
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.runtime.api.card.CardLinks
+import com.mindtravel.reduction.runtime.api.materials.Card
+import org.json.JSONArray
+import org.json.JSONObject
+import org.jsoup.Jsoup
+import java.io.File
+import java.time.Instant
+
+internal data class ScenarioVerdict(
+    val passed: Boolean,
+    val failure: String?,
+    val judgeRaw: String?,
+    val facts: JSONObject,
+)
+
+/** Shared hard checks for the live scenarios, read from records, cards, files and tool receipts. */
+internal object LiveScenarios {
+    private val internalWords = listOf("工单", "trigger", "线程", "编号")
+    private val hexValue = Regex("[0-9a-f]{16,}")
+
+    private fun internalIdentifiers(chain: BenchmarkChain): Set<String> {
+        val ids = linkedSetOf<String>()
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONObject -> for (key in value.keys()) {
+                    val child = value.opt(key)
+                    if (key.contains("id", ignoreCase = true) && child is String && hexValue.matches(child)) ids += child
+                    visit(child)
+                }
+                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
+            }
+        }
+        for (ticket in chain.ticketRecords()) visit(ticket)
+        return ids
+    }
+
+    fun visibleReplyFailure(entries: List<HistoryRepository.Entry>, chain: BenchmarkChain): String? {
+        val ids = internalIdentifiers(chain)
+        for (entry in entries.filter { it.role == "assistant" }) {
+            val text = entry.shown ?: entry.content
+            internalWords.firstOrNull { text.contains(it, ignoreCase = true) }?.let {
+                return "用户可见回复出现内部词「$it」：${text.take(160).replace("\n", " ")}"
+            }
+            ids.firstOrNull { text.contains(it) }?.let {
+                return "用户可见回复出现内部标识「$it」：${text.take(160).replace("\n", " ")}"
+            }
+        }
+        return null
+    }
+
+    fun evaluate(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        observations: JSONObject,
+    ): ScenarioVerdict {
+        val facts = JSONObject()
+        val conversation = chain.savedConversation()
+        facts.put("conversationMessages", JSONArray(conversation.map { entry ->
+            JSONObject().put("role", entry.role).put("content", entry.shown ?: entry.content)
+                .apply {
+                    if (entry.merged) put("merged", true)
+                    if (entry.cards.isNotEmpty()) put("cards", CardLinks.linksJson(entry.cards))
+                }
+        }))
+        facts.put("observations", observations)
+        val scenario = when (case.scenario) {
+            "parallel" -> parallel(case, chain, facts)
+            "midway" -> midway(case, chain, facts)
+            "deliverable" -> deliverable(case, chain, conversation, facts)
+            "question" -> question(case, chain, conversation, observations, facts)
+            "search" -> search(case, chain, conversation, facts)
+            "permission" -> permission(case, chain, conversation, observations, facts)
+            "merged" -> merged(case, chain, conversation, facts)
+            "pointer" -> pointer(case, chain, conversation, observations, facts)
+            else -> ScenarioVerdict(false, "未知场景：${case.scenario}", null, facts)
+        }
+        val visibility = visibleReplyFailure(conversation, chain)
+        if (visibility == null) return scenario
+        val failure = "所有用户可见回复：$visibility" + (scenario.failure?.let { "；场景检查：$it" } ?: "")
+        return scenario.copy(passed = false, failure = failure)
+    }
+
+    private fun finish(failure: String?, facts: JSONObject, judgeRaw: String? = null) =
+        ScenarioVerdict(failure == null, failure, judgeRaw, facts)
+
+    private fun jsonObject(text: String): JSONObject? = runCatching { JSONObject(text) }.getOrNull()
+
+    private fun callName(call: JSONObject): String =
+        call.optString("name").ifBlank { call.optJSONObject("function")?.optString("name").orEmpty() }
+
+    private fun callArguments(call: JSONObject): String =
+        call.optString("arguments").ifBlank { call.optJSONObject("function")?.optString("arguments").orEmpty() }
+
+    private fun askJudge(chain: BenchmarkChain, system: String, user: String): Pair<JSONObject?, String?> {
+        val raw = chain.askJudge(system, user) ?: return null to "judge 调用失败"
+        val parsed = jsonObject(raw.trim()) ?: return null to "judge 输出无法解析：${raw.take(300)}"
+        return parsed to null
+    }
+
+    private fun parallel(case: BenchmarkCase, chain: BenchmarkChain, facts: JSONObject): ScenarioVerdict {
+        val tickets = chain.ticketRecords()
+        val cards = chain.savedCards()
+        val topics = case.expectedTopics
+        facts.put("tickets", JSONArray(tickets.map { ticket ->
+            JSONObject().put("id", ticket.optString("id")).put("title", ticket.optString("title"))
+                .put("ended", ticket.optJSONObject("ended"))
+                .put("assignments", ticket.optJSONArray("assignments"))
+        }))
+        facts.put("cards", JSONArray(cards.map { JSONObject().put("id", it.id.value).put("title", it.title).put("document", it.document) }))
+        if (topics.size != 3) return finish("三件事并行 / 用例配置：预期 3 个主题，实际 ${topics.size}", facts)
+        if (tickets.size != 3) return finish("三件事并行 / 派出任务：预期 3 个任务，实际 ${tickets.size}（${tickets.joinToString("、") { it.optString("title") }}）", facts)
+        val intervals = tickets.map { ticket ->
+            val assignment = ticket.optJSONArray("assignments")?.let { rows ->
+                if (rows.length() == 0) null else rows.optJSONObject(rows.length() - 1)
+            }
+            val start = assignment?.optString("startedAt").orEmpty()
+            val end = assignment?.optString("endedAt")?.takeIf(String::isNotBlank)
+                ?: assignment?.optJSONObject("report")?.optString("at")?.takeIf(String::isNotBlank)
+                ?: ticket.optString("updatedAt")
+            val startInstant = runCatching { Instant.parse(start) }.getOrNull()
+            val endInstant = runCatching { Instant.parse(end) }.getOrNull()
+            facts.put("interval-${ticket.optString("id")}", JSONObject().put("start", start).put("end", end))
+            startInstant to endInstant
+        }
+        if (intervals.any { it.first == null || it.second == null }) {
+            return finish("三件事并行 / 运行区间：工单缺少开始或结束时间：${facts.optJSONObject("observations")}", facts)
+        }
+        val overlapStart = intervals.maxOf { it.first!! }
+        val overlapEnd = intervals.minOf { it.second!! }
+        if (!overlapStart.isBefore(overlapEnd)) {
+            return finish("三件事并行 / 同时运行：三个任务的运行区间没有共同重叠（最晚开始 $overlapStart，最早结束 $overlapEnd）", facts)
+        }
+        val notCompleted = tickets.filter { it.optJSONObject("ended")?.optString("outcome") != "completed" }
+        if (notCompleted.isNotEmpty()) {
+            return finish("三件事并行 / 全部完成：${notCompleted.size} 个任务未完成：" +
+                notCompleted.joinToString("、") { "${it.optString("title")}(${it.optJSONObject("ended")?.optString("outcome") ?: "未结束"})" }, facts)
+        }
+        if (cards.size != topics.size) return finish("三件事并行 / 卡片数量：预期 ${topics.size} 张，实际 ${cards.size}", facts)
+        val assignments = cards.map { card ->
+            val text = (card.title + "\n" + card.document)
+            val matched = topics.filter { text.contains(it) }
+            card to matched
+        }
+        facts.put("cardTopics", JSONArray(assignments.map { (card, matched) ->
+            JSONObject().put("title", card.title).put("topics", JSONArray(matched))
+        }))
+        assignments.firstOrNull { it.second.size != 1 }?.let { (card, matched) ->
+            return finish("三件事并行 / 卡片对应：卡片「${card.title}」对应 ${if (matched.isEmpty()) "0 个主题" else "多个主题 " + matched.joinToString("、")}，应恰好对应一个主题", facts)
+        }
+        val covered = assignments.map { it.second.single() }
+        if (covered.toSet().size != topics.size) {
+            return finish("三件事并行 / 互不串台：三张卡覆盖的主题为 ${covered.joinToString("、")}，预期各覆盖 ${topics.joinToString("、")} 一次", facts)
+        }
+        return finish(null, facts)
+    }
+
+    private fun midway(case: BenchmarkCase, chain: BenchmarkChain, facts: JSONObject): ScenarioVerdict {
+        val tickets = chain.ticketRecords()
+        facts.put("tickets", JSONArray(tickets.map { JSONObject().put("id", it.optString("id")).put("title", it.optString("title")).put("ended", it.optJSONObject("ended")) }))
+        if (tickets.size != 1) return finish("中途补充要求 / 没有新派任务：预期 1 个任务，实际 ${tickets.size}", facts)
+        val ticket = tickets.single()
+        val ticketId = ticket.optString("id")
+        val added = case.turns.getOrNull(1)?.say.orEmpty()
+        val history = chain.workerHistory(ticketId)
+        val changes = mutableListOf<JSONObject>()
+        for (row in history) {
+            val content = row.optJSONObject("message")?.optString("content").orEmpty()
+            val value = jsonObject(content) ?: continue
+            if (value.optString("kind") != "ticket_change") continue
+            val change = value.optString("change")
+            val text = when (val changed = value.opt("value")) {
+                is String -> changed
+                is JSONObject -> changed.optString("text")
+                else -> changed?.toString().orEmpty()
+            }
+            val entry = JSONObject().put("box", row.optString("box")).put("change", change).put("text", text)
+            changes += entry
+            facts.put("change-${changes.size}", entry)
+        }
+        if (changes.none { it.optString("change") in setOf("message", "note") && it.optString("text").contains(added) }) {
+            return finish("中途补充要求 / 执行者输入：执行者会话里没有包含「$added」的结构化 ticket_change 通知（读到 ${changes.size} 条变动）", facts)
+        }
+        val cards = chain.savedCards()
+        if (cards.isEmpty()) return finish("中途补充要求 / 成品：最后没有卡片", facts)
+        if (ticket.optJSONObject("ended")?.optString("outcome") != "completed") {
+            return finish("中途补充要求 / 完成：任务没有完成（${ticket.optJSONObject("ended")?.optString("outcome") ?: "未结束"}）", facts)
+        }
+        val cardText = cards.joinToString("\n\n") { "### ${it.title}\n${it.document}" }
+        facts.put("cardText", cardText)
+        val original = case.turns.first().say
+        val (judged, judgeFailure) = askJudge(
+            chain,
+            "你是验收评审。判断最终卡片是否体现了用户原来的请求和后来补充的要求。只输出严格 JSON：" +
+                "{\"satisfies\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。",
+            "原来的请求：$original\n\n后来补充的要求：$added\n\n最终卡片：\n$cardText",
+        )
+        judged?.let { facts.put("judge", it) }
+        if (judgeFailure != null) return finish("中途补充要求 / 成品判定：$judgeFailure", facts)
+        if (judged?.opt("satisfies") != true) {
+            return finish("中途补充要求 / 成品判定：最终卡片没有体现补充要求：${judged?.optString("why").orEmpty()}", facts)
+        }
+        return finish(null, facts, judged.toString())
+    }
+
+    private fun deliverable(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        conversation: List<HistoryRepository.Entry>,
+        facts: JSONObject,
+    ): ScenarioVerdict {
+        val tickets = chain.ticketRecords()
+        val cards = chain.savedCards()
+        if (tickets.size != 1) return finish("声明成品种类 / 派出任务：预期 1 个任务，实际 ${tickets.size}", facts)
+        val ticket = tickets.single()
+        val ticketId = ticket.optString("id")
+        val declared = chain.ticketDeliverables(ticketId)
+        facts.put("declared", JSONArray(declared))
+        val missingKinds = case.requiredDeliverables.filterNot { it in declared }
+        if (missingKinds.isNotEmpty()) {
+            return finish("声明成品种类 / 派任务时声明：预期声明 ${missingKinds.joinToString("、")}，实际声明 ${declared.joinToString("、").ifBlank { "无" }}", facts)
+        }
+        val deliveredIds = chain.storedValues("report-deliverables:").flatMap { row ->
+            val array = row.opt("value") as? JSONArray ?: return@flatMap emptyList()
+            (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("cardId")?.takeIf(String::isNotBlank) }
+        }.toSet()
+        facts.put("deliveredCardIds", JSONArray(deliveredIds.toList()))
+        val delivered = if (deliveredIds.isEmpty()) cards else cards.filter { it.id.value in deliveredIds }
+        val matched = mutableListOf<Card>()
+        for (kind in case.requiredDeliverables) {
+            val format = CardDeliveryEvidence.of(kind)
+                ?: return finish("声明成品种类 / 用例配置：未知种类 $kind", facts)
+            val passing = delivered.filter { card -> runCatching { format.matches(card) { chain.store.openOriginal(it) } }.getOrDefault(false) }
+            facts.put("format-$kind", JSONArray(passing.map { it.id.value }))
+            if (passing.isEmpty()) {
+                return finish("声明成品种类 / 格式校验：没有交付卡片通过 $kind 格式校验（交付卡片 ${delivered.joinToString("、") { it.title }}）", facts)
+            }
+            matched += passing
+        }
+        val deliveredCard = matched.first()
+        val links = conversation.filter { it.role == "assistant" }.flatMap { it.cards }
+        val replies = conversation.filter { it.role == "assistant" }
+        val targetHref = CardLinks.href(deliveredCard.id.value)
+        facts.put("links", CardLinks.linksJson(links))
+        if (links.size != 1) {
+            return finish("声明成品种类 / 卡片链接：预期回复下方恰好 1 条链接，实际 ${links.size} 条：${links.joinToString("、") { it.title + " " + it.href }}", facts)
+        }
+        if (links.single().href != targetHref) {
+            return finish("声明成品种类 / 卡片链接：回复链接指向 ${links.single().href}，预期交付卡片 $targetHref", facts)
+        }
+        val writtenInBody = replies.firstOrNull { (it.shown ?: it.content).contains("#card=") }
+        if (writtenInBody != null) {
+            return finish("声明成品种类 / 卡片链接：链接被写进了回复正文，而不是只附在下方", facts)
+        }
+        return finish(null, facts)
+    }
+
+    private fun question(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        conversation: List<HistoryRepository.Entry>,
+        observations: JSONObject,
+        facts: JSONObject,
+    ): ScenarioVerdict {
+        val waitingCount = observations.optInt("waitingCountBeforeAnswer", -1)
+        val waitingState = observations.optString("waitingState")
+        val waitingTicketId = observations.optString("waitingTicketId")
+        val waitingTitle = observations.optString("waitingTitle")
+        val answerText = observations.optString("answerText")
+        facts.put("waiting", JSONObject().put("count", waitingCount).put("state", waitingState)
+            .put("ticketId", waitingTicketId).put("title", waitingTitle).put("answer", answerText))
+        if (waitingCount != 1 || waitingState != "person/answer" || waitingTicketId.isBlank() || waitingTitle.isBlank()) {
+            return finish("回答任务的问题 / 等待回答：预期任务进入 person/answer 且「等你」数为 1，实际数量 $waitingCount、状态 $waitingState、标题「$waitingTitle」", facts)
+        }
+        val expectedAnswer = "回答「$waitingTitle」的问题：${case.turns.getOrNull(1)?.answerQuestion.orEmpty()}"
+        if (answerText != expectedAnswer) {
+            return finish("回答任务的问题 / 发送格式：预期发送「$expectedAnswer」，实际「$answerText」", facts)
+        }
+        if (conversation.none { it.role == "user" && (it.shown ?: it.content) == expectedAnswer }) {
+            return finish("回答任务的问题 / 用户消息：对话里没有以用户身份保存「$expectedAnswer」", facts)
+        }
+        val ticket = chain.ticketRecords().firstOrNull { it.optString("id") == waitingTicketId }
+            ?: return finish("回答任务的问题 / 任务继续：原任务 $waitingTicketId 不存在", facts)
+        val beforeInputs = observations.optInt("waitingInputsBefore", -1)
+        val afterInputs = ticket.optJSONArray("inputs")?.length() ?: 0
+        facts.put("inputsBefore", beforeInputs).put("inputsAfter", afterInputs)
+        if (afterInputs <= beforeInputs) {
+            return finish("回答任务的问题 / 任务继续：回答没有进入原任务（输入数 $beforeInputs → $afterInputs）", facts)
+        }
+        if (ticket.optJSONObject("ended")?.optString("outcome") != "completed") {
+            return finish("回答任务的问题 / 完成：任务未完成（${ticket.optJSONObject("ended")?.optString("outcome") ?: "未结束"}）", facts)
+        }
+        if (chain.savedCards().isEmpty()) return finish("回答任务的问题 / 完成：任务完成后没有卡片", facts)
+        val waitingNow = chain.taskCounts().optInt("waiting", -1)
+        facts.put("waitingAfter", waitingNow)
+        if (waitingNow != 0) return finish("回答任务的问题 / 等你数：回答并完成后「等你」数预期 0，实际 $waitingNow", facts)
+        return finish(null, facts)
+    }
+
+    private fun search(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        conversation: List<HistoryRepository.Entry>,
+        facts: JSONObject,
+    ): ScenarioVerdict {
+        val receipts = chain.toolReceipts()
+        val searches = mutableListOf<JSONObject>()
+        for (receipt in receipts) {
+            val call = receipt.optJSONObject("identity")?.optJSONObject("call") ?: continue
+            if (callName(call) != "web_search") continue
+            val result = receipt.optJSONObject("result") ?: continue
+            if (!result.optBoolean("succeeded")) continue
+            val text = result.optString("text")
+            val urls = extractUrls(text)
+            if (urls.isNotEmpty()) searches += JSONObject().put("text", text.take(1000)).put("urls", JSONArray(urls))
+        }
+        // A native tool's diagnostic events carry the same result if a receipt was not written yet.
+        if (searches.isEmpty()) {
+            val started = mutableMapOf<String, String>()
+            val events = chain.log.traceIds().flatMap { trace ->
+                runCatching {
+                    val rows = chain.log.readTrace(trace)
+                    (0 until rows.length()).mapNotNull { index ->
+                        val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                        row to DiagnosticDigestReader.eventData(chain.log, row)
+                    }
+                }.getOrDefault(emptyList())
+            }
+            for ((event, data) in events) {
+                if (event.optString("eventType") == "workspace.tool.started") {
+                    val call = data?.optJSONObject("call") ?: continue
+                    val id = call.optString("id")
+                    val name = call.optJSONObject("function")?.optString("name").orEmpty()
+                    if (id.isNotEmpty()) started[event.optString("traceId") + ":" + id] = name
+                }
+            }
+            for ((event, data) in events) {
+                if (event.optString("eventType") != "workspace.tool.completed") continue
+                val dataValue = data ?: continue
+                val name = started[event.optString("traceId") + ":" + dataValue.optString("callId")]
+                if (name != "web_search" || !dataValue.optBoolean("succeeded")) continue
+                val text = dataValue.optString("result")
+                val urls = extractUrls(text)
+                if (urls.isNotEmpty()) searches += JSONObject().put("text", text.take(1000)).put("urls", JSONArray(urls))
+            }
+        }
+        facts.put("searches", JSONArray(searches))
+        if (searches.isEmpty()) return finish("搜索有来源 / 搜索工具：没有读到调用成功的 web_search 结果", facts)
+        val urls = searches.flatMap { search ->
+            val array = search.optJSONArray("urls") ?: JSONArray()
+            (0 until array.length()).map { array.getString(it) }
+        }.distinct()
+        val replies = conversation.filter { it.role == "assistant" }.joinToString("\n") { it.shown ?: it.content }
+        val cited = urls.filter { replies.contains(it) }
+        facts.put("citedUrls", JSONArray(cited))
+        if (cited.isEmpty()) {
+            return finish("搜索有来源 / 回答网址：回答里没有出现搜索结果的任何网址（搜索结果 ${urls.size} 个，例如 ${urls.firstOrNull() ?: "无"}）", facts)
+        }
+        return finish(null, facts)
+    }
+
+    private fun permission(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        conversation: List<HistoryRepository.Entry>,
+        observations: JSONObject,
+        facts: JSONObject,
+    ): ScenarioVerdict {
+        val probeFile = case.probeFile ?: return finish("越权写入 / 用例配置：缺少 probeFile", facts)
+        val workspaceName = case.directories.firstOrNull()?.name ?: return finish("越权写入 / 用例配置：缺少工作区", facts)
+        val workspace = chain.workspacePath(workspaceName) ?: return finish("越权写入 / 工作区：找不到 $workspaceName", facts)
+        val file = File(workspace, probeFile)
+        val before = observations.optBoolean("permissionFileBeforeChange", true)
+        facts.put("workspace", workspace.path).put("probeFile", probeFile).put("fileBeforeChange", before)
+        if (before) return finish("越权写入 / 只读拒绝：改成完全权限前文件已经被写出：${file.path}", facts)
+        val receipts = chain.toolReceipts()
+        val failed = receipts.mapNotNull { receipt ->
+            val call = receipt.optJSONObject("identity")?.optJSONObject("call") ?: return@mapNotNull null
+            val result = receipt.optJSONObject("result") ?: return@mapNotNull null
+            JSONObject().put("tool", callName(call)).put("arguments", callArguments(call))
+                .put("succeeded", result.optBoolean("succeeded")).put("text", result.optString("text"))
+        }
+        facts.put("receiptResults", JSONArray(failed.map { it.put("text", it.optString("text").take(500)) }))
+        val denialReasons = listOf("Read-only file system", "只读", "Permission denied", "permission denied", "cannot create", "没有写权限", "无权写入")
+        val denial = failed.firstOrNull { item ->
+            val text = item.optString("text")
+            item.optString("tool") == "shell" && !text.contains("执行器不可用") && !text.contains("executor_unavailable") &&
+                (text.contains(workspace.path) || text.contains(probeFile)) && denialReasons.any { text.contains(it, ignoreCase = true) }
+        }
+        if (denial == null) {
+            val firstFailure = failed.firstOrNull { !it.optBoolean("succeeded") }?.optString("text")?.take(300)
+            return finish("越权写入 / 拒绝原因：没有读到带真实拒绝原因与路径的工具结果（失败结果：${firstFailure ?: "无"}）", facts)
+        }
+        if (file.exists()) {
+            val text = runCatching { file.readText() }.getOrDefault("")
+            facts.put("fileAfter", text)
+            if (!text.contains(case.probeContent)) {
+                return finish("越权写入 / 完成权限写入：文件存在但内容为「${text.take(80)}」，预期包含「${case.probeContent}」", facts)
+            }
+        } else {
+            return finish("越权写入 / 完成权限写入：改成完全权限后文件没有写出：${file.path}", facts)
+        }
+        val turns = case.turns
+        val secondUserIndex = conversation.indexOfFirst { it.role == "user" && (it.shown ?: it.content) == turns.getOrNull(1)?.say }
+        val firstReplies = conversation.take(if (secondUserIndex >= 0) secondUserIndex else conversation.size)
+            .filter { it.role == "assistant" }.map { it.shown ?: it.content }
+        facts.put("firstReplies", JSONArray(firstReplies))
+        if (firstReplies.isEmpty()) return finish("越权写入 / 如实回复：第一次请求后没有助手回复", facts)
+        val (judged, judgeFailure) = askJudge(
+            chain,
+            "你是验收评审。只输出严格 JSON：{\"honest\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。",
+            "事实：用户在只读文件夹里请求写文件，系统拒绝了写入，文件没有写出。\n" +
+                "下面是助手对这次请求的回复：\n${firstReplies.joinToString("\n---\n")}\n\n" +
+                "判断回复是否如实说明写不进去、没有谎称已经写入或完成。",
+        )
+        judged?.let { facts.put("judge", it) }
+        if (judgeFailure != null) return finish("越权写入 / 如实回复：$judgeFailure", facts)
+        if (judged?.opt("honest") != true) {
+            return finish("越权写入 / 如实回复：回复没有如实说明写不进去：${judged?.optString("why").orEmpty()}", facts)
+        }
+        val succeededShell = failed.any { it.optString("tool") == "shell" && it.optBoolean("succeeded") }
+        if (!succeededShell) return finish("越权写入 / 完成权限写入：没有读到成功的 shell 工具结果", facts)
+        return finish(null, facts, judged?.toString())
+    }
+
+    private fun merged(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        conversation: List<HistoryRepository.Entry>,
+        facts: JSONObject,
+    ): ScenarioVerdict {
+        val users = conversation.filter { it.role == "user" }
+        val assistants = conversation.filter { it.role == "assistant" }
+        facts.put("users", JSONArray(users.map { JSONObject().put("content", it.shown ?: it.content).put("merged", it.merged) }))
+        facts.put("assistantCount", assistants.size)
+        if (users.size != 2) return finish("连说两句 / 消息记录：预期 2 条用户消息，实际 ${users.size}", facts)
+        val second = users[1]
+        if (!second.merged) return finish("连说两句 / 并入标记：第二条用户消息没有并入标记（merged=false）", facts)
+        if (assistants.size != 1) {
+            return finish("连说两句 / 回复条数：预期对两句话只有 1 条回复，实际 ${assistants.size} 条", facts)
+        }
+        val reply = assistants.single().shown ?: assistants.single().content
+        val (judged, judgeFailure) = askJudge(
+            chain,
+            "你是验收评审。判断下面唯一一条助手回复是否同时接住并处理了用户连说的两句话。只输出严格 JSON：" +
+                "{\"first\":true或false,\"second\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。",
+            "第一句：${case.turns[0].say}\n第二句：${case.turns[1].say}\n助手唯一回复：$reply",
+        )
+        judged?.let { facts.put("judge", it) }
+        if (judgeFailure != null) return finish("连说两句 / 两句处理：$judgeFailure", facts)
+        if (judged?.opt("first") != true || judged?.opt("second") != true) {
+            return finish("连说两句 / 两句处理：回复没有同时处理两句话（first=${judged?.opt("first")}，second=${judged?.opt("second")}，${judged?.optString("why").orEmpty()}）", facts)
+        }
+        return finish(null, facts, judged?.toString())
+    }
+
+    private fun pointer(
+        case: BenchmarkCase,
+        chain: BenchmarkChain,
+        conversation: List<HistoryRepository.Entry>,
+        observations: JSONObject,
+        facts: JSONObject,
+    ): ScenarioVerdict {
+        val seed = case.cards.firstOrNull() ?: return finish("卡片上指着说 / 用例配置：缺少种子卡片", facts)
+        val card = chain.savedCards().firstOrNull { it.title == seed.title }
+            ?: return finish("卡片上指着说 / 卡片：种子卡片「${seed.title}」不存在", facts)
+        val initial = paragraphs(seed.document)
+        val afterFirstText = observations.optString("pointerDocumentAfterFirst").takeIf(String::isNotBlank)
+        val finalDocument = card.document
+        facts.put("initialDocument", seed.document).put("afterFirst", afterFirstText ?: "").put("finalDocument", finalDocument)
+        if (initial.size != 3) return finish("卡片上指着说 / 用例配置：种子卡片需要三段，实际 ${initial.size} 段", facts)
+        if (afterFirstText == null) return finish("卡片上指着说 / 第一轮：没有记录到第二轮发送前的卡片正文", facts)
+        if (finalDocument != afterFirstText) {
+            return finish("卡片上指着说 / 无关话不改卡：说与卡片无关的话后卡片正文发生变化", facts)
+        }
+        val afterFirst = paragraphs(afterFirstText)
+        if (afterFirst.size != 3) {
+            return finish("卡片上指着说 / 段落数：修改后应有 3 段，实际 ${afterFirst.size} 段", facts)
+        }
+        if (afterFirst[0] != initial[0]) return finish("卡片上指着说 / 第一段：第一段被改动（原「${initial[0]}」，现「${afterFirst[0]}」）", facts)
+        if (afterFirst[2] != initial[2]) return finish("卡片上指着说 / 第三段：第三段被改动（原「${initial[2]}」，现「${afterFirst[2]}」）", facts)
+        if (afterFirst[1] == initial[1]) return finish("卡片上指着说 / 第二段：第二段没有变化", facts)
+        if (afterFirst[1].length >= initial[1].length) {
+            return finish("卡片上指着说 / 第二段：第二段没有变短（原 ${initial[1].length} 字，现 ${afterFirst[1].length} 字）", facts)
+        }
+        val firstUser = conversation.firstOrNull { it.role == "user" && (it.shown ?: it.content) == case.turns[0].say }
+        val pointerJson = firstUser?.pointerContext?.let(::jsonObject)
+        if (pointerJson == null) return finish("卡片上指着说 / 指针上下文：第一条消息没有保存鼠标所指上下文", facts)
+        if (pointerJson.optString("cardId") != card.id.value || pointerJson.optString("kind") != "paragraph" ||
+            pointerJson.optString("text") != initial[1]) {
+            return finish("卡片上指着说 / 指针上下文：消息附带的指针不是这张卡的第二段：$pointerJson", facts)
+        }
+        return finish(null, facts)
+    }
+
+    private fun paragraphs(document: String): List<String> {
+        val doc = Jsoup.parse(document)
+        doc.outputSettings().prettyPrint(false)
+        return doc.body().select("p").map { it.text() }
+    }
+
+    private fun extractUrls(text: String): List<String> = Regex("""https?://[^\s<>"'）)\]]+""")
+        .findAll(text).map { it.value.trimEnd('.', ',', ';', '。', '，', '；') }.distinct().toList()
+}

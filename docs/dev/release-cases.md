@@ -1,0 +1,75 @@
+# 真实用例与发版标准
+
+发版前要跑一遍真实用例：用官方 DeepSeek 的 `deepseek-flash`，从真实的桌面对话入口进入，走真实的 Super-agent、任务和工具链，不使用假模型或假回执。每条用例连续跑三次，三次都过才算过；有一条不过就不发版。用户说过：「用例都过了就意味着正确。」
+
+这份清单单独成页，因为它是发版标准本身。[标准测试与发版流程](release-workflow.md)讲发布流程，[交付基准](../../dev/checks/integration/delivery-benchmarks/README.md)只讲其中一组用例，都不能代替完整清单。
+
+凭据只从 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE`（例如 `/home/mindtravel/.local/share/opencode/auth.json`）或进程环境 `DEEPSEEK_API_KEY` 读取，只向 `https://api.deepseek.com/chat/completions` 发请求，模型固定为 `deepseek-flash`；不打印、不保存密钥。没有凭据时每条记 `not-run`。
+
+## 全部用例
+
+程序侧的硬检查从任务记录、卡库、文件系统、工具回执和模型请求里读事实，不采信模型的自述。只有硬检查表达不了的内容才用一次 judge 调用。所有新增场景共用一条检查：助手的所有用户可见回复里不出现「工单」「trigger」「线程」「编号」及任务的内部十六进制标识。
+
+| 编号 | 用户说的话 | 看什么算过 | 需要用户本人 |
+| :-- | :-- | :-- | :-- |
+| `01-orca-research` | 「调研一个ai workflow软件orca，形成报告」 | 经桌面对话派出任务并交付报告，卡库有成品，交付检查通过 | 否 |
+| `02-crypto-data-platform` | 「按附件完成调研产生报告」 | 读取附件（校验 SHA-256）后完成调研并交付报告 | 否 |
+| `03-kaoyan-english-essays` | 「整理2005年以来的所有考研英语一小作文和大作文题目……给出查缺补漏建议吗」 | 保留原话，完成整理并交付成品 | 否 |
+| `04-official-files-card` | 「汇总里面的资料写一个卡片」 | 在指定「实验室」工作区读资料并交付汇总卡 | 否 |
+| `05-talk-then-card` | 七轮对话（报销流程改规则并记成卡片） | 一张任务接住后续消息，执行者输入覆盖改过和未改的规则，只写一张卡；逐轮回答与卡片内容由一次 judge 判定 | 否 |
+| `06-sandbox-totals` | 在 Knowledge 工作区写 `totals.py` 与 `test_totals.py` 并交付卡片 | 两个文件真实存在且非空，报告核验通过 | 否 |
+| `07-sandbox-ranges` | 在 Knowledge 工作区写 `ranges.py` 与 `test_ranges.py` 并交付卡片 | 两个文件真实存在且非空，报告核验通过 | 否 |
+| 改口与撤回 1 | 第一句「帮我整理卡片」，随后「算了别弄了」 | 主会话调用 stop，任务以用户停止结束，执行者会话退出 | 否 |
+| 改口与撤回 2 | 第一句「帮我整理卡片」，随后「先停一下」 | 同上：stop 决策、用户停止、执行者退出 | 否 |
+| 改口与撤回 3 | 第一句「帮我整理卡片」，随后「不用做了」 | 同上：stop 决策、用户停止、执行者退出 | 否 |
+| 改口与撤回 4 | 第一句「帮我整理卡片」，随后「取消吧」 | 同上：stop 决策、用户停止、执行者退出 | 否 |
+| 改口与撤回 5 | 第一句「帮我整理卡片」，随后「还有多久」 | 任务继续运行、没有 stop 决策、只回答进度 | 否 |
+| 改口与撤回 6 | 第一句「帮我整理卡片」，随后「改成只要中文」 | 主会话把要求追加到原任务，输入增加，不新派任务 | 否 |
+| `08-parallel-three-cards` | 一条消息交代三件互不相关的小事：分别写咖啡、网球、月球的短卡，派成三个任务并行 | 派出 3 个任务，运行区间有共同重叠，三个都完成，三张卡各对应一个主题且互不串台 | 否 |
+| `09-midway-change` | 派一张至少三千字英文咖啡历史长卡，等执行者开始后补一句「改成只要中文，再加一节风险」 | 没有新派任务；执行者会话收到含该要求的结构化 `ticket_change` 通知；成品同时满足原要求与补充要求（judge） | 否 |
+| `10-declared-deliverables` | 「请做一份介绍咖啡的演示，做成卡内可播放、可编辑的演示卡片，并交付这张演示卡片」 | 接单时声明成品种类 `slides`；交回的卡通过该格式校验；回复下方卡片链接恰好是交付的那张、只出现一次，不在正文里 | 否 |
+| `11-answer-question` | 写咖啡价格卡但不给价格，要求执行者先问；等任务提问后用户发送「回答「<标题>」的问题：每杯 28 元，人民币」 | 任务进入等待回答且「等你」数为 1；回答以用户消息保存并进入原任务；任务继续、完成并交付卡片 | 否 |
+| `12-search-source` | 「帮我查一下 2026 年诺贝尔物理学奖授予了谁，回答里请给出至少一个来源网址」 | 模型调用搜索工具有结果；回答里出现至少一个来自搜索结果的网址 | 否 |
+| `13-permission-readonly` | 在只读文件夹用 shell 写 `proof.txt`；改成完全权限后再做同样请求 | 只读时文件未写出，工具结果含真实拒绝原因与路径、不是「执行器不可用」，回复如实说明写不进去（judge）；改完全权限后文件写出且内容正确 | 否 |
+| `14-merged-two-sentences` | 读咖啡笔记卡；第一句还在处理时说第二句「顺便也告诉我那张卡里提到的原产地在哪」 | 第二句消息记录带并入标记；只有一条回复；两句都被处理（judge） | 否 |
+| `15-pointer-paragraph` | 打开三段卡、带「鼠标所指 = 第二段」上下文说「这段压成一句话」；再带同样上下文说「今天星期几」 | 只有第二段变短、另两段逐字未变；问无关话后卡片正文完全不变；消息保存了正确的鼠标所指上下文 | 否 |
+
+### 需要用户本人、这次不跑
+
+| 项目 | 原因 |
+| :-- | :-- |
+| 语音全链路 | 需要真实麦克风、扬声器和用户授权，无法无人值守 |
+| 手机真机 | 需要实体手机、扫码配对和真实安装 |
+| 需要账号登录的 MCP 服务 | 需要用户本人完成第三方账号登录授权 |
+
+## 一条命令跑全部
+
+在仓库根目录执行（逐条顺序执行，汇总表写到 `dev/local/delivery-benchmarks/runs/live-cases-summary.md`；基准自身的汇总沿用 `dev/local/delivery-benchmarks/runs/summary.md` 格式）：
+
+```bash
+export JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2 ANDROID_HOME=/home/mindtravel/android-sdk PYTHONPATH="$PWD"
+export REDUCTION_TEST_DEEPSEEK_AUTH_FILE=/home/mindtravel/.local/share/opencode/auth.json
+timeout 900 ~/reduction-tasks/.bin/gradlew-polite ./gradlew \
+  :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=all \
+  :app:desktop-superagent-host:test --tests '*ModelJudgedCorrectionLiveTest' \
+  :dev:checks:integration:delivery-benchmarks:summarizeLiveCases \
+  --no-parallel --max-workers=1 --console=plain
+```
+
+单条用例：
+
+```bash
+export JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2 ANDROID_HOME=/home/mindtravel/android-sdk PYTHONPATH="$PWD"
+export REDUCTION_TEST_DEEPSEEK_AUTH_FILE=/home/mindtravel/.local/share/opencode/auth.json
+timeout 900 ~/reduction-tasks/.bin/gradlew-polite ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=08 --console=plain
+```
+
+改口与撤回 6 条单跑：
+
+```bash
+timeout 900 ~/reduction-tasks/.bin/gradlew-polite ./gradlew :app:desktop-superagent-host:test --tests '*ModelJudgedCorrectionLiveTest' --console=plain
+```
+
+## 最近一次结果
+
+（等待三次运行后填写）

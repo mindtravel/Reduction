@@ -4,6 +4,8 @@ import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.plugin.standard.chat.history.WorkspaceDeliveryNaming
 import org.json.JSONArray
@@ -38,26 +40,12 @@ fun main() {
     ProfileTemplate.requireDirectory(File(projectRoot, ProfileTemplate.DIRECTORY))
     val key = DeepSeekCredential.fromEnvironment()
     val runId = utcStamp() + "-" + gitShortSha(projectRoot)
-    // The dialogue prompt is process-global, so any run that edits it goes one case at a time.
-    val sequential = cases.any { it.promptDraft != null }
-    // Cases share nothing but the model endpoint: each gets its own profile, workspace and run directory.
+    // Each case gets its own profile, workspace and run directory; run them sequentially because
+    // the live turns are memory-heavy and the dialogue prompt is process-global.
     val startedAll = System.nanoTime()
-    val results = if (sequential) {
-        cases.map { case ->
-            try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true) }
-            catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
-        }
-    } else {
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(cases.size.coerceAtLeast(1))
-        val futures = cases.map { case ->
-            pool.submit<Boolean> {
-                try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, false) }
-                catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
-            }
-        }
-        val answers = futures.map { it.get() }
-        pool.shutdown()
-        answers
+    val results = cases.map { case ->
+        try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true) }
+        catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
     }
     try {
         com.mindtravel.reduction.plugin.skill.PromptSources.clear()
@@ -242,19 +230,31 @@ private fun runConversationCase(
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
     val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
     println("[${case.id}] profile $root")
-    val chain = BenchmarkChain(root, PROJECT, template, key)
+    val directories = case.directories.takeIf { it.isNotEmpty() }?.map { spec ->
+        val directory = File(root, "workspace-${spec.name}").apply { mkdirs() }
+        AgentDirectory(directory.path, WorkspacePermission.fromWire(spec.access), projectId = spec.name)
+    }
+    val chain = BenchmarkChain(root, PROJECT, template, key, directories)
     try {
         WorkflowPolicy.useConfig(chain.config)
         if (configurePrompts) installPrompts(chain.config, case, casesRoot)
-        case.cards.forEach { chain.cards.create(it.title, it.document, "对话用例种子") }
+        val seededCards = case.cards.associate { it.title to chain.cards.create(it.title, it.document, "对话用例种子").value }
         chain.refresh()
         val startedNs = System.nanoTime()
         val startedWall = java.time.Instant.now()
+        val observations = JSONObject()
         run.request(JSONObject()
             .put("case", case.id).put("tier", case.tier).put("entry", "desktop.chat.submitText")
+            .put("scenario", case.scenario ?: JSONObject.NULL)
             .put("turns", JSONArray(case.turns.map { turn ->
-                JSONObject().put("say", turn.say).apply { turn.after?.let { put("after", it) } }
+                JSONObject().put("say", turn.say).apply {
+                    turn.after?.let { put("after", it) }
+                    turn.answerQuestion?.let { put("answerQuestion", it) }
+                    turn.pointer?.let { pointer -> put("pointer", JSONObject().put("card", pointer.card).put("kind", pointer.kind).apply { pointer.text?.let { put("text", it) } }) }
+                    turn.setAccess?.let { put("setAccess", JSONObject().put("workspace", it.name).put("access", it.access)) }
+                }
             }))
+            .put("directories", JSONArray(case.directories.map { JSONObject().put("name", it.name).put("access", it.access) }))
             .put("cards", JSONArray(case.cards.map { JSONObject().put("title", it.title).put("document", it.document) }))
             .put("promptDraft", case.promptDraft ?: JSONObject.NULL)
             .put("confirmationTurn", case.confirmationTurn)
@@ -270,18 +270,76 @@ private fun runConversationCase(
             val number = index + 1
             if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) {
                 val deliveryDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
-                if (!waitForDelivery(chain, user, deliveryDeadline)) {
+                if (!waitForDelivery(chain, user, deliveryDeadline, allowWaiting = case.scenario != null)) {
                     failTurn(case, run, chain, number, "交付", turnTimeoutSeconds, startedNs)
                 }
             }
+            if (turn.after == "worker-started") {
+                val startedDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
+                if (!awaitCondition(chain, user, startedDeadline) { workerRunning(chain) }) {
+                    failTurn(case, run, chain, number, "执行者开始", turnTimeoutSeconds, startedNs)
+                }
+            }
+            if (turn.after == "master-running") {
+                val runningDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
+                if (!awaitCondition(chain, user, runningDeadline) { chain.masterRunning() }) {
+                    failTurn(case, run, chain, number, "主会话处理中", turnTimeoutSeconds, startedNs)
+                }
+            }
+            if (case.scenario == "pointer" && index > 0 && !observations.has("pointerDocumentAfterFirst")) {
+                val title = case.cards.firstOrNull()?.title
+                chain.savedCards().firstOrNull { it.title == title }?.let {
+                    observations.put("pointerDocumentAfterFirst", it.document)
+                }
+            }
+            if (turn.setAccess != null) {
+                if (case.scenario == "permission") {
+                    val workspace = chain.workspacePath(turn.setAccess.name)
+                    val probe = case.probeFile
+                    if (workspace != null && probe != null) {
+                        observations.put("permissionFileBeforeChange", File(workspace, probe).exists())
+                    }
+                }
+                chain.setWorkspaceAccess(turn.setAccess.name, WorkspacePermission.fromWire(turn.setAccess.access))
+            }
+            var say = turn.say
+            if (turn.answerQuestion != null) {
+                val waitingDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
+                val waiting = awaitWaitingQuestion(case, run, chain, user, waitingDeadline, number, turnTimeoutSeconds, startedNs)
+                observations.put("waitingCountBeforeAnswer", waiting.optInt("count"))
+                    .put("waitingState", "person/answer")
+                    .put("waitingTicketId", waiting.optString("ticketId"))
+                    .put("waitingTitle", waiting.optString("title"))
+                    .put("waitingInputsBefore", waiting.optInt("inputs"))
+                say = "回答「${waiting.getString("title")}」的问题：${turn.answerQuestion}"
+                observations.put("answerText", say)
+            }
+            val pointer = turn.pointer
+            if (pointer != null) {
+                val cardId = seededCards[pointer.card]
+                    ?: return failTurn(case, run, chain, number, "指针卡片", turnTimeoutSeconds, startedNs)
+                val context = JSONObject().put("cardId", cardId).put("cardName", pointer.card).put("kind", pointer.kind)
+                pointer.text?.let { context.put("text", it) }
+                chain.conversation.setPointerContext(context.toString())
+            } else {
+                chain.conversation.setPointerContext("")
+            }
+            val nextMerges = case.turns.getOrNull(index + 1)?.after == "master-running"
             user.pump()
             val beforeIds = chain.savedConversation().map { it.id }.toSet()
             val beforeTriggers = conversationTriggers(chain)
             val speechMark = chain.speech.mark()
             val started = System.nanoTime()
-            check(chain.submitText(turn.say)) { "[${case.id}] the desktop conversation refused turn $number" }
-            run.trace(JSONObject().put("source", "user").put("turn", number).put("say", turn.say))
-            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
+            check(chain.submitText(say)) { "[${case.id}] the desktop conversation refused turn $number" }
+            run.trace(JSONObject().put("source", "user").put("turn", number).put("say", say)
+                .put("pointer", pointer?.let { JSONObject().put("card", it.card).put("kind", it.kind) } ?: JSONObject.NULL))
+            val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == say }
+            if (nextMerges) {
+                val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                records.add(TurnRecord(number, say, elapsedMs, emptyList(), 0, "下一句并入同一轮", false))
+                run.trace(JSONObject().put("source", "user").put("turn", number).put("note", "next turn merges while master is running"))
+                continue
+            }
             val reply = awaitAssistantReply(case, run, chain, user, beforeIds, savedUser?.id,
                 TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
                 number, turnTimeoutSeconds, startedNs)
@@ -293,7 +351,7 @@ private fun runConversationCase(
             toolsSeen = toolsNow
             val slow = number < case.confirmationTurn && elapsedMs > TimeUnit.SECONDS.toMillis(case.liveTurnBudgetSeconds)
             val spoken = chain.speech.since(speechMark)
-            records.add(TurnRecord(number, turn.say, elapsedMs, tools, created.size, reply.content, slow,
+            records.add(TurnRecord(number, say, elapsedMs, tools, created.size, reply.content, slow,
                 requestProjects = created.map { it.project }.distinct(),
                 requestBriefs = created.map { it.brief },
                 spoken = spoken))
@@ -304,8 +362,13 @@ private fun runConversationCase(
                 .put("spoken", JSONArray(spoken))
                 .put("reply", reply.content.take(400)).put("slow", slow))
         }
-        val workEnded = records.none { it.requestsCreated > 0 } ||
-            waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
+        val workEnded = when {
+            case.scenario != null -> chain.ticketRecords().isEmpty() ||
+                waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline), allowWaiting = true)
+            else -> records.none { it.requestsCreated > 0 } ||
+                waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
+        }
+        chain.conversation.setPointerContext("")
         user.pump()
         val conversationEntries = chain.savedConversation()
         run.deliveryFile("conversation.jsonl",
@@ -324,20 +387,35 @@ private fun runConversationCase(
                 .put("workerInputs", JSONArray(facts.workerInputs))
                 .put("deliveredFollowUps", JSONArray(facts.deliveredFollowUps)))
         }
-        val hard = LiveCaseChecks.evaluate(records, cardExists, personalBriefs,
+        val scenarioVerdict = case.scenario?.let { LiveScenarios.evaluate(case, chain, observations) }
+        if (scenarioVerdict != null) {
+            run.trace(JSONObject().put("source", "scenario").put("name", case.scenario)
+                .put("passed", scenarioVerdict.passed).put("failure", scenarioVerdict.failure ?: JSONObject.NULL))
+            File(File(run.dir, "delivery").apply { mkdirs() }, "scenario.json")
+                .writeText(scenarioVerdict.facts.toString(2) + "\n")
+        }
+        val visibility = if (scenarioVerdict == null) LiveScenarios.visibleReplyFailure(conversationEntries, chain) else null
+        val baseHard = LiveCaseChecks.evaluate(records, cardExists, personalBriefs,
             conversationEntries.map { it.content }, ruleSet = ruleSet, beta = betaFacts,
             requiredWorkerRules = case.workerRules)
+        val hard = if (scenarioVerdict != null) HardCheckResult(scenarioVerdict.passed, scenarioVerdict.failure)
+            else HardCheckResult(baseHard.passed && visibility == null, visibility ?: baseHard.failure)
         // A card read while the work is still running is the old card: judging it would blame the wrong thing.
-        val judgeRaw = if (workEnded) judgeDialogue(chain, records, cards) else null
-        val judged = judgeRaw?.let { runCatching { LiveCaseJudge.parse(it) }.getOrNull() }
+        val judgeRaw = when {
+            scenarioVerdict != null -> scenarioVerdict.judgeRaw
+            workEnded -> judgeDialogue(chain, records, cards)
+            else -> null
+        }
+        val judged = if (scenarioVerdict != null) null else judgeRaw?.let { runCatching { LiveCaseJudge.parse(it) }.getOrNull() }
         val judgeFailure = when {
+            scenarioVerdict != null -> null
             !workEnded -> "交出去的工作在时限内没有结束，未评判卡片"
             judgeRaw == null -> "judge 调用失败"
             judged == null -> "judge 输出无法解析：" + judgeRaw.take(300)
             else -> LiveCaseJudge.firstFailure(judged, records)
         }
-        val firstFailure = hard.failure ?: judgeFailure
-        val passed = hard.passed && judgeFailure == null
+        val firstFailure = if (scenarioVerdict != null) scenarioVerdict.failure else hard.failure ?: judgeFailure
+        val passed = if (scenarioVerdict != null) scenarioVerdict.passed else hard.passed && judgeFailure == null
         val endedWall = java.time.Instant.now()
         val wallMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
         val digest = DiagnosticDigestReader.read(chain.log)
@@ -345,9 +423,14 @@ private fun runConversationCase(
         val judgeText = judgeRaw?.let { raw -> runCatching { JSONObject(raw).toString(2) }.getOrDefault(raw) } ?: "(未调用)"
         val ticket = personalStates(chain).joinToString("、").ifEmpty { "no-ticket" }
         val markdown = buildString {
-            appendLine("# ${case.id} — 对话用例：${if (passed) "是" else "否"}")
+            if (scenarioVerdict != null) {
+                appendLine("# ${case.id} — 实时场景（${case.scenario}）：${if (passed) "是" else "否"}")
+            } else {
+                appendLine("# ${case.id} — 对话用例：${if (passed) "是" else "否"}")
+            }
             appendLine()
             appendLine("- 入口：桌面对话，共 ${case.turns.size} 轮；确认轮 ${case.confirmationTurn}")
+            if (scenarioVerdict != null) appendLine("- 场景：${case.scenario}；场景事实见 delivery/scenario.json")
             appendLine("- 模型：$MODEL @ $BASE（assistant / orchestrator / worker 同一档）")
             appendLine("- Harness：${chain.harnessId}；规则集：${ruleSet.label}")
             betaFacts?.let { facts ->
@@ -411,7 +494,7 @@ private fun runConversationCase(
         run.verdict(markdown)
         RunExports.publish(run.dir, case.id)
         val judgeSummary = judgeRaw?.let { raw -> runCatching { JSONObject(raw).toString() }.getOrDefault(raw) }
-            ?: "(调用失败)"
+            ?: if (scenarioVerdict != null) "(未调用)" else "(调用失败)"
         val note = ("轮次 " + records.joinToString("/") { it.elapsedMs.toString() } + "ms；请求 " +
             records.joinToString("/") { it.requestsCreated.toString() } +
             "；judge=" + judgeSummary + "；首个失败=" + (firstFailure ?: "无") +
@@ -421,6 +504,7 @@ private fun runConversationCase(
             "${if (passed) "是" else "否"} | ${format(wallMillis)} | $ticket | " +
             "${digest.assistantCalls}/${digest.orchestratorCalls}/${digest.workerCalls} | $note |")
         println("[${case.id}] passed=$passed wall=${format(wallMillis)} evidence ${run.dir}")
+        if (!passed) println("[${case.id}] first failure: ${firstFailure ?: "未知"}")
         return passed
     } finally {
         chain.close()
@@ -530,7 +614,7 @@ private fun chatTurnFailed(chain: BenchmarkChain, messageId: String): Boolean = 
  * Waits until every request the personal workspace holds has ended. A card being present says
  * nothing: a case may seed cards before the first turn, and the work is what changes them.
  */
-private fun waitForDelivery(chain: BenchmarkChain, user: ConversationUser, deadline: Long): Boolean {
+private fun waitForDelivery(chain: BenchmarkChain, user: ConversationUser, deadline: Long, allowWaiting: Boolean = false): Boolean {
     val began = System.nanoTime()
     var sawTicket = false
     var endedAt: Long? = null
@@ -539,7 +623,7 @@ private fun waitForDelivery(chain: BenchmarkChain, user: ConversationUser, deadl
         user.pump()
         val states = personalStates(chain)
         if (states.isNotEmpty()) sawTicket = true
-        if (states.isNotEmpty() && states.all { it in DeliveryRun.TERMINAL }) {
+        if (states.isNotEmpty() && states.all { it in DeliveryRun.TERMINAL || (allowWaiting && it.startsWith("person/")) }) {
             if (endedAt == null) endedAt = System.nanoTime()
             // The result reaches the conversation shortly after the ticket ends.
             if (System.nanoTime() - endedAt!! > TimeUnit.SECONDS.toNanos(15)) return true
@@ -549,6 +633,51 @@ private fun waitForDelivery(chain: BenchmarkChain, user: ConversationUser, deadl
         Thread.sleep(500)
     }
     return false
+}
+
+private fun awaitCondition(chain: BenchmarkChain, user: ConversationUser, deadline: Long, condition: () -> Boolean): Boolean {
+    while (System.nanoTime() < deadline) {
+        chain.wake()
+        user.pump()
+        if (runCatching(condition).getOrDefault(false)) return true
+        Thread.sleep(200)
+    }
+    return false
+}
+
+private fun workerRunning(chain: BenchmarkChain): Boolean {
+    val tickets = chain.read(taskWorkspace(chain)).optJSONArray("tickets") ?: return false
+    for (index in 0 until tickets.length()) {
+        val ticket = tickets.optJSONObject(index) ?: continue
+        if (ticket.optJSONObject("worker")?.optBoolean("running") == true) return true
+    }
+    return false
+}
+
+private fun awaitWaitingQuestion(
+    case: BenchmarkCase,
+    run: BenchmarkRunDirectory,
+    chain: BenchmarkChain,
+    user: ConversationUser,
+    deadline: Long,
+    turn: Int,
+    seconds: Long,
+    startedNs: Long,
+): JSONObject {
+    while (System.nanoTime() < deadline) {
+        chain.wake()
+        user.pump()
+        val counts = chain.taskCounts()
+        val waiting = chain.ticketRecords().filter { it.optJSONObject("ended") == null && it.optJSONObject("attention") != null }
+        if (counts.optInt("waiting", -1) == 1 && waiting.size == 1) {
+            val ticket = waiting.single()
+            return JSONObject().put("count", counts.optInt("waiting")).put("ticketId", ticket.optString("id"))
+                .put("title", ticket.optString("title")).put("question", ticket.optJSONObject("attention")?.optString("question").orEmpty())
+                .put("inputs", ticket.optJSONArray("inputs")?.length() ?: 0)
+        }
+        Thread.sleep(200)
+    }
+    failTurn(case, run, chain, turn, "等待回答", seconds, startedNs)
 }
 
 private fun personalStates(chain: BenchmarkChain): List<String> = runCatching {

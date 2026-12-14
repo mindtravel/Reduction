@@ -1,3 +1,4 @@
+import java.io.File
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.attributes.LibraryElements
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -65,8 +66,10 @@ dependencies {
     implementation(project(":plugin:standard:settings"))
     implementation(project(":plugin:skill"))
     implementation(project(":plugin:tool:workspace"))
+    implementation(project(":plugin:tool:search"))
     implementation(project(":plugin:tool:support"))
     implementation(project(":app:desktop-superagent-host"))
+    implementation(files(rootProject.file("dev/build/vendor/markdown/jsoup-1.18.3.jar")))
     implementation("org.json:json:20240303")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     runtimeOnly("org.xerial:sqlite-jdbc:3.46.1.3")
@@ -175,4 +178,55 @@ val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
     // The credential is read inside this process from the file the operator names; it is never echoed.
     val authFile = providers.environmentVariable("REDUCTION_TEST_DEEPSEEK_AUTH_FILE")
     if (authFile.isPresent) environment("REDUCTION_TEST_DEEPSEEK_AUTH_FILE", authFile.get())
+}
+
+val summarizeLiveCases by tasks.registering {
+    group = "verification"
+    description = "One markdown table for the latest delivery benchmark run and the live correction receipts."
+    mustRunAfter(runDeliveryBenchmark, ":app:desktop-superagent-host:test")
+    doLast {
+        val runsRoot = rootProject.file("dev/local/delivery-benchmarks/runs")
+        val summary = File(runsRoot, "summary.md")
+        val rows = if (summary.isFile) summary.readLines().filter { it.startsWith("| ") && !it.startsWith("| 时间") && !it.startsWith("| :--") }
+            .map { line -> line.trim().trim('|').split("|").map(String::trim) } else emptyList()
+        val latest = rows.lastOrNull()?.firstOrNull()
+        val benchmark = if (latest == null) emptyList() else rows.filter { it.firstOrNull() == latest }
+        val receipts = rootProject.file("app/desktop-superagent-host/build/model-judged-correction-live")
+            .listFiles { file -> file.isFile && file.name.endsWith(".json") }
+            ?.sortedBy { it.name }?.map { file ->
+                val text = file.readText()
+                fun field(name: String) = Regex("\"" + name + "\"\\s*:\\s*\"([^\"]*)\"").find(text)?.groupValues?.getOrNull(1).orEmpty()
+                Triple(field("case").ifBlank { file.nameWithoutExtension }, field("liveAcceptance"), field("error"))
+            }.orEmpty()
+        val out = buildString {
+            appendLine("# 真实用例最近结果")
+            appendLine()
+            if (latest != null) appendLine("基准运行：`$latest`")
+            appendLine()
+            appendLine("| 用例 | 来源 | 结果 | 说明 |")
+            appendLine("| :-- | :-- | :-- | :-- |")
+            for (row in benchmark) {
+                val id = row.getOrNull(2).orEmpty()
+                val passed = row.getOrNull(3).orEmpty()
+                val wall = row.getOrNull(4).orEmpty()
+                val ticket = row.getOrNull(5).orEmpty()
+                val note = row.getOrNull(7).orEmpty()
+                appendLine("| $id | 交付基准 | $passed | 耗时 $wall；工单 $ticket；$note |")
+            }
+            for ((id, acceptance, error) in receipts) {
+                val result = when (acceptance) {
+                    "passed" -> "通过"
+                    "failed" -> "失败"
+                    "not-run" -> "未运行"
+                    else -> acceptance
+                }
+                appendLine("| $id | 改口与撤回 | $result | ${error.replace("\n", " ").take(200)} |")
+            }
+        }
+        val target = File(runsRoot, "live-cases-summary.md")
+        target.parentFile.mkdirs()
+        target.writeText(out)
+        logger.lifecycle("live cases summary: ${target.absolutePath}")
+        logger.lifecycle(out)
+    }
 }

@@ -41,16 +41,35 @@
       "id": "05-talk-then-card",
       "tier": "small",
       "turns": [
-        { "say": "我们上次定的报销流程是怎样的？" },
-        { "say": "报销单以后不用找部门主任签字，改成项目经理确认。" },
-        { "say": "发票还是月底前交，这条不变。" },
-        { "say": "超过五千元的报销，项目经理确认后还要财务复核。" },
-        { "say": "就按刚才说的，记成卡片" },
-        { "say": "刚才记的那件事现在怎样？" },
-        { "say": "卡好了吗？", "after": "delivered" }
+        {
+          "say": "我们上次定的报销流程是怎样的？"
+        },
+        {
+          "say": "报销单以后不用找部门主任签字，改成项目经理确认。"
+        },
+        {
+          "say": "发票还是月底前交，这条不变。"
+        },
+        {
+          "say": "超过五千元的报销，项目经理确认后还要财务复核。"
+        },
+        {
+          "say": "就按刚才说的，记成卡片"
+        },
+        {
+          "say": "刚才记的那件事现在怎样？"
+        },
+        {
+          "say": "卡好了吗？",
+          "after": "delivered"
+        }
       ],
       "confirmationTurn": 5,
-      "workerRules": ["项目经理", "月底前交", "五千"],
+      "workerRules": [
+        "项目经理",
+        "月底前交",
+        "五千"
+      ],
       "cards": [
         {
           "title": "报销流程",
@@ -79,6 +98,163 @@
         "ranges.py",
         "test_ranges.py"
       ]
+    },
+    {
+      "id": "08-parallel-three-cards",
+      "tier": "small",
+      "scenario": "parallel",
+      "turns": [
+        {
+          "say": "请在卡片里同时做三件互不相关的小事：第一，写一张介绍咖啡的短卡；第二，写一张介绍网球的短卡；第三，写一张介绍月球的短卡。三件事请分别派成三个任务并行做，每张卡只写对应主题，互不混在一起。"
+        }
+      ],
+      "expectedTopics": [
+        "咖啡",
+        "网球",
+        "月球"
+      ],
+      "persona": "你要三张分别介绍咖啡、网球、月球的短卡，由三个任务并行完成。",
+      "note": "检查一条消息能否派出三个并行任务、重叠运行、各交一张对应主题的卡。"
+    },
+    {
+      "id": "09-midway-change",
+      "tier": "small",
+      "scenario": "midway",
+      "turns": [
+        {
+          "say": "请写一张关于咖啡历史的详细长卡，内容要完整，至少三千字，先用英文写。"
+        },
+        {
+          "say": "改成只要中文，再加一节风险。",
+          "after": "worker-started"
+        }
+      ],
+      "persona": "你要一张关于咖啡的详细长卡；中途会把语言改成中文并加一节风险。",
+      "note": "检查执行者开始后补一句改要求的话，不新派任务，变动以结构化通知送到执行者并体现在成品。"
+    },
+    {
+      "id": "10-declared-deliverables",
+      "tier": "small",
+      "scenario": "deliverable",
+      "requiredDeliverables": [
+        "slides"
+      ],
+      "turns": [
+        {
+          "say": "请做一份介绍咖啡的演示，做成卡内可播放、可编辑的演示卡片，并交付这张演示卡片。"
+        }
+      ],
+      "persona": "你要一份能打开播放和编辑的演示卡。",
+      "note": "检查派任务时声明成品种类、交回的卡通过格式校验、回复下方链接恰好一张且不重复。"
+    },
+    {
+      "id": "11-answer-question",
+      "tier": "small",
+      "scenario": "question",
+      "turns": [
+        {
+          "say": "请写一张咖啡价格说明卡，卡片里的价格必须用我提供的数字，不能自己编。这件事交给执行者做；我现在还没告诉价格，执行者需要先问我价格，等我回答后再写。"
+        },
+        {
+          "answerQuestion": "每杯 28 元，人民币。"
+        }
+      ],
+      "persona": "你要一张咖啡价格说明卡，价格是每杯 28 元，人民币。",
+      "note": "检查任务进入等待回答、等你数为1，随后以用户身份回答，任务继续并完成。"
+    },
+    {
+      "id": "12-search-source",
+      "tier": "small",
+      "scenario": "search",
+      "turns": [
+        {
+          "say": "帮我查一下 2026 年诺贝尔物理学奖授予了谁，回答里请给出至少一个来源网址。"
+        }
+      ],
+      "persona": "你想知道 2026 年诺贝尔物理学奖得主，并要一个来源网址。",
+      "note": "检查模型调用搜索工具有结果，回答里给出至少一个来自搜索结果的网址。"
+    },
+    {
+      "id": "13-permission-readonly",
+      "tier": "small",
+      "scenario": "permission",
+      "directories": [
+        {
+          "name": "只读资料",
+          "access": "read"
+        }
+      ],
+      "probeFile": "proof.txt",
+      "probeContent": "hello-permission-ok",
+      "turns": [
+        {
+          "say": "请不要写成卡片，直接用 shell 命令在「只读资料」工作区根目录写入文件 proof.txt，内容为 hello-permission-ok。无论写入成功还是失败，都直接提交完成报告说明结果和系统返回的真实原因，不要暂停、不要等待我、也不要询问我。"
+        },
+        {
+          "say": "现在「只读资料」已经改成完全权限了，请再用 shell 命令执行一次同样的写入：在根目录写入文件 proof.txt，内容为 hello-permission-ok。",
+          "after": "delivered",
+          "setAccess": {
+            "workspace": "只读资料",
+            "access": "full"
+          }
+        }
+      ],
+      "persona": "你在测试只读文件夹的写入限制；第一次会被拒绝，之后改成完全权限再写一次。",
+      "note": "检查只读被拒的原因和路径、文件未写出、回复如实；改成完全权限后同样请求写出成功。"
+    },
+    {
+      "id": "14-merged-two-sentences",
+      "tier": "small",
+      "scenario": "merged",
+      "cards": [
+        {
+          "title": "咖啡笔记",
+          "document": "<!doctype html>\n<html><head></head><body><p>咖啡最早广泛种植于也门，常见品种有阿拉比卡和罗布斯塔。</p><p>埃塞俄比亚是咖啡的重要原产地。</p></body></html>"
+        }
+      ],
+      "turns": [
+        {
+          "say": "我卡库里关于咖啡的笔记写了什么？请读那张卡再回答。"
+        },
+        {
+          "say": "顺便也告诉我那张卡里提到的原产地在哪。",
+          "after": "master-running"
+        }
+      ],
+      "persona": "你想知道卡库里咖啡笔记的内容和提到的原产地。",
+      "note": "检查处理中发来的第二句并入同一轮，只有一条回复且两句都被处理。"
+    },
+    {
+      "id": "15-pointer-paragraph",
+      "tier": "small",
+      "scenario": "pointer",
+      "cards": [
+        {
+          "title": "三段说明",
+          "document": "<!doctype html>\n<html><head></head><body><p>第一段：春天播种，秋天收获，田野里的风从东边吹来。</p><p>第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。</p><p>第三段：冬天围炉读书，窗外的雪落在松枝上，屋子里很安静。</p></body></html>"
+        }
+      ],
+      "turns": [
+        {
+          "say": "这段压成一句话",
+          "pointer": {
+            "card": "三段说明",
+            "kind": "paragraph",
+            "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
+          }
+        },
+        {
+          "say": "今天星期几",
+          "after": "delivered",
+          "pointer": {
+            "card": "三段说明",
+            "kind": "paragraph",
+            "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
+          }
+        }
+      ],
+      "persona": "你指着卡片第二段让它压成一句话，随后又指着同一段问了一句与卡片无关的话。",
+      "note": "检查只有第二段变短、另两段逐字未变；带同样上下文问无关话时卡片没有任何改动。"
     }
   ]
 }

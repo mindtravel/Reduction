@@ -8,7 +8,25 @@ import java.security.MessageDigest
 internal data class BenchmarkAttachment(val localPath: String, val sha256: String, val note: String)
 
 /** One thing the user says. Sent only after the previous turn's reply is saved in the conversation. */
-internal data class BenchmarkTurn(val say: String, val after: String? = null)
+internal data class BenchmarkTurn(
+    val say: String,
+    val after: String? = null,
+    /** Answer the ticket's waiting question through the conversation entry instead of a fixed sentence. */
+    val answerQuestion: String? = null,
+    /** What the pointer is over when this message is sent. */
+    val pointer: BenchmarkPointer? = null,
+    /** Change one authorized folder's permission before this turn is sent. */
+    val setAccess: BenchmarkDirectory? = null,
+)
+
+internal data class BenchmarkPointer(
+    val card: String,
+    val kind: String,
+    val text: String? = null,
+)
+
+/** A folder the case authorizes in its isolated profile. */
+internal data class BenchmarkDirectory(val name: String, val access: String)
 
 /** A card placed in the personal library before the first turn, so the assistant has something to read. */
 internal data class BenchmarkCardSeed(val title: String, val document: String)
@@ -41,6 +59,17 @@ internal data class BenchmarkCase(
      */
     val workerRules: List<String> = emptyList(),
     val requiredFiles: List<String> = emptyList(),
+    /** The live scenario that decides the extra hard checks; null keeps the original dialogue checks. */
+    val scenario: String? = null,
+    /** Folders this case authorizes in its isolated profile instead of the default Knowledge folder. */
+    val directories: List<BenchmarkDirectory> = emptyList(),
+    /** Kinds the task must declare when it is accepted, such as slides or paper. */
+    val requiredDeliverables: List<String> = emptyList(),
+    /** Distinct topics the cards of the parallel case must cover, one each. */
+    val expectedTopics: List<String> = emptyList(),
+    /** File a permission case tries to write, and the text it must contain once allowed. */
+    val probeFile: String? = null,
+    val probeContent: String = "",
     val note: String = "",
 ) {
     fun missingFiles(root: File) = requiredFiles.filterNot { name ->
@@ -73,8 +102,27 @@ internal object BenchmarkCases {
                 (0 until array.length()).map { turnIndex ->
                     val turn = array.getJSONObject(turnIndex)
                     val after = turn.optString("after").takeIf(String::isNotBlank)
-                    require(after == null || after == "delivered") { "${row.getString("id")} turn ${turnIndex + 1}: unknown after=$after" }
-                    BenchmarkTurn(turn.getString("say"), after)
+                    require(after == null || after in setOf("delivered", "worker-started", "master-running")) {
+                        "${row.getString("id")} turn ${turnIndex + 1}: unknown after=$after"
+                    }
+                    val answerQuestion = turn.optString("answerQuestion").takeIf(String::isNotBlank)
+                    val say = turn.optString("say")
+                    require(say.isNotBlank() || answerQuestion != null) {
+                        "${row.getString("id")} turn ${turnIndex + 1}: needs say or answerQuestion"
+                    }
+                    val pointer = turn.optJSONObject("pointer")?.let {
+                        require(it.keys().asSequence().all { key -> key in setOf("card", "kind", "text") }) {
+                            "${row.getString("id")} turn ${turnIndex + 1}: unknown pointer field"
+                        }
+                        BenchmarkPointer(it.getString("card"), it.getString("kind"), it.optString("text").takeIf(String::isNotBlank))
+                    }
+                    val setAccess = turn.optJSONObject("setAccess")?.let {
+                        require(it.keys().asSequence().all { key -> key in setOf("workspace", "access") }) {
+                            "${row.getString("id")} turn ${turnIndex + 1}: unknown setAccess field"
+                        }
+                        BenchmarkDirectory(it.getString("workspace"), it.getString("access"))
+                    }
+                    BenchmarkTurn(say, after, answerQuestion, pointer, setAccess)
                 }
             }.orEmpty()
             val cards = row.optJSONArray("cards")?.let { array ->
@@ -86,11 +134,25 @@ internal object BenchmarkCases {
             val workerRules = row.optJSONArray("workerRules")?.let { array ->
                 (0 until array.length()).map { array.getString(it) }
             }.orEmpty()
+            val directories = row.optJSONArray("directories")?.let { array ->
+                (0 until array.length()).map { index ->
+                    val item = array.getJSONObject(index)
+                    val access = item.getString("access")
+                    require(access in setOf("read", "write", "full")) { "${row.getString("id")}: unknown access=$access" }
+                    BenchmarkDirectory(item.getString("name"), access)
+                }
+            }.orEmpty()
+            val requiredDeliverables = row.optJSONArray("requiredDeliverables")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            }.orEmpty()
+            val expectedTopics = row.optJSONArray("expectedTopics")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            }.orEmpty()
             val request = row.opt("request") as? String
             val confirmationTurn = row.optInt("confirmationTurn", 0)
             require(turns.isEmpty() || request.isNullOrBlank()) { "${row.getString("id")}: use either request or turns, not both" }
             require(turns.isNotEmpty() || !request.isNullOrBlank()) { "${row.getString("id")}: needs a request or turns" }
-            require(turns.isEmpty() || confirmationTurn in 1..turns.size) {
+            require(turns.isEmpty() || confirmationTurn == 0 || confirmationTurn in 1..turns.size) {
                 "${row.getString("id")}: confirmationTurn $confirmationTurn must name a turn 1..${turns.size}"
             }
             BenchmarkCase(
@@ -112,6 +174,12 @@ internal object BenchmarkCases {
                         require(name.matches(Regex("[A-Za-z0-9_-]+[.][A-Za-z0-9]+"))) { "Expected a root file name" }
                     } }
                 },
+                scenario = row.optString("scenario").takeIf(String::isNotBlank),
+                directories = directories,
+                requiredDeliverables = requiredDeliverables,
+                expectedTopics = expectedTopics,
+                probeFile = row.optString("probeFile").takeIf(String::isNotBlank),
+                probeContent = row.optString("probeContent"),
                 note = row.optString("note"),
             )
         }
