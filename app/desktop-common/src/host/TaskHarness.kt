@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CompletableFuture
 
 /** Operations shared by paired devices, workspace clients and delivery services. */
 interface TaskHarness : AutoCloseable {
@@ -45,5 +46,8 @@ interface TaskHarness : AutoCloseable {
     fun conversation(): ChatEngine? = null
     /** Effective local selections for settings. Never expose paths, prompts or account data. */
     fun agentConfiguration(): JSONObject = JSONObject()
-    fun refreshModelCatalog() = Unit
+    /** Resolves after the local model catalog finished one bounded discovery. */
+    fun refreshModelCatalog(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+    /** Save the semantic role -> provider/model choices for this workspace and read them back. */
+    fun saveRoleModels(request: JSONObject): JSONObject = error("当前工作区不支持保存角色模型")
 }

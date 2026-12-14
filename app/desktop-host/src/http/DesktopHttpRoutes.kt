@@ -92,6 +92,7 @@ internal class DesktopHttpRoutes(
     private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>,
     private val firstPaint: () -> Unit,
     private val taskHarnessSettings: (JSONObject) -> JSONObject,
+    private val saveRoleModels: (JSONObject) -> JSONObject,
     private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
 ) {
     private val accountHandler get() = accountProvider()
@@ -160,6 +161,18 @@ internal class DesktopHttpRoutes(
             if (bytes.size > 1024) return replyJson(exchange, 413, "{}")
             return try {
                 replyJson(exchange, 200, taskHarnessSettings(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
+            } catch (error: Exception) {
+                replyJson(exchange, 400, JSONObject().put("error", error.message ?: error.javaClass.simpleName).toString())
+            }
+        }
+        if (path == "/task-harness/models") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            val bytes = exchange.requestBody.readNBytes(65537)
+            if (bytes.size > 65536) return replyJson(exchange, 413, "{}")
+            return try {
+                replyJson(exchange, 200, saveRoleModels(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
             } catch (error: Exception) {
                 replyJson(exchange, 400, JSONObject().put("error", error.message ?: error.javaClass.simpleName).toString())
             }

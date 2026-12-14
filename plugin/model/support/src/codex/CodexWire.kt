@@ -5,6 +5,8 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.model.CodexSubscription
+import com.mindtravel.reduction.runtime.model.DiscoveredModels
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,9 +91,16 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
         return rows
     }
 
-    fun discover(): Pair<CodexSubscription.Status,Map<String,ModelCapabilities>> {
-        val status = CodexSubscription.exchange(input,output,experimental=true)
-        return status to if (status == CodexSubscription.Status.Ready) models() else emptyMap()
+    fun discover(): DiscoveredModels {
+        val identity = CodexSubscription.identity(input,output,experimental=true)
+        val login = when (identity.status) {
+            CodexSubscription.Status.Ready -> "ready"
+            CodexSubscription.Status.WrongAuth -> "wrong_auth"
+            CodexSubscription.Status.SignedOut -> "signed_out"
+            CodexSubscription.Status.Unavailable -> "unknown"
+        }
+        val rows = if (identity.status == CodexSubscription.Status.Ready) models() else emptyMap()
+        return DiscoveredModels(login,rows,identity.account,identity.version)
     }
 
     /** Attachments refer to 1-based native inputs following the single transcript item. */
@@ -131,10 +140,6 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
         check(model=="default" || thread.optString("model")==model) { "Codex 未使用指定模型" }
         val sandbox=thread.getJSONObject("sandbox")
         check(sandbox.getString("type")=="readOnly" && (!sandbox.has("networkAccess") || sandbox.get("networkAccess")==false))
-        if (request!=null && request.messages.any { it.images.isNotEmpty() }) {
-            val actual=thread.getString("model")
-            (models(includeHidden=true)[actual] ?: ModelCapabilities.unknown).check(request)
-        }
         val identity=thread.getJSONObject("thread")
         check(identity.opt("ephemeral") != false)
         // Recheck after thread startup and before disclosing any conversation content.
@@ -143,9 +148,9 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
         return identity.getString("id").also { check(it.isNotBlank()) }
     }
 
-    fun run(request: ModelInput, model: String = "default"): List<ChatStreamEvent> {
+    fun run(request: ModelInput, capabilities: ModelCapabilities, model: String = "default"): List<ChatStreamEvent> {
         request.cancellation.ensureActive()
-        ModelCapabilities.host.check(request)
+        capabilities.check(request)
         val threadId=prepareThread(model,request)
         val parts=encode(request)
         request.cancellation.ensureActive()

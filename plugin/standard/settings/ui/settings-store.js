@@ -82,50 +82,21 @@ export function resolveModelSettingsConflict(role,candidateId,context) {
   }catch{return settingsFailure();}
 }
 
-/** Apply only the role selection, through the existing workspace settings API. */
+/** Save the semantic role choices through the workspace model API and read the effect back. */
 export async function saveTaskModels(configuration,changes) {
-  async function post(path,body) {
-    const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Reduction':'1'},
-      body:JSON.stringify(body),cache:'no-store'});
-    if(!response.ok)throw Error();
-    return response.json();
-  }
-  const {workspace,roles}=configuration;
-  async function panel(path,edit) {
-    const reply=await post('/chief/panel',{...workspace,path,method:edit?'PUT':'GET',
-      ...(edit?{body:JSON.stringify(edit)}:{})});
-    if(reply.status!==200)throw Error();
-    return JSON.parse(reply.body);
-  }
+  const {workspace,models}=configuration;
   if(!workspace?.workspaceBinding)throw Error();
-  const {blocks}=await panel('settings');
-  const plan=Object.entries(changes).map(([role,change])=>{
-    const name=role==='assistant'?'eval':'executor';
-    const {revision,value}=blocks[name];
+  const semantic={project:workspace.project,workspaceId:workspace.workspaceId,
+    workspaceBinding:workspace.workspaceBinding,changes:{}};
+  for(const [role,change] of Object.entries(changes)){
     const model=change.selection;
-    if(roles[role].locked||revision!==change.revision||workspace.workspaceBinding!==change.workspaceBinding)throw Error();
-    if(model&&!configuration.models?.some(entry=>
-      entry.installed&&entry.provider===model.provider&&entry.model===model.model))throw Error();
-    return {path:'settings/'+name,role,revision,value,model};
-  });
-  const applied=[];
-  try {
-    for(const {path,role,revision,value,model} of plan){
-      const saved=await panel(path,{revision,value:{...value,model}});
-      if(!saved.saved||!Number.isSafeInteger(saved.revision))throw Error();
-      applied.push({path,role,value,model,revision:saved.revision});
-    }
-    const {configuration:actual}=await post('/task-harness',{});
-    if(actual?.workspace?.workspaceBinding!==workspace.workspaceBinding)throw Error();
-    for(const {role,model,revision} of applied){
-      const current=actual.roles[role];
-      if(!current||current.revision!==revision||current.override!==!!model||model&&
-        (current.provider!==model.provider||current.model!==model.model||!current.configured))throw Error();
-    }
-    return actual;
-  } catch(error) {
-    // Each undo uses the saved revision. Never roll back a newer edit.
-    for(const {path,value,revision} of applied.reverse())await panel(path,{value,revision}).catch(()=>{});
-    throw error;
+    if(model&&!models?.some(entry=>entry.installed&&entry.provider===model.provider&&entry.model===model.model))throw Error();
+    semantic.changes[role]={revision:change.revision,
+      selection:model?{provider:model.provider,model:model.model}:null};
   }
+  const response=await fetch('/task-harness/models',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Reduction':'1'},
+    body:JSON.stringify(semantic),cache:'no-store'});
+  if(!response.ok)throw Error();
+  return response.json();
 }

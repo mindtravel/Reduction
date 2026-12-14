@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
+import com.mindtravel.reduction.runtime.model.TaskModelRoles
 import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -481,21 +482,8 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
 
     /** Read the task store outside the phone grant lock, then recheck the grant before disclosing.
      * Display-only. This directory never authorizes phone model forwarding. */
-    private fun taskModelCatalog(): JSONObject? {
-        val roles = try { taskRoles() } catch (_: Exception) { null } ?: return null
-        val visible = JSONObject()
-        val identifier = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,119}(?:/[A-Za-z0-9_.-]{1,100})?")
-        for (name in listOf("assistant","worker")) {
-            val role = roles.optJSONObject(name) ?: continue
-            val provider = (role.opt("provider") as? String)?.takeIf(identifier::matches) ?: continue
-            val model = (role.opt("model") as? String)?.takeIf(identifier::matches) ?: continue
-            val view = JSONObject().put("provider",provider).put("model",model)
-                .put("configured",role.opt("configured")==true).putOpt("revision",role.opt("revision") as? Number)
-            role.optJSONObject("capabilities")?.let { view.put("capabilities",ModelCapabilities.publicView(it)) }
-            visible.put(name,view)
-        }
-        return visible
-    }
+    private fun taskModelCatalog(): JSONObject? =
+        TaskModelRoles.parse(try { taskRoles() } catch (_: Exception) { null })
 
     private fun apiModelCatalog(): JSONObject {
         val result = JSONObject()
@@ -504,7 +492,8 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         for (role in PairedModelRole.entries) {
             val selected = role.select(roles)
             if (com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(selected).canServePaired)
-                result.put(role.wire,JSONObject().put("profile",selected.plugin).put("model",selected.model()))
+                result.put(role.wire,JSONObject().put("profile",selected.plugin).put("model",selected.model())
+                    .put("capabilities",ModelCapabilities.resolve(selected.plugin,selected.model(),selected.api()?.baseUrl.orEmpty()).toJson()))
         }
         return result
     }

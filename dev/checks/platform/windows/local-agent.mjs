@@ -18,8 +18,12 @@ using System;
 using System.IO;
 class Fixture {
     static int Main(string[] args) {
-        if (String.Join(" ",args) == "login status") {
-            Console.Error.WriteLine("Logged in using ChatGPT");
+        if (args.Length >= 2 && args[0] == "app-server") {
+            Console.In.ReadLine();
+            Console.Out.WriteLine("{\"id\":1,\"result\":{\"userAgent\":\"fixture-1\"}}");
+            Console.In.ReadLine();
+            Console.In.ReadLine();
+            Console.Out.WriteLine("{\"id\":2,\"result\":{\"account\":{\"type\":\"chatgpt\"}}}");
             return 0;
         }
         if (args.Length != 5 || args[4] != "repair sum" || !File.Exists("sum.cjs")) return 1;

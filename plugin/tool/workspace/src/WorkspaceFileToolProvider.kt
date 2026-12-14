@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
+import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 import java.io.File
 import org.json.JSONObject
@@ -58,7 +59,7 @@ class WorkspaceFileToolProvider(
         val binding = context.binding
         val grant = binding.ticketGrant
         val local = if (binding.main || sandbox == null || grant == null ||
-            binding.project != System.getenv("REDUCTION_LOCAL_AGENT_PROJECT")) null else {
+            !LocalAgentEnvironment.enabled(binding.project)) null else {
             val draft = binding.executionDirectory.canonicalFile
             val access = WorkspaceCommandAccess(listOf(WorkspaceCommandMount(draft,true)),emptyList()) {
                 binding.checkActive()

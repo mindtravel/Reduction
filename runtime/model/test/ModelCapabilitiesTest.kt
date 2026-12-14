@@ -4,13 +4,14 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 import java.util.concurrent.Executor
 
 class ModelCapabilitiesTest {
     @Test fun publicChoicesAndAdmissionUseTheSameSnapshot() {
-        var now=0L
         var probes=0
         var fail=false
+        var program="v1"
         val access=object: LocalModelAccess {
             override val provider="local"
             override val name="test"
@@ -18,27 +19,29 @@ class ModelCapabilitiesTest {
             override val locked=false
             override val installed=true
             override val unavailable="offline"
-            override fun open(model:String):ModelSession=error("discovery must not open a turn")
+            override val programKey get()=program
+            override fun open(model:String, capabilities:ModelCapabilities):ModelSession=error("discovery must not open a turn")
             override fun validate(model:String,effort:String?)=Unit
             override fun discover(signal:CancelSignal):DiscoveredModels {
                 probes++
                 if (fail) error("temporary error")
                 return DiscoveredModels("ready",mapOf("writer" to ModelCapabilities.received(listOf("text"),"discovered"),
-                    "reader" to ModelCapabilities.received(listOf("text","image","audio"),"discovered")))
+                    "reader" to ModelCapabilities.received(listOf("text","image","audio"),"discovered")),"account-a","codex-1.2")
             }
         }
-        val catalog=LocalModelCatalog(access){ now }
+        val catalog=LocalModelCatalog(access)
         val queue=mutableListOf<Runnable>()
         val executor=Executor { queue.add(it) }
         fun refresh()=catalog.refresh(executor,CancelSignal())
         assertEquals("unknown",catalog.choices().getJSONObject(0).getString("login"))
         assertEquals(0,probes)
-        repeat(30){refresh()}
+        val first=refresh()
+        assertSame(first,refresh())
         assertTrue(catalog.refreshing)
         queue.removeAt(0).run()
-        assertTrue(queue.isEmpty())
-        repeat(30){refresh()}
-        assertTrue(queue.isEmpty())
+        assertTrue(first.isDone)
+        assertFalse(catalog.refreshing)
+        assertTrue(catalog.cacheKey.contains("account-a") && catalog.cacheKey.contains("codex-1.2") && catalog.cacheKey.contains("v1"))
         val options=catalog.choices()
         assertEquals(2,options.length())
         assertEquals("reader",options.getJSONObject(0).getString("model"))
@@ -51,14 +54,56 @@ class ModelCapabilitiesTest {
             assertFalse(ModelContent.AUDIO in caps.inputs)
             assertThrows(ModelFailure::class.java){caps.check(photo.copy(requiredOutput=ModelContent.IMAGE))}
         }
-        now+=20_000_000_000
+        program="v2"
+        assertEquals(ModelCapabilities.unknown,catalog.capabilities("reader"))
+        val changed=refresh()
+        queue.removeAt(0).run()
+        assertTrue(changed.isDone)
+        assertTrue(catalog.cacheKey.contains("v2"))
+        assertTrue(ModelContent.IMAGE in catalog.capabilities("reader").inputs)
         fail=true
-        refresh()
+        val retry=refresh()
         queue.single().run()
-        assertEquals(2,probes)
+        assertTrue(retry.isDone)
+        assertEquals(3,probes)
         assertFalse(catalog.refreshing)
-        assertEquals("unknown",catalog.choices().getJSONObject(0).getString("login"))
-        assertThrows(ModelFailure::class.java){catalog.capabilities("reader").check(photo)}
+        assertEquals("ready",catalog.choices().getJSONObject(0).getString("login"))
+        assertTrue(ModelContent.IMAGE in catalog.capabilities("reader").inputs)
+    }
+    @Test fun singleResolverDefinesPresetAndDiscoveredCapabilities() {
+        val model="deepseek-flash"
+        val endpoint="https://api.deepseek.com"
+        val resolved=ModelCapabilities.resolve("deepseek",model,endpoint)
+        assertTrue(ModelContent.IMAGE in resolved.inputs)
+        assertEquals(resolved,ModelSelections.capabilities("deepseek",model,endpoint))
+        assertEquals(ModelCapabilities.unknown,ModelCapabilities.resolve("deepseek","other",endpoint))
+        assertEquals(ModelCapabilities.unknown,ModelCapabilities.resolve("deepseek",model,"https://example.invalid"))
+        val local=ModelCapabilities.received(listOf("text","audio","image"),"discovered")
+        val merged=ModelCapabilities.resolve("local",model,"",local)
+        assertEquals(setOf(ModelContent.TEXT,ModelContent.IMAGE),merged.inputs)
+        assertEquals(setOf(ModelContent.TEXT),merged.outputs)
+        val projected=ModelCapabilities.publicView(JSONObject().put("inputs",org.json.JSONArray(listOf("text","audio","image")))
+            .put("outputs",org.json.JSONArray(listOf("text","image"))).put("tools",true).put("source","discovered"))
+        assertEquals(merged.toJson().toString(),projected.toString())
+    }
+    @Test fun taskModelRolesFilterAndRedactInOnePlace() {
+        val raw=JSONObject()
+            .put("privateRole",JSONObject().put("provider","deepseek").put("model","secret"))
+            .put("assistant",JSONObject().put("provider","fixture").put("model","assistant-model")
+                .put("configured",true).put("revision",9).put("credential","private")
+                .put("capabilities",JSONObject().put("inputs",org.json.JSONArray(listOf("text","image","private")))
+                    .put("outputs",org.json.JSONArray(listOf("text","image"))).put("tools",true).put("source","discovered").put("path","private")))
+            .put("worker",JSONObject().put("provider","fixture").put("model","bad/model/with/slashes")
+                .put("configured",true))
+        val parsed=requireNotNull(TaskModelRoles.parse(raw))
+        assertEquals(setOf("assistant"),parsed.keySet())
+        val assistant=parsed.getJSONObject("assistant")
+        assertEquals(setOf("provider","model","configured","revision","capabilities"),assistant.keySet())
+        assertEquals(2,assistant.getJSONObject("capabilities").getJSONArray("inputs").length())
+        assertEquals(1,assistant.getJSONObject("capabilities").getJSONArray("outputs").length())
+        assertFalse(parsed.toString().contains("private"))
+        assertEquals(parsed.toString(),TaskModelRoles.parse(parsed).toString())
+        assertNull(TaskModelRoles.parse(null))
     }
     @Test fun officialCapabilityCannotLeakToAnUnrelatedEndpointOrModel() {
         val model="deepseek-flash"

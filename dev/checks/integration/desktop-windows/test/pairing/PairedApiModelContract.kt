@@ -125,7 +125,10 @@ internal fun verifyPairedApiModels(temp: File) {
             .put("credential",sender)).getJSONObject("apiModels")
         check(publicCatalog.keySet() == setOf("assistant","orchestrator") && publicCatalog.keySet().all {
             val entry = publicCatalog.getJSONObject(it)
-            entry.keySet() == setOf("profile","model") && entry.getString("model") == "fixture" && entry.getString("profile") == "deepseek"
+            val caps = entry.getJSONObject("capabilities")
+            entry.keySet() == setOf("profile","model","capabilities") && entry.getString("model") == "fixture" &&
+                entry.getString("profile") == "deepseek" && caps.getString("source") == "unknown" &&
+                caps.getJSONArray("inputs").toList() == listOf("text") && caps.getJSONArray("outputs").toList() == listOf("text")
         })
         check(send(start(sample),"c".repeat(64)).has("error"))
         for (body in listOf(inference("worker","rejected"),inference("orchestrator","rejected").put("model","other"),
@@ -142,7 +145,7 @@ internal fun verifyPairedApiModels(temp: File) {
         check(seen.isEmpty())
 
         var lastModelRequestBytes = 0
-        fun client(role:PairedModelRole) = PairedApiModel(role,"deepseek","fixture").gateway { bytes, _:CancelSignal, _, emit ->
+        fun client(role:PairedModelRole) = PairedApiModel(role,"deepseek","fixture",com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown).gateway { bytes, _:CancelSignal, _, emit ->
             val id=UUID.randomUUID().toString()
             val request=start(JSONObject(String(bytes,Charsets.UTF_8)),id)
             lastModelRequestBytes = request.toString().toByteArray(Charsets.UTF_8).size

@@ -326,12 +326,17 @@ class Desktop(
             "The desktop has one workspace harness"
         }
         val current = workspacesOwner.currentOrNull()
-        current?.refreshModelCatalog()
+        current?.refreshModelCatalog()?.get(15, java.util.concurrent.TimeUnit.SECONDS)
         return JSONObject().put("kind", WORKSPACE_HARNESS)
             .put("configuration",current?.agentConfiguration())
             .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", harnessLabel(WORKSPACE_HARNESS))))
             .put("active", if (current == null) JSONObject.NULL else WORKSPACE_HARNESS)
     }
+
+    /** The label names the harness actually selected, not whichever one used to be the default. */
+    private fun saveRoleModels(args: JSONObject): JSONObject =
+        (workspacesOwner.currentOrNull()?.saveRoleModels(args)
+            ?: error("当前工作区尚未启动"))
 
     /** The label names the harness actually selected, not whichever one used to be the default. */
     private fun harnessLabel(id: String): String = when (id) {
@@ -760,7 +765,7 @@ class Desktop(
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
-            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, asrReady = ::asrReady
+            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = ::saveRoleModels, asrReady = ::asrReady
         )
     }
 

@@ -11,17 +11,17 @@ const {machine,location}=await readDocumentedMachine(join(root,'docs/plugin/harn
     LT04:'运行环境检查通过',LT05:'账号或环境检查未通过',LT06:'工具返回待验收结果',LT07:'工具没有交付'
   }});
 const rows=JSON.parse(await readFile(join(root,'plugin/tool/workspace/build/local-agent-tool.json'),'utf8'));
-const traces=rows.map(({listed,calls,review})=>{
+const traces=rows.map(({listed,calls,review,checked,reason})=>{
   if(!listed){
     assert.equal(calls,0,location('LT01'));
     return [{event:'LT01',state:'Hidden'}];
   }
   const trace=[{event:'LT02',state:'Listed'}];
-  if(calls<2){
+  if(!checked){
     assert(!review,location('LT05'));
-    trace.push({event:calls?'LT05':'LT03',state:'Denied'});
+    trace.push({event:reason==='account'?'LT05':'LT03',state:'Denied'});
   }else{
-    assert.equal(calls,2,location('LT04'));
+    assert(calls>0,location('LT04'));
     trace.push({event:'LT04',state:'Checked'},{event:review?'LT06':'LT07',state:review?'Review':'Failed'});
   }
   return trace;

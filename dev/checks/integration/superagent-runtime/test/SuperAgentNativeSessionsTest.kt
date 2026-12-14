@@ -482,7 +482,7 @@ class SuperAgentNativeSessionsTest {
         server.start()
         try {
             f.factory={CompletionsModelSession(ModelBinding("deepseek","fixture","local-only"),
-                ModelHttp(baseUrl="http://127.0.0.1:${server.address.port}",optionalKey=true),"")}
+                ModelHttp(baseUrl="http://127.0.0.1:${server.address.port}",optionalKey=true),"", capabilities = com.mindtravel.reduction.runtime.model.ModelCapabilities.host)}
             f.send();f.idle()
             assertTrue(f.errors.toString(),f.errors.isEmpty());assertEquals(2,requests.size)
             assertEquals("write\n",File(f.root,"work.txt").readText());assertEquals("File verified",f.sessions.lastAssistantText(info.id))

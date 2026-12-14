@@ -21,7 +21,7 @@ try {
       getAppInfo:()=>'', pcConnected:()=>true, requestMicPermission:()=>{}};
   },{settings:JSON.stringify(previewSettings()),activity:previewTaskActivity()});
   let model='gpt-6.3-astra',enabled=false,fail=false,revision=5;
-  let login='ready',harnessReads=0,refreshing=true,workerFails=false;
+  let login='ready',harnessReads=0,workerFails=false;
   const capabilities={inputs:['text','image'],outputs:['text'],tools:true,source:'fixture'};
   const models=['gpt-6.3-astra','another-model'].map((model,index)=>({
     provider:'fixture',name:'自定义助手',model,installed:true,
@@ -31,43 +31,38 @@ try {
   await page.route('**/chief/voice-service-settings',r=>r.fulfill({json:{
     ok:true,service:'separate',revision:0,doubaoVoice:'',doubaoCredentialSet:false
   }}));
-  await page.route('**/chief/panel',r=>{
+  const configuration=()=>{
+    const shared={provider:'deepseek',model:'deepseek-flash',override:false,configured:true,revision:5,
+      capabilities:{...capabilities,inputs:['text','audio']}};
+    const profile=model?{provider:'fixture',override:true,model,configured:true,revision,
+      capabilities:models.find(item=>item.model===model).capabilities}:{...shared,revision};
+    return {workspace,models:models.map(item=>({...item,login})),
+      roles:{assistant:profile,worker:revision===5?profile:shared},tools:[
+      {id:'example',name:'自定义助手',provider:'fixture',defaultModel:'never-use-tool-default',installed:true,enabled:false},
+      {id:'extra',name:'另一个程序',installed:true,enabled}
+    ]};
+  };
+  await page.route('**/task-harness/models',r=>{
     const req=r.request().postDataJSON();
     assert.equal(req.workspaceBinding,workspace.workspaceBinding);
     assert.equal(req.workspaceId,workspace.workspaceId);
-    const reply=body=>r.fulfill({json:{status:200,body:JSON.stringify(body)}});
-    if(req.method==='GET')return reply({blocks:{
-      eval:{revision,value:{mode:'observe',model:model?{provider:'fixture',model}:null}},
-      executor:{revision:5,value:{maxWorkers:2}}
-    }});
-    if(req.path==='settings/executor'){
-      assert(workerFails);
-      assert.equal(JSON.parse(req.body).value.maxWorkers,2);
-      return r.fulfill({json:{status:409,body:'{}'}});
+    assert.equal(req.project,workspace.project);
+    const previous=model;
+    for(const role of ['assistant','worker']){
+      const change=req.changes?.[role];
+      if(!change)continue;
+      if(role==='worker'&&workerFails){model=previous;return r.fulfill({status:409,body:'{"error":"conflict"}'});}
+      if(change.revision!==(role==='worker'?5:revision))return r.fulfill({status:409,body:'{"error":"conflict"}'});
+      if(role==='assistant'){model=change.selection?.model||'';revision++;}
     }
-    assert.equal(req.path,'settings/eval');
-    const edit=JSON.parse(req.body);
-    assert.equal(edit.value.mode,'observe');
-    assert.equal(edit.revision,revision);
-    model=edit.value.model?.model||'';
-    return reply({saved:true,revision:++revision});
+    return r.fulfill({json:configuration()});
   });
   await page.route('**/tool-plugins',r=>r.fulfill({json:{plugins:[]}}));
   await page.route('**/task-harness',r=>{
     harnessReads++;
     if(fail)return r.fulfill({status:503,body:'{}'});
-    const shared={provider:'deepseek',model:'deepseek-flash',override:false,configured:true,revision:5,
-      capabilities:{...capabilities,inputs:['text','audio']}};
-    const profile=model?{provider:'fixture',override:true,model,configured:true,revision,
-      capabilities:models.find(item=>item.model===model).capabilities}:{...shared,revision};
-    const pending=refreshing;
-    refreshing=false;
     return r.fulfill({json:{kind:'selected',active:'selected',providers:[{id:'selected',label:'当前任务'}],
-      configuration:{workspace,refreshing:pending,models:pending?[]:models.map(item=>({...item,login})),
-        roles:{assistant:profile,worker:revision===5?profile:shared},tools:[
-        {id:'example',name:'自定义助手',provider:'fixture',defaultModel:'never-use-tool-default',installed:true,enabled:false},
-        {id:'extra',name:'另一个程序',installed:true,enabled}
-      ]}}});
+      configuration:configuration()}});
   });
   await page.goto(preview.origin,{waitUntil:'networkidle'});
   await page.click('#settingsBtn');
@@ -78,7 +73,7 @@ try {
   const select=page.locator('#assistantProfile');
   const info=page.locator('[data-model-role="assistant"] [data-model-capabilities]');
   await info.filter({hasText:'已登录'}).waitFor({state:'attached'});
-  assert(harnessReads>=2);
+  assert(harnessReads>=1);
   assert.match(await info.textContent(),/输入.*文字.*图片.*输出.*文字.*工具/);
   assert.doesNotMatch(await info.textContent(),/输出.*图片/);
   assert.doesNotMatch(await select.textContent(),/never-use-tool-default/);

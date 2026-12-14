@@ -27,7 +27,12 @@ enum class PairedModelRole(val wire: String) {
 }
 
 /** The phone forwards opaque continuation envelopes; the desktop owns credentials and provider rules. */
-data class PairedApiModel(val role: PairedModelRole, val plugin: String, val model: String) {
+data class PairedApiModel(
+    val role: PairedModelRole,
+    val plugin: String,
+    val model: String,
+    val capabilities: ModelCapabilities
+) {
     fun gateway(exchange: (ByteArray, CancelSignal, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, (String) -> Unit) -> String): ChatGateway =
         object : ModelSessionGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)
@@ -42,7 +47,7 @@ data class PairedApiModel(val role: PairedModelRole, val plugin: String, val mod
                     }
                     override fun negotiate(input: ModelInput): ModelPlan {
                         checkOpen()
-                        ModelCapabilities.host.check(input)
+                        capabilities.check(input)
                         if (input.requirement == ToolRequirement.REQUIRED && input.tools.isEmpty())
                             throw ModelFailure(ModelFailureKind.INVALID_INPUT, "必需工具调用没有声明工具")
                         if (input.requirement != ToolRequirement.NONE) input.tools.forEach {
