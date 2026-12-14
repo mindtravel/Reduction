@@ -443,6 +443,29 @@ internal static class WorkspaceCommand {
         return String.Equals(p, r, StringComparison.OrdinalIgnoreCase) ||
             p.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
     }
+    // Application-owned paths live outside every ticket's reach: only SYSTEM and the current
+    // user with the LOCAL logon group (which the workspace restricted token disables) may open
+    // them. The protected DACL keeps existing non-sandbox user folders untouched elsewhere.
+    static void ProtectPrivate(string path) {
+        bool directory = Directory.Exists(path);
+        if (!directory && !File.Exists(path)) return;
+        string user = WindowsIdentity.GetCurrent().User.Value;
+        string flags = directory ? "OICI" : "";
+        string desired = "D:P(A;" + flags + ";FA;;;SY)(XA;" + flags + ";FA;;;" + user + ";(Member_of {SID(S-1-2-0)}))";
+        if (directory) {
+            var security = DirectoryAcl(path);
+            if (security.AreAccessRulesProtected &&
+                security.GetSecurityDescriptorSddlForm(AccessControlSections.Access).Contains("(Member_of {SID(S-1-2-0)})")) return;
+            security.SetSecurityDescriptorSddlForm(desired, AccessControlSections.Access);
+            SaveDirectoryAcl(path, security);
+        } else {
+            var security = FileAcl(path);
+            if (security.AreAccessRulesProtected &&
+                security.GetSecurityDescriptorSddlForm(AccessControlSections.Access).Contains("(Member_of {SID(S-1-2-0)})")) return;
+            security.SetSecurityDescriptorSddlForm(desired, AccessControlSections.Access);
+            SaveFileAcl(path, security);
+        }
+    }
     static List<Block> ApplyAccess(Dictionary<string,int> roots, HashSet<string> holes, List<Block> previousBlocks) {
         // One writable root keeps one inheritable Modify entry; a read-only root keeps none.
         // The root is never downgraded, so files and folders created below it inherit the SID.
@@ -452,17 +475,9 @@ internal static class WorkspaceCommand {
             if (roots[root] >= 3) EnsureRule(root, sid, AccessControlType.Allow);
             else Revoke(root, sid);
         }
-        // Shield only the application's own directories that sit inside a writable root: keep
-        // every existing rule, stop inheritance, and remove that root's SID. User folders keep
-        // whatever permission structure they already had.
-        foreach (string hole in holes.Where(Directory.Exists)
-                     .OrderByDescending(p => p.Split('\\').Length)) {
-            string owner = roots.Where(row => row.Value >= 3 && Within(hole, row.Key))
-                .OrderByDescending(row => row.Key.Split('\\').Length)
-                .Select(row => row.Key).FirstOrDefault();
-            if (owner == null || String.Equals(hole, owner, StringComparison.OrdinalIgnoreCase)) continue;
-            EnsureRule(hole, SidFor(owner), AccessControlType.Deny, protect: true);
-        }
+        // The shared protected-root list is the same on both platforms. Mask every application
+        // path from the restricted token; a writable root may not be hidden by its own ancestor.
+        foreach (string hole in holes.OrderBy(p => p.Split('\\').Length)) ProtectPrivate(hole);
         // A folder the person registered as read-only inside a writable root would otherwise be
         // writable through the parent's inherited SID. Keep every inherited rule as it is and add
         // one explicit write deny for each writable ancestor's SID; reads are unaffected because

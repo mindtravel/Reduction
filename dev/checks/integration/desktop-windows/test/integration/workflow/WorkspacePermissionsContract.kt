@@ -63,7 +63,7 @@ internal fun verifyWorkspacePermissions(temp: File) {
     fun ticketRoots(names: List<String>): List<Pair<java.nio.file.Path, Boolean>> {
         val authorized = dirs.map { WorkspaceShellMount(File(it.path).toPath(), it.access, it.protectGit, name = it.projectId) }
         val layout = ticketWorkspaceLayout(names, authorized,
-            ShellWorkspace("/workspace", project.canonicalFile.toPath(), com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.READ))
+            ShellWorkspace(project.canonicalFile.toPath(), com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.READ))
         return (listOf(layout.workspace) + layout.also).map { it.source to it.writable }
     }
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", project, { settings }, mounts, listOf(privateDir),

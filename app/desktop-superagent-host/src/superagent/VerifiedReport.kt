@@ -37,9 +37,9 @@ internal class ReportDeliverables(
             when (kind) {
                 FILE -> {
                     if (!access.writable) refuse("这个工作区只读，文件不会出现在工作区文件夹里；把成果写成草稿目录里的文件，改用 attachment 声明")
-                    val file = inside(File(access.root), name.removePrefix("/workspace/"))
+                    val file = inside(File(access.root), name)
                         ?: refuse("路径必须是工作区文件夹内的相对路径")
-                    if (!file.isFile) refuse("工作区文件夹里没有这个文件。成果要写在工作区文件夹（/workspace）里，写在别处的先移过来再报告")
+                    if (!file.isFile) refuse("工作区文件夹里没有这个文件。成果要写在工作区文件夹里，写在别处的先移过来再报告")
                     if (file.length() == 0L) refuse("文件是空的")
                     Verified(FILE, File(access.root).toPath().relativize(file.toPath()).joinToString("/"), file.length(), digest(file))
                 }
@@ -153,7 +153,7 @@ internal class VerifiedReportTools(
             "something handed to another workspace with send_request is that workspace's to report, so do not wait for it.")
         function.getJSONObject("parameters").getJSONObject("properties").put("deliverables", JSONObject().put("type", "array").put("maxItems", 16)
             .put("description", "Required with state=ready; [] when the answer is the summary text alone. " +
-                "file: a path inside the workspace folder (/workspace). card: the complete card name. " +
+                "file: a path inside the workspace folder. card: the complete card name. " +
                 "attachment: any file in the ticket's draft directory, for a workspace whose folder is read-only; " +
                 "its type and size do not matter, and the report lists it by name and size instead of inlining it.")
             .put("items", JSONObject().put("type", "object").put("additionalProperties", false)

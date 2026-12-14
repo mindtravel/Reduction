@@ -119,7 +119,7 @@ internal class WorkspaceBash(
         val work = Files.createDirectories(workingDirectory.toPath().toAbsolutePath().normalize())
         require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "工单工作目录不可用" }
         require(!folder.startsWith(work) && !work.startsWith(folder)) { "Private tool state cannot overlap the working root" }
-        val input = Files.createTempDirectory(folder, ".shell-input-")
+        val input = Files.createDirectory(folder.resolve("input"))
         try {
             originals.copyTo(input, checkAccess)
         } catch (error: Exception) {
@@ -150,7 +150,6 @@ internal class WorkspaceBash(
             if (real != null && real.isDirectory) mount(real.toPath(), true, true)
         }
         val excluded = linkedSetOf<File>()
-        excluded += privateRoots
         excluded += absoluteExcluded(access.root, access.excluded)
         for (mount in access.additional) excluded += absoluteExcluded(mount.source, mount.excluded)
         val channel = if (cardsAvailable()) {
@@ -174,7 +173,7 @@ internal class WorkspaceBash(
                     trace?.event("shell.started", JSONObject().put("pid", pid).put("scope", "supervisor"))
                 },
                 fullAccess = access.access == com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission.FULL,
-                scratchRoot = work.toFile())
+                scratchRoot = work.toFile(), hiddenRoots = privateRoots)
         } catch (refused: WorkspaceCommandRefused) {
             fullOutput?.interrupted(refused.message.orEmpty()); fullOutput?.finish()
             trace?.failure("shell.launch.rejected", refused)
@@ -234,9 +233,8 @@ internal class WorkspaceBash(
         fun discardInputs(ticketFolder: File) {
             val folder = ticketFolder.toPath()
             if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) return
-            Files.newDirectoryStream(folder, ".shell-input-*").use { paths ->
-                for (path in paths) deleteInput(path)
-            }
+            val input = folder.resolve("input")
+            if (Files.exists(input, NOFOLLOW_LINKS)) deleteInput(input)
         }
 
         private fun deleteInput(path: Path) {

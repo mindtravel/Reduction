@@ -63,6 +63,7 @@ class SuperAgentWorkspaceCommandsTest {
         var expected:String?=null
         var mounts=listOf(WorkspaceCommandMount(root,true))
         var excluded=emptyList<File>()
+        var hidden=emptyList<File>()
         var environment=emptyMap<String,String>()
         var stagingRoot:File?=null
         val signal=CancelSignal()
@@ -70,7 +71,7 @@ class SuperAgentWorkspaceCommandsTest {
         val commands=SuperAgentWorkspaceCommands(pool,{request->
             check(active.get()){"grant revoked"}
             if(request is WorkspaceCommandRequest.Prepare)require(request.command==expected){"Prepare differs from saved setting"}
-            WorkspaceCommandAccess(mounts,excluded,environment,stagingRoot){check(active.get()){"grant revoked"}}
+            WorkspaceCommandAccess(mounts,excluded,environment,stagingRoot,hiddenRoots=hidden){check(active.get()){"grant revoked"}}
         },records::add,workspaceCommandRunner(platform),prepareTimeoutMs=prepareTimeoutMs)
         fun prepare(command:String,env:Map<String,String> = emptyMap()):CompletionStage<Unit> {
             expected=command;return commands.run(command,root.path,env,signal)
@@ -171,13 +172,23 @@ class SuperAgentWorkspaceCommandsTest {
         assertTrue(error.message.orEmpty().contains("verification limit"));assertTrue(h.records.single().stdoutTruncated)
     }
     @Test fun mountsStayReadOnlyAndUnapprovedFilesStayOutsideTheNamespace() = Fixture().use { h->
-        val secret=temporary.newFile("unapproved.txt").apply{writeText("SENTINEL")}
+        val unapproved=temporary.newFile("unapproved.txt").apply{writeText("SENTINEL")}
         val hidden=File(h.root,"hidden.txt").apply{writeText("HIDDEN")}
-        h.excluded=listOf(hidden)
-        await(h.prepare("test ! -e '"+secret.path+"'; test ! -s hidden.txt; printf yes > checked"))
-        h.mounts=listOf(WorkspaceCommandMount(h.root,false))
-        val error=failure(h.prepare("printf changed > checked"));assertTrue(error is WorkspaceCommandFailed)
-        assertEquals("yes",File(h.root,"checked").readText());assertEquals("SENTINEL",secret.readText())
+        h.hidden=listOf(hidden)
+        val command="set -eu; test \"\$(cat '"+unapproved.path+"')\" = SENTINEL; "+
+            "if printf changed > '"+unapproved.path+"' 2>/dev/null; then exit 61; fi; "+
+            "if rm -f '"+unapproved.path+"' 2>/dev/null; then exit 62; fi; "+
+            "test ! -s hidden.txt; if printf changed > hidden.txt 2>/dev/null; then exit 63; fi; "+
+            "printf yes > checked"
+        await(h.prepare(command))
+        assertEquals("SENTINEL",unapproved.readText());assertEquals("HIDDEN",hidden.readText())
+        assertEquals("yes",File(h.root,"checked").readText())
+        val scratch=temporary.newFolder("readonly-scratch")
+        h.mounts=listOf(WorkspaceCommandMount(h.root,false),WorkspaceCommandMount(scratch,true))
+        val error=failure(h.prepare("printf changed > checked"));assertTrue(error.toString(),error is WorkspaceCommandFailed)
+        val deletion=failure(h.prepare("rm -f checked"));assertTrue(deletion.toString(),deletion is WorkspaceCommandFailed)
+        assertEquals("yes",File(h.root,"checked").readText())
+        assertEquals("SENTINEL",unapproved.readText())
     }
     @Test fun changedPrepareSettingAndCancelledRequestStartNoProcess() = Fixture().use { h->
         val command="touch never";h.expected="different saved command"

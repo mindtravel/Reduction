@@ -39,7 +39,6 @@ data class WorkspaceShellMount(
 
 /** One folder as the sandbox shows it, with the paths that must stay hidden inside it. */
 data class ShellWorkspace(
-    val mountPath: String,
     val source: Path,
     val access: WorkspacePermission,
     val protectGit: Boolean = true,
@@ -52,9 +51,9 @@ data class ShellWorkspace(
 data class TicketWorkspaceLayout(val workspace: ShellWorkspace, val also: List<ShellWorkspace>)
 
 /**
- * The one mapping from a ticket's workspaces and the person's authorized folders to sandbox paths.
- * The first named workspace is /workspace; the rest are /workspace-also/<name>. A ticket that named
- * no workspace starts in its own draft and gets no extra mount.
+ * The one mapping from a ticket's workspaces and the person's authorized folders to their real
+ * folders, in the ticket's order. A ticket that named no workspace starts in its own draft and gets
+ * no extra mount.
  */
 fun ticketWorkspaceLayout(
     workspaces: List<String>,
@@ -64,11 +63,11 @@ fun ticketWorkspaceLayout(
     fun mount(name: String): WorkspaceShellMount =
         authorized.firstOrNull { it.name == name }
             ?: throw IllegalArgumentException("工作区不存在或未授权：$name")
-    fun at(path: String, mount: WorkspaceShellMount) =
-        ShellWorkspace(path, mount.path, mount.access, mount.protectGit, mount.excluded)
+    fun at(mount: WorkspaceShellMount) =
+        ShellWorkspace(mount.path, mount.access, mount.protectGit, mount.excluded)
     require(workspaces.map { it.lowercase() }.toSet().size == workspaces.size) { "工单的工作区重名" }
-    val primary = workspaces.firstOrNull()?.let { at("/workspace", mount(it)) } ?: draft
-    return TicketWorkspaceLayout(primary, workspaces.drop(1).map { at("/workspace-also/$it", mount(it)) })
+    val primary = workspaces.firstOrNull()?.let { at(mount(it)) } ?: draft
+    return TicketWorkspaceLayout(primary, workspaces.drop(1).map { at(mount(it)) })
 }
 
 /**

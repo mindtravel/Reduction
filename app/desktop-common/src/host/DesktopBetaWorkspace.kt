@@ -49,7 +49,7 @@ class DesktopBetaWorkspace(data: File) {
      * lives under the runtime state directory, so the whole data directory cannot be one blanket
      * protected root; its siblings still are.
      */
-    fun protectedRoots(data: File, config: File): List<File> {
+    fun protectedRoots(data: File, config: File, home: File = File(System.getProperty("user.home"))): List<File> {
         val allowed = root.canonicalFile.toPath()
         val protected = linkedSetOf<File>()
         fun visit(current: File) {
@@ -63,6 +63,7 @@ class DesktopBetaWorkspace(data: File) {
         }
         visit(data.canonicalFile)
         protected += config.canonicalFile
+        protected += File(home.canonicalFile, ".reduction-mcp-accounts")
         return protected.toList()
     }
 

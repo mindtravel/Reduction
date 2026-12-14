@@ -48,6 +48,7 @@ object SandboxWire {
                     .put("writable", mount.writable).put("protectGit", mount.protectGit)
             }))
             .put("excluded", JSONArray(policy.excluded.mapNotNull { sandboxExclusion(it, policy.mounts) }.distinct()))
+            .put("hidden", JSONArray(policy.hiddenRoots.map { it.path }.distinct()))
             .put("unrestricted", policy.fullAccess)
             .put("scratch", policy.scratch.path)
             .put("cwd", policy.cwd.path)

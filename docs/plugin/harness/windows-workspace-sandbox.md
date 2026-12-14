@@ -4,7 +4,7 @@
 
 授权文件夹的可写权限只在**授权时**加一次（保存设置或应用启动对账），不在每条命令里重复；取消授权或改成只读时立即撤销。对账时每个可写根用同一个受限令牌真实创建、写入、删除一个临时文件，失败就让这个根登记失败，并不把失败根写进清单的可写授权；关闭保护或完全权限档不适用 `.git` 保护。命令启动只做一件事：按宿主给出的真实工作目录、读写文件夹列表、环境、时限启动受限进程（主工作区完全权限时启动普通用户进程），再用作业对象收掉整棵进程树；命令路径上没有任何准备性读写。
 
-可写根本身始终保留一条可继承的 Modify 条目，所以根下新建的文件和目录自动继承；只有宿主交进来的、属于应用自己的受保护目录会在该子目录上断继承并加一条针对该 SID 的拒绝条目，用户文件夹原有的权限结构不动。
+可写根本身始终保留一条可继承的 Modify 条目，所以根下新建的文件和目录自动继承。应用自己的受保护目录使用与 MCP 账号目录相同的受保护 DACL：只允许 SYSTEM 和同时带当前用户与 LOCAL 登录组的进程访问；工作区受限令牌禁用 LOCAL 组，所以读不到也写不了、删不了，普通桌面进程照常访问。受保护清单由 `DesktopBetaWorkspace.protectedRoots` 在一处给出，Linux 和 Windows 共用；用户文件夹原有的权限结构不在清单内，保持不变。草稿上级目录按用户决定整个登记为可写，宿主对账把它从 Windows 的受保护清单里排除，好让新任务目录继承写权限；因此 Windows 上同一上级目录里的其他任务草稿仍可被受限命令读写，Linux 则每命令只叠加当前任务草稿并遮住其他任务。
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
 | 谁 | 负责什么 |
 | --- | --- |
 | 宿主（`DesktopSuperAgent.refresh` 的现有 reconcile 入口） | 保存设置和应用启动时交出授权的文件夹、权限档、是否保护 `.git` 和私有路径；取消授权时触发同一入口；草稿的上级目录也由这同一个入口整个登记为可写 |
-| `ReductionWorkspace.exe` | 由真实路径确定稳定能力 SID；对账时加/删 ACL 和 `.git` 保护；每条命令按宿主给出的 `cwd`、`argv`、环境、时限、本次可写文件夹列表和是否完全权限创建受限或普通用户令牌、启动进程、收作业树 |
+| `ReductionWorkspace.exe` | 由真实路径确定稳定能力 SID；对账时加/删 ACL、给共享受保护清单设受限 DACL 和加/删 `.git` 保护；每条命令按宿主给出的 `cwd`、`argv`、环境、时限、本次可写文件夹列表和是否完全权限创建受限或普通用户令牌、启动进程、收作业树 |
 | 宿主 `WorkspaceProcessRunner` / `WorkspaceBash` | 传真实 `cwd`、本次可写文件夹列表、是否保护 `.git`、环境、时限；读输出、判退出码、取消/超时；不再每命令授权 |
 | 应用工作根 | 启动时只通过 `reconcile` 登记 `native-runtime/superagent-beta/work` 整个为可写；不再有单独的草稿登记入口或草稿清单 |
 
@@ -28,7 +28,7 @@ flowchart LR
 
 ## 受限令牌
 
-- `CreateRestrictedToken(WRITE_RESTRICTED)`，限制 SID 列表为：本次可写文件夹的 SID、令牌的登录 SID、Everyone。只限制写；读和网络保持当前用户的能力。
+- `CreateRestrictedToken(WRITE_RESTRICTED)`，限制 SID 列表为：本次可写文件夹的 SID、令牌的登录 SID、Everyone；同时把 LOCAL 登录组设为仅拒绝，应用自己的受保护目录只允许带 LOCAL 的用户进程访问。只限制写；读和网络保持当前用户的能力（受保护应用目录除外）。
 - 新令牌的默认 DACL 给登录 SID 完全控制、给 OWNER RIGHTS 只读控制；启用 `SeChangeNotifyPrivilege`。这是官方 Windows 沙箱做法，避免受限令牌在启动时访问不了自己的进程/线程或桌面。
 - 用 `CreateProcessAsUserW`、作业对象（`KillOnClose`、活动进程上限）和显式 `winsta0\default` 启动命令。命令的 stdout/stderr 就是助手的管道，退出码就是命令的退出码；未启动命令用保留退出码 125 加一行结构化 stderr。
 - 只读工作区不把它的 SID 放进令牌；对它只做撤销，不加可写条目。可写根不因含受保护子目录而降级成不继承。
@@ -124,11 +124,17 @@ stateDiagram-v2
 
 检查 `gitProtection` 在保护开着时验证提交/切分支/回收成功、`rm -rf .git` 失败，关闭后删除成功；完全权限档下不修改 `.git` 保护。
 
+## 应用自己的受保护目录
+
+`DesktopBetaWorkspace.protectedRoots(data, config, home)` 是唯一清单：数据目录里除内部工作区自身以外的每一处（工具状态、各任务的草稿与冻结输入、会话与任务库、日志等）、配置目录（含保存密钥与设置）和 `~/.reduction-mcp-accounts`。Windows 对账把清单中除草稿上级目录（按用户决定整个登记为可写）以外的项交给助手，助手把每一项设成受保护 DACL（`D:P`，仅 SYSTEM 与同时带当前用户和 LOCAL 的进程可读写）；受限令牌禁用 LOCAL，因此读、写、删除都被拒。任务本次挂载的主工作区、草稿目录和只读附件目录不在受保护清单上，照常可见。检查用 `protected` 在 Windows 实跑读、写、删除三种拒绝（根内、根外各一份），并证明外层可写根仍可新建、宿主文件不变；Linux 用同一份清单遮成空只读挂载，在 `ticket-workspace.py` 和 `nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 核对。
+
 ## 只读根与撤权范围
 
 把整个盘设为只读时，其中可能有系统保护的文件。旧版在 WW01 对每个只读根调用撤权并读取全部直接子项的 ACL，遇到拒绝访问就中断，导致无关工作区也无法登记。WW07、WW09 同样会被无关子项阻塞。
 
 当前授权只在根上写入可继承条目，撤销也只处理该根。嵌套只读目录、受保护路径和工单草稿上级目录各按自己的登记处理。旧版 AppContainer 授权保留原清理范围。回归用禁止读取权限信息的子文件，验证清单落盘、相邻可写根实际写入、撤销后拒写和原文件不变。另一个检查在对账登记后可写根下创建文件和子目录，再撤权，确认持有旧路径的令牌写不进任何已有子项或新增子路径（`revokedSubtree`）。目标根本身的权限故障仍须报错。
+
+**删除的既有缺口（未修）**：写限制令牌只约束写权限，Windows 不把 `DELETE`（以及把已有文件移入可写根时的源删除）交给限制 SID 检查。因此在可写根之外，用户 ACL 允许删除的既有文件、空目录或整棵目录仍可被`rm`/`rm -rf` 删除，也可被移入可写根；只读授权根里的既有文件同样可删。覆盖已有文件内容仍被拒（新建/写入过不了限制 SID），受保护应用目录因为整份 DACL 不含受限令牌的 LOCAL 组也不受影响。修复需要覆盖可写根之外的删除权限，不能只靠当前令牌或单条能力 SID，方案见本任务报告。
 
 ## 工单草稿目录
 
@@ -320,3 +326,22 @@ PASS all 22 host command cases on windows
 ```
 
 `native-workspace-command.py` 12 条通过（含 `test_repeat_reconcile_keeps_existing_grant_without_acl_rewrite` 的 Windows 实跑确认快速路径命中，不重写 ACL，以及草稿上级目录对账与撤权）。临时目录、ACL 与进程在检查结束后清理。
+
+## 验证记录（2026-12-15，本任务收尾，本机 Windows，22 条）
+
+源码编译当前 `workspace-command.cs` 和工作树构建的库，在独立临时目录运行 `HostCommandContract --platform windows`；`protected` 现在核对受保护应用目录在根内、根外都读不到、写不了、删不了，且外层可写根照常工作：
+
+```
+PASS protected
+PASS ticket
+PASS selfCheck
+PASS deniedRoot
+PASS nestedReadOnly
+PASS fullAccess
+PASS gitProtection
+PASS revokedSubtree
+PASS all 22 host command cases on windows
+EXITCODE=0
+```
+
+临时目录与 ACL 在检查结束后清理；`protected` 的删除缺口探针另见任务报告。

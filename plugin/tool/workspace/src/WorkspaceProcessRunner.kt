@@ -60,9 +60,9 @@ class WorkspaceProcessRunner(
         val policy = SandboxPolicy(
             cwd = cwd.toFile(),
             writableRoots = writable,
-            readOnlyRoots = mounts.filterNot { it.writable }.map { it.source.canonicalFile },
             mounts = mounts,
             excluded = access.excluded.map { it.canonicalFile },
+            hiddenRoots = access.hiddenRoots.map { it.canonicalFile },
             scratch = (writable.firstOrNull() ?: cwd.toFile()).resolve(".reduction-tmp"),
             environment = sandboxEnvironment(access.environment + environment),
             timeoutMillis = timeout,
@@ -78,7 +78,7 @@ class WorkspaceProcessRunner(
                      argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
                      timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
                      onStarted: ((Long) -> Unit)?, fullAccess: Boolean = false,
-                     scratchRoot: File? = null): WorkspaceCommandResult {
+                     scratchRoot: File? = null, hiddenRoots: List<File> = emptyList()): WorkspaceCommandResult {
         val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable, mount.protectGit) }
         val writable = named.filter { it.writable }.map { it.source }
         require(writable.isNotEmpty()) { "命令没有可写工作目录" }
@@ -86,9 +86,9 @@ class WorkspaceProcessRunner(
         val policy = SandboxPolicy(
             cwd = File(cwd),
             writableRoots = writable,
-            readOnlyRoots = named.filterNot { it.writable }.map { it.source },
             mounts = named,
             excluded = excluded.map { it.canonicalFile },
+            hiddenRoots = hiddenRoots.map { it.canonicalFile },
             scratch = scratchBase.resolve(".reduction-tmp"),
             environment = sandboxEnvironment(environment),
             timeoutMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis(timeout),
