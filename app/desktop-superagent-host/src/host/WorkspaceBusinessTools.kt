@@ -50,7 +50,7 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
             catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().webSearchEnabled && permits(tool.spec.name) }
         }
     }
-    registerNativeTools(catalog)
+    registerNativeTools(catalog, signal)
     for (entry in packages.installed().filter { it.kind == "tool" }) {
         for (tool in packages.tools(listOf(entry))) {
             catalog.registerHostedTool(tool, entry.id, repeatable = true) { packages.isCurrent(entry) }

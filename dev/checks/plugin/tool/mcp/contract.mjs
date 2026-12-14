@@ -18,7 +18,7 @@ const source = fileURLToPath(new URL('plugin/tool/mcp/mcp.mjs', root));
 const cli = join(dir,'mcp.mjs');
 function run(server, name, input, expected, output='') {
   const result = spawnSync(process.execPath, [cli, server, name,'-'], {
-    input:JSON.stringify(input), encoding:'utf8', timeout:35000,
+    input:JSON.stringify(input), encoding:'utf8', timeout:35000, env:{...process.env,LOCALAPPDATA:dir},
   });
   assert.ifError(result.error);
   assert.equal(result.status, output ? 0 : 1, result.stderr);
@@ -35,7 +35,12 @@ try {
     symlinkSync(join(dirname(source),'node_modules','@modelcontextprotocol',pkg),join(modules,pkg),'junction');
   const provider = join(dir,'node_modules','@softeria');
   symlinkSync(join(dirname(source),'node_modules','@softeria'),provider,'junction');
-  writeFileSync(join(dir,'outlook.on'),'');
+  copyFileSync(new URL('plugin/standard/ui/resources/plugins/tool-catalog.json',root),join(dir,'tool-catalog.json'));
+  mkdirSync(join(dir,'Reduction-beta'));
+  writeFileSync(join(dir,'Reduction-beta','installation.json'),JSON.stringify({ConfigDir:dir}));
+  const toggle = demo => writeFileSync(join(dir,'tool-plugins.json'),
+    JSON.stringify(demo ? ['mcp-outlook'] : ['mcp-outlook','mcp-demo']));
+  toggle(false);
   const list = spawnSync(process.execPath,[cli,'outlook'],{
     encoding:'utf8',timeout:35000,
     env:{...process.env,HOME:dir,USERPROFILE:dir,APPDATA:dir,LOCALAPPDATA:dir}
@@ -45,17 +50,17 @@ try {
   assert.deepEqual(methods.map(t=>t.name).sort(),['get-mail-message','list-mail-messages']);
   assert.ok(methods.find(t=>t.name==='list-mail-messages').inputSchema.properties.select);
   const traces = [run('demo','echo',{},['M03'])];
-  writeFileSync(join(dir,'demo.on'),'');
+  toggle(true);
   traces.push(run('demo','echo',{message:'你好 MCP'},['M01','M02'],'Echo: 你好 MCP'),
     run('demo','echo',{message:42},['M01','M05']),
     run('demo','get-sum',{},['M03']),
     run('../demo','echo',{},['M03']),
     run('outlook','send-mail',{},['M03']));
-  rmSync(join(dir,'demo.on'));
+  toggle(false);
   traces.push(run('demo','echo',{},['M03']));
   // Broken installation in a disposable copy, never touch a user's HTTP services.
   rmSync(join(modules,'server-everything'),{recursive:true,force:true});
-  writeFileSync(join(dir,'demo.on'),'');
+  toggle(true);
   traces.push(run('demo','echo',{},['M04']));
   machine.verifyCoverage(traces);
   assert.throws(()=>machine.verifyTrace([{event:'M03',state:'Done'}]), /M03/);

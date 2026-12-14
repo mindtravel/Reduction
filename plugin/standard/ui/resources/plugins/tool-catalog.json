@@ -58,5 +58,108 @@
     "tools": [
       "alphaxiv_discover"
     ]
+  },
+  {
+    "id": "mcp-xhs",
+    "name": "小红书",
+    "mark": "红",
+    "description": "搜索、浏览首页和查看笔记详情。需要在本机扫码登录。",
+    "optIn": false,
+    "tools": [
+      "xhs_search_feeds",
+      "xhs_list_feeds",
+      "xhs_get_feed_detail"
+    ],
+    "mcp": {
+      "xhs_search_feeds": {
+        "method": "search_feeds",
+        "description": "搜索小红书笔记，输入搜索关键词。",
+        "inputs": {
+          "keyword": "搜索关键词"
+        }
+      },
+      "xhs_list_feeds": {
+        "method": "list_feeds",
+        "description": "浏览小红书首页推荐。",
+        "inputs": {}
+      },
+      "xhs_get_feed_detail": {
+        "method": "get_feed_detail",
+        "description": "查看小红书笔记详情。",
+        "inputs": {
+          "feed_id": "笔记 ID",
+          "xsec_token": "搜索结果中的笔记令牌"
+        }
+      }
+    }
+  },
+  {
+    "id": "mcp-demo",
+    "name": "MCP 回声",
+    "mark": "声",
+    "description": "用一句话测试桌面语音与工具的连接。",
+    "optIn": false,
+    "tools": [
+      "demo_echo"
+    ],
+    "mcp": {
+      "demo_echo": {
+        "method": "echo",
+        "description": "测试 MCP 回声，原样返回用户指定的一句话。",
+        "inputs": {
+          "message": "要回读的话"
+        }
+      }
+    }
+  },
+  {
+    "id": "mcp-outlook",
+    "name": "Outlook 邮件",
+    "mark": "邮",
+    "description": "查询邮件列表或读取一封邮件，需要先授权微软账号。",
+    "optIn": true,
+    "tools": [
+      "outlook_list_mail_messages",
+      "outlook_get_mail_message"
+    ],
+    "mcp": {
+      "outlook_list_mail_messages": {
+        "method": "list-mail-messages",
+        "description": "查看 Outlook 最近三封邮件的标题和时间。",
+        "inputs": {}
+      },
+      "outlook_get_mail_message": {
+        "method": "get-mail-message",
+        "description": "按 ID 读取一封 Outlook 邮件。",
+        "inputs": {
+          "messageId": "邮件 ID"
+        }
+      }
+    }
+  },
+  {
+    "id": "mcp-rss",
+    "name": "公众号订阅",
+    "mark": "订",
+    "description": "通过本机 TrendRadar 搜索已采集的订阅文章。",
+    "optIn": true,
+    "tools": [
+      "rss_search_rss",
+      "rss_get_latest_rss"
+    ],
+    "mcp": {
+      "rss_search_rss": {
+        "method": "search_rss",
+        "description": "搜索已采集的公众号和 RSS 文章。",
+        "inputs": {
+          "keyword": "搜索关键词"
+        }
+      },
+      "rss_get_latest_rss": {
+        "method": "get_latest_rss",
+        "description": "列出最新订阅文章。",
+        "inputs": {}
+      }
+    }
   }
 ]

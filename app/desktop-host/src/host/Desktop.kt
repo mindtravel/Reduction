@@ -160,7 +160,7 @@ class Desktop(
     }
     private val apiCredentialCipher by lazy { DesktopSettingsKey.locked(configDir.toPath(), DesktopSettingsKey::read) }
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
-    private val toolPlugins = ToolPlugins(configDir) {
+    private val toolPlugins = ToolPlugins(configDir, DesktopMcp.windows(data) { company.workspaceSandbox() }) {
         val connection=integrationConfig.localApi("mika")
         com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint(connection.endpoint, connection.credential)
     }

@@ -1,6 +1,9 @@
 import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {spawn} from 'node:child_process';
+import {randomBytes,randomInt,createHash} from 'node:crypto';
+import {setTimeout as pause} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {getDefaultEnvironment} from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -21,20 +24,60 @@ function local(pkg, argv=[]) {
     return {transport, dispose:()=>worker.terminate()};
   };
 }
-const http = (port,headers) => () => ({transport:new StreamableHTTPClientTransport(
+const http = (port,headers) => ({transport:new StreamableHTTPClientTransport(
   new URL('http://127.0.0.1:' + port + '/mcp'), {
-    requestInit:{redirect:'error',headers:headers?.()}, fetch:(url,init)=>fetch(url,{...init,redirect:'error',
+    requestInit:{redirect:'error',headers}, fetch:(url,init)=>fetch(url,{...init,redirect:'error',
       signal:AbortSignal.any([AbortSignal.timeout(20000), ...(init.signal ? [init.signal] : [])])})
   }
 )});
-const mail = ['list-mail-messages','get-mail-message'];
-const servers = {
-  demo:{open:local('@modelcontextprotocol/server-everything'), tools:['echo']},
-  outlook:{open:local('@softeria/ms-365-mcp-server',['--read-only','--enabled-tools','^('+mail.join('|')+')$']), tools:mail},
-  xhs:{open:http(18060,()=>({Authorization:'Bearer '+readFileSync(join(home,'xhs.on'),'utf8').trim()})), tools:['list_feeds','search_feeds','get_feed_detail']},
-  rss:{open:http(3333), tools:['get_latest_rss','search_rss']}
+const read = path => JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
+const catalog = read(join(home,'tool-catalog.json')).filter(plugin=>plugin.mcp);
+const servers = Object.fromEntries(catalog.map(plugin=>[
+  plugin.id.slice(4),{plugin,tools:Object.values(plugin.mcp).map(item=>item.method)}
+]));
+const open = {
+  demo:local('@modelcontextprotocol/server-everything'),
+  outlook:local('@softeria/ms-365-mcp-server',['--read-only','--enabled-tools','^('+servers.outlook.tools.join('|')+')$']),
+  async xhs() {
+    // Each call owns its loopback service. No persistent listener or token on disk.
+    const cwd = join(home,'xhs');
+    const binary = join(cwd,'xiaohongshu-mcp-windows-amd64.exe');
+    if (createHash('sha256').update(readFileSync(binary)).digest('hex') !==
+        'b687e45f5368c419b8657f93e3247bbec49cd6b11a71c6629b128365f53e54b2') throw Error();
+    const port = randomInt(49152,65536);
+    const token = randomBytes(32).toString('hex');
+    const child = spawn(binary,['-port','127.0.0.1:'+port],{
+      cwd,stdio:'ignore',windowsHide:true,env:{...getDefaultEnvironment(),AUTH_TOKEN:token}
+    });
+    const closed = new Promise(resolve=>child.once('close',resolve));
+    child.on('error',()=>{});
+    const dispose = async()=>{ child.kill(); await closed; };
+    try {
+      for (let attempt=0; attempt<60 && child.exitCode===null; attempt++) {
+        await pause(100);
+        const ready = await fetch('http://127.0.0.1:'+port+'/',{
+          redirect:'error',signal:AbortSignal.timeout(500)
+        }).catch(()=>null);
+        if (ready && child.exitCode===null) {
+          await ready.body?.cancel();
+          return {...http(port,{Authorization:'Bearer '+token}),dispose};
+        }
+      }
+      throw Error();
+    } catch (error) { await dispose(); throw error; }
+  },
+  rss:()=>http(3333)
 };
-const enabled = id => existsSync(join(home,id+'.on'));
+// A manual invocation observes the desktop's existing plugin preferences too.
+function enabled(id) {
+  try {
+    const {ConfigDir} = read(join(process.env.LOCALAPPDATA,'Reduction-beta','installation.json'));
+    const path = join(ConfigDir,'tool-plugins.json');
+    const overrides = existsSync(path) ? read(path) : [];
+    const {plugin} = servers[id];
+    return Array.isArray(overrides) && overrides.includes(plugin.id) === !!plugin.optIn;
+  } catch { return false; }
+}
 const [id, name, ...args] = process.argv.slice(2);
 const emit = code => console.error(code);
 async function query() {
@@ -54,7 +97,7 @@ async function query() {
   let failure = 'M04';
   try {
     process.chdir(import.meta.dirname);
-    session = servers[id].open();
+    session = await open[id]();
     await client.connect(session.transport,options);
     const available = [];
     let cursor;

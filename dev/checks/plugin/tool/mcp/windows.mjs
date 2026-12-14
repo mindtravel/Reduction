@@ -9,7 +9,7 @@ const {Node:node} = JSON.parse(readFileSync(join(local,'Reduction-beta','install
 const shell = join(dirname(node),'..','..','shell','ReductionWorkspace.exe');
 const cli = join(local,'ReductionMCP','mcp.mjs');
 const base = mkdtempSync(join(local,'mcp-ticket-'));
-const cwd = join(base,'ticket'), stateRoot = join(base,'state');
+const work = join(base,'work'), cwd = join(work,'mcp-queries'), stateRoot = join(base,'state');
 async function request(op, fields) {
   const child = spawn(shell,[op],{timeout:40000,windowsHide:true});
   let out = '', err = '';
@@ -21,13 +21,13 @@ async function request(op, fields) {
   return out.trim();
 }
 try {
-  mkdirSync(cwd);
+  mkdirSync(cwd,{recursive:true});
   mkdirSync(stateRoot);
-  await request('reconcile',{roots:[{path:cwd,writable:true}],privatePaths:[]});
-  const command = 'node "' + cli.replaceAll('\\','/') + '" ';
-  const invoke = args => request('execute',{cwd,argv:['/bin/sh','-c',command+args],environment:{},
-    timeoutMs:25000,outputLimitBytes:65536,writable:[cwd],bin:join(stateRoot,'bin'),scratch:join(cwd,'.tmp')});
-  const result = await invoke('demo echo \'{"message":"ticket-echo"}\'');
+  await request('reconcile',{roots:[{path:work,writable:true,draftParent:true}],privatePaths:[]});
+  await request('register-draft',{cwd});
+  const invoke = (...args) => request('execute',{cwd,argv:[node,cli,...args],environment:{},
+    timeoutMs:35000,outputLimitBytes:65536,writable:[cwd],bin:join(stateRoot,'bin'),scratch:join(cwd,'.tmp')});
+  const result = await invoke('demo','echo',JSON.stringify({message:'ticket-echo'}));
   assert.equal(result,'Echo: ticket-echo');
   console.log(result);
   if (process.argv.includes('--xhs')) {

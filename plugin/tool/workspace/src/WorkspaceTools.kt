@@ -55,8 +55,12 @@ class WorkspaceTools(
     }
 
     /** The provider's tool declares its own provider and risk; harness tools name their role. */
-    private fun registerDeclared(tool: ChatTool) {
-        val scope = if (tool.metadata.provider == CapabilityProvider.HARNESS) "worker" else null
+    private fun registerDeclared(tool: ChatTool, origin: String? = null) {
+        val scope = when (tool.metadata.provider) {
+            CapabilityProvider.HARNESS -> "worker"
+            CapabilityProvider.MCP -> requireNotNull(origin)
+            else -> null
+        }
         registerGroup(ToolGroup.of(tool, scope))
     }
 
@@ -64,7 +68,7 @@ class WorkspaceTools(
                  effect: (JSONObject) -> WorkspaceToolEffect, enabled: () -> Boolean) {
         require(tool.spec.name != "card") { "卡片工具必须绑定工作区资源授权" }
         bind(tool, origin, enabled, effect)
-        registerDeclared(tool)
+        registerDeclared(tool, origin)
     }
 
     override fun registerCard(tool: ChatTool, policy: WorkspaceCardAccess,

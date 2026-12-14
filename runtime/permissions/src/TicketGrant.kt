@@ -35,7 +35,7 @@ data class TicketGrant(
     fun readOnly(): TicketGrant = copy(
         workspace = workspace.copy(card = workspace.card.intersect(READ_EFFECTS)),
         capabilities = emptySet(),
-        groups = READ_ONLY_GROUPS
+        groups = READ_ONLY_GROUPS + groups.filter { it.startsWith("mcp.") && it.endsWith(".read") }
     )
 
     fun toJson(): JSONObject = JSONObject()

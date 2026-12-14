@@ -6,7 +6,10 @@ import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 interface CompanyToolPlugins {
     val packages: CapabilityPackages
     fun permits(tool: String): Boolean
+    fun mcpReadGroups(): Set<String> = emptySet()
     fun registerNativeTools(catalog: CompanyToolCatalog)
+    fun registerNativeTools(catalog: CompanyToolCatalog, signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
+        registerNativeTools(catalog)
 }
 
 interface CompanyToolCatalog {

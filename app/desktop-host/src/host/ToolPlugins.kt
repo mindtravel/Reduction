@@ -8,6 +8,9 @@ import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityProvider
+import com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk
 
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 
@@ -32,7 +35,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** Install-wide tool switches and selections for exclusive plugin groups. */
-internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
+internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null, private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
     { com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint("", "") }) : CompanyToolPlugins {
     override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(configDir)
     private val file = File(configDir, "tool-plugins.json")
@@ -45,7 +48,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
     fun assistantTools(exposure: AssistantToolExposure): AssistantToolBinding {
         val installed = packages.installed().filter { it.kind == "tool" }
         val entries = if (exposure == AssistantToolExposure.PAIRED_PHONE) installed.sortedBy { it.id } else installed
-        val tools = packages.tools(entries) + if (exposure == AssistantToolExposure.LOCAL) nativeTools() else emptyList()
+        val tools = packages.tools(entries) + if (exposure == AssistantToolExposure.LOCAL) nativeTools() + mcpTools(CancelSignal()).filter { permits(it.spec.name) } else emptyList()
         return AssistantToolBinding(tools, entries.map { it.id to it.epoch })
     }
 
@@ -144,7 +147,39 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         }
     }
 
-    override fun registerNativeTools(catalog: CompanyToolCatalog) {
+    private fun installed(id: String): Boolean {
+        val plugin = plugins.getValue(id)
+        return if (plugin.has("mcp")) mcp?.installed?.invoke(id.removePrefix("mcp-")) == true
+            else !plugin.optBoolean("classpathProvider") || id in providers
+    }
+
+    private fun mcpTools(signal: CancelSignal): List<ChatTool> {
+        val client = mcp ?: return emptyList()
+        return plugins.flatMap { (id, plugin) ->
+            val methods = plugin.optJSONObject("mcp") ?: return@flatMap emptyList()
+            if (!installed(id)) return@flatMap emptyList()
+            val names = plugin.getJSONArray("tools")
+            (0 until names.length()).map { index ->
+                val name = names.getString(index)
+                guard(client.tool(id.removePrefix("mcp-"),name,methods.getJSONObject(name),signal))
+            }
+        }
+    }
+
+    override fun mcpReadGroups(): Set<String> {
+        if (mcp == null) return emptySet()
+        val switches = overrides()
+        return plugins.filter { (id, plugin) -> plugin.has("mcp") && enabled(id, switches) }
+            .keys.mapTo(linkedSetOf()) { ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.READ, it.removePrefix("mcp-")) }
+    }
+
+    override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal())
+
+    override fun registerNativeTools(catalog: CompanyToolCatalog, signal: CancelSignal) {
+        for (tool in mcpTools(signal)) {
+            val name = tool.spec.name
+            catalog.registerHostedTool(tool, owner.getValue(name).removePrefix("mcp-"), true) { permits(name) }
+        }
         for (tool in nativeTools()) {
             val name = tool.spec.name
             val provider = providers.getValue(owner.getValue(name))
@@ -280,7 +315,6 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
             report = { com.mindtravel.reduction.logging.diagnostics.Logs.add(it) }
         )
 
-        private fun installed(id: String) = !plugins.getValue(id).optBoolean("classpathProvider") || id in providers
         private val providers by lazy {
             pluginHost.all(DevicePlugin::class.java).filter { it.tools.isNotEmpty() }.associateBy { it.id }
         }
