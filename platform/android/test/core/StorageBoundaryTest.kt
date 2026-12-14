@@ -58,20 +58,15 @@ class StorageBoundaryTest {
     }
 
     @Test fun microphoneWritersUseTheSharedAllocator() {
-        val routes = mapOf("logging/audit/PersonalLog" to "audio","platform/android/audio/RecordingArchive" to "keep")
-        for ((owner, entry) in routes) {
-            val calls = methods(owner).filter { it.name == entry }.flatMap { it.calls() }
-            assertTrue("$owner must publish through RecordingFiles",calls.any {
-                it.owner == recordings && it.name.substringBefore('$') == "store"
-            })
-            assertFalse("$owner writes a recording directly",calls.any(::writesFile))
-        }
+        val calls = methods("logging/audit/PersonalLog").filter { it.name == "audio" }.flatMap { it.calls() }
+        assertTrue("PersonalLog must publish through RecordingFiles",calls.any {
+            it.owner == recordings && it.name.substringBefore('$') == "store"
+        })
+        assertFalse("PersonalLog writes a recording directly",calls.any(::writesFile))
         val capture = methods("platform/android/app/AppCore").single { it.name == "keepAudioForLog" }.calls()
         assertEquals(1,capture.count { it.owner == recordings && it.name == "allocate" })
-        for ((owner,entry) in routes) {
-            val call = capture.single { it.owner == root + owner && it.name == entry }
-            assertTrue("Both copies must use the allocated recording",call.desc.contains("L" + recordings + "\$Recording;"))
-        }
+        val call = capture.single { it.owner == root + "logging/audit/PersonalLog" && it.name == "audio" }
+        assertTrue("The log must use the allocated recording",call.desc.contains("L" + recordings + "\$Recording;"))
         assertFalse(capture.any(::writesFile))
     }
 

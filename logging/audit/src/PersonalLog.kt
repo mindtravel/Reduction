@@ -44,7 +44,7 @@ class PersonalLog(
 
     fun session(): String = currentSession
 
-    /** Clear only dated chat message rows. The recording archive and the operation trail have separate owners. */
+    /** Clear only dated chat message rows. Audio and the operation trail stay under their own owners. */
     @Synchronized
     fun clearMessages(through: Long) {
         Files.createDirectories(directory.toPath())

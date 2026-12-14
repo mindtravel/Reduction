@@ -56,7 +56,6 @@ import com.mindtravel.reduction.platform.android.audio.AudioTrackSink
 import com.mindtravel.reduction.platform.android.audio.HeadsetMicController
 import com.mindtravel.reduction.platform.android.audio.MediaButtons
 import com.mindtravel.reduction.platform.android.audio.PcmPlayer
-import com.mindtravel.reduction.platform.android.audio.RecordingArchive
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.platform.android.audio.WavRecorder
@@ -98,6 +97,7 @@ class AppCore private constructor(private val context: Context) {
         com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(config)
         com.mindtravel.reduction.plugin.skill.PromptSources.configure(config)
         for (name in listOf("cloud-pairing.v1", "account-session.v1")) File(context.noBackupFilesDir, name).delete()
+        File(context.filesDir, "recordings").deleteRecursively()
         context.deleteSharedPreferences("reduction-computer-transport")
     }
 
@@ -154,7 +154,6 @@ class AppCore private constructor(private val context: Context) {
         sshGateway, relayClient, sealedExchange
     ) { com.mindtravel.reduction.runtime.api.materials.BlobHash.of(sshGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value }
     private val pcGateway: PcGateway = computer
-    private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
     /** The author's private log: exchanges, the audio of each, and what the app did. */
     val diagnosticLog = startupPhase("diagnostics") {
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(
@@ -444,7 +443,6 @@ class AppCore private constructor(private val context: Context) {
             capture = microphone(AudioSessionPolicy.Owner.TURN),
             voice = VoiceDetector.create(context),
             endWordSpotter = KeywordSpotterModel(context, KeywordSpotterModel.Language.CHINESE),
-            keepUnheard = { wav, note -> recordings.keep("unheard", wav, note) }
         ),
         headsetMic = headsetMic,
         keepRecording = ::keepAudioForLog,
@@ -603,15 +601,13 @@ class AppCore private constructor(private val context: Context) {
         personalStore.observe(phoneSync::changed)
         pc.onConnectionReady = phoneSync::changed
         startupPhase("phoneSyncSchedule") { phoneSync.start() }
-        WakeWordBus.clipSink = { wav, keyword -> recordings.keep("wake", wav, keyword) }
         startupPhase("spokenCuesSchedule") { spokenCues.prepare() }
         Logs.add("Core started")
     }
 
-    /** A recording the user made: handed to the computer as before, and kept privately under its exchange. */
+    /** A recording the user made, kept privately under its exchange. */
     private fun keepAudioForLog(session: String, kind: String, wav: ByteArray, heard: String) {
         val recording = com.mindtravel.reduction.data.files.RecordingFiles.allocate(System.currentTimeMillis(),kind)
-        recordings.keep(recording, wav, heard)
         personalLog.audio(session, recording, wav, heard)
     }
 
