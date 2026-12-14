@@ -16,6 +16,6 @@ class MikaPlugin : DevicePlugin {
 
     override fun tools(context: PluginContext): List<ChatTool> {
         val endpoint = context.find(ToolEndpointSource::class.java)
-        return MikaPhoneTools { endpoint?.read() ?: ToolEndpoint("", "") }.tools()
+        return MikaPhoneTools(MikaCliTransport { endpoint?.read() ?: ToolEndpoint("", "") }).tools()
     }
 }

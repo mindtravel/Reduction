@@ -22,10 +22,10 @@ internal object MikaRegistryContract {
         val cli = File(fixture, if (DesktopRuntime.platform.execution.nativeWorkspacePaths) "mika.cmd" else "mika")
         cli.writeText(if (DesktopRuntime.platform.execution.nativeWorkspacePaths) listOf(
             "@echo off", ">\"%MIKA_TEST_DIR%\\args\" echo %*", "set \"body=\"", "set /p body=",
-            ">\"%MIKA_TEST_DIR%\\input\" echo(%body%", "echo {\"status\":\"fixture_ok\"}"
+            ">\"%MIKA_TEST_DIR%\\input\" echo(%body%", "echo {\"status\":\"fixture_ok\",\"accepted\":true}"
         ).joinToString("\r\n", postfix = "\r\n") else
             "#!/bin/sh\nprintf '%s\\n' \"\$*\" > \"\$MIKA_TEST_DIR/args\"\n" +
-                "cat > \"\$MIKA_TEST_DIR/input\"\nprintf '%s\\n' '{\"status\":\"fixture_ok\"}'\n")
+                "cat > \"\$MIKA_TEST_DIR/input\"\nprintf '%s\\n' '{\"status\":\"fixture_ok\",\"accepted\":true}'\n")
         if (!DesktopRuntime.platform.execution.nativeWorkspacePaths) check(cli.setExecutable(true))
         val java = File(System.getProperty("java.home"), if (DesktopRuntime.platform.execution.nativeWorkspacePaths) "bin/java.exe" else "bin/java")
         val provider = PluginHost.shared().all(DevicePlugin::class.java).single { it.id == "mika-phone" }
