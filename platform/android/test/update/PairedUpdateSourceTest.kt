@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.platform.android.update
 
+import com.mindtravel.reduction.BuildConfig
+import com.mindtravel.reduction.checks.phonecontrol.PhoneUpdateDesktop
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendEndpoint
 import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
@@ -115,6 +118,63 @@ class PairedUpdateSourceTest {
         traces += JSONObject().put("id", id).put("records", JSONArray(edges.map { (event, state) ->
             JSONObject().put("event", event).put("state", state).put("evidence", evidence)
         }))
+    }
+
+    @Test fun phoneCommandsReachTheDesktopUnmodified() {
+        val root = temporary.newFolder()
+        val directory = File(root, "updates/beta").apply { mkdirs() }
+        val apk = ByteArray(130_000) { it.toByte() }
+        val patch = ByteArray(12_000) { (it * 23).toByte() }
+        File(directory, "Reduction-v9.0.2.apk").writeBytes(apk)
+        File(directory, "patch-1-2.bin").writeBytes(patch)
+        File(directory, "manifest.json").writeText(JSONObject(manifest(2, apk)).put("patch", JSONObject()
+            .put("fromVersionCode", 1).put("apk", "patch-1-2.bin").put("sha256", digest(patch))).toString())
+        val profile = PcProfile("fixture.invalid", 22, "fixture")
+        val transport = object : TestPcGateway() {
+            override fun isConnectedTo(profile: PcProfile) = true
+            override fun pairedHostKey(profile: PcProfile) = "fixture-host-key"
+            override fun executePinned(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
+                                       cancellation: CancelSignal?) = runCurl(command, null, false)
+            override fun receivePinned(profile: PcProfile, hostKey: String, command: String, destination: File,
+                                       append: Boolean, cancellation: CancelSignal?) = runCurl(command, destination, append)
+        }
+        PhoneUpdateDesktop(root, BuildConfig.PHONE_BACKEND_HOST).use { desktop ->
+            val source = PairedUpdateSource(transport, PhoneBackendEndpoint(desktop.port())) { profile }
+            val latest = try { requireNotNull(source.fetch()) } catch (failure: Exception) {
+                throw AssertionError("update.md UT02 expected desktop manifest, observed ${desktop.requests}", failure)
+            }
+            assertEquals(2, latest.versionCode)
+            val delta = requireNotNull(latest.patch)
+            val received = source.downloadFile(delta.apk, delta.sha256, File(root, delta.apk))
+            assertArrayEquals(patch, received.readBytes())
+            val full = source.download(latest, File(root, latest.apk))
+            assertArrayEquals(apk, full.readBytes())
+            File(root, ".resume.apk.part").writeBytes(apk.copyOf(1000))
+            val resumed = source.download(latest, File(root, "resume.apk"))
+            assertArrayEquals(apk, resumed.readBytes())
+            assertEquals("update.md UT04", listOf(
+                "200 /update/manifest", "200 /update/file?name=patch-1-2.bin",
+                "200 /update/file?name=Reduction-v9.0.2.apk",
+                "206 /update/file?name=Reduction-v9.0.2.apk bytes=1000-"), desktop.requests)
+            trace("UT04", listOf("UT01" to "Offered", "UT02" to "Known", "UT04" to "Fetched"),
+                JSONObject().put("http", JSONArray(desktop.requests)).put("apkSha256", digest(full.readBytes()))
+                    .put("resumedSha256", digest(resumed.readBytes())).put("patchSha256", digest(received.readBytes())))
+        }
+    }
+
+    private fun runCurl(command: String, destination: File?, append: Boolean): PcCommandResult {
+        val builder = ProcessBuilder("/bin/sh", "-c", command)
+        if (destination != null) builder.redirectOutput(if (append) ProcessBuilder.Redirect.appendTo(destination)
+            else ProcessBuilder.Redirect.to(destination))
+        val process = builder.start()
+        try {
+            process.outputStream.close()
+            val stdout = process.inputStream.bufferedReader().readText()
+            val stderr = process.errorStream.bufferedReader().readText()
+            return PcCommandResult(process.waitFor(), stdout, stderr)
+        } finally {
+            if (process.isAlive) process.destroyForcibly().waitFor()
+        }
     }
 
     @Test fun readsTheVerifiedPairedManifestAndDownloadsItsBytes() {

@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.http
 
+import com.mindtravel.reduction.runtime.api.pc.PhoneUpdateRoutes
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
@@ -93,14 +94,14 @@ internal class DesktopHttpRoutes(
 ) {
     private val accountHandler get() = accountProvider()
     private val phonePaths = setOf("/personal/health", "/personal/pair", "/personal/join",
-        "/personal/exchange", "/personal/parts", "/control/exchange", "/update/manifest", "/update/file")
+        "/personal/exchange", "/personal/parts", "/control/exchange") + PhoneUpdateRoutes.paths
     private val updateRoutes by lazy { DesktopUpdateRoutes(data, port) }
 
     fun handlePhone(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
         if (!exchange.remoteAddress.address.isLoopbackAddress || path !in phonePaths) return replyJson(exchange, 404, "{}")
-        if (path == "/update/manifest" || path == "/update/file") {
-            if (path == "/update/manifest" && exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
+        if (path in PhoneUpdateRoutes.paths) {
+            if (path == PhoneUpdateRoutes.MANIFEST && exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
             return handle(exchange, exchange.localAddress.port)
         }
         if (exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
@@ -129,7 +130,7 @@ internal class DesktopHttpRoutes(
             exchange.responseHeaders.set("Cache-Control", "no-store")
             return replyJson(exchange, 200, sync.health().toString())
         }
-        if ((path == "/update/manifest" || path == "/update/file") && updateRoutes.handle(exchange, listenerPort)) return
+        if (updateRoutes.handle(exchange, listenerPort)) return
         if (exchange.requestMethod == "GET" && path == "/events") return page.serve(exchange)
         if (exchange.requestMethod == "GET" && path == "/pet") {
             val after = exchange.requestURI.rawQuery.orEmpty().split('&')

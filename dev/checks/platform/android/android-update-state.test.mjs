@@ -158,7 +158,13 @@ test('paired computer observations follow the documented source edges', async ()
   model.machine.verifyCoverage(report.traces.map(row => row.records));
   const byId = new Map(report.traces.map(row => [row.id, row.records]));
   const evidence = id => byId.get(id)[0].evidence;
-  for (const id of ['UT02', 'UT03', 'UT05', 'UT06', 'UT07']) assert(byId.has(id), id);
+  for (const id of ['UT02', 'UT03', 'UT04', 'UT05', 'UT06', 'UT07']) assert(byId.has(id), id);
+  const transfer = evidence('UT04');
+  assert.deepEqual(transfer.http.map(line => Number(line.split(' ')[0])), [200, 200, 200, 206]);
+  assert.match(transfer.http.at(-1), /bytes=1000-$/);
+  assert.match(transfer.apkSha256, /^[a-f0-9]{64}$/);
+  assert.equal(transfer.resumedSha256, transfer.apkSha256);
+  assert.match(transfer.patchSha256, /^[a-f0-9]{64}$/);
   assert.equal(evidence('UT02').manifestRequests, 1);
   assert.match(evidence('UT02').pairedHostKey, /fixture-host-key/);
   assert.deepEqual(evidence('UT03').fileRequests, []);

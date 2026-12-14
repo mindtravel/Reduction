@@ -15,10 +15,14 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /** Reads manifests and update files from the paired computer's local service over SSH. */
-class PairedUpdateSource(
+class PairedUpdateSource internal constructor(
     private val gateway: PcGateway,
+    private val endpoint: PhoneBackendEndpoint,
     private val profile: () -> PcProfile
 ) : UpdateSource {
+    constructor(gateway: PcGateway, profile: () -> PcProfile) :
+        this(gateway, PhoneBackendEndpoint.configured, profile)
+
     override fun available(): Boolean {
         val target = profile()
         if (target == CloudComputerGateway.PROFILE || target == AccountComputerGateway.PROFILE) return false
@@ -31,7 +35,7 @@ class PairedUpdateSource(
         val target = paired()
         val result = pinned(target) { key ->
             gateway.executePinned(target, key,
-                PhoneBackendEndpoint.configured.updateManifestCommand(), byteArrayOf())
+                endpoint.updateManifestCommand(), byteArrayOf())
         }
         if (result.exitCode != 0) throw UpdateUnavailable("电脑更新服务不可用（退出码 ${result.exitCode}）")
         val split = result.stdout.lastIndexOf('\n')
@@ -91,7 +95,7 @@ class PairedUpdateSource(
                 if (!gateway.isConnectedTo(target)) throw UpdateUnavailable("电脑连接已断开")
                 val result = pinned(target) {
                     gateway.receivePinned(target, key,
-                        PhoneBackendEndpoint.configured.updateFileCommand(name, offset),
+                        endpoint.updateFileCommand(name, offset),
                         partial, append = offset > 0)
                 }
                 if (result.exitCode != 0) {

@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.http
 
+import com.mindtravel.reduction.runtime.api.pc.PhoneUpdateRoutes
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONObject
 import java.io.File
@@ -21,7 +22,7 @@ internal class DesktopUpdateRoutes(
 
     fun handle(exchange: HttpExchange, listenerPort: Int = port): Boolean {
         val path = exchange.requestURI.rawPath
-        if (path != "/update/manifest" && path != "/update/file") return false
+        if (path !in PhoneUpdateRoutes.paths) return false
         if (exchange.requestMethod != "GET" && exchange.requestMethod != "HEAD") {
             replyJson(exchange, 405, "{}")
             return true
@@ -39,7 +40,7 @@ internal class DesktopUpdateRoutes(
             miss(exchange)
             return true
         }
-        if (path == "/update/manifest") serveManifest(exchange, directory) else serveFile(exchange, directory)
+        if (path == PhoneUpdateRoutes.MANIFEST) serveManifest(exchange, directory) else serveFile(exchange, directory)
         return true
     }
 
