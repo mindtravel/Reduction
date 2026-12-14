@@ -10,6 +10,7 @@ const preview = await openPreview();
 try {
  for (const desktop of [false,true]) {
   const page = await preview.newPage({viewport:{width:desktop ? 840 : 390,height:844}});
+  const keyActions = [];
   if (desktop) {
     await page.addInitScript(() => {
       const observer = new MutationObserver(() => {
@@ -24,8 +25,17 @@ try {
       .map(item=>({...item,enabled:false,installed:true,kind:'tool',mcp:Boolean(item.mcp),
         accountMode:item.id==='mcp-rss'?'connection':item.mcp&&item.id!=='mcp-demo'?'login':''}));
     plugins.push({id:'tailscale',kind:'device',enabled:false,name:'Tailscale',mark:'TS',description:'fixture'});
+    plugins.push({id:'mcp-keyed',kind:'tool',enabled:true,installed:true,name:'密钥示例',mark:'K',
+      description:'需要密钥的测试服务',tools:['keyed_check'],mcp:{keyed_check:{}},keyRequired:true,keyConfigured:false});
     await page.route('**/tool-plugins',route=>route.fulfill({json:{plugins}}));
     await page.route('**/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
+    await page.route('**/mcp-key',route=>{
+      const change = route.request().postDataJSON();
+      keyActions.push(change);
+      const keyed = plugins.find(item=>item.id==='mcp-keyed');
+      keyed.keyConfigured = change.action==='save';
+      void route.fulfill({json:{configured:keyed.keyConfigured}});
+    });
     await page.route('**/task-harness',route=>route.fulfill({json:{providers:[]}}));
   }
   await page.route('**/icons/tailscale.svg', route => route.abort());
@@ -64,6 +74,21 @@ try {
   assert(await xhs.locator('.catalog-description:not([role])').isHidden(),location('PC05'));
   assert.equal(await xhs.locator('[aria-checked=true]').count(),0,location('PC05'));
   await project.close();
+  if (desktop) {
+    const keyed = tools.locator('[data-tool-plugin="mcp-keyed"]');
+    await keyed.locator('.mcp-key-status').filter({hasText:'需要填写密钥'}).waitFor();
+    await keyed.locator('summary').click();
+    await keyed.locator('input[name=key]').fill('fixture-key');
+    await keyed.locator('button[type=submit]').click();
+    await keyed.locator('.mcp-key-status').filter({hasText:'密钥已保存'}).waitFor();
+    assert.equal(keyActions.at(-1).action,'save');
+    assert.equal(keyActions.at(-1).id,'mcp-keyed');
+    assert.equal(keyActions.at(-1).key,'fixture-key');
+    await keyed.locator('summary').click();
+    await keyed.locator('button.text-btn').click();
+    await keyed.locator('.mcp-key-status').filter({hasText:'需要填写密钥'}).waitFor();
+    assert.equal(keyActions.at(-1).action,'clear');
+  }
   console.log(machine.verifyCoverage([[{event:'PC01',state:'Tools'}, {event:'PC02',state:'Detail'},
     {event:'PC03',state:'Tools'}, {event:'PC04',state:'Tools'}, {event:'PC05',state:'Tools'}]]));
   if (process.argv[2]) await page.screenshot({path:(desktop?'desktop-':'')+process.argv[2]});

@@ -44,7 +44,7 @@ try {
       updateState: () => 'idle', getAppInfo: () => '',
       cardSourceShortcuts: () => JSON.stringify([{folder: '挂载', label: '挂载'}]),
     };
-  }, {settings: previewSettings({pcHost: 'desktop', webSearchEnabled: false, calculatorEnabled: false}), cards, activity});
+  }, {settings: previewSettings({pcHost: 'desktop', webSearchEnabled: false}), cards, activity});
   await page.addInitScript(installPreviewCardWrites);
   const errors = page.previewErrors;
 

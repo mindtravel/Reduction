@@ -30,7 +30,9 @@ internal class McpInstaller(
         copyProgram()
         val folders = plugins.mapNotNull { item ->
             val name = item.optString("id")
-            if (name.startsWith("mcp-") && item.optJSONObject("mcpServer")?.optJSONObject("account") != null)
+            val declaration = item.optJSONObject("mcpServer")
+            if (name.startsWith("mcp-") && declaration != null &&
+                (declaration.optJSONObject("account") != null || declaration.optJSONObject("key") != null))
                 name.removePrefix("mcp-") else null
         }.distinct().sorted().joinToString(",")
         val assets = JSONArray()

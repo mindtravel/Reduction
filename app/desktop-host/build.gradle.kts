@@ -46,7 +46,6 @@ dependencies {
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:tool:search"))
     runtimeOnly(project(":plugin:tool:article"))
-    runtimeOnly(project(":plugin:tool:calculator"))
     runtimeOnly(project(":plugin:tool:github"))
     implementation(project(":plugin:tool:zhihu"))
     implementation(project(":plugin:tool:support"))
@@ -142,7 +141,7 @@ val verifyMcpTraces by tasks.registering {
     group = "verification"
     dependsOn(tasks.test)
     doLast {
-        for (script in listOf("voice.mjs", "auth.mjs")) project.exec {
+        for (script in listOf("voice.mjs", "auth.mjs", "key.mjs")) project.exec {
             workingDir(rootProject.projectDir)
             commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
         }

@@ -657,7 +657,6 @@ function currentSettingsFromForm() {
     voice: ui.els.voiceSelect.value || openedSettings.voice,
     autoSpeak: ui.els.autoSpeakInput.checked,
     webSearchEnabled: state.settings.webSearchEnabled,
-    calculatorEnabled: state.settings.calculatorEnabled,
     wakeWordEnabled: ui.els.wakeWordInput.checked,
     bargeInEnabled: ui.els.bargeInInput.checked,
     headsetMicEnabled: ui.els.headsetMicInput.checked,

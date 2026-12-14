@@ -40,11 +40,6 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
             }
         }
     }
-    for (plugin in installedPlugins.of(ToolPlugin::class.java).filter { it.id == "calculator" }) {
-        for (tool in plugin.tools(PluginContext(signal))) {
-            catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().calculatorEnabled }
-        }
-    }
     for (plugin in installedPlugins.of(ToolPlugin::class.java).filter { it.id == "github" }) {
         for (tool in plugin.tools(PluginContext(signal))) {
             catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().webSearchEnabled && permits(tool.spec.name) }

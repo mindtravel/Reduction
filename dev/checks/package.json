@@ -41,7 +41,7 @@
     "test:docs": "node docs/check-links.mjs",
     "test:windows-retention": "node --test dev/release/windows-retention.test.mjs",
     "test:pointer-context": "node --test platform/windows/pointer-context.mjs",
-    "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs"
+    "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs && node plugin/tool/mcp/key.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

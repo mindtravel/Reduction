@@ -35,7 +35,7 @@ internal class ChatStreamState(private val playingId: () -> String? = { null }) 
             is NativeEvent.Status -> current(event.id)?.status = event.status
             is NativeEvent.ToolStarted -> current(event.id)?.apply {
                 content.setLength(0); phase = "tools"
-                status = when (event.name) { "web_search" -> "联网搜索中…"; "calculator" -> "计算中…"; else -> "使用工具…" }
+                status = when (event.name) { "web_search" -> "联网搜索中…"; else -> "使用工具…" }
                 tools += JSONObject().put("name", event.name).put("summary", event.summary)
                     .put("argumentsJson", event.argumentsJson).put("state", "running")
             }

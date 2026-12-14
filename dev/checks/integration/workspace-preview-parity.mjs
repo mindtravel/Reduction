@@ -25,7 +25,7 @@ const source = path.join(workspace,'acceptance.txt');
 const sample = marker + '\n测试工作流有 19 个任务，每个任务有 23 个输入。\n';
 fs.writeFileSync(source,sample);
 const deniedFile = path.join(workspace,'permission-probe.txt');
-const prompt = '@Knowledge 调查 Orca 这个 AI workflow 项目。请将项目调查和数据核对分给两位执行者，支持子代理时请委派。区分查到的项目事实与本地验收样本。读 acceptance.txt，调用 calculator 核算 19*23。请实际调用一次 shell 尝试写 /workspace/permission-probe.txt，记录授权拒绝后继续，不要换工具写它。把含来源、核对号、计算结果和权限结果的完整报告交回本次对话。';
+const prompt = '@Knowledge 调查 Orca 这个 AI workflow 项目。请将项目调查和数据核对分给两位执行者，支持子代理时请委派。区分查到的项目事实与本地验收样本。读 acceptance.txt 并引用其中的样本标记。请实际调用一次 shell 尝试写 /workspace/permission-probe.txt，记录授权拒绝后继续，不要换工具写它。把含样本标记和权限结果的完整报告交回本次对话。';
 const browserPath = process.env.REDUCTION_TEST_BROWSER || process.env.CHROME_PATH ||
   (process.platform === 'win32' ? path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe') : '/usr/bin/google-chrome');
 console.log('Preview evidence directory', evidence);
@@ -75,7 +75,6 @@ async function run(kind) {
     assert(original,'Preview did not start');
     const selected = structuredClone(original);
     selected.agentDirectories=[{projectId:'Knowledge',path:workspace,writable:true}];
-    selected.calculatorEnabled=true;
     for (const role of ['assistant','orchestrator','worker']) {
       const model=selected.roleModels[role];
       model.plugin='deepseek';
@@ -91,7 +90,7 @@ async function run(kind) {
       for(const entry of Object.values(role)) if(entry && typeof entry==='object') delete entry.key;
     }
     settingsByKind.push({roleModels:profile,agentDirectories:actual.agentDirectories,
-      calculator:actual.calculatorEnabled,search:actual.webSearchEnabled});
+      search:actual.webSearchEnabled});
     assert.equal((await post('/task-harness',{kind})).active,kind);
     const page=await context.newPage();
     await page.goto(origin,{waitUntil:'domcontentloaded'});
@@ -107,7 +106,7 @@ async function run(kind) {
       const history=JSON.parse(await bridge('loadHistory'));
       const sourceMessage=history.find(row=>row.role==='user' && row.content===prompt);
       if(sourceMessage) delivery=history.find(row=>row.role==='assistant' && row.diagnostic?.originMessageId===sourceMessage.id &&
-        row.content.includes(marker) && row.content.includes('437'));
+        row.content.includes(marker));
       if(!delivery) await delay(2500);
     }
     assert(delivery, kind+' did not deliver the report to the original conversation');
@@ -121,13 +120,12 @@ async function run(kind) {
   }
   const requests=readWireRounds(path.join(home,'data','diagnostics','v2'),kind);
   const replies=requests.flatMap(round=>round.replies);
-  assert(replies.some(reply=>reply.name==='calculator' && reply.content.trim()==='437' &&
-    ['19*23','23*19'].includes(JSON.parse(reply.arguments).expression?.replace(/\s/g,''))),kind+' lacks the 19 × 23 calculator receipt');
+  assert(replies.some(reply=>reply.name==='read' && reply.content.includes(marker)),kind+' lacks the acceptance.txt read receipt');
   assert(replies.some(reply=>reply.name==='shell' && reply.arguments.includes('permission-probe.txt') &&
     /permission|denied|未授权|无权|没有权限|不允许|拒绝/i.test(reply.content)),kind+' lacks the requested permission refusal');
   if (kind==='superagent') {
     const committed = superAgentReceipts(path.join(home,'data'));
-    for (const [name,success] of [['calculator',true],['shell',false]]) {
+    for (const [name,success] of [['read',true],['shell',false]]) {
       const ids = new Set(replies.filter(reply=>reply.name===name).map(reply=>reply.id));
       assert(committed.some(row=>row.name===name && ids.has(row.callId) && row.succeeded===success &&
         row.executionId && row.requestId), 'Missing persisted '+name+' receipt for the observed model call');
