@@ -6,7 +6,7 @@ import {kotlinCode,moduleRoots,sourceOwnershipProblems} from './module-inventory
 
 const modules = {
   ':runtime:api': {directory:'runtime/api', projects:[':logging:diagnostics'], http:false},
-  ':plugin:model:support': {directory:'plugin/model/support', projects:[':runtime:api', ':runtime:http', ':runtime:model', ':runtime:loading', ':logging:diagnostics', ':logging:runtime-adapter'], http:true},
+  ':plugin:model:support': {directory:'plugin/model/support', projects:[':runtime:api', ':runtime:config', ':runtime:http', ':runtime:model', ':runtime:loading', ':runtime:permissions', ':logging:diagnostics', ':logging:runtime-adapter'], http:true},
   ':runtime:lifecycle': {directory:'runtime/lifecycle', projects:[':runtime:api', ':logging:diagnostics'], http:false},
 };
 const portable = value => value.replaceAll('\\', '/');
@@ -88,6 +88,11 @@ const superAgentHostDependencies = new Set([
 // Test-only dependencies the production classpath never sees. These are explicit,
 // per-owner exceptions rather than a relaxation of the production rules.
 const testOnlyDependencies = new Map([
+  // Android unit tests exercise the paired-relay routes in the desktop host without shipping
+  // another application root on the production classpath.
+  [':platform:android', new Map([
+    ['testImplementation', new Set([':app:desktop-host'])],
+  ])],
   // The harness host producer tests the worker search path against the real model vendor it
   // ships with, without putting that vendor on the production classpath.
   [':app:desktop-superagent-host', new Map([

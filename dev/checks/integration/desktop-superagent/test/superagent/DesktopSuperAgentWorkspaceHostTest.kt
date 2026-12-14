@@ -208,6 +208,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     repository = repository,
                     toolFactory = factory,
                     cardId = { null },
+                    cardLibrary = cards,
                 ),
                 diagnostics = WorkspaceHostDiagnostics(
                     span = { info -> log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },

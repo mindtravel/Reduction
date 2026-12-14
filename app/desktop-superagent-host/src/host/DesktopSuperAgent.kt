@@ -329,6 +329,7 @@ internal class DesktopSuperAgent(
                 repository = repository,
                 toolFactory = factory,
                 cardId = { name -> cards.findCards(name).singleOrNull { it.name == name }?.id },
+                cardLibrary = cards,
             ),
             diagnostics = WorkspaceHostDiagnostics(
                 span = { diagnostic(it) },
@@ -393,7 +394,7 @@ internal class DesktopSuperAgent(
                 wrap = { runtime, info, offered ->
                     val master = betaHarnessTools(info, offered)
                     if (info.role == SessionRole.orchestrator)
-                        TicketDispatchShelf(master, ::authorizedWorkspaces,
+                        TicketDispatchShelf(master, cards, ::authorizedWorkspaces,
                             stored = { id, field -> if (field == "workspaces") ticketWorkspaces.read(id)
                                 else runtime.store.ticketDeliverables(id).takeIf { it.isNotEmpty() } },
                             save = { id, field, value ->

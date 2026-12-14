@@ -10,7 +10,7 @@ const {machine}=await readDocumentedMachine(join(root,'docs/plugin/harness/card-
     CEK08:'声明中英对照但版面损坏',CEK09:'单页演示也符合格式'}
 });
 const traces=[];
-for(const module of ['app/desktop-superagent-host','plugin/standard/cards/tools']){
+for(const module of ['app/desktop-superagent-host','plugin/standard/cards/format']){
   const rows=JSON.parse(await readFile(join(root,module,'build/card-delivery.json'),'utf8'));
   for(const {event,accepted} of rows)traces.push([{event,state:accepted?'Accepted':'Missing'}]);
 }

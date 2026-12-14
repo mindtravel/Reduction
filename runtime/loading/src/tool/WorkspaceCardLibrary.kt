@@ -16,4 +16,10 @@ interface WorkspaceCardLibrary : CardPublication {
     fun documentFromMarkdown(value: String): String
     fun submitCardWrite(requestJson: String): String
     fun openOriginal(id: AttachmentId): InputStream
+    /** The finished formats a task may declare when it is accepted. */
+    val deliverableKinds: List<String>
+    /** null when the declared kinds are valid, otherwise the reason the dispatch is refused. */
+    fun deliverableProblem(kinds: List<String>): String?
+    /** Return the first declared format that no listed card satisfies. */
+    fun missingCardDelivery(declared: List<String>, ids: List<String>): String?
 }

@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardDeliveryEvidence
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.workflow.workspaceNameProblem
@@ -18,6 +18,7 @@ import org.json.JSONObject
  */
 internal class TicketDispatchShelf(
     private val wrapped: HarnessTools,
+    private val cardLibrary: WorkspaceCardLibrary,
     /** The person's workspace names and writable flags, read fresh on every call. */
     private val authorized: () -> List<Pair<String, Boolean>>,
     private val stored: (String, String) -> List<String>?,
@@ -187,14 +188,14 @@ internal class TicketDispatchShelf(
                 .put("items", JSONObject().put("type", "string")))
             item.getJSONObject("properties").put("deliverables", JSONObject().put("type", "array")
                 .put("description", "accept：可选，声明这次要交的成品种类：paper 是中英逐页对照卡，slides 是卡内可播放编辑的演示。省略时不额外要求格式。")
-                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(listOf("paper", "slides")))))
+                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(cardLibrary.deliverableKinds))))
         } else {
             properties.put("add_workspaces", JSONObject().put("type", "array")
                 .put("description", "给这张进行中的工单补上的工作区名，下一条命令生效。")
                 .put("items", JSONObject().put("type", "string")))
             properties.put("deliverables", JSONObject().put("type", "array")
                 .put("description", "给这张进行中的工单改交付要求：可选成品种类 paper 或 slides；空数组表示不再要求特殊格式。")
-                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(listOf("paper", "slides")))))
+                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(cardLibrary.deliverableKinds))))
         }
         return ToolSpec.fromDeclaration(declaration)
     }
@@ -207,15 +208,7 @@ internal class TicketDispatchShelf(
         }
     }
 
-    private fun deliverableProblem(kinds: List<String>): String? {
-        val seen = mutableSetOf<String>()
-        for (kind in kinds) {
-            CardDeliveryEvidence.of(kind) ?: return "deliverables 只能填 " +
-                CardDeliveryEvidence.entries.joinToString("、") { it.declared }
-            if (!seen.add(kind)) return "deliverables 不能重复：$kind"
-        }
-        return null
-    }
+    private fun deliverableProblem(kinds: List<String>): String? = cardLibrary.deliverableProblem(kinds)
 
     /** null when the names may be used, otherwise the reason the dispatch is refused. */
     private fun validate(names: List<String>): String? {

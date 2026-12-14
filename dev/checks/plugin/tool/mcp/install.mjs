@@ -1,8 +1,26 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const root = new URL('../../../../../', import.meta.url);
+const receipts = [
+  'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.McpInstallTest.xml',
+  'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.DesktopMcpTest.xml'
+];
+if (receipts.some(path => !existsSync(new URL(path, root)))) {
+  const windows = process.platform === 'win32';
+  const gradle = process.env.GRADLE || (windows ? 'gradlew.bat' : './gradlew');
+  const result = spawnSync(gradle, [':app:desktop-host:test'], {
+    cwd: fileURLToPath(root), stdio: 'inherit', timeout: 900_000, shell: windows
+  });
+  if (result.error) throw new Error('无法运行 :app:desktop-host:test：' + result.error.message);
+  if (result.status !== 0) throw new Error(':app:desktop-host:test 未通过（退出码 ' + result.status + '）');
+  const missing = receipts.filter(path => !existsSync(new URL(path, root)));
+  if (missing.length) throw new Error('缺少桌面宿主测试回执：' + missing.join('、') + '；请先运行 :app:desktop-host:test');
+}
 const {machine} = await readDocumentedMachine(new URL('docs/plugin/tool/mcp.md',root),{
   section:'在设置里安装', labels:{
     I01:'点击安装', I02:'安装完成回执成功', I03:'缺少 Node.js 或 npm',

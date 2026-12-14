@@ -25,6 +25,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolGroup
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
@@ -73,6 +74,7 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal, ((Ticket, String) -> Unit)?) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val cardId: (String) -> String?,
+    private val cardLibrary: WorkspaceCardLibrary,
     /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
     /** The ticket's workspace names; empty means the ticket named none. */
@@ -122,10 +124,10 @@ internal class WorkspaceToolBindings(
             }, checkCards = { items ->
                 if (!main && initial != null) {
                     active()
-                    com.mindtravel.reduction.plugin.standard.cards.tools.missingCardDelivery(
-                        runtime.store.ticketDeliverables(initial.id), items.mapNotNull { it.cardId },
-                        { originalStore.card(com.mindtravel.reduction.runtime.api.materials.CardId(it)) },
-                        originalStore::openOriginal)?.let { throw ReportDeliverables.Refused(it) }
+                    cardLibrary.missingCardDelivery(
+                        runtime.store.ticketDeliverables(initial.id), items.mapNotNull { it.cardId })?.let {
+                        throw ReportDeliverables.Refused(it)
+                    }
                     active()
                 }
             }) { items ->

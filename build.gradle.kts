@@ -91,7 +91,7 @@ val verifyWorkspaceNetwork by tasks.registering(Exec::class) {
 val verifyHarnessReceipts by tasks.registering {
     group = "verification"
     description = "Verify dispatch, card delivery, task card links and correction state machines from test receipts."
-    dependsOn(":app:desktop-superagent-host:test", ":plugin:standard:cards:tools:test",
+    dependsOn(":app:desktop-superagent-host:test", ":plugin:standard:cards:format:test",
         ":dev:checks:integration:superagent-runtime:test")
     doLast {
         for (args in listOf(

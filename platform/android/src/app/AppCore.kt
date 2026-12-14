@@ -310,7 +310,7 @@ class AppCore private constructor(private val context: Context) {
                         when (operation) {
                             "join-relay" -> {
                                 phoneSync.joinRelay(args.getString("code"), stillCurrent = current, cancellation = signal)
-                                settingsRepository.update { it.copy(pcHost = "", pcPort = 22, pcUser = "") }
+                                settingsRepository.update { it.copy(pcHost = "", pcPort = PcProfile("", user = "").port, pcUser = "") }
                                 pc.profileChanged()
                             }
                             "join-tailscale" -> {
