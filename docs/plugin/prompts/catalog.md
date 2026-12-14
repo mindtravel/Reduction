@@ -85,3 +85,9 @@ assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.des
 ```
 
 结构测试直接核对字段名、必填性和类型，例如 `submit_reply` 有三个字段、前两个必填、都是文本；这样改措辞不会让行为测试变红。
+
+## 待用户定稿：建议删除的句子
+
+卡片链接现在由软件按回复记录附在回复下方，不需要模型在摘要里写链接。正式提示词文件没有改，由用户决定是否删除：
+
+- `tool/submit_reply/param/summary.txt:1`：「给眼睛看的短结论，显示在聊天气泡里。一到两句话说出结论，可以带卡片链接、文件名和少量符号。」建议删去「可以带卡片链接、」，保留其余说明。

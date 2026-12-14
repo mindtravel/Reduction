@@ -20,11 +20,14 @@ import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol
+import com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.events.ReplyObserver
 import com.mindtravel.reduction.runtime.api.audio.Cue
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -79,6 +82,7 @@ class ChatController(
         var stepSpoken = false
         var closed = false
         var job: Job? = null
+        var cards: List<CardLinks.Link> = emptyList()
         fun checkAuthorization() = check(authorized()) { "原工作区或手机授权已变化，已停止处理答复" }
     }
 
@@ -165,7 +169,7 @@ class ChatController(
         beforeToolExecution: () -> Boolean = { true },
         onNetworkFailureBeforeReply: () -> Boolean = { false },
         record: (String, String) -> Unit = { _, _ -> },
-        onCompleted: (String) -> Boolean,
+        onCompleted: (String, List<CardLinks.Link>) -> Boolean,
         onSpeech: (String, String, String) -> Unit = { _, _, _ -> }
     ): Boolean {
         val role = PairedModelRole.ASSISTANT
@@ -228,8 +232,8 @@ class ChatController(
                     callbacksFor(reply,beforeToolExecution,{
                         receivedReply = true
                         onAccepted(prepared.snapshot)
-                    },{ it }, true, onSpeech) { answer ->
-                        onCompleted(answer)
+                    },{ it }, true, onSpeech) { answer, cards ->
+                        onCompleted(answer, cards)
                     })
             } catch (t: CancellationException) {
                 reply.recordFailure(t, "processing")
@@ -295,7 +299,7 @@ class ChatController(
 
     private fun callbacksFor(reply: Reply, beforeTool: () -> Boolean, onAccepted: () -> Unit, beforeDisplay:(String)->String,
                              structured: Boolean, onSpeech: (String, String, String) -> Unit,
-                             onCompleted: (String) -> Boolean) = object : ChatCallbacks {
+                             onCompleted: (String, List<CardLinks.Link>) -> Boolean) = object : ChatCallbacks {
         override fun beforeModelRequest() = reply.checkAuthorization()
         override fun beforeToolExecution(): Boolean = isCurrent(reply) && reply.authorized() && beforeTool()
         override fun yieldAfterTools(): Boolean {
@@ -344,10 +348,19 @@ class ChatController(
 
         override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {
             if (!isCurrent(reply)) return
+            if (success) {
+                val found = ConversationToolProtocol.receiptCardLinks(name, result)
+                if (found.isNotEmpty()) synchronized(lock) { reply.cards = CardLinks.distinct(reply.cards + found) }
+            }
             if (structured && name == SubmitReplyTool.NAME) return
             Logs.add("chat tool finished=$name ${durationMs}ms success=$success")
             emitter.onToolFinished(reply.id, name, durationMs, success, result.take(TOOL_RESULT_SHOWN))
             reply.record(if (success) "chat.tool.succeeded" else "chat.tool.failed", name)
+        }
+
+        override fun onReplyCards(cards: List<CardLinks.Link>) {
+            if (!isCurrent(reply)) return
+            synchronized(lock) { reply.cards = CardLinks.distinct(cards + reply.cards) }
         }
 
         override fun onRetrying(attempt: Int, attempts: Int) {
@@ -361,22 +374,25 @@ class ChatController(
             if (!isCurrent(reply)) return
             reply.checkAuthorization()
             Logs.add("chat completed chars=${text.length}")
+            val cards = synchronized(lock) { reply.cards }
+            val allowed = cards.mapTo(HashSet()) { it.href }::contains
             if (structured) {
                 val replyContent = StructuredReply.parse(text)
                 if (replyContent == null) {
                     fail(reply, "答复结构无效，缺少摘要或口播。", reason = "reply_contract_invalid")
                     return
                 }
-                val response = replyContent.fullReply ?: replyContent.summary
+                val summary = CardLinkMarkdown.retainTargets(replyContent.summary, allowed)
+                val response = CardLinkMarkdown.retainTargets(replyContent.fullReply ?: replyContent.summary, allowed)
                 val delivered = try { beforeDisplay(response) } catch (e: Exception) {
                     reply.recordFailure(e, "reply_assembly")
                     Logs.add("Unable to save structured reply: " + e.javaClass.simpleName)
                     response + "\n\n确认问题未能保存，可以在对话中继续回答。"
                 }
                 speech.push(reply.id, replyContent.spoken)
-                emitter.onChatSpeech(reply.id, replyContent.summary, replyContent.spoken)
-                onSpeech(reply.id, replyContent.summary, replyContent.spoken)
-                if (!onCompleted(delivered)) {
+                emitter.onChatSpeech(reply.id, summary, replyContent.spoken)
+                onSpeech(reply.id, summary, replyContent.spoken)
+                if (!onCompleted(delivered, cards)) {
                     fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                     return
                 }
@@ -388,13 +404,13 @@ class ChatController(
                 settle(reply, ok = true)
                 return
             }
-            val response = text
+            val response = CardLinkMarkdown.retainTargets(text, allowed)
             val delivered=try { beforeDisplay(response) } catch(e:Exception){
                 reply.recordFailure(e, "reply_assembly")
                 Logs.add("Unable to save confirmation: "+e.javaClass.simpleName)
                 response+"\n\n确认问题未能保存，可以在对话中继续回答。"
             }
-            if (!onCompleted(delivered)) {
+            if (!onCompleted(delivered, cards)) {
                 fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                 return
             }

@@ -1,8 +1,35 @@
 package com.mindtravel.reduction.runtime.api.card
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /** Host-issued card addresses and their escaped Markdown link text. */
 object CardLinks {
+    data class Link(val title: String, val href: String)
+
     fun href(id: String) = "#card=" + java.net.URLEncoder.encode(id,"UTF-8").replace("+","%20")
+
+    fun link(id: String, title: String) = Link(title, href(id))
+
+    /** Keep the first occurrence of each card target. */
+    fun distinct(links: Iterable<Link>): List<Link> = links.distinctBy { it.href }
+
+    fun linksJson(links: List<Link>): JSONArray = JSONArray(links.map { link ->
+        JSONObject().put("title", link.title).put("href", link.href)
+    })
+
+    fun linksFromJson(rows: JSONArray?): List<Link> {
+        if (rows == null) return emptyList()
+        val result = ArrayList<Link>()
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val href = row.optString("href")
+            if (!href.startsWith("#card=") || href.length <= 6) continue
+            result += Link(row.optString("title"), href)
+        }
+        return distinct(result)
+    }
+
     private val punctuation = Regex("""[\\\[\]*_~\x60<>&!]""")
 
     fun label(title: String, href: String?): String {

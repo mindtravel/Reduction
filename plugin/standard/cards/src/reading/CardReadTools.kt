@@ -7,13 +7,14 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
-import java.net.URLEncoder
 import java.security.MessageDigest
 
 /** Shared read surface. The host supplies the library and checks its current scope. */
@@ -31,14 +32,14 @@ class CardReadTools(
         const val CARD_WRITING = "卡片是用户的记忆。做完一件事，把做了什么、结论、成果在哪写成一张卡；用户要用卡片交付时，成果本身也写在卡里。"
         /** How the workspace that keeps the cards is described to whoever hands work to it. */
         const val CARD_WORKSPACE_ABOUT = "用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"
-        val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_MEMORY, listOf(
+        val searchSpec = ToolSpec(ConversationToolProtocol.SEARCH_CARDS, "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_MEMORY, listOf(
             ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
             ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
         ))
-        val readSpec = ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_MEMORY, listOf(
+        val readSpec = ToolSpec(ConversationToolProtocol.READ_CARD, "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_MEMORY, listOf(
             ToolParam("card_ref", "卡片 ID、#card 链接、名称或关键词")
         ))
-        val names = setOf(searchSpec.name, readSpec.name)
+        val names = ConversationToolProtocol.cardReadNames
         private const val PAGE_SIZE = 40
     }
 
@@ -62,7 +63,7 @@ class CardReadTools(
                 val sha256 = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
                 val body = JSONObject().put("status", "found").put("card", metadata(selected)).put("text", text)
                     .put("revision", CardComponents.revision(text)).put("sha256", sha256)
-                ToolExecution(body.toString(), receipts = listOf(ToolReceipt("source", href(selected.id), sha256)))
+                ToolExecution(body.toString(), receipts = listOf(ToolReceipt("source", CardLinks.href(selected.id), sha256)))
             }
         }
     )
@@ -92,10 +93,9 @@ class CardReadTools(
     }
 
     private fun metadata(card: CardRepository.Info) = JSONObject().put("id", card.id).put("name", card.name)
-        .put("purpose", card.purpose).put("updatedAt", card.updatedAt).put("chars", card.chars).put("href", href(card.id))
+        .put("purpose", card.purpose).put("updatedAt", card.updatedAt).put("chars", card.chars).put("href", CardLinks.href(card.id))
         .apply { card.label?.let { put("label", it) } }
 
-    private fun href(id: String) = "#card=" + URLEncoder.encode(id, "UTF-8").replace("+", "%20")
 
     private fun tool(declaration: ToolSpec, action: (JSONObject) -> ToolExecution): ChatTool = object : ChatTool {
         override val metadata = CapabilityMetadata(risk = CapabilityRisk.READ, provider = CapabilityProvider.CARD,
