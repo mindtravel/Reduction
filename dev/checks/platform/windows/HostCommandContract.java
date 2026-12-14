@@ -1140,7 +1140,7 @@ public final class HostCommandContract {
             @Override public void beginNode() { }
             @Override public ToolExecution execute(JSONObject frame, DiagnosticSpan diagnostic) {
                 cardCalls.incrementAndGet();
-                return new ToolExecution(CONTRACT_CARD, false, null, ToolExecution.Status.SUCCEEDED, Collections.emptyList(), null, null);
+                return new ToolExecution(CONTRACT_CARD, false, null, ToolExecution.Status.SUCCEEDED, Collections.emptyList(), null, Collections.emptyList(), null);
             }
         };
     }
