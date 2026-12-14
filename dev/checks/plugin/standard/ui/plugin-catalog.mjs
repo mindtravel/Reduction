@@ -23,8 +23,8 @@ try {
     const plugins = (await (await fetch(preview.origin+'/plugins/tool-catalog.json')).json())
       .map(item=>({...item,enabled:false,kind:'tool',mcp:Boolean(item.mcp)}));
     plugins.push({id:'tailscale',kind:'device',enabled:false,name:'Tailscale',mark:'TS',description:'fixture'});
-    await page.route('**/chief/tool-plugins',route=>route.fulfill({json:{plugins}}));
-    await page.route('**/chief/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
+    await page.route('**/tool-plugins',route=>route.fulfill({json:{plugins}}));
+    await page.route('**/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
     await page.route('**/task-harness',route=>route.fulfill({json:{providers:[]}}));
   }
   await page.route('**/icons/tailscale.svg', route => route.abort());
@@ -43,17 +43,17 @@ try {
   const tools = page.locator('#toolPlugins');
   const ids = await page.locator('#toolPlugins [data-tool-plugin]').evaluateAll(rows=>rows.map(r=>r.dataset.toolPlugin));
   assert.equal(new Set(ids).size,ids.length,location('PC01'));
-  assert.equal(await tools.locator('summary a.catalog-tag[data-mcp]').count(),4,location('PC01'));
+  assert.equal(await tools.locator('.catalog-actions a.catalog-tag[data-mcp]').count(),4,location('PC01'));
   const xhs = tools.locator('[data-tool-plugin="mcp-xhs"]');
   assert.equal(await xhs.locator('[role=switch]').count(),desktop ? 1 : 0,location('PC01'));
-  const link = xhs.locator('summary a');
+  const link = xhs.locator('.catalog-actions a');
   assert(await link.isVisible(),location('PC01'));
-  await xhs.locator('h3').click();
+  await xhs.locator('summary').click();
   assert.equal(await xhs.locator('a').first().getAttribute('href'),'https://github.com/xpzouying/xiaohongshu-mcp',location('PC02'));
   assert(await xhs.locator('img').evaluate(img=>img.naturalWidth>0),location('PC02'));
   assert.equal(await xhs.locator('[aria-checked=true]').count(),0,location('PC02'));
 
-  await xhs.locator('h3').click();
+  await xhs.locator('summary').click();
   assert(await xhs.locator('.catalog-description:not([role])').isHidden(),location('PC03'));
   assert.equal(await page.locator('[data-tool-plugin="tailscale"] .catalog-icon').textContent(),'TS',location('PC04'));
   await page.context().route('https://github.com/**',route=>route.fulfill({body:'fixture'}));

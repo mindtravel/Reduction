@@ -116,7 +116,7 @@ export function bindToolPlugins(section, research, desktop) {
   const repositories = new Map([
     ['mcp-xhs','xpzouying/xiaohongshu-mcp'], ['mcp-outlook','Softeria/ms-365-mcp-server'],
     ['mcp-rss','sansan0/TrendRadar'], ['mcp-demo','modelcontextprotocol/servers/tree/main/src/everything'],
-    ['tailscale','tailscale/tailscale'], ['mika-phone','wangzan101/Mika'], ['card','mindtravel/Reduction/tree/beta/plugin/standard/cards'],
+    ['tailscale','tailscale/tailscale'], ['card','mindtravel/Reduction/tree/beta/plugin/standard/cards'],
     ['eyetrax','ck-zhang/eyetrax'], ['eyegestures','NativeSensors/EyeGestures'], ['webgazer','brownhci/WebGazer']
   ]);
   const officialMarks = new Set(['zhihu', 'arxiv', 'alphaxiv']);
@@ -274,6 +274,7 @@ export function bindToolPlugins(section, research, desktop) {
       image.alt = '';
       icon.replaceWith(image);
     }
+    const actions = element('div','catalog-actions');
     const repository = !item.package && repositories.get(item.id);
     if (repository || item.mcp) {
       const tag = element(repository ? 'a' : 'span', 'catalog-tag', item.mcp ? 'MCP' : 'GitHub');
@@ -286,12 +287,11 @@ export function bindToolPlugins(section, research, desktop) {
         tag.setAttribute('aria-label', tag.title);
         tag.append(' ↗');
       }
-      heading.after(tag);
+      actions.append(tag);
     }
     card.dataset.toolPlugin = item.id;
     card.dataset.kind = item.kind;
     const info = card.querySelector('.catalog-info');
-    const actions = element('div','catalog-actions');
     info.after(actions);
     const row = {card,heading,icon,description};
     if (item.availability) {

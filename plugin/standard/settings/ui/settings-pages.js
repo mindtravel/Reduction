@@ -29,9 +29,9 @@ plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
     <h3 class="catalog-label">常用工具</h3>
     <section class="catalog-card">
       <details class="catalog-info"><summary class="catalog-heading">
-        <span class="catalog-icon catalog-paper" aria-hidden="true"></span><h3>PaperHelper</h3><a class="catalog-tag" href="https://github.com/csdiyfree/PaperHelper" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <span class="catalog-icon catalog-paper" aria-hidden="true"></span><h3>PaperHelper</h3>
       </summary><p class="catalog-description">将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p></details>
-      <div class="catalog-actions"><button type="button" class="catalog-action" data-import-paper>导入论文目录</button></div>
+      <div class="catalog-actions"><a class="catalog-tag" href="https://github.com/csdiyfree/PaperHelper" target="_blank" rel="noopener noreferrer">GitHub ↗</a><button type="button" class="catalog-action" data-import-paper>导入论文目录</button></div>
       <input type="file" webkitdirectory multiple hidden data-paper-files>
       <p role="status" data-import-status></p><a data-open-paper hidden>打开卡片</a>
     </section>
