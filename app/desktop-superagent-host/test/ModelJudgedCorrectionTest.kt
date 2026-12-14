@@ -130,7 +130,7 @@ class ModelJudgedCorrectionTest {
             assertTrue("MJ03 open_tickets carries the source message: ${sourceMessage.get()}",
                 sourceMessage.get() == "帮我整理卡片")
             assertEquals("MJ03 pending ticket state is visible", "working/queued", pendingState.get())
-            Thread.sleep(300)
+            h.runtime().control.submit {}.get(5, TimeUnit.SECONDS)
             val launched = h.gateway.workerRequests.any { it.contains(target.id) } ||
                 h.runtime().sessions.exists(workerSessionId(target.id))
             val stopped = h.runtime().store.tickets.get(target.id)?.ended?.outcome == "stopped" && !launched

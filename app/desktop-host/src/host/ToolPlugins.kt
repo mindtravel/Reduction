@@ -42,9 +42,8 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(configDir)
     private val file = File(configDir, "pen-settings.json")
     private val configurationReceipts=com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts(configDir,"native-plugin-overrides")
-    private val mcpPlugins = McpPlugins(mcp) { plugins.values }
     init {
-        mcpPlugins.configure()
+        mcp?.configure(plugins.values.toList())
         if(File(configDir,"plugin-configuration-receipts/v1/native-plugin-overrides").isDirectory) nativeConfigurationLock {
             configurationReceipts.recover { if(file.isFile)file.readBytes() else null }
         }
@@ -160,16 +159,18 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
             else !plugin.optBoolean("classpathProvider") || id in providers
     }
 
-    fun closeAccounts() = mcpPlugins.closeAccounts()
-    fun localTurn() = mcpPlugins.localTurn()
+    fun closeAccounts() { mcp?.closeAccounts() }
+    fun localTurn() { mcp?.localTurn() }
 
-    fun account(input:JSONObject):JSONObject = mcpPlugins.account(input)
-    fun installMcp(id:String) = mcpPlugins.install(id)
+    fun account(input: JSONObject): JSONObject =
+        requireNotNull(mcp) { "此平台暂不支持 MCP 账号" }.account(input)
+    fun installMcp(id: String) =
+        requireNotNull(mcp) { "此平台暂不支持安装 MCP 插件" }.install(id)
 
-    private fun mcpTools(signal: CancelSignal, interactive:Boolean): List<ChatTool> =
-        mcpPlugins.tools(signal,interactive,::guard,::permits)
+    private fun mcpTools(signal: CancelSignal, interactive: Boolean): List<ChatTool> =
+        mcp?.tools(signal, interactive, ::guard, ::permits) ?: emptyList()
 
-    override fun mcpReadGroups(): Set<String> = mcpPlugins.readGroups()
+    override fun mcpReadGroups(): Set<String> = mcp?.readGroups() ?: emptySet()
 
     override fun registerNativeTools(catalog: CompanyToolCatalog) = registerNativeTools(catalog, CancelSignal())
 

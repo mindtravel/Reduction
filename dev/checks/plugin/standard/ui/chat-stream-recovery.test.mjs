@@ -7,7 +7,7 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 
 const desktopSource=readFileSync(new URL('../../../../../app/desktop-host/resources/desktop.js',import.meta.url),'utf8');
 const line=(id,role,content,at=1)=>({id,role,content,at});
-const packet=(sequence,history,active=null,epoch='host-a')=>({signal:'chatSnapshot',epoch,sequence,history,active,speaking:false,playingId:null});
+const packet=(sequence,history,active=null,epoch='host-a')=>({signal:'chatSnapshot',epoch,sequence,history,active,playingId:null});
 const reply=(id,originMessageId,content='',phase='thinking',tools=[])=>({id,originMessageId,content,phase,tools,status:phase==='tools'?'使用工具…':'回复中…'});
 const event=(sequence,fn,args,extra={})=>({epoch:'host-a',sequence,fn,args,...extra});
 const recovery=readDocumentedMachine(new URL('../../../../../docs/plugin/standard/chat/chat-stream-recovery.md',import.meta.url),{

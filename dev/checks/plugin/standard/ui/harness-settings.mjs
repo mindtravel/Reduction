@@ -32,12 +32,15 @@ try {
     ok:true,service:'separate',revision:0,doubaoVoice:'',doubaoCredentialSet:false
   }}));
   const configuration=()=>{
-    const shared={provider:'deepseek',model:'deepseek-flash',override:false,configured:true,revision:5,
+    const shared={provider:'deepseek',model:'deepseek-flash',configured:true,revision:5,
       capabilities:{...capabilities,inputs:['text','audio']}};
-    const profile=model?{provider:'fixture',override:true,model,configured:true,revision,
+    const profile=model?{provider:'fixture',model,configured:true,revision,
       capabilities:models.find(item=>item.model===model).capabilities}:{...shared,revision};
+    const worker=revision===5?profile:shared;
     return {workspace,models:models.map(item=>({...item,login})),
-      roles:{assistant:profile,worker:revision===5?profile:shared},tools:[
+      roles:{assistant:profile,worker},
+      roleSettings:{assistant:{locked:false,override:Boolean(model)},worker:{locked:false,override:revision===5&&Boolean(model)}},
+      tools:[
       {id:'example',name:'自定义助手',provider:'fixture',defaultModel:'never-use-tool-default',installed:true,enabled:false},
       {id:'extra',name:'另一个程序',installed:true,enabled}
     ]};

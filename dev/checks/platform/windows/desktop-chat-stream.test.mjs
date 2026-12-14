@@ -6,7 +6,7 @@ import {sourceVmFile} from '../../support/browser/source-modules.mjs';
 
 const source=readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js',import.meta.url),'utf8');
 const filename=sourceVmFile('desktop.js');
-const snapshot=(epoch='host-a',sequence=0)=>({signal:'chatSnapshot',epoch,sequence,history:[],active:null,speaking:false,playingId:null});
+const snapshot=(epoch='host-a',sequence=0)=>({signal:'chatSnapshot',epoch,sequence,history:[],active:null,playingId:null});
 const native=(fn,args,sequence,epoch='host-a',extra={})=>({fn,args,sequence,epoch,playingId:null,...extra});
 
 async function desktop({ready=true,browserAudio=false}={}) {

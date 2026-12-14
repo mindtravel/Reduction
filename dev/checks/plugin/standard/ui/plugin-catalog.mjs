@@ -21,9 +21,9 @@ try {
       observer.observe(document,{childList:true});
     });
     const plugins = (await (await fetch(preview.origin+'/plugins/tool-catalog.json')).json())
-      .map(item=>({...item,enabled:false,installed:true,kind:'tool',mcp:Boolean(item.mcp),
+      .map(item=>({...item,enabled:true,installed:true,kind:'tool',mcp:Boolean(item.mcp),
         accountMode:item.id==='mcp-rss'?'connection':item.mcp&&item.id!=='mcp-demo'?'login':''}));
-    plugins.push({id:'tailscale',kind:'device',enabled:false,name:'Tailscale',mark:'TS',description:'fixture'});
+    plugins.push({id:'tailscale',kind:'device',enabled:true,name:'Tailscale',mark:'TS',description:'fixture'});
     await page.route('**/tool-plugins',route=>route.fulfill({json:{plugins}}));
     await page.route('**/mcp-account',route=>route.fulfill({json:{identity:'required'}}));
     await page.route('**/task-harness',route=>route.fulfill({json:{providers:[]}}));

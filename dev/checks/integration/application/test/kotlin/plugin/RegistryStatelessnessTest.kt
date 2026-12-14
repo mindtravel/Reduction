@@ -43,7 +43,6 @@ class RegistryStatelessnessTest {
             assertEquals(name + " metadata", first.metadata(), second.metadata())
             assertEquals(name + " capabilities", first.capabilities, second.capabilities)
             assertEquals(name + " declared tools", first.tools, second.tools)
-            assertEquals(name + " default", first.defaultEnabled, second.defaultEnabled)
             assertEquals(name + " exclusive group", first.exclusiveGroup, second.exclusiveGroup)
 
             if (first is ToolPlugin && second is ToolPlugin) {

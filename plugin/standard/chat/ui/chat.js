@@ -230,7 +230,7 @@ export function restoreSnapshot(snapshot) {
     }
   }
   ui.updateControls();
-  ui.setStatus(active ? active.status : snapshot.speaking ? '播放中…' : '');
+  ui.setStatus(active ? active.status : state.speaking ? '播放中…' : '');
   requestAnimationFrame(() => {
     box.scrollTop = atBottom ? box.scrollHeight : Math.min(top, Math.max(0, box.scrollHeight - box.clientHeight));
   });

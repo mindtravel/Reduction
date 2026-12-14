@@ -1,9 +1,9 @@
-import {parseSlideDeck, slideLabels} from './slide-format.js';
+import {parseSlideDocument, slideLabels} from './slide-format.js';
 
 const valid = value => typeof value === 'string' && !!value.trim() && value.length <= 1024;
 
 export function openSlides(html, saved = []) {
-  const {slides} = parseSlideDeck(html);
+  const {slides} = typeof html === 'string' ? parseSlideDocument(html) : html;
   const pages = slides.map(s=>slideLabels(s.draw));
   let edits = new Map(), revision = 0;
   const undo = [], redo = [];

@@ -117,17 +117,13 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     state "等待输入" as idle
-    state "实时文字" as Listening
-    state "最终文字" as Transcript
+    state "语音文字" as Speech
     [*] --> idle
-    idle --> Listening: VT01 开始听写
-    Listening --> Listening: VT02 更新暂定文字
-    Listening --> Transcript: VT03 在原框定稿
-    Transcript --> Transcript: VT04 忽略迟到的网页回执
-    Transcript --> Listening: VT05 开始下一段
+    idle --> Speech: VT01 开始听写
+    Speech --> Speech: VT02 更新暂定文字<br/>VT03 在原框定稿<br/>VT04 忽略迟到的网页回执<br/>VT05 开始下一段
 ```
 
-VT03 旧版把定稿当成新回答，切换正文控件并重置高度。验收读取实际窗口、文字控件、版本、位置与高度。没有收到暂定文字时直接建立原生文字框。识别失败沿用错误提示，不复制或提交失败提示。
+语音文字只有一个状态，`speechFinal` 记录这段文字是否已经定稿：为假时新片段继续改写，为真时忽略迟到的网页回执，下一段先重置再进入同一状态。VT03 旧版把定稿当成新回答，切换正文控件并重置高度。验收读取实际窗口、文字控件、版本、位置、高度和 `speechFinal`。没有收到暂定文字时直接建立原生文字框。识别失败沿用错误提示，不复制或提交失败提示。
 
 按住说话时，小窗里的字一秒变好几次。这段时间小窗一打开就有三行高，先写「在听…」，随后直接换成听到的字：只用原生文字显示，不转换成 CARD，不换版本；字变多时只往高处长，一句被改短时不缩回去，位置和宽度不动。暂定文字不靠定时去问：桌宠在按住期间挂起一条 `GET /pet?after=<lineId>`，宿主出现新行立即返回，没有新行约 25 秒返回；松手、退出或连接丢失都中止这条请求。松手后仍在原框定稿。验证入口：`PetReplyCheck.exe <ReductionPet.exe> <service> --live-words`，逐条读取窗口的实际宽、高和位置。
 
@@ -143,14 +139,13 @@ VT03 旧版把定稿当成新回答，切换正文控件并重置高度。验收
 
 | 状态 | 谁进 | 谁出 | 可见内容 |
 | --- | --- | --- | --- |
-| `Hidden` | 初始或关闭 | `Say`/`ShowReply` 到 `Text`；`Hear`/`FinishSpeech` 到语音状态 | 窗口收起，原生文字和网页都折叠 |
+| `Hidden` | 初始或关闭 | `Say`/`ShowReply` 到 `Text`；`Hear`/`FinishSpeech` 到 `Speech` | 窗口收起，原生文字和网页都折叠 |
 | `Text` | 普通或摘要回复开始 | 当前版本网页高度到 `Card`；网页失败、超时或「编辑原文」到 `Native`；新回复重置；关闭到 `Hidden` | 原生文字；网页折叠，可被当前版本接管 |
-| `Native` | `Text` 失败、超时或点「编辑原文」 | 新回复到 `Text`；下一段语音到 `Listening`；关闭到 `Hidden` | 原生文字；含编辑，网页不再接管，迟到高度忽略 |
+| `Native` | `Text` 失败、超时或点「编辑原文」 | 新回复到 `Text`；下一段语音到 `Speech`；关闭到 `Hidden` | 原生文字；含编辑，网页不再接管，迟到高度忽略 |
 | `Card` | `Text` 收到当前版本有效高度 | 新回复到 `Text`；关闭到 `Hidden` | CARD 网页，原生文字折叠 |
-| `Listening` | `Hear` 开始或下一段语音 | `FinishSpeech` 到 `Transcript`；新回复或关闭 | 原生文字保留实时暂定文字和固定最小高度 |
-| `Transcript` | `Listening` 收到定稿 `FinishSpeech` | 下一段 `Hear` 到 `Listening`；新回复或关闭 | 原生文字保留定稿，忽略迟到的网页回执 |
+| `Speech` | `Hear` 开始、下一段语音或 `FinishSpeech` 定稿 | 新回复或关闭；下一段 `Hear` 重置 `speechFinal` 后留在 `Speech` | 原生文字保留暂定或定稿文字和固定最小高度；`speechFinal` 为真时忽略迟到的网页回执 |
 
-不能再少：`Hidden` 决定窗口和服务断开；`Card` 是唯一网页层；`Text` 要允许网页随后接管；`Native` 要让失败和手动编辑都不再被网页替换；`Listening` 与 `Transcript` 分别承担暂定文字可继续改写和定稿后不被下一页顶替，合成一个就要再加布尔量。语音定稿留在原生文字层，「展开」入口在摘要短于正文时保留。
+不能再少：`Hidden` 决定窗口和服务断开；`Card` 是唯一网页层；`Text` 要允许网页随后接管；`Native` 要让失败和手动编辑都不再被网页替换；`Speech` 用同一状态上的 `speechFinal` 数据区分可改写和已定稿，不另设第二个状态。语音定稿留在原生文字层，「展开」入口在摘要短于正文时保留。
 
 浏览器回归使用 mock WebView 消息桥、真实 `mountHtml` 和安装皮肤全包，读取实际样式、iframe 身份、选区、滚动、请求次数与点击回执。原生回归使用可注入的桌宠边界和工作区，在隔离窗口中读取实际测量结果，不依赖已折叠控件的缓存尺寸；另用挂起的 `/pet?after` 夹具验证松手或退出时请求被中止、没有遗留等待线程。验收不安装、启动或重启用户正在使用的桌宠，也不读取或写入用户私人卡库。
 

@@ -56,7 +56,6 @@ interface WorkspaceRuntimeHost {
     fun configured():Boolean
     fun checkWorkspace(workspace:WorkspaceRef)
     fun environment(ticket:Ticket):Map<String,String>
-    fun ticketDeliverables(ticket:Ticket):List<String> = emptyList()
     fun sourceLink(trigger:Trigger):CompletionStage<Map<String,String>>
     fun readRepository(path:String,directory:Boolean,signal:CancelSignal):CompletionStage<String>
     fun checkedImText(text:String):String
@@ -126,7 +125,6 @@ class WorkspaceRuntime private constructor(
             override fun closing()=runtime.closing.get()
             override fun paused()=runtime.paused()
             override fun environment(ticket:Ticket)=host.environment(ticket)
-            override fun declaredDeliverables(ticket:Ticket)=host.ticketDeliverables(ticket)
             override fun sourceLink(trigger:Trigger)=host.sourceLink(trigger)
             override fun repliedTo(trigger:Trigger)=sources.repliesTo(trigger)?.let(store.triggers::get)
             override fun resultRelay(ticket:Ticket,state:String,text:String,replyTo:String?)=

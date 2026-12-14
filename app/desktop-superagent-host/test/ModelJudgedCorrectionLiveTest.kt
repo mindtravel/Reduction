@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.ProfileTemplate
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
@@ -17,15 +18,9 @@ class ModelJudgedCorrectionLiveTest {
     private val host = BetaDispatchIntegrationTest()
     @get:Rule val folder = host.folder
 
-    private fun credential(): String? {
-        val file = System.getenv("REDUCTION_TEST_DEEPSEEK_AUTH_FILE")
-        if (!file.isNullOrBlank()) return runCatching {
-            val entry = JSONObject(File(file).readText()).getJSONObject("deepseek")
-            check(entry.getString("type") == "api")
-            entry.getString("key").takeIf(String::isNotBlank)
-        }.getOrNull()
-        return System.getenv("DEEPSEEK_API_KEY")?.takeIf(String::isNotBlank)
-    }
+    private fun credential(): String? = runCatching {
+        ProfileTemplate.resolve(System.getenv("REDUCTION_TEST_DEEPSEEK_AUTH_FILE"), System.getenv("DEEPSEEK_API_KEY"))
+    }.getOrNull()
 
     @Test(timeout = 240_000)
     fun liveMasterStopsAfterASecondSentenceSayingNotToContinue() {

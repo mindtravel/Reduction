@@ -54,7 +54,7 @@ object ChatStreamRecoveryContract {
         page.onTtsStart("B")
         page.onChatDone("A", "late A")
         val active = snapshot(page)
-        check(active.getBoolean("speaking"))
+        check(active.getString("playingId") == "B")
         check(active.getJSONObject("active").getString("id") == "B")
         check(active.getJSONObject("active").getString("originMessageId") == "uB")
         check(active.getJSONObject("active").getString("content") == content)
@@ -64,7 +64,7 @@ object ChatStreamRecoveryContract {
         check(snapshot(page).getJSONArray("history").length() == 3) { "CR10 published final appeared beside active reply" }
         page.onChatDone("B", content); playing.set(null); page.onTtsDone("B")
         val complete = snapshot(page)
-        check(complete.isNull("active") && !complete.getBoolean("speaking"))
+        check(complete.isNull("active") && complete.isNull("playingId"))
         check(complete.getJSONArray("history").getJSONObject(3).getString("content") == content)
         for (abort in listOf(false, true)) {
             page.onAgentReplyBegin("retry", "uB")

@@ -30,6 +30,31 @@ export function stripBareCardTargets(text) {
   return text.replace(bareTarget, '');
 }
 
+export function styleCardLink(link) {
+  link.style.color = 'inherit'; link.style.textDecoration = 'underline';
+  link.style.textUnderlineOffset = '0.22em'; link.style.textDecorationColor = 'color-mix(in srgb,currentColor 38%,transparent)';
+}
+/** The one renderer for the card links listed under a reply in chat and the pet bubble. */
+export function renderReplyCardLinks(container, cards) {
+  if (!container) return null;
+  container.querySelectorAll(':scope > .reply-card-links').forEach(row => row.remove());
+  if (!Array.isArray(cards) || !cards.length) return null;
+  const document = container.ownerDocument, row = document.createElement('div');
+  row.className = 'reply-card-links'; row.contentEditable = 'false'; row.dataset.replyCardLinks = '';
+  row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:0.9em;line-height:1.5;';
+  for (const card of cards) {
+    if (!card || typeof card.href !== 'string' || !card.href.startsWith('#card=')) continue;
+    const id = decodedCardId(card.href);
+    if (!validCardId(id)) continue;
+    const link = document.createElement('a');
+    link.setAttribute('href', card.href); link.className = 'card-link'; link.dataset.cardId = id;
+    link.textContent = typeof card.title === 'string' && card.title.trim() ? card.title : id;
+    styleCardLink(link); row.append(link);
+  }
+  if (!row.children.length) return null;
+  container.append(row); return row;
+}
+
 /** Marks canonical local-card links; literal text and malformed input stay untouched. */
 export function formatCardLinks(root) {
   if (!root) return;

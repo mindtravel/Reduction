@@ -21,7 +21,7 @@ class ChatStreamDisplayParityTest {
         playing = "reply"
         state.accept(NativeEvent.TtsStart("reply"))
         val snapshot = state.snapshot(history())
-        assertTrue(snapshot.getBoolean("speaking"))
+        assertEquals("reply", snapshot.getString("playingId"))
         assertEquals("body", snapshot.getJSONObject("active").getString("content"))
         assertEquals("Reconnect must preserve the live onTtsStart display state",
             "播放中…", snapshot.getJSONObject("active").getString("status"))
@@ -38,8 +38,8 @@ class ChatStreamDisplayParityTest {
         val snapshot = state.snapshot(history())
         assertEquals("tools", snapshot.getJSONObject("active").getString("phase"))
         assertEquals("", snapshot.getJSONObject("active").getString("content"))
-        assertFalse("Reconnect must not restore stale playback after the tool phase starts",
-            snapshot.getBoolean("speaking"))
+        assertEquals("Reconnect must not restore stale playback after the tool phase starts",
+            org.json.JSONObject.NULL, snapshot.get("playingId"))
     }
 }
 

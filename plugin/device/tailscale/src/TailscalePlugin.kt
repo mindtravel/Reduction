@@ -11,7 +11,6 @@ class TailscalePlugin : DeviceTransportPlugin {
     override val id = "tailscale"
     override val capabilities = setOf("device:tailscale", "transport:tailscale")
     override val tools = listOf("tailscale_status", "tailscale_config_read", "tailscale_config_write")
-    override val defaultEnabled = false
 
     private val configStore = TailscaleConfigStore(TailscaleConfigStore.defaultFile())
 

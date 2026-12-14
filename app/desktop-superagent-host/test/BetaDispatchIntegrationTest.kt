@@ -528,11 +528,11 @@ class BetaDispatchIntegrationTest {
             assertNull("first role change must roll back", h.runtime().store.settings().eval.model)
             val saved = h.saveRoleModels(request(h.agentConfiguration().getJSONObject("roles"), null))
             val assistant = saved.getJSONObject("roles").getJSONObject("assistant")
-            assertTrue(assistant.getBoolean("override"))
+            assertTrue(saved.getJSONObject("roleSettings").getJSONObject("assistant").getBoolean("override"))
             assertEquals("deepseek", assistant.getString("provider"))
             assertEquals("main", assistant.getString("model"))
             assertTrue(assistant.getBoolean("configured"))
-            assertFalse(saved.getJSONObject("roles").getJSONObject("worker").getBoolean("override"))
+            assertFalse(saved.getJSONObject("roleSettings").getJSONObject("worker").getBoolean("override"))
         }
     }
 

@@ -347,9 +347,11 @@ class PetReplyCheck {
   // Words still being heard change several times a second: the box keeps its size and place through them.
   static void VerifyLiveWords(Type type,object box,WebView2 web,Window window,TextBox text) {
     var hear=type.GetMethod("Hear");var versionField=type.GetField("version",Fields);
+    var finalField=type.GetField("speechFinal",Fields);
     Action<string> observe = edge => Console.WriteLine("VOICE " + edge + " " + type.GetField("renderState",Fields).GetValue(box));
     hear.Invoke(box,new object[]{"在听…松开发送"});
     observe("VT01");
+    if((bool)finalField.GetValue(box))throw new Exception("pet-reply.md VT01: live words must not be final");
     int version=(int)versionField.GetValue(box);
     double width=window.Width,height=window.Height,left=window.Left,top=window.Top;
     if(height<60)throw new Exception("Live words: the listening box must open with room for three lines, height "+height);
@@ -367,6 +369,7 @@ class PetReplyCheck {
     hear.Invoke(box,new object[]{"改短了"});
     if(window.Height!=grown)throw new Exception("Live words: a rewrite must not make the box smaller");
     observe("VT02");
+    if((bool)finalField.GetValue(box))throw new Exception("pet-reply.md VT02: updated live words must not be final");
     left=window.Left; top=window.Top;
     var finish=type.GetMethod("FinishSpeech");
     if(finish==null)throw new Exception("pet-reply.md VT03: missing native finalization, Say replaces the transcript");
@@ -376,6 +379,7 @@ class PetReplyCheck {
          (int)versionField.GetValue(box)!=version || window.Width!=width || window.Height!=grown ||
          window.Left!=left || window.Top!=top || !Object.ReferenceEquals(Window.GetWindow(text),window))
         throw new Exception("pet-reply.md "+edge+": expected original native transcript and bounds, got "+window.Width+"x"+window.Height+" web="+web.Visibility+" text="+text.Text);
+      if(!(bool)finalField.GetValue(box))throw new Exception("pet-reply.md "+edge+": speech must be final");
       observe(edge);
     };
     check("VT03");
@@ -387,6 +391,7 @@ class PetReplyCheck {
     if((int)versionField.GetValue(box)==version || text.Text!="下一段" || window.Height!=height)
       throw new Exception("pet-reply.md VT05: next utterance inherited the previous size or version");
     observe("VT05");
+    if((bool)finalField.GetValue(box))throw new Exception("pet-reply.md VT05: next utterance must save as live words");
     Console.WriteLine("PASS native speech keeps its text control and bounds through finalization");
   }
   static void VerifyGeometry(Type type) {

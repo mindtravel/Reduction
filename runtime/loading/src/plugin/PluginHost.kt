@@ -56,7 +56,6 @@ class PluginHost internal constructor(
                 array.put(JSONObject().put("id", plugin.id).put("kind", plugin.kind.name.lowercase())
                     .put("capabilities", JSONArray(plugin.capabilities.sorted()))
                     .put("tools", JSONArray(plugin.tools))
-                    .put("default", plugin.defaultEnabled)
                     .apply { plugin.exclusiveGroup?.let { put("exclusiveGroup", it) } })
             }
         }

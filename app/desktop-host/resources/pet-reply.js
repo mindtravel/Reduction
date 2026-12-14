@@ -1,6 +1,6 @@
 import {mountHtml} from './js/components/html/index.js';
 import {htmlFields} from './js/features/cards/html-fields.js';
-import {renderReplyCardLinks} from './js/features/cards/reply-card-links.js';
+import {renderReplyCardLinks, styleCardLink} from './js/features/cards/card-link-text.js';
 
 const channel = /** @type {WebViewHost} */ (window.chrome?.webview);
 const root = document.documentElement;
@@ -214,9 +214,7 @@ channel.addEventListener('message', async ({data}) => {
           link.style.display = 'inline-block';
           link.style.maxWidth = '100%';
           link.style.verticalAlign = 'top';
-          link.style.textDecoration = 'underline';
-          link.style.textUnderlineOffset = '0.22em';
-          link.style.textDecorationColor = 'color-mix(in srgb,currentColor 38%,transparent)';
+          styleCardLink(link);
         });
         doc.body.style.display = 'flow-root';
         linkifyReplyText(doc);

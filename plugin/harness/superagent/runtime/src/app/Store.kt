@@ -100,6 +100,11 @@ class Store(private val connection: SqliteDatabase) :
     internal fun values(query: String, vararg parameters: Any?): List<JSONObject> =
         connection.withSession { db -> db.query(query, *parameters).map { JSONObject(it.text(0)) } }
     fun get(key: String): Any? = connection.withSession { db -> db.query("SELECT value FROM kv WHERE key=?", key).firstOrNull()?.let { JSONTokener(it.text(0)).nextValue() } }
+    fun ticketDeliverables(ticketId: String): List<String> =
+        (get("ticket-deliverables:$ticketId") as? org.json.JSONArray)?.let { array ->
+            (0 until array.length()).mapNotNull { array.opt(it) as? String }
+        }.orEmpty()
+    fun saveTicketDeliverables(ticketId: String, kinds: List<String>) = set("ticket-deliverables:$ticketId", kinds)
     fun set(key: String, value: Any?) = sql { db -> db.execute(
         "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         key, jsonText(value)) }

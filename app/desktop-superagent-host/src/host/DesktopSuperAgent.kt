@@ -27,7 +27,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
-import com.mindtravel.reduction.plugin.standard.cards.tools.missingCardDelivery
 import com.mindtravel.reduction.plugin.tool.workspace.LocalAgent
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.CodexRole
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
@@ -156,9 +155,8 @@ internal class DesktopSuperAgent(
         { beta.stateDirectory })
     /** One host-owned authorization sidecar per ticket; no second copy lives in the engine Ticket. */
     private val ticketGrants = TicketGrantStore(File(data, "native-runtime/ticket-grants.json"))
-    /** The ticket's workspaces and declared deliverable kinds live beside its grant in the same host-owned sidecar pattern. */
+    /** The ticket's workspaces live beside its grant in the same host-owned sidecar pattern. */
     private val ticketWorkspaces = TicketListStore(File(data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
-    private val ticketDeliverables = TicketListStore(File(data, "native-runtime/ticket-deliverables.json"), "ticket-deliverables.json")
     /** Accept fields staged by the route call before the engine creates the ticket and starts its worker. */
     private val pendingWorkspaces = ConcurrentHashMap<String, List<String>>()
     private val pendingDeliverables = ConcurrentHashMap<String, List<String>>()
@@ -187,7 +185,6 @@ internal class DesktopSuperAgent(
 
     /** What the host recorded for a ticket; null means no row was written. */
     internal fun ticketWorkspaceNames(ticketId: String): List<String>? = ticketWorkspaces.read(ticketId)
-    internal fun ticketDeclaredFormats(ticketId: String): List<String> = ticketDeliverables.read(ticketId).orEmpty()
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
     init { timer.scheduleWithFixedDelay({ runCatching {
@@ -306,7 +303,6 @@ internal class DesktopSuperAgent(
                 checkCurrent = ::checkBinding,
                 ticketGrant = { ticket -> ticketGrant(binding, ticket) },
                 ticketWorkspaces = { ticket -> ticketWorkspaces.read(ticket.id) ?: emptyList() },
-                ticketDeliverables = { ticket -> ticketDeclaredFormats(ticket.id) },
             ),
             sessions = WorkspaceHostSessions(
                 gateway = conversations.gateway,
@@ -329,9 +325,6 @@ internal class DesktopSuperAgent(
                 repository = repository,
                 toolFactory = factory,
                 cardId = { name -> cards.findCards(name).singleOrNull { it.name == name }?.id },
-                missingCardDelivery = { declared, ids ->
-                    missingCardDelivery(declared, ids, { storage.originals.card(CardId(it)) }, storage.originals::openOriginal)
-                },
             ),
             diagnostics = WorkspaceHostDiagnostics(
                 span = { diagnostic(it) },
@@ -344,13 +337,13 @@ internal class DesktopSuperAgent(
                         value.optJSONObject("data")?.optString("ticketId")?.takeIf { it.isNotEmpty() }?.let { id ->
                             ticketGrants.ensure(id) { deriveTicketGrant(binding.project) }
                             // The route call staged the names before the engine started the worker.
-                            val trigger = contexts.keys.asSequence().mapNotNull { it.store.tickets.get(id) }
-                                .firstOrNull()?.origin?.triggerId
+                            val runtime = contexts.keys.firstOrNull { it.store.tickets.get(id) != null }
+                            val trigger = runtime?.store?.tickets?.get(id)?.origin?.triggerId
                             val staged = trigger?.let(pendingWorkspaces::remove)
                             // A new ticket that named no workspace records an empty list: unplaced, not old.
                             if (staged != null) ticketWorkspaces.write(id, staged)
                             val stagedDeliverables = trigger?.let(pendingDeliverables::remove)
-                            if (stagedDeliverables != null) ticketDeliverables.write(id, stagedDeliverables)
+                            if (stagedDeliverables != null) runtime?.store?.saveTicketDeliverables(id, stagedDeliverables)
                         }
                     }
                     tools.tasksChanged()
@@ -387,14 +380,20 @@ internal class DesktopSuperAgent(
             ),
             tools = WorkspaceHostTools(
                 orchestration = { runtime, info, signal, onReady -> contexts.getValue(runtime).services.tools(info, signal, onReady) },
-                wrap = { info, offered ->
+                wrap = { runtime, info, offered ->
                     val master = betaHarnessTools(info, offered)
                     if (info.role == SessionRole.orchestrator)
                         TicketDispatchShelf(master, ::authorizedWorkspaces,
-                            { id -> ticketWorkspaces.read(id) }, { id, value -> ticketWorkspaces.write(id, value) },
-                            { trigger, value -> pendingWorkspaces[trigger] = value },
-                            { id, value -> ticketDeliverables.write(id, value) },
-                            { trigger, value -> pendingDeliverables[trigger] = value })
+                            stored = { id, field -> if (field == "workspaces") ticketWorkspaces.read(id)
+                                else runtime.store.ticketDeliverables(id).takeIf { it.isNotEmpty() } },
+                            save = { id, field, value ->
+                                if (field == "workspaces") ticketWorkspaces.write(id, value)
+                                else runtime.store.saveTicketDeliverables(id, value)
+                            },
+                            stage = { trigger, field, value ->
+                                if (field == "workspaces") pendingWorkspaces[trigger] = value
+                                else pendingDeliverables[trigger] = value
+                            })
                     else master
                 },
             ),
@@ -668,89 +667,58 @@ internal class DesktopSuperAgent(
     }
 
     override fun saveRoleModels(request: JSONObject): JSONObject {
-        require(request.keys().asSequence().all { it in setOf("project","workspaceId","workspaceBinding","changes") }) {
-            "角色模型请求含未知字段"
-        }
-        val project = request.getString("project")
-        val workspaceId = request.getString("workspaceId")
-        val binding = request.getString("workspaceBinding")
-        val changes = request.getJSONObject("changes")
+        require(request.keys().asSequence().all { it in setOf("project","workspaceId","workspaceBinding","changes") }) { "角色模型请求含未知字段" }
+        val project = request.getString("project"); val workspaceId = request.getString("workspaceId")
+        val binding = request.getString("workspaceBinding"); val changes = request.getJSONObject("changes")
         require(changes.keys().asSequence().all { it == "assistant" || it == "worker" }) { "角色模型请求只能包含助手和执行者" }
         fun route(method: String, path: String, body: String? = null) = WorkspacePanelRequest.parse(JSONObject()
             .put("project", project).put("workspaceId", workspaceId).put("workspaceBinding", binding)
             .put("method", method).put("path", path).apply { if (body != null) put("body", body) })
         fun panelBody(request: WorkspacePanelRequest): JSONObject {
-            val result = panel(request, null)
-            val body = runCatching { JSONObject(result.getString("body")) }.getOrNull()
-            check(result.getInt("status") in 200..299) {
-                body?.optString("error")?.takeIf(String::isNotBlank) ?: "角色模型保存失败"
-            }
+            val result = panel(request, null); val body = runCatching { JSONObject(result.getString("body")) }.getOrNull()
+            check(result.getInt("status") in 200..299) { body?.optString("error")?.takeIf(String::isNotBlank) ?: "角色模型保存失败" }
             return requireNotNull(body)
         }
         val blocks = panelBody(route("GET", "settings")).getJSONObject("blocks")
-        data class Change(val role: String, val block: String, val revision: Long, val model: JSONObject?,
-                          val oldValue: JSONObject, val value: JSONObject)
+        data class Change(val role: String, val block: String, val revision: Long, val model: JSONObject?, val oldValue: JSONObject, val value: JSONObject)
         val plan = listOf("assistant","worker").filter { changes.has(it) }.map { role ->
-            val block = if (role == "assistant") "eval" else "executor"
-            val entry = changes.getJSONObject(role)
+            val block = if (role == "assistant") "eval" else "executor"; val entry = changes.getJSONObject(role)
             require(entry.keys().asSequence().all { it in setOf("revision","selection") }) { "角色模型修改含未知字段" }
-            val revision = entry.getLong("revision")
-            val selection = entry.opt("selection")
-            val model = when (selection) {
+            val selection = entry.opt("selection"); val model = when (selection) {
                 null, JSONObject.NULL -> null
-                is JSONObject -> {
-                    require(selection.keys().asSequence().all { it in setOf("provider","model") } &&
-                        selection.length() == 2) { "角色模型选择格式无效" }
-                    val provider = selection.optString("provider")
-                    val name = selection.optString("model")
+                is JSONObject -> { require(selection.keys().asSequence().all { it in setOf("provider","model") } && selection.length() == 2) { "角色模型选择格式无效" }
+                    val provider = selection.optString("provider"); val name = selection.optString("model")
                     require(provider.isNotBlank() && name.isNotBlank()) { "模型提供方和名称不能为空" }
-                    JSONObject().put("provider", provider).put("model", name)
-                }
+                    JSONObject().put("provider", provider).put("model", name) }
                 else -> error("角色模型选择格式无效")
             }
             val current = blocks.getJSONObject(block)
-            require(current.getLong("revision") == revision) { "模型设置已在其他窗口修改，请重新读取后再试" }
+            require(current.getLong("revision") == entry.getLong("revision")) { "模型设置已在其他窗口修改，请重新读取后再试" }
             val oldValue = JSONObject(current.getJSONObject("value").toString())
-            val value = JSONObject(oldValue.toString()).put("model", model ?: JSONObject.NULL)
-            Change(role, block, revision, model, oldValue, value)
+            Change(role, block, entry.getLong("revision"), model, oldValue, JSONObject(oldValue.toString()).put("model", model ?: JSONObject.NULL))
         }
         data class Applied(val block: String, val value: JSONObject, val revision: Long)
         val applied = mutableListOf<Applied>()
-        fun rollback() {
-            for (item in applied.asReversed()) {
-                runCatching {
-                    panelBody(route("PUT", "settings/" + item.block,
-                        JSONObject().put("revision", item.revision).put("value", item.value).toString()))
-                }
-            }
-        }
+        fun rollback() { for (item in applied.asReversed()) runCatching { panelBody(route("PUT", "settings/" + item.block,
+            JSONObject().put("revision", item.revision).put("value", item.value).toString())) } }
         try {
             for (change in plan) {
-                val saved = panelBody(route("PUT", "settings/" + change.block,
-                    JSONObject().put("revision", change.revision).put("value", change.value).toString()))
+                val saved = panelBody(route("PUT", "settings/" + change.block, JSONObject().put("revision", change.revision).put("value", change.value).toString()))
                 check(saved.optBoolean("saved") && saved.has("revision")) { "本机模型保存回执无效" }
                 applied += Applied(change.block, change.oldValue, saved.getLong("revision"))
             }
-            val actual = agentConfiguration()
-            val roles = actual.optJSONObject("roles") ?: error("无法读回本机角色模型")
+            val actual = agentConfiguration(); val roles = actual.optJSONObject("roles") ?: error("无法读回本机角色模型")
+            val flags = actual.optJSONObject("roleSettings") ?: error("无法读回本机角色模型标记")
             for (change in plan) {
                 val role = roles.optJSONObject(change.role) ?: error("读回的角色模型缺失")
-                if (change.model == null) {
-                    require(role.optBoolean("override") == false) { "读回的本机模型选择与保存不符" }
-                } else {
-                    require(role.optBoolean("override") &&
-                        role.optString("provider") == change.model.optString("provider") &&
-                        role.optString("model") == change.model.optString("model") &&
-                        role.optBoolean("configured")) { "读回的本机模型选择与保存不符" }
-                }
+                val flag = flags.optJSONObject(change.role) ?: error("读回的角色模型标记缺失")
+                if (change.model == null) require(!flag.optBoolean("override")) { "读回的本机模型选择与保存不符" }
+                else require(flag.optBoolean("override") && role.optString("provider") == change.model.optString("provider") &&
+                    role.optString("model") == change.model.optString("model") && role.optBoolean("configured")) { "读回的本机模型选择与保存不符" }
             }
             return actual
-        } catch (failure: Throwable) {
-            rollback()
-            throw failure
-        }
+        } catch (failure: Throwable) { rollback(); throw failure }
     }
-
     override fun agentConfiguration(): JSONObject {
         val context = contexts.values.firstOrNull { it.ready && it.binding.project == beta.id }
         val env = System.getenv()
@@ -761,11 +729,13 @@ internal class DesktopSuperAgent(
                 .put("installed",installed).put("enabled",installed && enabled)
                 .put("provider",if (agent == LocalAgent.CODEX) CodexRole.PROVIDER else null)
         }
+        val status = context?.host?.roleStatus(context.runtime)
         return JSONObject().put("tools",JSONArray(agents))
             .put("models",context?.host?.localModels?.choices() ?: JSONArray())
             .put("workspace",context?.binding?.let { JSONObject().put("project",it.project)
                 .put("workspaceId",it.workspace.id).put("workspaceBinding",it.authorizationId) })
-            .put("roles",context?.let { it.host.roleStatus(it.runtime) })
+            .put("roles",status?.optJSONObject("roles"))
+            .put("roleSettings",status?.optJSONObject("settings"))
     }
 
     override fun conversation(): ChatEngine? {

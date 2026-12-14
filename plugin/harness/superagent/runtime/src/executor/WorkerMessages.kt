@@ -42,6 +42,8 @@ fun ticketExecution(ticket: Ticket, outcome: Outcome.Accept, settings: SuperAgen
     return Execution(name, File(root, name).path, assignment)
 }
 internal const val ASSIGNMENT_CHARS = 1500
+const val TRIGGER_TEXT_CHARS = 600
+fun triggerPreview(text: String): String = text.take(TRIGGER_TEXT_CHARS)
 internal const val RETRIED = "A person retried this ticket. Continue the assignment from the current worktree, git history and PR state."
 private const val RESUMED = "This ticket ended earlier and the message that follows, on its thread, resumed it under the same mandate. If it asks for " +
     "more within the original scope, inspect the worktree, git history and PR state and continue; if it asks for work beyond that scope or " +
@@ -52,7 +54,7 @@ internal fun capped(text: String, limit: Int, read: String): JSONObject = JSONOb
 fun triggerMessage(trigger: Trigger, link: Map<String,String> = emptyMap(), note: String? = null, repliesTo: Trigger? = null): JSONObject {
     val value = JSONObject().put("trigger_id", trigger.id).put("from", trigger.actor.id)
         .put("thread", threadKey(trigger.threads.first())).put("at", trigger.at)
-    val text = capped(trigger.text,600,"trigger/${trigger.id}")
+    val text = capped(trigger.text,TRIGGER_TEXT_CHARS,"trigger/${trigger.id}")
     text.keys().forEach { value.put(it,text.get(it)) }; link.forEach { (k,v) -> value.put(k,v) }
     if (!note.isNullOrEmpty()) value.put("routing_note",note)
     if (repliesTo != null) value.put("replies_to",JSONObject().put("trigger_id",repliesTo.id)

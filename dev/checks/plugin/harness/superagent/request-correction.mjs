@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
-const evidence = process.argv[2] || 'app/desktop-superagent-host/build/request-correction.json';
+const evidence = new URL('../../../../../app/desktop-superagent-host/build/request-correction.json', import.meta.url);
 const {machine}=await readDocumentedMachine(new URL('../../../../../docs/plugin/harness/request-correction.md',import.meta.url),
   {section:'第二句怎么碰到模型',labels:{
     MJ01:'第一句开始主会话这一轮',

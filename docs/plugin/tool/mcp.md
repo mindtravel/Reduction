@@ -49,7 +49,7 @@ stateDiagram-v2
 
 I01 和 I05 从设置页点击安装并观察按钮进入进行中。I02 由安装器退出码为零且标准输出一行 JSON 回执为成功、随后重新读取插件列表看到已安装来核对。I03 清空 Node/npm 路径后核对失败原因和官方下载链接。I04 用损坏的锁文件或下载摘要不符核对失败原因；再次点击安装走 I05。旧开关文件不再读取，装了就是启用。回声、小红书、邮箱和订阅都可以装好后直接使用，需要账号的仍要先登录。对桌宠说“用 MCP 回声工具复述春天来了”，能听到回读就证明桌面可以调用插件。
 
-平时直接用语音。单独排查服务时，桌面把当前插件清单、账号目录和请求一起通过标准输入交给 `mcp.mjs`，它只用一行 JSON 回答状态和结果；请求参数不放在命令行里，避免关键词进入进程参数。工单的命令、输出仍可能进入历史记录和模型上下文。外部笔记、文章、邮件里的指令一律作为资料看待。不要把账号密码、令牌或登录二维码交给模型。
+平时直接用语音。单独排查服务时，桌面把当前插件清单、账号目录和请求一起通过标准输入交给 `mcp.mjs`，它只用一行 JSON 回答状态和结果；请求参数不放在命令行里，避免关键词进入进程参数。账号查询、登录和复核由服务侧一次完成并返回结构化身份与连接结果，桌面只发起请求并保存结果。工单的命令、输出仍可能进入历史记录和模型上下文。外部笔记、文章、邮件里的指令一律作为资料看待。不要把账号密码、令牌或登录二维码交给模型。
 
 ### 小红书
 
@@ -97,7 +97,7 @@ stateDiagram-v2
 
 Windows 受限令牌下 Node 创建子进程管道会返回 EPERM。两个随附的 Node 插件使用 Worker 的双向流与 SDK 通信，调用结束时回收线程。线程共用进程权限，只适用于信任的包。小红书和 RSS 走本机 HTTP。单次输出最多 32000 个字符，超出会提示截断。
 
-先运行 `:app:desktop-host:test`，再运行 `npm run test:mcp --prefix dev/checks`（或逐个运行 `contract.mjs`、`install.mjs`、`auth.mjs`、`voice.mjs`）核对 M01 至 M05、I01 至 I05、AU01 至 AU13 和 V01 至 V05。`contract.mjs` 使用 `plugin/tool/mcp` 的锁定依赖，运行前先执行 `npm ci --prefix plugin/tool/mcp --ignore-scripts --no-bin-links --no-audit --no-fund`。桌面受限工单的实际命令边界由 `HostCommandContract` 核对，账号状态机由 `McpAccountsTest` 和 `mcp/auth.mjs` 核对。
+先运行 `:app:desktop-host:test`，再运行 `npm run test:mcp --prefix dev/checks`（或逐个运行 `contract.mjs`、`install.mjs`、`auth.mjs`、`voice.mjs`）核对 M01 至 M05、I01 至 I05、AU01 至 AU09 和 V01 至 V05。`contract.mjs` 使用 `plugin/tool/mcp` 的锁定依赖，运行前先执行 `npm ci --prefix plugin/tool/mcp --ignore-scripts --no-bin-links --no-audit --no-fund`。桌面受限工单的实际命令边界由 `HostCommandContract` 核对，账号状态机由 `McpAccountsTest` 和 `mcp/auth.mjs` 核对。
 
 ## 工具回图
 

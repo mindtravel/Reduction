@@ -55,24 +55,26 @@ class WorkspaceRoleModels(
 
     fun configured(runtime: WorkspaceRuntime?) = configurationProblem(runtime) == null
 
+    /** One role source; the settings page takes its extra flags, the paired phone takes public roles. */
     fun status(runtime: WorkspaceRuntime): JSONObject {
         val roles = JSONObject()
-        for ((key,role) in listOf("assistant" to SessionRole.orchestrator,"worker" to SessionRole.worker)) {
-            val (override,revision) = runtime.store.atomic {
+        val flags = JSONObject()
+        for ((key, role) in listOf("assistant" to SessionRole.orchestrator, "worker" to SessionRole.worker)) {
+            val (override, revision) = runtime.store.atomic {
                 val settings = runtime.store.settings()
                 if (role == SessionRole.orchestrator) settings.eval.model to runtime.store.blockRevision("eval")
                 else settings.executor.model to runtime.store.blockRevision("executor")
             }
-            val profile = resolve(role,override)
+            val profile = resolve(role, override)
             val local = profile.plugin == localModels.provider
-            roles.put(key,JSONObject().put("provider",profile.plugin).put("model",profile.model())
-                .put("configured",if (local) localModels.installed else !profile.missingApi())
-                .put("capabilities",(if (local) localModels.capabilities(profile.model()) else
-                    ModelSelections.capabilities(profile.plugin,profile.model(),profile.api()?.baseUrl.orEmpty())).toJson())
-                .put("revision",revision).put("locked",localModels.locked)
-                .put("override",local || override != null))
+            roles.put(key, JSONObject().put("provider", profile.plugin).put("model", profile.model())
+                .put("configured", if (local) localModels.installed else !profile.missingApi())
+                .put("capabilities", (if (local) localModels.capabilities(profile.model()) else
+                    ModelSelections.capabilities(profile.plugin, profile.model(), profile.api()?.baseUrl.orEmpty())).toJson())
+                .put("revision", revision))
+            flags.put(key, JSONObject().put("locked", localModels.locked).put("override", local || override != null))
         }
-        return roles
+        return JSONObject().put("roles", roles).put("settings", flags)
     }
 
     /**

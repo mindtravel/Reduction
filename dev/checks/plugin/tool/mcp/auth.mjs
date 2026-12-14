@@ -4,10 +4,9 @@ import assert from 'node:assert/strict';
 const root = new URL('../../../../../', import.meta.url);
 const {machine} = await readDocumentedMachine(new URL('docs/plugin/tool/mcp-auth.md',root),{
   section:'认证状态机', labels:{
-    AU01:'无需登录或已验证',AU02:'确认未登录或已过期',AU03:'服务不可用或状态不明',
-    AU04:'前台本人发起登录',AU05:'后台提示或本轮已取消过',AU06:'窗口启动失败',
-    AU07:'同一连接加入等待',AU08:'收到本次完成信号',AU09:'取消超时或撤权',
-    AU10:'身份范围和代次一致',AU11:'换号撤权或回调过时',AU12:'无法验证',AU13:'仍需要本人授权'
+    AU01:'服务报告已登录且连接正常',AU02:'服务报告需要本人登录',AU03:'服务报告离线或状态不明',
+    AU04:'前台本人发起登录',AU05:'后台请求或本轮已发起过',AU06:'同一连接加入等待',
+    AU07:'服务完成登录并核验通过',AU08:'登录启动失败或核验失败',AU09:'取消超时或撤权'
   }
 });
 const report=await readFile(new URL('app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.McpAccountsTest.xml',root),'utf8');
@@ -18,4 +17,4 @@ const traces=[...report.matchAll(/AUTH_TRACE ([A-Za-z0-9= ]+)/g)].map(([,line])=
 }));
 machine.verifyCoverage(traces);
 assert.throws(()=>machine.verifyTrace([{event:'AU01',state:'Fault'}]),/AU01/);
-console.log('AU01–AU13 verified');
+console.log('AU01–AU09 verified');

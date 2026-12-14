@@ -82,7 +82,7 @@ test('desktop receiver forwards confirmed gaze bindings and rejects malformed ep
   let connect;const stream=new Promise(resolve=>{connect=resolve;});
   const {signals}=desktopWindow({eventSource:class{constructor(){connect(this);}}});
   const socket=await stream;
-  socket.onmessage({data:JSON.stringify({signal:'chatSnapshot',epoch:'fixture',sequence:0,history:[],active:null,speaking:false,playingId:null})});
+  socket.onmessage({data:JSON.stringify({signal:'chatSnapshot',epoch:'fixture',sequence:0,history:[],active:null,playingId:null})});
   socket.onmessage({data:JSON.stringify({signal:'gazeSelection',id:'ext-eye',epoch:'local-epoch'})});
   socket.onmessage({data:JSON.stringify({signal:'gazeSelection',id:'ext-eye',epoch:{invalid:true}})});
   assert.deepEqual(signals,[['reduction-gaze-selection','ext-eye','local-epoch'],['reduction-gaze-selection','','']]);
