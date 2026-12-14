@@ -364,7 +364,8 @@ private fun runConversationCase(
         }
         val workEnded = when {
             case.scenario != null -> chain.ticketRecords().isEmpty() ||
-                waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline), allowWaiting = true)
+                waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline),
+                    allowWaiting = case.scenario != "question")
             else -> records.none { it.requestsCreated > 0 } ||
                 waitForDelivery(chain, user, TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline))
         }
