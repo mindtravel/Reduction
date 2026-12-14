@@ -229,7 +229,7 @@ class SuperAgentWorkspaceToolsTest {
             AgentDirectory(h.bound.path, WorkspacePermission.WRITE,projectId="beta"),
             AgentDirectory(h.workspace.path, WorkspacePermission.WRITE,projectId="personal")))
         h.cancellation.cancel()
-        assertThrows(CancellationException::class.java){h.call("shell",JSONObject().put("command","touch /work/no"))}
+        assertThrows(CancellationException::class.java){h.call("shell",JSONObject().put("command","touch '"+File(h.execution,"no").path+"'"))}
         assertFalse(File(h.execution,"no").exists())
     }
     @Test fun lifecycleReplayUsesTheSameRealOperationReceipt() {
@@ -338,9 +338,11 @@ class SuperAgentWorkspaceToolsTest {
     }
     @Test fun shellActuallyWritesItsWorkingFileAndReadOnlyWorkspaceStaysUnchanged() {
         val h=Fixture(writable=false);File(h.workspace,"source.txt").writeText("original")
-        val result=h.call("shell",JSONObject().put("command","cat /workspace/source.txt > /work/result.txt; printf done"))
+        val source=File(h.workspace,"source.txt").path
+        val resultFile=File(h.execution,"result.txt").path
+        val result=h.call("shell",JSONObject().put("command","cat '"+source+"' > '"+resultFile+"'; printf done"))
         assertTrue(result.text,result.succeeded);assertEquals("original",File(h.execution,"result.txt").readText())
-        val denied=h.call("shell",JSONObject().put("command","printf changed > /workspace/source.txt"))
+        val denied=h.call("shell",JSONObject().put("command","printf changed > '"+source+"'"))
         assertFalse(denied.text,denied.succeeded);assertEquals("original",File(h.workspace,"source.txt").readText())
     }
     @Test fun shellCardCliCallsTheSameAuthorizedCardTool() {
@@ -353,7 +355,9 @@ class SuperAgentWorkspaceToolsTest {
     @Test fun cancellingShellWaitsForItsProcessAndPreventsLateFileEffects() {
         val h=Fixture();val pool=Executors.newSingleThreadExecutor()
         try {
-            val running=pool.submit<HarnessToolResult>{h.call("shell",JSONObject().put("command","printf started > /work/started; sleep 20; printf late > /work/late"))}
+            val startedPath=File(h.execution,"started").path
+            val latePath=File(h.execution,"late").path
+            val running=pool.submit<HarnessToolResult>{h.call("shell",JSONObject().put("command","printf started > '"+startedPath+"'; sleep 20; printf late > '"+latePath+"'"))}
             val started=File(h.execution,"started");val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15)
             while(!started.exists()&&System.nanoTime()<deadline&&!running.isDone)Thread.sleep(25)
             assertTrue("Actual shell did not start",started.exists())

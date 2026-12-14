@@ -48,16 +48,17 @@ class WorkspaceShellInputs(
     private val inputs by lazy { originals.inputReferences(ticket) }
 
     /**
-     * The ticket's primary workspace is /workspace, writable when that folder is; a ticket with no
-     * workspace works in its own draft. The other named workspaces are /workspace-also/<name>, each
-     * read-only or read-write by its own grant. What comes with a ticket is extra material under /input.
+     * The ticket's primary workspace is its real folder, writable when that folder is; a ticket
+     * with no workspace works in its own draft. The other named workspaces are their real folders,
+     * each read-only or read-write by its own grant. What comes with a ticket is extra read-only
+     * material in the task's input directory.
      */
     fun access(checkAccess: () -> Unit): Access {
         checkAccess()
         val binding = policy.shellBinding()
         val checkBinding = binding.check
         val check = { checkAccess(); checkBinding() }
-        val draftMount = ShellWorkspace("/workspace", real(draft), WorkspacePermission.WRITE, protectGit = true)
+        val draftMount = ShellWorkspace(real(draft), WorkspacePermission.WRITE, protectGit = true)
         val layout = ticketWorkspaceLayout(workspaces(), binding.mounts, draftMount)
         // An authorized folder is handed over whole, as Codex and Claude Code do: nothing inside it is
         // walked or picked over, so a command starts as fast in a large checkout as in an empty folder.

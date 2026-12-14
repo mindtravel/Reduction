@@ -1,6 +1,6 @@
 # 一个沙箱接口：宿主给策略，沙箱管身份、权限和进程
 
-你在对话里说一句话，执行者要跑命令。宿主先回答两件事：在哪个文件夹里跑、这次允许写哪里；剩下的都交给沙箱：它自己确定身份、自己改权限、自己起进程、自己收进程树。Shell、Git 校验、目录检查、以后的 MCP 命令都走同一个 `run`；授权变化和启动对账都走同一个 `reconcile`，草稿目录也由启动对账把它的上级目录整个登记，不再有第二条登记路径。两个平台都整盘可读；Linux 把根挂成只读，只有获准写入的文件夹可写，Windows 用当前用户受限令牌限制写。
+你在对话里说一句话，执行者要跑命令。宿主先回答两件事：在哪个文件夹里跑、这次允许写哪里；剩下的都交给沙箱：它自己确定身份、自己改权限、自己起进程、自己收进程树。Shell、Git 校验、目录检查、以后的 MCP 命令都走同一个 `run`；授权变化和启动对账都走同一个 `reconcile`，草稿目录也由启动对账把它的上级目录整个登记，不再有第二条登记路径。两个平台都整盘可读（应用自己的目录除外，见下文清单）；Linux 把根挂成只读，只有获准写入的文件夹可写，Windows 用当前用户受限令牌限制写。未授权的位置读得到但写不了、删不了。
 
 这篇文档先定形状，再让两个平台各自实现。形状在 `runtime/workspace/src/WorkspaceSandbox.kt`：
 
@@ -12,9 +12,9 @@ interface WorkspaceSandbox {
 }
 ```
 
-每个 `AuthorizedRoot` 带路径、权限档（只读 / 可写 / 完全权限）和是否保护 `.git`。`SandboxPolicy` 描述“这次允许写哪里”以及这次是否完全权限：真实 `cwd`、`writableRoots`、`readOnlyRoots`、挂载项（真实路径、读写、是否保护 `.git`）、`scratch`、`environment`、`timeoutMillis`、`fullAccess`。宿主不推导 SID、不读写授权清单、不知道 staging 在哪。完全权限不是第二个入口：`WorkspaceBash` 仍只调用同一个 `WorkspaceSandbox.run`，由策略决定是否加沙箱限制；它仍有超时、取消时收掉整棵进程树和输出上限。
+每个 `AuthorizedRoot` 带路径、权限档（只读 / 可写 / 完全权限）和是否保护 `.git`。`SandboxPolicy` 描述“这次允许写哪里”以及这次是否完全权限：真实 `cwd`、`writableRoots`、挂载项（真实路径、读写、是否保护 `.git`）、`excluded`（只读覆盖的嵌套根）、`hiddenRoots`（应用自己的、任务读不到也写不了的路径）、`scratch`、`environment`、`timeoutMillis`、`fullAccess`。宿主不推导 SID、不读写授权清单、不知道 staging 在哪。完全权限不是第二个入口：`WorkspaceBash` 仍只调用同一个 `WorkspaceSandbox.run`，由策略决定是否加沙箱限制；它仍有超时、取消时收掉整棵进程树和输出上限。
 
-`reconcile` 比原始方案多了 `protectedRoots`：应用自己的数据、配置和安装目录必须由宿主交进来，沙箱才知道该在哪个子目录上阻断继承。
+`reconcile` 比原始方案多了 `protectedRoots`：应用自己的数据、配置和安装目录由宿主交进来，沙箱在两个平台上用同一份清单隐藏它们。清单只在 `DesktopBetaWorkspace.protectedRoots` 定义一次：应用数据目录里除内部工作区自身以外的每一处（工具状态、各任务的草稿与冻结输入、会话与任务库、日志等）、配置目录（含加密密钥与设置）和 `~/.reduction-mcp-accounts`。宿主把这同一份清单交给两个平台；任务自己的主工作区、草稿目录和只读附件目录作为本次挂载覆盖回来，因此只有它们可见。草稿上级目录按用户决定整个登记为可写，Windows 对账把该上级目录从受保护清单里排除（新任务目录靠继承获得可写权限），因此 Windows 上同一上级目录里的其他任务草稿仍可被受限命令读写；Linux 每命令只叠加本次任务的草稿目录，其他任务草稿被整目录遮住。其余清单项两个平台都读不到也写不了。
 
 ```mermaid
 flowchart LR
@@ -56,11 +56,11 @@ stateDiagram-v2
 
 | 边 | 事件 | 成功/失败去向 | 能区分结果的实际证据 |
 | --- | --- | --- | --- |
-| SA01 | 启动或设置变化 | 去对账 | 宿主只交授权根（路径、权限档、是否保护 `.git`）、受保护根；启动对账把草稿的上级目录整个登记为可写；沙箱进程被启动；只有这一条登记路径 |
+| SA01 | 启动或设置变化 | 去对账 | 宿主只交授权根（路径、权限档、是否保护 `.git`）和唯一的受保护根清单；启动对账把草稿的上级目录整个登记为可写；沙箱进程被启动；只有这一条登记路径 |
 | SA02 | 每个可写根被真实写入验证 | 去已登记，可以跑命令 | 对每个新登记或变更的可写根，受限令牌真实创建、写入、删除一个临时文件成功；开启 `.git` 保护的可写根在存在的 `.git` 上只加目录删除/整体移走的拒绝；清单只记通过验证的根 |
 | SA03 | 某个可写根写入失败 | 去登记失败，命令不启动 | `sandbox_write_denied`，带路径、SID 和相关 ACL 条目；失败根不写进清单的 `roots`，进入拒绝清单；模型在工具结果里收到原 code、路径和原因 |
 | SA04 | 修复后重新对账 | 去对账 | 失败原因消失后，同一条根重新通过 SA02；下一次成功的对账清空拒绝清单 |
-| SA05 | 收到命令 | 去运行中 | 命令进程与真实 `cwd`；受限模式下读按本机范围、只有获准可写的文件夹可写；主工作区是完全权限时同一个 `run` 以用户本人权限直接运行，不加沙箱限制；写入直接落在硬盘同一路径 |
+| SA05 | 收到命令 | 去运行中 | 命令进程与真实 `cwd`；受限模式下整盘可读、只有获准可写的文件夹可写，未授权位置不能写也不能删，应用自己的目录读不到也写不了；主工作区是完全权限时同一个 `run` 以用户本人权限直接运行，不加沙箱限制；写入直接落在硬盘同一路径 |
 | SA06 | 命令自行结束 | 去已结束 | 沙箱进程退出码等于命令退出码；stdout/stderr 与命令实际输出一致；两种模式都保留有上限的 stdout/stderr 和 `truncated` 标记 |
 | SA07 | 超时 / 取消 / 撤权 | 去停止 | 宿主按记录的 PID 结束；作业对象 / cgroup 收掉整棵树，完全权限模式也用同一收树路径 |
 | SA08 | 进程树确认退出 | 去已结束 | 沙箱进程已退出；没有残留进程；超时/取消后本来会写的文件不存在 |
@@ -75,7 +75,7 @@ stateDiagram-v2
 2. **ACL 只由沙箱改。** 只有 `reconcile` 和 `run` 两个入口；宿主不写 ACL。检查：宿主侧没有任何 ACL 调用，沙箱的权限改动只发生在这两个入口。
 3. **可写＝令牌带该 SID 且目标从父目录继承到同一 SID。** 可写根永远保持可继承，不因含受保护子目录而降级。检查：可写根下 `echo > new.txt`、`touch`、`mkdir -p a/b && echo > a/b/c` 成功。
 4. **只读根永远没有可写 SID。** 检查：只读根读成功、写被拒；根下不出现该路径的写条目。
-5. **受保护子目录只屏蔽该 SID，不影响根下其他新文件继承。** 只对应用自己的目录断继承并移除该 SID；不动用户文件夹原有的权限结构。检查：含受保护应用目录的根下新建仍成功，受保护目录内写被拒，目录原有非沙箱 ACL 条目逐条不变。
+5. **应用自己的目录任务读不到也写不了。** 两个平台共用 `DesktopBetaWorkspace.protectedRoots` 的同一份清单：Linux 按路径深度把目录遮成空只读临时挂载、文件遮成空只读占位（内容读不到、写被拒），任务自己的挂载覆盖回来；Windows 给这些目录设只允许 SYSTEM 与带 LOCAL 组的当前用户访问的受保护 DACL（受限令牌禁用 LOCAL 组）。不触碰清单之外的用户文件夹。检查：含受保护应用目录的用户根下新建仍成功；沙箱进程读、写、删除受保护目录及其子项都被拒；宿主进程仍可读写；`protected` 在 Windows 实跑，`nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 和 `ticket-workspace.py` 在 Linux 实跑。
 6. **每个可写根在登记时被真实写入验证过。** 检查：预先制造失败（deny 或去掉继承）时 `reconcile` 返回 `sandbox_write_denied` 且带证据，命令不启动。
 7. **登记失败的事实只有沙箱一份。** 某个可写根自检失败时，它不留在清单的 `roots` 里，只进拒绝清单，`WorkspaceSandbox` 实例记住该根与原因；之后任何把这些根（或其下目录）列为可写的 `run` 在启动进程前返回 `sandbox_write_denied`，其他登记成功的根不受影响；下一次对账成功即清空。检查：`deniedRoot` 用例没有进程、没有副作用、错误带原 code 和路径、健康根仍能运行，清单不含失败根。
 8. **可写根内用户登记为只读的根不能被写穿。** 对只读子根上从可写父根继承来的能力 SID 加显式写拒绝，其他条目不动；取消只读登记时删掉这条拒绝，继承恢复。检查：`nestedReadOnly` 在 Windows 上写被拒、读成功、非沙箱条目逐条不变、撤销后恢复；Linux 用只读挂载达到同一结果。
@@ -87,9 +87,9 @@ stateDiagram-v2
 
 ## 两个平台都整盘可读
 
-目标模型是“所有地方可以读，然后一部分可以写”。Windows 用当前用户的受限令牌启动命令，读和联网就是用户自己的权限，写要过可写根的能力 SID。Linux 用 Bubblewrap 把根 `/` 整个只读绑定，再用可写绑定覆盖授权的可写文件夹；不再逐个挂载系统目录、`~/.local` 工具目录或额外数据目录，也不再因为挂载路径与工具目录重叠而拒绝挂载。两个平台使用真实文件夹路径（不再有 `/workspace`、`/work` 这类别名），命令的当前目录和模型看到的环境路径一致；网络跟随执行这条命令的系统，能联网不改变哪个文件夹能写。
+目标模型是“所有地方可以读，只有授权的文件夹可以写，应用自己的目录除外”。Windows 用当前用户的受限令牌启动命令，读和联网就是用户自己的权限，写要过可写根的能力 SID；应用自己的目录用只允许 SYSTEM 与带 LOCAL 组的当前用户的受保护 DACL，受限令牌禁用 LOCAL 组，所以读不到也写不了。Linux 用 Bubblewrap 把根 `/` 整个只读绑定，再用可写绑定覆盖授权的可写文件夹；同一份应用目录清单用空只读 tmpfs（目录）或空只读占位文件（文件内容读不到、写被拒）遮住，再把任务自己的主工作区、草稿目录和只读附件目录叠加回来。不再逐个挂载系统目录、`~/.local` 工具目录或额外数据目录，也不再因为挂载路径与工具目录重叠而拒绝挂载。两个平台使用真实文件夹路径（不再有 `/workspace`、`/work` 这类别名），命令的当前目录和模型看到的环境路径一致；网络跟随执行这条命令的系统，能联网不改变哪个文件夹能写。
 
-Linux 上 MCP 账号目录 `~/.reduction-mcp-accounts` 用只读挂载遮住，普通命令读不到里面内容，与 Windows 对受限令牌禁用 LOCAL 组、只留系统访问的效果一致。
+未授权的位置（例如工单没写到的文件夹）两个平台都按真实路径读得到，但写不了、删不了；Linux 由只读根拒绝，Windows 由写入限制令牌拒绝新建或修改，删除的既有缺口见 Windows 文档。应用自己的目录由上面的同一份清单遮住，两个平台都读不到也写不了。任务自己的附件目录在真实路径下只读挂载（`DSH_SUPERAGENT_INPUT` 在任务环境里给出这个真实路径）。
 
 ## 工单联网
 
@@ -116,7 +116,7 @@ NW01–04 对应 SA05–08。新用例使用本机随机端口、随机响应和
 
 在 WSL 用 `npm run test:workspace-network --prefix dev/checks` 单独运行 NW01–04。下文旧版跨平台合同中的 network 跳过记录仅代表该套件。NW01 还检查本机已安装的命令在工单内可启动；Linux 直接看见整盘只读文件并沿用宿主 `PATH`，无需逐个把工具目录挂进去。真实命令能执行版本查询，未安装的命令不虚报可用。
 
-`SandboxPolicy.readOnlyRoots` 只用于记录与诊断（两个平台读本来都不受限）；`mounts` 的读写标记在 Linux 决定哪些真实路径以可写挂载覆盖只读根，Windows 用 `writableRoots` 决定令牌里的 SID。`readOnlyRoots` 不再限制读。
+`mounts` 的读写标记在 Linux 决定哪些真实路径以可写挂载覆盖只读根，Windows 用 `writableRoots` 决定令牌里的 SID；`hiddenRoots` 是应用自己的、任务读不到也写不了的路径；`excluded` 只用于嵌套授权根的只读覆盖。
 
 ## 删除清单（本任务的净删除来源）
 
@@ -133,7 +133,7 @@ Windows 旧的 Python 助手已从源码树、安装包和检查入参中删除�
 | --- | --- |
 | `CompanyPlatform.workspaceSandbox()` | 由所选桌面启动器给出 Windows 或 Linux 实例；平台差异只在这两个实现里 |
 | `WindowsWorkspaceSandbox` | 对账时加/删 ACL、真实写入自检、按授权根的设置加/删 `.git` 保护；失败根移出清单并记入拒绝表；命令时按策略运行受限令牌或完全权限进程、起进程、收作业树；卡片回调走回环 HTTP + 一次性口令 |
-| `LinuxWorkspaceSandbox` | 对账不做 ACL（Bubblewrap 把根只读绑定、把授权可写文件夹可写、遮住 MCP 账号目录）；命令时把 `mounts` 交给 Python 监督器，按策略在挂载沙箱或用户本人权限下运行，成败只看退出码；卡片回调走一次性 Unix 套接字 |
+| `LinuxWorkspaceSandbox` | 对账只记下受保护根清单，不做 ACL；命令时把 `mounts`、`hidden` 等交给 Python 监督器（Bubblewrap 把根只读绑定、把授权可写文件夹可写、把受保护路径遮住后再叠加挂载），按策略在挂载沙箱或用户本人权限下运行，成败只看退出码；卡片回调走一次性 Unix 套接字 |
 | `WorkspaceProcessRunner` / `WorkspaceBash` / `DesktopSuperAgent` | 只构造策略、调用接口、读结果；不再出现 `if (windows)` 或 `readsRestricted` 平台读限制分支；完全权限只改策略一个值 |
 | `WorkspaceAccess` / `DesktopCommandAccess` | 只产出授权根列表和受保护根列表 |
 
@@ -168,4 +168,4 @@ NOT-RUN revokedSubtree: this platform does not model this case
 PASS all 17 host command cases on linux
 ```
 
-Linux 的 MCP 账号遮罩和真实路径由 `dev/checks/platform/wsl/ticket-workspace.py` 10 条通过；`workspace-network.mjs` NW01–04 通过。Windows 的 22 条（含受保护/能力条目/自检失败根/撤权子项）见 [Windows 原地工作区](windows-workspace-sandbox.md)。`:app:desktop-superagent-host:test`、`:plugin:tool:workspace:test`、`:runtime:workspace:test` 通过；设置页浏览器回归（含三档权限、完全权限说明和 `.git` 开关）通过。
+Linux 的隐藏目录清单、MCP 账号遮罩和真实路径由 `dev/checks/platform/wsl/ticket-workspace.py` 11 条通过（含应用私有目录读不到、写不了）；`workspace-network.mjs` NW01–04 通过。Windows 的 22 条（含受保护应用目录、能力条目、自检失败根、撤权子项）见 [Windows 原地工作区](windows-workspace-sandbox.md)。`:app:desktop-superagent-host:test`、`:plugin:tool:workspace:test`、`:runtime:workspace:test` 通过；`:dev:checks:integration:desktop-superagent:test` 95 条通过。设置页浏览器回归（含三档权限、完全权限说明和 `.git` 开关）沿用上一轮结果，本轮未改设置页。

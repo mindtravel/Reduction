@@ -22,7 +22,8 @@ class WorkspaceToolReceipts(
         val revision = WorkspaceCardExchange.freezeDelivery(folder, snapshot.toCard(), snapshot.openOriginal)
         return ToolCardSnapshot(id, snapshot.title, snapshot.hash, revision)
     }
-    fun toolDirectory(runtime:WorkspaceRuntime,info:SessionInfo)=File(runtime.config.stateDirectory,"tool-state/"+key(info.id))
+    fun toolDirectory(runtime:WorkspaceRuntime,info:SessionInfo)=toolDirectory(runtime,info.id)
+    fun inputDirectory(runtime:WorkspaceRuntime,sessionId:String)=File(toolDirectory(runtime,sessionId),"input")
     private fun receiptIdentity(info:SessionInfo,intent:SessionToolIntent)=JSONObject().put("libraryId",binding.libraryId)
         .put("workspaceId",binding.workspace.id).put("workspaceBinding",binding.workspace.bindingId).put("root",root.path)
         .put("sessionId",info.id).put("directory",executionFile(info.directory).path).put("role",info.role.name)
@@ -51,7 +52,8 @@ class WorkspaceToolReceipts(
             result.nullable("notificationProject"),result.nullable("completion"),result.nullable("correction")?.let(::IllegalStateException))
     }
     fun stored(runtime: WorkspaceRuntime, executionId: String) = runtime.store.get(RECEIPT+executionId) != null
-    private companion object {
+    companion object {
+        fun toolDirectory(runtime:WorkspaceRuntime,sessionId:String)=File(runtime.config.stateDirectory,"tool-state/"+key(sessionId))
         private const val RECEIPT="native-tool-receipt:"
         private fun JSONObject.nullable(name:String)=if(!has(name)||isNull(name))null else getString(name)
     }

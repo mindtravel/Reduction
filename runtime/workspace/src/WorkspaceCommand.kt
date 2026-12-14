@@ -16,6 +16,8 @@ data class WorkspaceCommandAccess(
     val identityRoot: File? = null,
     /** The ticket's primary workspace is full-permission; keep the same run entry without restrictions. */
     val fullAccess: Boolean = false,
+    /** Application-owned paths the command must not read or write. */
+    val hiddenRoots: List<File> = emptyList(),
     val checkCurrent: () -> Unit,
 )
 

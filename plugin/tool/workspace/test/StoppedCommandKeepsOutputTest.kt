@@ -43,8 +43,9 @@ class StoppedCommandKeepsOutputTest {
             if (checks == 2) signal.cancel()
             signal.ensureActive()
         }
-        val policy = SandboxPolicy(directory, listOf(directory), emptyList(), emptyList(), emptyList(),
-            File(directory, ".reduction-tmp"), emptyMap(), 60_000)
+        val policy = SandboxPolicy(cwd = directory, writableRoots = listOf(directory),
+            mounts = emptyList(), excluded = emptyList(), scratch = File(directory, ".reduction-tmp"),
+            environment = emptyMap(), timeoutMillis = 60_000)
         val result = sandbox.run(policy, listOf("/bin/sh", "-c", "true"), signal, null, stillAuthorized)
         assertTrue("the stop must be reported as a cancellation, not a revoked grant", result.cancelled)
         assertEquals("before-stop", result.stdout)
@@ -66,7 +67,7 @@ class StoppedCommandKeepsOutputTest {
         }
         val runner = WorkspaceProcessRunner(sandbox, {})
         val failure = assertThrows(WorkspaceCommandCancelled::class.java) {
-            runner.executeShell("shell", listOf(WorkspaceMountRequest("/workspace", directory, true)),
+            runner.executeShell("shell", listOf(WorkspaceMountRequest(directory.path, directory, true)),
                 emptyList(), directory.path, listOf("/bin/sh", "-c", "true"), emptyMap(), signal, 60,
                 null, null, { signal.ensureActive() }, null)
         }

@@ -36,6 +36,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.Nativ
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
@@ -177,7 +178,9 @@ class DesktopSuperAgentWorkspaceHost(
                 platform.shellPath(it)
             }
             val primary = authority.ticketWorkspaces(ticket).firstOrNull().orEmpty()
-            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录 /work；Shell 从 /workspace 开始","This ticket's draft directory /work; the shell starts in /workspace"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录（真实路径）","This ticket's draft directory (real path)"),"executor")
+            val input = receipts.inputDirectory(runtime, workerSessionId(ticket.id))
+            variables+=PromptVariable("DSH_SUPERAGENT_INPUT",platform.shellPath(input.path),Localized("这个工单的只读附件目录（真实路径）","This ticket's read-only attachments directory (real path)"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("工单 id","The ticket id"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_WORKSPACE",primary.ifEmpty{"none"},Localized("工单的主工作区名，也是成品卡片的默认一级目录；none 表示这张工单没有主工作区","The ticket's primary workspace name, also the default top folder for delivered cards; none means this ticket has no primary workspace"),"executor")

@@ -28,9 +28,9 @@ stateDiagram-v2
 - WorkspaceTools 保留初始授权与当前授权的交集，避免运行中扩大权限。WorkspaceCardPolicy 控制卡名、卡片动作、原件路径及工作区绑定。
 - ManagedCardOperations 与 CardTool 执行真实卡库事务；正式提示词继续只读。生命周期动作的 operationId 从原生会话 executionId 派生，输入由宿主绑定，模型不能指定。
 - WorkspaceReadTool 与 WorkspaceSourcePages 提供目录、文本和 PDF 读取，路径仍经过现有校验。
-- WorkspaceBash 和 ReductionCardCli 使用可联网的工单沙箱。SuperAgent 的整目录任务直接挂载获准的 `/workspace`，`/input` 只包含冻结的选定材料及随消息附件。选中材料的任务仍从 `/input` 读取冻结版本。宿主核对挂载授权并屏蔽私有路径，`/work` 持久保存产物。Shell 内卡片请求仍走同一工具目录，取消后等待进程退出。
+- WorkspaceBash 和 ReductionCardCli 使用可联网的工单沙箱。SuperAgent 的任务直接挂载获准的真实文件夹，只读附件目录只包含冻结的选定材料及随消息附件，真实路径由 `DSH_SUPERAGENT_INPUT` 给出。宿主核对挂载授权并屏蔽应用自己的路径，草稿目录持久保存产物。Shell 内卡片请求仍走同一工具目录，取消后等待进程退出。
 
-TaskOriginals/WorkspaceShellInputs 复用文件原件冻结与挂载算法。传入快照只含 sources 和 chatAttachments，旧工单状态字段会被拒绝。Runtime 提供工单执行目录，同一个目录在 Shell 内挂载为 `/work`。
+TaskOriginals/WorkspaceShellInputs 复用文件原件冻结与挂载算法。传入快照只含 sources 和 chatAttachments，旧工单状态字段会被拒绝。Runtime 提供工单执行目录，Shell 用真实路径挂载同一个目录。
 
 固定上游先计算 Ticket 的 `Execution.directory`。目录首次使用时，在父目录运行可选的 `executor.prepare`，随后在目标目录创建 Worker 会话。已有目录用于重试和恢复。创建 Git worktree 属于准备命令配置。Reduction 使用同样的 Ticket 目录与准备顺序，并在宿主沙箱中额外挂载已授权项目和消息原件。[上游执行器](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/executor/dsh.ts#L247-L261) · [Worker 启动](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/executor/dsh.ts#L432-L441)
 

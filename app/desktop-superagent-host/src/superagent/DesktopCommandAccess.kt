@@ -40,5 +40,6 @@ fun desktopCommandAccess(
         mounts.any { it.directory.canonicalFile.toPath() == hole.toPath() }
     }
     return WorkspaceCommandAccess(mounts, excluded, stateRoot = stateRoot?.canonicalFile,
-        identityRoot = identityRoot?.canonicalFile, fullAccess = fullAccess, checkCurrent = checkCurrent)
+        identityRoot = identityRoot?.canonicalFile, fullAccess = fullAccess,
+        hiddenRoots = protected, checkCurrent = checkCurrent)
 }

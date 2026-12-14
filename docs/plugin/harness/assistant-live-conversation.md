@@ -54,7 +54,7 @@ flowchart LR
 
 工作区把活交给另一个工作区时，形状不变：`{name, text}` 或它自己工作区里的 `{name, path}`。
 
-宿主在提交前按这一轮的授权逐个解析引用：读得到就把原件冻结给目标工作区（放在 `/input` 下），读不到或根本不存在就在发出任何东西之前拒绝，并把原因告诉助手。什么都没点名时，`attachments` 不出现，用户这条消息上的文件一份也不送。
+宿主在提交前按这一轮的授权逐个解析引用：读得到就把原件冻结给目标工作区（放在目标任务的只读附件目录下，真实路径由任务环境给出），读不到或根本不存在就在发出任何东西之前拒绝，并把原因告诉助手。什么都没点名时，`attachments` 不出现，用户这条消息上的文件一份也不送。
 
 ```mermaid
 stateDiagram-v2
@@ -81,13 +81,13 @@ stateDiagram-v2
 
 | 边 | 实际证据 |
 | --- | --- |
-| BF01 | 助手把清单里的文件 `id` 放进 `ref`；目标工作区 `/input` 下出现这份原件，字节与用户消息里的摘要一致；用户没点名的文件不出现。 |
+| BF01 | 助手把清单里的文件 `id` 放进 `ref`；目标工作区只读附件目录下出现这份原件，字节与用户消息里的摘要一致；用户没点名的文件不出现。 |
 | BF02 | 助手把 `read_card` 卡文里的 `media:<id>` 放进 `ref`；目标工作区收到这份附件，摘要等于卡片原件的摘要。 |
-| BF03 | 提交后 `RequestAttachments` 里有这次点名文件的记录（或聊天附件快照里有它），目标工作区按 `/input` 读到同一份字节。 |
-| BF04 | 没有 `attachments`；`send_request` 成功；目标工作区 `/input` 里没有用户这条消息的附件。 |
+| BF03 | 提交后 `RequestAttachments` 里有这次点名文件的记录（或聊天附件快照里有它），目标工作区按只读附件目录读到同一份字节。 |
+| BF04 | 没有 `attachments`；`send_request` 成功；目标工作区只读附件目录里没有用户这条消息的附件。 |
 | BF05 | 宿主在写入 `RequestAttachments`、创建 Trigger、登记通知之前就抛出原因；请求数、工单数和 `/input` 都不变。 |
 | BF06 | `{name,text}` 的正文原样送到，字节就是助手写的文字。 |
-| BF07 | `read_result` 读结果时返回 `deliverables`，其中该文件的 `reference` 指向 `ticket/<id>/deliverable/<n>`；助手把整个 `reference` 抄进 `ref`；目标工作区 `/input` 里这份文件的 `sha256` 等于 `deliverables` 记下的 `sha256`，字节与交付工作区报告的文件逐字节相同。 |
+| BF07 | `read_result` 读结果时返回 `deliverables`，其中该文件的 `reference` 指向 `ticket/<id>/deliverable/<n>`；助手把整个 `reference` 抄进 `ref`；目标工作区只读附件目录里这份文件的 `sha256` 等于 `deliverables` 记下的 `sha256`，字节与交付工作区报告的文件逐字节相同。 |
 | BF08 | 交付它在 `deliverables` 里之后，助手失去读取该工作区的授权（绑定变化、目录不再授权或设备授权变化）：`send_request` 在创建 Trigger 和写入 `RequestAttachments` 之前被拒绝，原因点名第几份附件和这个工作区；请求数、工单数和 `/input` 都不变。 |
 | BF09 | 报告之后文件被删除、改名或内容改变：`send_request` 被拒绝并说明文件已不在或已改变；请求数、工单数和 `/input` 都不变。 |
 | BF10 | 卡片交付的 `deliverables` 只有 `name` 和 `kind`，没有 `reference`；助手在需求正文里写卡名，宿主不把卡片当文件送进 `/input`。 |

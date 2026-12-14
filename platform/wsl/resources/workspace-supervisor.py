@@ -23,6 +23,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 # The same 2 GB the system scope that starts this script is given (MemoryMax=2G).
@@ -32,7 +33,6 @@ SHELL_PATH = os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin"
 RESERVED_TARGETS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev", "/sys", "/run", "/etc")
 REFUSED_EXIT = 125
 HARD_GRACE_MS = 15_000
-MCP_ACCOUNTS_NAME = ".reduction-mcp-accounts"
 
 
 class PrepareError(Exception):
@@ -267,14 +267,6 @@ def remove_path(path):
         pass
 
 
-def mask_accounts(args):
-    path = Path.home() / MCP_ACCOUNTS_NAME
-    if path.is_dir() and not path.is_symlink():
-        args.extend(("--tmpfs", str(path), "--remount-ro", str(path)))
-    elif path.exists():
-        args.extend(("--ro-bind", "/dev/null", str(path)))
-
-
 def prepare(data):
     if type(data) is not dict:
         raise field("request", "must be a JSON object")
@@ -311,6 +303,14 @@ def prepare(data):
     excluded = data.get("excluded", [])
     if type(excluded) is not list:
         raise field("excluded", "must be a list")
+    hidden_raw = data.get("hidden", [])
+    if type(hidden_raw) is not list:
+        raise field("hidden", "must be a list")
+    hidden = []
+    for raw in hidden_raw:
+        target = sandbox_path(raw, "hidden")
+        if target not in hidden:
+            hidden.append(target)
 
     environment = request_environment(data)
     scratch_host, scratch_sandbox = scratch_path(data, mounts)
@@ -356,12 +356,23 @@ def prepare(data):
                 "descriptors": [], "cleanup": cleanup, "unrestricted": True}
 
     args = base_args()
+    # Apply every mount, read-only overlay, and hidden mask in path-depth order. A hidden parent
+    # is masked before a task mount below it, so only the task's own folders reappear; a hidden
+    # child inside a mounted workspace is masked after its parent. At the same path an overlay
+    # comes first and a hidden mask wins; active task mounts are never hidden.
+    operations = []
+    mount_paths = set()
     for target, source, writable, protect in mounts:
-        args.extend(("--bind" if writable else "--ro-bind", str(source), str(target)))
+        mount_paths.add(str(target))
+        mount_paths.add(str(source))
+        operations.append((len(target.parts), 1,
+                           ["--bind" if writable else "--ro-bind", str(source), str(target)]))
         if writable and protect:
             git_host = source / ".git"
             if git_host.is_dir() and not git_host.is_symlink():
-                args.extend(("--bind", str(git_host), str(target / ".git")))
+                git_target = target / ".git"
+                operations.append((len(git_target.parts), 1,
+                                   ["--bind", str(git_host), str(git_target)]))
     targets = {str(target) for target, _, _, _ in mounts}
     for raw in excluded:
         target = sandbox_path(raw, "excluded")
@@ -375,10 +386,39 @@ def prepare(data):
             continue
         host = source / target.relative_to(mount_target)
         if host.exists():
-            args.extend(("--ro-bind", str(host.resolve()), str(target)))
+            operations.append((len(target.parts), 2, ["--ro-bind", str(host.resolve()), str(target)]))
         else:
-            args.extend(("--ro-bind", "/dev/null", str(target)))
-    mask_accounts(args)
+            operations.append((len(target.parts), 2, ["--ro-bind", "/dev/null", str(target)]))
+    remount_read_only = []
+    empty_file = None
+    hidden_directories = set()
+    for target in sorted(hidden, key=lambda path: len(path.parts)):
+        if str(target) in mount_paths:
+            continue
+        try:
+            is_directory = stat.S_ISDIR(os.lstat(target).st_mode)
+        except OSError:
+            continue
+        covered = any(target != ancestor and target.is_relative_to(ancestor) and
+                      not any(target == mount or target.is_relative_to(mount) and mount.is_relative_to(ancestor)
+                              for mount in (Path(raw) for raw in mount_paths))
+                      for ancestor in hidden_directories)
+        if covered:
+            continue
+        if is_directory:
+            hidden_directories.add(target)
+            operations.append((len(target.parts), 3, ["--tmpfs", str(target)]))
+            remount_read_only.append(target)
+        else:
+            if empty_file is None:
+                descriptor, empty_file = tempfile.mkstemp(prefix="reduction-hidden-")
+                os.close(descriptor)
+                cleanup.append(Path(empty_file))
+            operations.append((len(target.parts), 3, ["--ro-bind", empty_file, str(target)]))
+    for _, _, operation in sorted(operations, key=lambda item: (item[0], item[1])):
+        args.extend(operation)
+    for target in sorted(remount_read_only, key=lambda path: len(path.parts), reverse=True):
+        args.extend(("--remount-ro", str(target)))
     for key, value in environment.items():
         args.extend(("--setenv", key, value))
     args.extend(("--chdir", str(cwd), "--remount-ro", "/", "--", *argv))
