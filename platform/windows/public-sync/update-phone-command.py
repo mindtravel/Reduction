@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Atomically add or roll back the one v3 route in an already installed Linux SSH forced command."""
+"""Atomically enable or roll back Android downloads on the pinned v3 relay."""
 import argparse
 import contextlib
 import fcntl
@@ -12,10 +12,8 @@ import sys
 import tempfile
 
 TARGET = Path("/usr/local/libexec/reduction-public-sync/phone-command.py")
-OLD = "7b67cbbb013b45af6dd6fc1abe2cbb4f638e0f132e6bb142fb4d7694b81fa0a5"
-NEW = "6f9c28a0ae016fc17f51458980c206cc3092790b1371dd80d146bf2a5c06b7d2"
-ANCHOR = b'("/personal/exchange", JSON_BODY),'
-WITH_PARTS = ANCHOR + b' ("/personal/parts", JSON_BODY),'
+OLD = "6f9c28a0ae016fc17f51458980c206cc3092790b1371dd80d146bf2a5c06b7d2"
+NEW = "c3e071e6361919ef53bf6e5bf13fcdce502e9d7c8cf13a6c0ad436b8fe8f311a"
 
 
 def require(ok, message):
@@ -37,7 +35,7 @@ def read_program(path):
         return source.read(), (props.st_uid, props.st_gid, stat.S_IMODE(props.st_mode), attrs)
 
 
-def validate_routes(data, has_parts):
+def validate_routes(data, updates):
     # Only the two pinned byte strings reach exec. Do not run __main__, curl or an SSH command.
     script = {"__name__": "fixed_command_check"}
     exec(compile(data, "phone-command.py", "exec"), script)
@@ -48,29 +46,27 @@ def validate_routes(data, has_parts):
                           ("/personal/parts", body)):
         request = [*prefix, *options, host + path]
         result = command(request)
-        if path == "/personal/parts" and not has_parts:
-            require(result is None, "Old program unexpectedly accepts the parts route")
-        else:
-            expected = ["curl", "--disable", "--silent", "--show-error", "--config", script["CONFIG"],
-                        "--max-time", "60", "--noproxy", "*", *script["HEADERS"], *options, relay + path]
-            require(result == expected, f"Unexpected forwarding command for {path}")
+        expected = ["curl", "--disable", "--silent", "--show-error", "--config", script["CONFIG"],
+                    "--max-time", "60", "--noproxy", "*", *script["HEADERS"], *options, relay + path]
+        require(result == expected, f"Unexpected forwarding command for {path}")
         require(command([*request, "--output", "/tmp/file"]) is None, "Extra curl arguments accepted")
     for path in ("/personal/pair", "/sync", "/personal/parts?extra=1"):
         require(command([*prefix, *body, host + path]) is None, f"Forbidden route accepted: {path}")
     require(command([*prefix, host + "/personal/parts"]) is None, "GET accepted for an original part")
+    query = [*prefix, "-S", "-w", r"\n%{http_code}", host + "/update/manifest"]
+    require(bool(command(query)) == updates, "Unexpected update command policy")
+    require(command(query + ["-L"]) is None, "Extra flags accepted")
 
 
-def versions(data):
-    actual = digest(data)
-    if actual == OLD:
-        require(data.count(ANCHOR) == 1, "Missing unique route anchor")
-        old, new = data, data.replace(ANCHOR, WITH_PARTS, 1)
-    elif actual == NEW:
-        require(data.count(WITH_PARTS) == 1, "Missing unique parts route")
-        old, new = data.replace(WITH_PARTS, ANCHOR, 1), data
-    else:
-        raise ValueError(f"Unrecognized installed SHA-256 {actual}")
-    require(digest(old) == OLD and digest(new) == NEW, "Single-route change failed its pinned digest")
+def versions():
+    # Keep the installed host and reverse tunnel fixed, independent of SSH environment.
+    template = read_program(Path(__file__).with_name("phone-command.py"))[0]
+    new = (template[:template.index(b'HOST = ')] +
+           b'HOST = "http://127.0.0.1:8780"\nRELAY = "http://127.0.0.1:18782"' +
+           template[template.index(b'\n\ndef command'):])
+    old = (new[:new.index(b'    # Rebuild only')] +
+           new[new.index(b'    # /personal/pair'):]).replace(b'import re\n', b'')
+    require(digest(old) == OLD and digest(new) == NEW, "Deployment template differs from pinned digests")
     validate_routes(old, False)
     validate_routes(new, True)
     return old, new
@@ -113,7 +109,8 @@ def update(action, target):
         fcntl.flock(dirfd, fcntl.LOCK_SH if action == "check" else fcntl.LOCK_EX)
         original, metadata = read_program(target)
         require(metadata[2] & 0o111, "The installed forced command lacks execute permission")
-        old, new = versions(original)
+        old, new = versions()
+        require(original in (old, new), f"Unrecognized installed SHA-256 {digest(original)}")
         try:
             archived, _ = read_program(backup)
             require(archived == old, "Backup exists with a different digest")
@@ -137,14 +134,14 @@ def update(action, target):
         require(result == wanted and checked_meta == metadata, "Installed bytes or security metadata changed")
         validate_routes(result, result == new)
         return dict(action=action, before=digest(original), after=digest(result),
-                    parts=result == new, direct_pair=False, rollback_ready=archived == old,
+                    updates=result == new, direct_pair=False, rollback_ready=archived == old,
                     backup=str(backup) if archived == old else None)
     finally:
         os.close(dirfd)
 
 
-def rehearse(reference):
-    baseline, candidate = versions(read_program(reference)[0])
+def rehearse():
+    baseline, candidate = versions()
     with tempfile.TemporaryDirectory(prefix="reduction-forced-command-") as tmp:
         directory = Path(tmp)
         target = directory / TARGET.name
@@ -158,7 +155,7 @@ def rehearse(reference):
             sentinel.write_bytes(("isolated sentinel: " + name).encode())
             protected[name] = read_program(sentinel)
         files = set(directory.iterdir())
-        require(not update("check", target)["parts"] and set(directory.iterdir()) == files, "Check modified fixture")
+        require(not update("check", target)["updates"] and set(directory.iterdir()) == files, "Check modified fixture")
         target.write_bytes(baseline + b"\n")
         try:
             update("apply", target)
@@ -172,7 +169,7 @@ def rehearse(reference):
         backup = Path(applied["backup"])
         require(read_program(target) == (candidate, metadata) and read_program(backup) == (baseline, metadata),
                 "Install or backup changed security metadata")
-        require(update("apply", target)["before"] == NEW and update("check", target)["parts"], "Apply retry failed")
+        require(update("apply", target)["before"] == NEW and update("check", target)["updates"], "Apply retry failed")
         backup.write_bytes(baseline + b"\n")
         try:
             update("rollback", target)
@@ -197,7 +194,7 @@ if __name__ == "__main__":
     parser.add_argument("--target", type=Path, default=TARGET, help="use another absolute path for a rehearsal")
     args = parser.parse_args()
     try:
-        result = rehearse(args.target) if args.action == "rehearse" else update(args.action, args.target)
+        result = rehearse() if args.action == "rehearse" else update(args.action, args.target)
         print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError) as error:
         sys.exit(str(error))

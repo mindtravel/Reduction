@@ -35,29 +35,24 @@ bash install-server.sh phone.pub desktop-tunnel.pub relay-token
 
 ## 已部署中继的 v3 固定命令升级
 
-现有固定命令的 SHA-256 为 `7b67cbbb013b45af6dd6fc1abe2cbb4f638e0f132e6bb142fb4d7694b81fa0a5` 时，使用 [单文件更新器](update-phone-command.py) 增加 `POST /personal/parts`。更新后的摘要为 `6f9c28a0ae016fc17f51458980c206cc3092790b1371dd80d146bf2a5c06b7d2`。更新器保留属主、组、权限和扩展属性，在同目录保存经摘要核对的旧文件，用原子替换发布。每次核验同时检查旧路由、分块路由和拒绝直连配对的规则。
+手机用受限 SSH 连接时，原来的清单查询会被固定命令拒绝。升级后仍沿用手机原来的命令。只增加读取 Android 清单、当前 APK、当前差分包和从指定偏移续传的权限。Windows 监听器先核对授权，再按桌面清单过滤，桌面打开文件时再次检查。手机保留摘要、版本和安装签名校验。账户服务与云配对没有新增下载接口。
 
-在 Linux 或 WSL 的仓库根目录运行隔离演练。
-
-~~~sh
-python3 -I -B platform/windows/public-sync/update-phone-command.py rehearse --target "$PWD/platform/windows/public-sync/phone-command.py"
-~~~
-
-正式发布获准后，使用已核对主机指纹的管理 SSH 连接。下面的 `ADMIN` 由操作者设置为现有管理账号与主机。更新器通过标准输入执行。
+服务端需要单独部署一次。Windows 安装器不管理公网主机。在 Linux 或 WSL 仓库根目录先执行隔离演练和回归。
 
 ~~~sh
-updater=platform/windows/public-sync/update-phone-command.py
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "$ADMIN" 'sudo -n /usr/bin/python3 -I -B - check' < "$updater"
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "$ADMIN" 'sudo -n /usr/bin/python3 -I -B - apply' < "$updater"
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "$ADMIN" 'sudo -n /usr/bin/python3 -I -B - check' < "$updater"
+python3 -I -B platform/windows/public-sync/update-phone-command.py rehearse
+node dev/checks/platform/windows/relay-update.mjs
 ~~~
 
-升级后核对 `after` 为新摘要、`parts=true`、`direct_pair=false`、`rollback_ready=true`。两端及 Windows 监听器升级后可用手机「测试」读回健康状态。需要撤回本次固定命令时运行下面两步，核对 `after` 恢复为旧摘要、`parts=false`。该操作的范围限于 Linux 中继的固定命令，个人库 SQLite 的版本回退需使用对应版本的备份。
+将同一版本的 `phone-command.py` 与 `update-phone-command.py` 放在已核对 SSH 指纹的管理主机上，仅管理员可写的同一暂存目录。下列命令在该目录以管理权限运行，按顺序检查、升级、复核。
 
 ~~~sh
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "$ADMIN" 'sudo -n /usr/bin/python3 -I -B - rollback' < "$updater"
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "$ADMIN" 'sudo -n /usr/bin/python3 -I -B - check' < "$updater"
+python3 -I -B update-phone-command.py check
+python3 -I -B update-phone-command.py apply
+python3 -I -B update-phone-command.py check
 ~~~
+
+只接受原 v3 文件摘要 `6f9c28a0ae016fc17f51458980c206cc3092790b1371dd80d146bf2a5c06b7d2` 或本版固定端口文件摘要 `c3e071e6361919ef53bf6e5bf13fcdce502e9d7c8cf13a6c0ad436b8fe8f311a`。升级后核对 `updates=true`、`direct_pair=false`、`rollback_ready=true`。主机原有端口保持不变。执行 `python3 -I -B update-phone-command.py rollback` 可从同目录校验过的旧文件恢复，随后再运行 check。更新器保留属主、组、权限和扩展属性。操作只替换固定命令，不改 SSH 设置或个人库。
 
 ## Windows 转发服务生命周期
 

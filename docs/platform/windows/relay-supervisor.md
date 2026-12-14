@@ -148,3 +148,30 @@ stateDiagram-v2
 前五项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。
 
 原来用真实计划任务和 65 秒观察窗口复查同一组边的 `windows-relay-lifecycle.ps1` 和 `windows-relay-contract.ps1` 已退役：它们的结论随机器负载变化，同一份源码两次运行给出过不同结果。
+
+## 受限手机检查更新
+
+在手机上用专用 SSH 账号连接电脑后，点「检查并自动下载更新」。手机从这台电脑取版本清单，再按清单下载差分包或安装包。断线后从已有字节继续。手机核验文件和签名，最后由用户点安装。账户和云连接仍不传安装包。
+
+旧版的第一处偏差在 RUP01。1.0.190 发出的清单命令在公网主机被拒绝，未到达桌面。安装新版桌面时要同时升级公网主机的固定命令。旧手机沿用原命令。
+
+```mermaid
+stateDiagram-v2
+    state "收到手机请求" as Start
+    state "完成" as Done
+    state "拒绝" as Denied
+    state "暂时不可用" as Failed
+    [*] --> Start
+    Start --> Done: RUP01 读取当前清单
+    Start --> Done: RUP02 获取完整安装包
+    Start --> Done: RUP03 续传差分包
+    Start --> Denied: RUP04 拒绝额外命令和非更新路径
+    Start --> Denied: RUP05 拒绝未授权读取
+    Start --> Denied: RUP06 拒绝非当前文件和无效范围
+    Start --> Failed: RUP07 拒绝异常桌面响应
+    Done --> [*]
+    Denied --> [*]
+    Failed --> [*]
+```
+
+RUP01 核对手机读到的版本与 HTTP 状态，RUP02、RUP03 比较实际字节、偏移和响应范围。RUP04 在固定命令处拒绝，RUP05 在 Windows 监听器核对凭据。RUP06 的未知文件或越界偏移不得返回安装包，RUP07 不回传桌面错误正文。只允许 GET，桌面仍须按当前清单核对文件。验收入口为 `node dev/checks/platform/windows/relay-update.mjs`。

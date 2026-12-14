@@ -4,8 +4,12 @@ import argparse
 import base64
 import hmac
 import json
+import re
+import shutil
 import subprocess
 import tempfile
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +34,22 @@ def no_duplicates(pairs):
         raise ValueError("duplicate JSON field")
     return obj
 
+def phone_manifest(raw):
+    """Only publish the Android fields, even if desktop metadata is present."""
+    record = json.loads(raw, object_pairs_hook=no_duplicates)
+    def artifact(item, key, pattern):
+        if not isinstance(item, dict) or not re.fullmatch(pattern, item["apk"]) or not re.fullmatch(
+                r"[0-9a-fA-F]{64}", item["sha256"]) or type(item[key]) is not int or item[key] <= 0:
+            raise ValueError("invalid update")
+        return {name: item[name] for name in (key, "apk", "sha256")}
+    result = artifact(record, "versionCode", r"Reduction-v[0-9]+\.[0-9]+\.[0-9]+\.apk")
+    if record["apk"] != f"Reduction-v{record['versionName']}.apk":
+        raise ValueError("version mismatch")
+    result["versionName"] = record["versionName"]
+    if record.get("patch") is not None:
+        result["patch"] = artifact(record["patch"], "fromVersionCode", r"patch-[0-9]+-[0-9]+\.bin")
+    return result
+
 class SyncOnlyHandler(BaseHTTPRequestHandler):
     def authorized(self):
         return (self.headers.get_all("X-Reduction") == ["1"]
@@ -37,7 +57,74 @@ class SyncOnlyHandler(BaseHTTPRequestHandler):
                 and hmac.compare_digest(self.headers["Authorization"].encode(), b"Bearer " + self.server.token))
 
     def do_GET(self):
+        if self.path.startswith("/update/"):
+            return self.update()
         self.forward("/personal/health", False)
+
+    def update(self):
+        if not self.authorized():
+            return self.send_error(403)
+        manifest = self.path == "/update/manifest"
+        prefix = "/update/file?name="
+        if not manifest and not self.path.startswith(prefix):
+            return self.send_error(404)
+        ranges = self.headers.get_all("Range", [])
+        headers = {"X-Reduction": "1"}
+        if ranges:
+            if manifest or len(ranges) != 1 or not re.fullmatch(r"bytes=[0-9]{1,18}-", ranges[0]):
+                return self.send_error(416)
+            headers["Range"] = ranges[0]
+        self.connection.settimeout(65)
+        # Never send the tunnel token to the app. The desktop also checks the current
+        # manifest on each file request, including a resume after an upgrade.
+        with closing(HTTPConnection("127.0.0.1", self.server.windows_port, timeout=60)) as app:
+            try:
+                app.request("GET", "/update/manifest", headers={"X-Reduction": "1"})
+                with app.getresponse() as response:
+                    if response.status == 404:
+                        return self.send_error(404)
+                    if response.status != 200:
+                        return self.send_error(502)
+                    raw = response.read(65537)
+                    if len(raw) > 65536:
+                        return self.send_error(502)
+                    current = phone_manifest(raw)
+                if manifest:
+                    return self.reply_manifest(current)
+                if self.path[len(prefix):] not in (current["apk"], current.get("patch", {}).get("apk")):
+                    return self.send_error(404)
+                app.request("GET", self.path, headers=headers)
+                data = app.getresponse()
+                if data.status in (404, 416):
+                    return self.send_error(data.status)
+                length = data.length
+                if data.status != (206 if ranges else 200) or length is None or not 0 < length <= 512 * 1024**2:
+                    return self.send_error(502)
+                if ranges:
+                    start = int(ranges[0][6:-1])
+                    expected = f"bytes {start}-{start+length-1}/{start+length}"
+                    if data.getheader("Content-Range") != expected:
+                        return self.send_error(502)
+            except (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError):
+                return self.send_error(502)
+            with data:
+                self.send_response(data.status)
+                if ranges:
+                    self.send_header("Content-Range", expected)
+                self.send_header("Content-Length", str(length))
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                shutil.copyfileobj(data, self.wfile, length=65536)
+
+    def reply_manifest(self, current):
+        body = json.dumps(current).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         path = self.path if self.path in {"/control/exchange", "/personal/join", "/personal/parts"} else "/personal/exchange"
