@@ -164,12 +164,13 @@ Super-agent 因此在你面前只做三件事：听你说、读、派活。活�
 ```json
 {
   "open_tickets": [
-    {"ticket_id": "…", "title": "…", "state": "working", "started_at": "2026-12-13T…"}
+    {"ticket_id": "…", "title": "…", "state": "working/queued", "started_at": "2026-12-13T…",
+     "source_trigger_id": "…", "source_message": "原消息"}
   ]
 }
 ```
 
-`open_tickets` 只列 `ended` 为空的工单，按起始时间排列。它是每轮的数据，不是提示词文件；主会话据此判断这条消息是新事还是某张工单的后续。
+`open_tickets` 只列 `ended` 为空的工单，按起始时间排列，包含已决定但还没启动的任务及其来源消息。它是每轮的数据，不是提示词文件；主会话据此判断这条消息是新事还是某张工单的后续。第一轮处理中到达的新消息进入当前这一轮的下一步，在下一个工具边界与已看到的内容一起交给模型，由模型重新看这份清单再决定。
 
 ```mermaid
 stateDiagram-v2
