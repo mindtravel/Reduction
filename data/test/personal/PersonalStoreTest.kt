@@ -191,4 +191,15 @@ class PersonalStoreTest {
         assertEquals("WEEKLY", (copied.memos.getValue(MemoId("weekly")) as Record.Present).value.repeat)
         assertNull((copied.memos.getValue(MemoId("old")) as Record.Present).value.repeat)
     }
+
+    @Test fun aMessageSavedBeforeThePointerContextStillLoads() {
+        open().transaction { put(PersonalMessage(MessageId("m1"), "user", "早上好", 5)) }
+        // Rewrite the stored row to the three fields every earlier version wrote.
+        java.sql.DriverManager.getConnection("jdbc:sqlite:" + db().path).use { raw ->
+            raw.createStatement().use { it.executeUpdate("UPDATE content_parts SET body='[\"user\",\"早上好\",5]' WHERE kind='message' AND id='m1'") }
+        }
+        val message = open().messages().single()
+        assertEquals("早上好", message.content)
+        assertNull(message.pointerContext)
+    }
 }

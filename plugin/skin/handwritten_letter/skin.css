@@ -51,11 +51,6 @@ html[data-skin="handwritten_letter"] .messages {
   --message-inset-start: calc(var(--letter-seam-end) + .75em);
   padding: 24px clamp(16px, 4%, 38px) 24px var(--message-inset-start);
 }
-@media (min-width: 720px) {
-  html[data-skin="handwritten_letter"] :is(.messages, .empty-state) {
-    box-shadow: 3px 0 #dbccbb, 4px 0 #bda892, 7px 0 #e9dfd0, 8px 0 #c7b8a4;
-  }
-}
 
 html[data-skin="handwritten_letter"] :is(.topbar, .composer, .sheet-header, .card-library-actions) {
   background: var(--panel);

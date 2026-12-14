@@ -35,9 +35,9 @@ internal object PersonalRows {
 
     fun encode(row: PersonalMessage) = array(row.role, row.content, row.at, row.pointerContext)
     fun message(id: MessageId, row: JSONArray, attachments: List<AttachmentRef>) =
-        require(row.length() in 4..5) { "Invalid message row" }.let {
-            PersonalMessage(id, row.getString(0), row.getString(1), row.getLong(2), attachments, row.optionalString(3))
-        }
+        // A message saved before the pointer context existed has three fields.
+        PersonalMessage(id, row.getString(0), row.getString(1), row.getLong(2), attachments,
+            if (row.length() > 3) row.optionalString(3) else null)
 
     fun encode(row: CardSuggestion) = array(row.cardId.value, row.quote, row.before, row.after, row.note, row.resolved, row.updated)
     fun suggestion(id: SuggestionId, row: JSONArray) = CardSuggestion(id, CardId(row.getString(0)), row.getString(1),
