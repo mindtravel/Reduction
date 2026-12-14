@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import org.json.JSONArray
@@ -22,6 +23,8 @@ data class HarnessToolResult(
 
 /** The host authorizes and executes tools. The model session never receives this port. */
 interface HarnessTools {
+    /** Set by the owner of the delivery contract, independent of the system message. */
+    val delivery: HarnessPolicy get() = HarnessPolicy.Default
     fun declarations(): List<ToolSpec>
     /** Called only after the entire response passed protocol validation. No dispatch here. */
     fun prepare(calls: List<ToolCall>) = Unit
@@ -31,6 +34,8 @@ interface HarnessTools {
 
 /** A role supplies semantic policy, never a second inference loop or message history. */
 interface HarnessPolicy {
+    object Default : HarnessPolicy
+    val requirement: ToolRequirement get() = ToolRequirement.AUTO
     val correctionLimit: Int get() = 0
     val propagateFailures: Boolean get() = false
     fun acceptEmptyCompletion(): Boolean = false

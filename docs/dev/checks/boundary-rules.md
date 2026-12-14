@@ -48,7 +48,7 @@ export const providerWireProtocolPatterns = [
 export const providerWireProtocolOwners = [':plugin:model:'];
 ```
 
-模型发现、线程创建、请求发送和厂商的输入格式同样受 BM04 约束。负例在桌面宿主、Harness 和生命周期层逐个放入协议字段，正例将相同字段放入模型插件。规则是“只允许出现在 `plugin/model/**`”。`providerProtocolProblems(report)` 扫描生产源码（先去掉注释），命中就报 BM04。`runtime:http` 是一个显式例外：诊断层必须在写日志前隐去这些字段，但它不构造厂商请求，原因登记在 `providerWireProtocolNeutralOwners`。
+模型发现、线程创建、请求发送和厂商的输入格式同样受 BM04 约束。反过来，模型接入、通用会话循环和模型选择也不能引用聊天交付工具或主助手提示词的编号。负例在桌面宿主、Harness 和生命周期层逐个放入协议字段，正例将相同字段放入模型插件。规则是“只允许出现在 `plugin/model/**`”。`providerProtocolProblems(report)` 扫描生产源码（先去掉注释），命中就报 BM04。`runtime:http` 是一个显式例外：诊断层必须在写日志前隐去这些字段，但它不构造厂商请求，原因登记在 `providerWireProtocolNeutralOwners`。
 
 新增厂商字段只改上面的清单，不要再写第二份正则。反例测试在 `provider wire fields stay in model plugins or the diagnostic redactor`。
 

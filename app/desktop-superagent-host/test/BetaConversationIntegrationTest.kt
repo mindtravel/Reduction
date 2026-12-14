@@ -18,6 +18,7 @@ import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.chat.TestChatCallbacks
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.model.ChatGateway
@@ -43,10 +44,22 @@ class BetaConversationIntegrationTest {
 
     private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root)
 
-    private class Gateway : TestChatGateway() {
+    private class Gateway(val omissions:Int = 0) : TestChatGateway() {
         val toolNames = CopyOnWriteArrayList<List<String>>()
+        val requirements = CopyOnWriteArrayList<Boolean>()
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             toolNames += request.tools.map { it.name }
+            requirements += request.requireTool
+            if (requirements.size <= omissions) {
+                onEvent(ChatStreamEvent.Content("未提交的正文"))
+                onEvent(ChatStreamEvent.Finished("stop"))
+                onEvent(ChatStreamEvent.Done)
+                return
+            }
+            if (omissions > 0) {
+                assertTrue(request.messages.any { it.role==Role.ASSISTANT && it.content=="未提交的正文" })
+                assertEquals(ChatSession.MISSING_TOOL_CALL, request.messages.last().content)
+            }
             onEvent(ChatStreamEvent.ToolCallDelta(0, "reply", SubmitReplyTool.NAME,
                 JSONObject().put(StructuredReply.SUMMARY, "第一张卡可以合并。")
                     .put(StructuredReply.SPOKEN, "整理好了。")
@@ -70,7 +83,11 @@ class BetaConversationIntegrationTest {
         )
     }
 
-    @Test fun oneTurnCallsSubmitReplyThroughTheRealMasterSession() {
+    @Test fun oneTurnCallsSubmitReplyThroughTheRealMasterSession() = checkDelivery(Gateway())
+
+    @Test fun plainAnswerIsCorrectedThroughTheSameChatPolicy() = checkDelivery(Gateway(1))
+
+    private fun checkDelivery(gateway: Gateway) {
         val data = folder.newFolder("data")
         val config = folder.newFolder("config")
         val user = folder.newFolder("user")
@@ -80,7 +97,6 @@ class BetaConversationIntegrationTest {
         val settings = AppSettings(
             agentDirectories = listOf(AgentDirectory(user.path, writable = true, projectId = "demo")),
             roleModels = RoleModels(profile, profile, profile))
-        val gateway = Gateway()
         val owner = owner(data, config, user, settings, store, gateway)
         try {
             val runtime = owner.runtimeFor(DesktopBetaWorkspace.ID)
@@ -95,7 +111,8 @@ class BetaConversationIntegrationTest {
             assertEquals(StructuredReply("第一张卡可以合并。", "整理好了。", "第一张卡可以合并。"), reply)
             assertEquals(setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note",
                 "search_cards", "read_card", "submit_reply", "read", "workspace_summary"),
-                gateway.toolNames.single().toSet())
+                gateway.toolNames.distinct().single().toSet())
+            assertEquals("the main chat must require delivery independently of prompt text",List(gateway.omissions + 1){true},gateway.requirements)
             val history = runtime.inbox.messages(runtime.masterId, SessionBox.history)
                 .map { it.message() }
             assertTrue(history.any { it.optString("role") == "tool" && it.optString("content") == ModelText.text("tool/submit_reply/success") })

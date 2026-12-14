@@ -285,11 +285,12 @@ class NativeSessions(
                         host.observe(binding.info,type,JSONObject(data.toString()).put("round",round))
                     }
                 }
-                result=ModelLoop(model,durableTools,hooks,policy=object:HarnessPolicy {
+                val policy=object:HarnessPolicy by tools.delivery {
                     override val propagateFailures=true
                     override fun acceptEmptyCompletion()=binding.info.role==SessionRole.orchestrator && cleanRoutingBatch
-                })
-                    .run(ModelInput(emptyList(),emptyList(),cancellation=signal))
+                }
+                result=ModelLoop(model,durableTools,hooks,policy=policy)
+                    .run(ModelInput(emptyList(),emptyList(),requirement=policy.requirement,cancellation=signal))
             }
         } catch(error:Throwable) { failure=unwrap(error) }
         owned?.let { model->try{model.close()}catch(error:Throwable){cleanupFailure=unwrap(error)} }

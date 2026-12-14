@@ -5,6 +5,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRol
 import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
@@ -41,6 +42,7 @@ class BetaHarnessToolsTest {
         val wrapped = RecordingTools(upstream)
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
         assertNotSame(wrapped, master)
+        assertEquals(ToolRequirement.REQUIRED,master.delivery.requirement)
         assertEquals(upstream + SubmitReplyTool.NAME, master.declarations().map { it.name })
         assertEquals(1, master.declarations().count { it.name == SubmitReplyTool.NAME })
     }
@@ -49,6 +51,7 @@ class BetaHarnessToolsTest {
         val wrapped = RecordingTools(upstream)
         val worker = betaHarnessTools(session(SessionRole.worker), wrapped)
         assertSame(wrapped, worker)
+        assertEquals(ToolRequirement.AUTO,worker.delivery.requirement)
         assertEquals(upstream, worker.declarations().map { it.name })
     }
 
@@ -69,6 +72,7 @@ class BetaHarnessToolsTest {
         val wrapped = RecordingTools(upstream)
         val withoutGroup = betaHarnessTools(session(SessionRole.orchestrator), wrapped,
             TicketGrant(groups = setOf("card.read")))
+        assertEquals(ToolRequirement.AUTO,withoutGroup.delivery.requirement)
         assertFalse(withoutGroup.declarations().any { it.name == SubmitReplyTool.NAME })
         val denied = withoutGroup.execute(
             ToolCall("reply", SubmitReplyTool.NAME, """{"summary":"x","spoken":"x"}"""), "reply", "turn")

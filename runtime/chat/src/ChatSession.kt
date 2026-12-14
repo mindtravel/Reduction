@@ -22,6 +22,7 @@ import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,6 +40,15 @@ class ChatSession(
         /** How many times a turn that left its required tool out is told so and asked again. */
         const val MISSING_TOOL_RETRIES = 3
         const val MISSING_TOOL_CALL = "错误：这一轮没有调用工具。请调用工具提交答复，不要直接写成文字。"
+    }
+
+    // The reply is one more tool of the agent loop. A model that writes its answer as text
+    // instead of calling it is told so and goes round again, as after any other tool error.
+    object ReplyPolicy : HarnessPolicy {
+        override val requirement = ToolRequirement.REQUIRED
+        override val correctionLimit get() = MISSING_TOOL_RETRIES
+        override fun correction(failure: Exception) =
+            MISSING_TOOL_CALL.takeIf { (failure as? ModelFailure)?.kind == ModelFailureKind.MISSING_REQUIRED_TOOL }
     }
 
     override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) = runWithTools(request, tools, callbacks)
@@ -103,14 +113,7 @@ class ChatSession(
                 DiagnosticMaterials.source(index, message, kind, id).apply { callId?.let { put("modelCallId", it) } }
             override fun firstContent(text: String) = TextSanitizer.stripLeadingNullChunks(text)
         }
-        // The reply is one more tool of the agent loop. A model that writes its answer as text
-        // instead of calling it is told so and goes round again, as after any other tool error.
-        val policy = object : HarnessPolicy {
-            override val correctionLimit get() = MISSING_TOOL_RETRIES
-            override fun correction(failure: Exception) =
-                MISSING_TOOL_CALL.takeIf { (failure as? ModelFailure)?.kind == ModelFailureKind.MISSING_REQUIRED_TOOL }
-        }
-        ModelLoop(lifetime.session(gateway, request), port, hooks, networkAttempts = networkAttempts, pause = pause, policy = policy).run(
+        ModelLoop(lifetime.session(gateway, request), port, hooks, networkAttempts = networkAttempts, pause = pause, policy = ReplyPolicy).run(
             request.copy(tools = tools.declarations()).toModelInput().copy(messages = messages, diagnosticSources = sources))
     }
 }

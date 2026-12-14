@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.plugin.model.support.codex
 
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
@@ -16,9 +18,16 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
         val disabled = setOf("shell_tool","unified_exec","view_image","image_generation","apps","hooks","multi_agent",
             "multi_agent_v2","js_repl","memories","remote_control","browser_use","computer_use")
         val flags = disabled.map { "features.$it=false" } + listOf("model_provider=\"openai\"","web_search=\"disabled\"","notify=[]")
-        private val schema = JSONObject("""{"type":"object","additionalProperties":false,
-            "properties":{"text":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"string"}},
-            "required":["text","tool","arguments"]}""")
+        private fun schema(request: ModelInput): JSONObject {
+            val names = if (request.requirement == ToolRequirement.NONE) emptyList() else request.tools.map { it.name }
+            val required = request.requirement == ToolRequirement.REQUIRED
+            val text = JSONObject().put("type","string")
+            if (required) text.put("enum",JSONArray().put(""))
+            val tool = JSONObject().put("type","string").put("enum",JSONArray(if (required) names else names + ""))
+            val properties = JSONObject().put("text",text).put("tool",tool).put("arguments",JSONObject().put("type","string"))
+            return JSONObject().put("type","object").put("additionalProperties",false)
+                .put("properties",properties).put("required",JSONArray(listOf("text","tool","arguments")))
+        }
     }
 
     private fun read(): JSONObject = JSONObject(input.readLine() ?: error("EOF")).also {
@@ -117,7 +126,7 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
             .putOpt("model",model.takeUnless { it=="default" })
             .put("modelProvider","openai").put("allowProviderModelFallback",false)
             .put("sandbox","read-only").put("ephemeral",true)
-            .put("baseInstructions","Respond to the supplied conversation according to its system messages. An imageNumber refers to the following images in order, starting at 1. Return JSON only. For a final reply set text, leave tool empty and set arguments to {} as a string. For one host tool request set tool to its declared name, arguments to a JSON object encoded as a string, and text to empty. Do not execute anything."))
+            .put("baseInstructions","Respond to the supplied conversation according to its system messages. An imageNumber refers to the following images in order, starting at 1. Return JSON only. For one host tool request set tool to its declared name, arguments to a JSON object encoded as a string, and text to empty. Do not execute anything."))
         check(thread.getString("modelProvider")=="openai")
         check(model=="default" || thread.optString("model")==model) { "Codex 未使用指定模型" }
         val sandbox=thread.getJSONObject("sandbox")
@@ -140,7 +149,7 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
         val threadId=prepareThread(model,request)
         val parts=encode(request)
         request.cancellation.ensureActive()
-        val turn=call(6,"turn/start",restrictions().put("threadId",threadId).put("outputSchema",schema)
+        val turn=call(6,"turn/start",restrictions().put("threadId",threadId).put("outputSchema",schema(request))
             .put("input",parts))
         val turnId=turn.getJSONObject("turn").getString("id")
         var reply:String?=null
@@ -175,7 +184,9 @@ class CodexWire(private val input: BufferedReader, private val output: BufferedW
         val tool=answer.getString("tool")
         val args=JSONObject(answer.getString("arguments"))
         val event=if(tool.isEmpty()) {
-            check(request.requirement!=ToolRequirement.REQUIRED && text.isNotBlank() && args.isEmpty)
+            if (request.requirement == ToolRequirement.REQUIRED)
+                throw ModelFailure(ModelFailureKind.MISSING_REQUIRED_TOOL,"模型返回中缺少必需工具调用")
+            check(text.isNotBlank() && args.isEmpty)
             ChatStreamEvent.Content(text)
         } else {
             check(request.requirement!=ToolRequirement.NONE && text.isEmpty() && request.tools.any { it.name==tool })

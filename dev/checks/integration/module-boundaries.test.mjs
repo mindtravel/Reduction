@@ -671,6 +671,20 @@ test('provider wire fields stay in model plugins or the diagnostic redactor', t 
   assert.throws(() => verifyReport(phrase), /BM04.*thinking mode disabled/);
 });
 
+test('model adapters and generic loops cannot choose the chat delivery tool or its prompt', t => {
+  for (const owner of [':runtime:lifecycle',':runtime:model',':plugin:harness:superagent:runtime',':plugin:model:support']) {
+    const report=fixture(t);
+    sourceOwner(report,owner,owner.slice(1).replaceAll(':','/'));
+    const source=report.sourceOwners.at(-1).sourceFiles[0];
+    for (const field of ['submit_reply','harness/superagent-beta/master','SubmitReplyTool']) {
+      fs.writeFileSync(source, 'package example\nval rule="'+field+'"\n');
+      assert.deepEqual(providerProtocolProblems(report).map(row=>row.field),[field]);
+    }
+    fs.writeFileSync(source, 'package example\nval rule=ToolRequirement.REQUIRED\n');
+    assert.deepEqual(providerProtocolProblems(report),[]);
+  }
+});
+
 test('subscription transport and modality discovery cannot move to the workspace or lifecycle', t => {
   for(const field of ['inputModalities','allowProviderModelFallback','turn/start','thread/start','model/list']){
     for(const owner of [':app:desktop-superagent-host',':plugin:harness:superagent:runtime',':runtime:lifecycle']){

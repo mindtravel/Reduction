@@ -41,7 +41,7 @@ class CodexModalitiesTest {
                 .put("notify",JSONArray()).put("mcp_servers",JSONObject()).put("plugins",JSONObject())
             val result=JSONObject().put("text",if(outcome=="IO07") "" else "看到了")
                 .put("tool",if(outcome=="IO07") "inspect" else "").put("arguments","{}")
-            if(outcome=="IO08")result.put("unknownOutput","not text")
+            if(outcome=="IO08" && input.requirement!=ToolRequirement.REQUIRED)result.put("unknownOutput","not text")
             val auth=if(outcome=="IO02") "apiKey" else "chatgpt"
             val actual=if(outcome=="IO05") "changed" else "sample"
             val media=if(outcome=="IO04") """["text"]""" else """["text","image","audio"]"""
@@ -69,7 +69,14 @@ class CodexModalitiesTest {
                 if(outcome=="IO02")trace(edge(outcome,"Blocked")) else trace(bound,edge(outcome,"Blocked"))
                 return
             }
-            val parts=calls.single{it.getString("method")=="turn/start"}.getJSONObject("params").getJSONArray("input")
+            val params=calls.single{it.getString("method")=="turn/start"}.getJSONObject("params")
+            val schema=params.getJSONObject("outputSchema").getJSONObject("properties")
+            if (input.requirement==ToolRequirement.REQUIRED) {
+                assertEquals(listOf("inspect"),schema.getJSONObject("tool").getJSONArray("enum").toList())
+                assertEquals(listOf(""),schema.getJSONObject("text").getJSONArray("enum").toList())
+                if(outcome=="IO08") assertEquals(ModelFailureKind.MISSING_REQUIRED_TOOL,(response.exceptionOrNull() as ModelFailure).kind)
+            } else assertFalse(schema.getJSONObject("text").has("enum"))
+            val parts=params.getJSONArray("input")
             assertEquals(3,parts.length())
             val text=parts.getJSONObject(0).getString("text")
             assertFalse(text.contains(first.base64)||text.contains(second.base64))
@@ -93,6 +100,10 @@ class CodexModalitiesTest {
             trace(bound,sent,edge(outcome,"Done"))
         }
         for(event in listOf("IO02","IO04","IO05","IO06","IO07","IO08"))run(event)
+        val required=request.copy(requirement=ToolRequirement.REQUIRED)
+        run("IO07",required)
+        run("IO08",required)
+        run("IO06") // A previous turn's schema must never narrow the next role.
         run("IO04",request.copy(requiredOutput=ModelContent.IMAGE))
         run("IO04",request.copy(messages=listOf(ChatMessage(Role.USER,"test",images=listOf(first.copy(mediaType="text/plain"))))))
         val host=ModelCapabilities.received(listOf("text","audio","image"),"discovered")

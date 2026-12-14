@@ -385,11 +385,17 @@ export function providerProtocolProblems(report) {
   const root = portable(fs.realpathSync(report.repository));
   const issues = [];
   for (const owner of report.sourceOwners ?? []) {
-    if (providerWireProtocolOwners.some(prefix => owner.id.startsWith(prefix))) continue;
+    const adapter = providerWireProtocolOwners.some(prefix => owner.id.startsWith(prefix));
+    const genericLoop = [':runtime:lifecycle',':runtime:model',':plugin:harness:superagent:runtime'].includes(owner.id);
     if (providerWireProtocolNeutralOwners.some(([id]) => owner.id === id)) continue;
     for (const source of owner.sourceFiles ?? []) {
       const code = kotlinCode(fs.readFileSync(source, 'utf8'), true);
       const file = portable(path.relative(root, source));
+      if (adapter || genericLoop) {
+        for (const field of ['submit_reply','SubmitReplyTool','harness/superagent-beta/master'])
+          if (code.includes(field)) issues.push({owner:owner.id, file, field});
+      }
+      if (adapter) continue;
       for (const field of providerWireProtocolFields)
         if (code.includes(field)) issues.push({owner:owner.id, file, field});
       for (const [name, pattern] of providerWireProtocolPatterns)
@@ -704,7 +710,7 @@ export function verifyReport(report) {
   const harnessImports = desktopHostHarnessImports(report);
   if (harnessImports.length) fail('BM12', harnessImports[0].file + ' references ' + harnessImports[0].reference);
   const protocol = providerProtocolProblems(report);
-  if (protocol.length) fail('BM04', protocol[0].owner + ' names provider wire field ' + protocol[0].field + ' in ' + protocol[0].file);
+  if (protocol.length) fail('BM04', protocol[0].owner + ' references a protocol outside its layer: ' + protocol[0].field + ' in ' + protocol[0].file);
   const pluginState = pluginStateProblems(report);
   if (pluginState.length) fail('BM13', pluginState[0].plugin + ' ' + pluginState[0].reason + ' (' + pluginState[0].file + ')');
   const toolNames = toolNameAuthorizationProblems(report);

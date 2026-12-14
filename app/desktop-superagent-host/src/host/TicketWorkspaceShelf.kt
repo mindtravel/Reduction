@@ -23,7 +23,7 @@ internal class TicketWorkspaceShelf(
     private val save: (String, List<String>) -> Unit,
     /** Records an accept's names by trigger before the engine creates and starts the ticket. */
     private val stage: (String, List<String>) -> Unit = { _, _ -> },
-) : HarnessTools {
+) : HarnessTools by wrapped {
     override fun declarations(): List<ToolSpec> = wrapped.declarations().map { spec ->
         when (spec.name) {
             ROUTE -> addField(spec, decisions = true)

@@ -4,6 +4,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInf
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.ModelText
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
@@ -33,6 +34,8 @@ internal class MasterToolShelf(
     private val reply = SubmitReplyTool()
 
     private fun keepsReply() = grant.permitsGroup(TicketGrant.HARNESS_MAIN)
+
+    override val delivery get() = if (keepsReply()) ChatSession.ReplyPolicy else wrapped.delivery
 
     override fun declarations(): List<ToolSpec> =
         wrapped.declarations() + if (keepsReply()) listOf(reply.spec) else emptyList()
