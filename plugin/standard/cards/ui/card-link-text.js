@@ -42,8 +42,11 @@ export function renderReplyCardLinks(container, cards) {
   const document = container.ownerDocument, row = document.createElement('div');
   row.className = 'reply-card-links'; row.contentEditable = 'false'; row.dataset.replyCardLinks = '';
   row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:0.9em;line-height:1.5;';
+  const seen = new Set();
   for (const card of cards) {
     if (!card || typeof card.href !== 'string' || !card.href.startsWith('#card=')) continue;
+    if (seen.has(card.href)) continue;
+    seen.add(card.href);
     const id = decodedCardId(card.href);
     if (!validCardId(id)) continue;
     const link = document.createElement('a');

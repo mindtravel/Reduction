@@ -53,12 +53,34 @@ Markdown 只用于导入和导出。旧正文经共享文档转换器转为 CARD
 
 | 格式 | 交付与验收 |
 | --- | --- |
-| HTML | 独立文件，包含样式、表格、图表和内嵌附件；断网后仍可查看媒体 |
+| HTML | 带演示附件的卡片：交回演示附件原网页并写入已保存改字，保留翻页播放程序；无演示附件不可用 |
 | Markdown | UTF-8 的 `.md`，保留标题、列表、引用、链接、图注和数据表；附件放相邻 `assets`，必要时打成 ZIP |
 | PDF | 共享渲染结果分页，正文可搜索复制，跨页表格重复表头，媒体使用静态表示 |
 | PNG | 默认整张卡连续长图；超过编码器上限时按纵向顺序分片，像素行无遗漏、无重叠 |
 
 本地绝对路径链接只在拥有相应路径的设备上有效。导出保留作者填写的标签，不自动读取或打包链接目标；需要随报告交付的文件应挂为卡片附件。附件缺失时报告具体文件，避免生成看似完整的交付件。
+
+### 演示 HTML 导出状态
+
+```mermaid
+stateDiagram-v2
+  state "卡片有演示附件" as Ready
+  state "等待公开快照" as Snapshot
+  state "演示网页已生成" as Staged
+  state "文件已导出" as Exported
+  state "未导出" as Refused
+  [*] --> Ready
+  Ready --> Snapshot: EH01 选择 HTML 或 card export
+  Snapshot --> Refused: EH02 没有演示附件
+  Snapshot --> Refused: EH03 有私密标记且停止导出
+  Snapshot --> Staged: EH04 移除私密内容或无标记
+  Staged --> Exported: EH05 写入改字并发布
+  Staged --> Refused: EH06 复核内容已变化
+  Exported --> [*]
+  Refused --> [*]
+```
+
+HTML 导出和 PDF、图片共用 `CardExportRoutes` 与 `CardFileOperations` 的公开快照、隐私投影和发布前复核。桌面导出菜单和 `card export` 工具走同一个入口。
 
 ## 私有标注
 

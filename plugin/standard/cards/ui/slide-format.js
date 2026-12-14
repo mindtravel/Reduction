@@ -9,7 +9,7 @@ export function parseSlideDeck(html) {
   if (!data) throw Error('不支持这种演示格式');
   const slides = JSON.parse(data[1]);
   if (!slides.length || !slides.every(s => typeof s?.draw === 'string')) throw Error('分页数据不完整');
-  return {slides};
+  return {slides, start, end: start + data[1].length};
 }
 export function isSlideDocument(html) { try { parseSlideDeck(html); return true; } catch { return false; } }
 export function slideLabels(draw) {
@@ -34,7 +34,7 @@ export function parseArtwork(html) {
     return Object.hasOwn(images,key)?images[key]:undefined;
   }};
 }
-export function parseSlideDocument(html) { const {slides} = parseSlideDeck(html); return {slides, ...parseArtwork(html)}; }
+export function parseSlideDocument(html) { const {slides, start, end} = parseSlideDeck(html); return {slides, start, end, ...parseArtwork(html)}; }
 export function validateSlideDeck(html) {
   try {
     const {slides, drawings} = parseSlideDocument(html);

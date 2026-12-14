@@ -46,7 +46,6 @@ dependencies {
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:tool:search"))
     runtimeOnly(project(":plugin:tool:article"))
-    runtimeOnly(project(":plugin:tool:calculator"))
     runtimeOnly(project(":plugin:tool:github"))
     implementation(project(":plugin:tool:zhihu"))
     implementation(project(":plugin:tool:support"))
@@ -130,6 +129,10 @@ val verifySlideAi by tasks.registering(Exec::class) {
 }
 val verifyMcpTraces by tasks.registering {
     group = "verification"; dependsOn(tasks.test)
-    doLast { for (script in listOf("voice.mjs", "auth.mjs")) project.exec { workingDir(rootProject.projectDir); commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script")) } }
+    doLast {
+        for (script in listOf("voice.mjs", "auth.mjs", "key.mjs")) project.exec {
+            workingDir(rootProject.projectDir); commandLine("node", rootProject.file("dev/checks/plugin/tool/mcp/$script"))
+        }
+    }
 }
 tasks.named("check") { dependsOn(verifySelectedDesktop, verifySlideAi, verifyMcpTraces) }

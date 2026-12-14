@@ -63,12 +63,12 @@ const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/sta
 let diagram, preview, page, scene, pending;
 const traces = [];
 
-async function scenario(id, {draft = ''} = {}) {
+async function scenario(id, {draft = '', width = 1050, height = 780} = {}) {
   await page?.browserContext().close();
   scene = {id, steps: [], trace: []}; report.scenarios.push(scene);
   pending = id;
   page = await preview.newPage();
-  await page.setViewport({width: 1050, height: 780});
+  await page.setViewport({width, height});
   await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), activity: previewTaskActivity()});
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
   await page.waitForSelector('#splash', {hidden: true});
@@ -101,6 +101,21 @@ async function start() {
   await page.waitForFunction(() => !document.getElementById('recordingBar').classList.contains('hidden'));
 }
 
+const controls = () => page.evaluate(() => {
+  const bar = document.getElementById('recordingBar');
+  const box = id => {
+    const el = document.getElementById(id);
+    if (!el || el.classList.contains('hidden')) return null;
+    const r = el.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height].map(Math.round);
+  };
+  return {bar: box('recordingBar'), time: box('recordingTime'), hint: box('recordingHint'),
+    cancel: box('cancelRecording'), finish: Boolean(document.getElementById('finishRecording')),
+    timeText: document.getElementById('recordingTime').textContent,
+    hintText: document.getElementById('recordingHint').textContent,
+    cancelTag: document.getElementById('cancelRecording').tagName};
+});
+
 async function partial(finalized, tentative) {
   await page.evaluate(({finalized, tentative}) => window.Native.onVoicePartial(finalized, tentative),
     {finalized, tentative});
@@ -108,10 +123,16 @@ async function partial(finalized, tentative) {
 
 // Where the page's parts are: none of them may move while the words change.
 const frame = () => page.evaluate(() => {
-  const box = element => { const r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
-  return {partial: box(document.getElementById('voicePartial')), messages: box(document.getElementById('messages')),
-    bar: box(document.getElementById('recordingBar')), mic: box(document.getElementById('micBtn'))};
+  const box = element => { if (!element) return [0, 0, 0, 0]; const r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+  const byId = id => document.getElementById(id);
+  return {partial: box(byId('voicePartial')), messages: box(byId('messages')),
+    bar: box(byId('recordingBar')), mic: box(byId('micBtn')),
+    voiceMode: box(byId('voiceMode')), textMode: box(byId('textMode')),
+    input: box(byId('textInput')), composer: box(document.querySelector('.composer'))};
 });
+const rowHeight = current => (current.textMode[3] ? current.textMode : current.voiceMode)[3];
+const insideRow = (part, row) => part[1] >= row[1] - 1 && part[1] + part[3] <= row[1] + row[3] + 1 &&
+  part[0] >= row[0] - 1 && part[0] + part[2] <= row[0] + row[2] + 1;
 
 async function state() {
   return (await card()).hidden ? 'Idle' : 'Listening';
@@ -141,13 +162,26 @@ try {
 
   await scenario('tentative-grows-while-holding-and-final-text-is-sent', {draft: '先写好的草稿'});
   assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
+  const idle = await frame();
+  assert(idle.textMode[3] > 0, pending + ': the draft is shown in text mode');
   await start();
   await page.evaluate(() => { window.realtimeFixture.bridgeCalls = 0; });
-  // The area is open, at its full size, before the first word is heard.
+  // The live line is in the bottom row, at its full size, before the first word is heard.
   const opened = await card();
   assert.deepEqual([opened.visible, opened.finalized, opened.tentative], [true, '', ''], pending + ': open before the first word');
   const still = await frame();
-  assert(still.partial[3] > 60, pending + ': the area has room for three lines: ' + JSON.stringify(still));
+  const row = still.textMode[3] ? still.textMode : still.voiceMode;
+  assert.equal(rowHeight(still), rowHeight(idle), pending + ': the bottom row keeps its height when speaking starts');
+  assert(still.partial[3] > 0 && still.partial[3] < 32, pending + ': the live text takes one line: ' + JSON.stringify(still));
+  assert(insideRow(still.partial, row), pending + ': live text is inside the bottom row: ' + JSON.stringify(still));
+  const liveControls = await controls();
+  assert.equal(liveControls.finish, false, pending + ': the separate finish button is gone; the microphone ends recording');
+  assert.equal(liveControls.cancelTag, 'BUTTON', pending + ': cancel stays a small text button');
+  assert.equal(liveControls.hintText, '松开发送', pending + ': the release hint stays in the row');
+  assert(liveControls.time && liveControls.hint && liveControls.cancel, pending + ': timer, hint and cancel are present: ' + JSON.stringify(liveControls));
+  assert(liveControls.timeText.length > 0, pending + ': the timer has text');
+  for (const part of [liveControls.bar, liveControls.time, liveControls.hint, liveControls.cancel])
+    assert(insideRow(part, row), pending + ': recording controls share the bottom row: ' + JSON.stringify(liveControls));
   const samples = [];
   for (const [index, tentative] of ['我们', '我们讨论', '我们讨论报销'].entries()) {
     await partial('', tentative);
@@ -212,13 +246,22 @@ try {
   const next = await card();
   assert.deepEqual([next.finalized, next.tentative], ['我们讨论报销单。', '下一']);
   assert.deepEqual(await frame(), still, pending + ': nothing moves when a sentence settles');
-  // Longer than the area, then rewritten shorter: it scrolls inside to the newest words, same size.
+  // Longer than the row, then rewritten shorter: it scrolls left to the newest words, same size.
   await partial('我们讨论报销单。', '下一句很长'.repeat(120));
-  assert.deepEqual(await frame(), still, pending + ': nothing moves when the text outgrows the area');
-  assert.equal(await page.$eval('#voicePartial', el => el.scrollHeight > el.clientHeight &&
-    el.scrollHeight - el.clientHeight - el.scrollTop < 2), true, pending + ': the newest words stay in view');
+  assert.deepEqual(await frame(), still, pending + ': nothing moves when the text outgrows the row');
+  const overflow = await page.$eval('#voicePartial', el => ({
+    whiteSpace: getComputedStyle(el).whiteSpace, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+    scrollLeft: el.scrollLeft, height: el.getBoundingClientRect().height }));
+  assert.equal(overflow.whiteSpace, 'nowrap', pending + ': live text stays on one line');
+  assert(overflow.scrollWidth > overflow.clientWidth &&
+    overflow.scrollWidth - overflow.clientWidth - overflow.scrollLeft < 2,
+    pending + ': the newest words stay in view: ' + JSON.stringify(overflow));
   await partial('我们讨论报销单。', '下一句');
   assert.deepEqual(await frame(), still, pending + ': nothing moves when a sentence is rewritten shorter');
+  const settledShort = await page.$eval('#voicePartial', el => ({
+    scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollLeft: el.scrollLeft }));
+  assert(settledShort.scrollWidth <= settledShort.clientWidth + 1 && settledShort.scrollLeft <= 1,
+    pending + ': a shorter sentence scrolls back out: ' + JSON.stringify(settledShort));
   const rewritten = await card();
   assert.deepEqual([rewritten.finalized, rewritten.tentative], ['我们讨论报销单。', '下一句'],
     pending + ': the current sentence is replaced whole');
@@ -232,6 +275,7 @@ try {
   const final = '我们讨论报销单。下一句。';
   await page.evaluate(async () => (await import('/js/features/voice/voice.js')).endRecording());
   assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
+  assert.equal(rowHeight(await frame()), rowHeight(idle), pending + ': the bottom row keeps its height after release');
   // A tentative line that was already in flight must not paint again after release.
   await partial('我们讨论报销单。', '下一句');
   assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
@@ -247,15 +291,19 @@ try {
   traces.push(scene.trace);
 
   await scenario('cancel-clears-the-tentative-text');
+  const cancelIdle = await frame();
   await start();
   await partial('', '这段');
   observe('V01', await state());
   await partial('', '这段不要');
   observe('V02', await state());
   assert.equal((await card()).visible, true);
-  await page.evaluate(async () => (await import('/js/features/voice/voice.js')).cancelRecording());
+  const cancelControls = await controls();
+  assert(cancelControls.cancel, pending + ': the cancel button is in the recording row');
+  await page.click('#cancelRecording');
   assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
   assert.equal(await page.$eval('#recordingBar', el => el.classList.contains('hidden')), true);
+  assert.equal(rowHeight(await frame()), rowHeight(cancelIdle), pending + ': the bottom row keeps its height after cancel');
   assert.equal(await value(), '', pending + ': nothing is left in the input box');
   assert.deepEqual(await submissions(), [], pending + ': a cancelled recording sends nothing');
   await noRecognisingText('after cancel');
@@ -264,6 +312,7 @@ try {
   traces.push(scene.trace);
 
   await scenario('failure-clears-the-tentative-text-and-keeps-the-draft', {draft: '没发出去的草稿'});
+  const failureIdle = await frame();
   await start();
   await partial('', '说到');
   observe('V01', await state());
@@ -276,11 +325,55 @@ try {
   assert.equal(toast.hidden, false);
   assert.equal(toast.text, '连接已断开');
   assert.equal(await value(), '没发出去的草稿', pending + ': the draft from before recording is untouched');
+  assert.equal(rowHeight(await frame()), rowHeight(failureIdle), pending + ': the bottom row keeps its height after failure');
   assert.deepEqual(await submissions(), [], pending + ': a failed recording sends nothing');
   await noRecognisingText('after failure');
   observe('V06', await state());
   assert.deepEqual(page.previewErrors, []);
   traces.push(scene.trace);
+
+  await scenario('microphone-button-ends-recording', {width: 1050, height: 780});
+  await start();
+  await partial('', '按麦克风结束');
+  const micId = await draft();
+  assert.equal((await card()).visible, true);
+  await page.click('#micBtn');
+  assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
+  assert.equal(await page.$eval('#recordingBar', el => el.classList.contains('hidden')), true);
+  await page.evaluate(({micId}) => window.Native.onCaptureText(micId, 'submission-mic', '按麦克风结束'), {micId});
+  await page.waitForFunction(() => window.realtimeFixture.submissions.length === 1, {timeout: 15000});
+  assert.deepEqual(await submissions(), [{id: 'submission-mic', text: '按麦克风结束'}], pending + ': the microphone button ends and sends');
+  await scenario('narrow-bottom-row-stays-one-line-without-overflow', {width: 390, height: 844});
+  const narrowIdle = await frame();
+  await start();
+  await partial('我们讨论报销单。', '这一句很长很长，在手机宽度下也只占最底下的一行，并且不把页面撑出横向滚动。'.repeat(6));
+  const narrow = await frame();
+  const narrowRow = narrow.voiceMode;
+  assert.equal(rowHeight(narrow), rowHeight(narrowIdle), pending + ': narrow bottom row height stays fixed');
+  assert(insideRow(narrow.partial, narrowRow) && insideRow(narrow.bar, narrowRow),
+    pending + ': narrow live text and controls stay in the bottom row: ' + JSON.stringify(narrow));
+  assert(narrow.partial[3] > 0 && narrow.partial[3] < 32, pending + ': narrow live text stays one line');
+  const narrowMetrics = await page.evaluate(() => {
+    const partial = document.getElementById('voicePartial');
+    const composer = document.querySelector('.composer');
+    return {whiteSpace: getComputedStyle(partial).whiteSpace,
+      partialRight: partial.getBoundingClientRect().right,
+      cancelRight: document.getElementById('cancelRecording').getBoundingClientRect().right,
+      documentOverflow: document.documentElement.scrollWidth - innerWidth,
+      composerOverflow: composer.scrollWidth - composer.clientWidth,
+      newestVisible: partial.scrollWidth > partial.clientWidth &&
+        partial.scrollWidth - partial.clientWidth - partial.scrollLeft < 2};
+  });
+  assert.equal(narrowMetrics.whiteSpace, 'nowrap', pending + ': narrow live text does not wrap');
+  assert(narrowMetrics.partialRight <= 390 + 1 && narrowMetrics.cancelRight <= 390 + 1,
+    pending + ': narrow row stays inside the viewport: ' + JSON.stringify(narrowMetrics));
+  assert(narrowMetrics.documentOverflow <= 1 && narrowMetrics.composerOverflow <= 1,
+    pending + ': narrow page does not overflow horizontally: ' + JSON.stringify(narrowMetrics));
+  assert.equal(narrowMetrics.newestVisible, true, pending + ': narrow overflow keeps the newest words visible');
+  await page.click('#cancelRecording');
+  assert.deepEqual(await card(), {hidden: true, visible: false, text: '', finalized: '', tentative: ''});
+  assert.equal(rowHeight(await frame()), rowHeight(narrowIdle), pending + ': narrow row height unchanged after cancel');
+  assert.deepEqual(page.previewErrors, []);
 
   report.covered = diagram.machine.verifyCoverage(traces).sort();
   report.status = 'passed';

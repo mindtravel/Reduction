@@ -99,7 +99,13 @@ class OrchestrationTools(
                 val resource = args.getString("resource"); authorizeResource(bound, resource)
                 checked(services.readResource(bound, resource, args.getLong("offset"), if (args.has("limit")) args.getInt("limit") else null, cancellation), bound)
             }
-            "orchestrator_route" -> completed(route(args.getJSONArray("decisions")))
+            "orchestrator_route" -> {
+                val stops = mutableListOf<String>()
+                val result = route(args.getJSONArray("decisions"), stops)
+                if (stops.isEmpty()) completed(result)
+                else CompletableFuture.allOf(*stops.map { runtime.executor.whenStopped(it).toCompletableFuture() }.toTypedArray())
+                    .thenApply { result }
+            }
             "orchestrator_ticket_retry" -> completed(routed("Started a new assignment", runtime.engine.retryTicket(args.getString("ticket_id")).id))
             "orchestrator_ticket_request_status" -> {
                 val id = args.getString("ticket_id")
@@ -224,7 +230,7 @@ class OrchestrationTools(
             } as Any?
         }, runtime.control)
     }
-    private fun route(items: JSONArray): JSONObject {
+    private fun route(items: JSONArray, stops: MutableList<String>): JSONObject {
         val decided = linkedMapOf<String, String>()
         val results = (0 until items.length()).map { index ->
             val item = items.getJSONObject(index); val id = item.getString("trigger_id"); val kind = item.getString("kind")
@@ -252,6 +258,8 @@ class OrchestrationTools(
                     val decision = runtime.engine.decide(id, outcome)
                     if (kind == "accept" && (decision.kind != "accept" || decision.ticketId == null)) result.put("refused", "Ticket was not created: " + reasonText(decision.reason))
                     else {
+                        val stopId = decision.ticketId
+                        if (kind == "stop" && decision.kind == "stop" && stopId != null) stops.add(stopId)
                         val existing = kind == "accept" && decision.id == before
                         if (!existing) decision.triggerIds.forEach { decided.putIfAbsent(it, id) }
                         result.put("decision", decision.kind).put("reason", if (existing) "Already accepted as " + decision.ticketId + "; title and acknowledgement unchanged" else reasonText(decision.reason))

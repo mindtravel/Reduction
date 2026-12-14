@@ -15,6 +15,7 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.TestSettingsGateway
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
@@ -52,6 +53,8 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.Record
 import com.mindtravel.reduction.data.sync.PersonalWire
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -118,17 +121,61 @@ class ConversationHistoryTest {
         val conversation = open(dir, runEngine = { _, _ -> })
         var previewed: List<Pair<String, String>> = emptyList()
         conversation.onReplyPreview = { _, _, _, cards -> previewed = cards.map { it.title to it.href } }
+        val cards = listOf(CardLinks.Link("甲", "#card=one"), CardLinks.Link("乙", "#card=two"))
         assertTrue(conversation.acceptStandingReply("cards-preview", "摘要 [甲](#card=one)", "口播", 2,
-            "正文 [乙](#card=two) 和 [再看甲](#card=one)"))
+            "正文 [乙](#card=two) 和 [丙](#card=three)", cards = cards))
         assertEquals(listOf("甲" to "#card=one", "乙" to "#card=two"), previewed)
         val row = JSONArray(conversation.historyJson()).getJSONObject(1)
         assertEquals("摘要 [甲](#card=one)", row.getString("speech"))
+        assertEquals("正文 [乙](#card=two) 和 丙", row.getString("content"))
         assertEquals(2, row.getJSONArray("cards").length())
         assertEquals("甲", row.getJSONArray("cards").getJSONObject(0).getString("title"))
         assertEquals("#card=one", row.getJSONArray("cards").getJSONObject(0).getString("href"))
         assertEquals("乙", row.getJSONArray("cards").getJSONObject(1).getString("title"))
         val reopened = JSONArray(open(dir).historyJson()).getJSONObject(1)
         assertEquals(row.getJSONArray("cards").toString(), reopened.getJSONArray("cards").toString())
+        assertTrue(conversation.acceptStandingReply("cards-from-name-only", "摘要提到甲", "口播", 3,
+            "正文只写卡片名甲，和[甲](#card=one)"))
+        fun assistantRow(rows: JSONArray, id: String) = (0 until rows.length()).map(rows::getJSONObject)
+            .single { it.getString("id") == id }
+        val plain = assistantRow(JSONArray(conversation.historyJson()), "workspace-result-cards-from-name-only")
+        assertFalse("正文里的卡片名或链接不能产生下方卡片", plain.has("cards"))
+        assertEquals("正文只写卡片名甲，和甲", plain.getString("content"))
+        val reopenedPlain = assistantRow(JSONArray(open(dir).historyJson()), "workspace-result-cards-from-name-only")
+        assertFalse(reopenedPlain.has("cards"))
+    }
+
+    @Test fun replyCardsComeFromToolReceiptsWithinOneTurn() {
+        val dir = temp.newFolder()
+        seed(dir, JSONArray().put(line("source", "查卡")))
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val conversation = open(dir) { _, callbacks ->
+            callbacks.onToolStarted("read_card", "读取卡片", "{}")
+            callbacks.onToolFinished("read_card", 1, true, JSONObject().put("status", "found")
+                .put("card", JSONObject().put("id", "card-one").put("name", "甲")).toString())
+            callbacks.onToolFinished("search_cards", 1, true, JSONObject().put("status", "matches")
+                .put("cards", JSONArray()
+                    .put(JSONObject().put("id", "card-one").put("name", "甲"))
+                    .put(JSONObject().put("id", "card-two").put("name", "乙"))).toString())
+            callbacks.onCompleted("只写卡片名甲和乙")
+        }
+        conversation.onWorkspaceDeliveryReady = { finished.countDown() }
+        assertTrue(conversation.submit("查卡"))
+        assertTrue("reply did not finish", finished.await(5, TimeUnit.SECONDS))
+        val history = JSONArray(conversation.historyJson())
+        val row = (0 until history.length()).map(history::getJSONObject)
+            .last { it.getString("role") == "assistant" }
+        assertEquals("只写卡片名甲和乙", row.getString("content"))
+        val cards = row.getJSONArray("cards")
+        assertEquals(2, cards.length())
+        assertEquals("甲", cards.getJSONObject(0).getString("title"))
+        assertEquals("#card=card-one", cards.getJSONObject(0).getString("href"))
+        assertEquals("乙", cards.getJSONObject(1).getString("title"))
+        assertEquals("#card=card-two", cards.getJSONObject(1).getString("href"))
+        val reopenedRows = JSONArray(open(dir).historyJson())
+        val reopened = (0 until reopenedRows.length()).map(reopenedRows::getJSONObject)
+            .last { it.getString("role") == "assistant" }
+        assertEquals(cards.toString(), reopened.getJSONArray("cards").toString())
     }
 
     @Test fun deliverySummarizesOnceAndPreservesOriginalLinksAndQuestion() {
@@ -138,7 +185,7 @@ class ConversationHistoryTest {
         val conversation = open(dir, summarize = { request, reply ->
             calls++
             assertEquals("比较论文", request)
-            assertEquals("完成核对", reply)
+            assertEquals("完成核对\n\n[论文](#card=paper)", reply)
             "两页的图表一致。"
         })
         val event = JSONObject().put("id", "finished").put("originMessageId", "source").put("originAt", 1)
@@ -146,11 +193,12 @@ class ConversationHistoryTest {
         assertTrue(conversation.acceptWorkspaceNotification(event))
         assertTrue(conversation.acceptWorkspaceNotification(event))
         assertEquals(1, calls)
-        assertEquals("两页的图表一致。\n\n[论文](#card=paper)\n\n要导出吗？",
-            JSONArray(conversation.historyJson()).getJSONObject(1).getString("content"))
+        val row = JSONArray(conversation.historyJson()).getJSONObject(1)
+        assertEquals("两页的图表一致。\n\n要导出吗？", row.getString("content"))
+        assertFalse(row.has("cards"))
     }
 
-    @Test fun summaryKeepsDistinctInlineAndStandaloneCardTargets() {
+    @Test fun modelWrittenBodyLinksAreProcessedButDoNotBecomeTheCardRow() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("source","整理财务三卡")))
         val summary = "已核实[汇总](#card=summary)。示例：`[明细](#card=base)`"
@@ -158,8 +206,13 @@ class ConversationHistoryTest {
         val event = JSONObject().put("id","links").put("originMessageId","source").put("originAt",1)
             .put("kind","delivery").put("summary","请读[汇总](#card=summary)，并查[九章](#card=base)与[算力](#card=gpu)。\n\n[原汇总](#card=summary)")
         assertTrue(chat.acceptWorkspaceNotification(event))
-        assertEquals(summary+"\n\n[九章](#card=base)\n\n[算力](#card=gpu)",
-            JSONArray(chat.historyJson()).getJSONObject(1).getString("content"))
+        val row = JSONArray(chat.historyJson()).getJSONObject(1)
+        val content = row.getString("content")
+        assertTrue(content.contains("已核实汇总"))
+        assertFalse(content.contains("(#card=summary)"))
+        assertTrue(content.contains("`[明细](#card=base)`"))
+        assertFalse(content.contains("[九章]"))
+        assertFalse(row.has("cards"))
     }
 
     @Test fun notificationUsesOnlyItsFrozenCardTargetsAfterSummarization() {
@@ -170,9 +223,12 @@ class ConversationHistoryTest {
             .put("kind","delivery").put("summary","结果已就绪。示例：`[额外](#card=example)`\n\n[原件](#card=known)")
             .put("cardLinks",JSONArray().put(JSONObject().put("title","原件").put("href","#card=known")))
         assertTrue(chat.acceptWorkspaceNotification(event))
-        val content = JSONArray(chat.historyJson()).getJSONObject(1).getString("content")
-        assertTrue(content.contains("虚构标签"))
-        assertEquals(setOf("#card=known"),com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.targets(content))
+        val row = JSONArray(chat.historyJson()).getJSONObject(1)
+        val content = row.getString("content")
+        assertEquals("结果来自虚构标签。", content)
+        assertEquals(1, row.getJSONArray("cards").length())
+        assertEquals("原件", row.getJSONArray("cards").getJSONObject(0).getString("title"))
+        assertEquals("#card=known", row.getJSONArray("cards").getJSONObject(0).getString("href"))
     }
 
     @Test fun deliveryPersistsItsFullReportLinkAcrossSummaryAndRestart() {
@@ -1315,6 +1371,45 @@ class ConversationHistoryTest {
         assertTrue(receipt(freshHistory)!!.getLong("clearedAt") >= 10)
         assertEquals(1, announcements.size)
         assertEquals(0, JSONArray(reopened.historyJson()).length())
+    }
+
+    @Test fun mergedSecondMessageIsPersistedAndReloadsWithItsMarker() {
+        val dir = temp.newFolder()
+        val firstStarted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val mergedEvent = CompletableFuture<Unit>()
+        val engine = object : ChatEngine {
+            override fun queued(previous: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin,
+                                origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, text: String,
+                                images: List<com.mindtravel.reduction.runtime.api.model.ChatImage>): Boolean = text == "第二句"
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                callbacks.onInitialInputAccepted()
+                firstStarted.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                callbacks.onCompleted(structuredReply("一起处理好了。"))
+            }
+        }
+        val conversation = open(dir, engineOverride = engine, events = {
+            if (it is NativeEvent.MessageMerged) mergedEvent.complete(Unit)
+        })
+        assertTrue(conversation.submit("第一句"))
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(conversation.submit("第二句"))
+        mergedEvent.get(5, TimeUnit.SECONDS)
+        val during = (0 until JSONArray(conversation.historyJson()).length())
+            .map { JSONArray(conversation.historyJson()).getJSONObject(it) }
+        val second = during.single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+        assertEquals(true, second.getBoolean("merged"))
+        assertEquals(false, during.single { it.getString("role") == "user" && it.getString("content") == "第一句" }.optBoolean("merged", false))
+        val done = CountDownLatch(1)
+        conversation.onWorkspaceDeliveryReady = { done.countDown() }
+        release.countDown()
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        val reopened = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")))
+        val rows = (0 until JSONArray(reopened.historyJson()).length()).map { JSONArray(reopened.historyJson()).getJSONObject(it) }
+        assertEquals(1, rows.count { it.getString("role") == "assistant" })
+        assertEquals(true, rows.single { it.getString("role") == "user" && it.getString("content") == "第二句" }.getBoolean("merged"))
+        assertEquals(2, rows.count { it.getString("role") == "user" })
     }
 
     private fun structuredReply(text: String, summary: String = "摘要", spoken: String = summary) =

@@ -50,6 +50,8 @@ function show(block,ref,html,{save,canShare}) {
     const previous=art.querySelector('[data-motion]');
     for(const animation of art.getAnimations({subtree:true}))animation.cancel();
     const labels=deck.texts(page);
+    block.dataset.pointerPage=String(page);
+    block.dataset.pointerText=labels.map(label=>label.text).filter(Boolean).join(' ');
     number.value=String(page);prev.disabled=page===1;next.disabled=page===deck.count;
     undo.disabled=!deck.canUndo;redo.disabled=!deck.canRedo;
     notes.textContent=deck.note(page)||'此页没有讲稿';

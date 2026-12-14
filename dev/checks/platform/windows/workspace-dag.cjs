@@ -77,7 +77,6 @@ async function main() {
   function configureStaffExpectations(settings) {
     commonStaffTools=[
       ...(settings.webSearchEnabled?(settings.apiKey?['web_search','github_repository']:['github_repository']):[]),
-      ...(settings.calculatorEnabled?['calculator']:[]),
     ];
   }
   const staffToolsFor=workspace=>researchAndPersonalToolsEnabled?[
@@ -278,7 +277,7 @@ async function main() {
           delta={content:'Assistant can answer a new input'};
         }else if(latestUser==='Read existing status and refuse an undeclared tool'){
           if(turns.length===0){
-            delta={tool_calls:[read(replyRef('alpha',delegated)),ask('calculator',{expression:'1+1'},1),
+            delta={tool_calls:[read(replyRef('alpha',delegated)),ask('shell',{command:'echo x'},1),
               ask('read_card',{card_ref:'Unmentioned private fixture'},2)]};
           }else{
             assert.equal(JSON.parse(turns[0].content).status,'done');
@@ -595,7 +594,7 @@ async function main() {
     cfg.opencodeEnabled=false;
     cfg.opencodeWriteEnabled=false;
     configureStaffExpectations(cfg);
-    cfg.agentDirectories=Object.entries(roots).map(([projectId,path])=>({projectId,path,writable:false}));
+    cfg.agentDirectories=Object.entries(roots).map(([projectId,path])=>({projectId,path,access:'read'}));
     const cases=[
       ['dot-astra','dot-sol','dot-astra'],
       ['dot-sol','dot-astra','dot-sol'],
@@ -680,7 +679,7 @@ async function main() {
       {id:'selected',model:routes.assistant.model,text:assistantPromptVersion},
       {id:'other',model:'gpt-6.2-astra-dot',text:otherPromptVersion}
     ],assistantId:'selected'};
-    cfg.agentDirectories=Object.entries(roots).map(([projectId,path])=>({projectId,path,writable:false}));
+    cfg.agentDirectories=Object.entries(roots).map(([projectId,path])=>({projectId,path,access:'read'}));
     assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
     assert(fs.existsSync(path.join(temp,'config','settings-key.v1')));assert(fs.existsSync(path.join(temp,'data','workspace-chiefs','tickets.sqlite3')));
     assert.equal((await post('/chief/workspaces',{})).length,2);

@@ -103,8 +103,7 @@ try {
   await page.evaluateOnNewDocument(settings => {
     window.Android = {
       loadSettings:() => JSON.stringify(settings), listCards:() => '[]', loadHistory:() => '[]',
-      publicCardPrivacy:() => 'redact-private', capabilitySettings:() => '[]',
-      getPetLongPressSettings:() => '{"selected":"","options":[]}'
+      publicCardPrivacy:() => 'redact-private', capabilitySettings:() => '[]'
     };
   }, previewSettings());
 

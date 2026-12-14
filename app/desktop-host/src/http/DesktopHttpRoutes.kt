@@ -395,6 +395,7 @@ internal class DesktopHttpRoutes(
                 val args = JSONObject(String(raw, Charsets.UTF_8))
                 val result: Any = when (action) {
                     "mcp-account" -> toolPlugins.account(args)
+                    "mcp-key" -> synchronized(toolPlugins) { toolPlugins.mcpKey(args) }
                     "tool-plugins" -> synchronized(toolPlugins) {
                         if (args.optString("action") == "gaze-module") {
                             val entry = toolPlugins.packages.active("gaze")

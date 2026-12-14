@@ -19,6 +19,27 @@ stateDiagram-v2
 
 PC01 核对每个功能只出现一次，项目标签收起时可见。PC02 和 PC03 只改变说明可见性。PC04 拦截图标请求，核对文字标识。PC05 在隔离浏览器里拦截新页请求，核对地址、原列表和展开状态。项目地址只取程序内置清单。外部页面加载失败也保留原列表，可再次点击。
 
+## 互斥的一组选项
+
+眼动追踪提供方和导出遇到私密内容时的处理规则，各自是一组互斥选项。设置页按目录里的 `exclusiveGroup` 把同组条目画成一组单选按钮，选中的就是当前使用的规则；点击另一项会保存新选择，旧选择随之取消。组里没有安装任何一项时，这一组不显示。其他工具行装好即用，不显示开关。
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "已加载插件目录" as Loaded
+  state "按目录分组显示单选" as Options
+  state "未安装任何一项，整组隐藏" as Hidden
+  state "新选项已保存并选中" as Selected
+  [*] --> Loaded
+  Loaded --> Options: RD01 组内至少有一项已安装
+  Loaded --> Hidden: RD02 组内没有已安装项
+  Options --> Selected: RD03 点击同组另一项
+  Selected --> Options: RD04 重新读取设置仍显示这一项
+  Hidden --> [*]
+```
+
+RD01–RD04 在真实设置页读取单选按钮的 `name`、选中状态和保存回执；页面按目录的 `exclusiveGroup` 渲染，不在页面写死组名。目录里没有互斥组的工具行不出现启用开关。控件沿用[表单控件视觉约定](../../../archive/plugin/skin/form-controls.md)的实线边框、纯色底和贴边单圈焦点。
+
 ## 图标来源
 
 GitHub、小红书、WeChat 和 Tailscale 采用 [Simple Icons 15.0.0](https://github.com/simple-icons/simple-icons/tree/15.0.0/icons) 的图形。Microsoft Outlook 来自 [11.15.0](https://github.com/simple-icons/simple-icons/blob/11.15.0/icons/microsoftoutlook.svg)。图形按品牌配色，随客户端本地加载。[图标许可](https://github.com/simple-icons/simple-icons/blob/15.0.0/LICENSE)不影响各品牌的商标权。卡片、回声、隐私和圈画功能使用本项目绘制的图标。

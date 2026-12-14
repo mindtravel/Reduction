@@ -6,12 +6,14 @@ import com.mindtravel.reduction.logging.runtimeadapter.span
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
 import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess
 import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
@@ -22,6 +24,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.V
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextLine
+import com.mindtravel.reduction.plugin.standard.chat.context.PointerContext
 import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
@@ -55,6 +58,7 @@ class Conversation(
     private val diagnosticNotificationSource: () -> String? = { null }
 ) {
     private val lines = ArrayList<ContextLine>()
+    private var livePointerContext: PointerContext? = null
     private val budget = ContextBudget()
     private var clearedAt = 0L
     private var previous: ContextBudget.Snapshot? = null
@@ -106,9 +110,12 @@ class Conversation(
             val files = item.attachments.takeIf { it.isNotEmpty() }?.let {
                 history.attachmentManifest(DispatchOrigin(item.id,item.at,it))
             }
+            val pointer = runCatching { PointerContext.parse(item.pointerContext) }.onFailure {
+                Logs.add("Saved pointer context unreadable: ${it.message}")
+            }.getOrNull()
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
                 attachmentManifest = files, authoredText = item.authoredText, speech = item.speech,
-                spoken = item.spoken)
+                spoken = item.spoken, merged = item.merged, cards = item.cards, pointerContext = pointer)
         }
         lines.addAll(restoredLines)
         workspaceDeliveryReceipts.addAll(restoredReceipts)
@@ -187,7 +194,8 @@ class Conversation(
         if (skill != null && !skill.authorized()) { diagnostics.rejected(lineId, "authorization_changed"); return false }
         val names = uploads.map { it.name }
         val authored = if (names.isEmpty()) null else ChatUpload.authoredText(shown, names)
-        val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if (shown != text) shown else null, authoredText = authored)
+        val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if (shown != text) shown else null, authoredText = authored,
+            pointerContext = livePointerContext)
         val inputEvents = diagnostics.prepared(lineId, "conversation.input.persisted",
             JSONObject().put("text", text).put("shown", shown).put("messageId", lineId)
                 .put("attachments", JSONArray(uploads.mapNotNull { submittedDiagnostic?.blob(it.bytes, it.mime, it.name) })),
@@ -227,24 +235,45 @@ class Conversation(
         return reply(id, settings, lines.toList(), shown.trim().ifEmpty { text }, skill = skill)
     }
 
+    /** Records that this user message joined the turn already in progress instead of starting its own. */
+    @Synchronized
+    fun markMerged(messageId: String): Boolean {
+        val index = lines.indexOfFirst { it.id == messageId && it.role == Role.USER }
+        if (index < 0) return false
+        if (lines[index].merged) return true
+        lines[index] = lines[index].copy(merged = true)
+        if (!save()) {
+            lines[index] = lines[index].copy(merged = false)
+            return false
+        }
+        val line = lines[index]
+        runCatching { emitter.onMessageMerged(messageId, line.shown ?: line.content) }
+        return true
+    }
+
+    /** The page reports what the pointer is over; every submission attaches this one snapshot. */
+    @Synchronized
+    fun setPointerContext(raw: String) {
+        livePointerContext = try {
+            PointerContext.parse(raw)
+        } catch (error: Exception) {
+            Logs.add("Pointer context rejected: ${error.message}")
+            null
+        }
+    }
+
     /** Includes accepted submissions, queued requests and replies still being spoken. */
     @Synchronized
     fun isBusy(): Boolean = activeOrigins.isNotEmpty() || chat.isBusy()
 
     /** Publish the saved visual summary. Playback and history have distinct identities. */
-    @Volatile var onReplyPreview: (playbackId: String, summary: String, detailId: String?, cards: List<com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.LinkTarget>) -> Unit =
+    @Volatile var onReplyPreview: (playbackId: String, summary: String, detailId: String?, cards: List<CardLinks.Link>) -> Unit =
         { _, _, _, _ -> }
-
-    private fun cardLinks(line: ContextLine): List<com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.LinkTarget> {
-        if (line.role != Role.ASSISTANT) return emptyList()
-        val sources = listOfNotNull(line.speech?.takeIf(String::isNotBlank), line.content.takeIf(String::isNotBlank))
-        return com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.links(sources.joinToString("\n\n"))
-    }
 
     private fun preview(line: ContextLine, playbackId: String = line.id) {
         val summary = line.speech?.takeIf(String::isNotBlank) ?: line.content
         val detailId = line.id.takeIf { line.content.isNotEmpty() && line.content != summary }
-        runCatching { onReplyPreview(playbackId, summary, detailId, cardLinks(line)) }
+        runCatching { onReplyPreview(playbackId, summary, detailId, line.cards) }
     }
 
     private fun reply(id: String, settings: AppSettings, entries: List<ContextLine>, shown: String, skill: TurnSkill? = null): Boolean {
@@ -333,10 +362,11 @@ class Conversation(
                 }
             },
             record = { stage, detail -> journal?.action(stage, detail, id) },
-            onCompleted = { reply ->
+            onJoined = { markMerged(input.id) },
+            onCompleted = { reply, cards ->
                 val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
                 val stored = remember(turn, input.id, id, reply, summary ?: reply, spoken ?: summary ?: reply,
-                    skill != null)
+                    skill != null, cards)
                 skillReplyReported = true
                 skill?.onReplyStored?.invoke(if (stored) reply else null)
                 stored
@@ -581,15 +611,16 @@ class Conversation(
                 .putOpt("targetSource", targetSource).putOpt("recipientSource", recipientSource).putOpt("source", recipientSource)
                 .put("ticket", event.optString("ticket")).put("revision", event.optString("revision")))
         diagnostic?.event("notification.received", event)
+        val links = event.optJSONArray("cardLinks")?.let { CardLinks.linksFromJson(it) }.orEmpty()
         if (mirrored && event.has("displayed")) {
             return acceptWorkspaceDelivery(id, originId, at, event.getString("displayed"), announce = false, targetSource = targetSource, recipientSource = recipientSource,
-                expectedLibraryId = deliveryLibrary)
+                expectedLibraryId = deliveryLibrary, cards = links)
         }
         val request = synchronized(this) {
             if (!ensureHistory()) return false
             if (at <= clearedAt || hasDeliveryReceipt(id))
                 return acceptWorkspaceDelivery(id, originId, at, raw, question, targetSource = targetSource, recipientSource = recipientSource,
-                    expectedLibraryId = deliveryLibrary)
+                    expectedLibraryId = deliveryLibrary, cards = links)
             if (activeOrigins.isNotEmpty()) return false
             lines.find { it.id == originId && it.at == at }?.let { it.shown ?: it.content }.orEmpty()
         }
@@ -604,10 +635,9 @@ class Conversation(
             val text = attachment.getString("text")
             require(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(text) == attachment.getString("sha256"))
             return acceptWorkspaceDelivery(id, originId, at, text, targetSource = targetSource, recipientSource = recipientSource,
-                expectedLibraryId = deliveryLibrary, reportCaption = attachment.getString("caption"))
+                expectedLibraryId = deliveryLibrary, reportCaption = attachment.getString("caption"), cards = links)
         }
-        // Preserve the host's exact links and question independently of model wording.
-        val reply = raw.lineSequence().filterNot { CARD_LINK.matches(it.trim()) }.joinToString("\n").trim()
+        val reply = raw.trim()
         val prepared = if(deliveryLibrary!=null && event.optString("kind")=="reply")
             event.optString("assistantSummary").takeIf(String::isNotBlank) else null
         val summary = prepared ?: if (mirrored || reply.isEmpty() || event.optString("kind") != "delivery") reply else try {
@@ -618,31 +648,20 @@ class Conversation(
             Logs.add("助手总结暂不可用，已使用工作区摘要")
             reply
         }
-        val links = event.optJSONArray("cardLinks")?.let { rows ->
-            (0 until rows.length()).map(rows::getJSONObject).associate { it.getString("href") to it.getString("title") }
-        }
-        val markdown = com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown
-        val text = when {
-            links!=null -> markdown.retainTargets(summary,links::containsKey)
-            prepared!=null -> markdown.retainTargets(summary,markdown.targets(raw).toSet()::contains)
-            else -> summary
-        }
-        val included = markdown.targets(text).toMutableSet()
-        val missing = links?.asSequence()?.filter { included.add(it.key) }?.map { com.mindtravel.reduction.runtime.api.card.CardLinks.label(it.value,it.key) }
-            ?: CARD_LINK.findAll(raw).filter { included.add(it.groupValues[1]) }.map { it.value }
         val report = event.optString("reportHref").takeIf { href ->
             WorkspaceDeliveryNaming.isReportHref(href) && href.none { it.isWhitespace() || it == '(' || it == ')' }
         }?.let { "[查看完整结果]($it)" }.orEmpty()
         return acceptWorkspaceDelivery(id, originId, at,
-            (sequenceOf(text) + missing + sequenceOf(report)).filter(String::isNotBlank).joinToString("\n\n"), question, announce = !mirrored,
-            targetSource = targetSource, recipientSource = recipientSource, expectedLibraryId = deliveryLibrary)
+            (sequenceOf(summary) + sequenceOf(report)).filter(String::isNotBlank).joinToString("\n\n"), question, announce = !mirrored,
+            targetSource = targetSource, recipientSource = recipientSource, expectedLibraryId = deliveryLibrary, cards = links)
     }
 
     /** Persists one assistant reply to an existing question before the host acknowledges delivery. */
     @Synchronized
     fun acceptWorkspaceDelivery(deliveryId: String, originMessageId: String, originAt: Long, summary: String,
                             question: String = "", announce: Boolean = true, targetSource: String? = null, recipientSource: String? = null,
-                            expectedLibraryId: String? = null, reportCaption: String? = null): Boolean {
+                            expectedLibraryId: String? = null, reportCaption: String? = null,
+                            cards: List<CardLinks.Link> = emptyList()): Boolean {
         if (!ensureHistory()) return false
         val identity = JSONObject().put("deliveryId",deliveryId).put("originAt",originAt)
             .putOpt("targetSource",targetSource).putOpt("recipientSource",recipientSource).putOpt("source",recipientSource)
@@ -662,17 +681,19 @@ class Conversation(
             return true
         }
         val origin = lines.indexOfFirst { it.id == originMessageId && it.at == originAt && it.role == Role.USER }
-        // Stored exactly as delivered; card links are a display concern and are rendered in the UI.
+        // Card links are saved facts on the record and rendered below the reply, never appended to its words.
         val spoken = reportCaption?.takeIf(String::isNotBlank)
-        val content = if (reportCaption != null) summary else listOf(summary, question)
+        val rawContent = if (reportCaption != null) summary else listOf(summary, question)
             .filter(String::isNotBlank).distinct().joinToString("\n\n")
+        val allowed = cards.mapTo(HashSet()) { it.href }::contains
+        val content = CardLinkMarkdown.retainTargets(rawContent, allowed)
         if (content.isBlank()) return false
         // Normal history retention does not cancel ongoing work. Append if the question aged out.
         var next = if (origin >= maxOf(0, lines.size + 1 - KEPT_LINES)) origin + 1 else lines.size
         while (next < lines.size && lines[next].role == Role.ASSISTANT) next++
         val previousAt = lines.getOrNull(next - 1)?.at ?: originAt
         val at = lines.getOrNull(next)?.let { maxOf(previousAt, it.at - 1) } ?: maxOf(previousAt, System.currentTimeMillis())
-        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = spoken, spoken = spoken)) }
+        val updated = lines.toMutableList().apply { add(next, ContextLine(lineId, Role.ASSISTANT, content, at, speech = spoken, spoken = spoken, cards = cards)) }
         val deliveryEvents = diagnostics.prepared(originMessageId, "conversation.delivery.persisted",
             JSONObject().put("messageId", lineId).put("content", content).put("at", at),
             identity)
@@ -699,21 +720,24 @@ class Conversation(
      */
     @Synchronized
     fun acceptStandingReply(deliveryId: String, summary: String, spoken: String?, at: Long,
-                            fullReply: String? = null): Boolean {
+                            fullReply: String? = null, cards: List<CardLinks.Link> = emptyList()): Boolean {
         if (!ensureHistory()) return false
         require(deliveryId.isNotBlank()) { "A standing reply needs a stable delivery id" }
         val lineId = existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
         if (lineId in workspaceDeliveryReceipts) return true
         if (at <= clearedAt) return true
         if (activeOrigins.isNotEmpty()) return false
-        val body = fullReply ?: summary
-        if (summary.isBlank() || body.isBlank()) return true
+        val rawBody = fullReply ?: summary
+        if (summary.isBlank() || rawBody.isBlank()) return true
         if (lines.any { it.id == lineId }) return true
         val previousAt = lines.lastOrNull()?.at ?: 0L
         val time = maxOf(previousAt, at)
-        val heard = spoken ?: summary
+        val allowed = cards.mapTo(HashSet()) { it.href }::contains
+        val cleanSummary = CardLinkMarkdown.retainTargets(summary, allowed)
+        val body = CardLinkMarkdown.retainTargets(rawBody, allowed)
+        val heard = spoken ?: cleanSummary
         val updated = lines.toMutableList().apply {
-            add(ContextLine(lineId, Role.ASSISTANT, body, time, speech = summary, spoken = heard))
+            add(ContextLine(lineId, Role.ASSISTANT, body, time, speech = cleanSummary, spoken = heard, cards = cards))
         }
         if (historyWriter?.save(historySnapshot(updated, receipts = workspaceDeliveryReceipts + lineId), false) != SaveResult.SAVED)
             return false
@@ -736,7 +760,8 @@ class Conversation(
             }
             HistoryRepository.Entry(line.id, if (line.role == Role.USER) "user" else "assistant", line.content,
                 line.at, shown = line.shown, originals = originals,
-                speech = line.speech, spoken = line.spoken)
+                speech = line.speech, spoken = line.spoken, merged = line.merged, cards = line.cards,
+                pointerContext = line.pointerContext?.toJson()?.toString())
         }, clearTime, receipts.toSet())
 
     /** JSON is only the host-to-Web transcript format; storage uses typed snapshots. */
@@ -744,12 +769,11 @@ class Conversation(
         JSONObject().put("id", line.id).put("at", line.at)
             .put("role", if (line.role == Role.USER) "user" else "assistant")
             .put("content", line.shown ?: line.content).apply {
+                if (line.merged) put("merged", true)
                 line.speech?.let { put("speech", it) }
                 line.spoken?.let { put("spoken", it) }
-                val cards = cardLinks(line)
-                if (cards.isNotEmpty()) put("cards", JSONArray(cards.map {
-                    JSONObject().put("title", it.title).put("href", it.href)
-                }))
+                line.pointerContext?.let { put("pointer", it.toJson()) }
+                if (line.cards.isNotEmpty()) put("cards", CardLinks.linksJson(line.cards))
             }
     })
 
@@ -783,14 +807,14 @@ class Conversation(
 
     @Synchronized
     private fun remember(turn: Long, inputId: String, session: String, reply: String, summary: String,
-                         spoken: String, skillTurn: Boolean = false): Boolean {
+                         spoken: String, skillTurn: Boolean = false, cards: List<CardLinks.Link> = emptyList()): Boolean {
         if (turn != generation || reply.isBlank() || summary.isBlank()) return false
         val lineId = if (skillTurn) "skill-reply-" + session else UUID.randomUUID().toString()
         val index = lines.indexOfFirst { it.id == inputId }
         if (index < 0) return false
         val next = index + 1
         val at = minOf(maxOf(System.currentTimeMillis(), (lines.getOrNull(index)?.at ?: 0L) + 1), lines.getOrNull(next)?.at ?: Long.MAX_VALUE)
-        lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = summary, spoken = spoken))
+        lines.add(next, ContextLine(lineId, Role.ASSISTANT, reply, at, speech = summary, spoken = spoken, cards = cards))
         val replyEvents = diagnostics.prepared(inputId, "conversation.reply.persisted",
             JSONObject().put("messageId", lineId).put("content", reply).put("at", at))
         if (!save(diagnosticEvents = replyEvents)) {
@@ -868,7 +892,6 @@ class Conversation(
     }
 
     private companion object {
-        val CARD_LINK = Regex("""\[(?:\\.|[^\]\\\r\n])*\]\((#card=[^()\s]+)\)""")
         val PAGE_ID = Regex("[A-Za-z0-9._-]{1,160}")
         val EVENT_ID = Regex("[A-Za-z0-9._-]{1,120}")
         val SHA256_HEX = Regex("[a-f0-9]{64}")

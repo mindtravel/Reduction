@@ -46,7 +46,7 @@ async function main(){
         assert.deepEqual(tools,name===names[0]?['send_request','read_result','read_card',...phoneTools,'submit_reply']:['submit_reply']);
         delta=submitReply.delta('chat-reply-'+name,'已回复。','chat-'+name);
       }else if(role==='work'){
-        assert.deepEqual(tools,['github_repository','calculator',...phoneTools.filter(tool=>tool!=='mika_phone_reply'),
+        assert.deepEqual(tools,['github_repository',...phoneTools.filter(tool=>tool!=='mika_phone_reply'),
           'arxiv_pdf','alphaxiv_discover','shell','read']);
         const input = JSON.parse(body.messages.find(m=>m.role==='user').content);
         assert.deepEqual(input.files,[]);
@@ -201,7 +201,7 @@ async function main(){
       settings.roleModels.assistant.deepseek.key = 'fixture-key';
       settings.opencodeEnabled = true;
       settings.agentDirectories = [
-        {path:writable,writable:true}, {path:readonly,writable:false,projectId:'paper'}, {path:nested,writable:false},
+        {path:writable,access:'write'}, {path:readonly,access:'read',projectId:'paper'}, {path:nested,access:'read'},
       ];
       assert(await saveSettings(host.call.bind(host), settings));
       const {seedTaskPaper,verifySourceDocuments} = await import('./source-documents-ui.mjs');
@@ -230,7 +230,7 @@ async function main(){
       const name=names[i],settings=JSON.parse(await h.call('loadSettings',[]));
       const workspace=path.join(temp,name,'workspace');await fs.mkdir(workspace);
       await fs.writeFile(path.join(workspace,'Player.kt'),'data class Player(val '+name+'Score: Int)');
-      Object.assign(settings,{assistantName:name,autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'fixture',path:workspace,writable:false}]});
+      Object.assign(settings,{assistantName:name,autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'fixture',path:workspace,access:'read'}]});
       for (const role of Object.values(settings.roleModels)) {
         role.plugin='deepseek';
         role.deepseek={model:'fixture-model',baseUrl:'http://127.0.0.1:'+model.address().port+'/'+name+'/v1',key:'fixture-key'};

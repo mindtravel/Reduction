@@ -9,13 +9,13 @@ A package provides declared data only. Model keys and actual file operations rem
 ```json
 {
   "apiVersion": 1,
-  "id": "ext-calculation",
+  "id": "ext-example",
   "version": 1,
   "kind": "harness",
-  "name": "Arithmetic node",
-  "description": "Gets an example result through the node calculator.",
+  "name": "Example node",
+  "description": "Gets an example result through the example tool.",
   "provider": {
-    "steps": [{"tool": "calculator", "arguments": {"expression": "2+2"}}],
+    "steps": [{"tool": "sample", "arguments": {"expression": "2+2"}}],
     "result": "lastTool"
   }
 }

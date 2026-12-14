@@ -6,6 +6,8 @@ import android.animation.ValueAnimator
 import androidx.core.view.doOnPreDraw
 import androidx.core.graphics.PathParser
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -17,11 +19,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -69,7 +69,6 @@ class PetOverlay internal constructor(
     private val holding get() = talk?.holding == true
     private var releaseMicrophone: (() -> Unit)? = null
     private var recordingOwned = false
-    private val recordingVisible get() = talk?.phase == PetTalk.Phase.SPEAKING
     private var recordingHomeY: Int? = null
     private var selectedSkin = initialSkin
     private var launchTimeout: Runnable? = null
@@ -78,6 +77,12 @@ class PetOverlay internal constructor(
     private val actions = PetActions(context, windows)
     private var inApp = false
     private val screen = PetScreen()
+    private val dictation = PetDictation(
+        tidy = { text, done -> host.tidy(text) { result -> main.post { done(result) } } },
+        copy = ::copyToClipboard,
+        show = ::showDictationNotice
+    )
+    private var touch: PetTouch? = null
     private val capturing get() = screen.pending
     private var flight: ValueAnimator? = null
     private var edgeFlight: ValueAnimator? = null
@@ -86,7 +91,8 @@ class PetOverlay internal constructor(
     private val parkAtEdge = Runnable {
         val view = pet ?: return@Runnable
         val layout = petParams ?: return@Runnable
-        if (touching || inApp || capturing || flight != null || input != null || talkingId != null) return@Runnable
+        if (touching || inApp || capturing || flight != null || input != null || talkingId != null ||
+            dictation.phase == PetDictation.Phase.TIDYING) return@Runnable
         actions.close()
         val size = layout.height
         val area = usableArea(view, layout)
@@ -185,7 +191,7 @@ class PetOverlay internal constructor(
         if (touching) {
             touching = false
             if (holding) cancelTalk()
-            actions.clearTarget()
+            touch?.cancel()
         }
         if (talkingId != null) {
             val area = usableArea(view, layout)
@@ -193,7 +199,7 @@ class PetOverlay internal constructor(
             layout.x = layout.x.coerceIn(area.left, (area.right - layout.width).coerceAtLeast(area.left))
             layout.y = layout.y.coerceIn(area.top, (area.bottom - layout.height).coerceAtLeast(area.top))
             runCatching { windows.updateViewLayout(view, layout) }
-            if (recordingVisible) showRecordingActions()
+            if (talk?.phase == PetTalk.Phase.SPEAKING) showRecordingActions()
             return
         }
         cancelParking()
@@ -227,7 +233,8 @@ class PetOverlay internal constructor(
 
     private fun scheduleParking(delayMs: Long = 1800L) {
         main.removeCallbacks(parkAtEdge)
-        if (pet != null && !inApp && !capturing && !touching && talkingId == null && input == null) {
+        if (pet != null && !inApp && !capturing && !touching && talkingId == null && input == null &&
+            dictation.phase != PetDictation.Phase.TIDYING) {
             main.postDelayed(parkAtEdge, delayMs)
         }
     }
@@ -240,6 +247,7 @@ class PetOverlay internal constructor(
             touching = false
             closeInput()
             cancelTalk()
+            dictation.cancel()
             actions.close()
         }
         inApp = true
@@ -303,7 +311,7 @@ class PetOverlay internal constructor(
         animation.start()
     }
 
-    private fun requestScreen(voice: NativeEvent.AsrResult? = null) {
+    private fun requestScreen(voice: NativeEvent.AsrResult) {
         if (capturing) return
         val token = screen.begin(voice)
         closeInput()
@@ -322,24 +330,11 @@ class PetOverlay internal constructor(
         if (screen.finish(token)) sync()
     }
 
-    internal fun deliverScreen(token: String?, send: (NativeEvent.AsrResult?) -> Boolean) =
+    internal fun deliverScreen(token: String?, send: (NativeEvent.AsrResult) -> Boolean) =
         screen.deliver(token) { voice ->
             sync()
             send(voice)
         }
-
-    private fun choose(action: PetAction) {
-        actions.close()
-        when (action) {
-            PetAction.RECORD -> beginTalk()
-            PetAction.STOP -> endTalk(HoldIntent.SEND)
-            PetAction.CANCEL -> {
-                cancelTalk()
-                toast("已取消录音")
-            }
-            PetAction.CAPTURE -> requestScreen()
-        }
-    }
 
     internal fun setSkin(activeSkin: PetAppearance) {
         selectedSkin = activeSkin
@@ -361,6 +356,7 @@ class PetOverlay internal constructor(
     fun hide() {
         main.post {
             cancelTalk()
+            dictation.cancel()
             closeInput()
             hidePet()
         }
@@ -368,6 +364,10 @@ class PetOverlay internal constructor(
 
     override fun emit(event: NativeEvent) {
         main.post { handle(event) }
+    }
+
+    private fun haptic(kind: PetHaptic) {
+        pet?.performHapticFeedback(kind.feedback)
     }
 
     private fun setRecordingVisible(value: Boolean) {
@@ -399,14 +399,7 @@ class PetOverlay internal constructor(
                 layout.y = previousY
             }
         }
-        if (holding) {
-            actions.showHold(layout, area)
-            return
-        }
-        val owner = talkingId
-        actions.showRecording(layout, area) {
-            if (owner == talkingId && recordingVisible) choose(PetAction.CANCEL)
-        }
+        if (holding) actions.showHold(layout, area)
     }
 
     private fun clearTalk() {
@@ -419,11 +412,23 @@ class PetOverlay internal constructor(
     private fun finishTalk(result: NativeEvent.AsrResult) {
         val destination = talk?.destinationFor(result.id) ?: return
         clearTalk()
-        when {
-            !result.ok || result.text.isBlank() -> toast(result.text.ifBlank { "没有识别到内容" })
-            destination == HoldIntent.SCREEN -> requestScreen(result)
-            !host.sendVoice(result.id, result.text) -> toast("发送失败")
-        }
+        deliverPetResult(result, destination,
+            send = { host.sendVoice(it.id, it.text) },
+            capture = { requestScreen(it) },
+            tidy = { dictation.start(it) },
+            fail = ::toast)
+    }
+
+    private fun showDictationNotice(text: String) {
+        val view = pet ?: return
+        val layout = petParams ?: return
+        actions.showNotice(layout, usableArea(view, layout), text)
+        if (dictation.phase == PetDictation.Phase.IDLE) scheduleParking(4500L)
+    }
+
+    private fun copyToClipboard(text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("Reduction", text))
     }
 
     private fun handle(event: NativeEvent) {
@@ -472,31 +477,22 @@ class PetOverlay internal constructor(
 
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         val longPressDelay = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(400L)
+        val petTouch = PetTouch(slop.toFloat(), ::haptic).also { touch = it }
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
         var dragArea = Rect()
-        var moved = false
-        var dragging = false
-        var longPressed = false
-        var stopSession: String? = null
-        var fromRight = false
-        var pulledMenu = false
-        fun handlePress(gesture: PetGesture) {
-            expandPet(view,layout)
-            singleTap?.let { main.removeCallbacks(it); singleTap = null }
-            longPressed = true
-            performGesture(gesture)
-        }
         val longPress = Runnable {
-            if (touching && view.isAttachedToWindow && !inApp && !moved && !dragging && !longPressed && talkingId == null) {
-                handlePress(PetGesture.LONG_PRESS)
+            if (touching && view.isAttachedToWindow && !inApp && talkingId == null && petTouch.longPress()) {
+                expandPet(view, layout)
+                singleTap?.let { main.removeCallbacks(it); singleTap = null }
+                performGesture(PetGesture.LONG_PRESS)
             }
         }
 
         view.setOnClickListener {
-            if (recordingVisible) choose(PetAction.STOP) else if (talkingId == null) tap()
+            if (talkingId == null) tap()
         }
         view.setOnTouchListener { _, event ->
             if (event.actionMasked != MotionEvent.ACTION_DOWN && !touching) return@setOnTouchListener true
@@ -511,55 +507,39 @@ class PetOverlay internal constructor(
                     view.scaleY = 1f
                     view.alpha = 1f
                     touching = true
-                    fromRight = layout.width < size
-                    pulledMenu = false
                     if (talkingId == null) actions.close()
                     downX = event.rawX
                     downY = event.rawY
                     startX = layout.x
                     startY = layout.y
                     dragArea = usableArea(view, layout)
-                    moved = false
-                    dragging = false
-                    longPressed = false
-                    stopSession = talkingId.takeIf { recordingVisible }
                     main.removeCallbacks(longPress)
-                    if (talkingId == null) main.postDelayed(longPress, longPressDelay)
+                    if (petTouch.down(event.rawX, event.rawY, parked = layout.width < size,
+                            armLongPress = talkingId == null)) main.postDelayed(longPress, longPressDelay)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (fromRight && !dragging && !longPressed && talkingId == null && dx < -slop && -dx >= abs(dy)) {
-                        main.removeCallbacks(longPress)
-                        pulledMenu = true
-                        handlePress(PetGesture.EDGE_PULL)
-                    }
                     if (holding) {
                         actions.highlight(holdIntent(dx, dy, dp(60)))
                         return@setOnTouchListener true
                     }
-                    if (longPressed) {
-                        actions.follow(event.rawX, event.rawY, event.eventTime)
-                        return@setOnTouchListener true
-                    }
-                    if (talkingId != null) {
-                        if (abs(dx) > slop || abs(dy) > slop) moved = true
-                        return@setOnTouchListener true
-                    }
-                    if (!moved && (abs(dx) > slop || abs(dy) > slop)) {
-                        moved = true
+                    if (talkingId != null) return@setOnTouchListener true
+                    val restart = petTouch.move(event.rawX, event.rawY, armLongPress = talkingId == null)
+                    if (restart) {
                         main.removeCallbacks(longPress)
-                        singleTap?.let { main.removeCallbacks(it); singleTap = null }
+                        main.postDelayed(longPress, longPressDelay)
+                    } else if (petTouch.phase == PetTouchPhase.DRAG) {
+                        main.removeCallbacks(longPress)
                     }
-                    if (moved) {
+                    if (petTouch.phase == PetTouchPhase.DRAG) {
                         if (layout.width < size) {
-                            expandPet(view,layout)
+                            expandPet(view, layout)
                             startX = layout.x
                         }
-                        dragging = true
-                        layout.x = (startX + dx).toInt()
+                        layout.x = (startX + petTouch.dx).toInt()
                             .coerceIn(dragArea.left, (dragArea.right - size).coerceAtLeast(dragArea.left))
-                        layout.y = (startY + dy).toInt()
+                        layout.y = (startY + petTouch.dy).toInt()
                             .coerceIn(dragArea.top, (dragArea.bottom - size).coerceAtLeast(dragArea.top))
                         runCatching { windows.updateViewLayout(view, layout) }
                     }
@@ -567,45 +547,32 @@ class PetOverlay internal constructor(
                 MotionEvent.ACTION_UP -> {
                     touching = false
                     main.removeCallbacks(longPress)
-                    if (holding) {
-                        longPressed = false
-                        val intent = holdIntent(event.rawX - downX, event.rawY - downY, dp(60))
+                    val wasHolding = holding
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    val previous = petTouch.up()
+                    if (wasHolding) {
+                        val intent = holdIntent(dx, dy, dp(60))
                         actions.close()
                         endTalk(intent)
                         if (intent == HoldIntent.CANCEL) toast("已取消录音")
-                    } else if (longPressed) {
-                        longPressed = false
-                        val selection = actions.release(event.rawX, event.rawY, event.eventTime)
-                        if (selection != null) choose(selection)
-                        else if (pulledMenu) actions.clearTarget()
-                        else actions.close()
-                    } else if (dragging) {
+                    } else if (previous == PetTouchPhase.DRAG) {
                         prefs.edit().putInt(KEY_Y, layout.y).apply()
-                    } else if (!moved && touchingTap(event, downX, downY, slop) && view.acceptsPress(event.x, event.y)) {
-                        if (stopSession != null && stopSession == talkingId && recordingVisible) {
-                            view.performClick()
-                        } else if (talkingId == null) {
-                            expandPet(view,layout)
-                            view.performClick()
-                        }
+                    } else if (previous == PetTouchPhase.PRESS && touchingTap(event, downX, downY, slop) &&
+                        view.acceptsPress(event.x, event.y) && talkingId == null) {
+                        expandPet(view, layout)
+                        view.performClick()
                     }
-                    stopSession = null
-                    moved = false
-                    dragging = false
-                    scheduleParking(if (pulledMenu) 4500L else 1800L)
+                    scheduleParking()
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                     touching = false
                     main.removeCallbacks(longPress)
-                    if (holding) cancelTalk()
-                    if (longPressed) actions.close()
-                    stopSession = null
-                    if (dragging) {
-                        prefs.edit().putInt(KEY_Y, layout.y).apply()
-                    }
-                    longPressed = false
-                    moved = false
-                    dragging = false
+                    val wasHolding = holding
+                    val dragged = petTouch.dragged
+                    petTouch.cancel()
+                    if (wasHolding) cancelTalk()
+                    if (dragged) prefs.edit().putInt(KEY_Y, layout.y).apply()
                     scheduleParking()
                 }
             }
@@ -629,6 +596,9 @@ class PetOverlay internal constructor(
 
     private fun hidePet() {
         touching = false
+        touch?.cancel()
+        touch = null
+        dictation.cancel()
         cancelParking()
         val animation = flight
         flight = null
@@ -666,12 +636,7 @@ class PetOverlay internal constructor(
         when (gestureAction(gesture)) {
             PetGestureAction.TOGGLE_INPUT -> toggleInput()
             PetGestureAction.OPEN_CARD -> openCardWindow()
-            PetGestureAction.HOLD_TALK -> beginTalk(hold = true)
-            PetGestureAction.SHOW_TOOLS -> {
-                val view = pet ?: return
-                val layout = petParams ?: return
-                actions.showTargets(layout, usableArea(view, layout))
-            }
+            PetGestureAction.HOLD_TALK -> beginTalk()
         }
     }
 
@@ -807,8 +772,9 @@ class PetOverlay internal constructor(
         }
     }
 
-    private fun beginTalk(hold: Boolean = false) {
+    private fun beginTalk() {
         if (talkingId != null) return
+        dictation.cancel()
         closeInput()
         val reason = when (host.microphoneAccess()) {
             PetMicrophoneAccess.MISSING_KEY -> "语音录入需要配置语音 API Key"
@@ -821,7 +787,7 @@ class PetOverlay internal constructor(
             return
         }
         val id = "pet-" + java.util.UUID.randomUUID()
-        talk = PetTalk(id, hold)
+        talk = PetTalk(id, ::haptic)
         val timeout=Runnable { interruptTalk(id) }
         launchTimeout=timeout
         main.postDelayed(timeout,7000)
@@ -895,10 +861,8 @@ class PetOverlay internal constructor(
 
     private class PetView(context: Context, initialSkin: PetAppearance, private val reposition: () -> Unit) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
         private val logo = requireNotNull(context.getDrawable(com.mindtravel.reduction.R.drawable.ic_launcher_foreground)).mutate()
         private var talking = false
-        private var recordingGlow = false
         private var skin = initialSkin
         private var illustration: Bitmap? = null
         private val illustrationBounds = RectF()
@@ -963,8 +927,6 @@ class PetOverlay internal constructor(
         }
 
         fun setRecording(value: Boolean) {
-            if (recordingGlow == value) return
-            recordingGlow = value
             talking = value
             if (value) thinking = false
             contentDescription = if (value) "桌宠，录制中，点此停止" else "Reduction 桌宠"
@@ -1009,12 +971,6 @@ class PetOverlay internal constructor(
             val hitOutline = Path()
             paperOutline.transform(matrix, hitOutline)
             paperHit.setPath(hitOutline, Region(0, 0, w, h))
-            val radius = h / 2f
-            halo.shader = if (radius > 0f) RadialGradient(
-                radius, radius, radius,
-                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.rgb(140, 232, 190), Color.TRANSPARENT),
-                floatArrayOf(0f, .64f, .90f, 1f), Shader.TileMode.CLAMP
-            ) else null
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 systemGestureExclusionRects = if (w < h) listOf(Rect(0, 0, w, h)) else emptyList()
             }
@@ -1035,10 +991,6 @@ class PetOverlay internal constructor(
             }
 
             val pulse = (sin(angle * 5f) + 1f) / 2f
-            if (recordingGlow) {
-                halo.alpha = (142 + 86 * pulse).toInt()
-                canvas.drawCircle(cx, cy, radius, halo)
-            }
             val saved = canvas.save()
             if (skin.paper) {
                 canvas.scale(PAPER_SCALE, PAPER_SCALE, cx, cy)

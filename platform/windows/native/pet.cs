@@ -791,10 +791,12 @@ partial class Pet {
       // A tentative line belongs only to the held key; it is never shown as a finished reply.
       if ((string)kind == "partial") return;
       string line = (string)now["line"];
-      if ((string)kind == "dictation" || (string)kind == "transcript") {
+      if ((string)kind == "dictation-progress") {
+        if (PrepareBubble(line)) box.FinishSpeech(line, 60);
+      } else if ((string)kind == "dictation" || (string)kind == "transcript") {
         bool copy = (string)kind == "dictation";
         if (PrepareBubble(line)) {
-          box.FinishSpeech(line, copy ? 60 : ReplySeconds(line));
+          box.FinishSpeech(line, copy ? 4 : ReplySeconds(line));
           if (copy) box.Copy();
         }
       }

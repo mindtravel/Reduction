@@ -14,6 +14,7 @@ sealed class NativeEvent(val wire: String, vararg val arguments: Any) {
     class Status(val id: String, val status: String) : NativeEvent("onStatus", id, status)
     class ReplyBegin @JvmOverloads constructor(val id: String, val text: String, val originMessageId: String? = null) : NativeEvent("onReplyBegin", id, text)
     class AgentReplyBegin @JvmOverloads constructor(val id: String, val originMessageId: String? = null) : NativeEvent("onAgentReplyBegin", id)
+    class MessageMerged(val id: String, val text: String) : NativeEvent("onMessageMerged", id, text)
     class ChatToken(val id: String, val token: String) : NativeEvent("onChatToken", id, token)
     class ToolStarted(val id: String, val name: String, val summary: String, val argumentsJson: String) : NativeEvent("onToolStarted", id, name, summary, argumentsJson)
     class ToolFinished(val id: String, val name: String, val durationMs: Long, val success: Boolean, val result: String) : NativeEvent("onToolFinished", id, name, durationMs, success, result)
@@ -46,6 +47,7 @@ sealed class NativeEvent(val wire: String, vararg val arguments: Any) {
     class PcInfo(val id: String, val json: String) : NativeEvent("onPcInfo", id, json)
     class PcStatus(val id: String, val text: String) : NativeEvent("onPcStatus", id, text)
     class PcError(val id: String, val message: String) : NativeEvent("onPcError", id, message)
+    class PointerHold(val held: Boolean) : NativeEvent("onPointerHold", held)
     class Error(val id: String, val message: String) : NativeEvent("onError", id, message)
 }
 
@@ -67,6 +69,7 @@ interface EventSink {
     fun onAgentReplyBegin(id: String) = emit(NativeEvent.AgentReplyBegin(id))
     fun onReplyBegin(id: String, text: String, originMessageId: String) = emit(NativeEvent.ReplyBegin(id, text, originMessageId))
     fun onAgentReplyBegin(id: String, originMessageId: String) = emit(NativeEvent.AgentReplyBegin(id, originMessageId))
+    fun onMessageMerged(id: String, text: String) = emit(NativeEvent.MessageMerged(id, text))
     fun onChatToken(id: String, token: String) = emit(NativeEvent.ChatToken(id, token))
     fun onToolStarted(id: String, name: String, summary: String, argumentsJson: String) = emit(NativeEvent.ToolStarted(id, name, summary, argumentsJson))
     fun onToolFinished(id: String, name: String, durationMs: Long, success: Boolean, result: String) = emit(NativeEvent.ToolFinished(id, name, durationMs, success, result))
@@ -99,5 +102,6 @@ interface EventSink {
     fun onPcInfo(id: String, json: String) = emit(NativeEvent.PcInfo(id, json))
     fun onPcStatus(id: String, text: String) = emit(NativeEvent.PcStatus(id, text))
     fun onPcError(id: String, message: String) = emit(NativeEvent.PcError(id, message))
+    fun onPointerHold(held: Boolean) = emit(NativeEvent.PointerHold(held))
     fun onError(id: String, message: String) = emit(NativeEvent.Error(id, message))
 }

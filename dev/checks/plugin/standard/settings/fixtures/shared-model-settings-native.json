@@ -98,7 +98,6 @@
       "pcHost": "",
       "headsetMicEnabled": false,
       "agentDirectories": [],
-      "calculatorEnabled": true,
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
@@ -239,7 +238,6 @@
       "pcHost": "",
       "headsetMicEnabled": false,
       "agentDirectories": [],
-      "calculatorEnabled": true,
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
@@ -332,7 +330,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
         "wakeWordEnabled": false
@@ -386,7 +383,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -499,7 +495,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -601,7 +596,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -695,7 +689,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
         "wakeWordEnabled": false
@@ -749,7 +742,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -909,7 +901,6 @@
       "pcHost": "",
       "headsetMicEnabled": false,
       "agentDirectories": [],
-      "calculatorEnabled": true,
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
@@ -1050,7 +1041,6 @@
       "pcHost": "",
       "headsetMicEnabled": false,
       "agentDirectories": [],
-      "calculatorEnabled": true,
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
@@ -1143,7 +1133,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
         "wakeWordEnabled": false
@@ -1197,7 +1186,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -1310,7 +1298,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -1412,7 +1399,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
@@ -1506,7 +1492,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "autoSpeak": true,
         "bargeInEnabled": true,
         "wakeWordEnabled": false
@@ -1560,7 +1545,6 @@
         "pcHost": "",
         "headsetMicEnabled": false,
         "agentDirectories": [],
-        "calculatorEnabled": true,
         "modelSettings": {
           "scope": "personal_library",
           "roles": {

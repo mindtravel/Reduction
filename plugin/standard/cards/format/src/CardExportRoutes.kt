@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 object CardExportRoutes {
     enum class Host { WINDOWS, ANDROID }
-    enum class Pipeline { ARCHIVE, VISUAL, MARKDOWN }
+    enum class Pipeline { ARCHIVE, VISUAL, MARKDOWN, HTML }
     enum class View { STATIC, INTERACTIVE }
 
     class Route internal constructor(val id: String, val label: String, val pipeline: Pipeline, val mime: String,

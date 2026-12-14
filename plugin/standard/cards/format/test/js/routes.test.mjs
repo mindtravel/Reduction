@@ -32,7 +32,7 @@ function verifyMatrix(model, machine, actual) {
     for (const route of enabled) {
       if (route.mime === 'application/zip') assert.equal(route.pipeline, 'archive');
       if (route.mime === 'text/markdown') assert.equal(route.pipeline, 'markdown');
-      if (route.mime === 'text/html') assert.equal(route.view, 'interactive');
+      if (route.mime === 'text/html') { assert.equal(route.pipeline, 'html'); assert.equal(route.view ?? null, null); }
       if (route.mime.startsWith('image/') || route.mime === 'application/pdf') assert.equal(route.view, 'static');
     }
     for (const kind of model.kinds) {
@@ -62,7 +62,7 @@ function verifyMatrix(model, machine, actual) {
 
 test('every attachment kind has one authorized path to each export advertised by the production routers', async t => {
   const model = await loadRoutes();
-  assert.ok(!model.formats.has('html'), 'The HTML export route must not be registered');
+  assert.equal(model.formats.get('html')?.pipeline, 'html');
   const {nodes, edges} = graph(model);
   const resultDir = path.dirname(process.env.CARD_ATTACHMENT_FIXTURES || path.join(root, 'plugin/standard/cards/format/build/card-suite/attachments.json'));
   const actual = JSON.parse(await readFile(path.join(resultDir,'export-routes-observed.json'), 'utf8'));
@@ -210,7 +210,7 @@ test('public delivery adapters enter the shared router and snapshot before invok
   assert.match(await read(desktop+'http/DesktopBridge.kt'), /"cardExportFormats"\s*->\s*CardExportRoutes\.menu/);
   assert.match(await read('platform/android/src/ui/bridge/AndroidBridge.kt'),
     /fun cardExportFormats\(\): String\s*=\s*CardExportRoutes\.menu/);
-  for (const dir of ["build/generated/webAssets","dev/build/article","logging/audit/src","logging/diagnostics/src","platform/android/resources","platform/android/src","app/desktop-host/card","platform/windows/resources","platform/wsl/resources","platform/desktop-common/src","app/desktop-host/src","plugin/tool/workspace/resources","plugin/tool/workspace/src","app/desktop-superagent-host/src","runtime/tokenizer/resources","runtime/tokenizer/src","runtime/http/src","runtime/model/src","plugin/model/support/src","plugin/model/deepseek/src","plugin/harness/shared/src","plugin/standard/cards/tools/src","plugin/standard/cards/format/resources","plugin/standard/cards/format/src","plugin/standard/cards/src","plugin/standard/chat/src","plugin/standard/settings/src","plugin/standard/tasks/src","plugin/standard/voice/src","plugin/tool/article/resources","plugin/tool/article/src","plugin/tool/calculator/src","plugin/tool/search/src","runtime/api/src","runtime/lifecycle/src","runtime/loading/src","runtime/permissions/src","plugin/standard/cards/privacy/src"]) {
+  for (const dir of ["build/generated/webAssets","dev/build/article","logging/audit/src","logging/diagnostics/src","platform/android/resources","platform/android/src","app/desktop-host/card","platform/windows/resources","platform/wsl/resources","platform/desktop-common/src","app/desktop-host/src","plugin/tool/workspace/resources","plugin/tool/workspace/src","app/desktop-superagent-host/src","runtime/tokenizer/resources","runtime/tokenizer/src","runtime/http/src","runtime/model/src","plugin/model/support/src","plugin/model/deepseek/src","plugin/harness/shared/src","plugin/standard/cards/tools/src","plugin/standard/cards/format/resources","plugin/standard/cards/format/src","plugin/standard/cards/src","plugin/standard/chat/src","plugin/standard/settings/src","plugin/standard/tasks/src","plugin/standard/voice/src","plugin/tool/article/resources","plugin/tool/article/src","plugin/tool/search/src","runtime/api/src","runtime/lifecycle/src","runtime/loading/src","runtime/permissions/src","plugin/standard/cards/privacy/src"]) {
     await walk(dir, async file => checkOwner(file, await read(file)));
   }
   assert.throws(() => checkOwner(android+'NewCardShare.kt', 'CardArchive.writePdf(body, refs, stream)'), /Unregistered CARD/);

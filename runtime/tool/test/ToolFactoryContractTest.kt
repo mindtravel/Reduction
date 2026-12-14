@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.tool
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
@@ -37,7 +39,7 @@ class ToolFactoryContractTest {
     private fun binding(record: (ToolInvocation, ToolResult) -> Unit): ToolBinding {
         val root = File("fixture").absoluteFile
         return ToolBinding(
-            project = "example", workspace = WorkspaceAccess(root.path, false, emptyList()),
+            project = "example", workspace = WorkspaceAccess(root.path, WorkspacePermission.READ, emptyList()),
             executionDirectory = File(root, "work"), stateDirectory = File(root, "state"),
             materials = ToolMaterials(File(root, "objects"), JSONObject()), signal = CancelSignal(),
             grants = { WorkspaceGrant() }, checkActive = {}, authorize = { _, _ -> },

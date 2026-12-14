@@ -25,6 +25,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
+import org.jsoup.Jsoup
 
 sealed interface CardExportResult {
     data object Private : CardExportResult
@@ -248,6 +249,22 @@ open class CardFileOperations(
         val request = JSONObject().put("action","export").put("name",snapshot.name).put("text",snapshot.body).put("format",route.id)
         if (route.pipeline == CardExportRoutes.Pipeline.VISUAL) {
             return renderExport(request.put("attachments", attachments(snapshot.attachments, snapshot.body)), staging)
+        }
+        if (route.pipeline == CardExportRoutes.Pipeline.HTML) {
+            val section = run {
+                val sections = Jsoup.parse(snapshot.body).select("section[data-slides]")
+                require(sections.size == 1) {
+                    if (sections.isEmpty()) "这张卡没有演示附件，不能导出 HTML" else "这张卡有多个演示附件，不能直接导出 HTML"
+                }
+                sections.single()
+            }
+            val asset = section.selectFirst("a[data-asset]")?.attr("data-asset").orEmpty()
+            val storeId = asset.removePrefix("a_").takeIf { asset.startsWith("a_") && it.isNotEmpty() }
+            val ref = storeId?.let { id -> snapshot.attachments.singleOrNull { it.id.value == id } }
+                ?: throw IllegalArgumentException("演示附件不在可公开的原件中")
+            val changes = section.attr("data-changes").ifBlank { "[]" }.let(::JSONArray)
+            return renderExport(request.put("attachments", attachments(listOf(ref), snapshot.body))
+                .put("slide", JSONObject().put("id", ref.id.value).put("changes", changes)), staging)
         }
         val archive = archiveAttachments(snapshot)
         if (route.pipeline == CardExportRoutes.Pipeline.ARCHIVE) {

@@ -16,8 +16,13 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.concurrent.CancellationException
 
-/** One sandbox mount: the sandbox name and the real folder it exposes. */
-data class WorkspaceMountRequest(val path: String, val source: File, val writable: Boolean)
+/** One sandbox mount: the real path it exposes, the real folder and whether writes/.git are protected. */
+data class WorkspaceMountRequest(
+    val path: String,
+    val source: File,
+    val writable: Boolean,
+    val protectGit: Boolean = true,
+)
 
 /** One card channel. The host answers a one-shot request and returns the reply the CLI prints. */
 data class WorkspaceCardChannel(val name: String, val token: String, val cli: String?,
@@ -47,7 +52,7 @@ class WorkspaceProcessRunner(
                 require(Files.isDirectory(path, NOFOLLOW_LINKS) && path.toRealPath() == path) { "Command mount must be a real directory" }
                 path
             }
-            SandboxMount(path.toString(), path.toFile(), mount.writable)
+            SandboxMount(path.toString(), path.toFile(), mount.writable, mount.protectGit)
         }.sortedBy { it.source.path }
         require(mounts.isNotEmpty() && mounts.any { cwd.startsWith(it.source.toPath()) }) { "Command cwd is outside its approved mounts" }
         require(mounts.map { it.source.path }.distinct().size == mounts.size) { "Duplicate command mount" }
@@ -61,6 +66,8 @@ class WorkspaceProcessRunner(
             scratch = (writable.firstOrNull() ?: cwd.toFile()).resolve(".reduction-tmp"),
             environment = sandboxEnvironment(access.environment + environment),
             timeoutMillis = timeout,
+            fullAccess = access.fullAccess,
+            stateRoot = access.stateRoot,
             cardBin = access.stateRoot?.let { File(it, "bin") },
         )
         return complete(kind, cwd.toString(), policy, argv, signal, null, access.checkCurrent)
@@ -70,20 +77,23 @@ class WorkspaceProcessRunner(
     fun executeShell(kind: String, mounts: List<WorkspaceMountRequest>, excluded: List<File>, cwd: String,
                      argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
                      timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
-                     onStarted: ((Long) -> Unit)?): WorkspaceCommandResult {
-        val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable) }
+                     onStarted: ((Long) -> Unit)?, fullAccess: Boolean = false,
+                     scratchRoot: File? = null): WorkspaceCommandResult {
+        val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable, mount.protectGit) }
         val writable = named.filter { it.writable }.map { it.source }
         require(writable.isNotEmpty()) { "命令没有可写工作目录" }
-        val scratchRoot = named.firstOrNull { it.target == "/work" && it.writable }?.source ?: writable.first()
+        val scratchBase = scratchRoot ?: writable.first()
         val policy = SandboxPolicy(
             cwd = File(cwd),
             writableRoots = writable,
             readOnlyRoots = named.filterNot { it.writable }.map { it.source },
             mounts = named,
             excluded = excluded.map { it.canonicalFile },
-            scratch = scratchRoot.resolve(".reduction-tmp"),
+            scratch = scratchBase.resolve(".reduction-tmp"),
             environment = sandboxEnvironment(environment),
             timeoutMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis(timeout),
+            fullAccess = fullAccess,
+            stateRoot = stateRoot,
             onSupervisorStarted = onStarted,
             cardBin = stateRoot?.let { File(it, "bin") },
         )

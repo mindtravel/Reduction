@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.VerifiedReportTools
 import com.mindtravel.reduction.runtime.api.model.ToolCall
@@ -39,7 +41,7 @@ class VerifiedReportTest {
         val folder: File = temporary.newFolder()
         val draft: File = temporary.newFolder()
         val engine = Engine()
-        val tools = VerifiedReportTools(engine, ReportDeliverables({ WorkspaceAccess(folder.path, writable, emptyList()) }, draft, { name -> name.takeIf(cards::contains) }))
+        val tools = VerifiedReportTools(engine, ReportDeliverables({ WorkspaceAccess(folder.path, if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, emptyList()) }, draft, { name -> name.takeIf(cards::contains) }))
         fun report(state: String, vararg items: Pair<String, String>, declare: Boolean = true): HarnessToolResult {
             val arguments = JSONObject().put("state", state).put("summary", "做完了")
             if (declare) arguments.put("deliverables", JSONArray(items.map { JSONObject().put("kind", it.first).put("name", it.second) }))
@@ -105,7 +107,7 @@ class VerifiedReportTest {
         val f = Fixture(writable = false)
         val bytes = ByteArray(3 * 1024 * 1024) { index -> (index * 31).toByte() }
         File(f.draft, "大文件.bin").writeBytes(bytes)
-        val verified = ReportDeliverables({ WorkspaceAccess(f.folder.path, false, emptyList()) }, f.draft,
+        val verified = ReportDeliverables({ WorkspaceAccess(f.folder.path, WorkspacePermission.READ, emptyList()) }, f.draft,
             { null }).verify(JSONArray(listOf(JSONObject().put("kind", "attachment").put("name", "大文件.bin"))))
         assertEquals("大文件.bin", verified.single().name)
         assertEquals(bytes.size.toLong(), verified.single().size)

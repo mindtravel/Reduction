@@ -1,16 +1,19 @@
 package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class DesktopMcpTest {
     @get:Rule val root = TemporaryFolder()
@@ -101,4 +104,61 @@ class DesktopMcpTest {
         assertTrue(name in voice())
         println("MCP_TRACE " + trace.joinToString(" "))
     }
+    @Test fun keyedServiceIsOfferedOnlyWithStoredProtectedKey() {
+        val rootDir = root.newFolder()
+        val accounts = File(rootDir, "accounts")
+        val catalog = JSONArray(javaClass.getResourceAsStream("/plugins/tool-catalog.json")!!
+            .bufferedReader(Charsets.UTF_8).use { it.readText() })
+        val items = (0 until catalog.length()).map { catalog.getJSONObject(it) }
+        val echo = items.single { it.getString("id") == "mcp-demo" }.put("kind", "tool")
+        val keyed = JSONObject()
+            .put("id", "mcp-keyed")
+            .put("kind", "tool")
+            .put("name", "Keyed fixture")
+            .put("mark", "K")
+            .put("description", "Test-only service that needs a key")
+            .put("tools", JSONArray().put("keyed_check"))
+            .put("mcp", JSONObject().put("keyed_check", JSONObject()
+                .put("method", "check").put("description", "Check the key")
+                .put("inputs", JSONObject())))
+            .put("mcpServer", JSONObject()
+                .put("methods", JSONArray().put("check"))
+                .put("key", JSONObject().put("header", "Authorization").put("format", "Bearer {key}"))
+                .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp")))
+        val entries = listOf(echo, keyed)
+        val mcp = DesktopMcp({ true }, query = { _, _, _, _ -> McpReply("checked") },
+            home = File(rootDir, "install"), accountRoot = accounts)
+        mcp.configure(entries)
+        fun names() = mcp.tools(CancelSignal(), false, { it }, { true }).map { it.spec.name }.toSet()
+
+        val keyTrace = mutableListOf<String>()
+        assertTrue("demo_echo" in names())
+        println("KEY_TRACE_A K01=Offered")
+        assertEquals("required", mcp.keyState(keyed))
+        assertFalse("keyed tool must stay hidden without its key", "keyed_check" in names())
+        keyTrace += "K02=Required"
+        assertTrue(runCatching { mcp.key(JSONObject().put("id", "mcp-keyed")
+            .put("action", "save").put("key", " ")) }.isFailure)
+
+        mcp.key(JSONObject().put("id", "mcp-keyed").put("action", "save").put("key", "fixture-secret"))
+        assertEquals("fixture-secret", File(accounts, "keyed/${McpKeyStore.FILE}").readText())
+        assertEquals("configured", mcp.keyState(keyed))
+        assertTrue("keyed_check" in names())
+        val retained = mcp.tools(CancelSignal(), false, { it }, { true }).single { it.spec.name == "keyed_check" }
+        assertEquals("checked", retained.execute("{}"))
+        val declaration = mcp.configuration.getJSONObject("servers").getJSONObject("keyed")
+        assertEquals(File(accounts, "keyed/${McpKeyStore.FILE}").path,
+            declaration.getJSONObject("key").getString("path"))
+        assertFalse(declaration.toString().contains("fixture-secret"))
+        keyTrace += "K03=Offered"
+
+        mcp.key(JSONObject().put("id", "mcp-keyed").put("action", "clear"))
+        assertEquals("required", mcp.keyState(keyed))
+        assertFalse("keyed tool must disappear after deleting the key", "keyed_check" in names())
+        assertEquals("not_configured", assertThrows(ToolProblem::class.java) { retained.execute("{}") }.code)
+        assertFalse(File(accounts, "keyed/${McpKeyStore.FILE}").exists())
+        keyTrace += "K04=Required"
+        println("KEY_TRACE_B " + keyTrace.joinToString(" "))
+    }
+
 }

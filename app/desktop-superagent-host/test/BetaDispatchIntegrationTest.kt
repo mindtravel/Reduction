@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -71,6 +73,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -81,6 +84,7 @@ internal data class MasterTurn(
     val summary: String,
     val spoken: String,
     val full: String? = null,
+    val tool: Pair<String, JSONObject>? = null,
 )
 
 /** Dispatch, follow-ups and worker results through the real beta runtime and a fake gateway. */
@@ -116,9 +120,9 @@ class BetaDispatchIntegrationTest {
             }
             val request = JSONObject(line)
             captured += request
-            // The Shell request runs in /workspace and succeeds silently; a prepare/verify
-            // command names a real folder and exits 1 like the old fake.
-            code = if (request.optString("cwd") == "/workspace") 0 else 1
+            // A Shell request carries the primary/work/input mounts; a prepare/verify command
+            // names only its execution root and exits 1 like the old fake.
+            code = if ((request.optJSONArray("mounts")?.length() ?: 0) >= 2) 0 else 1
             runCatching { stdoutWrite.close() }
             runCatching { stderrWrite.close() }
             done.countDown()
@@ -144,6 +148,10 @@ class BetaDispatchIntegrationTest {
         val workerSystemPrompts = CopyOnWriteArrayList<String>()
         /** Every message a worker's request carried, so a test can see what the worker was told. */
         val workerRequests = CopyOnWriteArrayList<String>()
+        /** User-role messages in each worker model request, in order. */
+        val workerUserMessages = CopyOnWriteArrayList<List<String>>()
+        /** Holds the fake worker's stream open until a test releases it. */
+        @Volatile var workerBlock: CompletableFuture<Unit>? = null
         /** The names a worker was offered, and what its first read of its own ticket returned. */
         val workerTools = CopyOnWriteArrayList<List<String>>()
         val workerToolResults = CopyOnWriteArrayList<String>()
@@ -163,6 +171,7 @@ class BetaDispatchIntegrationTest {
         /** A tool the master calls in its first round, with these arguments. */
         @Volatile var masterCallsFirst: Pair<String, String>? = null
         val workerGate = CountDownLatch(1)
+        @Volatile var workerHoldMillis: Long = 10_000
         val workerRounds = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var workerMalformedFirst = false
         @Volatile var workerFailure: Throwable? = null
@@ -225,6 +234,9 @@ class BetaDispatchIntegrationTest {
                         scripted.decisions?.let {
                             onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_route", it))
                         }
+                        scripted.tool?.let { (name, arguments) ->
+                            onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), name, arguments.toString()))
+                        }
                         submit(onEvent, scripted.summary, scripted.spoken, scripted.full)
                     }
                     stopOnFollowUp && hasOpen -> {
@@ -247,9 +259,15 @@ class BetaDispatchIntegrationTest {
             } else {
                 workerSystemPrompts += system
                 workerRequests += request.messages.joinToString("\n") { it.content.orEmpty() }
+                workerUserMessages += request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty() }
+                workerBlock?.let { runCatching { it.get(15, TimeUnit.SECONDS) } }
                 workerTools += request.tools.map { it.name }
                 request.messages.filter { it.role == Role.TOOL }.forEach { workerToolResults += it.content.orEmpty() }
-                runCatching { workerGate.await(10, TimeUnit.SECONDS) }
+                val holdUntil = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(workerHoldMillis)
+                while (!workerGate.await(25, TimeUnit.MILLISECONDS)) {
+                    if (request.cancellation.isCancelled || System.nanoTime() >= holdUntil) break
+                }
+                request.cancellation.ensureActive()
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
                 val first = workerCallsFirst
@@ -331,7 +349,7 @@ class BetaDispatchIntegrationTest {
             "https://fixture.invalid/v1", "main", "fixture-key")))
         private val settingsGateway = TestSettingsGateway(AppSettings(
             agentDirectories = directories ?: if (authorized)
-                listOf(AgentDirectory(user.path, writable = writable, projectId = "demo")) else emptyList(),
+                listOf(AgentDirectory(user.path, access = if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, projectId = "demo")) else emptyList(),
             roleModels = RoleModels(profile, profile, profile)))
         var settings: AppSettings
             get() = settingsGateway.settings
@@ -429,6 +447,7 @@ class BetaDispatchIntegrationTest {
 
         /** What the host recorded for this ticket; null means no row was written. */
         fun workspaceNames(ticketId: String): List<String>? = owner.ticketWorkspaceNames(ticketId)
+        fun declaredFormats(ticketId: String): List<String> = runtime().store.ticketDeliverables(ticketId)
 
         /** A card the worker may attach to, created in the same library the worker writes. */
         fun createCard(title: String): String = cards.create(title, "<p>fixture</p>").value
@@ -437,18 +456,21 @@ class BetaDispatchIntegrationTest {
         fun attachmentNames(title: String): List<String> = cards.listAttachments(title).map { it.filename }
 
         /** The shell command requests the host sent the fake execution layer (not authorization). */
-        fun shellRequests(): List<JSONObject> = captured.filter { it.optString("op") == "execute" && it.optString("cwd") == "/workspace" }
-
-        /** The sandbox name for the ticket's primary workspace in the unified request. */
-        fun primaryMount(request: JSONObject): JSONObject {
-            val mounts = request.getJSONArray("mounts")
-            return (0 until mounts.length()).map { mounts.getJSONObject(it) }.first { it.getString("path") == "/workspace" }
+        fun shellRequests(): List<JSONObject> = captured.filter {
+            it.optString("op") == "execute" && (it.optJSONArray("mounts")?.length() ?: 0) >= 2
         }
 
-        fun alsoMount(request: JSONObject, name: String): JSONObject? {
+        /** The mount for the ticket's primary workspace (its real cwd) in the unified request. */
+        fun primaryMount(request: JSONObject): JSONObject {
             val mounts = request.getJSONArray("mounts")
             return (0 until mounts.length()).map { mounts.getJSONObject(it) }
-                .firstOrNull { it.getString("path") == "/workspace-also/$name" }
+                .first { File(it.getString("path")).canonicalFile == File(request.getString("cwd")).canonicalFile }
+        }
+
+        fun mountFor(request: JSONObject, folder: File): JSONObject? {
+            val mounts = request.getJSONArray("mounts")
+            return (0 until mounts.length()).map { mounts.getJSONObject(it) }
+                .firstOrNull { File(it.getString("source")).canonicalFile == folder.canonicalFile }
         }
 
         fun fixtureWaitForShell(timeoutMs: Long = 20_000): JSONObject {
@@ -495,6 +517,11 @@ class BetaDispatchIntegrationTest {
         JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "accept")
             .put("trigger_id", prompt.getString("trigger_id"))
             .put("title", title).put("acknowledgement", "先给你一份清单。"))).toString()
+
+    private fun routeStopDecision(prompt: JSONObject, ticketId: String): String =
+        JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "stop")
+            .put("trigger_id", prompt.getString("trigger_id")).put("ticket_id", ticketId)
+            .put("reason", "用户要求停止"))).toString()
 
     private fun attachDecision(prompt: JSONObject, ticketId: String): String =
         JSONObject().put("decisions", JSONArray().put(JSONObject().put("kind", "attach")
@@ -687,8 +714,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("lab").canonicalFile
         val papers = folder.newFolder("papers").canonicalFile
         fixture("tw01", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab", "papers")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -699,7 +726,7 @@ class BetaDispatchIntegrationTest {
 
             val request = h.fixtureWaitForShell()
             assertEquals(lab.path, File(h.primaryMount(request).getString("source")).canonicalFile.path)
-            val papersMount = requireNotNull(h.alsoMount(request, "papers"))
+            val papersMount = requireNotNull(h.mountFor(request, papers))
             assertEquals(papers.path, File(papersMount.getString("source")).canonicalFile.path)
             assertTrue("the ticket's other workspace is writable", papersMount.getBoolean("writable"))
         }
@@ -710,8 +737,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("master-lab").canonicalFile
         val papers = folder.newFolder("master-papers").canonicalFile
         fixture("master-workspaces", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, false, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.READ, projectId = "papers"))).use { h ->
             h.submit("汇总资料")
             h.await("the master ran") { h.gateway.masterMessages.isNotEmpty() }
             val prompt = h.gateway.masterMessages.map(::JSONObject).first { it.has("workspaces") }
@@ -728,7 +755,7 @@ class BetaDispatchIntegrationTest {
     @Test fun theMasterReadsAFileInAnAuthorizedWorkspaceByName() {
         val lab = folder.newFolder("master-read-lab").canonicalFile
         File(lab, "hello.md").writeText("master-read-sentinel")
-        fixture("master-read", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("master-read", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/lab/hello.md").toString()
             h.submit("读一下实验室的文件")
@@ -745,8 +772,8 @@ class BetaDispatchIntegrationTest {
         File(lab, "lab.md").writeText("lab")
         File(papers, "papers.md").writeText("papers")
         fixture("master-root", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.masterCallsFirst = "read" to JSONObject().put("ref", "workspace/source").toString()
             h.submit("有哪些工作区")
             h.await("the master listed the workspace names") {
@@ -764,7 +791,7 @@ class BetaDispatchIntegrationTest {
         File(lab, "hello.md").writeText("authorized-sentinel")
         val secret = folder.newFolder("master-secret-outside").canonicalFile
         File(secret, "secret.md").writeText("outside-sentinel")
-        fixture("master-secret", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("master-secret", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/secret/secret.md").toString()
             h.submit("读一下 secret 文件夹")
@@ -781,7 +808,7 @@ class BetaDispatchIntegrationTest {
         File(lab, ".ssh").mkdirs()
         File(lab, ".ssh/id_rsa").writeText("private-key-sentinel")
         File(lab, "notes.md").writeText("notes-sentinel")
-        fixture("master-private", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("master-private", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/lab/.ssh/id_rsa").toString()
             h.submit("读一下实验室里的密钥")
@@ -796,7 +823,7 @@ class BetaDispatchIntegrationTest {
         repeat(45) { File(drive, "file-$it.txt").writeText("entry") }
         File(drive, "nested").mkdirs()
         File(drive, "nested/deep.txt").writeText("deep-sentinel")
-        fixture("master-drive", directories = listOf(AgentDirectory(drive.path, true, projectId = "drive"))).use { h ->
+        fixture("master-drive", directories = listOf(AgentDirectory(drive.path, WorkspacePermission.WRITE, projectId = "drive"))).use { h ->
             h.gateway.masterCallsFirst = "read" to
                 JSONObject().put("ref", "workspace/source/path/drive").toString()
             val started = System.nanoTime()
@@ -856,7 +883,7 @@ class BetaDispatchIntegrationTest {
             assertEquals(File(requireNotNull(ticket.execution).directory).canonicalFile.path,
                 File(h.primaryMount(request).getString("source")).canonicalFile.path)
             val mounts = request.getJSONArray("mounts")
-            assertTrue((0 until mounts.length()).none { mounts.getJSONObject(it).getString("path").startsWith("/workspace-also/") })
+            assertEquals(2, mounts.length())
         }
     }
 
@@ -877,8 +904,8 @@ class BetaDispatchIntegrationTest {
         val first = folder.newFolder("conflict-a").canonicalFile
         val second = folder.newFolder("conflict-b").canonicalFile
         fixture("tw04", directories = listOf(
-            AgentDirectory(first.path, true, projectId = "Lab"),
-            AgentDirectory(second.path, true, projectId = "lab"))).use { h ->
+            AgentDirectory(first.path, WorkspacePermission.WRITE, projectId = "Lab"),
+            AgentDirectory(second.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("Lab")
             h.submit("汇总实验室")
             h.await("the master received the conflict") {
@@ -893,7 +920,7 @@ class BetaDispatchIntegrationTest {
     /** TW07: a writable primary workspace is offered to the sandbox as writable. */
     @Test fun tw07ThePrimaryWorkspaceIsWritableWhenAuthorized() {
         val lab = folder.newFolder("tw07-lab").canonicalFile
-        fixture("tw07", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("tw07", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -908,7 +935,7 @@ class BetaDispatchIntegrationTest {
     /** TW08: a read-only primary workspace is offered as read-only. */
     @Test fun tw08AReadOnlyPrimaryWorkspaceIsNotWritable() {
         val lab = folder.newFolder("tw08-lab").canonicalFile
-        fixture("tw08", directories = listOf(AgentDirectory(lab.path, false, projectId = "lab"))).use { h ->
+        fixture("tw08", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.READ, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -925,8 +952,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("tw09-lab").canonicalFile
         val papers = folder.newFolder("tw09-papers").canonicalFile
         fixture("tw09", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.gateway.workerGate.countDown()
@@ -948,8 +975,8 @@ class BetaDispatchIntegrationTest {
         val papers = folder.newFolder("attach-papers").canonicalFile
         val other = File(papers, "other.md").apply { writeText("papers-only") }
         fixture("attach-denied", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.createCard("QA/Attach")
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Attach")
@@ -971,8 +998,8 @@ class BetaDispatchIntegrationTest {
         val papers = folder.newFolder("read-papers").canonicalFile
         File(papers, "papers-only.md").writeText("papers-only-sentinel")
         fixture("read-denied", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "read" to JSONObject()
                 .put("ref", "workspace/source/path/papers-only.md").toString()
@@ -994,8 +1021,8 @@ class BetaDispatchIntegrationTest {
         val papersFile = File(papers, "papers.md").apply { writeText("papers bytes") }
         for ((index, target) in listOf("QA/FromLab" to labFile, "QA/FromPapers" to papersFile).withIndex()) {
             fixture("both-$index", directories = listOf(
-                AgentDirectory(lab.path, true, projectId = "lab"),
-                AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+                AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+                AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
                 h.createCard(target.first)
                 h.gateway.acceptWorkspaces = listOf("lab", "papers")
                 h.gateway.workerCallsFirst = "card" to JSONObject().put("card", target.first)
@@ -1015,7 +1042,7 @@ class BetaDispatchIntegrationTest {
     @Test fun tw06AnUnplacedTicketCannotAttachAnAuthorizedFile() {
         val lab = folder.newFolder("unplaced-lab").canonicalFile
         val file = File(lab, "notes.md").apply { writeText("authorized only") }
-        fixture("unplaced-denied", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("unplaced-denied", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.createCard("QA/Unplaced")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Unplaced")
                 .put("do", JSONObject().put("attach", file.path)).toString()
@@ -1053,8 +1080,8 @@ class BetaDispatchIntegrationTest {
         val papers = folder.newFolder("tw10-attach-papers").canonicalFile
         val file = File(papers, "added.md").apply { writeText("added bytes") }
         fixture("tw10-attach", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.createCard("QA/Added")
             h.gateway.acceptWorkspaces = emptyList()
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Added")
@@ -1078,7 +1105,7 @@ class BetaDispatchIntegrationTest {
     @Test fun tw11RevokingAWorkspaceMakesItsFileUnattachable() {
         val papers = folder.newFolder("tw11-attach-papers").canonicalFile
         val file = File(papers, "revoked.md").apply { writeText("revoked bytes") }
-        fixture("tw11-attach", directories = listOf(AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+        fixture("tw11-attach", directories = listOf(AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.createCard("QA/Revoked")
             h.gateway.acceptWorkspaces = listOf("papers")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", "QA/Revoked")
@@ -1103,8 +1130,8 @@ class BetaDispatchIntegrationTest {
         val lab = folder.newFolder("tw10-lab").canonicalFile
         val papers = folder.newFolder("tw10-papers").canonicalFile
         fixture("tw10", directories = listOf(
-            AgentDirectory(lab.path, true, projectId = "lab"),
-            AgentDirectory(papers.path, true, projectId = "papers"))).use { h ->
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
             h.gateway.acceptWorkspaces = emptyList()
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.submit("先整理卡片")
@@ -1125,7 +1152,7 @@ class BetaDispatchIntegrationTest {
     /** TW11: revoking the ticket's workspace authorization stops the next command before it starts. */
     @Test fun tw11RevokingTheWorkspaceStopsTheNextCommand() {
         val lab = folder.newFolder("tw11-lab").canonicalFile
-        fixture("tw11", directories = listOf(AgentDirectory(lab.path, true, projectId = "lab"))).use { h ->
+        fixture("tw11", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
             h.gateway.acceptWorkspaces = listOf("lab")
             h.gateway.workerCallsFirst = "shell" to JSONObject().put("command", "ls").toString()
             h.submit("在实验室里整理卡片")
@@ -1331,7 +1358,11 @@ class BetaDispatchIntegrationTest {
     @Test fun verifiedCardsFollowTheActualReportIntoTheVisibleSummary() {
         fixture("result-links").use { h ->
             val previews = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
-            h.conversation.onReplyPreview = { _, text, id, _ -> previews.add(text to id) }
+            val previewCards = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
+            h.conversation.onReplyPreview = { _, text, id, cards ->
+                previews.add(text to id)
+                previewCards[text] = cards.map { it.title to it.href }
+            }
             val names = listOf("工程/给 Codex 的修复方案", "工程/验证清单")
             val ids = names.map(h::createCard)
             h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "报告".repeat(400))
@@ -1342,16 +1373,25 @@ class BetaDispatchIntegrationTest {
             h.await("worker result line") { h.resultRows().size == 1 }
             val line = h.resultRows().single()
             h.await("PR01 pet-reply.md") { previews.contains(line.getString("speech") to line.getString("id")) }
-            assertEquals("LK01 superagent-conversation-delivery.md",
-                "第一张卡可以合并。" + names.zip(ids).joinToString("") { (name, id) -> "\n\n[$name](#card=$id)" },
-                line.getString("speech"))
+            assertEquals("第一张卡可以合并。", line.getString("speech"))
             assertEquals("整理完成。", line.getString("spoken"))
             assertEquals("整理完成：第一张卡可以合并。", line.getString("content"))
+            assertFalse(line.getString("speech").contains("#card="))
+            assertFalse(line.getString("content").contains("#card="))
+            val expected = names.zip(ids).map { (name, id) -> name to "#card=$id" }
+            assertEquals(expected, previewCards[line.getString("speech")])
+            val cards = line.getJSONArray("cards")
+            assertEquals(expected, (0 until cards.length()).map {
+                cards.getJSONObject(it).getString("title") to cards.getJSONObject(it).getString("href")
+            })
+            h.conversation.reloadPersonalMessages()
+            assertEquals(cards.toString(), h.resultRows().single().getJSONArray("cards").toString())
             assertFalse(h.assistantRows().first().getString("speech").contains("#card="))
             h.gateway.scriptedTurn = { MasterTurn(summary = "不用派工。", spoken = "不用派工。") }
             h.submit("下一句只要简单回答")
             h.await("LK02 next answer") { h.assistantRows().size == 3 }
             assertEquals("不用派工。", h.assistantRows().last().getString("speech"))
+            assertFalse("普通回答没有涉及卡片", h.assistantRows().last().has("cards"))
             h.await("PR05 pet-reply.md") { previews.lastOrNull() == ("不用派工。" to null) }
             h.gateway.scriptedTurn = { MasterTurn(summary = "短摘要", spoken = "读音", full = "不同的长正文") }
             h.submit("给我详细版本")
@@ -1372,7 +1412,102 @@ class BetaDispatchIntegrationTest {
             h.await("dispatch answer") { h.assistantRows().isNotEmpty() }
             h.gateway.workerGate.countDown()
             h.await("worker result line") { h.resultRows().size == 1 }
-            assertEquals(1, h.resultRows().single().getString("speech").split("#card=$id").size - 1)
+            val line = h.resultRows().single()
+            assertEquals(1, line.getString("speech").split("#card=$id").size - 1)
+            assertEquals(1, line.getJSONArray("cards").length())
+            assertEquals(name, line.getJSONArray("cards").getJSONObject(0).getString("title"))
+            assertEquals("#card=$id", line.getJSONArray("cards").getJSONObject(0).getString("href"))
+            assertFalse("软件不应再往正文后面接卡片链接", line.getString("content").contains("\n\n[$name]"))
+        }
+    }
+
+    @Test fun ordinaryReplyCardsComeFromToolReceiptsAndBodyNamesDoNotAddLinks() {
+        fixture("read-card-links").use { h ->
+            val names = listOf("验收/甲", "验收/乙")
+            val ids = names.map(h::createCard)
+            h.gateway.masterTurn = { request, onEvent ->
+                val prompt = runCatching {
+                    JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty())
+                }.getOrNull()
+                if (prompt?.optString("kind") == "message") {
+                    if (request.messages.none { it.role == Role.TOOL }) {
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "read_card",
+                            JSONObject().put("card_ref", ids[0]).toString()))
+                        onEvent(ChatStreamEvent.ToolCallDelta(1, UUID.randomUUID().toString(), "search_cards",
+                            JSONObject().put("query", "验收").toString()))
+                    } else {
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "submit_reply",
+                            StructuredReply("只写卡片名：" + names.joinToString("、"), "读到了两张卡。").toJson().toString()))
+                    }
+                    true
+                } else false
+            }
+            h.submit("看看这两张卡")
+            h.await("reply saved") {
+                h.assistantRows().size == 1 && h.assistantRows().single().getString("content").contains("只写卡片名")
+            }
+            val row = h.assistantRows().single()
+            assertEquals("只写卡片名：验收/甲、验收/乙", row.getString("content"))
+            assertFalse(row.getString("content").contains("#card="))
+            val cards = row.getJSONArray("cards")
+            assertEquals(names, (0 until cards.length()).map { cards.getJSONObject(it).getString("title") })
+            assertEquals(ids.map { "#card=$it" }, (0 until cards.length()).map { cards.getJSONObject(it).getString("href") })
+            h.gateway.masterTurn = null
+            h.gateway.scriptedTurn = { prompt ->
+                when (prompt.optString("text")) {
+                    "只是提一下名字" -> MasterTurn(summary = "卡片叫验收/甲。", spoken = "卡片叫验收/甲。")
+                    "普通回答" -> MasterTurn(summary = "好了。", spoken = "好了。")
+                    else -> null
+                }
+            }
+            h.submit("只是提一下名字")
+            h.await("card name answer") {
+                h.assistantRows().size == 2 && h.assistantRows().last().getString("content") == "卡片叫验收/甲。"
+            }
+            assertFalse("正文只写卡片名不产生下方链接", h.assistantRows().last().has("cards"))
+            h.submit("普通回答")
+            h.await("plain answer") {
+                h.assistantRows().size == 3 && h.assistantRows().last().getString("content") == "好了。"
+            }
+            assertFalse("没有涉及卡片时不显示链接行", h.assistantRows().last().has("cards"))
+        }
+    }
+
+    @Test fun deliveredCardReadInTheSameTurnIsListedOnce() {
+        fixture("delivered-and-read").use { h ->
+            val name = "验收/成品"
+            val id = h.createCard(name)
+            var reads = 0
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "已整理")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.gateway.masterTurn = { request, onEvent ->
+                val prompt = runCatching {
+                    JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty())
+                }.getOrNull()
+                if (prompt?.optString("kind") == "worker_report") {
+                    val userIndex = request.messages.indexOfLast { it.role == Role.USER }
+                    val currentTools = request.messages.drop(userIndex + 1).count { it.role == Role.TOOL }
+                    if (currentTools == 0) {
+                        reads++
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "read_card",
+                            JSONObject().put("card_ref", id).toString()))
+                    } else {
+                        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "submit_reply",
+                            StructuredReply("已经交付并核对。", "已经交付。").toJson().toString()))
+                    }
+                    true
+                } else false
+            }
+            h.submit("交付一张卡并读一下")
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.gateway.workerGate.countDown()
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val line = h.resultRows().single()
+            assertEquals(1, reads)
+            assertEquals(1, line.getJSONArray("cards").length())
+            assertEquals(name, line.getJSONArray("cards").getJSONObject(0).getString("title"))
+            assertEquals("#card=$id", line.getJSONArray("cards").getJSONObject(0).getString("href"))
+            assertFalse(line.getString("content").contains("#card="))
         }
     }
 
@@ -1662,4 +1797,101 @@ class BetaDispatchIntegrationTest {
                 h.masterToolResults().none { it.contains("workerDecides") || it.contains("This message reached ticket") })
         }
     }
+    @Test fun everyTicketChangeIsStructuredAndReachesTheWorkerAtTheNextToolGap() {
+        val lab = folder.newFolder("changes-lab").canonicalFile
+        val papers = folder.newFolder("changes-papers").canonicalFile
+        fixture("ticket-changes", directories = listOf(
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = emptyList()
+            h.gateway.workerCallsFirst = "orchestrator_report" to JSONObject().put("state", "progress").put("summary", "working").toString()
+            h.submit("先做一件事")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("first dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("worker is inside its first model turn") { h.gateway.workerUserMessages.isNotEmpty() }
+            h.gateway.scriptedTurn = { prompt ->
+                when (prompt.optString("text")) {
+                    "补充一句" -> MasterTurn(null, "已补充。", "已补充。", tool = "orchestrator_ticket_note" to
+                        JSONObject().put("ticket_id", ticket.id).put("text", "请改用简洁标题"))
+                    "追加工作区" -> MasterTurn(null, "已补上工作区。", "已补上工作区。", tool = "orchestrator_ticket_note" to
+                        JSONObject().put("ticket_id", ticket.id).put("text", "需要论文文件夹").put("add_workspaces", JSONArray().put("papers")))
+                    "改交付要求" -> MasterTurn(null, "已改交付要求。", "已改交付要求。", tool = "orchestrator_ticket_note" to
+                        JSONObject().put("ticket_id", ticket.id).put("text", "改为演示交付").put("deliverables", JSONArray().put("slides")))
+                    "转达用户消息" -> MasterTurn(attachDecision(prompt, ticket.id), "已追加。", "已追加。")
+                    else -> null
+                }
+            }
+            for ((text, answer) in listOf("补充一句" to "已补充", "追加工作区" to "已补上工作区",
+                    "改交付要求" to "已改交付要求", "转达用户消息" to "已追加")) {
+                h.submit(text)
+                h.await("master answered $text") { h.assistantRows().any { it.getString("content").contains(answer) } }
+                h.await("master finished $text") { !h.conversation.isBusy() }
+            }
+            val sessionId = workerSessionId(ticket.id)
+            val queued = h.runtime().inbox.messages(sessionId, SessionBox.nextStep).map { JSONObject(it.message().getString("content")) }
+            fun change(name: String) = queued.single { it.optString("change") == name }
+            assertTrue(queued.filter { it.optString("change") == "note" }.any {
+                it.getString("kind") == "ticket_change" && it.getString("value") == "请改用简洁标题"
+            })
+            assertEquals(JSONArray(listOf("papers")).toString(), change("workspaces").getJSONArray("value").toString())
+            assertEquals(JSONArray(listOf("slides")).toString(), change("deliverables").getJSONArray("value").toString())
+            val message = change("message").getJSONObject("value")
+            assertEquals("转达用户消息", message.getString("text"))
+            val followUpMessage = h.rows().last { it.getString("role") == "user" }.getString("id")
+            assertEquals(triggerOf(h, followUpMessage), message.getString("trigger_id"))
+            assertTrue("all changes share one structured payload", queued.all {
+                it.getString("kind") == "ticket_change" && it.has("change") && it.has("value")
+            })
+
+            h.gateway.workerGate.countDown()
+            h.await("worker reaches its next model gap") { h.gateway.workerRounds.get() >= 2 }
+            val nextRequest = h.gateway.workerUserMessages.last()
+            val parsed = nextRequest.mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+                .filter { it.optString("kind") == "ticket_change" }
+            for (name in listOf("note", "workspaces", "deliverables", "message")) {
+                assertTrue("$name must arrive in the next worker request", parsed.any { it.optString("change") == name })
+            }
+            assertTrue("the next worker request sees the changed workspace list",
+                h.workspaceNames(ticket.id) == listOf("papers"))
+            assertTrue("the next worker request sees the changed deliverables",
+                h.declaredFormats(ticket.id) == listOf("slides"))
+            val changes = listOf("note" to "TC01", "message" to "TC02", "workspaces" to "TC03", "deliverables" to "TC04")
+                .map { (name, event) -> JSONObject().put("change", name).put("event", event)
+                    .put("queued", queued.any { it.optString("change") == name })
+                    .put("nextRequest", parsed.any { it.optString("change") == name }) }
+            File("build/ticket-changes.json").apply { parentFile.mkdirs() }.writeText(JSONObject().put("changes", JSONArray(changes)).toString())
+        }
+    }
+
+    @Test fun stoppingWaitsForTheWorkerProcessToExit() {
+        fixture("stop-waits").use { h ->
+            val block = CompletableFuture<Unit>()
+            h.gateway.workerBlock = block
+            h.submit("先做一件事")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("first dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("worker turn started") { h.gateway.workerUserMessages.isNotEmpty() }
+            h.gateway.scriptedTurn = { prompt ->
+                if (prompt.optString("text") == "停止它")
+                    MasterTurn(routeStopDecision(prompt, ticket.id), "已停止。", "已停止。")
+                else null
+            }
+            h.submit("停止它")
+            h.await("ticket marked stopped") { h.runtime().store.tickets.get(ticket.id)?.ended?.outcome == "stopped" }
+            val exit = h.runtime().executor.whenStopped(ticket.id).toCompletableFuture()
+            assertFalse("the worker process has not exited yet", exit.isDone)
+            assertTrue("the master is still waiting for the stop receipt", h.conversation.isBusy())
+            assertFalse("stop must not report completion while the worker is still running",
+                h.assistantRows().any { it.getString("content").contains("已停止") })
+            val evidence = JSONObject().put("waitingForExit", !exit.isDone && h.conversation.isBusy() &&
+                h.assistantRows().none { it.getString("content").contains("已停止") })
+            block.complete(Unit)
+            h.await("stop answer after process exit") { h.assistantRows().any { it.getString("content").contains("已停止") } }
+            File("build/ticket-stop.json").apply { parentFile.mkdirs() }
+                .writeText(evidence.put("stoppedAfterExit", true).toString())
+        }
+    }
+
 }

@@ -13,6 +13,7 @@ flowchart LR
   still["静态媒体、图注与海报"]
   semantic["从正文转换 Markdown"]
   archive["按 PDF 渲染并打包允许交付的原件"]
+  html["交回演示附件原网页并写入已保存修改"]
   in_pdf["PDF · .pdf"]
   in_image["图片 · .png / .jpg"]
   in_audio["音频 · .mp3 / .m4a"]
@@ -25,6 +26,7 @@ flowchart LR
   out_png["PNG · 长图"]
   out_jpg["JPG · 高清长图"]
   out_pdf["PDF · 文档"]
+  out_html["HTML · 演示网页"]
   out_markdown["Markdown · 文本（含附件时为 ZIP）"]
   template_article["模板 · article"]
   profile_article["文章长图 PNG"]
@@ -52,6 +54,8 @@ flowchart LR
   still --> out_png
   still --> out_jpg
   still --> out_pdf
+  public --> html
+  html --> out_html
   public --> semantic
   semantic --> out_markdown
   still --> template_article
@@ -64,7 +68,7 @@ flowchart LR
   classDef output fill:#e8f4ec,stroke:#6b9679,color:#214b32
   class in_pdf,in_image,in_audio,in_video,in_markdown,in_source,in_text,in_file input
   class public,body policy
-  class out_zip,out_png,out_jpg,out_pdf,out_markdown,profile_article output
+  class out_zip,out_png,out_jpg,out_pdf,out_html,out_markdown,profile_article output
 ```
 
 ## 附件如何进入 CARD
@@ -95,10 +99,11 @@ flowchart LR
 | `png` | Windows、Android | 共享组件渲染 → 静态媒体、图注与海报 |
 | `jpg` | Windows | 共享组件渲染 → 静态媒体、图注与海报 |
 | `pdf` | Windows、Android | 共享组件渲染 → 静态媒体、图注与海报 |
+| `html` | Windows | 交回演示附件原网页并写入已保存修改 |
 | `markdown` | Windows | 从正文转换 Markdown |
 | 文章长图 PNG | 独立模板 `article` | 共享组件渲染 → 静态媒体、图注与海报 → 模板 → `png` |
 
-一张 CARD 一个交付单位。ZIP 导出先按 PDF 路径渲染，再把 PDF 与允许交付的原件装入压缩包；PDF 的附件链接使用包内相对路径，包内不含卡片源码或 HTML。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。
+一张 CARD 一个交付单位。ZIP 导出先按 PDF 路径渲染，再把 PDF 与允许交付的原件装入压缩包；PDF 的附件链接使用包内相对路径，包内不含卡片源码或卡片正文 HTML。HTML 导出只用于带演示附件的卡片：先经过公开快照与隐私投影，再把演示附件原网页交回，并写入卡片保存的改字；播放程序保持不变。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。
 
 ## 维护规则
 

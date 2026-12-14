@@ -769,22 +769,39 @@ const directorySettings = await page.evaluate(() => {
   document.getElementById('settingsBtn').click();
   for (const [path, mode] of [['~/notes', 'read'], ['~/project', 'read'], ['~/project/drafts', 'write']]) {
     add.click();
-    rows[rows.length - 1].querySelector('input').value = path;
-    rows[rows.length - 1].querySelector('select').value = mode;
+    rows[rows.length - 1].querySelector('[data-bound-path]').value = path;
+    rows[rows.length - 1].querySelector('input[type=radio][value="' + mode + '"]').click();
   }
+  const fullRow = rows[1];
+  fullRow.querySelector('input[type=radio][value="full"]').click();
+  const fullNote = fullRow.querySelector('.directory-full-note');
+  const fullNoteVisible = !fullNote.hidden &&
+    fullNote.textContent === '这个文件夹里的任务可以改动电脑上任何你能改的东西。';
+  const fullGitHidden = fullRow.querySelector('.directory-git-protect').hidden;
+  const writeGit = rows[2].querySelector('.directory-git-protect input');
+  writeGit.click();
   document.getElementById('saveSettings').click();
   const saved = window.__savedSettings.agentDirectories;
   document.getElementById('settingsBtn').click();
-  const restored = rows.length === 3 && rows[2].querySelector('select').value === 'write';
+  const restored = rows.length === 3 &&
+    rows[1].querySelector('input[type=radio]:checked').value === 'full' &&
+    rows[2].querySelector('input[type=radio]:checked').value === 'write' &&
+    !rows[1].querySelector('.directory-full-note').hidden &&
+    rows[1].querySelector('.directory-git-protect').hidden &&
+    !rows[2].querySelector('.directory-git-protect input').checked;
   rows[0].querySelector('button').click();
   document.getElementById('saveSettings').click();
-  return { saved, restored, remaining: window.__savedSettings.agentDirectories.length,
+  return { saved, restored, fullNoteVisible, fullGitHidden,
+    remaining: window.__savedSettings.agentDirectories.length,
     originalCount:window.__settingsWrites.at(-1).original.agentDirectories.length };
 });
 console.log('directory permissions settings:', JSON.stringify(directorySettings));
-if (directorySettings.saved.length !== 3 || directorySettings.saved[0].writable ||
-    directorySettings.saved[2].path !== '~/project/drafts' || !directorySettings.saved[2].writable ||
-    !directorySettings.restored || directorySettings.remaining !== 2 || directorySettings.originalCount !== 3) {
+if (directorySettings.saved.length !== 3 || directorySettings.saved[0].access !== 'read' ||
+    directorySettings.saved[1].access !== 'full' || !directorySettings.saved[1].protectGit ||
+    directorySettings.saved[2].path !== '~/project/drafts' || directorySettings.saved[2].access !== 'write' ||
+    directorySettings.saved[2].protectGit !== false || !directorySettings.fullNoteVisible ||
+    !directorySettings.fullGitHidden || !directorySettings.restored ||
+    directorySettings.remaining !== 2 || directorySettings.originalCount !== 3) {
   errors.push('directory permissions settings ' + JSON.stringify(directorySettings));
 }
 

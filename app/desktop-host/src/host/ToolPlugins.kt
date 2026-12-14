@@ -102,6 +102,7 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
     private fun enabled(id: String): Boolean {
         if (!installed(id)) return false
         val plugin = plugins.getValue(id)
+        if (plugin.has("mcp") && mcp?.ready(plugin) != true) return false
         if (plugin.optBoolean("builtIn")) return true
         // An exclusive group selects one member; every other installed plugin is enabled.
         val group = plugin.optString("exclusiveGroup")
@@ -164,6 +165,8 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
 
     fun account(input: JSONObject): JSONObject =
         requireNotNull(mcp) { "此平台暂不支持 MCP 账号" }.account(input)
+    fun mcpKey(input: JSONObject): JSONObject =
+        requireNotNull(mcp) { "此平台暂不支持 MCP 密钥" }.key(input)
     fun installMcp(id: String) =
         requireNotNull(mcp) { "此平台暂不支持安装 MCP 插件" }.install(id)
 
@@ -261,6 +264,10 @@ internal class ToolPlugins(configDir: File, private val mcp: DesktopMcp? = null,
                 if (item.has("mcp")) {
                     put("installed", installed(id))
                     put("accountMode", item.optJSONObject("mcpServer")?.optJSONObject("account")?.optString("mode").orEmpty())
+                    when (mcp?.keyState(item)) {
+                        "required" -> put("keyRequired", true).put("keyConfigured", false)
+                        "configured" -> put("keyRequired", true).put("keyConfigured", true)
+                    }
                 }
             }
         }

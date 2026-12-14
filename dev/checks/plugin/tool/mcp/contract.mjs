@@ -10,7 +10,7 @@ const root = new URL('../../../../../', import.meta.url);
 const {machine} = await readDocumentedMachine(new URL('docs/plugin/tool/mcp.md', root), {
   section:'一次查询', labels:{
     M01:'已安装且服务列出该工具', M02:'收到工具结果', M03:'未安装或超出清单',
-    M04:'无法发现工具', M05:'调用失败'
+    M04:'无法发现工具', M05:'调用失败', M06:'服务需要密钥但未填写'
   }
 });
 const sourceDir = fileURLToPath(new URL('plugin/tool/mcp', root));
@@ -49,6 +49,8 @@ try {
     }
     servers[id] = declaration;
   }
+  servers.keyed = {id:'keyed', methods:['check'], launch:{type:'http', url:'http://127.0.0.1:9/mcp'},
+    key:{header:'Authorization', format:'Bearer {key}', path:join(dir,'accounts','keyed','key')}};
   const config = {home:dir, probe:{path:probe,value:'account-isolation'}, servers};
 
   const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -90,7 +92,7 @@ try {
   assert.deepEqual(listed.tools.map(t=>t.name).sort(),['get-mail-message','list-mail-messages']);
   assert.ok(listed.tools.find(t=>t.name==='list-mail-messages').inputSchema.properties.select);
 
-  const states={M01:'Ready',M02:'Done',M03:'Denied',M04:'Failed',M05:'Failed'};
+  const states={M01:'Ready',M02:'Done',M03:'Denied',M04:'Failed',M05:'Failed',M06:'Denied'};
   function run(server, method, input, expected, output='') {
     const result = invoke({config,request:{action:'query',server,method,arguments:input}});
     const lines=result.stdout.trim().split('\n');
@@ -106,14 +108,15 @@ try {
     run('demo','echo',{message:42},['M01','M05']),
     run('demo','get-sum',{},['M03']),
     run('../demo','echo',{},['M03']),
-    run('outlook','send-mail',{},['M03'])
+    run('outlook','send-mail',{},['M03']),
+    run('keyed','check',{},['M06'])
   ];
   // Broken installation in a disposable copy, never touch a user's HTTP services.
   rmSync(join(modules,'server-everything'),{recursive:true,force:true});
   traces.push(run('demo','echo',{},['M04']));
   machine.verifyCoverage(traces);
   assert.throws(()=>machine.verifyTrace([{event:'M03',state:'Done'}]), /M03/);
-  console.log('M01–M05 passed');
+  console.log('M01–M06 passed');
 } finally {
   rmSync(dir,{recursive:true,force:true});
 }

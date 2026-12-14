@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 import com.mindtravel.reduction.runtime.api.card.CardAction
@@ -51,7 +53,7 @@ class CardDeclarationAuthorizationTest {
     private class Fixture(private val project: String = "personal", grant: () -> WorkspaceGrant) : AutoCloseable {
         private val root = Files.createTempDirectory("card-declaration-").toFile()
         private val settings = object : WorkspaceDirectoryGrants {
-            override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = project))
+            override val agentDirectories = listOf(AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = project))
         }
         private val mounts = object : WorkspaceSourceMounts {
             override fun folderNames() = emptyList<String>()

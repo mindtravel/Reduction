@@ -15,11 +15,11 @@ class ChatMessageTest {
         val message = ChatMessage(
             role = Role.ASSISTANT,
             content = null,
-            toolCalls = listOf(ToolCall("call_1", "calculator", "{}"))
+            toolCalls = listOf(ToolCall("call_1", "fixture_tool", "{}"))
         )
         val json = message.toJson()
         assertTrue(json.isNull("content"))
-        assertEquals("calculator", json.getJSONArray("tool_calls").getJSONObject(0)
+        assertEquals("fixture_tool", json.getJSONArray("tool_calls").getJSONObject(0)
             .getJSONObject("function").getString("name"))
     }
 

@@ -82,12 +82,14 @@ test('speech-regression: a summary with Markdown renders as formatted text, not 
 });
 
 test('speech-regression: reply card links appear below the reply only when present', async t => {
-  const withCards = await fixture(t, message({speech:summary, spoken, cards:[{title:'报告卡',href:'#card=row-card'}]}));
+  const withCards = await fixture(t, message({speech:summary, spoken, cards:[
+    {title:'报告卡',href:'#card=row-card'},{title:'重复卡',href:'#card=row-card'}
+  ]}));
   const listed = await withCards.page.$eval('#messages .bubble .reply-card-links', row => ({
     text: row.textContent, hrefs: [...row.querySelectorAll('a')].map(a => a.getAttribute('href'))
   }));
   assert.deepEqual(listed, {text:'报告卡', hrefs:['#card=row-card']});
-  const withoutCards = await fixture(t, message({speech:summary, spoken}));
+  const withoutCards = await fixture(t, message({speech:summary+'\n\n[正文链接](#card=row-card)', spoken}));
   assert.equal(await withoutCards.page.$('.reply-card-links'), null);
 });
 

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
@@ -41,7 +43,7 @@ class DesktopPreviewProfileTest {
         val assistant = original.roleModels.assistant
         val desired = original.copy(
             assistantName = "Preview fixture",
-            agentDirectories = listOf(AgentDirectory("/fixture", true, projectId = "fixture")),
+            agentDirectories = listOf(AgentDirectory("/fixture", WorkspacePermission.WRITE, projectId = "fixture")),
             roleModels = original.roleModels.copy(assistant = assistant.copy(
                 plugin = "deepseek", apis = assistant.apis + ("deepseek" to
                     ModelApi("https://api.deepseek.com", "deepseek-chat", "fixture-secret"))

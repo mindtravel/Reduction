@@ -8,7 +8,8 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunne
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.workspace.AuthorizedRoot
-import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+import com.mindtravel.reduction.runtime.platform.executionFile
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
@@ -30,6 +31,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.tool.workspace.LocalAgent
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.CodexRole
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.desktopCommandAccess
@@ -208,7 +210,8 @@ internal class DesktopSuperAgent(
         require(root.isDirectory) { "工作区目录不可用" }
         val grant = cardGrant(project, current)
         val fileKey = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java).fileKey()?.toString().orEmpty()
-        val legacyFingerprint = key("superagent-workspace-v1", library, project, root.path, fileKey, directory.writable.toString(),
+        val legacyFingerprint = key("superagent-workspace-v1", library, project, root.path, fileKey,
+            directory.access.wire + ":" + directory.protectGit,
             grant.personal.toString(), grant.personal.toString(), grant.card.sorted().joinToString(","),
             grant.cardNames?.let { JSONArray(it.sorted()).toString() } ?: "all", grant.denyTools.sorted().joinToString(","))
         val access=requireNotNull(WorkspaceAccess.read(project,effective,execution.platform::localPath))
@@ -229,12 +232,13 @@ internal class DesktopSuperAgent(
     override fun scope(project: String): String =
         if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
     /** Only a consumed, host-issued report can supply a link. Never resolve a replacement by title. */
-    private fun reportCards(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): Map<String, String> {
-        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return emptyMap()
-        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyMap()
-        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyMap()
+    private fun reportCards(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): List<CardLinks.Link> {
+        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return emptyList()
+        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyList()
+        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyList()
         checkBinding(binding)
         return visibleCards(binding,ticket,items,storage.personalCards.list().associate { it.id to it.name })
+            .entries.map { (id, name) -> CardLinks.link(id, name) }
     }
 
     private fun visibleCards(binding: DesktopWorkspaceBinding, ticket: Ticket, items: JSONArray,
@@ -359,15 +363,21 @@ internal class DesktopSuperAgent(
                     checkBinding(binding)
                     val root = File(request.directory).canonicalFile
                     check(root.isDirectory)
-                    // Verification follows creation or resumption of the bound ticket directory.
-                    // Never give a worker the parent's identity: that would include sibling drafts.
-                    if (request is WorkspaceCommandRequest.Verify && root.parentFile == workRoot) {
-                        (execution.platform.workspaceSandbox() as? WorkspaceDraftRegistrar)?.registerDraft(root)
+                    val ticket = when (request) {
+                        is WorkspaceCommandRequest.Prepare ->
+                            request.environment["DSH_SUPERAGENT_TICKET"]?.let(runtime.store.tickets::get)
+                        is WorkspaceCommandRequest.Verify ->
+                            runtime.store.tickets.list().singleOrNull { candidate ->
+                                candidate.execution?.directory?.let { execution.platform.executionFile(it).canonicalFile } == root
+                            }
                     }
+                    val primary = ticket?.let { ticketWorkspaces.read(it.id) }?.firstOrNull()
+                        ?.let { name -> settings().agentDirectories.firstOrNull { it.projectId == name } }
                     val protectedPaths = beta.protectedRoots(data, config)
                     desktopCommandAccess(emptyList(), root, protectedPaths,
                         stateRoot = File(execution.platform.configDir, "native-workspace"),
-                        identityRoot = root) {
+                        identityRoot = root,
+                        fullAccess = primary?.access == WorkspacePermission.FULL) {
                         checkBinding(binding)
                     }
                 },
@@ -393,7 +403,8 @@ internal class DesktopSuperAgent(
                             stage = { trigger, field, value ->
                                 if (field == "workspaces") pendingWorkspaces[trigger] = value
                                 else pendingDeliverables[trigger] = value
-                            })
+                            },
+                            change = { id, change, value -> runtime.changeTicket(id, change, value).toCompletableFuture().join() })
                     else master
                 },
             ),
@@ -586,7 +597,7 @@ internal class DesktopSuperAgent(
         require(workRoot.toPath().toRealPath() == workRoot.toPath()) { "工单草稿根目录不可用" }
         val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
             .filterNot { it.root == beta.root.canonicalPath } +
-            WorkspaceAccess(workRoot.path, writable = true, excluded = emptyList())
+            WorkspaceAccess(workRoot.path, access = WorkspacePermission.WRITE, excluded = emptyList(), protectGit = true)
         if (reconciledWorkspaceAccess == authorized) return@synchronized
         // A failed reconciliation may have changed the helper's denied roots.
         // Returning to the last successful configuration must run the check again.
@@ -595,7 +606,7 @@ internal class DesktopSuperAgent(
             .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
-                authorized.map { AuthorizedRoot(File(it.root), it.writable, draftParent = File(it.root) == workRoot) },
+                authorized.map { AuthorizedRoot(File(it.root), it.access, it.protectGit) },
                 protectedPaths)
         }.onFailure { diagnostics.warning("Windows 工作区权限对账失败：" + it.javaClass.simpleName) }
             .onSuccess { reconciledWorkspaceAccess = authorized }
@@ -770,6 +781,7 @@ internal class DesktopSuperAgent(
             return JSONObject().put("project", project).put("name", name)
                 .put("scope", registered?.authorizationId.orEmpty())
                 .put("writable", directory?.writable ?: false)
+                .put("access", directory?.access?.wire ?: "read")
                 .put("available", available || registered != null)
                 .put("taskCounts", facts?.getJSONObject("taskCounts") ?: JSONObject.NULL)
                 .apply { if (allTasks) put("waiting", facts?.getJSONArray("waiting") ?: JSONArray()) }

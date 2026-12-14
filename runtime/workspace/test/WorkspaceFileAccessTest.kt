@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.workspace
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
@@ -22,7 +24,7 @@ class WorkspaceFileAccessTest {
         val source = File(first, "file").apply { writeText("original") }
         val mirror = File(second, "file").apply { writeText("mirror") }
         val grants = object : WorkspaceDirectoryGrants {
-            override var agentDirectories = listOf(AgentDirectory("bound", true, projectId = "work"))
+            override var agentDirectories = listOf(AgentDirectory("bound", WorkspacePermission.WRITE, projectId = "work"))
         }
         val roots = mapOf("bound" to first, "other" to other)
         val original = WorkspaceFileAccess(roots::getValue, "work", first, { grants }, listOf(privateRoot),
@@ -37,7 +39,7 @@ class WorkspaceFileAccessTest {
         assertThrows(ToolProblem::class.java) { original.requireSnapshotFile(privateFile) }
 
         val initialShell = original.shellBinding()
-        grants.agentDirectories = grants.agentDirectories + AgentDirectory("other", false, projectId = "second")
+        grants.agentDirectories = grants.agentDirectories + AgentDirectory("other", WorkspacePermission.READ, projectId = "second")
         assertThrows(ToolProblem::class.java) { initialShell.check() }
         assertThrows(ToolProblem::class.java) { original.requireSnapshotFile(File(other, "missing-original")) }
         grants.agentDirectories = emptyList()
@@ -53,8 +55,8 @@ class WorkspaceFileAccessTest {
         val paths = mapOf(writableRoot.path to writableRoot, readOnlyRoot.path to readOnlyRoot)
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(writableRoot.path, true, projectId = "work"),
-                AgentDirectory(readOnlyRoot.path, false, projectId = "study")
+                AgentDirectory(writableRoot.path, WorkspacePermission.WRITE, projectId = "work"),
+                AgentDirectory(readOnlyRoot.path, WorkspacePermission.READ, projectId = "study")
             )
         }
         var roots = listOf(
@@ -95,8 +97,8 @@ class WorkspaceFileAccessTest {
         val paths = mapOf(outer.path to outer, inner.path to inner)
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(outer.path, true, projectId = "outer"),
-                AgentDirectory(inner.path, true, projectId = "inner")
+                AgentDirectory(outer.path, WorkspacePermission.WRITE, projectId = "outer"),
+                AgentDirectory(inner.path, WorkspacePermission.WRITE, projectId = "inner")
             )
         }
         val roots = listOf(outer.toPath().toRealPath() to true, inner.toPath().toRealPath() to true)
@@ -120,9 +122,9 @@ class WorkspaceFileAccessTest {
         val paths = mapOf(outer.path to outer, inner.path to inner, sibling.path to sibling)
         val grants = object : WorkspaceDirectoryGrants {
             override var agentDirectories = listOf(
-                AgentDirectory(outer.path, true, projectId = "outer"),
-                AgentDirectory(inner.path, false, projectId = "inner"),
-                AgentDirectory(sibling.path, true, projectId = "sibling")
+                AgentDirectory(outer.path, WorkspacePermission.WRITE, projectId = "outer"),
+                AgentDirectory(inner.path, WorkspacePermission.READ, projectId = "inner"),
+                AgentDirectory(sibling.path, WorkspacePermission.WRITE, projectId = "sibling")
             )
         }
         val all = WorkspaceAccess.readAll(grants, paths::getValue)

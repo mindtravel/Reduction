@@ -11,13 +11,17 @@ def runtime_root():
     return root.parent if root.name in ("app", "device", "platform") else root
 
 
-def _inspect(source, *, format="html", reject_marked=False, standalone=False):
+def web_assets():
     root = runtime_root()
     source_layout = Path(__file__).resolve().parents[2].name == "app"
-    assets = (Path(os.environ.get("REDUCTION_WEB_ASSETS") or root / "build/generated/webAssets")
-              if source_layout else root / "shared/web/assets")
+    return (Path(os.environ.get("REDUCTION_WEB_ASSETS") or root / "build/generated/webAssets")
+            if source_layout else root / "shared/web/assets")
+
+
+def _inspect(source, *, format="html", reject_marked=False, standalone=False):
+    assets = web_assets()
     cli = assets / "plugins/card/privacy-cli.mjs"
-    bundled = root / "node/node.exe"
+    bundled = runtime_root() / "node/node.exe"
     node = os.environ.get("REDUCTION_NODE") or (str(bundled) if bundled.is_file() else shutil.which("node"))
     if not node or not cli.is_file():
         raise ValueError("缺少 CARD 隐私校验运行库（Node 或 privacy-cli.mjs）")

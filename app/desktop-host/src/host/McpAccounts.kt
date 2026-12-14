@@ -3,6 +3,9 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -133,4 +136,40 @@ internal class McpAccounts(
         if (value.optString("state") == "cancelled" && signal.isCancelled) signal.ensureActive()
         return value
     }
+}
+
+/** A service key is one protected file beside the account credentials, never in the plugin catalogue. */
+internal class McpKeyStore(
+    private val accounts: File,
+    private val beforeSave: () -> Unit = {}
+) {
+    private fun file(id: String) = File(File(accounts, id), FILE)
+
+    fun configured(id: String): Boolean = runCatching {
+        val target = file(id)
+        target.isFile && target.readText().trim().isNotEmpty()
+    }.getOrDefault(false)
+
+    fun save(id: String, value: String) {
+        require(value.isNotBlank() && value.length <= 4096 && '\n' !in value && '\r' !in value) {
+            "密钥格式无效"
+        }
+        beforeSave()
+        val target = file(id)
+        target.parentFile.mkdirs()
+        val temporary = File(target.parentFile, ".key.tmp")
+        Files.writeString(temporary.toPath(), value)
+        try {
+            Files.move(temporary.toPath(), target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: Exception) {
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    fun clear(id: String) {
+        Files.deleteIfExists(file(id).toPath())
+    }
+
+    companion object { const val FILE = "key" }
 }

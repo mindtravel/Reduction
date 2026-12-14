@@ -283,7 +283,8 @@ try{
     trace.push({event,state:await page.$eval('html',e=>e.dataset.reader)});
   }
   await page.setViewport({width:378,height:268,deviceScaleFactor:2});
-  await send({version:6,words:'NOTES',skin:'white_minimal',previewCards:true,cards:[{title:'西湖散步路线',href:'#card=walk'}]});
+  await send({version:6,words:'NOTES',skin:'white_minimal',previewCards:true,
+    cards:[{title:'西湖散步路线',href:'#card=walk'},{title:'重复的同一张卡',href:'#card=walk'}]});
   await release('NOTES');await shown(6,'西湖');
   const cardRow=await (await page.$('main iframe')).contentFrame().then(frame=>frame.$eval('.reply-card-links',row=>({text:row.textContent,hrefs:[...row.querySelectorAll('a')].map(a=>a.getAttribute('href'))})));
   assert.deepEqual(cardRow,{text:'西湖散步路线',hrefs:['#card=walk']});
@@ -304,6 +305,8 @@ try{
   responseMode='late';await clickCard();await observed('RC01','loading');
   await send({version:7,words:'NEXT',previewCards:true});await release('NEXT');await shown(7,'西湖');
   assert.equal(await (await page.$('main iframe')).contentFrame().then(frame=>frame.$('.reply-card-links')),null,'A newer reply without cards must not keep the old row');
+  assert.equal(await (await page.$('main iframe')).contentFrame().then(frame=>frame.$('a[href="#card=walk"]')!==null),true,
+    'pet-reply.md: a body card link does not create or keep the row without saved cards');
   await releasePreview();await settle();await observed('RC05','reply');
   assert.equal(await page.$('#readerContent iframe'),null);
   await clickCard();await observed('RC01','loading');

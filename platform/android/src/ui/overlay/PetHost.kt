@@ -13,4 +13,5 @@ internal interface PetHost {
     fun cancelRecording(id: String)
     fun sendVoice(id: String, text: String): Boolean
     fun sendText(text: String): Boolean
+    fun tidy(text: String, done: (Result<String>) -> Unit)
 }

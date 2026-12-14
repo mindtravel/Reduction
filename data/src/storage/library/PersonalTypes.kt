@@ -41,10 +41,12 @@ data class PersonalMemo(val id: MemoId, val text: String, val due: String? = nul
                         val repeat: String? = null)
 
 data class PersonalMessage(val id: MessageId, val role: String, val content: String, val at: Long,
-                           val attachments: List<AttachmentRef> = emptyList()) {
+                           val attachments: List<AttachmentRef> = emptyList(),
+                           val pointerContext: String? = null) {
     init {
         require(role in setOf("user", "assistant"))
         require(attachments.map { it.id }.distinct().size == attachments.size)
+        require(pointerContext == null || pointerContext.length <= 20_000)
     }
 }
 

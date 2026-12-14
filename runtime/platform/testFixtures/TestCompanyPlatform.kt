@@ -38,8 +38,7 @@ open class TestCompanyPlatform(
 
     companion object {
         fun errorSandbox(): WorkspaceSandbox = object : WorkspaceSandbox {
-            override val readsRestricted = true
-            override fun commandDirectory(hostDirectory: File) = "/workspace"
+            override fun commandDirectory(hostDirectory: File) = hostDirectory.path
             override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
             override fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
                              channel: com.mindtravel.reduction.runtime.workspace.SandboxCardChannel?,
@@ -52,8 +51,7 @@ open class TestCompanyPlatform(
             SupervisedSandbox(start, SandboxCards::socket, SandboxWire::linux))
 
         private class LinuxTestSandbox(private val delegate: SupervisedSandbox) : WorkspaceSandbox {
-            override val readsRestricted = true
-            override fun commandDirectory(hostDirectory: File) = "/workspace"
+            override fun commandDirectory(hostDirectory: File) = hostDirectory.path
             override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
             override fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
                              channel: com.mindtravel.reduction.runtime.workspace.SandboxCardChannel?,

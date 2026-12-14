@@ -29,7 +29,7 @@ flowchart TB
 | :-- | :-- | :-- | :-- |
 | harness | `HarnessPlugin` | 执行任务 | superagent |
 | model | `ModelPlugin` | 调用模型 | deepseek |
-| tool | `ToolPlugin` | 模型可调用的能力 | search、workspace、github、calculator、article、email、wechat、zhihu |
+| tool | `ToolPlugin` | 模型可调用的能力 | search、workspace、github、article、email、wechat、zhihu |
 | device | `DevicePlugin` | 端上的 I/O 能力 | desktop-capture、mika |
 | skill | `SkillPlugin` | 提示词与技能数据 | skill |
 | skin | `SkinPlugin` | 外观数据 | 各套皮肤 |

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceProviders
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceToolFactory
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceBusinessResources
@@ -70,7 +72,7 @@ class CardWorkspaceGuardTest {
         writePrefix: String? = null
     ) {
         val settings = object : WorkspaceDirectoryGrants {
-            override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = project))
+            override val agentDirectories = listOf(AgentDirectory(root.path, WorkspacePermission.WRITE, projectId = project))
         }
         private val mounts = object : WorkspaceSourceMounts {
             override fun folderNames() = emptyList<String>()
@@ -85,7 +87,7 @@ class CardWorkspaceGuardTest {
             val objects = File(state, "materials").apply { mkdirs() }
             val binding = ToolBinding(
                 project = project,
-                workspace = WorkspaceAccess(root.canonicalPath, true, emptyList()),
+                workspace = WorkspaceAccess(root.canonicalPath, WorkspacePermission.WRITE, emptyList()),
                 executionDirectory = work,
                 stateDirectory = state,
                 materials = ToolMaterials(objects, JSONObject()),

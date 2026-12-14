@@ -11,9 +11,8 @@ export const bridgeMethods = {
   loadSettings: ['string'],
   saveSettings: ['string', 'string'],
   modelSettingsConflict: ['string', 'string'],
-  getPetLongPressSettings: ['string'],
-  setPetLongPress: ['boolean', 'string'],
   loadHistory: ['string'],
+  setPointerContext: ['void', 'string'],
   chatPageState: ['boolean', 'string'],
   acknowledgeChatRender: ['boolean', 'string'],
   recordChatDraft: ['boolean', 'string'],
@@ -119,14 +118,14 @@ export type BridgeResult<M extends BridgeMethod> = Field<typeof bridgeMethods[M]
 /** Methods shared by the two JVM desktops and absent from the Android WebView. */
 export const desktopOnlyMethods = [
     'agentActivity', 'agentActivityHistory', 'agentActivityDetail',
-  'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
+  'setPointerContext', 'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
   'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
 ] as const satisfies readonly BridgeMethod[];
 
 /** Android capabilities with no equivalent desktop action. */
 export const androidOnlyMethods = [
   'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
-  'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
+  'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
   'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ] as const satisfies readonly BridgeMethod[];
 

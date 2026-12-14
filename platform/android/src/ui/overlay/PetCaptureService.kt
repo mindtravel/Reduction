@@ -139,15 +139,11 @@ class PetCaptureService : Service() {
     private fun submit(still: ChatImage): Boolean {
         val app = AppCore.get(this)
         return app.petOverlay.deliverScreen(token) { voice ->
-            if (voice == null) {
-                app.conversation.submit("请查看这张屏幕截图。", "截屏", listOf(still))
-            } else {
-                val image = org.json.JSONObject()
-                    .put("name", still.name)
-                    .put("mediaType", still.mediaType)
-                    .put("base64", still.base64)
-                app.conversation.submitVoice(voice.id, voice.text, org.json.JSONArray().put(image).toString())
-            }
+            val image = org.json.JSONObject()
+                .put("name", still.name)
+                .put("mediaType", still.mediaType)
+                .put("base64", still.base64)
+            app.conversation.submitVoice(voice.id, voice.text, org.json.JSONArray().put(image).toString())
         }
     }
 

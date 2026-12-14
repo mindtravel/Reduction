@@ -20,7 +20,9 @@ from xml.etree import ElementTree as ET
 
 # Python -I deliberately excludes the script directory from sys.path. Load only
 # the named sibling from this verified worker bundle, never from the working directory.
-has_private_html = runpy.run_path(str(Path(__file__).resolve().with_name("card_privacy.py")))["has_private_html"]
+_privacy = runpy.run_path(str(Path(__file__).resolve().with_name("card_privacy.py")))
+has_private_html = _privacy["has_private_html"]
+web_assets = _privacy["web_assets"]
 
 
 def export_routes():
@@ -43,6 +45,25 @@ def run(args, **kw):
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace")[-1000:] or "转换失败")
     return result.stdout
+
+
+def slide_export_runtime():
+    module = web_assets() / "js/features/cards/slide-editing.js"
+    bundled = Path(__file__).resolve().parents[2] / "node/node.exe"
+    node = os.environ.get("REDUCTION_NODE") or (str(bundled) if bundled.is_file() else shutil.which("node"))
+    if not node or not module.is_file():
+        raise ValueError("缺少演示导出运行库（Node 或 slide-editing.js）")
+    return node, module.as_uri()
+
+
+def apply_slide_changes(html, changes):
+    node, module = slide_export_runtime()
+    script = ("import {readFileSync} from 'node:fs';"
+              "import {applySlideChanges} from " + json.dumps(module) + ";"
+              "const request = JSON.parse(readFileSync(0, 'utf8'));"
+              "process.stdout.write(applySlideChanges(request.html, request.changes));")
+    return run([node, "--input-type=module", "-e", script],
+               input=dump({"html": html, "changes": changes}).encode()).decode()
 
 
 def text_decode(data):
@@ -235,6 +256,15 @@ def export(req, files, route):
             artifact = dest / "output.md"
             assets = {asset["id"]: asset for asset in req["markdownAssets"]}
             artifact.write_bytes(to_markdown(body, assets, run))
+        elif route["pipeline"] == "html":
+            slide = req.get("slide") or {}
+            key = slide.get("id")
+            if key not in files:
+                raise ValueError("缺少演示附件")
+            source = text_decode(files[key][0].read_bytes())
+            rewritten = apply_slide_changes(source, slide.get("changes", []))
+            artifact = dest / "output.html"
+            artifact.write_text(rewritten, encoding="utf-8")
         else:
             task = {"name": req["name"], "html": body, "files": {k: [str(p), m] for k, (p, m) in files.items()},
                     "dir": tmp, "format": fmt, "pipeline": route["pipeline"], "view": route["view"],
@@ -273,11 +303,11 @@ def export(req, files, route):
 def main(req):
     if req["action"] in ("export", "preview"):
         route = export_routes().get(req["format"])
-        if not route or route["pipeline"] not in ("visual", "markdown"):
+        if not route or route["pipeline"] not in ("visual", "markdown", "html"):
             raise ValueError("没有对应的桌面渲染器：" + str(req["format"]))
         if any(key in req and req[key] != route.get(key) for key in ("pipeline", "view")):
             raise ValueError("导出路由与格式不匹配")
-        return export(req, inventory(req) if route["pipeline"] == "visual" else {}, route)
+        return export(req, inventory(req) if route["pipeline"] in ("visual", "html") else {}, route)
     files = inventory(req)
     if req["action"] == "list":
         return [meta for _, meta in files.values()]

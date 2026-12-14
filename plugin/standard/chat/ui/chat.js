@@ -296,7 +296,7 @@ export function handleToolStarted(id, name, summary, argumentsJson) {
     }
   }
   ui.addToolTrace(state.assistantTrace, name, summary, argumentsJson);
-  const label = name === 'web_search' ? '联网搜索中…' : name === 'calculator' ? '计算中…' : '使用工具…';
+  const label = name === 'web_search' ? '联网搜索中…' : '使用工具…';
   ui.setStatus(label);
 }
 
@@ -386,4 +386,18 @@ export function speakText(text) {
 
 export function stopSpeaking() {
   callBridge('stopSpeaking');
+}
+
+
+/** The host persisted that this user message joined the turn already in progress. */
+export function handleMerged(messageId, text) {
+  let message = state.messages.find(item => item.role === 'user' && item.id === messageId);
+  if (!message) {
+    message = state.messages.find(item => item.role === 'user' && item.localPending && sameLocalText(item, text));
+    if (!message) return;
+    message.id = messageId;
+    delete message.localPending;
+  }
+  message.merged = true;
+  ui.setUserMerged(messageId, true);
 }

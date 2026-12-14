@@ -433,7 +433,7 @@ async function main() {
     host=await open(profile,process.env.REDUCTION_TEST_LIBRARY,env);
     const settings=JSON.parse(await host.call('loadSettings',[]));
     settings.opencodeEnabled=true;settings.opencodeWriteEnabled=false;settings.autoSpeak=false;settings.webSearchEnabled=false;
-    settings.agentDirectories=[{projectId:'personal',path:workspace,writable:false}];
+    settings.agentDirectories=[{projectId:'personal',path:workspace,access:'read'}];
     for(const [role,selection]of Object.entries(settings.roleModels)){
       selection.plugin='deepseek';
       selection[selection.plugin]={baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',model:real?'deepseek-flash':'diagnostic-'+role,key:secret};

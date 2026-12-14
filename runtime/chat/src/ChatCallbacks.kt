@@ -22,6 +22,8 @@ interface ChatCallbacks {
         com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl(shouldYield = yieldAfterTools())
     /** The request did not get through and is being sent again; [attempt] counts from 2. */
     fun onRetrying(attempt: Int, attempts: Int) = Unit
+    /** Host-verified card facts for this reply, delivered before completion. */
+    fun onReplyCards(cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link>) = Unit
     fun onCompleted(text: String)
     fun onFailed(message: String)
 }

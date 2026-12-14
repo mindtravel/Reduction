@@ -1,4 +1,12 @@
-param([Parameter(Mandatory=$true)][string]$Home,[Parameter(Mandatory=$true)][string]$AccountsRoot,[Parameter(Mandatory=$true)][string]$AccountFolders,[Parameter(Mandatory=$true)][string]$ProbePath,[Parameter(Mandatory=$true)][string]$ProbeValue,[Parameter(Mandatory=$true)][string]$ManifestPath,[string]$Node = '')
+param(
+    [Parameter(Mandatory=$true)][string]$HomeDir,
+    [Parameter(Mandatory=$true)][string]$AccountsRoot,
+    [Parameter(Mandatory=$true)][string]$AccountFolders,
+    [Parameter(Mandatory=$true)][string]$ProbePath,
+    [Parameter(Mandatory=$true)][string]$ProbeValue,
+    [Parameter(Mandatory=$true)][string]$ManifestPath,
+    [string]$Node = ''
+)
 $ErrorActionPreference = 'Stop'
 function Fail([string]$Code, [string]$Url = '') {
     $reply = [ordered]@{ ok = $false; code = $Code }
@@ -20,11 +28,17 @@ try {
     & (Join-Path $PSScriptRoot 'accounts.ps1') -Root $AccountsRoot -Folders ($AccountFolders -split ',') -ProbePath $ProbePath -ProbeValue $ProbeValue
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail 'install_failed' }
     $env:PATH = (Split-Path -Parent $nodeExe) + ';' + $env:PATH
-    Push-Location $Home
+    Push-Location $HomeDir
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
-        & $npm ci --ignore-scripts --no-bin-links --no-fund --no-audit 1>&2
-        if ($LASTEXITCODE -ne 0) { Fail 'install_failed' }
-    } finally { Pop-Location }
+        & $npm ci --ignore-scripts --no-bin-links --no-fund --no-audit 2>&1 | ForEach-Object { [Console]::Error.WriteLine($_) }
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+        Pop-Location
+    }
+    if ($code -ne 0) { Fail 'install_failed' }
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $ManifestPath | ConvertFrom-Json
     foreach ($asset in @($manifest.assets)) {
         if (!$asset) { continue }

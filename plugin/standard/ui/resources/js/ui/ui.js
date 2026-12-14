@@ -22,6 +22,7 @@ export const els = {
   /** @type {HTMLButtonElement} */
   sendBtn: /** @type {HTMLButtonElement} */ (byId('sendBtn')),
   composerHint: byId('composerHint'),
+  voiceLive: byId('voiceLive'),
   recordingBar: byId('recordingBar'),
   recordingTime: byId('recordingTime'),
   recordingHint: byId('recordingHint'),
@@ -29,7 +30,6 @@ export const els = {
   voicePartialFinal: byId('voicePartialFinal'),
   voicePartialTentative: byId('voicePartialTentative'),
   cancelRecording: byId('cancelRecording'),
-  finishRecording: byId('finishRecording'),
   settingsBtn: byId('settingsBtn'),
   settingsBackdrop: byId('settingsBackdrop'),
   settingsSheet: byId('settingsSheet'),
@@ -481,6 +481,7 @@ export function showTextMode() {
   state.textMode = true;
   els.voiceMode.classList.add('hidden');
   els.textMode.classList.remove('hidden');
+  if (els.textInput.previousElementSibling !== els.voiceLive) els.textInput.before(els.voiceLive);
   updateControls();
   setTimeout(() => {
     try { els.textInput.focus(); } catch (_) {}
@@ -492,6 +493,7 @@ export function showVoiceMode() {
   try { els.textInput.blur(); } catch (_) {}
   els.textMode.classList.add('hidden');
   els.voiceMode.classList.remove('hidden');
+  if (els.voiceLive.parentElement !== els.voiceMode) els.voiceMode.insertBefore(els.voiceLive, els.micBtn);
   updateHint();
   updateControls();
 }
@@ -584,13 +586,14 @@ export function showVoicePartial(finalized, tentative) {
   setPartialText(els.voicePartialTentative, tentative);
   els.voicePartial.classList.toggle('waiting', !finalized && !tentative);
   els.voicePartial.classList.remove('hidden');
-  els.voicePartial.scrollTop = els.voicePartial.scrollHeight;
+  els.voicePartial.scrollLeft = els.voicePartial.scrollWidth;
 }
 
 export function clearVoicePartial() {
   els.voicePartial.classList.add('hidden');
   setPartialText(els.voicePartialFinal, '');
   setPartialText(els.voicePartialTentative, '');
+  els.voicePartial.scrollLeft = 0;
 }
 
 export function hideRecordingBar() {
@@ -660,7 +663,38 @@ function createMessageNode(message) {
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
+  if (message.role === 'user' && message.merged) appendMergedMarker(row, message);
   return { row, bubble, trace };
+}
+
+function appendMergedMarker(row, message) {
+  let marker = row.querySelector('[data-merged]');
+  if (!marker) {
+    marker = document.createElement('small');
+    marker.dataset.merged = '';
+    marker.setAttribute('role', 'status');
+    marker.style.color = 'var(--muted)';
+    row.append(marker);
+  }
+  marker.textContent = '已并入正在处理的这一轮';
+  row.querySelector('[data-received]')?.remove();
+  message.merged = true;
+  return marker;
+}
+
+/** Updates a user row's merged marker in place while another reply is still streaming. */
+export function setUserMerged(messageId, merged) {
+  const index = state.messages.findIndex(message => message.id === messageId && message.role === 'user');
+  if (index < 0) return;
+  const message = state.messages[index];
+  const row = els.messages.children[index];
+  if (merged) {
+    if (row) appendMergedMarker(row, message);
+    else message.merged = true;
+  } else {
+    message.merged = false;
+    row?.querySelector('[data-merged]')?.remove();
+  }
 }
 
 /** Shows what was heard first; the full written reply waits behind an explicit expand. */

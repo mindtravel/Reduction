@@ -9,8 +9,8 @@ import com.mindtravel.reduction.runtime.workspace.SandboxResult
 import com.mindtravel.reduction.runtime.workspace.SandboxWire
 import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRefused
-import com.mindtravel.reduction.runtime.workspace.WorkspaceDraftRegistrar
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 class WindowsWorkspaceSandbox(
     private val startProcess: () -> Process,
     configDir: File,
-) : WorkspaceSandbox, WorkspaceDraftRegistrar {
+) : WorkspaceSandbox {
     private val stateRoot = File(configDir, "native-workspace")
 
     /**
@@ -36,18 +36,12 @@ class WindowsWorkspaceSandbox(
      */
     @Volatile private var denied: Map<String, String> = emptyMap()
 
-    override val readsRestricted = false
-
     override fun commandDirectory(hostDirectory: File): String = hostDirectory.path
-
-    @Synchronized override fun registerDraft(directory: File) {
-        applyAccess(JSONObject().put("op", "register-draft").put("cwd", directory.canonicalPath))
-    }
 
     @Synchronized override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) {
         val roots = JSONArray(authorized.map { root ->
             JSONObject().put("path", root.path.canonicalPath).put("writable", root.writable)
-                .put("draftParent", root.draftParent)
+                .put("protectGit", root.protectGit && root.access != WorkspacePermission.FULL)
         })
         val private = JSONArray(protectedRoots.map { it.canonicalPath }.distinct())
         applyAccess(JSONObject().put("op", "reconcile").put("roots", roots).put("privatePaths", private))
@@ -71,7 +65,7 @@ class WindowsWorkspaceSandbox(
             drain.join(2000)
             runCatching { process.inputStream.readBytes() }
             if (process.exitValue() != 0) {
-                if (frame.getString("op") == "reconcile") deniedFailures(error.toString())?.let { denied = it }
+                deniedFailures(error.toString())?.let { denied = it }
                 throw IllegalStateException("Windows workspace reconciliation failed: " + error.toString().trim())
             }
         } finally {
@@ -86,10 +80,16 @@ class WindowsWorkspaceSandbox(
         channel: SandboxCardChannel?,
         stillAuthorized: () -> Unit,
     ): SandboxResult {
-        for (root in policy.writableRoots) {
-            val path = root.canonicalPath
-            val reason = denied.entries.firstOrNull { it.key.equals(path, ignoreCase = true) }?.value
-            if (reason != null) throw WorkspaceCommandRefused("sandbox_write_denied", path, reason)
+        if (!policy.fullAccess) {
+            for (root in policy.writableRoots) {
+                val path = root.canonicalPath
+                val failure = denied.entries.firstOrNull { (deniedPath, _) ->
+                    val rootPath = File(deniedPath).canonicalPath
+                    path.equals(rootPath, ignoreCase = true) ||
+                        path.startsWith(rootPath.trimEnd('\\') + "\\", ignoreCase = true)
+                }
+                if (failure != null) throw WorkspaceCommandRefused("sandbox_write_denied", failure.key, failure.value)
+            }
         }
         return sandbox.run(policy, argv, signal, channel, stillAuthorized)
     }

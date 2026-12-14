@@ -1,10 +1,12 @@
 """The one trusted Linux/WSL supervisor: one request in, the command's exit code out.
 
 A single JSON request arrives on stdin (the field table in
-``docs/plugin/harness/command-execution.md``). The supervisor binds the approved folders
-into Bubblewrap, runs ``argv`` as the sandbox's process-tree root, and lets the command's
-own stdout/stderr flow straight to the host pipes. Its exit code is the command's exit
-code. Nothing is written back as a text receipt.
+``docs/plugin/harness/command-execution.md``). The supervisor binds the whole host
+filesystem read-only and overlays the approved writable folders (and an independent
+writable mount for a protected ``.git``), or runs directly as the user when the
+primary workspace is full-permission. The command's own stdout/stderr flow straight
+to the host pipes and its exit code is the command's exit code. Nothing is written
+back as a text receipt.
 
 If the sandbox cannot be prepared, no command runs: the supervisor exits 125 and writes
 exactly one line of JSON on stderr, ``{"stage":"prepare","code":...,"message":...,"path":...}``.
@@ -26,22 +28,11 @@ import time
 # The same 2 GB the system scope that starts this script is given (MemoryMax=2G).
 MEMORY_LIMIT = 2 << 30
 MAX_PIDS = 32
-SYSTEM_ROOTS = ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64")
-# Programs share the host's system installation, including their data and font configuration.
-SHELL_ROOTS = SYSTEM_ROOTS + ("/usr/local/bin", "/usr/local/lib", "/usr/local/share", "/usr/share",
-                              "/etc/fonts", "/etc/paperspecs", "/etc/texmf", "/var/lib/texmf", "/var/cache/fontconfig")
-LOCAL = Path.home() / ".local"
-LOCAL_TOOLS = tuple(path for path in (
-    LOCAL / "bin", LOCAL / "lib/node_modules", LOCAL / "share/pnpm/global",
-    *LOCAL.glob("lib/python*/site-packages"),
-) if path.is_dir() and path.resolve() == path)
-SHELL_PATH = f"{LOCAL}/bin:/usr/local/bin:/usr/bin:/bin"
+SHELL_PATH = os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin"
 RESERVED_TARGETS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/dev", "/sys", "/run", "/etc")
-NETWORK_FILES = ("/etc/hosts", "/etc/resolv.conf", "/etc/nsswitch.conf", "/etc/gai.conf",
-                 "/etc/services", "/etc/ssl/certs", "/etc/ssl/openssl.cnf")
 REFUSED_EXIT = 125
 HARD_GRACE_MS = 15_000
-CARD_SOCKET = "/run/card"
+MCP_ACCOUNTS_NAME = ".reduction-mcp-accounts"
 
 
 class PrepareError(Exception):
@@ -70,14 +61,6 @@ def host_tool(variable, name, fallback=None):
     raise PrepareError("runtime_unavailable", name + " is unavailable; set " + variable)
 
 
-def input_file(name, content):
-    fd = os.memfd_create(name)
-    with os.fdopen(os.dup(fd), "wb") as writer:
-        writer.write(content.encode())
-    os.lseek(fd, 0, 0)
-    return fd
-
-
 def host_directory(raw, name):
     """Resolve an approved host folder, keeping the original text for a refusal."""
     if type(raw) is not str or not raw:
@@ -89,14 +72,14 @@ def host_directory(raw, name):
                 text=True, stderr=subprocess.DEVNULL
             ).rstrip("\n")
         except (OSError, subprocess.CalledProcessError) as failure:
-            raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(raw)) from failure
+            raise PrepareError("folder_missing", "Workspace folder is no longer available: " + str(raw), str(raw)) from failure
     path = Path(raw)
     try:
         resolved = path.resolve(strict=True)
     except OSError as failure:
-        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(raw)) from failure
+        raise PrepareError("folder_missing", "Workspace folder is no longer available: " + str(raw), str(raw)) from failure
     if not path.is_absolute() or not resolved.is_dir() or path.is_symlink() or path != resolved:
-        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(raw))
+        raise PrepareError("folder_missing", "Workspace folder is no longer available: " + str(raw), str(raw))
     return resolved
 
 
@@ -119,10 +102,10 @@ def overlaps(first, second):
 
 def deepest(target, mounts):
     chosen = None
-    for mount_target, source, writable in mounts:
+    for mount_target, source, writable, protect in mounts:
         if target == mount_target or target.is_relative_to(mount_target):
             if chosen is None or len(mount_target.parts) > len(chosen[0].parts):
-                chosen = (mount_target, source, writable)
+                chosen = (mount_target, source, writable, protect)
     return chosen
 
 
@@ -158,48 +141,11 @@ def adopt_orphans():
         raise PrepareError("subreaper_unavailable", "Cannot adopt sandbox descendants")
 
 
-def base_args(path=None):
-    if path is None:
-        path = SHELL_PATH
+def base_args():
     bwrap = host_tool("REDUCTION_BWRAP", "bwrap", "/usr/bin/bwrap")
     return [bwrap,
             "--die-with-parent", "--new-session", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns",
-            "--cap-drop", "ALL", "--clearenv", "--tmpfs", "/", "--dir", "/usr", "--dev", "/dev", "--proc", "/proc",
-            "--size", str(32 * 1024 * 1024), "--tmpfs", "/tmp",
-            "--setenv", "HOME", "/tmp", "--setenv", "PATH", path, "--setenv", "LANG", "C.UTF-8"]
-
-
-def add_system(args, roots=SHELL_ROOTS):
-    for directory in LOCAL_TOOLS:
-        args.extend(("--ro-bind", str(directory), str(directory)))
-    # WSL and systemd-resolved can put the resolver outside the mounted directories.
-    # Bind its target, without exposing the rest of /etc, /run or /mnt/wsl.
-    for path in NETWORK_FILES:
-        if os.path.exists(path):
-            args.extend(("--ro-bind", os.path.realpath(path), path))
-    for path in roots:
-        real = os.path.realpath(path)
-        if os.path.islink(path):
-            args.extend(("--symlink", os.readlink(path), path))
-        elif os.path.exists(real):
-            args.extend(("--ro-bind", real, path))
-
-
-def blocked_args(args, environment, descriptors):
-    # Native SuperAgent command policy is read for each invocation. One immutable
-    # shim plus symlinks keeps this independent of the number of blocked names.
-    blocked = environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").split()
-    if any(not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", "..", "gh", "git", "lark-cli")
-           for name in blocked):
-        raise PrepareError("invalid_request", "Invalid blocked command name")
-    if blocked:
-        shim = input_file("blocked-command",
-                          "#!/bin/sh\necho 'This command is blocked in this workspace.' >&2\nexit 1\n")
-        descriptors.append(shim)
-        args.extend(("--dir", "/run/blocked", "--perms", "0555", "--ro-bind-data", str(shim), "/run/blocked-command"))
-        for name in sorted(set(blocked)):
-            args.extend(("--symlink", "../blocked-command", "/run/blocked/" + name))
-        args.extend(("--setenv", "PATH", "/run/blocked:" + environment.get("PATH", SHELL_PATH)))
+            "--cap-drop", "ALL", "--clearenv", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
 
 
 def verify_scope():
@@ -222,41 +168,30 @@ def request_mounts(data):
     if type(raw_mounts) is not list or not raw_mounts:
         raise field("mounts", "must be a non-empty list")
     mounts = []
-    sources = {}
+    sources = set()
     targets = set()
     folded = set()
-    draft_pair = {"/workspace", "/work"}
     for entry in raw_mounts:
         if type(entry) is not dict or type(entry.get("writable")) is not bool:
             raise field("mounts", "entries need path, source and a boolean writable")
+        protect = entry.get("protectGit", True)
+        if type(protect) is not bool:
+            raise field("mounts", "protectGit must be a boolean")
         target = sandbox_path(entry.get("path"), "mounts")
-        if any(overlaps(target, path) for path in LOCAL_TOOLS):
-            raise PrepareError("invalid_mount", "Workspace overlaps an installed program")
         if target == Path("/tmp") or any(target == Path(root) or target.is_relative_to(root)
                                          for root in RESERVED_TARGETS):
             raise PrepareError("invalid_mount", "Invalid workspace mount path")
         if str(target) in targets or str(target).casefold() in folded:
             raise PrepareError("invalid_mount", "Invalid workspace mount path")
         source = host_directory(entry.get("source"), "mounts")
-        # A ticket without a main workspace hands the same draft folder to /workspace and
-        # /work. A worker also sees its draft at its real path so $DSH_SUPERAGENT_DIR works.
-        # Any other repeat would expose a folder that the request already granted.
-        allowed = draft_pair | {str(source)}
-        if source in sources and (sources[source] | {str(target)}) - allowed:
+        if source in sources:
             raise PrepareError("invalid_mount", "Workspace mount duplicates a reserved directory")
-        if any(overlaps(source, Path(os.path.realpath(root))) for root in SYSTEM_ROOTS):
-            raise PrepareError("invalid_mount", "Approved mount overlaps the runtime")
+        if not target.exists():
+            raise PrepareError("invalid_mount", "Workspace mount target is missing: " + str(target), str(target))
         targets.add(str(target))
         folded.add(str(target).casefold())
-        sources.setdefault(source, set()).add(str(target))
-        mounts.append((target, source, entry["writable"]))
-    access = {}
-    for target, source, writable in mounts:
-        access[source] = access.get(source, False) or writable
-    writable_roots = [target for target, source, writable in mounts if writable]
-    readonly_roots = [target for target, source, writable in mounts if not writable]
-    if any(other == root or other.is_relative_to(root) for root in writable_roots for other in readonly_roots):
-        raise PrepareError("invalid_mount", "A writable workspace contains a read-only mount")
+        sources.add(source)
+        mounts.append((target, source, entry["writable"], protect))
     return sorted(mounts, key=lambda item: len(item[0].parts))
 
 
@@ -270,7 +205,7 @@ def request_environment(data):
             if not re.search(r"KEY|PASSWORD|SECRET|TOKEN", key, re.I)}
 
 
-def request_callback(data, args, environment):
+def request_callback(data, environment):
     callback = data.get("callback")
     if callback is None:
         return
@@ -287,10 +222,57 @@ def request_callback(data, args, environment):
             raise OSError("not a socket")
     except OSError as failure:
         raise PrepareError("callback_unavailable", "Card callback socket is unavailable", name) from failure
-    directory = os.path.dirname(name)
-    args.extend(("--dir", "/run", "--dir", CARD_SOCKET, "--ro-bind", directory, CARD_SOCKET))
-    environment["REDUCTION_CARD_SOCKET"] = CARD_SOCKET + "/" + os.path.basename(name)
+    environment["REDUCTION_CARD_SOCKET"] = name
     environment["REDUCTION_CARD_TOKEN"] = token
+
+
+def scratch_path(data, mounts):
+    raw = data.get("scratch")
+    if raw is None:
+        return None, None
+    if type(raw) is not str or not raw.startswith("/"):
+        raise field("scratch", "must be an absolute path")
+    if any(ord(character) < 0x20 or ord(character) == 0x7f for character in raw):
+        raise field("scratch", "contains a control character")
+    requested = Path(raw)
+    if ".." in requested.parts or "." in raw.split("/"):
+        raise field("scratch", "is not a normalized path")
+    containing = [(target, source) for target, source, writable, _ in mounts
+                  if writable and (requested == source or requested.is_relative_to(source))]
+    if not containing:
+        raise PrepareError("invalid_request", "The command scratch folder is not writable", raw)
+    target, source = max(containing, key=lambda item: len(item[1].parts))
+    try:
+        resolved = requested.resolve(strict=False)
+    except OSError as failure:
+        raise PrepareError("invalid_request", "The command scratch folder is unavailable", raw) from failure
+    if resolved != source and not resolved.is_relative_to(source):
+        raise PrepareError("invalid_request", "The command scratch folder is not writable", raw)
+    try:
+        resolved.mkdir(parents=True, exist_ok=True)
+    except OSError as failure:
+        raise PrepareError("invalid_request", "The command scratch folder is unavailable", raw) from failure
+    if not resolved.is_dir():
+        raise PrepareError("invalid_request", "The command scratch folder is unavailable", raw)
+    return resolved, target / resolved.relative_to(source)
+
+
+def remove_path(path):
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def mask_accounts(args):
+    path = Path.home() / MCP_ACCOUNTS_NAME
+    if path.is_dir() and not path.is_symlink():
+        args.extend(("--tmpfs", str(path), "--remount-ro", str(path)))
+    elif path.exists():
+        args.extend(("--ro-bind", "/dev/null", str(path)))
 
 
 def prepare(data):
@@ -307,6 +289,9 @@ def prepare(data):
     argv = data.get("argv")
     if type(argv) is not list or not argv or any(type(item) is not str or not item for item in argv):
         raise field("argv", "must be a non-empty list of strings")
+    unrestricted = data.get("unrestricted", False)
+    if type(unrestricted) is not bool:
+        raise field("unrestricted", "must be a boolean")
     adopt_orphans()
     verify_scope()
     mounts = request_mounts(data)
@@ -314,71 +299,100 @@ def prepare(data):
     cwd = sandbox_path(cwd_raw, "cwd")
     chosen = deepest(cwd, mounts)
     if chosen is None:
-        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(cwd_raw))
-    cwd_mount, cwd_source, _ = chosen
+        raise PrepareError("folder_missing", "Workspace folder is no longer available: " + str(cwd_raw), str(cwd_raw))
+    cwd_mount, cwd_source, _, _ = chosen
     host_cwd = cwd_source / cwd.relative_to(cwd_mount)
     try:
         host_cwd = host_cwd.resolve(strict=True)
     except OSError as failure:
-        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(cwd_raw)) from failure
+        raise PrepareError("folder_missing", "Workspace folder is no longer available: " + str(cwd_raw), str(cwd_raw)) from failure
     if not host_cwd.is_dir():
-        raise PrepareError("directory_unavailable", "Sandbox directory unavailable", str(cwd_raw))
+        raise PrepareError("folder_missing", "Workspace folder is no longer available: " + str(cwd_raw), str(cwd_raw))
     excluded = data.get("excluded", [])
     if type(excluded) is not list:
         raise field("excluded", "must be a list")
 
     environment = request_environment(data)
-    descriptors = []
-    args = base_args()
-    add_system(args)
-    # A real-path mount under /tmp exposes its own folder writable, but the empty ancestor
-    # tree beside it must not become a writable stand-in for private host state. The top
-    # directory under /tmp becomes its own tmpfs, then read-only; the bind at the mount
-    # target is a submount and stays writable.
-    scaffolds = {Path("/tmp") / target.parts[2] for target, _, _ in mounts
-                 if str(target).startswith("/tmp/") and len(target.parts) > 3}
-    created = {"/", "/usr", "/tmp", "/dev", "/proc"}
-    for target, source, writable in mounts:
-        for parent in reversed(target.parents):
-            path = str(parent)
-            if path not in created and not any(path == str(other) or path.startswith(str(other) + "/")
-                                               for other, _, _ in mounts if other != target):
-                args.extend(("--tmpfs", path) if Path(path) in scaffolds else ("--dir", path))
-                created.add(path)
-        args.extend(("--bind" if writable else "--ro-bind", str(source), str(target)))
-        created.add(str(target))
-    for scaffold in sorted(scaffolds, key=lambda path: len(path.parts), reverse=True):
-        args.extend(("--remount-ro", str(scaffold)))
-    for raw in excluded:
-        target = sandbox_path(raw, "excluded")
-        chosen = deepest(target, mounts)
-        if chosen is None or target == chosen[0]:
-            raise PrepareError("invalid_exclusion", "Invalid workspace exclusion", str(raw))
-        host = chosen[1] / target.relative_to(chosen[0])
-        if host.is_dir():
-            args.extend(("--tmpfs", str(target), "--remount-ro", str(target)))
-        else:
-            args.extend(("--ro-bind", "/dev/null", str(target)))
+    scratch_host, scratch_sandbox = scratch_path(data, mounts)
+    home = str(scratch_sandbox) if scratch_sandbox is not None else "/tmp"
+    environment.setdefault("PATH", SHELL_PATH)
+    environment["HOME"] = home
+    environment["TMP"] = environment["TMPDIR"] = home
+    environment.setdefault("LANG", "C.UTF-8")
+    cleanup = []
     if "cli" in data:
         cli = data["cli"]
         if type(cli) is not str or not cli:
             raise field("cli", "must be the reduction CLI text")
-        fd = input_file("reduction-cli", cli)
-        descriptors.append(fd)
-        args.extend(("--dir", "/run/bin", "--perms", "0555", "--ro-bind-data", str(fd), "/run/bin/reduction"))
-        environment["PATH"] = "/run/bin:" + environment.get("PATH", SHELL_PATH)
-    request_callback(data, args, environment)
+        if scratch_host is None or scratch_sandbox is None:
+            raise PrepareError("invalid_request", "The reduction CLI needs a writable scratch")
+        bin_host = scratch_host / (".bin-" + str(os.getpid()))
+        bin_host.mkdir(parents=True, exist_ok=True)
+        program = bin_host / "reduction"
+        program.write_text(cli, encoding="utf-8")
+        program.chmod(0o755)
+        cleanup.append(bin_host)
+        environment["PATH"] = str(scratch_sandbox / bin_host.name) + ":" + environment["PATH"]
+    blocked = environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").split()
+    if any(not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", "..", "gh", "git", "lark-cli")
+           for name in blocked):
+        raise PrepareError("invalid_request", "Invalid blocked command name")
+    if blocked:
+        if scratch_host is None or scratch_sandbox is None:
+            raise PrepareError("invalid_request", "Blocked commands need a writable scratch")
+        shim_host = scratch_host / (".blocked-" + str(os.getpid()))
+        shim_host.mkdir(parents=True, exist_ok=True)
+        script = shim_host / "blocked-command"
+        script.write_text("#!/bin/sh\necho 'This command is blocked in this workspace.' >&2\nexit 1\n", encoding="utf-8")
+        script.chmod(0o555)
+        for name in sorted(set(blocked)):
+            os.symlink("blocked-command", shim_host / name)
+        cleanup.append(shim_host)
+        environment["PATH"] = str(scratch_sandbox / shim_host.name) + ":" + environment["PATH"]
+    request_callback(data, environment)
+
+    if unrestricted:
+        return {"argv": argv, "cwd": str(host_cwd), "env": environment, "timeout_ms": timeout_ms,
+                "descriptors": [], "cleanup": cleanup, "unrestricted": True}
+
+    args = base_args()
+    for target, source, writable, protect in mounts:
+        args.extend(("--bind" if writable else "--ro-bind", str(source), str(target)))
+        if writable and protect:
+            git_host = source / ".git"
+            if git_host.is_dir() and not git_host.is_symlink():
+                args.extend(("--bind", str(git_host), str(target / ".git")))
+    targets = {str(target) for target, _, _, _ in mounts}
+    for raw in excluded:
+        target = sandbox_path(raw, "excluded")
+        if str(target) in targets:
+            continue
+        chosen = deepest(target, mounts)
+        if chosen is None:
+            continue
+        mount_target, source, writable, _ = chosen
+        if not writable or target == mount_target:
+            continue
+        host = source / target.relative_to(mount_target)
+        if host.exists():
+            args.extend(("--ro-bind", str(host.resolve()), str(target)))
+        else:
+            args.extend(("--ro-bind", "/dev/null", str(target)))
+    mask_accounts(args)
     for key, value in environment.items():
         args.extend(("--setenv", key, value))
-    blocked_args(args, environment, descriptors)
     args.extend(("--chdir", str(cwd), "--remount-ro", "/", "--", *argv))
-    return args, timeout_ms, descriptors
+    return {"argv": args, "cwd": None, "env": None, "timeout_ms": timeout_ms,
+            "descriptors": [], "cleanup": cleanup, "unrestricted": False}
 
 
-def stop_tree(proc):
+def stop_tree(proc, include_root=False):
     # Signal the command tree below Bubblewrap first; signalling Bubblewrap itself would
     # tear down the namespace before a TERM handler inside the command could run.
-    for pid in reversed(tree(proc.pid)):
+    targets = list(reversed(tree(proc.pid)))
+    if include_root:
+        targets.insert(0, proc.pid)
+    for pid in targets:
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
@@ -423,7 +437,9 @@ def limit_resources(timeout_seconds):
         resource.setrlimit(limit, (value, value))
 
 
-def launch(args, timeout_ms, descriptors):
+def launch(prepared):
+    timeout_ms = prepared["timeout_ms"]
+    descriptors = prepared["descriptors"]
     timeout_seconds = (timeout_ms + HARD_GRACE_MS) // 1000
     limit_resources(timeout_seconds)
     stopping = {"signal": None}
@@ -434,39 +450,53 @@ def launch(args, timeout_ms, descriptors):
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
     try:
-        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, pass_fds=descriptors)
-    except OSError as failure:
-        raise PrepareError("runtime_unavailable", "Sandbox runtime is unavailable: " + str(failure)) from failure
-    for fd in descriptors:
-        os.close(fd)
-    deadline = time.monotonic() + (timeout_ms + HARD_GRACE_MS) / 1000
-    timed_out = False
-    while proc.poll() is None:
-        if stopping["signal"] is not None:
-            break
-        if time.monotonic() >= deadline:
-            timed_out = True
-            break
-        # The host stops a command by closing the request pipe (or signalling this process).
-        # Either one ends the command tree the same graceful way; there is no text receipt.
-        ready, _, _ = select.select([0], [], [], 0.05)
-        if ready and not os.read(0, 4096):
-            stopping["signal"] = signal.SIGTERM
-            break
-    if proc.poll() is None:
         try:
-            stop_tree(proc)
-        except RuntimeError:
-            # The command ran; this is not a prepare refusal. Host sees an unconfirmed exit.
-            return REFUSED_EXIT
-    else:
-        reap()
-    if timed_out:
-        return 124
-    if stopping["signal"] is not None:
-        return 128 + stopping["signal"]
-    code = proc.returncode
-    return code if code >= 0 else 128 - code
+            if prepared["unrestricted"]:
+                proc = subprocess.Popen(prepared["argv"], stdin=subprocess.DEVNULL,
+                                        cwd=prepared["cwd"], env=prepared["env"])
+            else:
+                proc = subprocess.Popen(prepared["argv"], stdin=subprocess.DEVNULL, pass_fds=descriptors)
+        except OSError as failure:
+            raise PrepareError("runtime_unavailable", "Sandbox runtime is unavailable: " + str(failure)) from failure
+        for fd in descriptors:
+            os.close(fd)
+        descriptors = []
+        deadline = time.monotonic() + (timeout_ms + HARD_GRACE_MS) / 1000
+        timed_out = False
+        while proc.poll() is None:
+            if stopping["signal"] is not None:
+                break
+            if time.monotonic() >= deadline:
+                timed_out = True
+                break
+            # The host stops a command by closing the request pipe (or signalling this process).
+            # Either one ends the command tree the same graceful way; there is no text receipt.
+            ready, _, _ = select.select([0], [], [], 0.05)
+            if ready and not os.read(0, 4096):
+                stopping["signal"] = signal.SIGTERM
+                break
+        if proc.poll() is None:
+            try:
+                stop_tree(proc, include_root=prepared["unrestricted"])
+            except RuntimeError:
+                # The command ran; this is not a prepare refusal. Host sees an unconfirmed exit.
+                return REFUSED_EXIT
+        else:
+            reap()
+        if timed_out:
+            return 124
+        if stopping["signal"] is not None:
+            return 128 + stopping["signal"]
+        code = proc.returncode
+        return code if code >= 0 else 128 - code
+    finally:
+        for fd in descriptors:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        for path in prepared["cleanup"]:
+            remove_path(path)
 
 
 def read_request():
@@ -482,8 +512,8 @@ def read_request():
 def main():
     try:
         data = read_request()
-        args, timeout_ms, descriptors = prepare(data)
-        return launch(args, timeout_ms, descriptors)
+        prepared = prepare(data)
+        return launch(prepared)
     except PrepareError as failure:
         record = {"stage": "prepare", "code": failure.code, "message": failure.message}
         if failure.path is not None:

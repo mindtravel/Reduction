@@ -116,7 +116,7 @@ export async function checkJointSync({adb, library, java, output, connection, li
     const desktopTitle = 'Desktop-' + example;
     const settings=JSON.parse(await host.call('loadSettings',[]));
     const {saveSettings}=require('../../support/desktop/settings-fixture.cjs');
-    assert(await saveSettings(host.call.bind(host),{...settings,agentDirectories:[{projectId:'joint-workspace',path:workspace,writable:false}]}));
+    assert(await saveSettings(host.call.bind(host),{...settings,agentDirectories:[{projectId:'joint-workspace',path:workspace,access:'read'}]}));
     assert(await hostCards(host).put(desktopTitle, 'fixture', '<p>from-desktop-' + example + '</p>'));
     assert(await host.call('attachCardFile', [desktopTitle,'desktop.bin',pcBytes.toString('base64')]));
     // Prime a desktop that still remembers the pre-uninstall installation.

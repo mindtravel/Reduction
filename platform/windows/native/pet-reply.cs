@@ -32,8 +32,17 @@ sealed class ReductionTextField : TextBox {
 // keyboard by appearing — only when clicked.
 class ReplyBox {
   const double ReplyCornerRadius = 12;
+  const double SubtitleHeight = 38;
+  const double SubtitleMaxWidthFraction = 0.6;
+  const byte SubtitleAlpha = 224;
+  const int GWL_EXSTYLE = -20;
+  const long WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x08000000;
+  const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
   [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
   [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+  [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+  [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
   public readonly Window Window = new Window();
   readonly TextBox text = new ReductionTextField();
   readonly Border card = new Border();
@@ -70,14 +79,13 @@ class ReplyBox {
   readonly ContextMenu actions = new ContextMenu();
   DateTime until = DateTime.MinValue;
   bool kept, setting;
-  double liveFloor;                                   // words still being heard, and the height they keep
   public Func<Point> Anchor;                                      // the point its bottom edge is centred on
   public Func<Rect> PetBounds;                                    // pet and work area share screen DIP coordinates
   public Func<Rect> WorkArea;
 
   public ReplyBox(string service, string profile) {
     cardPage = new Uri(new Uri(service), "/pet-reply.html");
-    Window.WindowStyle = WindowStyle.None; Window.Background = Brushes.Black;
+    Window.WindowStyle = WindowStyle.None; Window.Background = Brushes.Black; Window.AllowsTransparency = true;
     Window.Topmost = true; Window.ShowInTaskbar = false; Window.ShowActivated = false; Window.Title = "Reduction Reply";
     Window.ResizeMode = ResizeMode.NoResize; Window.SizeToContent = SizeToContent.Manual;
     Window.Width = 400; Window.Height = 64; Window.MaxWidth = 520;
@@ -175,6 +183,11 @@ class ReplyBox {
     return state == RenderState.Text || state == RenderState.Native || state == RenderState.Speech;
   }
 
+  // The bottom subtitle is the same window in its speaking states; no extra state is added.
+  static bool Speaking(RenderState state) {
+    return state == RenderState.Speech;
+  }
+
   // The transition table: visibility follows only from renderState (and the reply's own data).
   void SetRenderState(RenderState next) {
     renderState = next;
@@ -215,7 +228,7 @@ class ReplyBox {
     if (palette) {
       surface = new SolidColorBrush(nextSurface); ink = new SolidColorBrush(nextInk); border = new SolidColorBrush(nextBorder);
     }
-    Window.Background = surface; PaintNative(card); PaintNative(actions);
+    PaintNative(card); PaintNative(actions); PaintSurface();
     Color background = ((SolidColorBrush)surface).Color;
     cardView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(background.A, background.R, background.G, background.B);
     if (pageState == PageState.Ready && cardView.CoreWebView2 != null && renderState != RenderState.Hidden) {
@@ -281,12 +294,100 @@ class ReplyBox {
     return best;
   }
 
+  void PaintSurface() {
+    Color color = ((SolidColorBrush)surface).Color;
+    if (Speaking(renderState)) {
+      Window.Background = Brushes.Transparent;
+      card.Background = new SolidColorBrush(Color.FromArgb(SubtitleAlpha, color.R, color.G, color.B));
+    } else {
+      Window.Background = surface;
+      card.Background = surface;
+    }
+  }
+
+  void ApplyWindowMode(bool subtitle) {
+    var handle = new WindowInteropHelper(Window).Handle;
+    if (handle == IntPtr.Zero) return;
+    long ex = GetWindowLongPtr(handle, GWL_EXSTYLE).ToInt64();
+    long wanted = subtitle ? ex | (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)
+                           : ex & ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+    if (wanted != ex) {
+      SetWindowLongPtr(handle, GWL_EXSTYLE, new IntPtr(wanted));
+      SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+  }
+
+  static ScrollViewer FindScrollViewer(DependencyObject node) {
+    if (node == null) return null;
+    var view = node as ScrollViewer;
+    if (view != null) return view;
+    int count = VisualTreeHelper.GetChildrenCount(node);
+    for (int i = 0; i < count; i++) {
+      var found = FindScrollViewer(VisualTreeHelper.GetChild(node, i));
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  void ScrollTextToNewest() {
+    text.UpdateLayout();
+    var view = FindScrollViewer(text);
+    if (view != null) view.ScrollToHorizontalOffset(view.ScrollableWidth);
+    else text.ScrollToEnd();
+  }
+
+  public static Rect SubtitleBounds(Rect work, double width, double height) {
+    if (work.IsEmpty || work.Width <= 0 || work.Height <= 0) return Rect.Empty;
+    width = Math.Min(width, work.Width);
+    height = Math.Min(height, work.Height);
+    return new Rect(work.Left + (work.Width - width) / 2, work.Bottom - height, width, height);
+  }
+
   bool LayoutReply() {
     if (placing) return true;
     placing = true;
     try {
       Rect area = WorkArea == null ? SystemParameters.WorkArea : WorkArea();
       if (area.IsEmpty || area.Width <= 16 || area.Height <= 16) return false;
+      if (Speaking(renderState)) {
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.AcceptsReturn = false;
+        text.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        text.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        text.MaxWidth = Double.PositiveInfinity;
+        text.MaxHeight = Double.PositiveInfinity;
+        text.Height = SubtitleHeight - 14;
+        var subtitleMeasure = new TextBlock { Text = text.Text, TextWrapping = TextWrapping.NoWrap,
+          FontFamily = text.FontFamily, FontSize = text.FontSize, FontStyle = text.FontStyle,
+          FontWeight = text.FontWeight, Padding = text.Padding };
+        subtitleMeasure.Measure(new Size(Double.PositiveInfinity, Double.PositiveInfinity));
+        double contentWidth = Math.Ceiling(subtitleMeasure.DesiredSize.Width);
+        double maxWidth = Math.Max(1, area.Width * SubtitleMaxWidthFraction);
+        double width = Clamp(contentWidth + 24, Math.Min(72, maxWidth), maxWidth);
+        Rect subtitle = SubtitleBounds(area, width, SubtitleHeight);
+        if (subtitle.IsEmpty) return false;
+        text.Width = cardView.Width = Math.Max(1, subtitle.Width - 22);
+        cardView.Height = 1;
+        replyScroll.MaxHeight = 0;
+        Window.MaxWidth = Double.PositiveInfinity;
+        if (Math.Abs(Window.Width - subtitle.Width) > .1) Window.Width = subtitle.Width;
+        if (Math.Abs(Window.Height - subtitle.Height) > .1) Window.Height = subtitle.Height;
+        RoundWindow(subtitle.Width, subtitle.Height);
+        if (Double.IsNaN(Window.Left) || Math.Abs(Window.Left - subtitle.Left) > .1) Window.Left = subtitle.Left;
+        if (Double.IsNaN(Window.Top) || Math.Abs(Window.Top - subtitle.Top) > .1) Window.Top = subtitle.Top;
+        PaintSurface();
+        ApplyWindowMode(true);
+        return true;
+      }
+      text.TextWrapping = TextWrapping.Wrap;
+      text.AcceptsReturn = true;
+      text.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+      text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+      text.MaxWidth = 480;
+      text.Height = Double.NaN;
+      Window.MaxWidth = 520;
+      PaintSurface();
+      ApplyWindowMode(false);
       double wide = Math.Min(400, area.Width - 16), inner = Math.Max(1, wide - 22);
       // This measuring element is never collapsed, even while the link or CARD view is visible.
       var measure = new TextBlock { Text = text.Text, TextWrapping = TextWrapping.Wrap,
@@ -294,14 +395,6 @@ class ReplyBox {
         FontWeight = text.FontWeight, Padding = text.Padding };
       measure.Measure(new Size(inner, Double.PositiveInfinity));
       double bodyHeight = renderState == RenderState.Card ? renderedHeight : Math.Max(24, Math.Ceiling(measure.DesiredSize.Height));
-      if (renderState == RenderState.Speech) {
-        // Three lines are there from the first word; more text makes it taller, a rewrite never shorter.
-        if (liveFloor <= 0) {
-          measure.Text = "国\n国\n国"; measure.Measure(new Size(inner, Double.PositiveInfinity));
-          liveFloor = Math.Ceiling(measure.DesiredSize.Height);
-        }
-        liveFloor = bodyHeight = Math.Max(bodyHeight, liveFloor);
-      }
       double answerHeight = 0;
       if (replies.Visibility == Visibility.Visible) {
         replies.Measure(new Size(inner, Double.PositiveInfinity));
@@ -429,7 +522,7 @@ class ReplyBox {
   void BeginText(bool listening, bool withChoices) {
     detailId = null; replyCards = new object[0];
     version++; renderedHeight = 0;
-    liveFloor = 0; kept = false; asking = withChoices; speechFinal = false;
+    kept = false; asking = withChoices; speechFinal = false;
     answer.MaxLength = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
     options.Children.Clear(); answer.Clear();
@@ -457,7 +550,7 @@ class ReplyBox {
     }
     if (!LayoutReply()) return;
     if (!Window.IsVisible) { Window.Show(); Place(); }
-    text.ScrollToEnd();
+    ScrollTextToNewest();
   }
 
   public void LimitAnswer() { answer.MaxLength = 2000; }

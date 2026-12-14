@@ -102,6 +102,7 @@ val verifyHarnessReceipts by tasks.registering {
         for (args in listOf(
             listOf("dev/checks/app/desktop-superagent-host/card-delivery.mjs"),
             listOf("dev/checks/app/desktop-superagent-host/task-card-links.mjs"),
+            listOf("dev/checks/app/desktop-superagent-host/ticket-changes.mjs"),
             listOf("dev/checks/plugin/harness/superagent/request-correction.mjs")
         )) project.exec {
             workingDir(projectDir)

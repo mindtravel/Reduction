@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.integration
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
@@ -251,9 +253,9 @@ class SuperAgentWorkspaceCommandsTest {
         val beta=DesktopBetaWorkspace(data)
         beta.prepare(DesktopBetaWorkspace.ID,AppSettings())
         val settings=AppSettings(agentDirectories=listOf(
-            AgentDirectory(home.path,false,projectId="home"),
-            AgentDirectory(readOnly.path,false,projectId="read-only"),
-            AgentDirectory(writable.path,true,projectId="writable")))
+            AgentDirectory(home.path, WorkspacePermission.READ,projectId="home"),
+            AgentDirectory(readOnly.path, WorkspacePermission.READ,projectId="read-only"),
+            AgentDirectory(writable.path, WorkspacePermission.WRITE,projectId="writable")))
         val authorized=WorkspaceAccess.readAll(beta.effectiveSettings(settings)){File(it)}
         val execution=File(beta.stateDirectory,"work").apply{mkdirs()}
         val otherStaging=File(data,"native-runtime/command-staging/another-command/sentinel.txt").apply{parentFile.mkdirs();writeText("STAGING-SENTINEL")}

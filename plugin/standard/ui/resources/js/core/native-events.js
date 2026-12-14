@@ -13,6 +13,7 @@ export const events = {
     onStatus: ['string', 'string'],
     onReplyBegin: ['string', 'string'],
     onAgentReplyBegin: ['string'],
+    onMessageMerged: ['string', 'string'],
     onChatToken: ['string', 'string'],
     onToolStarted: ['string', 'string', 'string', 'string'],
     onToolFinished: ['string', 'string', 'long', 'boolean', 'string'],
@@ -45,6 +46,7 @@ export const events = {
     onPcInfo: ['string', 'string'],
     onPcStatus: ['string', 'string'],
     onPcError: ['string', 'string'],
+    onPointerHold: ['boolean'],
     onError: ['string', 'string'],
 };
 export function bindNativeEvents(handlers) {

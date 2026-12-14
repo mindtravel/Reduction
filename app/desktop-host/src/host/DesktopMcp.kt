@@ -29,11 +29,13 @@ internal class DesktopMcp(
     private val runScript: ((List<String>, File, Map<String, String>) -> Pair<Int, String>)? = null,
 ) {
     private var catalog: List<JSONObject> = emptyList()
-    @Volatile private var configuration: JSONObject = JSONObject().put("servers", JSONObject())
+    @Volatile internal var configuration: JSONObject = JSONObject().put("servers", JSONObject())
     private val ready = lazy {
         val target = requireNotNull(draft); Files.createDirectories(target.toPath())
         check(target.toPath().toRealPath() == target.toPath())
-        (sandbox!!() as WorkspaceDraftRegistrar).registerDraft(target)
+    }
+    val keys: McpKeyStore? = accountRoot?.let { root ->
+        McpKeyStore(root) { if (sandbox != null) isolation(CancelSignal()) }
     }
     val accounts: McpAccounts? = if (home != null) McpAccounts(::accountState) else null
     private data class Run(val code: Int, val json: JSONObject?, val cancelled: Boolean, val timedOut: Boolean, val exited: Boolean)
@@ -42,10 +44,23 @@ internal class DesktopMcp(
         val id = plugin.optString("id"); val declaration = plugin.optJSONObject("mcpServer") ?: return null
         if (!id.startsWith("mcp-")) return null
         val server = JSONObject(declaration.toString()).put("id", id.removePrefix("mcp-"))
+        val directory = File(requireNotNull(accountRoot), id.removePrefix("mcp-"))
         declaration.optJSONObject("account")?.let { account ->
-            val directory = File(requireNotNull(accountRoot), id.removePrefix("mcp-")); val resolved = JSONObject(account.toString()).put("dir", directory.path)
+            val resolved = JSONObject(account.toString()).put("dir", directory.path)
             account.optJSONObject("files")?.let { files -> val paths = JSONObject(); for (key in files.keys()) paths.put(key, File(directory, files.getString(key)).path); resolved.put("files", paths) }
             server.put("account", resolved)
+        }
+        declaration.optJSONObject("key")?.let { key ->
+            val header = key.optString("header").trim()
+            val environment = key.optString("environment").trim()
+            val format = key.optString("format")
+            require(header.isNotEmpty() != environment.isNotEmpty()) {
+                "服务密钥声明只能选择请求头或环境变量之一：$id"
+            }
+            if (header.isNotEmpty()) require(format.contains("{key}")) {
+                "服务密钥请求头缺少格式占位符：$id"
+            }
+            server.put("key", JSONObject(key.toString()).put("path", File(directory, McpKeyStore.FILE).path))
         }
         declaration.optJSONArray("assets")?.let { assets ->
             val resolved = JSONObject()
@@ -59,6 +74,39 @@ internal class DesktopMcp(
         return JSONObject().put("home", home!!.path)
             .put("probe", JSONObject().put("path", File(requireNotNull(accountRoot), "probe").path).put("value", PROBE_VALUE))
             .put("servers", servers)
+    }
+    private fun keyRequired(plugin: JSONObject): Boolean =
+        plugin.optJSONObject("mcpServer")?.optJSONObject("key") != null
+    fun keyState(plugin: JSONObject): String = when {
+        !keyRequired(plugin) -> ""
+        keyConfigured(plugin.optString("id").removePrefix("mcp-")) -> "configured"
+        else -> "required"
+    }
+    fun ready(plugin: JSONObject): Boolean = keyState(plugin) != "required"
+    fun keyConfigured(server: String): Boolean = keys?.configured(server) == true
+    fun saveKey(server: String, value: String) { requireNotNull(keys) { "插件密钥不可用" }.save(server, value) }
+    fun clearKey(server: String) { requireNotNull(keys) { "插件密钥不可用" }.clear(server) }
+    fun key(input: JSONObject): JSONObject {
+        val id = input.getString("id")
+        val plugin = requireNotNull(catalog.firstOrNull { it.optString("id") == id && it.has("mcp") }) { "未知插件" }
+        require(installed(id.removePrefix("mcp-"))) { "插件尚未安装：$id" }
+        require(keyRequired(plugin)) { "插件不需要密钥：$id" }
+        val server = id.removePrefix("mcp-")
+        when (val action = input.getString("action")) {
+            "save" -> {
+                require(input.keySet() == setOf("id", "action", "key")) { "请填写密钥" }
+                val value = input.getString("key")
+                require(value.isNotBlank()) { "请填写密钥" }
+                saveKey(server, value)
+            }
+            "clear" -> {
+                require(input.keySet() == setOf("id", "action")) { "清除密钥参数无效" }
+                clearKey(server)
+            }
+            else -> error("不支持的操作：$action")
+        }
+        accounts?.invalidate(server)
+        return JSONObject().put("configured", keyConfigured(server))
     }
     fun installed(server: String): Boolean {
         val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }?.optJSONObject("mcpServer") ?: return false
@@ -97,15 +145,20 @@ internal class DesktopMcp(
             val bytes = DesktopMcp::class.java.getResourceAsStream("/mcp/$relative")?.use { it.readBytes() } ?: throw McpInstallFailure("安装程序缺少文件：$relative")
             val target = File(root, relative); target.parentFile?.mkdirs(); Files.write(target.toPath(), bytes)
         }
-        val folders = catalog.filter { item -> item.optString("id").startsWith("mcp-") && item.optJSONObject("mcpServer")?.optJSONObject("account") != null }
-            .map { it.optString("id").removePrefix("mcp-") }.distinct().sorted().joinToString(",")
+        val folders = catalog.mapNotNull { item ->
+            val name = item.optString("id")
+            val declared = item.optJSONObject("mcpServer")
+            if (name.startsWith("mcp-") && declared != null &&
+                (declared.optJSONObject("account") != null || declared.optJSONObject("key") != null))
+                name.removePrefix("mcp-") else null
+        }.distinct().sorted().joinToString(",")
         val assets = JSONArray(); declaration.optJSONArray("assets")?.let { items -> for (index in 0 until items.length()) { val asset = items.getJSONObject(index)
             assets.put(JSONObject(asset.toString()).put("path", File(root, asset.getString("file")).path)) } }
         val manifest = File.createTempFile("reduction-mcp-install-", ".json")
         try {
             manifest.writeText(JSONObject().put("assets", assets).toString())
             val command = listOf(powershellPath(env), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", File(root, "install.ps1").path,
-                "-Home", root.path, "-AccountsRoot", requireNotNull(accountRoot).path, "-AccountFolders", folders, "-ProbePath", File(requireNotNull(accountRoot), "probe").path,
+                "-HomeDir", root.path, "-AccountsRoot", requireNotNull(accountRoot).path, "-AccountFolders", folders, "-ProbePath", File(requireNotNull(accountRoot), "probe").path,
                 "-ProbeValue", PROBE_VALUE, "-ManifestPath", manifest.path, "-Node", nodeExe.path)
             val (exitCode, output) = (runScript ?: ::powershell)(command, root, env)
             val json = runCatching { output.trim().lineSequence().lastOrNull { it.isNotBlank() }?.let(::JSONObject) }.getOrNull()
@@ -122,13 +175,13 @@ internal class DesktopMcp(
     fun tools(signal: CancelSignal, interactive: Boolean, guard: (ChatTool) -> ChatTool, permits: (String) -> Boolean): List<ChatTool> =
         catalog.filter { it.has("mcp") }.flatMap { plugin ->
             val id = plugin.optString("id")
-            if (!installed(id.removePrefix("mcp-"))) return@flatMap emptyList()
+            if (!installed(id.removePrefix("mcp-")) || !ready(plugin)) return@flatMap emptyList()
             val methods = plugin.optJSONObject("mcp") ?: return@flatMap emptyList()
             val names = plugin.getJSONArray("tools")
             (0 until names.length()).map { index -> val name = names.getString(index)
                 guard(tool(id.removePrefix("mcp-"), name, methods.getJSONObject(name), signal, interactive) { permits(name) }) }
         }
-    fun readGroups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) }
+    fun readGroups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
         .mapTo(linkedSetOf()) { ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.READ, it.optString("id").removePrefix("mcp-")) }
     fun closeAccounts() { accounts?.close() }
     fun localTurn() { accounts?.foreground() }
@@ -148,6 +201,9 @@ internal class DesktopMcp(
                     if (key in integers) { val value = raw.getInt(key); require(value > 0) { "参数超出范围：$key" }; input.put(key, value) }
                     else { val value = raw.getString(key); require(value.isNotBlank() && value.length <= 2048); input.put(key, value) }
                 }
+                val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
+                if (declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null && !keyConfigured(server))
+                    throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
                 val manager = accounts ?: return deliver((query ?: ::readQuery)(server, method, input, signal))
                 val secured = requiresAccount(server); val generation = manager.generation(server)
                 fun checkAccess() { signal.ensureActive(); if (!allowed() || generation != manager.generation(server)) throw ToolProblem("permission", "插件不可用或账号已改变") }
@@ -170,7 +226,7 @@ internal class DesktopMcp(
             catch(e){process.exitCode=['EPERM','EACCES'].includes(e.code)?0:2}"""
         val runner = WorkspaceProcessRunner(sandbox!!(), {}); val target = requireNotNull(draft)
         val result = try {
-            runner.executeShell("mcp-probe", listOf(WorkspaceMountRequest("/workspace", target, true)), emptyList(),
+            runner.executeShell("mcp-probe", listOf(WorkspaceMountRequest(target.path, target, true)), emptyList(),
                 sandbox!!().commandDirectory(target), listOf(node().path, "-e", code, probe.path), emptyMap(),
                 signal, 30, null, null, { signal.ensureActive() }, null)
         } catch (_: WorkspaceCommandCancelled) { throw ToolProblem("unavailable", "账号检查已取消") }
@@ -212,7 +268,7 @@ internal class DesktopMcp(
         val code = """fetch(process.env.REDUCTION_CARD_URL,{method:'POST',redirect:'error',body:JSON.stringify({token:process.env.REDUCTION_CARD_TOKEN})}).then(r=>r.json()).then(r=>{if(!r.ok)process.exitCode=1})"""
         val runner = WorkspaceProcessRunner(sandbox!!(), {})
         val command = try {
-            runner.executeShell("mcp-query", listOf(WorkspaceMountRequest("/workspace", target, true)), emptyList(),
+            runner.executeShell("mcp-query", listOf(WorkspaceMountRequest(target.path, target, true)), emptyList(),
                 sandbox!!().commandDirectory(target), listOf(node().path, "-e", code), emptyMap(), signal, 45, null, channel, ::active, null)
         } catch (cancelled: WorkspaceCommandCancelled) {
             signal.ensureActive(); if (cancelled.result.timedOut) throw ToolProblem("unavailable", "插件查询超时，请检查连接")
@@ -236,6 +292,7 @@ internal class DesktopMcp(
         }
         return when (json?.optString("code")) {
             "M03" -> throw ToolProblem("permission", "当前工作区未授权该工具")
+            "M06" -> throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
             "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
             else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
         }

@@ -61,7 +61,7 @@ async function run() {
   }
   function worker(input) {
     const names=(input.tools||[]).map(tool=>tool.name);
-    if(!names.includes('calculator'))return message('Synthetic notification received.');
+    if(!names.includes('shell'))return message('Synthetic notification received.');
     if(!attempt.started){
       attempt.started=true;step('HC01','Running');
       if(attempt.kind==='productive') {
@@ -95,7 +95,7 @@ async function run() {
     }
     if(attempt.kind==='protocol'){
       attempt.sentInvalidBatch=true;
-      return Array.from({length:33},(_,i)=>call(input,'calculator',{expression:'1+1'},'oversize-'+i));
+      return Array.from({length:33},(_,i)=>call(input,'shell',{command:'printf x'},'oversize-'+i));
     }
     if(attempt.kind==='transport')return null;
     if(attempt.kind==='repair') {
@@ -113,7 +113,7 @@ async function run() {
         const boundary=(attempt.actions.length+1)*3;
         assert(attempt.failed<boundary,'Missing Chief supervision before another worker request');
         attempt.failed++;
-        return call(input,'calculator',{expression:'('},'failed-'+attempt.failed);
+        return call(input,'shell',{command:'exit 1'},'failed-'+attempt.failed);
       }
       if(attempt.kind==='uncertain') {
         if(!attempt.repeatedEffect) {
@@ -126,12 +126,12 @@ async function run() {
         return message('The existing-operation receipt refused replay; the original effect remains unchanged.');
       }
       assert.equal(attempt.kind,'continue');
-      if(attempt.after++<2)return call(input,'calculator',{expression:'30+7'},'after-chief-'+attempt.after);
+      if(attempt.after++<2)return call(input,'shell',{command:'printf 37'},'after-chief-'+attempt.after);
       return message(delivery);
     }
     if(attempt.before<(attempt.kind==='productive'?30:40)) {
       attempt.before++;
-      return call(input,'calculator',{expression:attempt.before+'+101'},'pre-'+attempt.before);
+      return call(input,'shell',{command:'printf '+attempt.before},'pre-'+attempt.before);
     }
     if(['user-cancel','revoke'].includes(attempt.kind))return 'WAIT';
     if(attempt.pageRequests<attempt.readTarget) {
@@ -143,7 +143,7 @@ async function run() {
     assert(text.includes(pageMarker));
     if(attempt.after<10) {
       attempt.after++;
-      return call(input,'calculator',{expression:attempt.after+'+201'},'post-'+attempt.after);
+      return call(input,'shell',{command:'printf '+attempt.after},'post-'+attempt.after);
     }
     assert(receipts.some(row=>row.call_id==='pre-30')&&receipts.some(row=>row.call_id==='post-10'));
     return message(delivery);
@@ -304,8 +304,8 @@ async function run() {
     host=await open(profile,undefined,env);
     await savedApi.saveLocalApi(host.post.bind(host),'dot','http://127.0.0.1:'+api.address().port+'/v1/responses');
     settings=JSON.parse(await host.call('loadSettings',[]));
-    settings.autoSpeak=false;settings.calculatorEnabled=true;settings.opencodeEnabled=true;
-    settings.agentDirectories=[{projectId:'alpha',path:workspace,writable:false}];
+    settings.autoSpeak=false;settings.opencodeEnabled=true;
+    settings.agentDirectories=[{projectId:'alpha',path:workspace,access:'read'}];
     for(const row of Object.values(settings.roleModels))row.plugin='dot-astra';
     assert(await saveSettings(host.call.bind(host),settings));
     for(const kind of ['productive','continue','pause','stop','repair','uncertain','protocol','transport','user-cancel','revoke'])await verify(kind);
