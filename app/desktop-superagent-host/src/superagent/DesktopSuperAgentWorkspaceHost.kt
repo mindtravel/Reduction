@@ -71,7 +71,7 @@ class DesktopSuperAgentWorkspaceHost(
         binding, storage.repository::current, storage.toolFactory, authority.grants, storage.originals, execution.protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, tools.orchestration, diagnostics.span,
         storage.cardId, storage.missingCardDelivery, authority.ticketGrant,
-        ticketWorkspaces = authority.ticketWorkspaces,
+        ticketWorkspaces = authority.ticketWorkspaces, ticketDeliverables = authority.ticketDeliverables,
     )
     private val platform get() = execution.platform
     private val io get() = execution.io
@@ -195,6 +195,7 @@ class DesktopSuperAgentWorkspaceHost(
         (execution.workerEnvironment+publicEnvironment(runtime,ticket).associate{it.key to it.value}).filterKeys(::publicVariableName)
             .also { values->require(values.values.none{it.contains('\u0000')}) }
     override fun environment(ticket:Ticket)=environmentVariables(requireNotNull(owner) { "Workspace host has not been bound" },ticket)
+    override fun ticketDeliverables(ticket: Ticket): List<String> = authority.ticketDeliverables(ticket)
     override fun sourceLink(trigger: Trigger): CompletionStage<Map<String, String>> =
         CompletableFuture.completedFuture(emptyMap())
     override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =

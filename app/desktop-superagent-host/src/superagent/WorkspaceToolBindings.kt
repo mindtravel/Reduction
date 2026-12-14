@@ -73,11 +73,13 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal, ((Ticket, String) -> Unit)?) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val cardId: (String) -> String?,
-    private val missingCardDelivery: (List<Pair<String,Boolean>>, List<String>) -> String?,
+    private val missingCardDelivery: (List<String>, List<String>) -> String?,
     /** The persisted ticket authorization; null keeps the legacy workspace-only gate. */
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
     /** The ticket's workspace names; empty means the ticket named none. */
     private val ticketWorkspaces: (Ticket) -> List<String> = { emptyList() },
+    /** The deliverable kinds declared when the ticket was accepted. */
+    private val ticketDeliverables: (Ticket) -> List<String> = { emptyList() },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -123,22 +125,9 @@ internal class WorkspaceToolBindings(
             }, checkCards = { items ->
                 if (!main && initial != null) {
                     active()
-                    // Trigger.text may be a delegated brief. Only the original user message fixes the format.
-                    val origins = materialTriggers(runtime,info).filter { it.human }
-                    val requests = originalStore.transaction {
-                        check(libraryId.value == binding.libraryId)
-                        origins.map { trigger ->
-                            val id = trigger.meta["originMessageId"] as? String
-                            val original = id?.let { message(MessageId(it)) }
-                            val named = (trigger.meta["attachments"] as? List<*>).orEmpty()
-                            val deck = named.any { file ->
-                                val name = (file as? Map<*, *>)?.get("name") as? String
-                                name?.endsWith(".html",true)==true || name?.endsWith(".htm",true)==true
-                            }
-                            (original?.content ?: trigger.text) to deck
-                        }
+                    missingCardDelivery(ticketDeliverables(initial), items.mapNotNull { it.cardId })?.let {
+                        throw ReportDeliverables.Refused(it)
                     }
-                    missingCardDelivery(requests,items.mapNotNull { it.cardId })?.let { throw ReportDeliverables.Refused(it) }
                     active()
                 }
             }) { items ->

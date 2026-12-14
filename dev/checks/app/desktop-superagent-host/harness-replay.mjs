@@ -46,10 +46,10 @@ function replay(cwd,old) {
   checks.DR04=long.unchanged && long.explicitFailure && long.noRetry;
   checks.DR05=normal.saved;
   const cards=JSON.parse(delivery);
-  assert.deepEqual(cards.map(row=>row.event),['CEK01','CEK02','CEK03','CEK04','CEK09','CEK10']);
+  assert.deepEqual(cards.map(row=>row.event),['CEK01','CEK02','CEK03','CEK04','CEK05']);
   for(const row of cards){
     assert.notEqual(row.accepted,row.refused,'No conclusive report receipt for '+row.event);
-    checks[row.event]=row.event==='CEK04'?row.accepted:row.refused;
+    checks[row.event]=['CEK02','CEK03','CEK05'].includes(row.event)?row.accepted:row.refused;
   }
   assert.equal(build.status===0,Object.values(checks).every(Boolean),'Gradle and receipts disagree');
   return {checks,routing:rows,delivery:cards};

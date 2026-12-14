@@ -78,9 +78,18 @@ export function saveLayout(doc, ref, pages) {
   return details;
 }
 
+export function validRect(r) {
+  return Array.isArray(r) && r.length===4 && r.every(v=>Number.isFinite(v)&&Math.abs(v)<3) && r[2]>0 && r[3]>0;
+}
+
+export function validBlock(block) {
+  return Boolean(block) && typeof block.text==='string' && block.text.trim().length>0 &&
+    validRect(block.box) && Array.isArray(block.masks) && block.masks.every(validRect) &&
+    Number.isFinite(block.size) && block.size>0 && block.size<1;
+}
+
 export function readLayout(details, pageCount) {
   if (!details) return null;
-  const validRect = r => Array.isArray(r) && r.length===4 && r.every(v=>Number.isFinite(v)&&Math.abs(v)<3) && r[2]>0 && r[3]>0;
   try {
     const sections = details.querySelectorAll(':scope > section[data-pdf-page]');
     if (!sections.length) return null;
@@ -89,11 +98,12 @@ export function readLayout(details, pageCount) {
       const page = Number(section.dataset.pdfPage);
       if (!Number.isInteger(page) || page < 1 || page > pageCount || Object.hasOwn(pages, page - 1)) return null;
       pages[page - 1] = [...section.querySelectorAll(':scope > p[data-pdf-box]')].map(p=>{
-        const box=JSON.parse(p.dataset.pdfBox), masks=JSON.parse(p.dataset.pdfMasks), size=Number(p.dataset.pdfSize);
-        if (!validRect(box)||!Array.isArray(masks)||!masks.every(validRect)||!(size>0 && size<1)) throw Error();
-        return {box,masks,size,text:p.textContent};
+        const block={box:JSON.parse(p.dataset.pdfBox),masks:JSON.parse(p.dataset.pdfMasks),size:Number(p.dataset.pdfSize),text:p.textContent};
+        if (!validBlock(block)) throw Error();
+        return block;
       });
     }
+    for (let index = 0; index < pageCount; index++) if (pages[index] === undefined) return null;
     return pages;
   } catch { return null; }
 }

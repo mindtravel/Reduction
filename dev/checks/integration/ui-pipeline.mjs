@@ -159,7 +159,8 @@ const runners = {
     'dev/checks/plugin/standard/ui/startup-load.test.mjs',
     'dev/checks/plugin/standard/ui/pairing-qr-payload.test.mjs',
     'dev/checks/support/browser/card-write-fixture.test.mjs',
-    'plugin/standard/cards/format/test/js/standalone-renderer.test.mjs'], log),
+    'plugin/standard/cards/format/test/js/standalone-renderer.test.mjs',
+    'plugin/standard/cards/format/test/js/card-format.test.mjs'], log),
   'card-render-performance': async (evidence, log) => {
     await runNode(['dev/checks/plugin/standard/ui/card-render-performance-contract.mjs', evidence], log);
     const result = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));

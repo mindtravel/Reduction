@@ -116,10 +116,12 @@ test('the PDF picker reads modern versions and legacy images and embedded pages 
       const doc = new DOMParser().parseFromString('<img data-asset="a_m0123456789ab.pdf" alt="旧稿">' +
         group(modern, '原文') + group(modern, '同一原件') + '<img data-asset="a_' + 'e'.repeat(32) + '">' +
         '<card-private>' + group('0'.repeat(32), '私密版本') + '</card-private>' +
-        '<details><section data-pdf-page="2"><p data-pdf-box="[0,0,1,1]" data-pdf-masks="[]" data-pdf-size=".1">第二页</p></section></details>', 'text/html');
+        '<details><section data-pdf-page="1"></section><section data-pdf-page="2"><p data-pdf-box="[0,0,1,1]" data-pdf-masks="[]" data-pdf-size=".1">第二页</p></section></details>', 'text/html');
       const pages = readLayout(doc.querySelector('details'),2);
       if (readLayout(doc.querySelector('details'),1) !== null) throw Error('out-of-range translation page was accepted');
-      return {options:existingPdfAttachments(doc), first:pages[0]?.length || 0, second:pages[1][0].text};
+      const missing = new DOMParser().parseFromString('<details><section data-pdf-page="2"><p data-pdf-box="[0,0,1,1]" data-pdf-masks="[]" data-pdf-size=".1">第二页</p></section></details>', 'text/html');
+      if (readLayout(missing.querySelector('details'),2) !== null) throw Error('missing translation page was accepted');
+      return {options:existingPdfAttachments(doc), first:pages[0].length, second:pages[1][0].text};
     });
     assert.deepEqual(result, {options:[{reference:'m0123456789ab.pdf',label:'旧稿'},
       {reference:'f'.repeat(32),label:'报告 · 原文'}], first:0, second:'第二页'});

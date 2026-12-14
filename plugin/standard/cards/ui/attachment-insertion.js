@@ -2,6 +2,7 @@ import { callBridge } from '../../core/bridge.js';
 import { base64Of } from '../../core/pictures.js';
 import { attachmentReferences } from '../../../plugins/card/components.js';
 import { currentCardWriteScope } from './card-write.js';
+import { isSlideDocument } from './slide-format.js';
 
 // Each editor tab owns its undo history. sessionStorage keeps its staging log across a reload.
 const stagingPrefix = 'reduction.card.staged:';
@@ -128,7 +129,7 @@ export function componentForFile(file, bytes) {
   try {
     if (/\.html?$/i.test(file.name)) {
       const source=decodeAttachmentText(bytes);
-      if(source && /\bconst\s+slides\s*=\s*\[/.test(source)){
+      if(source && isSlideDocument(source)){
         const block=document.createElement('section');
         block.dataset.cardAttachmentBlock='';
         block.dataset.slides='';

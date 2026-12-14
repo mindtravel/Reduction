@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "slides": [
+    {"id":"SL01","valid":true,"html":"<script>const slides=[{\"draw\":\"node('内容',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'>内容</text></svg>\"]}</script>"},
+    {"id":"SL02","valid":true,"html":"<script>const slides=[{\"draw\":\"node('一',0,0)\"},{\"draw\":\"node('二',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'>一</text></svg>\",\"<svg><text data-slot='0'>二</text></svg>\"]}</script>"},
+    {"id":"SL03","valid":false,"html":"<script>const slides=[{\"draw\":\"node('内容',0,0)\"}];\n</script>"},
+    {"id":"SL04","valid":false,"html":"<script>const slides=[{\"draw\":\"node('内容',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='3'>内容</text></svg>\"]}</script>"},
+    {"id":"SL05","valid":false,"html":"<script>const slides=[{\"draw\":\"node('内容',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><g></g></svg>\"]}</script>"},
+    {"id":"SL06","valid":false,"html":"<script>const slides=[{\"draw\":\"node('一',0,0)\"},{\"draw\":\"node('二',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'>一</text></svg>\"]}</script>"},
+    {"id":"SL07","valid":false,"html":"<script>const slides=[];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[]}</script>"},
+    {"id":"SL08","valid":false,"html":"<script>const slides=[{\"draw\":\"node(' ',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'> </text></svg>\"]}</script>"},
+    {"id":"SL09","valid":false,"html":"<script>const slides=[{\"note\":\"没有画面\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='0'>内容</text></svg>\"]}</script>"},
+    {"id":"SL10","valid":false,"html":"<script>const slides=[{\"draw\":\"node('内容',0,0)\"}];\n</script><script type=\"application/json\" id=\"card-pages\">{\"drawings\":[\"<svg><text data-slot='x'>内容</text></svg>\"]}</script>"}
+  ],
+  "layout": [
+    {"id":"LY01","valid":true,"block":{"text":"译文","box":[0,0,0.5,0.5],"masks":[],"size":0.1}},
+    {"id":"LY02","valid":true,"block":{"text":"译文","box":[0.1,0.2,0.3,0.4],"masks":[[0.1,0.2,0.1,0.1]],"size":0.05}},
+    {"id":"LY03","valid":false,"block":{"text":"","box":[0,0,0.5,0.5],"masks":[],"size":0.1}},
+    {"id":"LY04","valid":false,"block":{"text":"译文","box":[0,0,0.5,0.5],"masks":[],"size":0}},
+    {"id":"LY05","valid":false,"block":{"text":"译文","box":[0,0,0.5,0.5],"masks":[],"size":1}},
+    {"id":"LY06","valid":false,"block":{"text":"译文","box":[0,0,0.5,0.5],"masks":[],"size":"0.1"}},
+    {"id":"LY07","valid":false,"block":{"text":"译文","box":[0,0,0.5],"masks":[],"size":0.1}},
+    {"id":"LY08","valid":false,"block":{"text":"译文","box":[0,0,0,0.5],"masks":[],"size":0.1}},
+    {"id":"LY09","valid":false,"block":{"text":"译文","box":[0,0,3,0.5],"masks":[],"size":0.1}},
+    {"id":"LY10","valid":false,"block":{"text":"译文","box":[0,0,0.5,0.5],"masks":[[0,0,0,0.1]],"size":0.1}}
+  ]
+}

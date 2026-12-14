@@ -13,7 +13,7 @@
     "test:web-assets": "node --test dev/build/assemble-web-assets.test.mjs",
     "test:pet-reply": "node platform/windows/pet-reply-theme.mjs",
     "test:card-directory": "node plugin/standard/ui/card-directory-folding.mjs",
-    "test:card-slides": "node plugin/standard/ui/slide-editing.mjs && node plugin/standard/ui/slide-viewer.mjs && node plugin/standard/ui/slide-card.mjs",
+    "test:card-slides": "node plugin/standard/ui/slide-editing.mjs && node plugin/standard/ui/slide-viewer.mjs && node plugin/standard/ui/slide-card.mjs && node --test ../../plugin/standard/cards/format/test/js/card-format.test.mjs",
     "test:arxiv-reading": "node plugin/standard/ui/arxiv-reading.mjs && node plugin/standard/ui/arxiv-reuse.mjs",
     "test:local-agent": "node plugin/tool/workspace/local-agent.mjs && node plugin/tool/workspace/local-agent-tool.mjs",
     "test:workspace-network": "node platform/wsl/workspace-network.mjs",
