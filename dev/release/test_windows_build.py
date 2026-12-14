@@ -15,12 +15,6 @@ def relay_payload(bundle, source_prefix="device/windows"):
         path = bundle / "shell" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"MZfixture" if name.endswith(".exe") else b"fixture")
-    for name in windows.SHELL_FILES:
-        if name.startswith("public-sync/"):
-            path = bundle / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(name.encode())
-            hashes[source_prefix + "/" + name] = windows.digest(path.read_bytes())
     return hashes
 
 
@@ -84,19 +78,15 @@ class WindowsBuildContract(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             distribution = root / "distribution"
-            (distribution / "relay/lib").mkdir(parents=True)
+            distribution.mkdir()
             entry = {"schema": 1,
-                     "desktop": {"mainClass": "fixture.DesktopKt", "jar": "desktop-host.jar", "lib": "lib"},
-                     "relaySupervisor": {"mainClass": "fixture.RelayKt", "jar": "relay-supervisor.jar",
-                                         "lib": "relay/lib"}}
+                     "desktop": {"mainClass": "fixture.DesktopKt", "jar": "desktop-host.jar", "lib": "lib"}}
             entry_file = distribution / "entry-points.json"
             entry_file.write_text(json.dumps(entry), encoding="utf-8")
-            (distribution / "relay/lib/relay-supervisor.jar").write_bytes(b"relay program")
             bundle = root / "bundle"
             bundle.mkdir()
             windows.stage_program_files(bundle, distribution)
             self.assertEqual(json.loads((bundle / "entry-points.json").read_text()), entry)
-            self.assertEqual((bundle / "relay/lib/relay-supervisor.jar").read_bytes(), b"relay program")
             entry_file.write_text('{"schema": 2}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Unsupported entry points"):
                 windows.stage_program_files(bundle, distribution)
@@ -168,34 +158,6 @@ class WindowsBuildContract(unittest.TestCase):
                     windows.seal_bundle(bundle)
                 (bundle / "shell/git/extra.txt").unlink()
                 with self.assertRaisesRegex(ValueError, "recovery helper"):
-                    windows.seal_bundle(bundle)
-
-    def test_relay_recovery_marker_requires_matching_deployment_files(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            bundle = root / "bundle"
-            (bundle / "lib").mkdir(parents=True)
-            (bundle / "release-id.txt").write_text("fixture")
-            helper = "device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt"
-            marker = root / helper
-            marker.parent.mkdir(parents=True)
-            marker.write_bytes(b"test source")
-            manifest = {helper: windows.digest(marker.read_bytes()), **relay_payload(bundle)}
-            content = "\n".join(f"{value}  {name}" for name, value in manifest.items()).encode()
-            with ZipFile(bundle / "lib/desktop.jar", "w") as jar:
-                jar.writestr("reduction-source-manifest.txt", content)
-                jar.writestr("reduction-source-version.txt", windows.digest(content))
-                jar.writestr("com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class", b"fixture")
-            with patch.object(windows, "REPO", root):
-                windows.seal_bundle(bundle)
-                self.assertEqual(json.loads((bundle / "release-manifest.json").read_text())["publicRelayRecovery"], 1)
-                owner = bundle / "public-sync/owner.ps1"
-                owner.unlink(missing_ok=True)
-                with self.assertRaisesRegex(ValueError, "Relay payload differs"):
-                    windows.seal_bundle(bundle)
-                owner.write_bytes(b"public-sync/owner.ps1")
-                (bundle / "public-sync/supervise.ps1").write_bytes(b"stale adapter")
-                with self.assertRaisesRegex(ValueError, "Relay payload differs"):
                     windows.seal_bundle(bundle)
 
     def test_seal_requires_the_fingerprinted_personal_recovery_helper(self):
@@ -320,7 +282,8 @@ class WindowsRecoverySourceContract(unittest.TestCase):
         (root / "platform/windows/build.gradle.kts").write_text("current checkout marker")
         content = b"recorded recovery helper\n"
         (root / source).write_bytes(content)
-        hashes = {source: windows.digest(content), **relay_payload(bundle, source_prefix)}
+        hashes = {source: windows.digest(content), source_prefix + "/build.gradle.kts": windows.digest(b"layout marker"),
+                  **relay_payload(bundle, source_prefix)}
         self.write_jar(bundle, hashes)
         return bundle, content, hashes
 
@@ -359,7 +322,6 @@ class WindowsRecoverySourceContract(unittest.TestCase):
                     windows.seal_bundle(bundle)
                 receipt = json.loads((bundle / "release-manifest.json").read_text())
                 self.assertEqual(receipt["personalLibraryRecovery"], 1)
-                self.assertEqual(receipt["publicRelayRecovery"], 1)
                 if prefix == "platform/windows":
                     self.assertEqual(receipt["sourceLayout"], "standard-v1")
                 else:
@@ -425,10 +387,17 @@ class WindowsRecoverySourceContract(unittest.TestCase):
                             invalid = dict(hashes)
                             invalid.pop(source)
                             if fault == "cross-layout":
-                                other = next(path for path, owner in self.SOURCES if owner != prefix)
+                                other = {
+                                    "platform/windows": "device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
+                                    "device/windows": "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
+                                    "desktop": "app/desktop-host/src/host/LibraryRecovery.kt",
+                                }[prefix]
+                                if not (root / other).exists():
+                                    (root / other).parent.mkdir(parents=True, exist_ok=True)
+                                    (root / other).write_bytes(b"unrecorded helper")
                                 invalid[other] = windows.digest((root / other).read_bytes())
                             self.write_jar(bundle, invalid)
-                            with self.assertRaisesRegex(ValueError, "recovery helper|Relay payload"):
+                            with self.assertRaisesRegex(ValueError, "recovery helper"):
                                 windows.seal_bundle(bundle)
                             self.assertEqual((bundle / "release-manifest.json").read_bytes(), receipt)
 

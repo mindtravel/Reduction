@@ -52,19 +52,6 @@
     ]
   },
   {
-    "id": "RELAY01",
-    "suite": "Interactive",
-    "function": "Invoke-RelayCheck",
-    "scripts": [
-      "dev/checks/platform/windows/windows-contracts.ps1",
-      "dev/checks/platform/windows/package-input.ps1",
-      "dev/checks/platform/windows/windows-relay-upgrade-contract.ps1",
-      "dev/checks/platform/windows/windows-relay-source-address.ps1",
-      "platform/windows/public-sync/*.ps1",
-      "platform/relay-supervisor/src/*.kt"
-    ]
-  },
-  {
     "id": "SHELL01",
     "suite": "Interactive",
     "function": "Invoke-ShellCheck",

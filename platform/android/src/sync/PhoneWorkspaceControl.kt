@@ -310,7 +310,7 @@ internal class PhoneWorkspaceControl(
         fun local() = AssistantTurnCapabilities(extensions = localTools(), workspaceTools = emptyList(), completeWorkspaceReply = { it })
         val generation = connectionGeneration(profile)
         fun connected() = generation >= 0 && connectionGeneration(profile) == generation && configuredProfile() == profile && pcGateway.isConnectedTo(profile)
-        if (profile.host.isBlank() || profile.user.isBlank() || !connected()) return local()
+        if ((profile != ComputerGateway.PROFILE && (profile.host.isBlank() || profile.user.isBlank())) || !connected()) return local()
         val hostKey = pcGateway.pairedHostKey(profile) ?: return local()
         val pair = library(profile,hostKey) ?: return local()
         val credential = pair.identity

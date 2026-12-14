@@ -101,7 +101,7 @@ class ModelSettingsSyncTest {
     private fun PersonalStore.status(role: String) = transaction { modelSettings.status(role) }
     private fun PersonalStore.encrypted() = transaction { meta(PersonalModelSettings.RECORD) }
     private fun assertSealed(packet: JSONObject) {
-        assertEquals(setOf("protocol", "nonce", "body"), packet.keys().asSequence().toSet())
+        assertEquals(setOf("protocol", "sequence", "nonce", "body"), packet.keys().asSequence().toSet())
         for (marker in listOf("private-key-", "api-endpoint-", "private-options-")) assertFalse(packet.toString().contains(marker))
     }
     private fun evidence(name: String, vararg events: Pair<String, String>) {
@@ -249,6 +249,7 @@ class ModelSettingsSyncTest {
         val legacyPeer = SealedPersonalExchange(old)
         val legacyPair = legacyPeer.saveDirectPairing(f.server.pairDirect(
             JSONObject().put("library", f.pc.libraryId.value).put("phone", f.peer)), f.pc.libraryId, f.peer) { true }
+        legacyPeer.copySequenceFloorFrom(f.server, legacyPair, "phone")
         val upgrade = assertThrows(ModelSettingsException::class.java) {
             legacyPeer.transfer(legacyPair, { true }) { packet, part -> f.server.acceptTransfer(packet, part).payload }
         }
@@ -290,6 +291,7 @@ class ModelSettingsSyncTest {
             f.pc.libraryId, f.peer) { true }
         // Keep the same authenticated phone identity but move beyond its previous sequence in this fixture.
         target.transaction { setMeta("sync.sent", f.pc.transaction { meta("sync.received") }) }
+        empty.copySequenceFloorFrom(f.server, pair, "phone")
         empty.transfer(pair, { true }) { packet, part -> f.server.acceptTransfer(packet, part).payload }
         roles.forEach { assertEquals(f.pc.read(it), target.read(it)) }
         assertNotEquals(f.pc.encrypted(), target.encrypted())

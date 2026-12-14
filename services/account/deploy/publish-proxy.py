@@ -1,4 +1,4 @@
-"""Publish account-service routes only. Download routes belong to dev/release."""
+"""Publish the relay service routes only. Download routes belong to dev/release."""
 import argparse
 import copy
 import json
@@ -18,7 +18,7 @@ site = "ai.7-sunday.com"
 config = Path("/etc/caddy/Caddyfile")
 lock = Path("/run/reduction-account-route.lock")
 local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-account_paths = ["/Reduction/account", "/Reduction/account/*"]
+account_paths = ["/Reduction/account", "/Reduction/account/*", "/Reduction/relay", "/Reduction/relay/*"]
 
 
 def check(value, message):
@@ -49,8 +49,8 @@ def account_remainder(data, source):
                 keep = []
                 for rule in item["routes"]:
                     match = rule.get("match")
-                    if match and len(match) == 1 and set(match[0]) == {"path"} and match[0]["path"] in (
-                            [account_paths[0]], [account_paths[1]]):
+                    if match and len(match) == 1 and set(match[0]) == {"path"} and any(
+                            match[0]["path"] == [path] for path in account_paths):
                         # An account publication may not introduce static downloads.
                         encoded = json.dumps(rule)
                         check('"file_server"' not in encoded, "Account routes cannot publish files")

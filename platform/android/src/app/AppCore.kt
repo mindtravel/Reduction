@@ -97,6 +97,8 @@ class AppCore private constructor(private val context: Context) {
         val config = File(context.filesDir,"config")
         com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(config)
         com.mindtravel.reduction.plugin.skill.PromptSources.configure(config)
+        for (name in listOf("cloud-pairing.v1", "account-session.v1")) File(context.noBackupFilesDir, name).delete()
+        context.deleteSharedPreferences("reduction-computer-transport")
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -145,10 +147,13 @@ class AppCore private constructor(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
+    private val sealedExchange = SealedPersonalExchange(personalStore)
     private val sshGateway: PcGateway = SshPcClient(context)
-    private val cloudComputer = com.mindtravel.reduction.platform.android.sync.CloudComputerGateway(
-        context, sshGateway, com.mindtravel.reduction.plugin.standard.settings.account.CloudPairingClient())
-    private val pcGateway: PcGateway = cloudComputer
+    private val relayClient = com.mindtravel.reduction.platform.android.sync.PhoneRelayClient()
+    private val computer = com.mindtravel.reduction.platform.android.sync.ComputerGateway(
+        sshGateway, relayClient, sealedExchange
+    ) { com.mindtravel.reduction.runtime.api.materials.BlobHash.of(sshGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value }
+    private val pcGateway: PcGateway = computer
     private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
     /** The author's private log: exchanges, the audio of each, and what the app did. */
     val diagnosticLog = startupPhase("diagnostics") {
@@ -167,7 +172,7 @@ class AppCore private constructor(private val context: Context) {
     val personalLog = com.mindtravel.reduction.logging.audit.PersonalLog(File(context.filesDir, "personal-log"))
 
     // ── models ──────────────────────────────────────────────────────────────
-    private fun AppSettings.pcProfile() = cloudComputer.profile(PcProfile(pcHost, pcPort, pcUser))
+    private fun AppSettings.pcProfile() = computer.profile(PcProfile(pcHost, pcPort, pcUser))
 
     private val modelHttp = com.mindtravel.reduction.runtime.http.ModelHttp(
         baseUrl = com.mindtravel.reduction.runtime.api.settings.ModelPlugins.defaultBase("deepseek"),
@@ -294,7 +299,7 @@ class AppCore private constructor(private val context: Context) {
 
     fun taskRead(id:String, operation:String, raw:String) {
         val change = when (operation) {
-            "join-cloud-pairing", "join-tailscale" -> pc.beginConnectionChange()
+            "join-relay", "join-tailscale" -> pc.beginConnectionChange()
             else -> null
         }
         scope.launch(Dispatchers.IO) {
@@ -303,7 +308,7 @@ class AppCore private constructor(private val context: Context) {
                     pc.changeConnection(change) { signal, current ->
                         val args = org.json.JSONObject(raw)
                         when (operation) {
-                            "join-cloud-pairing" -> {
+                            "join-relay" -> {
                                 phoneSync.joinCloud(args.getString("code"), stillCurrent = current, cancellation = signal)
                                 pc.profileChanged()
                             }
@@ -322,7 +327,6 @@ class AppCore private constructor(private val context: Context) {
                                     phoneSync.joinWithCode(args.getString("code"), sshRoute = profile,
                                         stillCurrent = current, cancellation = signal)
                                     settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
-                                    cloudComputer.selectSsh()
                                     pc.profileChanged()
                                 } catch (failure: Exception) {
                                     runCatching { pcGateway.close() }
@@ -475,13 +479,12 @@ class AppCore private constructor(private val context: Context) {
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
         configuredProfile = { settingsRepository.load().pcProfile() },
-        cloudSelected = { cloudComputer.isCloudSelected }
+        cloudSelected = { settingsRepository.load().pcProfile() == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE }
     )
 
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
     val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)
-    private val sealedExchange = SealedPersonalExchange(personalStore)
     private val workspaceControl: PhoneWorkspaceControl = PhoneWorkspaceControl(
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
         File(context.filesDir,"workspace-questions"),
@@ -503,7 +506,8 @@ class AppCore private constructor(private val context: Context) {
             }
         }
     )
-    val updateSource = PairedUpdateSource(pcGateway, workspaceControl.endpoints) { settingsRepository.load().pcProfile() }
+    val updateSource = PairedUpdateSource(pcGateway, workspaceControl.endpoints,
+        { settingsRepository.load().pcProfile() }, computer::currentPairing)
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
         onApplied = { result ->
@@ -520,17 +524,10 @@ class AppCore private constructor(private val context: Context) {
         onLibraryStateChanged = {
             ui.onPcLibraryState()
         },
-        cloudComputer = cloudComputer,
         onLibraryProgressChanged = ui::onPcLibraryState,
-        endpoints = workspaceControl.endpoints
+        endpoints = workspaceControl.endpoints,
+        computer = computer
     )
-
-    fun refreshAccountComputer() {
-        if (cloudComputer.isCloudSelected) {
-            pc.connectSaved()
-            phoneSync.changed()
-        }
-    }
 
     fun connectSavedComputer() {
         pc.connectSaved()

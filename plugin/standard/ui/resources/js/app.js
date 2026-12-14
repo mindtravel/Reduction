@@ -179,7 +179,7 @@ window.Native = bindNativeEvents({
     const connection = pc.refreshLibraryState(state);
     if (document.documentElement.classList.contains('desktop-client') ||
         connection === lastPcWorkspaceConnection ||
-        ['connecting', 'checking', 'account-connecting', 'account-retry'].includes(connection)) return;
+        ['connecting', 'checking'].includes(connection)) return;
     lastPcWorkspaceConnection = connection;
     window.dispatchEvent(new Event('reduction-phone-workspace-access-changed'));
   },

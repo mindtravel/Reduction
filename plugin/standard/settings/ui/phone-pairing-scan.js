@@ -17,7 +17,7 @@ export function mountPhonePairingScan(form, input, submit, status, onOffer) {
       if (submit.disabled) return;
       const offer = reply.transport === 'tailscale' && reply.route?.transport === 'tailscale' ?
         {code: reply.code, transport: 'tailscale', route: reply.route} :
-        {code: reply.code, transport: 'cloud'};
+        {code: reply.code, transport: 'relay'};
       try {
         await onOffer?.(offer);
       } catch (error) {

@@ -41,14 +41,6 @@ class WindowsReceiptTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Incomplete"):
                     verify(receipts)
 
-    def test_relay_owner_contract_cannot_be_skipped(self):
-        receipts = self.receipts()
-        interactive = next(receipt for receipt in receipts if receipt["suite"] == "Interactive")
-        interactive["checks"] = [check for check in interactive["checks"] if check != "RELAY01"]
-        with self.assertRaisesRegex(ValueError, "Incomplete"):
-            verify(receipts)
-
-
 class LegacyWindowsSealTest(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()

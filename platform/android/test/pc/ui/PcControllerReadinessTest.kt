@@ -138,7 +138,7 @@ class PcControllerReadinessTest {
             f.controller.connect()
             f.awaitState("unavailable")
             assertFalse(f.controller.isConnected())
-            assertEquals("cloud", JSONObject(f.controller.statusJson()).getString("transport"))
+            assertEquals("relay", JSONObject(f.controller.statusJson()).getString("transport"))
             assertFalse(JSONObject(f.controller.statusJson()).getBoolean("sshConnected"))
         }
     }
@@ -366,7 +366,7 @@ class PcControllerReadinessTest {
             f.controller.connect(); probe.awaitEntered(); f.observe("PC01")
             probe.finish(f, "connected"); f.observe("PC02")
             val status = JSONObject(f.controller.statusJson())
-            assertEquals("cloud", status.getString("transport"))
+            assertEquals("relay", status.getString("transport"))
             assertFalse(status.getBoolean("sshConnected"))
             f.controller.close(); f.observe("PC11")
             f.saveScenario("account-verified")

@@ -13,7 +13,7 @@ flowchart LR
   class K main;
 ```
 
-状态：**设计稿，尚未实现，未随 1.0.186 发出**。它把现在的三套连法（局域网/Tailscale 直连、云配对、账号登录）收成一套，并去掉账号。
+状态：**已按本设计实现**。它把原来的三套连法（局域网/Tailscale 直连、云配对、账号登录）收成一套，并去掉账号。
 
 ## 现在哪里不对
 
@@ -80,13 +80,15 @@ stateDiagram-v2
   state "电脑有新版" as Offered
   state "清单已验签" as Trusted
   state "已取得字节" as Fetched
+  state "已交给更新状态机" as Handed
   [*] --> Offered
   Offered --> Trusted: UR01 手机取到清单并验签通过
   Offered --> Offered: UR02 签名不对，丢弃
   Trusted --> Fetched: UR03 分段取文件，可续传
   Trusted --> Trusted: UR04 中断，保留已下载部分
   Fetched --> Offered: UR05 校验和与已签清单不符，丢弃
-  Fetched --> [*]: UR06 交给更新状态机
+  Fetched --> Handed: UR06 交给更新状态机
+  Handed --> [*]
 ```
 
 | 边 | 能区分结果的证据 |
@@ -129,3 +131,144 @@ stateDiagram-v2
 - 更新清单的签名覆盖全部字段，包括每个文件的名字、大小和校验和。
 - 转发文件用流式与分段，单次请求有大小上限，整体靠多次带偏移的请求完成；服务器的读写超时按块计。
 - 桌面后端对转接来的请求与本机回环来的请求使用同一套处理代码，只有“请求从哪来、凭证是否通过”不同。
+
+## 隧道保持与重连
+
+电脑的后台线程自己保持一条通往服务器的小隧道。手机请求从服务器沿这条隧道送到电脑，电脑用同一套处理代码回答后原路送回；隧道断了，电脑自己重新连上，手机请求在服务器得到明确的“电脑不可用”。
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "未连接" as Offline
+  state "连接中" as Connecting
+  state "隧道在线" as Online
+  state "等待重连" as Reconnecting
+  state "已关闭" as Closed
+  [*] --> Offline
+  Offline --> Connecting: TN01 桌面启动并读取转接配置
+  Connecting --> Online: TN02 握手成功且桌面身份通过
+  Connecting --> Reconnecting: TN03 握手失败、被拒绝或超时
+  Online --> Reconnecting: TN04 连接断开或服务器重启
+  Reconnecting --> Connecting: TN05 到达退避时间
+  Online --> Closed: TN06 用户退出桌面程序
+  Connecting --> Closed: TN07 连接中用户退出桌面程序
+  Reconnecting --> Closed: TN08 等待重连时用户退出桌面程序
+  Closed --> [*]
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| TN01 | 配置存在时桌面发起一次出站连接；没有配置时保持未连接且不启动后台线程 |
+| TN02 | 服务器健康检查后能通过隧道把健康请求送到桌面并收到个人库库标识 |
+| TN03 | 旧版本或错误凭据的连接在握手时被拒，桌面按有上限的退避重连，不把手机请求送进隧道 |
+| TN04 | 服务器关闭连接后，桌面在下一个重连窗口内建立新连接；期间手机请求得到 503，未到达桌面 |
+| TN05 | 重连使用递增且封顶的等待，成功后等待重置；所有等待受关闭信号打断 |
+| TN06 | 在线时桌面关闭后不再重连，未完成的请求立即失败而不是挂起 |
+| TN07 | 握手期间关闭会取消这次握手并且不再重连 |
+| TN08 | 等待重连期间关闭会取消定时等待并且不再建立新连接 |
+
+## 手机直连和转接切换
+
+手机只有一个「电脑连接」。二维码带 Tailscale 路由时先走直连 SSH，直连不可用再走转接；只有连接码时直接走转接。两条路传的是同一套签名清单、密封包和递增序号，对上层是同一个接口。
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "未连接" as Offline
+  state "直连中" as Direct
+  state "转接中" as Relay
+  state "切换检查" as Checking
+  [*] --> Offline
+  Offline --> Direct: DT01 配置了直连路由且 SSH 已核对并通过
+  Offline --> Relay: DT02 扫码只提供连接码或没有直连路由
+  Direct --> Checking: DT03 直连请求中断
+  Checking --> Relay: DT04 已持有配对密钥时转接接管同一个密封请求
+  Relay --> Checking: DT05 转接不可用或凭证被撤销
+  Relay --> Direct: DT06 直连恢复可用
+  Direct --> Direct: DT08 同一个密封请求经直连完成
+  Relay --> Relay: DT09 同一个密封请求经转接完成
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| DT01 | 使用已核对指纹的 SSH 会话读健康和交换密封包 |
+| DT02 | 手机只用连接码向服务器核对连接码并取得回复，记录里没有 SSH 请求 |
+| DT03 | 直连命令记录到传输失败，业务结果尚未提交 |
+| DT04 | 紧随直连失败的同一个密封请求经服务器到达电脑，业务结果相同 |
+| DT05 | 撤销后转接请求在服务器返回未认证，电脑没有收到该请求 |
+| DT06 | 直连恢复后下一次请求重新使用 SSH，转接记录不增加 |
+| DT08 | 直连成功的回执来自已核对 SSH 会话，没有服务器请求 |
+| DT09 | 转接成功的回执来自服务器转接，请求和回执都是同一套密封包 |
+
+## 换装步骤
+
+不做新旧兼容：电脑、服务器、手机三处一起换，换完重新扫一次码。以下是操作者在自己的电脑、服务器和手机上执行的步骤；集成前先在隔离环境演练同样的备份和验证。
+
+### 1. 先换电脑（先备份）
+
+备份现有安装目录和配置目录，保留原来的 `installation.json`、`public-sync.json`、`public-sync/` 目录和旧的 `%LOCALAPPDATA%\Reduction\public-sync`。在原位置保留一份带时间戳的目录副本。
+
+用新包执行升级安装（与平时一致，安装器只复制已经封存的字节）：
+
+~~~powershell
+.\install-package.ps1 -InstallDir "$env:LOCALAPPDATA\Reduction" -BackupOnly
+~~~
+
+按 `installation.json` 的 BackendPort 和服务器地址，在配置目录写入新的 `relay-client.json`（权限只给当前用户）：
+
+~~~json
+{"url":"https://ai.7-sunday.com/Reduction/relay","tokenFile":"C:\\path\\to\\private\\desktop-relay.token"}
+~~~
+
+`desktop-relay.token` 是服务端和桌面共享的 64 位十六进制随机数，文件只允许当前用户读取。启动新版桌面，确认日志出现桌面已启动且旧计划任务 `Reduction-PublicPhoneSync-*` 不再运行；确认旧的 `public-sync/` 脚本已随新版移除，并删除旧计划任务（删除前已在备份里）：
+
+~~~powershell
+Get-ScheduledTask -TaskName 'Reduction-PublicPhoneSync-*' -ErrorAction SilentlyContinue |
+  Unregister-ScheduledTask -Confirm:$false
+Remove-Item "$env:LOCALAPPDATA\Reduction\public-sync" -Recurse -Force -ErrorAction SilentlyContinue
+~~~
+验证：`GET http://127.0.0.1:<BackendPort>/personal/health` 返回 `personal-library-v3` 和同一个个人库标识；打开设置里的「手机委派授权」，生成一个连接码。
+
+若电脑启动失败：停止新进程，恢复备份的安装目录和配置目录，再按原安装器启动旧版。验证旧版启动后原来的卡片库可读。
+
+### 2. 再换服务器（先备份）
+
+在服务器上以管理员身份备份数据库、配置、凭据和旧二进制：
+
+~~~sh
+install -d -m 700 /var/backups/reduction-relay
+cp -a /var/lib/reduction-account/account.db /var/backups/reduction-relay/account.db.bak
+cp -a /etc/reduction-account /var/backups/reduction-relay/etc-reduction-account.bak
+cp -a /usr/local/libexec/reduction-account/account /var/backups/reduction-relay/account.bin.bak
+cp -a /etc/systemd/system/reduction-account.service /var/backups/reduction-relay/reduction-account.service.bak
+~~~
+
+在仓库根目录构建静态程序并核对健康检查与版本过旧答复（此时不覆盖正在运行的服务）：
+
+~~~sh
+cd services/account
+GOTOOLCHAIN=go1.26.11 go test ./...
+GOTOOLCHAIN=go1.26.11 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
+  go build -buildvcs=false -trimpath -o /tmp/reduction-relay .
+sha256sum /tmp/reduction-relay
+~~~
+
+停止服务，替换二进制，把 `/etc/reduction-account/sync.json` 改成只保留库标识和桌面凭据文件（字段 `library` 和 `tokenFile`，删除 `owner` 与 `port`），保留原桌面 token 文件和权限，再启动服务：
+
+~~~sh
+systemctl stop reduction-account.service
+install -o root -g root -m 755 /tmp/reduction-relay /usr/local/libexec/reduction-account/account
+systemctl start reduction-account.service
+curl -fsS http://127.0.0.1:18794/Reduction/relay/healthz
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18794/Reduction/account/api/session
+~~~
+
+预期 `healthz` 返回 `{"status":"ok"}`，旧接口返回 `426` 且响应包含 `client_version_too_old`；数据库里只保留允许的手机凭证摘要，不出现配对密钥明文。
+
+若服务没有通过健康检查：`systemctl stop`，恢复备份的二进制、`/etc/reduction-account` 和 `account.db`，`systemctl start` 后重新核对旧接口与桌面连接。
+
+### 3. 最后换手机并重新扫码
+
+先在电脑上确认新桌面已连上服务器隧道（隧道在线时手机健康检查能到达电脑）。把新封存的 APK 安装到手机（覆盖安装，保留原应用数据；不要卸载）；启动后旧令牌、`cloud-pairing.v1`、`account-session.v1` 和旧电脑连接选择会被删除。旧版客户端连新服务器只会收到“版本过旧，请同时升级电脑、服务器和手机上的 Reduction”。
+
+在手机的「电脑连接」扫描电脑生成的二维码；Tailscale 路由可用时先直连，否则走转接。验证：手机显示个人库已同步，卡片目录与电脑一致；电脑端「移除这台手机」后，手机上用旧连接发请求立刻在服务器被拒；在电脑上放置一版新的 Android 更新文件，手机检查更新能读到已签名清单并校验安装包。若扫码失败，在电脑上重新生成连接码；回退手机时恢复原 APK 和备份数据并不能绕过服务器版本检查，需三处一起回退到备份版本。

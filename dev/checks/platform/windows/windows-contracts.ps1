@@ -137,17 +137,6 @@ function Invoke-InstallCheck {
     & (Join-Path $PSScriptRoot 'windows-installation-contract.ps1')
 }
 
-function Invoke-RelayCheck {
-    # Decisions only: which release the owner acts for while an upgrade is half way, and which
-    # source address the supervisor uses. The lifecycle itself is tested with the supervisor.
-    $relayJava=Join-Path $bundle 'java/bin/java.exe'
-    $entryPoints=Get-Content -LiteralPath (Join-Path $bundle 'entry-points.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    $relayMainClass=[string]$entryPoints.relaySupervisor.mainClass
-    $relayLibrary=Join-Path $bundle ([string]$entryPoints.relaySupervisor.lib)
-    & (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1') -RelaySource (Join-Path $bundle 'public-sync')
-    & (Join-Path $PSScriptRoot 'windows-relay-source-address.ps1') -Java $relayJava -Library $relayLibrary -RelayMainClass $relayMainClass
-}
-
 function Invoke-ShellCheck {
     $shell = Join-Path $bundle 'shell'
     $python = Join-Path $bundle 'card-runtime/python/python.exe'

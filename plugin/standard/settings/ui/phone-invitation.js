@@ -27,12 +27,12 @@ export function androidInvitation(api) {
     input.readOnly = true;
     form.setAttribute('aria-busy', 'true');
     submit.textContent = '正在连接…';
-    status.textContent = tailscaleRoute ? '正在通过 Tailscale 连接…' : '正在兑换连接码…';
+    status.textContent = tailscaleRoute ? '正在通过 Tailscale 连接…' : '正在连接电脑…';
     try {
       if (tailscaleRoute) {
         await api('join-tailscale', {code, ...tailscaleRoute});
       } else {
-        await api('join-cloud-pairing', {code});
+        await api('join-relay', {code});
       }
       input.value = '';
       tailscaleRoute = null;

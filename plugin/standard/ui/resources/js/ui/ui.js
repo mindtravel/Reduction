@@ -295,8 +295,8 @@ export function setStatus(text) {
 export function setPcConnection(state, detail) {
   const desktop = isDesktopClient();
   state = connectionState(state, detail, !desktop);
-  const connected = state === 'connected' || state === 'account-connected';
-  const connecting = ['connecting', 'checking', 'account-connecting'].includes(state);
+  const connected = state === 'connected';
+  const connecting = ['connecting', 'checking'].includes(state);
   const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
   els.pcPill.classList.remove('offline', 'connecting', 'online');
   els.pcPill.classList.add(next);

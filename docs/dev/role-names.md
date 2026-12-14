@@ -122,7 +122,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/plugin/standard/tasks/question-inbox-contract.mjs` | B | served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/tasks/question-inbox-fixture.mjs` | B | HTTP path shared with deployed desktop/phone clients; wire actor/route value mirrored by fixtures. |
 | `dev/checks/plugin/standard/ui/harness-settings.mjs` | B | Intercept the deployed voice settings endpoint in the isolated browser. |
-| `dev/checks/plugin/standard/ui/account-ui-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/standard/ui/control-contract.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/standard/ui/design-regression.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/phone-invitation-reopen.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -159,7 +158,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `platform/android/src/sync/PhoneWorkspaceControl.kt` | B | paired-phone operation name. |
 | `platform/android/test/sync/PhoneTaskAuthorityTest.kt` | B | paired-phone operation name. |
 | `platform/windows/native/pet.cs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `platform/windows/public-sync/README.md` | B | wire or stored name exercised by fixtures. |
 | `plugin/skill/alphaxiv-research/SKILL.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |
 | `plugin/skill/prompt-pack.json` | B | Prompt profile lookup key (staff/reviewer) that packaged prompts and edited cards are stored under. |
 | `plugin/skill/prompts/roles/staff.md` | A | Finalised prompt text owned by the user; wording is intentionally not edited. |

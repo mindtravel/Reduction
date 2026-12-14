@@ -4,13 +4,13 @@ import com.mindtravel.reduction.runtime.api.pc.PhoneUpdateRoutes
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
-import com.mindtravel.reduction.app.desktophost.host.AccountHandler
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.McpInstallFailure
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.pairing.DesktopPhoneRoutes
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -60,7 +60,6 @@ private fun workspaceErrorMessage(error: Throwable): String {
 internal class DesktopHttpRoutes(
     private val port: Int,
     private val data: java.io.File,
-    private val accountProvider: () -> AccountHandler,
     private val sync: SealedPersonalExchange,
     private val page: PageLink,
     private val petState: (Long?) -> String,
@@ -94,24 +93,75 @@ internal class DesktopHttpRoutes(
     private val taskHarnessSettings: (JSONObject) -> JSONObject,
     private val saveRoleModels: (JSONObject) -> JSONObject,
     private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
+    private val onPhonePaired: (SealedPersonalExchange.Pairing) -> Unit = {},
+    private val onPhoneRemoved: (String) -> Unit = {},
 ) {
-    private val accountHandler get() = accountProvider()
-    private val phonePaths = setOf("/personal/health", "/personal/pair", "/personal/join",
-        "/personal/exchange", "/personal/parts", "/control/exchange") + PhoneUpdateRoutes.paths
-    private val updateRoutes by lazy { DesktopUpdateRoutes(data, port) }
+    private val updateRoutes by lazy { DesktopUpdateRoutes(data, port, pairing = { sync.currentPairing() }) }
+    private val phoneRoutes by lazy {
+        DesktopPhoneRoutes(sync, updateRoutes, ::applyTransfer, onPhonePaired,
+            authorizePeer = phoneAssistant::authorizeLibraryPeer,
+            handleControl = { identity, clear, size -> phoneAssistant.handle(identity, clear, size) })
+    }
+
+    private fun applyTransfer(result: com.mindtravel.reduction.data.sync.PersonalExchange.Result) {
+        page.gazeSelection(toolPlugins.broadcastGazeBinding())
+        conversation.reloadPersonalMessages()
+        memos.onChange()
+        appearance.onChange()
+        cards.onChange("")
+        if (result.conflicts.isNotEmpty()) page.onPersonalConflict(result.conflicts.size)
+    }
+
+    private fun headersOf(exchange: HttpExchange): Map<String, String> =
+        exchange.requestHeaders.entries.associate { it.key.lowercase() to (it.value.firstOrNull() ?: "") }
+
+    private fun readPhoneBody(exchange: HttpExchange, path: String): ByteArray? {
+        val limit = DesktopPhoneRoutes.bodyLimit(path)
+        val bytes = exchange.requestBody.readNBytes(limit + 1)
+        if (bytes.size > limit) {
+            replyJson(exchange, 413, "{}")
+            return null
+        }
+        return bytes
+    }
+
+    private fun writePhoneReply(exchange: HttpExchange, reply: DesktopPhoneRoutes.Reply) {
+        for ((key, value) in reply.headers) exchange.responseHeaders.set(key, value)
+        exchange.sendResponseHeaders(reply.status, if (reply.body.isEmpty()) -1 else reply.body.size.toLong())
+        if (reply.body.isNotEmpty()) exchange.responseBody.use { it.write(reply.body) }
+    }
+
+    private fun handleLocalPhone(exchange: HttpExchange, rawPath: String, rawQuery: String?): Boolean {
+        if (!exchange.remoteAddress.address.isLoopbackAddress || !phoneRoutes.isPhonePath(rawPath)) return false
+        val hasBody = exchange.requestMethod != "GET" && exchange.requestMethod != "HEAD"
+        val body = if (hasBody) readPhoneBody(exchange, rawPath) ?: return true else ByteArray(0)
+        val reply = phoneRoutes.handle(exchange.requestMethod, rawPath, rawQuery, headersOf(exchange), body, fromRelay = false)
+            ?: return false
+        writePhoneReply(exchange, reply)
+        return true
+    }
 
     fun handlePhone(exchange: HttpExchange) {
         val path = exchange.requestURI.rawPath
-        if (!exchange.remoteAddress.address.isLoopbackAddress || path !in phonePaths) return replyJson(exchange, 404, "{}")
-        if (path in PhoneUpdateRoutes.paths) {
-            if (path == PhoneUpdateRoutes.MANIFEST && exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
-            return handle(exchange, exchange.localAddress.port)
+        val headers = exchange.requestHeaders
+        if (!exchange.remoteAddress.address.isLoopbackAddress || path !in phonePaths() ||
+            headers["Host"]?.size != 1 || (headers["Origin"]?.size ?: 0) > 1 ||
+            !LocalOrigin.allows(exchange.localAddress.port, headers.getFirst("Host"), headers.getFirst("Origin"))) {
+            replyJson(exchange, 404, "{}"); return
         }
-        if (exchange.requestURI.rawQuery != null) return replyJson(exchange, 404, "{}")
-        val method = if (path == "/personal/health") "GET" else "POST"
-        if (exchange.requestMethod != method) return replyJson(exchange, 405, "{}")
-        handle(exchange, exchange.localAddress.port)
+        if (!handleLocalPhone(exchange, path, exchange.requestURI.rawQuery)) replyJson(exchange, 404, "{}")
     }
+
+    fun handleRelayPhone(method: String, target: String, headers: Map<String, String>, body: ByteArray): DesktopPhoneRoutes.Reply? {
+        val separator = target.indexOf('?')
+        val path = if (separator < 0) target else target.substring(0, separator)
+        val query = if (separator < 0) null else target.substring(separator + 1)
+        if (!phoneRoutes.isPhonePath(path)) return null
+        return phoneRoutes.handle(method, path, query, headers, body, fromRelay = true)
+    }
+
+    private fun phonePaths(): Set<String> = setOf("/personal/health", "/personal/pair", "/personal/join",
+        "/personal/exchange", "/personal/parts", "/control/exchange") + PhoneUpdateRoutes.paths
 
     fun handle(exchange: HttpExchange, listenerPort: Int = port) {
         val headers=exchange.requestHeaders
@@ -123,17 +173,10 @@ internal class DesktopHttpRoutes(
             !LocalOrigin.allows(listenerPort,headers.getFirst("Host"),if (opaqueGazeAsset) null else origin)) {
             return replyJson(exchange,403,"{}")
         }
-        if (path == "/account-client") {
-            val (status, body) = accountHandler.respond(exchange)
-            return replyJson(exchange, status, body)
+        if (phoneRoutes.isPhonePath(path)) {
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            if (handleLocalPhone(exchange, path, exchange.requestURI.rawQuery)) return
         }
-        if (path == "/personal/health") {
-            if (exchange.requestMethod != "GET") return replyJson(exchange, 405, "{}")
-            if (headers.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")
-            exchange.responseHeaders.set("Cache-Control", "no-store")
-            return replyJson(exchange, 200, sync.health().toString())
-        }
-        if (updateRoutes.handle(exchange, listenerPort)) return
         if (exchange.requestMethod == "GET" && path == "/events") return page.serve(exchange)
         if (exchange.requestMethod == "GET" && path == "/pet") {
             val after = exchange.requestURI.rawQuery.orEmpty().split('&')
@@ -426,10 +469,14 @@ internal class DesktopHttpRoutes(
                         exchange.responseHeaders.set("Cache-Control", "no-store")
                         val operation = args.getString("action")
                         require(args.keySet() == if (operation == "grant") setOf("action","peer") else setOf("action"))
-                        if (operation == "revoke") sync.cancelInvitation()
-                        phoneAssistant.manage(operation,args.optString("peer").ifBlank { null }).also {
+                        if (operation == "revoke" || operation == "remove") sync.cancelInvitation()
+                        if (operation == "remove") {
+                            val phone = sync.revokePhone()
+                            if (phone != null) onPhoneRemoved(phone)
+                        }
+                        phoneAssistant.manage(if (operation == "remove") "revoke" else operation,args.optString("peer").ifBlank { null }).also {
                             it.put("invitationPending", sync.hasPendingInvitation())
-                            if (operation == "revoke") chat.cancelUnauthorized()
+                            if (operation == "revoke" || operation == "remove") chat.cancelUnauthorized()
                         }
                     }
                     "integration-api-settings" -> integrationConfig.integrationSettings(args)
@@ -476,17 +523,6 @@ internal class DesktopHttpRoutes(
             // Base64 expands original bytes; leave bounded room for the JSON envelope and text.
             val limit = (((com.mindtravel.reduction.runtime.api.workflow.OriginAttachment.MAX_BYTES + 2) / 3) * 4 + 1024 * 1024).toInt()
             exchange.requestBody.readNBytes(limit + 1).also { if (it.size > limit) return replyJson(exchange,413,"{}") }
-        } else if (path == "/personal/join") {
-            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
-            exchange.requestBody.readNBytes(4097).also { if (it.size>4096) return replyJson(exchange,413,"{}") }
-        } else if (path == "/personal/parts") {
-            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
-            val limit = SealedPersonalExchange.MAX_PART_PACKET
-            exchange.requestBody.readNBytes(limit+1).also { if (it.size>limit) return replyJson(exchange,413,"{}") }
-        } else if (path == "/control/exchange") {
-            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
-            val limit=17*1024*1024
-            exchange.requestBody.readNBytes(limit+1).also { if (it.size>limit) return replyJson(exchange,413,"{}") }
         } else if (path == "/bridge/saveCardSource") {
             if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
             val limit = 6 * 1_048_576 + 16384
@@ -503,50 +539,7 @@ internal class DesktopHttpRoutes(
                 if (saved) replyJson(exchange, 200, petState(null))
                 else replyJson(exchange, 503, """{"error":"处理已中断，取消状态未能保存，请重试"}""")
             }
-            path == "/personal/join" -> {
-                val response = runCatching {
-                    sync.acceptInvitation(JSONObject(String(body,Charsets.UTF_8)),phoneAssistant::authorizeLibraryPeer)
-                }.getOrElse { return replyJson(exchange,400,"{}") }
-                exchange.responseHeaders.set("Cache-Control","no-store")
-                replyJson(exchange,200,response.toString())
-            }
-            path == "/control/exchange" -> {
-                val response=try {
-                    sync.acceptControl(JSONObject(String(body,Charsets.UTF_8))) { identity, clear ->
-                        require(clear.optString("protocol")==PhoneAssistantEndpoint.PROTOCOL)
-                        phoneAssistant.handle(identity,clear,clear.toString().toByteArray(Charsets.UTF_8).size)
-                    }
-                } catch (_:Exception) { return replyJson(exchange,403,"{}") }
-                exchange.responseHeaders.set("Cache-Control","no-store")
-                replyJson(exchange,200,response.toString())
-            }
             path == "/sync" -> replyJson(exchange, 426, """{"error":"请升级两端 Reduction"}""")
-            path == "/personal/pair" -> {
-                if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
-                val paired = runCatching { sync.pairDirect(JSONObject(String(body, Charsets.UTF_8))) }.getOrNull()
-                    ?: return replyJson(exchange, 403, """{"error":"手机配对未通过"}""")
-                exchange.responseHeaders.set("Cache-Control", "no-store")
-                return replyJson(exchange, 200, paired.toString())
-            }
-            path == "/personal/exchange" || path == "/personal/parts" -> {
-                if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
-                val result = try {
-                    sync.acceptTransfer(JSONObject(String(body, Charsets.UTF_8)), path == "/personal/parts")
-                } catch (error: Exception) {
-                    Logs.add("Personal exchange rejected: " + error.javaClass.simpleName)
-                    return replyJson(exchange, 400, """{"error":"个人库快照或配对无效"}""")
-                }
-                if (result.changed) {
-                    page.gazeSelection(toolPlugins.broadcastGazeBinding())
-                    conversation.reloadPersonalMessages()
-                    memos.onChange()
-                    appearance.onChange()
-                    cards.onChange("")
-                    if (result.conflicts.isNotEmpty()) page.onPersonalConflict(result.conflicts.size)
-                }
-                exchange.responseHeaders.set("Cache-Control", "no-store")
-                return replyJson(exchange, 200, result.payload.toString())
-            }
             path == "/audio-done" -> {
                 val session = query.takeIf { it.startsWith("session=") }?.substringAfter("=")?.toLongOrNull()?.takeIf { it > 0 } ?: return replyJson(exchange, 400, "Invalid playback session")
                 pageSpeech.played(session)

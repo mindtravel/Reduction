@@ -18,6 +18,7 @@ class AccountRoutes(unittest.TestCase):
         self.assertIn(b"handle /Reduction/release-1.2.3.json", proposed)
         self.assertIn(b"respond existing", proposed)
         self.assertIn(b"handle /Reduction/account/*", proposed)
+        self.assertIn(b"handle /Reduction/relay/*", proposed)
         self.assertNotIn(b"file_server", proposed)
         self.assertEqual(proxy.render_account(proposed), proposed)
         self.assertNotIn("version", __import__("inspect").signature(proxy.publish).parameters)
@@ -29,6 +30,8 @@ class AccountRoutes(unittest.TestCase):
         added = [
             {"match": [{"path": ["/Reduction/account"]}], "handle": [{"handler": "static_response"}]},
             {"match": [{"path": ["/Reduction/account/*"]}], "handle": [{"handler": "reverse_proxy"}]},
+            {"match": [{"path": ["/Reduction/relay"]}], "handle": [{"handler": "static_response"}]},
+            {"match": [{"path": ["/Reduction/relay/*"]}], "handle": [{"handler": "reverse_proxy"}]},
         ]
         after = {"match": [{"host": [proxy.site]}], "routes": [*copy.deepcopy(added), copy.deepcopy(existing)]}
         self.assertEqual(proxy.verify_account(before, after, Path("before"), Path("after"))["paths"],

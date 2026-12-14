@@ -31,6 +31,7 @@ import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
 import com.mindtravel.reduction.app.desktophost.http.PageLink
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.pairing.RelayTunnel
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
@@ -129,18 +130,14 @@ class Desktop(
     private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
 ) : ToolApprovalHost {
     private val company = DesktopRuntime.company
-    private val accountHandler by lazy {
-        val platform = DesktopRuntime.platform
-        if (platform.account.accountSupported) {
-            val handler = WindowsAccountHttp(configDir, { personalStore.libraryId.value }, platform.browser::openBrowser)
-            AccountHandler(handler::respond)
-        } else AccountHandler { 404 to "{}" }
-    }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
     private val personalWorkspace = DesktopBetaWorkspace(data)
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
         AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
-    internal fun serverReady() = workspaceStartup.serverReady()
+    internal fun serverReady() {
+        workspaceStartup.serverReady()
+        relayTunnel?.start()
+    }
     private fun recoverWorkspaces() = DesktopStartupTiming.measure("startWorkspaceNotifications") {
         val harness = workspaces
         harness.deliverQueuedAnswers()
@@ -150,6 +147,7 @@ class Desktop(
     init {
         com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(configDir)
         com.mindtravel.reduction.plugin.skill.PromptSources.configure(configDir)
+        File(configDir, "account-device").deleteRecursively()
     }
     private val main = Executors.newSingleThreadExecutor { Thread(it, "reduction-main").apply { isDaemon = true } }
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
@@ -344,11 +342,28 @@ class Desktop(
         else -> "SuperAgent"
     }
     internal fun closeWorkspaces() {
+        relayTunnel?.close()
         toolPlugins.closeAccounts()
         workspaceStartup.close()
         workspacesOwner.close()
         dataLock.close()
     }
+
+    private fun openRelayTunnel(): RelayTunnel? {
+        val file = File(configDir, "relay-client.json")
+        if (!file.isFile) return null
+        val settings = JSONObject(file.readText(Charsets.UTF_8))
+        val url = settings.getString("url")
+        val tokenFile = File(settings.getString("tokenFile"))
+        require(tokenFile.isAbsolute && tokenFile.isFile) { "Relay token file is unavailable" }
+        val token = tokenFile.readText(Charsets.UTF_8).trim()
+        require(token.matches(Regex("[a-fA-F0-9]{64}"))) { "Relay desktop token is invalid" }
+        return RelayTunnel(url, token, { method, target, headers, body ->
+            http.handleRelayPhone(method, target, headers, body)
+        }, currentCredential = { sync.currentPairing()?.let { it.phone to it.relayCredential() } })
+    }
+
+    private val relayTunnel: RelayTunnel? by lazy { openRelayTunnel() }
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
 
@@ -758,7 +773,7 @@ class Desktop(
     }
     private val http by lazy {
         DesktopHttpRoutes(
-            port = port, data = data, accountProvider = { accountHandler }, sync = sync, page = page,
+            port = port, data = data, sync = sync, page = page,
             petState = ::petState, resources = httpResources, assistantAuthorization = assistantAuthorization,
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
@@ -768,7 +783,9 @@ class Desktop(
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
-            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = ::saveRoleModels, asrReady = ::asrReady
+            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings, saveRoleModels = ::saveRoleModels, asrReady = ::asrReady,
+            onPhonePaired = { pair -> relayTunnel?.allow(pair.phone, pair.relayCredential()) },
+            onPhoneRemoved = { phone -> relayTunnel?.revoke(phone) }
         )
     }
 

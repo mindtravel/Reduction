@@ -69,7 +69,7 @@ class PcController(
     }
 
     @Synchronized fun statusJson(): String = JSONObject().put("state", state())
-        .put("transport", if (cloudSelected()) "cloud" else "ssh")
+        .put("transport", if (cloudSelected()) "relay" else "ssh")
         .put("sshConnected", !cloudSelected() && pcGateway.isConnectedTo(profile()))
         .put("generation", connectionGeneration)
         .put("checkedAt", checkedAt ?: JSONObject.NULL)
@@ -233,7 +233,7 @@ class PcController(
     @Synchronized private fun startConnection(requestId: String? = null) {
         if (!connectionAllowed || activeCheck != null || pendingChange != null) return
         val target = selectedProfile
-        if (target.host.isBlank() || target.user.isBlank()) {
+        if ((target.host.isBlank() || target.user.isBlank()) && selectedKey == null) {
             setState("disconnected")
             return
         }
@@ -266,9 +266,9 @@ class PcController(
                     requestId?.let {
                         if (access == ComputerAccess.READY) emitter.onPcInfo(it,
                             com.mindtravel.reduction.runtime.api.pc.PcInfo(
-                                hostname = if (cloudSelected()) "云端配对电脑" else target.host,
+                                hostname = if (cloudSelected()) "电脑" else target.host,
                                 user = if (cloudSelected()) "" else target.user,
-                                hostKey = if (cloudSelected()) "" else selectedKey.orEmpty(),
+                                hostKey = if (cloudSelected()) selectedKey.orEmpty() else selectedKey.orEmpty(),
                                 relay = com.mindtravel.reduction.runtime.api.pc.RelayCheck(checkedAt!!)).toJson().toString())
                         else emitter.onPcError(it,
                             if (access == ComputerAccess.PAIRING_REQUIRED) "请先配对个人库" else "请在电脑授权这台手机")

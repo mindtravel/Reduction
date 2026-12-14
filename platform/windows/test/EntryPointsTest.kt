@@ -14,7 +14,7 @@ class EntryPointsTest {
         val root = File(configured)
         val entryPoints = JSONObject(File(root, "entry-points.json").readText())
         assertEquals(1, entryPoints.getInt("schema"))
-        for (name in listOf("desktop", "relaySupervisor")) {
+        for (name in listOf("desktop")) {
             val row = entryPoints.getJSONObject(name)
             val mainClass = row.getString("mainClass")
             val library = File(root, row.getString("lib"))
