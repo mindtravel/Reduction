@@ -16,7 +16,7 @@ class BetaConversationRelayTest {
         val delivered = CopyOnWriteArrayList<String>()
         val relay = BetaConversationRelay(
             conversation = { error("no conversation in this test") },
-            deliver = { _, summary, _, _, _ ->
+            deliver = { _, summary, _, _, _, _ ->
                 if (calls.incrementAndGet() == 1) {
                     entered.countDown()
                     release.await(5, TimeUnit.SECONDS)

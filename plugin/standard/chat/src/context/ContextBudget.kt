@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.tokenizer.DeepSeekTokenizer
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.tokenizer.TokenBuffer
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.security.MessageDigest
@@ -19,7 +20,8 @@ internal data class ContextLine(
     val id: String, val role: Role, val content: String, val at: Long,
     val images: List<ChatImage> = emptyList(), val shown:String? = null,
     val attachmentManifest: Lazy<String>? = null, val authoredText: String? = null,
-    val speech: String? = null, val spoken: String? = null
+    val speech: String? = null, val spoken: String? = null,
+    val cards: List<CardLinks.Link> = emptyList()
 ) {
     val modelContent: String get() = attachmentManifest?.let { content + "\n\n" + it.value } ?: content
     val namedCardText: String get() = authoredText ?: shown ?: content
