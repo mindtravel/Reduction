@@ -77,11 +77,19 @@ class WorkspaceShellInputs(
 
     fun copyTo(destination: Path, checkAccess: () -> Unit) {
         val pages = WorkspaceSourcePages(draft, policy::requireFile, checkAccess)
+        val base = destination.toAbsolutePath().normalize()
+        val targets = mutableSetOf<Path>()
+        fun targetFor(ref: TaskOriginals.Ref): Path {
+            val target = base.resolve(ref.path).normalize()
+            require(target.startsWith(base)) { "随单附件路径无效" }
+            require(targets.add(target)) { "随单附件与项目输入路径冲突" }
+            return target
+        }
         for (ref in inputs.filter { it.source == "workspace" }) {
             checkAccess()
             val original = pages.snapshotPath(ref.path, artifact = false)
             policy.requireSnapshotFile(original.toFile())
-            val target = destination.resolve(ref.path)
+            val target = targetFor(ref)
             Files.createDirectories(target.parent)
             originals.copyInput(ref, target)
             policy.requireSnapshotFile(original.toFile())
@@ -89,11 +97,8 @@ class WorkspaceShellInputs(
         for (ref in inputs.filter { it.source == "chat_attachment" }) {
             checkAccess()
             policy.requireBinding()
-            val target = destination.resolve(ref.path).normalize()
-            require(target.startsWith(destination.normalize())) { "随单附件路径无效" }
+            val target = targetFor(ref)
             Files.createDirectories(target.parent)
-            // Input snapshots must not overwrite an identically named project file.
-            require(!Files.exists(target,java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "随单附件与项目输入路径冲突" }
             originals.copyInput(ref,target)
             checkAccess()
             policy.requireBinding()

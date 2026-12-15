@@ -23,6 +23,7 @@
 | [Assistant 工具轮次](../../../../docs/plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) | H 系列。点名卡和未授权卡分别走成功与拒绝，比较真实工具事件、模型接收到的第二轮请求和重开后的答复 | `node --test dev/checks/integration/application/agent-contract-regression.test.mjs` |
 | [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |
 | [任务结果播报时机](../../../../docs/plugin/harness/agent-company/superagent-conversation-delivery.md#任务结果播报时机) | CX08–CX13。真实语音控制器在空闲、播放、录音、取消和清空历史时合成与播放任务结果的次数和顺序 | `./gradlew :plugin:standard:voice:test` |
+| [录音的所有权与期限](../../../../docs/app/desktop.md#录音的所有权与期限) | CAP01–CAP13。真实录音协调器在让路成功、超时强制结束、强制结束失败、预留和租约期限、释放失败与强制收回下的设备状态 | `./gradlew :dev:checks:integration:desktop-windows:test` |
 | [Android 应用更新](../../../../docs/platform/android/update.md) | U 系列与 UT 系列。核对从已配对电脑读清单、续传、摘要校验、安装时机及草稿保存 | `./gradlew :platform:android:verifyUpdateContracts` |
 | [电脑更新来源](../../../../docs/platform/android/update.md#更新来源状态机) | UT01–UT04、UT06。真实放置文件与真实本机路由的回执；UT05、UT07 由手机侧用例覆盖 | `./gradlew :app:desktop-host:test --tests '*DesktopUpdateRoutesTest*'`（测试进程内核对） |
 | [Android 浮窗保存](../../../../docs/data/storage/card-management.md#android-浮窗保存状态) | FO 系列。原生控制器和真实个人库产出草稿、请求、回执及重开后的状态，适配器核对顺序与覆盖 | `node dev/checks/platform/android/overlay-card-save.mjs --trace <原生控制器测试回执>` |

@@ -109,7 +109,7 @@ async function taskState(page){return page.$eval('#runRows .chief-content',n=>{
  if(text.includes('执行器发生错误'))return 'Failed';
  if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已完成')return 'Completed';
  if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已停止')return 'Stopped';
- if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已分配')return 'Working';
+ if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='任务执行中')return 'Working';
  if(text.includes('等待工作区模型配置')||text.includes('等待模型配置'))return 'Waiting';
  return 'Unknown';
  });}
@@ -128,7 +128,7 @@ async function setSnapshot(page,name){await configure(page,{current:name});await
   const n=document.querySelector('#runRows .chief-content');
   if(!expected.tickets.length)return !n.querySelector('[data-native-ticket]');
   const ticket=expected.tickets[0],row=n.querySelector('[data-native-ticket="'+ticket.ticket_id+'"]');
-  const label=ticket.ended&&ticket.worker?.running?'任务已结束，执行器正在退出':ticket.state==='working'&&ticket.worker?.turnStatus?.state==='failed'?'执行器发生错误':({working:'已分配',completed:'已完成',stopped:'已停止'})[ticket.state];
+  const label=ticket.ended&&ticket.worker?.running?'任务已结束，执行器正在退出':ticket.state==='working'&&ticket.worker?.turnStatus?.state==='failed'?'执行器发生错误':({working:'任务执行中',completed:'已完成',stopped:'已停止'})[ticket.state];
   return row?.querySelector('.chief-count')?.textContent===label;
  },{},expected);
 }

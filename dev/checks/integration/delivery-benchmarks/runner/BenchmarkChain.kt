@@ -59,9 +59,10 @@ internal class BenchmarkChain(
     private val template: File,
     private val key: String,
     directories: List<AgentDirectory>? = null,
+    configDirectory: File = File(root, "config"),
 ) : AutoCloseable {
     val data = File(root, "data").apply { mkdirs() }
-    val config = File(root, "config").apply { mkdirs() }
+    val config = configDirectory.apply { mkdirs() }
     val workspace = File(root, "workspace").apply { mkdirs() }
     val log = DiagnosticLog(File(data, "diagnostics"), "delivery-benchmark", freeSpace = { Long.MAX_VALUE })
     val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))

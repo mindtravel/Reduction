@@ -100,7 +100,9 @@ tasks.test {
     // tests with the module directory as user.dir.
     environment("REDUCTION_ROOT", rootDir.absolutePath)
     inputs.files(rootProject.file("docs/plugin/standard/chat/attachments.md"),
-        rootProject.file("dev/checks/plugin/harness/agent-company/chat-attachments.mjs"))
+        rootProject.file("dev/checks/plugin/harness/agent-company/chat-attachments.mjs"),
+        rootProject.file("docs/app/desktop.md"),
+        file("capture-session.mjs"))
 }
 
 

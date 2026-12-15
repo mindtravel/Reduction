@@ -150,7 +150,7 @@ export function decodeModelSettingsConflict(value) {
     return result;
 }
 const replyCard = fields({ title: text, href: text });
-const replyUndo = fields({ title: text, href: text, revision: text, status: optional(choice('available', 'undone', 'changed', 'missing')) });
+const replyUndo = fields({ title: text, href: text, beforeRevision: text });
 const positiveInteger = (v, p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer');
 const pointerContext = fields({
     cardId: nonempty, cardName: nonempty,

@@ -25,7 +25,12 @@ import org.json.JSONObject
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val DELIVERY_TIMEOUT_MS = 10_000L
+
+private class DeliveryRejected(message: String) : Exception(message)
 
 /** The master session and the inbox the beta conversation writes into. */
 internal class BetaConversationRuntime(
@@ -59,7 +64,7 @@ internal class BetaConversationEngine(
     private val open: () -> BetaConversationRuntime,
 ) : ChatEngine {
     override fun queued(previous: DispatchOrigin, origin: DispatchOrigin, text: String,
-                        images: List<ChatImage>): Boolean {
+                        images: List<ChatImage>, onJoined: () -> Unit): Boolean {
         if (relay == null || origin.libraryId != previous.libraryId ||
             origin.conversationId != previous.conversationId) return false
         val runtime = try { open() } catch (failure: Throwable) {
@@ -76,8 +81,28 @@ internal class BetaConversationEngine(
             return false
         }
         relay.attach(runtime.masterId, runtime.sessions, workspace.inbox, workspace.lifetime)
-        return runCatching { deliver(runtime, "steer:" + origin.messageId, prompt, images) }.isSuccess
+        val requestId = deliveryRequestId(origin, "")
+        val deliveryId = runtime.sessions.promptedId(requestId)
+        relay.awaitJoin(deliveryId, onJoined)
+        return when (val outcome = deliverAndObserve(runtime, requestId, prompt, images)) {
+            is DeliveryOutcome.Stored -> {
+                outcome.wakeFailure?.let { Logs.add("queued message stored but wake failed: ${it.message.orEmpty()}") }
+                true
+            }
+            is DeliveryOutcome.Rejected -> {
+                relay.forgetJoin(deliveryId)
+                false
+            }
+            is DeliveryOutcome.Unclear -> {
+                Logs.add("queued message delivery is unconfirmed: " +
+                    (outcome.failure?.message ?: outcome.failure?.javaClass?.simpleName.orEmpty()))
+                true
+            }
+        }
     }
+
+    private fun deliveryRequestId(origin: DispatchOrigin?, fallback: String): String =
+        origin?.let { "chat:" + it.messageId } ?: fallback
 
     private fun preparePrompt(runtime: BetaConversationRuntime, workspace: WorkspaceRuntime,
                               origin: DispatchOrigin, text: String): String {
@@ -121,8 +146,9 @@ internal class BetaConversationEngine(
             }
         } else text
         relay?.attach(runtime.masterId, runtime.sessions, workspace?.inbox, workspace?.lifetime)
-        if (relay != null) runThroughRelay(runtime, relay, request, prompt, images, callbacks)
-        else runWithLocalListener(runtime, request, prompt, images, callbacks)
+        val requestId = deliveryRequestId(origin, request.turnId)
+        if (relay != null) runThroughRelay(runtime, relay, requestId, request, prompt, images, callbacks)
+        else runWithLocalListener(runtime, requestId, request, prompt, images, callbacks)
     }
 
     /** One quiet engine command: receive, keep the trigger out of eval, and read the open tickets. */
@@ -148,7 +174,7 @@ internal class BetaConversationEngine(
         }
 
     private fun runThroughRelay(runtime: BetaConversationRuntime, relay: BetaConversationRelay,
-                                request: ChatRequest, prompt: String, images: List<ChatImage>,
+                                requestId: String, request: ChatRequest, prompt: String, images: List<ChatImage>,
                                 callbacks: ChatCallbacks) {
         val turn = relay.beginTurn(runtime.masterId, callbacks)
         val cancelHook = request.cancellation.onCancel {
@@ -156,8 +182,7 @@ internal class BetaConversationEngine(
             relay.cancelTurn(turn)
         }
         try {
-            deliver(runtime, request.turnId, prompt, images)
-                .toCompletableFuture().get()
+            deliverForRun(runtime, requestId, prompt, images)
             val answer = turn.answer.get()
             callbacks.onReplyCards(turn.reply.cards, turn.reply.undos)
             callbacks.onCompleted(answer)
@@ -176,6 +201,57 @@ internal class BetaConversationEngine(
         }
     }
 
+    private sealed interface DeliveryOutcome {
+        data class Stored(val wakeFailure: Throwable? = null) : DeliveryOutcome
+        data class Rejected(val failure: Throwable? = null) : DeliveryOutcome
+        data class Unclear(val failure: Throwable? = null) : DeliveryOutcome
+    }
+
+    private fun deliverAndObserve(runtime: BetaConversationRuntime, requestId: String, prompt: String,
+                                  images: List<ChatImage>): DeliveryOutcome {
+        val failure = try {
+            deliver(runtime, requestId, prompt, images).toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            null
+        } catch (error: Throwable) {
+            unwrapDelivery(error)
+        }
+        if (failure is DeliveryRejected) return DeliveryOutcome.Rejected(failure)
+        val held: Boolean? = try {
+            runtime.sessions.holds(runtime.masterId, requestId).toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+            null
+        }
+        return when (held) {
+            true -> DeliveryOutcome.Stored(if (failure != null) restoreWake(runtime) else null)
+            false -> DeliveryOutcome.Rejected(failure)
+            null -> DeliveryOutcome.Unclear(failure)
+        }
+    }
+
+    private fun deliverForRun(runtime: BetaConversationRuntime, requestId: String, prompt: String,
+                              images: List<ChatImage>) {
+        when (val outcome = deliverAndObserve(runtime, requestId, prompt, images)) {
+            is DeliveryOutcome.Stored -> outcome.wakeFailure?.let { throw it }
+            is DeliveryOutcome.Rejected -> throw outcome.failure ?: IllegalStateException("无法确认消息已送达，请稍后重试")
+            is DeliveryOutcome.Unclear -> throw outcome.failure ?: IllegalStateException("无法确认消息已送达，请稍后重试")
+        }
+    }
+
+    private fun restoreWake(runtime: BetaConversationRuntime): Throwable? = try {
+        runtime.sessions.resume(runtime.masterId).toCompletableFuture().get(DELIVERY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        null
+    } catch (error: Throwable) {
+        unwrapDelivery(error)
+    }
+
+    private fun unwrapDelivery(error: Throwable): Throwable = when {
+        error is ExecutionException && error.cause != null -> unwrapDelivery(error.cause!!)
+        error is java.util.concurrent.CompletionException && error.cause != null -> unwrapDelivery(error.cause!!)
+        error is InterruptedException -> { Thread.currentThread().interrupt(); error }
+        error is java.util.concurrent.TimeoutException -> error
+        else -> error
+    }
+
     /**
      * A master prompt with the pictures from this turn. The fixed session transport takes text
      * only, so the message is written straight to its step inbox with the same `ChatMessage`
@@ -187,8 +263,9 @@ internal class BetaConversationEngine(
         if (images.isEmpty())
             return runtime.sessions.prompt(runtime.masterId, requestId, prompt, DeliveryMode.Steer)
         if (inbox == null) rejectImages(runtime.masterId, "inbox_unavailable")
+        val deliveryId = runtime.sessions.promptedId(requestId)
         val message = SessionMessage(
-            runtime.sessions.promptedId(requestId),
+            deliveryId,
             JSONObject().put("role", Role.USER.wire).put("content", prompt)
                 .put("images", JSONArray(images.map { image ->
                     JSONObject().put("name", image.name).put("mediaType", image.mediaType).put("base64", image.base64)
@@ -197,12 +274,16 @@ internal class BetaConversationEngine(
         )
         val append = runCatching { inbox.append(runtime.masterId, message, SessionBox.nextStep) }
         val appended = append.getOrDefault(false)
-        if (!appended && !inbox.holds(runtime.masterId, message.deliveryId().orEmpty()))
-            rejectImages(runtime.masterId, "inbox_rejected: " +
+        if (!appended) {
+            val held = runCatching { inbox.holds(runtime.masterId, deliveryId) }
+            val stored = held.getOrNull()
+            if (stored == null) return CompletableFuture.failedFuture(
+                held.exceptionOrNull() ?: append.exceptionOrNull() ?: IllegalStateException("Storage unavailable"))
+            if (!stored) rejectImages(runtime.masterId, "inbox_rejected: " +
                 (append.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "message was not stored"))
-        return runCatching { runtime.sessions.resume(runtime.masterId) }
-            .getOrElse { failure -> rejectImages(runtime.masterId, "resume_failed: " +
-                (failure.message ?: failure.javaClass.simpleName)) }
+        }
+        return try { runtime.sessions.resume(runtime.masterId) }
+        catch (failure: Throwable) { CompletableFuture.failedFuture(failure) }
     }
 
     private fun rejectImages(sessionId: String, reason: String): Nothing {
@@ -213,11 +294,11 @@ internal class BetaConversationEngine(
                 ?.event("conversation.image.rejected",
                     JSONObject().put("sessionId", sessionId).put("reason", reason), "incomplete")
         }
-        error("无法确认图片已送达，已停止本轮，请检查会话后重试")
+        throw DeliveryRejected("无法确认图片已送达，已停止本轮，请检查会话后重试")
     }
 
     /** Transport-only path for tests that do not open a real runtime. */
-    private fun runWithLocalListener(runtime: BetaConversationRuntime, request: ChatRequest,
+    private fun runWithLocalListener(runtime: BetaConversationRuntime, requestId: String, request: ChatRequest,
                                      prompt: String, images: List<ChatImage>, callbacks: ChatCallbacks) {
         val terminal = AtomicBoolean()
         val answer = CompletableFuture<String>()
@@ -244,8 +325,7 @@ internal class BetaConversationEngine(
             if (terminal.compareAndSet(false, true)) answer.completeExceptionally(CancellationException("回复已取消"))
         }
         try {
-            deliver(runtime, request.turnId, prompt, images)
-                .toCompletableFuture().get()
+            deliverForRun(runtime, requestId, prompt, images)
             callbacks.onCompleted(answer.get())
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")

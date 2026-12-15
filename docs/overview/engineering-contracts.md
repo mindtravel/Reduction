@@ -34,6 +34,7 @@
 - 编辑窗口保存时核对打开时读到的修订。改名遇到占用仍保存正文并明确回执；不能覆盖别处刚完成的移动。
 - 公开导出和文章预览使用同一个公开投影实现，导出落盘前复核共享权限及隐私配置。
 - CARD 的每种动作声明对正文和外部文件的影响。读卡可重复；写入或导出已发起且结果不确定时，先核对已有产物。
+- 读卡只传 `card` 读取正文和版本；读源码和版本在 `do` 内传 `source`。模型把字段放在顶层或把 `do` 留空时严格拒绝、不读写卡库，失败回执直接给出这两种最短写法；写入校验保持严格。[读卡与参数错误](../../plugin/standard/cards/format/component-operations.md#读卡和写错参数)
 - 交付一张 CARD 时导出 PDF 和超链接附件；ZIP 交付包不含卡片源。[卡片协议](../plugin/standard/cards.md)
 
 ## 权限与工作区
@@ -43,7 +44,7 @@
 - 保存新目录或收窄原授权时，原执行器须确认受影响任务已经停止。活进程、子进程或无法核实的状态继续等待停机回执。
 - 权限查询返回宿主事实，不创建工单、不调用模型、不执行写探针。
 - 授权文件夹有三档权限（只读 / 可写 / 完全权限，默认只读），存储为三档值；旧布尔记录在加载事务中一次性改写。主工作区完全权限时同一 `WorkspaceSandbox.run` 以用户本人权限运行，仍有取消收树、输出上限和直接调用可给的显式时限，任务里的命令没有运行时限；完全权限根保持 Medium，不标 Low。
-- 两个平台都整盘可读、只有获准可写文件夹可写，未授权位置写不了也删不了；Linux 用只读根、可写挂载和隐藏遮罩，Windows 用低完整性令牌、可写根的 Low 标签、能力 SID 和受保护 DACL；Windows 可写文件夹之间不互相隔离（一个受限任务能删除另一个 Low 可写根里的既有文件，已接受的已知边界，见 [Windows 原地工作区](../plugin/harness/windows-workspace-sandbox.md)）。应用自己的目录在两边都读不到也写不了（唯一清单在 `DesktopBetaWorkspace.protectedRoots`；草稿上级目录的 Windows 例外见 Windows 文档）。
+- 两个平台都整盘可读、只有获准可写文件夹可写，未授权位置写不了也删不了；Linux 用只读根、可写挂载和隐藏遮罩，Windows 用低完整性令牌、可写根的 Low 标签、能力 SID 和受保护 DACL；Windows 可写文件夹之间不互相隔离（一个受限任务能删除另一个 Low 可写根里的既有文件，已接受的已知边界，见 [Windows 原地工作区](../plugin/harness/windows-workspace-sandbox.md)）。应用自己的数据目录、配置目录和账号目录整体在两边都读不到也写不了（唯一整目录清单在 `DesktopBetaWorkspace.protectedRoots`，之后新写入的文件也自动受保护；只按任务需要放开草稿、只读附件等挂载，Windows 的放行与草稿上级目录限制见 Windows 文档）。
 - 授权登记只有 `reconcile` 一条路径：启动对账把草稿上级目录整个登记为可写；首次授权在一次树遍历里同时设置 DACL 和 Low 标签并逐对象报告进度，宿主只在长时间没有进展时判失败，总时长不设上限；清单记录进行中的根，中断后下次对账重走整棵树，完成前不运行命令。登记失败根不留在清单 `roots`、进入拒绝清单并拒绝命令；命令被拒时工具结果保留原 code、路径和原因。
 - 可写文件夹默认保护 `.git` 目录不被删除或整体移走（只拦目录本身，不干扰 add/commit/切分支/gc；设置页可关，完全权限不适用）。[沙箱接口](../plugin/harness/workspace-sandbox.md)
 
@@ -135,7 +136,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 跨窗口操作的可达性、状态回读、实际副作用和恢复路径见 [可自动验证的 UI 交互契约](../archive/dev/checks/ui-interaction-contracts.md)。在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
 
-桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。按住语音快捷键开始录音时，命令只登记意图并立即返回回执；停扬声器和打开麦克风是随后按固定顺序执行的副作用，不再压在 Begin 请求里。设备由一个带期限的预留项占用：还在停扬声器或打开麦克风的开始阶段最多占用 5 秒，到期后 `expire()` 把设备还给空闲；停扬声器在专用执行器上最多等 3 秒，超时以 `SpeakerBusy` 失败并释放，且绝不打开麦克风。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。客户端在命令两次超时后先查 `GetReceipt` 对账：查到回执就认为命令已生效并继续，确认没有提交才在清理本地状态前尽力发送 `Discard`，不再丢弃 owner 身份。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs) · [所有权状态图](../app/desktop.md#录音的所有权与期限)
+桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。按住语音快捷键开始录音时，命令只登记意图并立即返回回执；停扬声器和打开麦克风是随后按固定顺序执行的副作用，不再压在 Begin 请求里。设备由一个带期限的预留项占用：还在停扬声器或打开麦克风的开始阶段最多占用 5 秒，到期后 `expire()` 把设备还给空闲；停扬声器在专用执行器上最多等 3 秒，超时后只强制结束本程序启动的那个播放子进程句柄并等待退出，再打开麦克风；强制结束仍失败才以 `SpeakerBusy` 失败并把原因显示给用户，且绝不打开麦克风。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。客户端在命令两次超时后先查 `GetReceipt` 对账：查到回执就认为命令已生效并继续，确认没有提交才在清理本地状态前尽力发送 `Discard`，不再丢弃 owner 身份。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；释放失败进入 `ReleaseFailed` 后仍列入占用快照并保留错误，1 秒兜底时限后强制结束录音进程并取得退出证据才回到空闲，确认不了就继续报错并按同样间隔重试；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。录音快照通过现有 capture/v2 状态回执列出占用者、占用的来源与用途、开始时间和已占用时长。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs) · [所有权状态图](../app/desktop.md#录音的所有权与期限)
 
 Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）收起到托盘，保留同一个实例和托盘图标。从托盘打开主面板或重复启动 `--panel 1` 时，同时恢复桌宠；主动退出后注销图标并结束进程。运行 `dev/checks/platform/windows/pet-tray.ps1 -ShellDirectory <已构建桌宠目录>`，在独立副本和合成服务中检查这些行为，并验证任务栏重建后图标恢复。[托盘回归](../../dev/checks/platform/windows/PetTrayCheck.cs)
 

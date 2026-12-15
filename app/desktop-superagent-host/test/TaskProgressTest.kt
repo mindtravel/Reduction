@@ -36,8 +36,8 @@ class TaskProgressTest {
                 override val binding=ModelBinding("fixture","fixture","fixture")
                 override fun negotiate(input:ModelInput)=ModelPlan(ToolEnforcement.AUTO)
                 override fun stream(input:ModelInput,emit:(ChatStreamEvent)->Unit) {
-                    if(calls<3) {
-                        emit(ChatStreamEvent.ToolCallDelta(0,"tool-${++calls}","card","{}"))
+                    if(calls<4) {
+                        emit(ChatStreamEvent.ToolCallDelta(0,"tool-${++calls}","shell","{}"))
                         emit(ChatStreamEvent.Finished("tool_calls"))
                     } else {
                         emit(ChatStreamEvent.Content("done"))
@@ -50,9 +50,9 @@ class TaskProgressTest {
                 override fun close() {}
             }
             override fun tools(info:SessionInfo,cancellation:CancelSignal)=object:HarnessTools {
-                override fun declarations()=listOf(ToolSpec("card","Test",emptyList()))
+                override fun declarations()=listOf(ToolSpec("shell","Test",emptyList()))
                 override fun execute(call:ToolCall,executionId:String,requestId:String)=
-                    HarnessToolResult("private payload",calls==3,if(calls==3)null else "invalid_arguments")
+                    HarnessToolResult("private payload",calls==4,when(calls){1,2->"invalid_arguments";3->"input_unreadable";else->null})
             }
             override fun systemPrompt(info:SessionInfo)="Test"
             override fun checkActive(info:SessionInfo) {}
@@ -73,9 +73,11 @@ class TaskProgressTest {
                 it.ensure(info).get(5,TimeUnit.SECONDS)
                 it.prompt(info.id,"test","test",DeliveryMode.Steer).get(5,TimeUnit.SECONDS)
                 it.whenIdle(info.id).get(5,TimeUnit.SECONDS)
-                assertEquals("task-progress.md TP04–06",listOf("started","failed","started","failed","started","returned"),stages.map { s->s.getString("phase") })
+                assertEquals("task-progress.md TP04–06",listOf("started","failed","started","failed","started","failed","started","returned"),stages.map { s->s.getString("phase") })
                 assertEquals("参数不符",stages[1].getString("reason"))
                 assertEquals(2,stages[3].getInt("attempts"))
+                assertEquals("上一步命令无法读取输入目录",stages[5].getString("reason"))
+                assertEquals(1,stages[5].getInt("attempts"))
                 assertFalse(stages.last().has("reason"))
                 stages.forEach { s->Instant.parse(s.getString("at"));assertFalse(s.toString().contains("private")) }
                 assertNull("TP07",it.progress(info.id))

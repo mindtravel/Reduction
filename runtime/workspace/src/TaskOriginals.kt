@@ -224,7 +224,20 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
         require(ref.kind == "input")
         val source = path(ref)
         require(Files.isRegularFile(source,NOFOLLOW_LINKS)) { "随单原件不存在" }
-        Files.copy(source, destination, NOFOLLOW_LINKS)
+        verify(source, ref.sha256, ref.size)
+        if (Files.exists(destination, NOFOLLOW_LINKS)) {
+            require(Files.isRegularFile(destination, NOFOLLOW_LINKS)) { "随单附件与项目输入路径冲突" }
+            if (Files.size(destination) == ref.size && hash(destination) == ref.sha256) return
+        }
+        val parent = requireNotNull(destination.parent)
+        Files.createDirectories(parent)
+        val temporary = Files.createTempFile(parent, ".input-", ".tmp")
+        try {
+            Files.copy(source, temporary, java.nio.file.StandardCopyOption.REPLACE_EXISTING, NOFOLLOW_LINKS)
+            verify(temporary, ref.sha256, ref.size)
+            Files.move(temporary, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally { Files.deleteIfExists(temporary) }
         verify(destination, ref.sha256, ref.size)
     }
 

@@ -838,7 +838,7 @@ case "$cmd" in
         with_build_lock bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
     early-checks)
         shift
-        with_build_lock "${PYTHON:-python3}" -B "$ROOT/dev/release/early_checks.py" "$@" ;;
+        "${PYTHON:-python3}" -B "$ROOT/dev/release/early_checks.py" "$@" ;;
     check)
         case "$#" in
             1) with_build_lock check ;;

@@ -242,7 +242,8 @@ sealed class PetCaptureClient : IDisposable {
   static readonly Dictionary<string,string> Messages = new Dictionary<string,string> {
     {"Busy","已有录音正在进行"}, {"NotConfigured","先点我一下，在面板的设置里填 API Key"}, {"OpenFailed","用不了麦克风"},
     {"UnsupportedSource","用不了麦克风"}, {"MicrophoneDisconnected","所选麦克风未连接"}, {"EmptyAudio","没有录到声音"},
-    {"SpeakerBusy","扬声器没能停下，请稍后再试"}, {"AlreadySubmitted","录音已发送"}, {"OpenTimeout","麦克风还没准备好，请再试一次"},
+    {"SpeakerBusy","扬声器没能停下，请稍后再试"}, {"ResourceReleaseFailed","麦克风没能释放，请再试一次"},
+    {"ResourceReleaseUnconfirmed","麦克风还没能释放，请稍后再试"}, {"AlreadySubmitted","录音已发送"}, {"OpenTimeout","麦克风还没准备好，请再试一次"},
     {"NotReady","麦克风还没准备好，请再试一次"}, {"ReleaseFailed","录音还没能结束，请稍后再试"}, {"ReleaseUnconfirmed","录音还没能结束，请稍后再试"},
     {"PluginDisabled","圈画批注没有启用"}, {"Cancelled","录音已取消"}, {"PreviousBusy","上一轮还没结束，请稍后再试"},
   };

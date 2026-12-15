@@ -10,9 +10,13 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 internal data class McpReply(val text: String, val pictures: List<ChatImage> = emptyList())
 internal class McpInstallFailure(message: String, val url: String? = null) : IllegalStateException(message)
@@ -26,10 +30,16 @@ internal class DesktopMcp(
     private val draft: File? = null,
     private val sandbox: (() -> WorkspaceSandbox)? = null,
     private val env: Map<String, String> = System.getenv(),
+    private val approval: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
+    private val approvalTimeoutMillis: Long = 300_000L,
+    private val queryTimeoutMillis: Long = 45_000L,
+    private val closeTimeoutMillis: Long = 5_000L,
     private val runScript: ((List<String>, File, Map<String, String>) -> Pair<Int, String>)? = null,
 ) {
     private var catalog: List<JSONObject> = emptyList()
     @Volatile internal var configuration: JSONObject = JSONObject().put("servers", JSONObject())
+    private val annotationCache = ConcurrentHashMap<String, Map<String, JSONObject>>()
+    private val sessions = McpSessions()
     private val ready = lazy {
         val target = requireNotNull(draft); Files.createDirectories(target.toPath())
         check(target.toPath().toRealPath() == target.toPath())
@@ -37,9 +47,13 @@ internal class DesktopMcp(
     val keys: McpKeyStore? = accountRoot?.let { root ->
         McpKeyStore(root) { if (sandbox != null) isolation(CancelSignal()) }
     }
-    val accounts: McpAccounts? = if (home != null) McpAccounts(::accountState) else null
+    val accounts: McpAccounts? = if (home != null) McpAccounts(::accountState, onInvalidate = { id -> sessions.closeServer(id) }) else null
     private data class Run(val code: Int, val json: JSONObject?, val cancelled: Boolean, val timedOut: Boolean, val exited: Boolean)
-    fun configure(plugins: List<JSONObject>) { catalog = plugins; if (home != null) configuration = config(plugins) }
+    fun configure(plugins: List<JSONObject>) {
+        catalog = plugins
+        annotationCache.clear()
+        if (home != null) { configuration = config(plugins); sessions.closeAll() }
+    }
     private fun declaration(plugin: JSONObject): JSONObject? {
         val id = plugin.optString("id"); val declaration = plugin.optJSONObject("mcpServer") ?: return null
         if (!id.startsWith("mcp-")) return null
@@ -172,27 +186,93 @@ internal class DesktopMcp(
             if (!installed(id.removePrefix("mcp-"))) throw McpInstallFailure("安装结果无法确认，请重试")
         } finally { manifest.delete() }
     }
+    private data class DeclaredTool(val risk: CapabilityRisk, val idempotent: Boolean)
+    private fun catalogRisk(item: JSONObject): CapabilityRisk? {
+        val value = item.optString("risk").trim().lowercase().takeIf { it.isNotEmpty() } ?: return null
+        return when (value) {
+            "read" -> CapabilityRisk.READ
+            "mutate" -> CapabilityRisk.MUTATE
+            "irreversible" -> CapabilityRisk.IRREVERSIBLE
+            else -> error("未知工具风险声明：$value")
+        }
+    }
+    private fun catalogIdempotent(item: JSONObject): Boolean? =
+        if (item.has("idempotent")) item.getBoolean("idempotent") else null
+    private fun annotations(server: String, methods: JSONObject, names: JSONArray, signal: CancelSignal): Map<String, JSONObject> {
+        val items = (0 until names.length()).map { methods.getJSONObject(names.getString(it)) }
+        if (items.all { catalogRisk(it) != null && catalogIdempotent(it) != null }) return emptyMap()
+        val root = home ?: return emptyMap()
+        val executable = node?.takeIf(File::isFile) ?: return emptyMap()
+        if (!File(root, "mcp.mjs").isFile) return emptyMap()
+        annotationCache[server]?.let { return it }
+        val result = runCatching {
+            execute(JSONObject().put("action", "list").put("server", server), signal, 15_000L)
+        }.getOrNull()
+        val map = linkedMapOf<String, JSONObject>()
+        val json = result?.json
+        if (result != null && result.exited && !result.cancelled && !result.timedOut && result.code == 0 && json?.optBoolean("ok") == true) {
+            val tools = json.optJSONArray("tools") ?: JSONArray()
+            for (index in 0 until tools.length()) {
+                val tool = tools.optJSONObject(index) ?: continue
+                val name = tool.optString("name")
+                if (name.isNotEmpty()) map[name] = tool.optJSONObject("annotations") ?: JSONObject()
+            }
+        }
+        if (!signal.isCancelled) annotationCache[server] = map
+        return map
+    }
+    private fun declared(server: String, name: String, item: JSONObject, annotations: Map<String, JSONObject>): DeclaredTool {
+        val notes = annotations[name]
+        val risk = catalogRisk(item) ?: when {
+            notes == null -> CapabilityRisk.MUTATE
+            notes.optBoolean("destructiveHint", false) -> CapabilityRisk.IRREVERSIBLE
+            notes.optBoolean("readOnlyHint", false) -> CapabilityRisk.READ
+            else -> CapabilityRisk.MUTATE
+        }
+        val idempotent = catalogIdempotent(item) ?: when {
+            notes == null -> false
+            notes.optBoolean("idempotentHint", false) -> true
+            notes.optBoolean("readOnlyHint", false) && !notes.optBoolean("destructiveHint", false) -> true
+            else -> false
+        }
+        return DeclaredTool(risk, idempotent)
+    }
     fun tools(signal: CancelSignal, interactive: Boolean, guard: (ChatTool) -> ChatTool, permits: (String) -> Boolean): List<ChatTool> =
         catalog.filter { it.has("mcp") }.flatMap { plugin ->
             val id = plugin.optString("id")
             if (!installed(id.removePrefix("mcp-")) || !ready(plugin)) return@flatMap emptyList()
             val methods = plugin.optJSONObject("mcp") ?: return@flatMap emptyList()
             val names = plugin.getJSONArray("tools")
-            (0 until names.length()).map { index -> val name = names.getString(index)
-                guard(tool(id.removePrefix("mcp-"), name, methods.getJSONObject(name), signal, interactive) { permits(name) }) }
+            val server = id.removePrefix("mcp-")
+            val annotations = annotations(server, methods, names, signal)
+            (0 until names.length()).map { index ->
+                val name = names.getString(index)
+                val item = methods.getJSONObject(name)
+                val declaration = declared(server, item.getString("method"), item, annotations)
+                guard(tool(server, name, item, declaration, signal, interactive) { permits(name) })
+            }
         }
-    fun readGroups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
-        .mapTo(linkedSetOf()) { ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.READ, it.optString("id").removePrefix("mcp-")) }
-    fun closeAccounts() { accounts?.close() }
+    fun groups(): Set<String> = catalog.filter { it.has("mcp") && installed(it.optString("id").removePrefix("mcp-")) && ready(it) }
+        .flatMapTo(linkedSetOf()) { plugin ->
+            val server = plugin.optString("id").removePrefix("mcp-")
+            listOf(ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.READ, server),
+                ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.MUTATE, server))
+        }
+    fun holders(): List<JSONObject> = sessions.holders()
+    fun closeTask(signal: CancelSignal): JSONObject = sessions.closeTask(signal)
+    fun closeAccounts() { sessions.closeAll(); accounts?.close() }
     fun localTurn() { accounts?.foreground() }
     private fun requiresAccount(server: String): Boolean = server(server)?.optJSONObject("account")?.optString("mode") == "login"
-    fun tool(server: String, name: String, item: JSONObject, signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
+    private fun tool(server: String, name: String, item: JSONObject, declared: DeclaredTool,
+             signal: CancelSignal, interactive: Boolean, allowed: () -> Boolean): ChatTool {
         val fields = item.getJSONObject("inputs"); val method = item.getString("method")
         val optional = strings(item.optJSONArray("optional")); val integers = strings(item.optJSONArray("integers"))
         return object : ChatTool {
             override val spec = ToolSpec(name, item.getString("description"), fields.keySet().sorted().map { key ->
                 ToolParam(key, fields.getString(key), required = key !in optional, jsonType = if (key in integers) JsonType.Integer else JsonType.Text) })
-            override val metadata = CapabilityMetadata(CapabilityRisk.READ, setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), CapabilityProvider.MCP)
+            override val metadata = CapabilityMetadata(risk = declared.risk,
+                resources = setOf(CapabilityResource.PROCESS, CapabilityResource.NETWORK), provider = CapabilityProvider.MCP,
+                idempotent = declared.idempotent)
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {
                 val raw = JSONObject(argumentsJson); val input = JSONObject()
@@ -202,13 +282,36 @@ internal class DesktopMcp(
                     else { val value = raw.getString(key); require(value.isNotBlank() && value.length <= 2048); input.put(key, value) }
                 }
                 val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
-                if (declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null && !keyConfigured(server))
-                    throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
-                val manager = accounts ?: return deliver((query ?: ::readQuery)(server, method, input, signal))
-                val secured = requiresAccount(server); val generation = manager.generation(server)
-                fun checkAccess() { signal.ensureActive(); if (!allowed() || generation != manager.generation(server)) throw ToolProblem("permission", "插件不可用或账号已改变") }
-                checkAccess(); if (secured) manager.ensure(server, interactive, signal); checkAccess()
-                val reply = (query ?: ::readQuery)(server, method, input, signal); checkAccess(); return deliver(reply)
+                val keyRequired = declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null
+                fun ensureKey() {
+                    if (keyRequired && !keyConfigured(server))
+                        throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
+                }
+                ensureKey()
+                val manager = accounts
+                val secured = requiresAccount(server)
+                val generation = manager?.generation(server)
+                fun active() {
+                    signal.ensureActive()
+                    if (!allowed() || (manager != null && generation != manager.generation(server))) {
+                        sessions.dropOwnerServer(signal, server)
+                        throw ToolProblem("permission", "插件不可用或账号已改变")
+                    }
+                }
+                active()
+                if (manager != null && secured) manager.ensure(server, interactive, signal)
+                active()
+                if (declared.risk != CapabilityRisk.READ) {
+                    val declarationText = server(server)?.toString()
+                    confirm(server, name, method, item, input, declared.risk, signal)
+                    active()
+                    ensureKey()
+                    if (server(server)?.toString() != declarationText)
+                        throw ToolProblem("denied", "已停止 $name：确认已失效，工具或目标已改变")
+                }
+                val reply = (query ?: ::readQuery)(server, method, input, signal)
+                active()
+                return deliver(reply)
             }
             private fun deliver(reply: McpReply): ToolExecution {
                 val pictures = reply.pictures
@@ -217,6 +320,40 @@ internal class DesktopMcp(
                 return ToolExecution(reply.text, pictures = pictures)
             }
         }
+    }
+    private fun confirm(server: String, name: String, method: String, item: JSONObject, input: JSONObject,
+                        risk: CapabilityRisk, signal: CancelSignal) {
+        val ask = approval ?: throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
+        val description = item.optString("description").lineSequence().firstOrNull()?.trim().orEmpty()
+        val title = if (risk == CapabilityRisk.IRREVERSIBLE) "确认执行不可逆的工具" else "确认执行会修改的工具"
+        val riskLabel = if (risk == CapabilityRisk.IRREVERSIBLE) "这是不可逆操作，执行后无法撤销。" else "这会修改外部状态。"
+        val message = "工具：$name\n服务：$server\n操作：$method" +
+            (if (description.isNotEmpty()) "（$description）" else "") +
+            "\n内容：${input.toString().take(4000)}\n$riskLabel"
+        val outcome = CompletableFuture<Boolean>()
+        val state = AtomicReference("pending")
+        val hook = signal.onCancel { if (state.compareAndSet("pending", "cancelled")) outcome.complete(false) }
+        try {
+            ask(title, message) { allowed ->
+                if (state.compareAndSet("pending", if (allowed) "approved" else "denied")) outcome.complete(allowed)
+            }
+            val approved = try {
+                outcome.get(approvalTimeoutMillis, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                if (state.compareAndSet("pending", "expired")) outcome.complete(false)
+                false
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                if (state.compareAndSet("pending", "cancelled")) outcome.complete(false)
+                false
+            } catch (_: Exception) { false }
+            signal.ensureActive()
+            when (state.get()) {
+                "expired" -> throw ToolProblem("expired", "已停止 $name：确认已过期，未执行")
+                "approved" -> if (!approved) throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
+                else -> throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
+            }
+        } finally { hook.close() }
     }
     private fun strings(array: JSONArray?): Set<String> = if (array == null) emptySet() else (0 until array.length()).map { array.getString(it) }.toSet()
     private fun isolation(signal: CancelSignal) {
@@ -257,44 +394,234 @@ internal class DesktopMcp(
         }
     }
     private fun readQuery(id: String, method: String, input: JSONObject, signal: CancelSignal): McpReply {
-        ready.value; val generation = requireNotNull(accounts).generation(id)
-        fun active() { signal.ensureActive(); if (accounts.generation(id) != generation) throw ToolProblem("permission", "账号或授权已改变") }
-        val result = AtomicReference<McpReply>(); val failure = AtomicReference<Throwable?>(); val used = AtomicBoolean()
-        val target = requireNotNull(draft)
-        val channel = WorkspaceCardChannel("mcp-card-" + UUID.randomUUID(), UUID.randomUUID().toString(), null) {
-            if (!used.compareAndSet(false, true)) JSONObject().put("ok", false)
-            else { runCatching { active(); result.set(runQuery(id, method, input, signal)); active() }.onFailure { failure.set(it) }; JSONObject().put("ok", failure.get() == null) }
+        ready.value
+        val manager = requireNotNull(accounts)
+        val generation = manager.generation(id)
+        fun active() {
+            signal.ensureActive()
+            if (manager.generation(id) != generation) {
+                sessions.dropOwnerServer(signal, id)
+                throw ToolProblem("permission", "账号或授权已改变")
+            }
         }
-        val code = """fetch(process.env.REDUCTION_CARD_URL,{method:'POST',redirect:'error',body:JSON.stringify({token:process.env.REDUCTION_CARD_TOKEN})}).then(r=>r.json()).then(r=>{if(!r.ok)process.exitCode=1})"""
-        val runner = WorkspaceProcessRunner(sandbox!!(), {})
-        val command = try {
-            runner.executeShell("mcp-query", listOf(WorkspaceMountRequest(target.path, target, true)), emptyList(),
-                sandbox!!().commandDirectory(target), listOf(node().path, "-e", code), emptyMap(), signal, 45, null, channel, ::active, null)
-        } catch (cancelled: WorkspaceCommandCancelled) {
-            signal.ensureActive(); if (cancelled.result.timedOut) throw ToolProblem("unavailable", "插件查询超时，请检查连接")
-            throw ToolProblem("unavailable", "插件查询已取消")
-        }
-        failure.get()?.let { throw it }; active()
-        val reply = result.get() ?: throw ToolProblem("unavailable", "插件查询失败，请检查连接")
-        if (command.exitCode != 0 || command.stdoutTruncated || command.stderrTruncated || command.cancelled || command.timedOut || !command.processTreeExited)
-            throw ToolProblem("unavailable", "插件查询失败，请检查连接")
+        active()
+        val reply = runQuery(id, method, input, signal)
+        active()
         return reply
     }
     private fun runQuery(id: String, method: String, input: JSONObject, signal: CancelSignal): McpReply {
-        val result = execute(JSONObject().put("action", "query").put("server", id).put("method", method).put("arguments", input), signal, 45_000L)
-        if (signal.isCancelled) signal.ensureActive()
-        if (result.timedOut) throw ToolProblem("unavailable", "服务连接超时，请检查连接")
-        val json = result.json
-        if (result.code == 0 && json?.optBoolean("ok") == true) {
+        val request = JSONObject().put("action", "query").put("server", id).put("method", method).put("arguments", input)
+        node(); requireNotNull(home)
+        val json = sessions.request(signal, id, request, configuration, queryTimeoutMillis)
+        if (json.optBoolean("ok") == true) {
             val pictures = json.optJSONArray("pictures") ?: JSONArray(); val received = ChatImage.listFromJson(pictures.toString())
             require(received.size == pictures.length()) { "工具图片不完整或超限，请分批重试" }
             return McpReply(json.optString("text"), received)
         }
-        return when (json?.optString("code")) {
+        return when (json.optString("code")) {
             "M03" -> throw ToolProblem("permission", "当前工作区未授权该工具")
             "M06" -> throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
             "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
             else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
+        }
+    }
+    private class McpTimeout : RuntimeException()
+    private class McpSession(val serverId: String, val process: Process, val startedAt: Long) {
+        private val writeLock = Any()
+        private val ids = AtomicLong()
+        private val pending = ConcurrentHashMap<Long, CompletableFuture<JSONObject>>()
+        @Volatile var lastUsedAt = startedAt
+        @Volatile var requests = 0L
+        val pid: Long get() = process.pid()
+        init {
+            val stdout = process.inputStream.bufferedReader(StandardCharsets.UTF_8)
+            val stderr = process.errorStream.bufferedReader(StandardCharsets.UTF_8)
+            Thread({
+                try {
+                    while (true) {
+                        val line = stdout.readLine() ?: break
+                        val reply = runCatching { JSONObject(line) }.getOrNull() ?: continue
+                        pending.remove(reply.optLong("id", -1))?.complete(reply)
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    val waiting = pending.values.toList(); pending.clear()
+                    waiting.forEach { it.completeExceptionally(ToolProblem("unavailable", "插件连接已断开，请检查服务")) }
+                }
+            }, "mcp-session-$serverId-reader").apply { isDaemon = true; start() }
+            Thread({ runCatching { stderr.use { it.readText() } } }, "mcp-session-$serverId-stderr")
+                .apply { isDaemon = true; start() }
+        }
+        fun request(configuration: JSONObject, request: JSONObject, timeoutMillis: Long, signal: CancelSignal): JSONObject {
+            signal.ensureActive()
+            val id = ids.incrementAndGet()
+            val future = CompletableFuture<JSONObject>()
+            pending[id] = future
+            val hook = signal.onCancel { future.completeExceptionally(CancellationException("回复已取消")) }
+            try {
+                val line = JSONObject().put("id", id).put("config", configuration).put("request", request).toString()
+                synchronized(writeLock) {
+                    process.outputStream.write((line + "\n").toByteArray(StandardCharsets.UTF_8))
+                    process.outputStream.flush()
+                }
+                requests++
+                lastUsedAt = System.currentTimeMillis()
+                return try {
+                    future.get(timeoutMillis, TimeUnit.MILLISECONDS)
+                } catch (_: TimeoutException) {
+                    throw McpTimeout()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw CancellationException("回复已取消")
+                } catch (failed: ExecutionException) {
+                    signal.ensureActive()
+                    val cause = failed.cause
+                    if (cause is CancellationException) throw cause
+                    throw ToolProblem("unavailable", "插件连接已断开，请检查服务")
+                }
+            } finally { hook.close(); pending.remove(id) }
+        }
+        fun close(gracefulMillis: Long): JSONObject {
+            val started = System.nanoTime()
+            val alive = process.isAlive
+            val captured = runCatching { process.toHandle().descendants().toList() }.getOrDefault(emptyList())
+            if (alive) {
+                runCatching {
+                    synchronized(writeLock) {
+                        process.outputStream.write((JSONObject().put("request", JSONObject().put("action", "close")).toString() + "\n")
+                            .toByteArray(StandardCharsets.UTF_8))
+                        process.outputStream.flush()
+                    }
+                }
+            } else runCatching { process.outputStream.close() }
+            val graceful = !alive || runCatching { process.waitFor(gracefulMillis, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+            var forced = false
+            if (!graceful) {
+                forced = true
+                captured.reversed().forEach { runCatching { it.destroyForcibly() } }
+                runCatching { process.destroyForcibly() }
+                runCatching { process.waitFor(10, TimeUnit.SECONDS) }
+            }
+            val handles = (captured + runCatching { process.toHandle().descendants().toList() }.getOrDefault(emptyList()))
+                .distinctBy { it.pid() }
+            val living = handles.filter { runCatching { it.isAlive }.getOrDefault(false) }
+            if (living.isNotEmpty()) {
+                forced = true
+                living.reversed().forEach { runCatching { it.destroyForcibly() } }
+                living.forEach { runCatching { it.onExit().get(10, TimeUnit.SECONDS) } }
+            }
+            val treeExited = !process.isAlive && handles.none { runCatching { it.isAlive }.getOrDefault(false) }
+            val exit = if (process.isAlive) null else process.exitValue()
+            return JSONObject().put("server", serverId).put("pid", pid)
+                .put("exitCode", exit ?: JSONObject.NULL).put("treeExited", treeExited).put("forced", forced)
+                .put("elapsedMs", (System.nanoTime() - started) / 1_000_000)
+        }
+    }
+    private class McpOwner(val id: Long, val signal: CancelSignal) {
+        val sessions = linkedMapOf<String, McpSession>()
+        val receipts = mutableListOf<JSONObject>()
+        var hook: AutoCloseable? = null
+    }
+    private inner class McpSessions {
+        private val lock = Any()
+        private val ids = AtomicLong()
+        private val owners = java.util.IdentityHashMap<CancelSignal, McpOwner>()
+        private fun owner(signal: CancelSignal): McpOwner {
+            signal.ensureActive()
+            val owner: McpOwner; val fresh: Boolean
+            synchronized(lock) {
+                val existing = owners[signal]
+                if (existing == null) { owner = McpOwner(ids.incrementAndGet(), signal); owners[signal] = owner; fresh = true }
+                else { owner = existing; fresh = false }
+            }
+            if (fresh) {
+                val hook = signal.onCancel { closeOwner(owner) }
+                var closeNow = false
+                synchronized(lock) {
+                    if (owners[signal] === owner && !signal.isCancelled) owner.hook = hook else closeNow = true
+                }
+                if (closeNow) { runCatching { hook.close() }; closeOwner(owner); signal.ensureActive() }
+            }
+            return owner
+        }
+        private fun closeSession(owner: McpOwner, serverId: String, session: McpSession): JSONObject {
+            val evidence = session.close(closeTimeoutMillis)
+            synchronized(owner) { owner.receipts += evidence }
+            return evidence
+        }
+        private fun drop(owner: McpOwner, serverId: String): JSONObject? {
+            val session = synchronized(lock) { owner.sessions.remove(serverId) } ?: return null
+            return closeSession(owner, serverId, session)
+        }
+        private fun start(serverId: String): McpSession {
+            val root = home ?: throw ToolProblem("unavailable", "插件连接失败，请检查服务")
+            val process = try {
+                ProcessBuilder(node().path, File(root, "mcp.mjs").path, "--session").directory(root).start()
+            } catch (_: Exception) { throw ToolProblem("unavailable", "插件连接失败，请检查服务") }
+            return McpSession(serverId, process, System.currentTimeMillis())
+        }
+        fun request(signal: CancelSignal, serverId: String, request: JSONObject, configuration: JSONObject,
+                    timeoutMillis: Long): JSONObject {
+            val owner = owner(signal)
+            val session = synchronized(lock) {
+                owner.sessions.getOrPut(serverId) { start(serverId) }
+            }
+            return try {
+                session.request(configuration, request, timeoutMillis, signal)
+            } catch (timeout: McpTimeout) {
+                drop(owner, serverId)
+                throw ToolProblem("unavailable", "插件查询超时，请检查连接")
+            } catch (cancelled: CancellationException) {
+                drop(owner, serverId)
+                throw cancelled
+            } catch (problem: ToolProblem) {
+                drop(owner, serverId)
+                throw problem
+            }
+        }
+        fun dropOwnerServer(signal: CancelSignal, serverId: String) {
+            val owner = synchronized(lock) { owners[signal] } ?: return
+            runCatching { drop(owner, serverId) }
+        }
+        fun closeServer(serverId: String) {
+            val targets = synchronized(lock) {
+                owners.values.mapNotNull { owner -> owner.sessions[serverId]?.let { owner to it } }
+            }
+            for ((owner, _) in targets) runCatching { drop(owner, serverId) }
+        }
+        private fun closeOwner(owner: McpOwner): List<JSONObject> {
+            val sessions: List<Pair<String, McpSession>>
+            val hook: AutoCloseable?
+            synchronized(lock) {
+                val present = owners.entries.any { it.value === owner }
+                if (!present) return synchronized(owner) { owner.receipts.toList() }
+                owners.entries.removeAll { it.value === owner }
+                sessions = owner.sessions.toList()
+                owner.sessions.clear()
+                hook = owner.hook
+                owner.hook = null
+            }
+            runCatching { hook?.close() }
+            for ((serverId, session) in sessions) runCatching { closeSession(owner, serverId, session) }
+            return synchronized(owner) { owner.receipts.toList() }
+        }
+        fun closeTask(signal: CancelSignal): JSONObject {
+            val owner = synchronized(lock) { owners[signal] } ?: return JSONObject().put("closed", JSONArray())
+            val receipts = closeOwner(owner)
+            return JSONObject().put("closed", JSONArray(receipts))
+        }
+        fun closeAll() {
+            val all = synchronized(lock) { owners.values.toList() }
+            all.forEach { runCatching { closeOwner(it) } }
+        }
+        fun holders(): List<JSONObject> = synchronized(lock) {
+            owners.values.flatMap { owner ->
+                owner.sessions.map { (serverId, session) ->
+                    JSONObject().put("owner", owner.id).put("server", serverId).put("pid", session.pid)
+                        .put("startedAt", session.startedAt).put("lastUsedAt", session.lastUsedAt)
+                        .put("requests", session.requests).put("alive", session.process.isAlive)
+                }
+            }
         }
     }
     private fun runProcess(command: List<String>, directory: File, input: JSONObject, signal: CancelSignal, timeoutMillis: Long): Run {
@@ -324,12 +651,14 @@ internal class DesktopMcp(
     }
     companion object {
         const val PROBE_VALUE = "account-isolation"
-        fun windows(data: File, sandbox: () -> WorkspaceSandbox): DesktopMcp? {
+        fun windows(data: File, sandbox: () -> WorkspaceSandbox,
+                    approval: ((String, String, (Boolean) -> Unit) -> Unit)? = null): DesktopMcp? {
             if (File.separatorChar != '\\') return null
             val env = System.getenv(); val local = env["LOCALAPPDATA"] ?: return null
             val profile = env["USERPROFILE"] ?: env["HOME"] ?: return null
             return DesktopMcp(home = File(local, "ReductionMCP"), accountRoot = File(profile, ".reduction-mcp-accounts"),
-                node = findNode(env), draft = File(DesktopBetaWorkspace(data).stateDirectory, "work/mcp-queries"), sandbox = sandbox, env = env)
+                node = findNode(env), draft = File(DesktopBetaWorkspace(data).stateDirectory, "work/mcp-queries"),
+                sandbox = sandbox, env = env, approval = approval)
         }
         fun findNode(env: Map<String, String> = System.getenv()): File? {
             env["REDUCTION_NODE"]?.let { configured -> File(configured).takeIf(File::isFile)?.let { return it } }

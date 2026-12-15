@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Host-issued card addresses and their escaped Markdown link text. */
 object CardLinks {
     data class Link(val title: String, val href: String)
-    data class Undo(val title: String, val href: String, val revision: String)
+    data class Undo(val title: String, val href: String, val beforeRevision: String)
     data class Reply(val cards: List<Link> = emptyList(), val undos: List<Undo> = emptyList())
 
     fun href(id: String) = "#card=" + java.net.URLEncoder.encode(id,"UTF-8").replace("+","%20")
@@ -16,13 +16,13 @@ object CardLinks {
     /** Keep the first occurrence of each card target. */
     fun distinct(links: Iterable<Link>): List<Link> = links.distinctBy { it.href }
 
-    fun undo(id: String, title: String, revision: String) = Undo(title, href(id), revision)
+    fun undo(id: String, title: String, beforeRevision: String) = Undo(title, href(id), beforeRevision)
 
-    /** One entry per card change; the revision identifies which assistant change it undoes. */
-    fun distinctUndos(undos: Iterable<Undo>): List<Undo> = undos.distinctBy { it.href + "\n" + it.revision }
+    /** One entry per card in a reply, identified by the version the card had before that reply. */
+    fun distinctUndos(undos: Iterable<Undo>): List<Undo> = undos.distinctBy { it.href }
 
     fun undosJson(undos: List<Undo>): JSONArray = JSONArray(undos.map { undo ->
-        JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision)
+        JSONObject().put("title", undo.title).put("href", undo.href).put("beforeRevision", undo.beforeRevision)
     })
 
     fun undosFromJson(rows: JSONArray?): List<Undo> {
@@ -31,9 +31,9 @@ object CardLinks {
         for (index in 0 until rows.length()) {
             val row = rows.optJSONObject(index) ?: continue
             val href = row.optString("href")
-            val revision = row.optString("revision")
-            if (!href.startsWith("#card=") || href.length <= 6 || revision.isBlank()) continue
-            result += Undo(row.optString("title"), href, revision)
+            val beforeRevision = row.optString("beforeRevision")
+            if (!href.startsWith("#card=") || href.length <= 6 || beforeRevision.isBlank()) continue
+            result += Undo(row.optString("title"), href, beforeRevision)
         }
         return distinctUndos(result)
     }

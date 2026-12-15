@@ -136,7 +136,11 @@ class WorkspaceFileAccess(
             .maxByOrNull { it.first.nameCount }
             ?: throw ToolProblem("permission", "源文件超出本工作区读取范围")
         val scratch = scratchRoots()
-        val protectedExempt = allowBoundOverProtected && resolved.startsWith(bound) ||
+        // The live root itself is an allowed mount below a whole protected directory.
+        val hole = protectedPaths.any { protectedPath ->
+            containing.first != protectedPath && containing.first.startsWith(protectedPath)
+        }
+        val protectedExempt = hole || allowBoundOverProtected && resolved.startsWith(bound) ||
             scratch.any(resolved::startsWith)
         if (!protectedExempt && protectedPaths.any(resolved::startsWith))
             throw ToolProblem("permission", "源文件超出本工作区读取范围")

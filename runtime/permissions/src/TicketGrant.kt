@@ -31,11 +31,14 @@ data class TicketGrant(
 
     fun permitsCard(effect: String, name: String): Boolean = workspace.permits(effect, name)
 
-    /** A ticket that only reads: no write capability or write group. */
+    /**
+     * The main session's view: its own reads and card reads stay read-only, while MCP tools keep
+     * their declared read or write groups because each write still asks the user to confirm.
+     */
     fun readOnly(): TicketGrant = copy(
         workspace = workspace.copy(card = workspace.card.intersect(READ_EFFECTS)),
         capabilities = emptySet(),
-        groups = READ_ONLY_GROUPS + groups.filter { it == SEARCH_READ || it.startsWith("mcp.") && it.endsWith(".read") }
+        groups = READ_ONLY_GROUPS + groups.filter { it == SEARCH_READ || it.startsWith("mcp.") }
     )
 
     fun toJson(): JSONObject = JSONObject()

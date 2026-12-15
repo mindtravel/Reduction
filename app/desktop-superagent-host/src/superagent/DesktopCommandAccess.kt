@@ -23,21 +23,13 @@ fun desktopCommandAccess(
     val mounts = (workspaceMounts + WorkspaceCommandMount(executionRoot.canonicalFile, true))
         .distinctBy { it.directory.canonicalFile }
     val protected = protectedPaths.map { it.canonicalFile }.distinct()
-    val holes = protected.filter { protectedPath ->
-        mounts.any { protectedPath.toPath().startsWith(it.directory.canonicalFile.toPath()) }
-    }
-    // A mount may be dropped from the holes only when it is the mount itself. A protected
-    // ancestor would hide the mount and the rest of its siblings, so fail closed rather than
-    // exposing them through the broader mount.
-    val ancestor = holes.firstOrNull { hole ->
+    // A protected path below a mount is masked inside that mount. A protected ancestor is
+    // masked as a whole and the task's own mounts below it are laid back over it.
+    val excluded = protected.filter { protectedPath ->
         mounts.any { mount ->
             val directory = mount.directory.canonicalFile.toPath()
-            directory != hole.toPath() && directory.startsWith(hole.toPath())
+            protectedPath.toPath() != directory && protectedPath.toPath().startsWith(directory)
         }
-    }
-    require(ancestor == null) { "Command mount is inside a protected directory: $ancestor" }
-    val excluded = holes.filterNot { hole ->
-        mounts.any { it.directory.canonicalFile.toPath() == hole.toPath() }
     }
     return WorkspaceCommandAccess(mounts, excluded, stateRoot = stateRoot?.canonicalFile,
         identityRoot = identityRoot?.canonicalFile, fullAccess = fullAccess,

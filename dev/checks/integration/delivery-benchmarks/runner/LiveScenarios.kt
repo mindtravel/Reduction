@@ -620,16 +620,16 @@ internal object LiveScenarios {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 撤销入口：回复记录没有这张卡改动的撤销入口（undos=${replies.flatMap { it.undos }}）", facts)
             }
-            val distinct = matches.map { it.href + "\n" + it.revision }.distinct()
+            val distinct = matches.map { it.href + "\n" + it.beforeRevision }.distinct()
             if (distinct.size != 1 || matches.size != 1) {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 撤销入口：同一次改动出现了 ${matches.size} 条撤销入口", facts)
             }
             val undo = matches.single()
-            facts.put("replyUndo", JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision))
+            facts.put("replyUndo", JSONObject().put("title", undo.title).put("href", undo.href).put("beforeRevision", undo.beforeRevision))
             val receipt = JSONObject(chain.cards.undoCard(JSONObject()
                 .put("operationId", java.util.UUID.randomUUID().toString())
-                .put("cardId", card.id.value).put("revision", undo.revision).toString()))
+                .put("cardId", card.id.value).put("beforeRevision", undo.beforeRevision).toString()))
             if (receipt.optString("status") != "saved") {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 撤销：点入口后撤销没有成功（${receipt}）", facts)

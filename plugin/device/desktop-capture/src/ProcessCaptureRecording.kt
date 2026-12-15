@@ -55,4 +55,18 @@ class ProcessCaptureRecording(private val process: Process, private val onBytes:
         out.write("data".toByteArray()); le32(pcm.size); out.write(pcm)
         return out.toByteArray()
     }
+
+    @Synchronized override fun forceRelease(): Boolean {
+        if (released) return true
+        runCatching { process.outputStream.close() }
+        process.destroyForcibly()
+        val exited = try { process.waitFor(1500, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        reader.join(200)
+        val confirmed = exited && !process.isAlive && !reader.isAlive
+        if (confirmed) released = true
+        return confirmed
+    }
 }
