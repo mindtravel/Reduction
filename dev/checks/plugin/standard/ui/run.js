@@ -26,6 +26,12 @@ await page.evaluateOnNewDocument(settings => {
   window.__spoken = [];
   window.__replies = 0;
   window.__cards = {};
+  window.__notifyCard = (name) => {
+    const id = (window.Android && window.Android.resolveCardLink && window.Android.resolveCardLink(name)) || name;
+    let revision = '';
+    try { const raw = window.Android && window.Android.cardEditorSnapshot && window.Android.cardEditorSnapshot(id); if (raw) revision = JSON.parse(raw).revision || ''; } catch (_) {}
+    window.Native.onCardsChanged(JSON.stringify({[id]: revision}));
+  };
   window.__settingsWrites = [];
   window.Android = {
     loadSettings: () => JSON.stringify(window.__savedSettings ?? settings),
@@ -189,7 +195,7 @@ await shot('01-empty.png');
 await page.evaluate(() => {
   window.__cards['科研想法·检索'] = { purpose: '向量检索方向的想法和待验证的假设', text: '<h2>粗筛</h2><p>用倒排索引做粗筛</p><h2>待验证</h2><p>对比 HNSW 的召回</p>' };
   window.__cards['备忘'] = { purpose: '零碎待办', text: '- 周五前交报告' };
-  window.Native.onCardsChanged('科研想法·检索');
+  window.__notifyCard('科研想法·检索');
 });
 await new Promise((resolve) => setTimeout(resolve, 80));
 // The cards page lists names only; a card opens over the whole screen.
@@ -253,7 +259,7 @@ const cardsShown = await page.evaluate(async activity => {
   const protectedName = '程序维护验收';
   const protectedSource = window.__cards['科研想法·检索'].text;
   window.__cards[protectedName] = {purpose:'程序维护，只读', text:protectedSource, locked:true};
-  window.Native.onCardsChanged(protectedName);
+  window.__notifyCard(protectedName);
   cards.openDocument({kind:'card', name:protectedName});
   await waitFor(() => bodyDoc()?.body.textContent.includes('用倒排索引做粗筛'));
   bodyDoc().body.click();
@@ -262,7 +268,7 @@ const cardsShown = await page.evaluate(async activity => {
     hidden('cardAttach') && hidden('cardDelete') &&
     document.getElementById('cardMove').hidden && document.getElementById('cardPdf').hidden &&
     !hidden('cardCopy') && !hidden('cardFloat') &&
-    window.Android.cardEditorSnapshot(protectedName) === '';
+    JSON.parse(window.Android.cardEditorSnapshot(protectedName)).content === protectedSource;
   const rejected = ['save','move','delete'].map(action => JSON.parse(window.Android.submitCardWrite(JSON.stringify({
     operationId:crypto.randomUUID(), scope:window.Android.cardWriteScope(), action, cardId:protectedName,
     revision:'a'.repeat(64), ...(action === 'save' ? {content:'不应覆盖'} : {}),
@@ -274,7 +280,7 @@ const cardsShown = await page.evaluate(async activity => {
     JSON.parse(window.Android.listCards()).some(card => card.id === protectedName && card.locked && !card.prompt);
   cards.back();
   delete window.__cards[protectedName];
-  window.Native.onCardsChanged(protectedName);
+  window.__notifyCard(protectedName);
   cards.openDocument({kind:'card', name:'科研想法·检索'});
   await waitFor(() => bodyDoc()?.body.textContent.includes('用倒排索引做粗筛'));
   // The tabs only change the page. "朗读" goes to speech with the card left open; "卡片" comes back to it; pressed
@@ -316,7 +322,7 @@ const cardsEdited = await page.evaluate(async () => {
   const bodyDoc = () => document.querySelector('#cardBody iframe')?.contentDocument;
   // The assistant changes the open card: the page follows.
   window.__cards['科研想法·检索'].text += '<p>新加的一条</p>';
-  window.Native.onCardsChanged('科研想法·检索');
+  window.__notifyCard('科研想法·检索');
   await new Promise(resolve => setTimeout(resolve, 60));
   const followed = bodyDoc()?.body.textContent.includes('新加的一条');
   // Edit by hand.
@@ -505,7 +511,7 @@ await page.evaluate(() => {
   for (const group of ['today','future','undated']) {
     window.__plan[group] = window.__plan[group].map(item => ({part:'', repeat:'', empty:false, ...item}));
   }
-  window.Native.onCardsChanged('计划');
+  window.__notifyCard('计划');
 });
 await new Promise((resolve) => setTimeout(resolve, 80));
 const plan = await page.evaluate(async () => {
@@ -737,11 +743,11 @@ const review = await page.evaluate(async () => {
   const visible = (id) => !document.getElementById(id).classList.contains('hidden');
   const title = () => document.getElementById('cardCrumbs').title;
   document.getElementById('tabStream').click();
-  window.Native.onCardsChanged('备忘');
+  window.__notifyCard('备忘');
   const writeStaysInChat = visible('streamPage');
   window.Native.onOpenCard('备忘');
   const showsRequested = visible('cardPage') && title() === '备忘';
-  window.Native.onCardsChanged(window.Android.resolveCardLink('科研/检索'));
+  window.__notifyCard('科研/检索');
   const keepsCurrent = title() === '备忘';
   for (let i=0; i<100 && !document.querySelector('#cardBody iframe')?.contentDocument?.body.textContent.includes('周五前交报告'); i++)
     await new Promise(resolve => setTimeout(resolve,25));

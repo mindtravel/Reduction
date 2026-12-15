@@ -746,8 +746,8 @@ class Desktop(
     private val nativeBridge by lazy {
         DesktopBridge(
             settings = settings, toolPlugins = toolPlugins, appearance = appearance,
-            conversation = conversation, scope = scope, cardFiles = cardFiles,
-            cardJobs = cardJobs, routingGateway = routingGateway, page = page,
+            conversation = conversation, cardFiles = cardFiles,
+            cardJobs = cardJobs, page = page,
             cardSources = cardSources, activity = ::activity, activityDetail = AgentActivity::detail,
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,

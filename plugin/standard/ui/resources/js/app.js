@@ -142,8 +142,6 @@ window.Native = bindNativeEvents({
     ui.setUpdateState(state, version, progress);
   },
 
-  onCardConflictReview(id,text) { cards.conflictReviewed(id,text); },
-
   onTaskRead(id, payload) {
     window.dispatchEvent(new CustomEvent('reduction-task-read',{detail:{id,payload}}));
   },

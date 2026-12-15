@@ -146,7 +146,7 @@ export function installPreviewCardWrites() {
     cardWriteScope: () => scope,
     cardEditorSnapshot: id => {
       const card = find(id)?.card;
-      return card?.id === id && !program(id) && !program(card.path) ? JSON.stringify(snapshot(card)) : '';
+      return card?.id === id ? JSON.stringify(snapshot(card)) : '';
     },
     listTrashedCards: () => JSON.stringify(Object.entries(state.trash).map(([trashId, {card, deletedAt}]) => ({
       id:card.id, trashId, path:card.path, deletedAt,

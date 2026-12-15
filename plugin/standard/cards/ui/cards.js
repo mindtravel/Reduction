@@ -1,5 +1,5 @@
 import { createTextField } from '../../components/text-field.js';
-import { decodeClosedFolders, decodeDraft, decodeConflictReview } from "../../core/host-payload.js";
+import { decodeClosedFolders, decodeDraft } from "../../core/host-payload.js";
 import { decodeMemoView, decodeShortcuts, decodeCardExportFormats } from '../../core/host-payload.js';
 import { setLedgerView } from '../agents/activity.js';
 import { renderCardList } from './card-list.js';
@@ -15,7 +15,7 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { planMerge } from './merge.js';
-import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue, runCardWrite, undoCardChange } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, runCardWrite, undoCardChange, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, markAllCardsStale, forgetCardSnapshot, needsCardDisplay, decodeCardChanges } from './card-write.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -64,12 +64,8 @@ function exists(name) {
   return state.cards.some(card => card.id === name);
 }
 
-// One owner per fact: a card body is read when a user action or a host push touches it, then
-// every redraw takes it from [state.cardTexts]. Rendering never reads a card again.
-function syncCardText(name) {
-  state.cardTexts[name] = String(callBridge('readCardForPhone', name) || callBridge('readCard', name) || '');
-  return state.cardTexts[name];
-}
+// One owner per fact: a card's version and body live in the store, and every redraw reads them there.
+function storedCardText(name) { return cardSnapshot(name)?.content ?? ''; }
 function syncCardShortcuts() {
   try { state.cardShortcuts = decodeShortcuts(JSON.parse(callBridge('cardSourceShortcuts') ?? '[]'), 'shortcuts'); }
   catch { state.cardShortcuts = []; }
@@ -122,7 +118,9 @@ function refreshWindow(name, target) {
     return;
   }
   if (name === PLAN_CARD) { renderPlan(target); return; }
-  const text = state.cardTexts[name] ?? '';
+  let snapshot = cardSnapshot(name);
+  if (!snapshot || snapshot.stale || needsCardDisplay(name)) snapshot = fetchCardSnapshot(name, {display: true});
+  const text = snapshot?.content ?? '';
   if (target.cardSource === text) return;
   target.cardSource = text;
   const previous = target.querySelector('iframe')?.contentDocument?.scrollingElement?.scrollTop || 0;
@@ -144,7 +142,10 @@ function refreshWorkspace(changed) {
     if (!exists(name)) cardWorkspace.remove(name);
     else if (!changed || changed.has('') || changed.has(name)) {
       if (name === PLAN_CARD) syncMemoView();
-      else if (!Object.prototype.hasOwnProperty.call(state.cardTexts, name)) syncCardText(name);
+      else {
+        const snapshot = cardSnapshot(name);
+        if (!snapshot || snapshot.stale || needsCardDisplay(name)) fetchCardSnapshot(name, {display: true});
+      }
       refreshWindow(name, body);
     }
   }
@@ -411,7 +412,7 @@ function confirmDeleteFolder(folder, count, workspace, editingPath) {
     const openInside = state.cardName &&
       (cardPath(state.cardName) === folder || cardPath(state.cardName).startsWith(folder + '/'));
     if (openInside) {
-      delete state.cardTexts[state.cardName];
+      forgetCardSnapshot(state.cardName);
       enter(CARD_PAGE_EVENTS.close);
     }
     dialog.close();
@@ -517,18 +518,18 @@ function renderOpenCard(options = {}) {
   ui.els.cardPlan.classList.add('hidden');
   ui.els.cardBody.classList.remove('hidden');
   // The phone shows asset placeholders; editing still opens the raw card source.
-  const text = String(state.cardTexts[state.cardName] ?? '').trim();
+  const text = String(storedCardText(state.cardName)).trim();
   const frame = ui.els.cardBody.querySelector('iframe');
   if (!frame?.boundForEditing && frame?.contentDocument && frame.cardName === state.cardName && frame.cardSource === text) {
     frame.contentDocument.dispatchEvent(new Event('card-suggestions-changed'));
     return;
   }
   clearEditNotice();
-  pendingCardChange = options.external && frame?.cardName === state.cardName &&
+  const external = options.external && frame?.cardName === state.cardName &&
     typeof frame.cardSource === 'string' && frame.cardSource !== text
-    ? {cardId: state.cardName, from: frame.cardSource, revision: readEditorSnapshot(state.cardName)?.revision} : null;
+    ? {cardId: state.cardName, previous: frame.cardSource, revision: cardSnapshot(state.cardName)?.revision} : null;
   const editor = createCardEditor(text);
-  renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison);
+  renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison, external);
 
   const mounted = ui.els.cardBody.querySelector('iframe');
   if (mounted) {
@@ -551,7 +552,7 @@ function launchPdf(groupId, attachment, page) {
   if (writable && !editing()) editCard();
   const name = state.cardName;
   const draftName = pageMode.state === 'new' && ui.els.cardNameInput.value.trim();
-  const readSource = () => editing() ? sourcePane.value : String(callBridge('readCard', name) || '');
+  const readSource = () => editing() ? sourcePane.value : storedCardText(name);
   const parse = () => new DOMParser().parseFromString(readSource(), 'text/html');
   const find = doc => [...doc.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === groupId);
   const doc = parse();
@@ -597,7 +598,7 @@ function mountReadingBlocks(doc, target, pdfComparison) {
       mountSlides(doc,{
         canShare:()=>{
           if(!active()||!name||!callBridge('canShareCard',name))return false;
-          const live=readEditorSnapshot(name);
+          const live=cardSnapshot(name) ?? fetchCardSnapshot(name);
           return !!live&&!hasPrivateHtml(live.content)&&(!editing()||!hasPrivateHtml(sourcePane.value));
         },
         save:writable()?change=>{
@@ -605,7 +606,7 @@ function mountReadingBlocks(doc, target, pdfComparison) {
           if(!editing())editCard();
           if(!editing()||!active())throw Error('卡片已有变化，请重新选择');
           if(name){
-            const snapshot=readEditorSnapshot(name);
+            const snapshot=fetchCardSnapshot(name);
             if(!snapshot||snapshot.scope!==editor.base.scope||snapshot.revision!==editor.base.revision)
               throw Error('版本已变化，输入已保留');
           }
@@ -640,7 +641,6 @@ function mountReadingBlocks(doc, target, pdfComparison) {
 }
 // What the pointer is over in a card: one structured fact reported to the host for every message.
 let pointerPayload = null, pointerElement = null, pointerDoc = null, pointerHoldActive = false, pointerLastSerialized = '';
-let pendingCardChange = null;
 let editNoticeCleanup = null;
 
 function normalizePointerText(value, limit = 4000) {
@@ -933,8 +933,13 @@ function showExternalChangeNotice(doc, cardId, previous, revision) {
       return;
     }
     clearEditNotice();
-    state.cardTexts[cardId] = previous;
+    const scope = cardSnapshot(cardId)?.scope || currentCardWriteScope();
+    if (result.cardId && result.revision && scope)
+      rememberCardSnapshot({cardId: result.cardId, path: result.path ?? cardPath(cardId),
+        revision: result.revision, scope, content: previous});
+    else forgetCardSnapshot(cardId);
     if (state.cardName === cardId && pageMode.state === 'read') renderOpenCard();
+    if (workspaceDialog.open) refreshWorkspace(new Set([cardId]));
   };
 }
 
@@ -952,7 +957,7 @@ callBridge('setPointerContext', '');
 let htmlEditor = null;
 const suggestionsButton = document.getElementById('cardSuggestions');
 const presentCard = document.getElementById('cardPresent');
-function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pdfComparison) {
+function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pdfComparison, external = null) {
   const card = state.cardName;
   if (target === ui.els.cardBody) {
     presentCard.onclick = () => {
@@ -994,11 +999,8 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pd
     mountReadingBlocks(doc,pane,pdfComparison);
     if (target === ui.els.cardBody) {
       bindCardPointer(doc, card, target);
-      if (pendingCardChange && pendingCardChange.cardId === card) {
-        const change = pendingCardChange;
-        pendingCardChange = null;
-        showExternalChangeNotice(doc, card, change.from, change.revision);
-      }
+      if (external && external.cardId === card)
+        showExternalChangeNotice(doc, card, external.previous, external.revision);
     }
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
@@ -1228,7 +1230,7 @@ export function loadCards() {
 
 /** Refreshes the list and the card already being read. */
 let changeFrame = 0;
-const pendingChanges = new Set();
+const pendingChanges = new Map();
 const frameChanges = new Set();
 let syncScheduled = false;
 let syncing = false;
@@ -1236,8 +1238,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') onChanged();
 });
 
-let pendingEditorSnapshot = null;
 let hiddenCardsChanged = false;
+let allPending = false;
 
 function scheduleSync() {
   if (syncScheduled) return;
@@ -1249,36 +1251,36 @@ function scheduleSync() {
 }
 
 function syncFromHost() {
-  if (syncing || (!pendingChanges.size && !hiddenCardsChanged)) return;
+  if (syncing || (!pendingChanges.size && !hiddenCardsChanged && !allPending)) return;
   syncing = true;
   try {
     do {
-      const changes = new Set(pendingChanges);
+      const changes = new Map(pendingChanges);
       pendingChanges.clear();
       const hidden = hiddenCardsChanged;
       hiddenCardsChanged = false;
-      const invalidate = changes.has('') || hidden;
+      const invalidate = allPending || hidden;
+      allPending = false;
       load();
       const open = new Set();
       if (state.cardName && pageMode.state !== 'closed') open.add(state.cardName);
       if (workspaceDialog.open && cardWorkspace) {
         for (const viewName of cardWorkspace.views.keys()) open.add(viewName);
       }
-      if (invalidate) state.cardTexts = {};
-      else for (const changedName of changes) {
-        if (changedName && !open.has(changedName)) delete state.cardTexts[changedName];
-      }
       const affected = new Set();
       if (invalidate) for (const name of open) affected.add(name);
-      else for (const changedName of changes) {
+      else for (const changedName of changes.keys()) {
         if (changedName && open.has(changedName)) affected.add(changedName);
       }
       for (const name of affected) {
         if (!name || name === PLAN_CARD) continue;
-        if (exists(name)) syncCardText(name);
-        else delete state.cardTexts[name];
+        if (!exists(name)) { forgetCardSnapshot(name); continue; }
+        const notified = invalidate ? undefined : changes.get(name);
+        const current = cardSnapshot(name);
+        if (notified !== undefined && current && !current.stale && current.revision === notified) continue;
+        const display = !(name === state.cardName && pageMode.state === 'edit');
+        fetchCardSnapshot(name, {display});
       }
-      if (pageMode.state === 'edit' && exists(state.cardName) && (invalidate || changes.has(state.cardName))) pendingEditorSnapshot = readEditorSnapshot(state.cardName);
       const workspacePlan = workspaceDialog.open && cardWorkspace?.views.has(PLAN_CARD);
       if (changes.has(PLAN_CARD) || (state.cardName === PLAN_CARD && invalidate) || (workspacePlan && invalidate)) syncMemoView();
       if (hidden) {
@@ -1287,18 +1289,29 @@ function syncFromHost() {
         syncFloatingCard();
         syncMemoView();
       }
-      for (const changedName of changes) frameChanges.add(changedName);
-    } while (pendingChanges.size || hiddenCardsChanged);
+      for (const changedName of changes.keys()) frameChanges.add(changedName);
+      if (invalidate) frameChanges.add('');
+    } while (pendingChanges.size || hiddenCardsChanged || allPending);
   } finally {
     syncing = false;
   }
 }
 
-export function onChanged(name = '') {
-  const names = name ? name.split('\n') : [''];
-  for (const changedName of names) {
-    pendingChanges.add(changedName);
-    frameChanges.add(changedName);
+export function onChanged(payload = '') {
+  let decoded;
+  try { decoded = decodeCardChanges(payload); }
+  catch { decoded = {all: true, revisions: new Map()}; }
+  if (decoded.all) {
+    markAllCardsStale();
+    allPending = true;
+    frameChanges.add('');
+  } else {
+    for (const [id, revision] of decoded.revisions) {
+      const current = cardSnapshot(id);
+      if (current && current.revision !== revision) current.stale = true;
+      pendingChanges.set(id, revision);
+      frameChanges.add(id);
+    }
   }
   listDirty = true;
   // The host push owns the data: read it here, in the event, never inside the redraw frame.
@@ -1306,6 +1319,7 @@ export function onChanged(name = '') {
   if (!(ui.cardPaneActive() || workspaceDialog.open || pageMode.state !== 'closed')) {
     hiddenCardsChanged = true;
     pendingChanges.clear();
+    allPending = false;
     frameChanges.clear();
     return;
   }
@@ -1333,16 +1347,29 @@ function refreshOpenCard() {
     else enter(CARD_PAGE_EVENTS.close);
   }
   if (pageMode.state === 'edit' && exists(state.cardName)) {
-    const snapshot=pendingEditorSnapshot;
-    pendingEditorSnapshot=null;
-    const latest=snapshot?.content??state.cardTexts[state.cardName]??'';
-    const path=snapshot?.path??cardPath();
-    const result=editor.refresh({snapshot,content:latest,path,fields:fields(),containsDraft:includesDraftWithFigures});
-    if(result.pending){showWriteRetry();render();return;}
-    if(result.accepted){
-      if(result.draftIncluded){activeReview=null;saveStatus('已保存');}
-      ui.els.cardNameInput.value=path;
-      if(result.bodyChanged||result.draftIncluded){ui.els.cardText.value=latest;resetUndo();refreshDraftPreview();}
+    const snapshot = cardSnapshot(state.cardName);
+    if (!snapshot || snapshot.stale) {
+      if (editor.rejected === 'version_conflict') showVersionConflict();
+      else saveStatus('这张卡在别处被改过，暂时没能读到新内容。');
+    } else if (snapshot.revision !== editor.base.revision) {
+      if (hasUnsavedCardDraft()) {
+        if (editor.rejected === 'version_conflict') showVersionConflict();
+        else saveStatus('这张卡在别处被改过');
+      } else {
+        const path = snapshot.path;
+        const result = editor.refresh({snapshot, content:snapshot.content, path,
+          fields:fields(), containsDraft:includesDraftWithFigures});
+        if (result.pending) { showWriteRetry(); render(); return; }
+        if (result.accepted) {
+          if (result.draftIncluded) saveStatus('已保存');
+          ui.els.cardNameInput.value = path;
+          if (result.bodyChanged || result.draftIncluded) {
+            ui.els.cardText.value = snapshot.content;
+            resetUndo();
+            refreshDraftPreview();
+          }
+        }
+      }
     }
   }
   if (pageMode.state !== 'closed') render();
@@ -1449,10 +1476,15 @@ export function openDocument(reference, options = {}) {
   }
   clearPointerContext();
   clearEditNotice();
-  pendingCardChange = null;
   state.cardName = name;
   if (name === PLAN_CARD) syncMemoView();
-  if (name !== PLAN_CARD && !Object.prototype.hasOwnProperty.call(state.cardTexts, name)) syncCardText(name);
+  if (name !== PLAN_CARD) {
+    const current = cardSnapshot(name);
+    if (!current || current.stale || needsCardDisplay(name)) {
+      const fresh = fetchCardSnapshot(name, {display: true});
+      if (!fresh) { ui.toast('暂时读不到这张卡片，请稍后再试'); return false; }
+    }
+  }
   enter(CARD_PAGE_EVENTS.openCard);
   renderOpenCard({ pdfComparison });
   if (activatePage) ui.showPage('cards');
@@ -1489,11 +1521,11 @@ function browseAdjacentCard(event) {
 document.addEventListener('keydown', browseAdjacentCard);
 
 let saveTimer;
-const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,snapshot:readEditorSnapshot,
+const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,snapshot:id=>fetchCardSnapshot(id),
   decodeDraft:raw=>decodeDraft(JSON.parse(raw),'draft'),settle:settleAttachments});
 const editing = () => pageMode.state === 'edit' || pageMode.state === 'new';
 const draftKey = () => CARD_DRAFT_PREFIX + state.cardName;
-const saveStatus = (message) => { document.getElementById('cardSaveState').textContent = message; };
+const saveStatus = (message) => { const area=document.getElementById('cardSaveState'); delete area.dataset.conflict; area.textContent = message; };
 const normalizedName = normalizedCardName;
 
 function showWriteRetry(submitted = true) {
@@ -1505,27 +1537,105 @@ function showWriteRetry(submitted = true) {
   document.getElementById('cardSaveState').append(retry);
 }
 
-function showWriteRejection(status, name, text) {
-  const snapshot = pageMode.state === 'edit' ? readEditorSnapshot(state.cardName) : null;
-  if ((status === 'version_conflict' || status === 'scope_changed') && snapshot) {
-    if (status === 'version_conflict' && name === snapshot.path &&
-        resolveConcurrentEdit(editor.base.text, text, snapshot.content, snapshot)) return;
-    saveStatus(status === 'scope_changed' ? '个人库已变化，草稿已保留。' : '卡片位置或版本已变化，草稿已保留。');
-    const useLocation = document.createElement('button');
-    useLocation.type = 'button';
-    useLocation.textContent = '核对当前位置';
-    useLocation.onclick = () => {
-      const latest = readEditorSnapshot(state.cardName);
-      if (!latest) return;
-      ui.els.cardNameInput.value = latest.path;
-      resolveConcurrentEdit(editor.base.text, sourcePane.value, latest.content, latest);
-    };
-    document.getElementById('cardSaveState').append(useLocation);
-    return;
+function showVersionConflict() {
+  const area = document.getElementById('cardSaveState');
+  const labels = () => [...area.querySelectorAll('button')].map(button => button.textContent);
+  if (area.dataset.conflict === 'version_conflict' &&
+      ['看分歧', '用我的', '用卡库里的'].every(label => labels().includes(label))) return;
+  area.dataset.conflict = 'version_conflict';
+  area.replaceChildren(document.createTextNode('卡片已在别处改过，草稿已保留。'));
+  const add = (label, run) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = run;
+    area.append(button);
+  };
+  add('看分歧', showConflictComparison);
+  add('用我的', useMyDraft);
+  add('用卡库里的', useLibraryVersion);
+}
+
+function conflictLatest() {
+  if (pageMode.state !== 'edit') return null;
+  const latest = fetchCardSnapshot(state.cardName);
+  if (!latest) { ui.toast('暂时读不到这张卡片，请稍后再试'); return null; }
+  if (latest.scope !== editor.base.scope) { ui.toast('个人库已变化，请返回原来的库核对'); return null; }
+  return latest;
+}
+
+function showConflictComparison() {
+  const latest = conflictLatest();
+  if (!latest) return;
+  const draft = fields().text;
+  const plan = planMerge(editor.base.text, draft, latest.content);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'card-conflict-compare';
+  dialog.setAttribute('aria-label', '比较两个版本');
+  const heading = document.createElement('h2');
+  heading.textContent = '两个版本的不同';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '关闭';
+  close.onclick = () => dialog.close();
+  const body = document.createElement('div');
+  const line = (parent, text, tag = 'p') => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  };
+  if (plan?.conflicts.length) {
+    for (const entry of plan.conflicts)
+      for (const [label, value] of [['原文', entry.original], ['我的草稿', entry.draft], ['卡库里的', entry.current]])
+        line(body, label + '：' + value);
+  } else line(body, plan ? '没有同一处的分歧，但不会自动合并。' : '段落位置或结构已变，请对照两份内容。');
+  for (const [label, value] of [['我的草稿', draft], ['卡库里的', latest.content]]) {
+    const details = document.createElement('details');
+    line(details, label, 'summary');
+    line(details, value, 'pre');
+    body.append(details);
   }
-  if (status === 'version_conflict' && !editor.base.revision && pageMode.state === 'edit' && name === cardPath() &&
-      resolveConcurrentEdit(editor.base.text, text, callBridge('readCard', state.cardName))) return;
+  dialog.append(heading, close, body);
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function useMyDraft() {
+  const latest = conflictLatest();
+  if (!latest) return;
+  const current = fields();
+  const name = editor.current?.name === editor.base.path ? latest.path : current.name;
+  const chosen = {...current, name};
+  ui.els.cardNameInput.value = name;
+  editor.rebase(editorBase(latest));
+  try { editor.record(chosen, false); }
+  catch { showWriteRejection('storage_error', chosen.name, chosen.text); return; }
+  autoSave();
+}
+
+function useLibraryVersion() {
+  const latest = conflictLatest();
+  if (!latest) return;
+  const previous = {...fields()};
+  editor.rebase(editorBase(latest));
+  editor.rejected = undefined;
+  editor.undoStack.push(previous);
+  if (editor.undoStack.length > 100) editor.undoStack.shift();
+  editor.current = {name:latest.path, text:latest.content, stagedAttachments:trackedDraftAttachments(latest.scope)};
+  editor.discardDraft();
+  ui.els.cardNameInput.value = latest.path;
+  ui.els.cardText.value = latest.content;
+  settleAttachments(editor.retainedTexts(latest.content), [], latest.scope);
+  saveStatus('已换成卡库里的内容');
+  refreshDraftPreview();
+}
+
+function showWriteRejection(status, name, text) {
+  if (status === 'version_conflict' && pageMode.state === 'edit') { showVersionConflict(); return; }
   const messages = {
+    version_conflict: '卡片已在别处改过，草稿已保留。',
     scope_changed: '个人库已变化，原提交需要核对，草稿已保留。',
     path_conflict: '目标位置已有卡片，草稿已保留。',
     limit: '用途说明过长，草稿已保留。',
@@ -1552,7 +1662,6 @@ function canLeaveDocument(saveDraft) {
 }
 
 let previewFrame = 0;
-let renderedDraft = null;
 function cardScroll(target) {
   const viewport = target.querySelector('iframe')?.contentDocument?.scrollingElement;
   return {scroll: viewport?.scrollTop || 0, left: viewport?.scrollLeft || 0};
@@ -1560,35 +1669,40 @@ function cardScroll(target) {
 
 function refreshDraftPreview(pictureIndex) {
   cancelAnimationFrame(previewFrame);
-  if (renderedDraft === ui.els.cardText.value) return;
-  renderedDraft = ui.els.cardText.value;
+  const source = ui.els.cardText.value;
   const existing = livePane.querySelector('iframe');
-  if (existing?.cardReady && existing.cardSource === renderedDraft && existing.preparedEditor &&
-      existing.cardName === state.cardName && !existing.boundForEditing) {
+  if (existing?.cardReady && existing.cardSource === source && existing.preparedEditor &&
+      existing.cardName === state.cardName) {
     htmlEditor = existing.preparedEditor;
-    htmlEditor.bind(existing.contentDocument);
-    existing.boundForEditing = true;
+    if (!existing.boundForEditing) {
+      htmlEditor.bind(existing.contentDocument);
+      existing.boundForEditing = true;
+    }
     return;
   }
-  htmlEditor = createCardEditor(renderedDraft);
-  renderHtmlCard(livePane, htmlEditor.html, pictureIndex ?? cardScroll(livePane), renderedDraft, htmlEditor);
+  htmlEditor = createCardEditor(source);
+  renderHtmlCard(livePane, htmlEditor.html, pictureIndex ?? cardScroll(livePane), source, htmlEditor);
+  const mounted = livePane.querySelector('iframe');
+  if (mounted) {
+    mounted.cardName = state.cardName;
+    mounted.cardSource = source;
+    mounted.preparedEditor = htmlEditor;
+  }
 }
 
 function createCardEditor(text) {
   return htmlFields(text, (value, pictureIndex) => {
-    renderedDraft = sourcePane.value = value;
+    sourcePane.value = value;
+    const frame = livePane.querySelector('iframe');
+    if (frame) frame.cardSource = value;
     recordInput();
-    if (pictureIndex !== undefined) {
-      renderedDraft = null;
-      refreshDraftPreview(pictureIndex);
-    }
+    if (pictureIndex !== undefined) refreshDraftPreview(pictureIndex);
   }, undoEdit, {
     source: () => sourcePane.value,
     version: () => JSON.stringify([editor.id,editor.base.revision,editor.base.scope]),
     apply: (source,change) => JSON.parse(callBridge('cardComponents',JSON.stringify({source,change})) || '{}'),
     commit: value => {
       sourcePane.value=value;
-      renderedDraft=null;
       recordInput();
       refreshDraftPreview();
     }
@@ -1614,13 +1728,11 @@ function beginEditing(position, snapshot) {
   attachmentSession++;
   flushSnapshot();
   clearTimeout(saveTimer);
-  activeReview = null;
   const base = snapshot ? editorBase(snapshot) : {text:ui.els.cardText.value, path:cardPath(), scope:currentCardWriteScope()};
   const restored = editor.open({id:state.cardName, base,
     fields:{name:ui.els.cardNameInput.value,text:ui.els.cardText.value,stagedAttachments:trackedDraftAttachments(base.scope)},
     containsDraft:includesDraftWithFigures});
   saveStatus('');
-  renderedDraft = null;
   if (restored.draft) restoreDraftAttachments(restored.draft.text,
     restored.draft.original.scope || restored.pending?.scope, restored.draft.stagedAttachments);
   if (restored.pending) restoreDraftAttachments(restored.pending.content, restored.pending.scope);
@@ -1635,124 +1747,13 @@ function beginEditing(position, snapshot) {
   if (restored.pending) showWriteRetry();
   else if (editor.rejected) showWriteRejection(editor.rejected, editor.current.name, ui.els.cardText.value);
   else if (restored.restored) saveStatus('已恢复本机草稿');
-  if (restored.needsSave) saveTimer = setTimeout(autoSave, 700);
-}
-
-let activeReview = null;
-function resolveConcurrentEdit(base, draft, current, snapshot) {
-  if (typeof current !== 'string') return false;
-  const name = state.cardName;
-  function stillCurrent() {
-    if (state.cardName !== name || sourcePane.value !== draft) return false;
-    if (!snapshot) return callBridge('readCard', name) === current;
-    const latest = readEditorSnapshot(name);
-    return latest?.revision === snapshot.revision && latest.scope === snapshot.scope;
-  }
-  function saveComparison(value) {
-    if (!stillCurrent()) return false;
-    editor.rebase(snapshot ? editorBase(snapshot) : {text:current, path:cardPath()});
-    sourcePane.value = value;
-    recordInput(false);
-    autoSave();
-    return true;
-  }
-  const plan = planMerge(base,draft,current);
-  if (!plan) {
-    saveStatus('段落位置或结构已改变，请比较两个版本');
-    const status = document.getElementById('cardSaveState');
-    const compare = document.createElement('button');
-    compare.textContent = '查看分歧';
-    status.append(compare);
-    compare.onclick = () => {
-      const d = document.createElement('dialog');
-      for (const [label,value] of [['我的草稿',draft],['已保存版本',current]]) {
-        const box=document.createElement('details'), title=document.createElement('summary'), body=document.createElement('pre');
-        title.textContent=label; body.textContent=value; box.append(title,body);d.append(box);
-      }
-      for (const [label,value] of [['采用我的完整草稿',draft],['采用已保存版本',current]]) {
-        const choice=document.createElement('button');
-        choice.textContent=label;
-        choice.onclick=()=>{
-          d.close();
-          if (!saveComparison(value)) {autoSave();return;}
-          refreshDraftPreview();
-        };
-        d.append(choice);
-      }
-      const close=document.createElement('button'); close.textContent='继续编辑'; close.onclick=()=>d.close();
-      d.append(close); document.body.append(d);d.onclose=()=>d.remove();d.showModal();
-    };
-    return true;
-  }
-  function save(choices) {
-    if (!saveComparison(plan.finish(choices))) return false;
-    refreshDraftPreview();
-    return true;
-  }
-  if (!plan.conflicts.length) return save([]);
-  if (activeReview?.name===name && activeReview.draft===draft && activeReview.current===current) return true;
-  const id = crypto.randomUUID();
-  const review = activeReview = {id,name,draft,current};
-  const status = document.getElementById('cardSaveState');
-  const button = document.createElement('button');
-  button.textContent = '比较冲突修改';
-  status.textContent = '正在合并';
-  let explanation = '';
-  review.report = text => {
-    if (name !== state.cardName || sourcePane.value !== draft) return;
-    let response;
-    try { response = decodeConflictReview(JSON.parse(text)); } catch (_) {}
-    const signals = value => (value.match(/\d+(?:[.,]\d+)*|不|没|禁止|必须|仅|never|must|not/gi) || []).join('|');
-    const proposed = response?.kind === 'merge' ? response.merged : undefined;
-    if (Array.isArray(proposed) && proposed.length===plan.conflicts.length &&
-        plan.conflicts.every((e,i)=>!e.private && typeof proposed[i]==='string' && proposed[i].trim() &&
-          signals(e.draft)===signals(e.current) && signals(proposed[i])===signals(e.draft))) {
-      activeReview=null;
-      if (save(proposed)) return;
-      autoSave();
-      return;
-    }
-    explanation = response?.kind === 'question' ? response.ask : '两处修改可能影响原意，请选择要保留的文字。';
-    button.textContent=explanation;
-    status.replaceChildren(button);
-    if(review.summary) review.summary.textContent = explanation;
-  };
-  button.onclick = () => {
-    const dialog = document.createElement('dialog');
-    const summary = document.createElement('p');
-    review.summary = summary;
-    summary.textContent = explanation || '正在比较分歧';
-    dialog.append(summary);
-    const choices = plan.conflicts.map(entry => {
-      const field=document.createElement('fieldset');
-      const prior=document.createElement('legend'); prior.textContent='原文 · '+entry.original; field.append(prior);
-      const group=crypto.randomUUID();
-      for(const [label,value] of [['我的修改',entry.draft],['已保存的修改',entry.current]]) {
-        const option=document.createElement('label'), radio=document.createElement('input');
-        radio.type='radio'; radio.name=group; radio.value=value;
-        option.append(radio,document.createTextNode(label+' · '+value)); field.append(option);
-      }
-      dialog.append(field); return field;
-    });
-    const apply=document.createElement('button'); apply.textContent='确认合并';
-    apply.onclick=()=>{const selected=choices.map(f=>f.querySelector(':checked'));if(selected.some(x=>!x))return;
-      dialog.close();activeReview=null;if(!save(selected.map(x=>x.value)))autoSave();};
-    const later=document.createElement('button');later.textContent='稍后';later.onclick=()=>dialog.close();
-    dialog.append(apply,later);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
-  };
-  const publicChanges = plan.conflicts.filter(e=>!e.private).map(({original,draft,current})=>({original,draft,current}));
-  if (publicChanges.length === plan.conflicts.length) callBridge('reviewCardConflict',id,JSON.stringify(publicChanges));
-  else review.report('私人标注有分歧，请在本机选择。');
-  return true;
-}
-export function conflictReviewed(id,text) {
-  if(activeReview?.id===id) activeReview.report(text);
 }
 
 function autoSave(retry = false) {
   flushSnapshot();
   clearTimeout(saveTimer);
   if (!editing()) return;
+  if (editor.rejected === 'version_conflict') { showVersionConflict(); return; }
   const value = fields();
   const result = editor.save(value, {retry});
   const {status,request} = result;
@@ -1779,8 +1780,9 @@ function autoSave(retry = false) {
     ui.els.cardNameInput.value = result.fields.name;
     ui.els.cardText.value = result.fields.text;
   }
-  // A save is a user action that returns the committed body: the read view keeps that copy.
-  if (result.cardId && result.base) state.cardTexts[result.cardId] = result.base.text;
+  // The receipt is what moves the stored version and body forward for every view of this card.
+  if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text, presented:false});
+  if (result.cardId && workspaceDialog.open) refreshWorkspace(new Set([result.cardId]));
   if (result.reopen) {
     state.cardName = result.cardId;load();renderList();startEditing();
   }
@@ -1840,8 +1842,10 @@ function recordInput(remember = true, undo = false) {
   if (document.documentElement.classList.contains('desktop-client') && pageMode.state === 'edit')
     notifyDesktopDraft(state.cardName,editor.base.text,value.text);
   cancelAnimationFrame(previewFrame);
-  if (renderedDraft !== sourcePane.value) previewFrame=requestAnimationFrame(()=>refreshDraftPreview());
+  if (livePane.querySelector('iframe')?.cardSource !== sourcePane.value)
+    previewFrame=requestAnimationFrame(()=>refreshDraftPreview());
   if (result.status === 'storage_error') {saveStatus('本机草稿保存失败，请复制当前内容');return;}
+  if (editor.rejected === 'version_conflict') { showVersionConflict(); return; }
   if (result.pending) showWriteRetry();
   else saveStatus('已保存本机草稿');
   saveTimer=setTimeout(autoSave,700);
@@ -1865,15 +1869,13 @@ document.addEventListener('click', (event) => {
   else autoSave();
 }, true);
 
-window.addEventListener('pagehide', autoSave);
-document.addEventListener('visibilitychange', () => { if (document.hidden) autoSave(); });
-
 export function editCard(heading) {
   const card = state.cards.find((item) => item.id === state.cardName);
   if (pageMode.state !== 'read' || !card || card.locked) return;
-  const snapshot = readEditorSnapshot(state.cardName);
-  ui.els.cardNameInput.value = snapshot?.path ?? cardPath();
-  ui.els.cardText.value = snapshot?.content ?? state.cardTexts[state.cardName] ?? String(callBridge('readCard', state.cardName) || '');
+  const snapshot = fetchCardSnapshot(state.cardName);
+  if (!snapshot) { ui.toast('暂时读不到这张卡片，请稍后再试'); return; }
+  ui.els.cardNameInput.value = snapshot.path;
+  ui.els.cardText.value = snapshot.content;
   const position = cardScroll(ui.els.cardBody);
   if (heading?.tag) position.heading = heading;
   beginEditing(position, snapshot);
@@ -2056,7 +2058,8 @@ document.getElementById('cardExport').addEventListener('change', event => {
 export async function copyCard() {
   try {
     const card = state.cardName;
-    const source = editing() ? sourcePane.value : String(callBridge('readCard', card) || '');
+    const snapshot = editing() ? null : (cardSnapshot(card) ?? fetchCardSnapshot(card, {display: true}));
+    const source = editing() ? sourcePane.value : (snapshot?.content ?? '');
     ui.toast(await copyPublicCard({card, source}) ? '卡片已复制' : '无可复制内容');
   } catch (failure) {
     ui.toast(failure.message || '复制失败');
@@ -2087,11 +2090,11 @@ export function deleteCard() {
   if (!saveBeforeCardAction()) return;
   const path = cardPath(id);
   try {
-    const snapshot = readEditorSnapshot(id);
+    const snapshot = fetchCardSnapshot(id);
     if (!snapshot) throw Error();
     if (!deleteCardWithReceipt(snapshot, ui.toast)) return;
   } catch { ui.toast('删除失败，请核对当前卡片'); return; }
-  delete state.cardTexts[id];
+  forgetCardSnapshot(id);
   loadCards();
   enter(CARD_PAGE_EVENTS.close);
   ui.toast('已将“' + path + '”移入回收站');

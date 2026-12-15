@@ -181,6 +181,12 @@ const runners = {
     const result = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));
     assert.equal(result.status, 'passed');
     assert.equal(result.scenarios.length, 4, 'Missing card redraw observations');
+    const oneTruth = path.join(evidence, 'one-truth');
+    await fs.mkdir(oneTruth, {recursive: true});
+    await runNode(['dev/checks/plugin/standard/ui/card-one-truth.mjs', oneTruth], log);
+    const truth = JSON.parse(await fs.readFile(path.join(oneTruth, 'report.json'), 'utf8'));
+    assert.equal(truth.status, 'passed');
+    assert.deepEqual(truth.edges, ['CS01', 'CS02', 'CS03', 'CS04', 'CS05', 'CS06', 'CS07', 'CS08', 'CS09']);
   },
   'optional-model-setup': (_, log) =>
     runNode(['dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs'], log),

@@ -11,7 +11,7 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 
 const BRIDGE_DELAY_MS = 200;
 const BLOCK_BUDGET_MS = 50;
-const CACHED = ['floatingCard', 'cardExportFormats', 'cardSourceShortcuts', 'memoView', 'readCard', 'readCardForPhone'];
+const CACHED = ['floatingCard', 'cardExportFormats', 'cardSourceShortcuts', 'memoView', 'readCard', 'readCardForPhone', 'cardEditorSnapshot'];
 const cards = [
   {id: 'card-a', name: '甲', purpose: '', label: '', chars: 12, updatedAt: 3, locked: false, prompt: false},
   {id: 'card-b', name: '乙', purpose: '', label: '', chars: 12, updatedAt: 2, locked: false, prompt: false}
@@ -34,6 +34,25 @@ function installHost({cards, texts, settings, delay}) {
     armed: false, delay, frameDepth: 0, calls: [], counts: {}, tasks: [],
     longTasksSupported: PerformanceObserver.supportedEntryTypes.includes('longtask')
   };
+  const digest = value => {
+    let a = 0x811c9dc5, b = 0x9e3779b9, c = 0x85ebca6b, d = 0xc2b2ae35;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      a = Math.imul(a ^ code, 16777619) >>> 0;
+      b = Math.imul(b ^ code, 2246822519) >>> 0;
+      c = Math.imul(c ^ code, 3266489917) >>> 0;
+      d = Math.imul(d ^ code, 668265263) >>> 0;
+    }
+    return [a, b, c, d].map(x => x.toString(16).padStart(8, '0')).join('').repeat(2);
+  };
+  const revisionOf = id => {
+    const card = hostData.cards.find(item => item.id === id);
+    return card ? digest(JSON.stringify([card.name, hostData.texts[id] ?? ''])) : '';
+  };
+  hostData.revisionOf = revisionOf;
+  window.__cardChanges = ids => JSON.stringify(Object.fromEntries(ids.map(id => [id, revisionOf(id)])));
+  window.__bodyReads = () => ['readCard', 'readCardForPhone', 'cardEditorSnapshot']
+    .reduce((total, name) => total + (window.__cardRender.counts[name] || 0), 0);
   probe.collect = records => {
     for (const entry of records) probe.tasks.push({at: entry.startTime, ms: entry.duration});
   };
@@ -88,7 +107,7 @@ function installHost({cards, texts, settings, delay}) {
     cardWriteScope: () => 'a'.repeat(64),
     cardEditorSnapshot: id => {
       const card = hostData.cards.find(item => item.id === id);
-      return card ? JSON.stringify({cardId:id, path:card.name, revision:'a'.repeat(64), scope:'a'.repeat(64), content:hostData.texts[id] ?? ''}) : '';
+      return card ? JSON.stringify({cardId:id, path:card.name, revision:revisionOf(id), scope:'a'.repeat(64), content:hostData.texts[id] ?? ''}) : '';
     },
     submitCardWrite: () => JSON.stringify({status: 'rejected'}),
     resolveCardLink: reference => hostData.cards.find(card => card.name === reference || card.id === reference)?.id ?? '',
@@ -300,12 +319,12 @@ try {
     const ids = state.cards.slice(0, 20).map(card => card.id);
     state.cards.slice(0, 20).forEach((card, i) => { card.name = '已更新 ' + i; card.updatedAt += 1000; });
     const start = performance.now();
-    window.Native.onCardsChanged(ids.join('\n'));
+    window.Native.onCardsChanged(window.__cardChanges(ids));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const ms = +(performance.now() - start).toFixed(1);
     const rows = [...document.querySelectorAll('#cardList .card-row')];
     const expected = new Set(state.cards.map(card => card.id));
-    return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+    return {list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: rows.length,
       unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
       identities: rows.every(row => expected.has(row.dataset.name)),
       retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
@@ -318,11 +337,11 @@ try {
     const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
     const card = state.cards[42];
     card.name = '重复更新'; card.updatedAt += 1000;
-    window.Native.onCardsChanged(Array(20).fill(card.id).join('\n'));
+    window.Native.onCardsChanged(window.__cardChanges([card.id]));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rows = [...document.querySelectorAll('#cardList .card-row')];
     const expected = new Set(state.cards.map(item => item.id));
-    return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+    return {list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: rows.length,
       unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
       identities: rows.every(row => expected.has(row.dataset.name)),
       retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
@@ -336,17 +355,17 @@ try {
       const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const folderIds = state.cards.slice(0, 100).map(card => card.id);
       state.cards.slice(0, 100).forEach((card, i) => { card.name = '旧项目/旧卡 ' + i; card.updatedAt += 1000; });
-      window.Native.onCardsChanged(folderIds.join('\n'));
+      window.Native.onCardsChanged(window.__cardChanges(folderIds));
       await frame();
       const hadFolder = Boolean(document.querySelector('#cardList .card-folder[data-folder="旧项目"]'));
       const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
       probe.counts = {};
       state.cards = state.cards.slice(100);
-      window.Native.onCardsChanged(folderIds.join('\n'));
+      window.Native.onCardsChanged(window.__cardChanges(folderIds));
       await frame();
       const rows = [...document.querySelectorAll('#cardList .card-row')];
       const expected = new Set(state.cards.map(card => card.id));
-      return {hadFolder, list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+      return {hadFolder, list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: rows.length,
         unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
         identities: rows.every(row => expected.has(row.dataset.name)),
         retained: rows.length === 400 && rows.every(row => beforeRows.get(row.dataset.name) === row),
@@ -378,14 +397,14 @@ try {
       probe.counts = {};
       const ids = state.cards.slice(0, 20).map(card => card.id);
       state.cards.slice(0, 20).forEach((card, i) => { card.name = '返回更新 ' + i; card.updatedAt += 1000; });
-      window.Native.onCardsChanged(ids.join('\n'));
+      window.Native.onCardsChanged(window.__cardChanges(ids));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const whileHidden = {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0};
+      const whileHidden = {list: probe.counts.listCards || 0, read: window.__bodyReads()};
       document.getElementById('tabCards').click();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const rows = [...document.querySelectorAll('#cardList .card-row')];
       const expected = new Set(state.cards.map(card => card.id));
-      return {whileHidden, list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+      return {whileHidden, list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: rows.length,
         unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
         identities: rows.every(row => expected.has(row.dataset.name)),
         retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
@@ -420,7 +439,7 @@ try {
       const ids = state.cards.slice(190, 210).map(card => card.id);
       state.cards.slice(190, 210).forEach((card, i) => { card.name = '浏览更新 ' + i; card.updatedAt += 1000; });
       state.texts['perf-card-200'] = '<!doctype html><html><body><h2>已更新正文</h2><p>新的内容</p></body></html>';
-      window.Native.onCardsChanged(ids.join('\n'));
+      window.Native.onCardsChanged(window.__cardChanges(ids));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       for (let i = 0; i < 100; i++) {
         const text = document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '';
@@ -428,7 +447,7 @@ try {
         await new Promise(resolve => setTimeout(resolve, 20));
       }
       const body = document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '';
-      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: 500, unique: true, identities: true,
+      return {list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: 500, unique: true, identities: true,
         bodyUpdated: body.includes('新的内容'), changed: ids.length};
     });
     assert.equal(open.list, 1, 'open-card-batch directory reads');
@@ -460,9 +479,9 @@ try {
       textarea.dispatchEvent(new Event('input', {bubbles: true}));
       probe.counts = {};
       state.texts['perf-card-200'] = '<!doctype html><html><body><p>别处改过</p></body></html>';
-      window.Native.onCardsChanged('perf-card-200');
+      window.Native.onCardsChanged(window.__cardChanges(['perf-card-200']));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0,
+      return {list: probe.counts.listCards || 0, read: window.__bodyReads(),
         snapshot: probe.counts.cardEditorSnapshot || 0, rows: 500, unique: true, identities: true,
         draftKept: textarea.value === draft, editing: !document.getElementById('cardEditor').classList.contains('hidden')};
     });
@@ -498,7 +517,7 @@ try {
       const mounted = frames().length;
       probe.counts = {};
       state.texts['perf-card-200'] = '<!doctype html><html><body><h2>两窗更新</h2><p>共同的新内容</p></body></html>';
-      window.Native.onCardsChanged('perf-card-200');
+      window.Native.onCardsChanged(window.__cardChanges(['perf-card-200']));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       for (let i = 0; i < 100; i++) {
         const bodies = frames().map(frame => frame.contentDocument?.body?.textContent ?? '');
@@ -507,7 +526,7 @@ try {
       }
       const bodies = frames().map(frame => frame.contentDocument?.body?.textContent ?? '');
       document.getElementById('dockDone')?.click();
-      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: 500, unique: true, identities: true,
+      return {list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: 500, unique: true, identities: true,
         mounted, bothUpdated: bodies.length === 2 && bodies.every(body => body.includes('共同的新内容'))};
     });
     assert.equal(windows.list, 1, 'multiple-windows directory reads');
@@ -532,13 +551,13 @@ try {
         fired = true;
         state.cards[300].name = '读取中更新';
         state.cards[300].updatedAt += 1000;
-        window.Native.onCardsChanged('perf-card-300');
+        window.Native.onCardsChanged(window.__cardChanges(['perf-card-300']));
       };
       const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
       probe.counts = {};
       state.cards[0].name = '先更新';
       state.cards[0].updatedAt += 1000;
-      window.Native.onCardsChanged('perf-card-0');
+      window.Native.onCardsChanged(window.__cardChanges(['perf-card-0']));
       for (let i = 0; i < 100; i++) {
         const rows = [...document.querySelectorAll('#cardList .card-row')];
         if (rows.some(row => row.dataset.name === 'perf-card-300' && row.textContent.startsWith('读取中更新')) &&
@@ -548,7 +567,7 @@ try {
       const rows = [...document.querySelectorAll('#cardList .card-row')];
       const expected = new Set(state.cards.map(card => card.id));
       state.onListCards = null;
-      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+      return {list: probe.counts.listCards || 0, read: window.__bodyReads(), rows: rows.length,
         unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
         identities: rows.every(row => expected.has(row.dataset.name)),
         retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),

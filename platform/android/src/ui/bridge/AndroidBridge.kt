@@ -17,7 +17,6 @@ class AndroidBridge(
     private val readPcLibraryStatus: () -> String,
     private val update: UpdateBridge,
     private val cardJobs: com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs,
-    private val conflictReview: (String,String) -> Unit,
     private val system: SystemBridge,
     private val memos: MemoStore,
     private val alarms: com.mindtravel.reduction.plugin.standard.tasks.MemoReminders,
@@ -154,9 +153,6 @@ class AndroidBridge(
     fun startCardRewrite(input: String): String = cardJobs.startRewrite(input)
     @JavascriptInterface
     fun cancelCardRewrite(id: String): Unit = cardJobs.cancel(id)
-    @JavascriptInterface
-    fun reviewCardConflict(id: String, changes: String): Unit = conflictReview(id,changes)
-
     @JavascriptInterface
     fun exportCard(name: String, format: String): String = cards.export(name,format)
 

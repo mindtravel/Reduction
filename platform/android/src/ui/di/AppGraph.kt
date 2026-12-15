@@ -57,7 +57,6 @@ class AppGraph(
         readPcLibraryState = core.phoneSync::libraryState,
         readPcLibraryStatus = core.phoneSync::libraryStatusJson,
         cardJobs = core.cardJobs,
-        conflictReview = core::reviewCardConflict,
         update = UpdateBridge(updateController),
         system = SystemBridge(activity, core.settingsRepository, voiceBridge),
         memos = core.memoStore,

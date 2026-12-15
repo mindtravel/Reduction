@@ -56,8 +56,6 @@ export function writeLayoutControl(root) {
     ' override fun deliverQueuedAnswers() = answerDelivery.deliverAll()\n}');
   put('plugin/standard/cards/src/model/PdfTranslation.kt',
     'package com.mindtravel.reduction.plugin.standard.cards.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
-  put('plugin/standard/cards/src/model/CardConflictReview.kt',
-    'package com.mindtravel.reduction.plugin.standard.cards.model\nfun reviewCardConflict(text: String) = text.trim()');
   // Each declaration sits in the runtime module that owns it in the repository.
   const runtimeOwned = {
     'runtime/chat/src/ChatSession.kt': ['runtime.chat', 'class ChatSession { fun run() = Unit }'],
