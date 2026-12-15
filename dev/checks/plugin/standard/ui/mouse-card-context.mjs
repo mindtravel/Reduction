@@ -174,9 +174,9 @@ try {
   await scenario('table-cell-context-on-send', async () => {
     await openCard();
     await prepareComposer('这个数对吗');
-    await hover('p', {kind: 'paragraph', text: '这是要改短的段落。'});
+    await hover('p', {kind: 'paragraph', block: 2, text: '这是要改短的段落。'});
     await record('MP09', pointerState(await observe()));
-    await hover('td:has-text("90")', {kind: 'table-cell', row: 2, column: 2, rowLabel: '甲', columnLabel: '分数', text: '90'});
+    await hover('td:has-text("90")', {kind: 'table-cell', block: 4, row: 2, column: 2, rowLabel: '甲', columnLabel: '分数', text: '90'});
     await record('MP10', pointerState(await observe()));
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.submissions.length === 1);
@@ -185,6 +185,7 @@ try {
     assert.equal(pointer.cardId, 'card-report');
     assert.equal(pointer.cardName, '报告');
     assert.equal(pointer.kind, 'table-cell');
+    assert.equal(pointer.block, 4);
     assert.equal(pointer.row, 2);
     assert.equal(pointer.column, 2);
     assert.equal(pointer.rowLabel, '甲');
@@ -245,6 +246,7 @@ try {
     await page.waitForFunction(() => window.submissions.length === 1);
     const seen = await observe();
     assert.equal(seen.submissions[0].pointer.kind, 'paragraph');
+    assert.equal(seen.submissions[0].pointer.block, 2);
     assert.equal(seen.submissions[0].pointer.text, '这是要改短的段落。');
     assert.equal(seen.highlighted.length, 0);
     await record('MP14', 'Sent');
@@ -269,6 +271,7 @@ try {
     const row = stored.find(line => line.role === 'user' && line.content === '把这段改短');
     assert(row?.pointer);
     assert.equal(row.pointer.cardId, 'card-report');
+    assert.equal(row.pointer.block, 2);
     assert.equal(row.pointer.text, '这是要改短的段落。');
     assert.deepEqual(page.previewErrors, []);
   });

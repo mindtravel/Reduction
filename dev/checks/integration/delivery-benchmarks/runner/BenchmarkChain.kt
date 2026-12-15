@@ -204,6 +204,10 @@ internal class BenchmarkChain(
     /** Cards are a legitimate deliverable: a personal-workspace run reports through the card library. */
     fun savedCards(): List<com.mindtravel.reduction.runtime.api.materials.Card> = store.cards()
 
+    /** Read the card library again through a fresh store, as a reopen would. */
+    fun persistedCards(): List<com.mindtravel.reduction.runtime.api.materials.Card> =
+        PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))).cards()
+
     fun savedConversation(): List<HistoryRepository.Entry> {
         var saved: HistoryRepository.Snapshot? = null
         HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { log }.load { saved = it }

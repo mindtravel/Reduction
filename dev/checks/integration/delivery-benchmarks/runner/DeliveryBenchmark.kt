@@ -8,6 +8,8 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.plugin.standard.chat.history.WorkspaceDeliveryNaming
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -268,6 +270,11 @@ private fun runConversationCase(
         val startedNs = System.nanoTime()
         val startedWall = java.time.Instant.now()
         val observations = JSONObject()
+        observations.put("cardBefore", JSONArray(case.cards.map { seed ->
+            val row = chain.persistedCards().single { it.id.value == seededCards.getValue(seed.title) }
+            JSONObject().put("title", seed.title).put("id", row.id.value)
+                .put("document", row.document).put("revision", row.lifecycleRevision())
+        }))
         run.request(JSONObject()
             .put("case", case.id).put("tier", case.tier).put("entry", "desktop.chat.submitText")
             .put("scenario", case.scenario ?: JSONObject.NULL)
@@ -275,8 +282,12 @@ private fun runConversationCase(
                 JSONObject().put("say", turn.say).apply {
                     turn.after?.let { put("after", it) }
                     turn.answerQuestion?.let { put("answerQuestion", it) }
-                    turn.pointer?.let { pointer -> put("pointer", JSONObject().put("card", pointer.card).put("kind", pointer.kind).apply { pointer.text?.let { put("text", it) } }) }
+                    turn.pointer?.let { pointer -> put("pointer", JSONObject().put("card", pointer.card).put("kind", pointer.kind).apply {
+                        pointer.block?.let { put("block", it) }
+                        pointer.text?.let { put("text", it) }
+                    }) }
                     turn.setAccess?.let { put("setAccess", JSONObject().put("workspace", it.name).put("access", it.access)) }
+                    turn.editAfterSay?.let { edit -> put("editAfterSay", JSONObject().put("card", edit.card).put("block", edit.block).put("text", edit.text)) }
                 }
             }))
             .put("directories", JSONArray(case.directories.map { JSONObject().put("name", it.name).put("access", it.access) }))
@@ -312,12 +323,6 @@ private fun runConversationCase(
                     failTurn(case, run, chain, number, FailureCategory.BEHAVIOR, "主会话处理中", turnSeconds, startedNs)
                 }
             }
-            if (case.scenario == "pointer" && index > 0 && !observations.has("pointerDocumentAfterFirst")) {
-                val title = case.cards.firstOrNull()?.title
-                chain.savedCards().firstOrNull { it.title == title }?.let {
-                    observations.put("pointerDocumentAfterFirst", it.document)
-                }
-            }
             if (turn.setAccess != null) {
                 if (case.scenario == "permission") {
                     val workspace = chain.workspacePath(turn.setAccess.name)
@@ -345,6 +350,7 @@ private fun runConversationCase(
                 val cardId = seededCards[pointer.card]
                     ?: return failTurn(case, run, chain, number, FailureCategory.ENVIRONMENT, "指针卡片", turnSeconds, startedNs)
                 val context = JSONObject().put("cardId", cardId).put("cardName", pointer.card).put("kind", pointer.kind)
+                pointer.block?.let { context.put("block", it) }
                 pointer.text?.let { context.put("text", it) }
                 chain.conversation.setPointerContext(context.toString())
             } else {
@@ -358,7 +364,14 @@ private fun runConversationCase(
             val started = System.nanoTime()
             check(chain.submitText(say)) { "[${case.id}] the desktop conversation refused turn $number" }
             run.trace(JSONObject().put("source", "user").put("turn", number).put("say", say)
-                .put("pointer", pointer?.let { JSONObject().put("card", it.card).put("kind", it.kind) } ?: JSONObject.NULL))
+                .put("pointer", pointer?.let { value -> JSONObject().put("card", value.card).put("kind", value.kind)
+                    .apply { value.block?.let { block -> put("block", block) } } } ?: JSONObject.NULL))
+            turn.editAfterSay?.let { edit ->
+                applyCardEdit(chain, edit)
+                observations.put("externalEdit", JSONObject().put("card", edit.card).put("block", edit.block).put("text", edit.text))
+                run.trace(JSONObject().put("source", "external-edit").put("turn", number).put("card", edit.card)
+                    .put("block", edit.block).put("text", edit.text))
+            }
             val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == say }
             if (nextMerges) {
                 val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
@@ -551,6 +564,25 @@ private fun runConversationCase(
         chain.close()
         if (System.getProperty("deliveryBenchmarkKeepProfile").isNullOrBlank()) root.deleteRecursively()
         else println("[${case.id}] kept profile $root")
+    }
+}
+
+/** Another editor saves one card block while the command is still waiting for its worker. */
+private fun applyCardEdit(chain: BenchmarkChain, edit: BenchmarkCardEdit) {
+    val card = requireNotNull(chain.cards.resolve(edit.card)) { "外部修改找不到卡片：${edit.card}" }
+    val snapshot = JSONObject(chain.cards.cardEditorSnapshot(card.id.value))
+    val source = snapshot.getString("content")
+    val directory = CardComponents.apply(JSONObject().put("source", source).put("cardId", card.id.value))
+    val ref = directory.getJSONArray("blocks").getJSONObject(edit.block - 1).getString("ref")
+    val content = CardComponents.apply(JSONObject().put("source", source).put("cardId", card.id.value)
+        .put("change", JSONObject().put("ref", ref).put("text", edit.text))).getString("source")
+    val receipt = JSONObject(chain.cards.submitCardWrite(JSONObject()
+        .put("operationId", java.util.UUID.randomUUID().toString())
+        .put("scope", snapshot.getString("scope")).put("action", "save")
+        .put("cardId", card.id.value).put("revision", snapshot.getString("revision"))
+        .put("content", content).toString()))
+    check(receipt.optString("status") in setOf("saved", "saved-move-rejected")) {
+        "外部修改卡片失败：$receipt"
     }
 }
 

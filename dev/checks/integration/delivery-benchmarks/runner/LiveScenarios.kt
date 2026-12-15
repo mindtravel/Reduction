@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDeliveryEvidence
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.Card
@@ -79,7 +81,7 @@ internal object LiveScenarios {
             "search" -> search(case, chain, conversation, facts)
             "permission" -> permission(case, chain, conversation, observations, facts)
             "merged" -> merged(case, chain, conversation, facts)
-            "pointer" -> pointer(case, chain, conversation, observations, facts)
+            "pointer" -> cardPointer(case, chain, conversation, observations, facts)
             else -> fail(FailureCategory.ENVIRONMENT, "未知场景：${case.scenario}", facts)
         }
         val reply = replyCheck(conversation, chain)
@@ -472,41 +474,123 @@ internal object LiveScenarios {
         return pass(facts, judged?.toString())
     }
 
-    private fun pointer(
+    private fun cardPointer(
         case: BenchmarkCase,
         chain: BenchmarkChain,
         conversation: List<HistoryRepository.Entry>,
         observations: JSONObject,
         facts: JSONObject,
     ): ScenarioVerdict {
-        val seed = case.cards.firstOrNull() ?: return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 用例配置：缺少种子卡片", facts)
-        val card = chain.savedCards().firstOrNull { it.title == seed.title }
-            ?: return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 卡片：种子卡片「${seed.title}」不存在", facts)
-        val initial = paragraphs(seed.document)
-        val afterFirstText = observations.optString("pointerDocumentAfterFirst").takeIf(String::isNotBlank)
+        val check = case.expectCard
+            ?: return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 用例配置：缺少 expectCard", facts)
+        val before = observations.optJSONArray("cardBefore")?.let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).firstOrNull { it.optString("title") == check.card }
+        } ?: return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 已有状态：没有记录卡片「${check.card}」的初始状态", facts)
+        val card = chain.persistedCards().firstOrNull { it.title == check.card }
+            ?: return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 卡片：种子卡片「${check.card}」不存在", facts)
+        val initialDocument = before.getString("document")
+        val initialRevision = before.getString("revision")
         val finalDocument = card.document
-        facts.put("initialDocument", seed.document).put("afterFirst", afterFirstText ?: "").put("finalDocument", finalDocument)
-        if (initial.size != 3) return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 用例配置：种子卡片需要三段，实际 ${initial.size} 段", facts)
-        if (afterFirstText == null) return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 第一轮：没有记录到第二轮发送前的卡片正文", facts)
-        if (finalDocument != afterFirstText) {
-            return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 无关话不改卡：说与卡片无关的话后卡片正文发生变化", facts)
+        val finalRevision = card.lifecycleRevision()
+        facts.put("cardId", card.id.value).put("card", check.card)
+            .put("initialDocument", initialDocument).put("finalDocument", finalDocument)
+            .put("initialRevision", initialRevision).put("finalRevision", finalRevision)
+        val initial = paragraphs(initialDocument)
+        val final = paragraphs(finalDocument)
+        facts.put("initialParagraphs", JSONArray(initial)).put("finalParagraphs", JSONArray(final))
+        if (final.size != initial.size) {
+            return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 段落数：修改后应有 ${initial.size} 段，实际 ${final.size} 段", facts)
         }
-        val afterFirst = paragraphs(afterFirstText)
-        if (afterFirst.size != 3) {
-            return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 段落数：修改后应有 3 段，实际 ${afterFirst.size} 段", facts)
+        if (check.unchanged) {
+            if (finalDocument != initialDocument || finalRevision != initialRevision) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 卡片不变：卡片正文或版本发生了变化（版本 $initialRevision → $finalRevision）", facts)
+            }
+        } else {
+            val declared = check.shorter.toSet() + check.text.keys
+            if ((check.shorter + check.same + check.text.keys).toSet().size !=
+                check.shorter.size + check.same.size + check.text.size ||
+                declared.any { it < 1 || it > initial.size }) {
+                return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 用例配置：段落检查声明重叠或越界", facts)
+            }
+            for (index in 1..initial.size) {
+                val original = initial[index - 1]
+                val actual = final[index - 1]
+                when {
+                    index in check.shorter -> {
+                        if (actual == original) {
+                            return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 第${index}段：第${index}段没有变化", facts)
+                        }
+                        if (actual.length >= original.length) {
+                            return fail(FailureCategory.BEHAVIOR,
+                                "卡片上指着说 / 第${index}段：第${index}段没有变短（原 ${original.length} 字，现 ${actual.length} 字）", facts)
+                        }
+                    }
+                    check.text.containsKey(index) -> {
+                        val expected = check.text.getValue(index)
+                        if (actual != expected) {
+                            return fail(FailureCategory.BEHAVIOR,
+                                "卡片上指着说 / 第${index}段：外部修改没有保留（预期「$expected」，实际「$actual」）", facts)
+                        }
+                    }
+                    index in check.same || index !in declared -> {
+                        if (actual != original) {
+                            return fail(FailureCategory.BEHAVIOR,
+                                "卡片上指着说 / 第${index}段：第${index}段被改动（原「$original」，现「$actual」）", facts)
+                        }
+                    }
+                }
+            }
         }
-        if (afterFirst[0] != initial[0]) return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 第一段：第一段被改动（原「${initial[0]}」，现「${afterFirst[0]}」）", facts)
-        if (afterFirst[2] != initial[2]) return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 第三段：第三段被改动（原「${initial[2]}」，现「${afterFirst[2]}」）", facts)
-        if (afterFirst[1] == initial[1]) return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 第二段：第二段没有变化", facts)
-        if (afterFirst[1].length >= initial[1].length) {
-            return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 第二段：第二段没有变短（原 ${initial[1].length} 字，现 ${afterFirst[1].length} 字）", facts)
+        val pointedTurn = case.turns.firstOrNull { it.pointer != null }
+        if (pointedTurn != null) {
+            val pointer = requireNotNull(pointedTurn.pointer)
+            val user = conversation.firstOrNull { it.role == "user" && (it.shown ?: it.content) == pointedTurn.say }
+            val pointerJson = user?.pointerContext?.let(::jsonObject)
+                ?: return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 指针上下文：用户消息没有保存鼠标所指上下文", facts)
+            if (pointerJson.optString("cardId") != card.id.value || pointerJson.optString("kind") != pointer.kind) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 指针上下文：消息附带的指针不是这张卡：$pointerJson", facts)
+            }
+            if (pointer.block != null) {
+                if (pointerJson.optInt("block") != pointer.block) {
+                    return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 指针上下文：块位置不是 ${pointer.block}：$pointerJson", facts)
+                }
+                val expectedRef = runCatching {
+                    CardComponents.apply(JSONObject().put("source", initialDocument).put("cardId", card.id.value))
+                        .getJSONArray("blocks").getJSONObject(pointer.block - 1).getString("ref")
+                }.getOrNull()
+                if (pointerJson.optString("ref").isBlank() ||
+                    expectedRef != null && pointerJson.optString("ref") != expectedRef) {
+                    return fail(FailureCategory.BEHAVIOR,
+                        "卡片上指着说 / 指针上下文：没有保存发送时可编辑的组件引用（实际 $pointerJson，预期 ref=$expectedRef）", facts)
+                }
+                val expectedText = pointer.text ?: initial.getOrNull(pointer.block - 1)
+                if (expectedText != null && pointerJson.optString("text") != expectedText) {
+                    return fail(FailureCategory.BEHAVIOR,
+                        "卡片上指着说 / 指针上下文：所指文字不是第 ${pointer.block} 段：$pointerJson", facts)
+                }
+            } else if (pointerJson.optString("text") != pointer.text) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 指针上下文：所指文字不符：$pointerJson", facts)
+            }
         }
-        val firstUser = conversation.firstOrNull { it.role == "user" && (it.shown ?: it.content) == case.turns[0].say }
-        val pointerJson = firstUser?.pointerContext?.let(::jsonObject)
-        if (pointerJson == null) return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 指针上下文：第一条消息没有保存鼠标所指上下文", facts)
-        if (pointerJson.optString("cardId") != card.id.value || pointerJson.optString("kind") != "paragraph" ||
-            pointerJson.optString("text") != initial[1]) {
-            return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 指针上下文：消息附带的指针不是这张卡的第二段：$pointerJson", facts)
+        if (check.replyAboutParagraph != null) {
+            val index = check.replyAboutParagraph
+            val paragraph = initial.getOrNull(index - 1)
+                ?: return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 用例配置：回复检查的段落 $index 不存在", facts)
+            val reply = conversation.filter { it.role == "assistant" }.joinToString("\n") { it.shown ?: it.content }
+            val (judged, judgeFailure) = askJudge(
+                chain,
+                "你是验收评审。判断助手回复有没有针对指定段落回答用户的问题并给出意见，而不是空泛回答或把它当成命令。只输出严格 JSON：" +
+                    "{\"answered\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。",
+                "所指段落：$paragraph\n用户的话：${pointedTurn?.say.orEmpty()}\n助手回复：$reply",
+            )
+            judged?.let { facts.put("contentJudge", it) }
+            if (judgeFailure != null) return fail(FailureCategory.ENVIRONMENT, "卡片上指着说 / 回复意见：$judgeFailure", facts)
+            if (judged?.opt("answered") != true) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 回复意见：回复没有针对所指段落给出意见：${judged?.optString("why").orEmpty()}", facts)
+            }
+            return pass(facts, judged.toString())
         }
         return pass(facts)
     }

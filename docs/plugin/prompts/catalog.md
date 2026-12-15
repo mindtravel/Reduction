@@ -96,6 +96,6 @@ assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.des
 
 ## 待用户定稿
 
-- 鼠标指着卡片里一段说「这段压成一句话」时，模型有时只在回复里给出压缩后的句子并问要不要写回（`15-pointer-paragraph`）。这句话本身有两种合理理解；是否写明「指着卡片某段提修改时默认改那张卡」，由用户定。
+- 鼠标指着卡片里一段说话时，消息已带上卡片 ID、块位置和发送时的可编辑组件引用 `ref`，并随原话传给执行者；真实模型仍有时把命令式「这段压成一句话」只答成建议（`15-pointer-command` 第 3 次），或把询问式「这段是不是太长了？」当成命令去改卡（`15-pointer-question` 第 1、3 次）。建议在 `runtime/api/resources/prompts/catalog/harness/superagent-beta/master.txt` 第 2 行后加一句提示，说明按口吻决定改卡还是只回答；建议句和依据见 [鼠标上下文](../../platform/windows/mouse-context.md#待用户定稿提示词里的上下文说明)。
 - 演示卡格式说明目前是代码里的一段给模型看的文字（`plugin/standard/cards/format/src/CardDeliveryEvidence.kt` 的 `SLIDES_GUIDE`，执行者开工时和被拒绝时都读它）。它是为了让 `10-declared-deliverables` 能做出来而写的初稿，应移进提示词目录并由用户定稿。
 - 真实用例的回复措辞判定初稿（`dev/checks/integration/delivery-benchmarks/runner/LiveScenarios.kt` 的 `REPLY_JUDGE`，每条用例一次 judge 调用，同一 `deepseek-flash`）。系统文字：「你是验收评审。判断下面助手的用户可见回复有没有在对用户讲软件的内部机制，包括内部记录的名称、内部标识和路由过程。用户提问中自然出现的「编号」「线程」等词不算，除非回复借此讲软件内部机制。只输出严格 JSON：{"internal":true或false,"why":"简短理由"}。不要 Markdown 或额外文字。」用户文字：「完整对话（JSON）：\n<完整对话 JSON>」。

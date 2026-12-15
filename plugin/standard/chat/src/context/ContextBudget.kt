@@ -19,7 +19,8 @@ import org.json.JSONObject
 internal data class PointerContext(
     val cardId: String, val cardName: String, val kind: String,
     val text: String? = null, val row: Int? = null, val column: Int? = null,
-    val rowLabel: String? = null, val columnLabel: String? = null, val page: Int? = null
+    val rowLabel: String? = null, val columnLabel: String? = null, val page: Int? = null,
+    val block: Int? = null, val ref: String? = null
 ) {
     init {
         require(cardId.isNotBlank() && cardId.length <= 200)
@@ -31,11 +32,15 @@ internal data class PointerContext(
         require(row == null || row > 0)
         require(column == null || column > 0)
         require(page == null || page > 0)
+        require(block == null || block > 0)
+        require(ref == null || (ref.isNotBlank() && ref.length <= 200))
         if (kind == "table-cell") require(row != null && column != null)
         if (kind == "pdf-page" || kind == "slide-page") require(page != null)
     }
 
     fun toJson(): JSONObject = JSONObject().put("cardId", cardId).put("cardName", cardName).put("kind", kind).apply {
+        block?.let { put("block", it) }
+        ref?.let { put("ref", it) }
         text?.let { put("text", it) }
         row?.let { put("row", it) }
         column?.let { put("column", it) }
@@ -47,7 +52,7 @@ internal data class PointerContext(
     companion object {
         private const val MAX_JSON = 20_000
         private val KINDS = setOf("heading", "paragraph", "list-item", "table", "table-cell", "chart", "image", "audio", "video", "pdf-page", "slide-page")
-        private val KEYS = setOf("cardId", "cardName", "kind", "text", "row", "column", "rowLabel", "columnLabel", "page")
+        private val KEYS = setOf("cardId", "cardName", "kind", "text", "row", "column", "rowLabel", "columnLabel", "page", "block", "ref")
         fun parse(raw: String?): PointerContext? {
             val source = raw?.trim().orEmpty()
             if (source.isEmpty()) return null
@@ -75,7 +80,7 @@ internal data class PointerContext(
                 text = string("text", 8_000),
                 row = number("row"), column = number("column"),
                 rowLabel = string("rowLabel", 1_000), columnLabel = string("columnLabel", 1_000),
-                page = number("page")
+                page = number("page"), block = number("block"), ref = string("ref", 200)
             )
         }
     }
