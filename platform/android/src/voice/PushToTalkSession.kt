@@ -144,13 +144,18 @@ class PushToTalkSession(
             runCatching { wavRecorder.stopRecording() }
         }
         val id = take.id
+        val released = wavRecorder.resourceReleased() == true
+        val stopped = capture.getOrNull()
+        val evidence = stopped ?: wavRecorder.capturedAudio()
+        take.captureEnded()
         try {
-            (wavRecorder.capturedAudio() ?: capture.getOrNull())?.let { wav ->
-                if (wav.isNotEmpty()) take.diagnostics.ready("nonempty_wav_readback")
-                take.diagnostics.audio(wav)
+            withContext(Dispatchers.IO) {
+                evidence?.let { wav ->
+                    if (wav.isNotEmpty()) take.diagnostics.ready("nonempty_wav_readback")
+                    take.diagnostics.audio(wav)
+                }
+                take.diagnostics.released(released,"wav.stop_returned_and_resource_owner_released")
             }
-            take.diagnostics.released(wavRecorder.resourceReleased() == true,"wav.stop_returned_and_resource_owner_released")
-            take.captureEnded()
             if (current !== take) return
             val wav = capture.getOrThrow()
             if (wav == null || wav.size < 1_000) {
@@ -177,7 +182,8 @@ class PushToTalkSession(
 
     private suspend fun transcribe(take: Take, wav: ByteArray) {
         val id = take.id
-        val settings = settingsRepository.load()
+        val settings = withContext(Dispatchers.IO) { settingsRepository.load() }
+        if (current !== take) return
         if (settings.apiKey.isBlank()) {
             VoiceTrace.mark(id, "asrfailed")
             emitter.onAsrResult(id, false, "语音录入需要配置语音 API Key")
