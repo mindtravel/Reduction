@@ -460,6 +460,9 @@ function addDirectory({ path = '', access = 'read', protectGit = true, projectId
   fullNote.className = 'directory-full-note settings-help';
   fullNote.textContent = '这个文件夹里的任务可以改动电脑上任何你能改的东西。';
   fullNote.hidden = access !== 'full';
+  const isolationNote = document.createElement('small');
+  isolationNote.className = 'directory-isolation-note settings-help';
+  isolationNote.textContent = '可写文件夹之间不互相隔离：任务能删除另一个可写文件夹里的内容。';
   const gitProtect = document.createElement('label');
   gitProtect.className = 'directory-git-protect';
   const gitCheckbox = document.createElement('input');
@@ -488,8 +491,8 @@ function addDirectory({ path = '', access = 'read', protectGit = true, projectId
   project.value = projectId;
 
   project.className = 'directory-project';
-  if (desktopFolders) row.append(input, project, accessOptions, remove, fullNote, gitProtect);
-  else row.append(input, accessOptions, project, remove, fullNote, gitProtect);
+  if (desktopFolders) row.append(input, project, accessOptions, remove, fullNote, isolationNote, gitProtect);
+  else row.append(input, accessOptions, project, remove, fullNote, isolationNote, gitProtect);
   directoryList.append(row);
   return input;
 }
