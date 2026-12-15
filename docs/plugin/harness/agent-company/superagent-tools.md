@@ -23,6 +23,27 @@ stateDiagram-v2
 
 工具声明来自当前允许的目录。调用前再次核对取消信号、当前 Assignment 授权及工作区绑定；卡片写入还在个人库事务提交前复核。ST02 必须没有文件或卡片变化；ST03 以实际文件/卡片正文、摘要和工具回执为据；Shell 的 ST04 必须等已有进程退出后返回。
 
+## 回执工具按任务来源声明
+
+执行者默认保留 `orchestrator_report` 等编排工具；`orchestrator_ack` 只在任务来源真的带回复通道时出现在工具声明里。桌面对话来的任务来源触发器没有 `channel`，这个工具永远不可能成功，所以不声明也不接受硬调用，不返回假成功；带通道的来源照旧提供并发出真实确认。判断读取任务来源触发器的 `channel` 事实，固定引擎不改。
+
+```mermaid
+stateDiagram-v2
+  state "任务来源已落盘" as Source
+  state "声明回执工具" as Offered
+  state "不声明回执工具" as Hidden
+  [*] --> Source
+  Source --> Offered: AK01 来源触发器带回复通道
+  Source --> Hidden: AK02 来源触发器没有回复通道
+  Offered --> [*]
+  Hidden --> [*]
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| AK01 | 来源触发器 `channel != null`：声明含 `orchestrator_ack`，调用成功返回 outbox 状态 |
+| AK02 | 来源触发器 `channel == null`：声明不含 `orchestrator_ack`，硬调用被拒；没有新增声明机制 |
+
 ## 复用的生产组件
 
 - WorkspaceTools 保留初始授权与当前授权的交集，避免运行中扩大权限。WorkspaceCardPolicy 控制卡名、卡片动作、原件路径及工作区绑定。
