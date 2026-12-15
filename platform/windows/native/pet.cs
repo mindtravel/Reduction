@@ -93,6 +93,9 @@ point =
   public bool HoldsEnabled = true;
   public Action<string> Held = delegate { }, Pressed = delegate { };
   public Action LetGo = delegate { };
+  /// Set by any real non-modifier key press; carries no key identity and never blocks the hook.
+  public Action Activity = delegate { };
+  int activityPending;
   /// Whether an action has anything to do just now; when not, its key is passed on untouched.
   public Func<string, bool> Applies = delegate { return true; };
   class Press { public string Action; public bool Hold; public volatile bool Released; public bool Started; }
@@ -176,8 +179,18 @@ point =
   static int ModsNow() { return (IsDown(0x11) ? Ctrl : 0) | (IsDown(0x12) ? Alt : 0) | (IsDown(0x10) ? Shift : 0) | (IsDown(0x5B) || IsDown(0x5C) ? Win : 0); }
   static bool IsModifier(int key) { return key == 0x5B || key == 0x5C || (key >= 0x10 && key <= 0x12) || (key >= 0xA0 && key <= 0xA5); }
   Binding Find(int key, int mods, bool hold) { foreach (Binding b in Bindings) if (b.Hold == hold && b.Key == key && b.Mods == mods) return b; return null; }
+  void SignalActivity() {
+    if (Interlocked.Exchange(ref activityPending, 1) != 0) return;
+    try {
+      ui.BeginInvoke(DispatcherPriority.Send, new Action(delegate {
+        Interlocked.Exchange(ref activityPending, 0);
+        try { Activity(); } catch { }
+      }));
+    } catch { Interlocked.Exchange(ref activityPending, 0); }
+  }
   /// Takes one key event without touching the system hook. Returns whether it was swallowed.
   public bool Dispatch(bool down, int key, int mods) {
+    if (down && key != 0 && !IsModifier(key)) SignalActivity();
     lock (gate) {
       if (down) {
         if (activeKey != 0) return key == activeKey; // repeats die; another key stays the application's
@@ -492,6 +505,7 @@ partial class Pet {
     });
     asked.IsBackground = true; asked.Start();
 
+    keys.Activity = KeyActivity;
     keys.Held = delegate(string action) {
       if (annotation.PointerActive && action == "talk") annotation.FirstContact();
       else if (!annotation.Active) {
@@ -757,6 +771,8 @@ partial class Pet {
   Dictionary<string,object> displayedQuestion;
 
   static double ReplySeconds(string text) { return Math.Min(20, Math.Max(2, text.Length * 0.125)); }
+
+  void KeyActivity() { if (box != null) box.UserKey(); }
 
   bool PrepareBubble(string text) {
     if (lifetime != PetLifetime.Running || string.IsNullOrEmpty(text)) return false;
