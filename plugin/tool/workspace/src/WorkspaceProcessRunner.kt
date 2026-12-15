@@ -73,10 +73,10 @@ class WorkspaceProcessRunner(
         return complete(kind, cwd.toString(), policy, argv, signal, null, access.checkCurrent)
     }
 
-    /** Run a Shell command in [cwd] with the named mounts the command sees. */
+    /** Run a Shell command in [cwd] with the named mounts the command sees; null [timeout] means no limit. */
     fun executeShell(kind: String, mounts: List<WorkspaceMountRequest>, excluded: List<File>, cwd: String,
                      argv: List<String>, environment: Map<String, String>, signal: CancelSignal,
-                     timeout: Long, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
+                     timeout: Long?, stateRoot: File?, channel: WorkspaceCardChannel?, checkCurrent: () -> Unit,
                      onStarted: ((Long) -> Unit)?, fullAccess: Boolean = false,
                      scratchRoot: File? = null, hiddenRoots: List<File> = emptyList()): WorkspaceCommandResult {
         val named = mounts.map { mount -> SandboxMount(mount.path, mount.source, mount.writable, mount.protectGit) }
@@ -91,7 +91,7 @@ class WorkspaceProcessRunner(
             hiddenRoots = hiddenRoots.map { it.canonicalFile },
             scratch = scratchBase.resolve(".reduction-tmp"),
             environment = sandboxEnvironment(environment),
-            timeoutMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis(timeout),
+            timeoutMillis = timeout?.let { java.util.concurrent.TimeUnit.SECONDS.toMillis(it) },
             fullAccess = fullAccess,
             stateRoot = stateRoot,
             onSupervisorStarted = onStarted,

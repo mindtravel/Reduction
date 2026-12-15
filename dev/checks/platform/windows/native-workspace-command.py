@@ -120,9 +120,11 @@ class NativeWorkspaceContract(unittest.TestCase):
         writable = writable if writable is not None else [str(self.workspace), str(self.work)]
         request = {"op": "execute", "cwd": str(cwd or self.workspace),
                    "argv": ["/bin/sh", "-c", command], "environment": environment or {},
-                   "timeoutMs": timeout_ms, "outputLimitBytes": 1048576,
+                   "outputLimitBytes": 1048576,
                    "writable": writable, "stateRoot": str(self.state),
                    "bin": str(self.state / "bin"), "scratch": str(scratch or (self.work / ".tmp"))}
+        if timeout_ms is not None:
+            request["timeoutMs"] = timeout_ms
         return _run("execute", request, cancel_marker=cancel_marker)
 
     def shell(self, command, **options):
@@ -309,6 +311,15 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn("first", output)
         self.assertIn("second", output)
         self.assertIn("completed", output)
+
+    def test_command_without_timeout_ms_has_no_limit(self):
+        self.reconcile([{"path": str(self.workspace), "writable": True},
+                        {"path": str(self.work), "writable": True}])
+        output = self.shell("printf unlimited", timeout_ms=None)
+        self.assertIn("unlimited", output)
+        code, _, err = self.execute("printf invalid", timeout_ms=0)
+        self.assertEqual(125, code, err.decode("utf-8", "replace"))
+        self.assertEqual("invalid_request", json.loads(err.decode("utf-8", "replace").strip())["code"])
 
     def test_cancelled_command_tree_exits(self):
         self.reconcile([{"path": str(self.workspace), "writable": True},

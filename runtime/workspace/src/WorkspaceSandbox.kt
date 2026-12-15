@@ -33,7 +33,8 @@ data class SandboxPolicy(
     val hiddenRoots: List<File> = emptyList(),
     val scratch: File,
     val environment: Map<String, String>,
-    val timeoutMillis: Long,
+    /** Absent means the command has no runtime limit; only explicit direct calls set a limit. */
+    val timeoutMillis: Long? = null,
     /** A full-permission primary workspace keeps the same run entry but drops sandbox restrictions. */
     val fullAccess: Boolean = false,
     /** The sandbox state root holding the reconcile manifest; Windows maps requested paths to its roots. */

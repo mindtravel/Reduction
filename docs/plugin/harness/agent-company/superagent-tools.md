@@ -115,7 +115,7 @@ stateDiagram-v2
 
 2026-12-13 的反例中，两张工单并行，第二个作业约 15 秒后被固定计时器取消，未见启动记录。预期走 SJ10，原实现误报 SJ02。
 
-模型在 Shell 结果里看到 `defaultTimeoutSeconds`（35 秒）。`timeoutSeconds` 不设上限：模型要等多久就等多久，同一个沙箱进程超过前台等待就转为后台作业继续运行。各角色共用同一个默认值。
+模型在 Shell 结果里看到 `defaultTimeoutSeconds`（35 秒）。命令本身没有运行时限；`timeoutSeconds` 只决定前台等待多久，不设上限：模型要等多久就等多久，同一个沙箱进程超过前台等待就转为后台作业继续运行。各角色共用同一个默认值。
 
 ```mermaid
 stateDiagram-v2

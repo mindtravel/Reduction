@@ -72,6 +72,7 @@ public final class HostCommandContract {
     private final List<String> failures = new ArrayList<>();
     private final List<File> createdRooms = new ArrayList<>();
     private volatile RecordingInputStream firstFrame;
+    private volatile RecordingOutputStream lastSupervisorRequest;
     private final java.util.concurrent.atomic.AtomicInteger cardCalls = new java.util.concurrent.atomic.AtomicInteger();
     private final AtomicInteger supervisorStarts = new AtomicInteger();
     private int passed;
@@ -115,6 +116,7 @@ public final class HostCommandContract {
         contract.runCase("success", contract::successAndOutput);
         contract.runCase("nonzero", contract::nonZeroExitCodeIsReturned);
         contract.runCase("timeout", contract::timeoutIsReportedAsTimeout);
+        contract.runCase("noCommandCap", contract::managedCommandRunsWithoutLimitAndStopsWithItsTree);
         contract.runCase("cancel", contract::cancelWaitsForTheTreeToExit);
         contract.runCase("git", contract::gitCommandsRunInTheRealFolder);
         contract.runCase("readOutside", contract::readsOutsideTheWorkspace);
@@ -195,6 +197,73 @@ public final class HostCommandContract {
             }
         }
         pass("timeout");
+    }
+
+    /** A task-managed command sends no limit, keeps running past the old cap, and stops with its tree. */
+    private void managedCommandRunsWithoutLimitAndStopsWithItsTree() throws Exception {
+        Room room = room("no-command-cap");
+        authorize(room, true);
+        File pidFile = new File(room.work, "managed-pid");
+        File lateFile = new File(room.work, "managed-late");
+        pidFile.delete(); lateFile.delete();
+        CancelSignal signal = new CancelSignal();
+        WorkspaceBash shell = shell(room, signal);
+        shell.setProcessStarted(() -> Unit.INSTANCE);
+        AtomicReference<ToolExecution> outcome = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                outcome.set(shell.executeWithOutcome(new JSONObject()
+                        .put("command", "printf managed-start; echo $$ > " + shellPath(pidFile)
+                                + "; sleep 31337; printf late > " + shellPath(lateFile))
+                        .toString()));
+            } catch (Throwable thrown) { error.set(thrown); }
+        }, "host-command-no-cap");
+        try {
+            worker.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!pidFile.isFile() && worker.isAlive() && System.nanoTime() < deadline) Thread.sleep(20);
+            if (!pidFile.isFile()) {
+                fail("noCommandCap", "the managed command never wrote its pid");
+                return;
+            }
+            RecordingOutputStream tap = lastSupervisorRequest;
+            JSONObject request = tap == null ? null : tap.request();
+            if (request == null || request.has("timeoutMs")) {
+                signal.cancel();
+                worker.join(20000);
+                fail("noCommandCap", "a task-managed command carried a runtime limit: "
+                        + (request == null ? "no request" : request.opt("timeoutMs")));
+                return;
+            }
+            long pid = Long.parseLong(Files.readString(pidFile.toPath(), StandardCharsets.UTF_8).trim());
+            signal.cancel();
+            worker.join(20000);
+            if (worker.isAlive()) {
+                fail("noCommandCap", "the host did not return after stopping the task command");
+                return;
+            }
+            WorkspaceCommandCancelled cancelled = error.get() instanceof WorkspaceCommandCancelled
+                    ? (WorkspaceCommandCancelled) error.get() : null;
+            boolean stopped = cancelled != null
+                    || (outcome.get() != null && outcome.get().getStatus() == ToolExecution.Status.FAILED
+                        && "cancelled".equals(outcome.get().getErrorCode()));
+            if (!stopped) {
+                fail("noCommandCap", "expected cancellation, got " + describe(error.get()) + " / outcome " + outcome.get());
+                return;
+            }
+            if (lateFile.exists()) {
+                fail("noCommandCap", "a process survived the task stop and wrote its late file");
+                return;
+            }
+            long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
+            if (survivor(pid)) {
+                fail("noCommandCap", "the task command paused by the old cap is still alive");
+                return;
+            }
+        } finally { signal.cancel(); }
+        pass("noCommandCap");
     }
 
     private void cancelWaitsForTheTreeToExit() throws Exception {
@@ -1241,7 +1310,9 @@ public final class HostCommandContract {
             Process real = new ProcessBuilder(command).start();
             RecordingInputStream tap = new RecordingInputStream(real.getInputStream());
             firstFrame = tap;
-            return new TappedProcess(real, tap);
+            RecordingOutputStream requestTap = new RecordingOutputStream(real.getOutputStream());
+            lastSupervisorRequest = requestTap;
+            return new TappedProcess(real, tap, requestTap);
         } catch (IOException error) {
             throw new IllegalStateException("cannot start the workspace supervisor: " + error.getMessage(), error);
         }
@@ -1421,12 +1492,45 @@ public final class HostCommandContract {
         }
     }
 
+    /** Copies the supervisor's first request line so the contract can inspect the emitted policy. */
+    private static final class RecordingOutputStream extends OutputStream {
+        private final OutputStream real;
+        private final ByteArrayOutputStream first = new ByteArrayOutputStream();
+        private boolean sealed;
+        RecordingOutputStream(OutputStream real) { this.real = real; }
+        private void record(byte[] bytes, int offset, int length) {
+            if (sealed) return;
+            for (int index = 0; index < length; index++) {
+                byte value = bytes[offset + index];
+                first.write(value);
+                if (value == '\n') { sealed = true; return; }
+            }
+        }
+        JSONObject request() {
+            try { return new JSONObject(first.toString(StandardCharsets.UTF_8)); }
+            catch (Exception error) { return null; }
+        }
+        @Override public void write(int value) throws IOException {
+            real.write(value);
+            record(new byte[] {(byte) value}, 0, 1);
+        }
+        @Override public void write(byte[] bytes, int offset, int length) throws IOException {
+            real.write(bytes, offset, length);
+            record(bytes, offset, length);
+        }
+        @Override public void flush() throws IOException { real.flush(); }
+        @Override public void close() throws IOException { real.close(); }
+    }
+
     /** Delegates to the real supervisor process while the host reads through the tap. */
     private static final class TappedProcess extends Process {
         private final Process real;
         private final InputStream input;
-        TappedProcess(Process real, InputStream input) { this.real = real; this.input = input; }
-        @Override public OutputStream getOutputStream() { return real.getOutputStream(); }
+        private final OutputStream output;
+        TappedProcess(Process real, InputStream input, OutputStream output) {
+            this.real = real; this.input = input; this.output = output;
+        }
+        @Override public OutputStream getOutputStream() { return output; }
         @Override public InputStream getInputStream() { return input; }
         @Override public InputStream getErrorStream() { return real.getErrorStream(); }
         @Override public int waitFor() throws InterruptedException { return real.waitFor(); }

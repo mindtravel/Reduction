@@ -91,8 +91,11 @@ internal class WorkspaceBash(
         }
         val command = args.optString("command")
         require(command.isNotBlank()) { "command 不能为空" }
-        val timeout = if (processStarted != null) 300 else args.opt("timeoutSeconds") ?: 35
-        require(timeout is Int && timeout >= 1) { "timeoutSeconds 必须为正整数" }
+        val timeout: Int? = if (processStarted != null) null else {
+            val requested = args.opt("timeoutSeconds") ?: 35
+            require(requested is Int && requested >= 1) { "timeoutSeconds 必须为正整数" }
+            requested
+        }
         val variables=executionEnvironment()
         val access = originals.access {
             checkAccess()
@@ -125,11 +128,11 @@ internal class WorkspaceBash(
         return Mounts(input, work).also { mounted = it }
     }
 
-    private fun run(command: String, inputPath: Path, work: Path, access: WorkspaceShellInputs.Access, timeout: Int, variables:Map<String,String>): ToolExecution {
+    private fun run(command: String, inputPath: Path, work: Path, access: WorkspaceShellInputs.Access, timeout: Int?, variables:Map<String,String>): ToolExecution {
         access.check()
         val trace = diagnostic?.child("shell.process")
         trace?.event("shell.launch.requested",environment().put("command",command).put("actualWorkDirectory",work.toString())
-            .put("inputDirectory",inputPath.toString()).put("timeoutSeconds",timeout))
+            .put("inputDirectory",inputPath.toString()).put("timeoutSeconds",timeout ?: JSONObject.NULL))
         val fullOutput = trace?.openTextCapture("shell-combined-output")
         val mounts = linkedMapOf<String, WorkspaceMountRequest>()
         fun mount(source: Path, writable: Boolean, protectGit: Boolean) {
@@ -159,10 +162,9 @@ internal class WorkspaceBash(
             }
         } else null
         val runner = WorkspaceProcessRunner(sandbox, {})
-        val managed = processStarted != null
         val result = try {
             runner.executeShell("shell", mounts.values.toList(), excluded.toList(), sandbox.commandDirectory(access.root.toFile()),
-                listOf("/bin/sh", "-c", command), variables, cancellation, timeout.toLong(), stateDirectory, channel,
+                listOf("/bin/sh", "-c", command), variables, cancellation, timeout?.toLong(), stateDirectory, channel,
                 checkCurrent = { access.check(); cancellation.ensureActive() },
                 onStarted = { pid ->
                     processStarted?.invoke()
@@ -183,7 +185,7 @@ internal class WorkspaceBash(
                 .put("processTreeExited", cancelled.result.processTreeExited))
             if (cancelled.result.timedOut) {
                 val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access))
-                    .put("timeoutSeconds", if (managed) JSONObject.NULL else timeout)
+                    .put("timeoutSeconds", timeout ?: JSONObject.NULL)
                     .put("exit", cancelled.result.exitCode).put("output", cancelled.result.stdout + cancelled.result.stderr)
                 return ToolExecution(report.put("error", "timeout").toString(), status = ToolExecution.Status.FAILED, errorCode = "timeout")
             }
@@ -197,7 +199,7 @@ internal class WorkspaceBash(
         trace?.event("shell.exited", JSONObject().put("pid", result.supervisorPid).put("exitCode", result.exitCode)
             .put("stdoutTruncated", result.stdoutTruncated).put("stderrTruncated", result.stderrTruncated)
             .put("cancelRequested", cancellation.isCancelled).put("processTreeExited", result.processTreeExited))
-        val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access)).put("timeoutSeconds",if (managed) JSONObject.NULL else timeout)
+        val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access)).put("timeoutSeconds",timeout ?: JSONObject.NULL)
             .put("exit", result.exitCode).put("output", result.stdout + result.stderr)
         return if (result.exitCode == 0) ToolExecution(report.toString())
             else ToolExecution(report.toString(), status = ToolExecution.Status.FAILED, errorCode = "command_failed")

@@ -273,7 +273,7 @@ def prepare(data):
     if type(data.get("identity")) is not str or not data.get("identity"):
         raise field("identity", "must be a non-empty string")
     timeout_ms = data.get("timeoutMs")
-    if type(timeout_ms) is not int or timeout_ms <= 0:
+    if timeout_ms is not None and (type(timeout_ms) is not int or timeout_ms <= 0):
         raise field("timeoutMs", "must be a positive integer")
     limit = data.get("outputLimitBytes")
     if type(limit) is not int or limit <= 0:
@@ -470,8 +470,10 @@ def stop_tree(proc, include_root=False):
 
 def limit_resources(timeout_seconds):
     # Resource limits are inherited only by this process and the isolated children it owns.
-    for limit, maximum in ((resource.RLIMIT_NOFILE, 128),
-                           (resource.RLIMIT_CPU, timeout_seconds), (resource.RLIMIT_AS, MEMORY_LIMIT)):
+    limits = [(resource.RLIMIT_NOFILE, 128), (resource.RLIMIT_AS, MEMORY_LIMIT)]
+    if timeout_seconds is not None:
+        limits.append((resource.RLIMIT_CPU, timeout_seconds))
+    for limit, maximum in limits:
         _, hard = resource.getrlimit(limit)
         value = maximum if hard < 0 else min(maximum, hard)
         resource.setrlimit(limit, (value, value))
@@ -480,7 +482,7 @@ def limit_resources(timeout_seconds):
 def launch(prepared):
     timeout_ms = prepared["timeout_ms"]
     descriptors = prepared["descriptors"]
-    timeout_seconds = (timeout_ms + HARD_GRACE_MS) // 1000
+    timeout_seconds = None if timeout_ms is None else (timeout_ms + HARD_GRACE_MS) // 1000
     limit_resources(timeout_seconds)
     stopping = {"signal": None}
 
@@ -501,12 +503,12 @@ def launch(prepared):
         for fd in descriptors:
             os.close(fd)
         descriptors = []
-        deadline = time.monotonic() + (timeout_ms + HARD_GRACE_MS) / 1000
+        deadline = None if timeout_ms is None else time.monotonic() + (timeout_ms + HARD_GRACE_MS) / 1000
         timed_out = False
         while proc.poll() is None:
             if stopping["signal"] is not None:
                 break
-            if time.monotonic() >= deadline:
+            if deadline is not None and time.monotonic() >= deadline:
                 timed_out = True
                 break
             # The host stops a command by closing the request pipe (or signalling this process).

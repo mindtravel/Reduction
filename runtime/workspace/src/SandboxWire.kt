@@ -26,7 +26,7 @@ object SandboxWire {
             .put("cwd", policy.cwd.canonicalPath)
             .put("argv", JSONArray(argv))
             .put("environment", JSONObject(policy.environment))
-            .put("timeoutMs", policy.timeoutMillis)
+            .apply { policy.timeoutMillis?.let { put("timeoutMs", it) } }
             .put("outputLimitBytes", SupervisedSandbox.OUTPUT_LIMIT_BYTES)
             .put("writable", JSONArray(policy.writableRoots.map { it.canonicalPath }.distinct()))
             .put("unrestricted", policy.fullAccess)
@@ -54,7 +54,7 @@ object SandboxWire {
             .put("cwd", policy.cwd.path)
             .put("argv", JSONArray(argv))
             .put("environment", JSONObject(policy.environment))
-            .put("timeoutMs", policy.timeoutMillis)
+            .apply { policy.timeoutMillis?.let { put("timeoutMs", it) } }
             .put("outputLimitBytes", SupervisedSandbox.OUTPUT_LIMIT_BYTES)
             .apply {
                 card?.let {

@@ -297,7 +297,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         val latePath=File(info.directory,"late").path
         val startedPath=File(info.directory,"started").path
         val started=call(worker,"background","shell",JSONObject().put("run_in_background",true)
-            .put("command","printf before-stop; /bin/bash -c '/bin/sleep 20; printf late > "+latePath+"' & printf ready > "+startedPath+"; wait"))
+            .put("command","printf before-stop; /bin/bash -c '/bin/sleep 31337; printf late > "+latePath+"' & printf ready > "+startedPath+"; wait"))
         assertTrue(started.text,started.succeeded)
         val jobId=JSONObject(started.text).getString("job_id")
         val marker=File(info.directory,"started")
@@ -317,6 +317,10 @@ class DesktopSuperAgentWorkspaceHostTest {
         assertEquals("cancelled",view.getString("status"))
         assertEquals("before-stop",view.getJSONObject("result").getString("output"))
         assertFalse(File(info.directory,"late").exists())
+        fun liveTree()=ProcessHandle.allProcesses().anyMatch{it.info().commandLine().map{line->line.contains("31337")}.orElse(false)}
+        val gone=System.nanoTime()+TimeUnit.SECONDS.toNanos(10)
+        while(liveTree() && System.nanoTime()<gone) java.lang.Thread.sleep(25)
+        assertFalse("the stopped shell job process is still alive",liveTree())
         val events=h.log.readTrace("trace-"+info.id)
         val rows=(0 until events.length()).map(events::getJSONObject).filter { it.getJSONObject("businessRefs").optString("jobId")==jobId }
         val exits=(0 until events.length()).map(events::getJSONObject)
@@ -325,6 +329,27 @@ class DesktopSuperAgentWorkspaceHostTest {
         val exit=exits.lastOrNull{it.optBoolean("cancelRequested")}
         assertTrue("SJ06/SJ07: the stopped job has no cancelled exit evidence",exit!=null)
         assertTrue(requireNotNull(exit).getBoolean("processTreeExited"))
+    }
+
+    /** A task command has no runtime limit: the model's wait expiry moves it to background, not stops it. */
+    @Test fun shellForegroundWaitExpiryLeavesTheCommandRunningInBackground() {
+        Fixture().use { h ->
+            h.enableJobs=true
+            val runtime=h.open();val info=h.worker(runtime)
+            val tools=h.openedHost.modelHost(runtime).tools(info,CancelSignal())
+            val result=tools.execute(ToolCall("wait-expiry","shell",JSONObject().put("command","printf before; sleep 2; printf after")
+                .put("timeoutSeconds",1).toString()),"wait-expiry","request")
+            assertTrue(result.text,result.succeeded)
+            val running=JSONObject(result.text)
+            assertEquals("running",running.getString("status"))
+            val id=running.getString("job_id")
+            val done=tools.execute(ToolCall("wait-done","job_output",JSONObject().put("job_id",id).put("wait",true).toString()),
+                "wait-done","request")
+            assertTrue(done.text,done.succeeded)
+            val view=JSONObject(done.text)
+            assertEquals("completed",view.getString("status"))
+            assertEquals("beforeafter",view.getJSONObject("result").getString("output"))
+        }
     }
 
     @Test fun betaProfileRunsOneReadOnlyMasterAndAReadWriteWorkerInItsOwnStateDirectory() = Fixture("beta-boot", beta = true).use { h ->

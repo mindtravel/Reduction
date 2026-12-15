@@ -530,7 +530,7 @@ internal static class WorkspaceCommand {
         public string cwd { get; set; }
         public string[] argv { get; set; }
         public Dictionary<string,string> environment { get; set; }
-        public int timeoutMs { get; set; }
+        public int? timeoutMs { get; set; }
         public int outputLimitBytes { get; set; }
         public List<string> writable { get; set; }
         public Callback callback { get; set; }
@@ -706,7 +706,7 @@ internal static class WorkspaceCommand {
         return String.Join("\0", env.Select(pair => pair.Key + "=" + pair.Value)) + "\0\0";
     }
 
-    static int RunForward(IntPtr token, string cwd, string[] argv, Dictionary<string,string> environment, int timeoutMs) {
+    static int RunForward(IntPtr token, string cwd, string[] argv, Dictionary<string,string> environment, int? timeoutMs) {
         var env = EnvironmentBlock(environment);
         string exe = argv[0];
         string commandLine = argv[0] == exe && !exe.Contains(" ") ? String.Join(" ", argv.Select(Quote)) : String.Join(" ", argv.Select(Quote));
@@ -751,12 +751,12 @@ internal static class WorkspaceCommand {
                 WorkerThread(delegate { try { Console.OpenStandardInput().ReadByte(); } finally { stopRequested.Set(); } });
                 bool finished = false;
                 var elapsed = Stopwatch.StartNew();
-                long hard = (long)Math.Max(timeoutMs, 1) + 30000;
+                long? hard = timeoutMs.HasValue ? (long)Math.Max(timeoutMs.Value, 1) + 30000 : (long?)null;
                 while (true) {
                     uint waited = WaitForSingleObject(child.process, 10);
                     if (waited == WaitObject) { finished = true; break; }
                     Check(waited == WaitTimeout, "Wait for restricted process");
-                    if (stopRequested.WaitOne(0) || elapsed.ElapsedMilliseconds >= hard) break;
+                    if (stopRequested.WaitOne(0) || (hard.HasValue && elapsed.ElapsedMilliseconds >= hard.Value)) break;
                 }
                 StopAndConfirm(job, finished ? PrepareExit : HelperTimeoutExit);
                 uint exitCode;
@@ -890,6 +890,8 @@ internal static class WorkspaceCommand {
     }
 
     static int Execute(Request request) {
+        if (request.timeoutMs.HasValue && request.timeoutMs.Value <= 0)
+            throw new PrepareException("invalid_request", "timeoutMs must be a positive integer");
         if (String.IsNullOrEmpty(request.cwd)) throw new PrepareException("invalid_request", "The command has no working directory");
         string cwd = FullLocal(request.cwd);
         if (!Directory.Exists(cwd)) throw new PrepareException("folder_missing", "Workspace folder is no longer available: " + cwd, cwd);
@@ -906,7 +908,7 @@ internal static class WorkspaceCommand {
         try {
             if (!request.unrestricted) token = CreateTokenForSids(WritableSids(request, writable));
             try {
-                return RunForward(token, cwd, argv, environment, request.timeoutMs > 0 ? request.timeoutMs : 600000);
+                return RunForward(token, cwd, argv, environment, request.timeoutMs);
             } catch (PrepareException) { throw; }
             catch (Exception error) {
                 WriteStderr("Workspace command failed after start: " + error.Message);
