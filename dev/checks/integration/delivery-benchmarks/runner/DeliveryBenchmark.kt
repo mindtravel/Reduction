@@ -38,19 +38,33 @@ fun main() {
             ?: error("Unknown case '$selector'; known: " + all.joinToString(", ") { it.id })
     }
     ProfileTemplate.requireDirectory(File(projectRoot, ProfileTemplate.DIRECTORY))
-    val key = DeepSeekCredential.fromEnvironment()
-    val runId = utcStamp() + "-" + gitShortSha(projectRoot)
+    val commit = gitCommit(projectRoot)
+    val key = runCatching { DeepSeekCredential.fromEnvironment() }.getOrNull()
+    val runId = utcStamp() + "-" + commit.take(7).ifBlank { "unknown" }
     // Each case gets its own profile, workspace and run directory; run them sequentially because
     // the live turns are memory-heavy and the dialogue prompt is process-global.
     val startedAll = System.nanoTime()
-    val results = cases.map { case ->
-        try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true) }
-        catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
+    val results = if (key == null) cases.map { case ->
+        notRunResult(case.id).also { println("[${case.id}] liveAcceptance=not-run") }
+    } else cases.map { case ->
+        try {
+            runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true)
+        } catch (failure: Throwable) {
+            val check = (failure as? CaseFailure)?.check
+                ?: CheckFailure(FailureCategory.ENVIRONMENT, "运行异常：$failure")
+            println("[${case.id}] failed: ${check.message}")
+            caseResult(case.id, check)
+        }
     }
     try {
         com.mindtravel.reduction.plugin.skill.PromptSources.clear()
     } catch (_: Throwable) { /* the process is ending */ }
-    val failures = results.count { !it }
+    File(File(runsRoot, runId), "results.json").apply {
+        parentFile.mkdirs()
+        writeText(JSONObject().put("runId", runId).put("commit", commit)
+            .put("results", JSONArray(results.map { it.json(commit) })).toString(2) + "\n")
+    }
+    val failures = results.count { it.category?.let { c -> c.blocksRelease || c == FailureCategory.ENVIRONMENT } == true }
     // The budget of this group in one line: what was run, how long, and how many of them delivered.
     println("live model group: ${cases.size} case(s), ${cases.size - failures} delivered, " +
         "${TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAll)} s wall, limit $timeoutMinutes min each")
@@ -89,7 +103,7 @@ private fun runCase(
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
-): Boolean {
+): CaseResult {
     if (case.turns.isNotEmpty()) {
         return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, configurePrompts)
     }
@@ -180,8 +194,7 @@ private fun runCase(
         val missing = declared.filterNot { (kind, name) ->
             if (kind == "卡片") cards.any { it.title == name || "${it.folder}/${it.title}".trim('/') == name }
             else chain.workspace.let { File(it, name).isFile }
-        }.map { (kind, name) -> "$kind「$name」" } +
-            case.missingFiles(deliveredRoot).map { "文件「$it」" }
+        }.map { (kind, name) -> "$kind「$name」" }
         // The work must have finished as completed, and the user must hold the result itself: a
         // completion message that only points somewhere needs the file or card it points at.
         val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"
@@ -193,16 +206,28 @@ private fun runCase(
         val deliveredForVerdict = outcome.deliveredForVerdict
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
 
-        val verdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
+        val deliveryVerdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
             startedWall, endedWall, deliveredTexts, acknowledgementTexts, cards, workspaceReports, missing, completed, pointerWithoutBody)
-        run.verdict(verdict)
+        run.verdict(deliveryVerdict.markdown)
+        val programFailure = ProgramChecks.run(case, deliveredRoot)
+        val reply = LiveScenarios.replyCheck(chain.savedConversation(), chain)
+        reply.judgeRaw?.let { raw ->
+            run.trace(JSONObject().put("source", "reply-judge").put("judge", runCatching { JSONObject(raw) }.getOrNull() ?: raw))
+        }
+        val first = deliveryVerdict.failure ?: programFailure
+            ?: reply.failure?.let { CheckFailure(reply.category ?: FailureCategory.ENVIRONMENT, it) }
+        val result = caseResult(case.id, first)
+        run.trace(JSONObject().put("source", "result").put("passed", result.passed)
+            .put("blockingPassed", result.blockingPassed).put("category", result.category?.wire ?: JSONObject.NULL)
+            .put("failure", result.failure ?: JSONObject.NULL))
         RunExports.publish(run.dir, case.id)
         val state = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state ?: "no-ticket"
         BenchmarkSummary.append(runsRoot, "| $runId | ${runId.substringAfter('-')} | ${case.id} | " +
             "${if (deliveredForVerdict) "是" else "否"} | ${format(wallMillis)} | $state | " +
             "${digest.assistantCalls}/${digest.orchestratorCalls}/${digest.workerCalls} | ${oneLine(case, deliveredForVerdict, delivery)} |")
-        println("[${case.id}] delivered=$deliveredForVerdict wall=${format(wallMillis)} evidence ${run.dir}")
-        return deliveredForVerdict
+        println("[${case.id}] passed=${result.passed} blocking=${result.blockingPassed} category=${result.category?.wire ?: "none"} wall=${format(wallMillis)} evidence ${run.dir}")
+        if (first != null) println("[${case.id}] first failure: ${first.message}")
+        return result
     } finally {
         chain.close()
         if (System.getProperty("deliveryBenchmarkKeepProfile").isNullOrBlank()) root.deleteRecursively()
@@ -225,7 +250,7 @@ private fun runConversationCase(
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
-): Boolean {
+): CaseResult {
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
     val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
@@ -272,19 +297,19 @@ private fun runConversationCase(
             if (turn.after == "delivered" && records.any { it.requestsCreated > 0 } && personalStates(chain).isNotEmpty()) {
                 val deliveryDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!waitForDelivery(chain, user, deliveryDeadline, allowWaiting = case.scenario != null)) {
-                    failTurn(case, run, chain, number, "交付", turnSeconds, startedNs)
+                    failTurn(case, run, chain, number, FailureCategory.DELIVERY, "交付", turnSeconds, startedNs)
                 }
             }
             if (turn.after == "worker-started") {
                 val startedDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!awaitCondition(chain, user, startedDeadline) { workerRunning(chain) }) {
-                    failTurn(case, run, chain, number, "执行者开始", turnSeconds, startedNs)
+                    failTurn(case, run, chain, number, FailureCategory.DELIVERY, "执行者开始", turnSeconds, startedNs)
                 }
             }
             if (turn.after == "master-running") {
                 val runningDeadline = TurnTimeouts.deadline(System.nanoTime(), turnBudget, deadline)
                 if (!awaitCondition(chain, user, runningDeadline) { chain.masterRunning() }) {
-                    failTurn(case, run, chain, number, "主会话处理中", turnSeconds, startedNs)
+                    failTurn(case, run, chain, number, FailureCategory.BEHAVIOR, "主会话处理中", turnSeconds, startedNs)
                 }
             }
             if (case.scenario == "pointer" && index > 0 && !observations.has("pointerDocumentAfterFirst")) {
@@ -318,7 +343,7 @@ private fun runConversationCase(
             val pointer = turn.pointer
             if (pointer != null) {
                 val cardId = seededCards[pointer.card]
-                    ?: return failTurn(case, run, chain, number, "指针卡片", turnSeconds, startedNs)
+                    ?: return failTurn(case, run, chain, number, FailureCategory.ENVIRONMENT, "指针卡片", turnSeconds, startedNs)
                 val context = JSONObject().put("cardId", cardId).put("cardName", pointer.card).put("kind", pointer.kind)
                 pointer.text?.let { context.put("text", it) }
                 chain.conversation.setPointerContext(context.toString())
@@ -396,12 +421,16 @@ private fun runConversationCase(
             File(File(run.dir, "delivery").apply { mkdirs() }, "scenario.json")
                 .writeText(scenarioVerdict.facts.toString(2) + "\n")
         }
-        val visibility = if (scenarioVerdict == null) LiveScenarios.visibleReplyFailure(conversationEntries, chain) else null
+        val visibility = if (scenarioVerdict == null) LiveScenarios.replyCheck(conversationEntries, chain) else null
+        visibility?.judgeRaw?.let { raw ->
+            run.trace(JSONObject().put("source", "reply-judge").put("judge", runCatching { JSONObject(raw) }.getOrNull() ?: raw))
+        }
         val baseHard = LiveCaseChecks.evaluate(records, cardExists, personalBriefs,
             conversationEntries.map { it.content }, ruleSet = ruleSet, beta = betaFacts,
             requiredWorkerRules = case.workerRules)
-        val hard = if (scenarioVerdict != null) HardCheckResult(scenarioVerdict.passed, scenarioVerdict.failure)
-            else HardCheckResult(baseHard.passed && visibility == null, visibility ?: baseHard.failure)
+        val hardFailure = if (scenarioVerdict != null) scenarioVerdict.failure
+            else baseHard.failure ?: visibility?.failure
+        val hard = HardCheckResult(hardFailure == null, hardFailure)
         // A card read while the work is still running is the old card: judging it would blame the wrong thing.
         val judgeRaw = when {
             scenarioVerdict != null -> scenarioVerdict.judgeRaw
@@ -409,15 +438,23 @@ private fun runConversationCase(
             else -> null
         }
         val judged = if (scenarioVerdict != null) null else judgeRaw?.let { runCatching { LiveCaseJudge.parse(it) }.getOrNull() }
-        val judgeFailure = when {
+        val judgeFailure: CheckFailure? = when {
             scenarioVerdict != null -> null
-            !workEnded -> "交出去的工作在时限内没有结束，未评判卡片"
-            judgeRaw == null -> "judge 调用失败"
-            judged == null -> "judge 输出无法解析：" + judgeRaw.take(300)
+            !workEnded -> CheckFailure(FailureCategory.DELIVERY, "交出去的工作在时限内没有结束，未评判卡片")
+            judgeRaw == null -> CheckFailure(FailureCategory.ENVIRONMENT, "judge 调用失败")
+            judged == null -> CheckFailure(FailureCategory.ENVIRONMENT, "judge 输出无法解析：" + judgeRaw.take(300))
             else -> LiveCaseJudge.firstFailure(judged, records)
         }
-        val firstFailure = if (scenarioVerdict != null) scenarioVerdict.failure else hard.failure ?: judgeFailure
-        val passed = if (scenarioVerdict != null) scenarioVerdict.passed else hard.passed && judgeFailure == null
+        val first = if (scenarioVerdict != null) {
+            scenarioVerdict.failure?.let { CheckFailure(scenarioVerdict.category ?: FailureCategory.ENVIRONMENT, it) }
+        } else {
+            baseHard.failure?.let { CheckFailure(baseHard.category ?: FailureCategory.ENVIRONMENT, it) }
+                ?: judgeFailure
+                ?: visibility?.failure?.let { CheckFailure(visibility.category ?: FailureCategory.ENVIRONMENT, it) }
+        }
+        val result = caseResult(case.id, first)
+        val firstFailure = first?.message
+        val passed = result.passed
         val endedWall = java.time.Instant.now()
         val wallMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
         val digest = DiagnosticDigestReader.read(chain.log)
@@ -446,6 +483,7 @@ private fun runConversationCase(
                 "worker ${digest.workerCalls} / subagent ${digest.subagentCalls}")
             appendLine("- 卡片：${if (cardExists) cards.joinToString("、") { it.title } else "没有"}")
             appendLine("- 硬检查：${if (hard.passed) "通过" else "失败：" + hard.failure}")
+            appendLine("- 类别：${result.category?.wire ?: "无"}；挡发版：${if (result.blockingPassed) "通过" else "不通过"}")
             appendLine("- 慢轮次（确认前超过 ${case.liveTurnBudgetSeconds}s）：" + if (slowTurns.isEmpty()) "无" else slowTurns.joinToString("、"))
             appendLine("- 首个失败：${firstFailure ?: "无"}")
             appendLine()
@@ -499,15 +537,16 @@ private fun runConversationCase(
             ?: if (scenarioVerdict != null) "(未调用)" else "(调用失败)"
         val note = ("轮次 " + records.joinToString("/") { it.elapsedMs.toString() } + "ms；请求 " +
             records.joinToString("/") { it.requestsCreated.toString() } +
-            "；judge=" + judgeSummary + "；首个失败=" + (firstFailure ?: "无") +
+            "；judge=" + judgeSummary + "；类别=" + (result.category?.wire ?: "无") +
+            "；首个失败=" + (firstFailure ?: "无") +
             (if (slowTurns.isEmpty()) "" else "；慢轮次=" + slowTurns.joinToString("、")))
             .replace("|", "\\|").replace("\n", " ")
         BenchmarkSummary.append(runsRoot, "| $runId | ${runId.substringAfter('-')} | ${case.id} | " +
             "${if (passed) "是" else "否"} | ${format(wallMillis)} | $ticket | " +
             "${digest.assistantCalls}/${digest.orchestratorCalls}/${digest.workerCalls} | $note |")
-        println("[${case.id}] passed=$passed wall=${format(wallMillis)} evidence ${run.dir}")
+        println("[${case.id}] passed=$passed blocking=${result.blockingPassed} category=${result.category?.wire ?: "none"} wall=${format(wallMillis)} evidence ${run.dir}")
         if (!passed) println("[${case.id}] first failure: ${firstFailure ?: "未知"}")
-        return passed
+        return result
     } finally {
         chain.close()
         if (System.getProperty("deliveryBenchmarkKeepProfile").isNullOrBlank()) root.deleteRecursively()
@@ -563,15 +602,15 @@ private fun conversationTriggers(chain: BenchmarkChain): Map<String, TriggerSnap
  * Record what the run looked like at that moment so the next fix starts from facts.
  */
 private fun failTurn(case: BenchmarkCase, run: BenchmarkRunDirectory, chain: BenchmarkChain,
-                     turn: Int, phase: String, seconds: Long, startedNs: Long): Nothing {
+                     turn: Int, category: FailureCategory, phase: String, seconds: Long, startedNs: Long): Nothing {
     val states = personalStates(chain).joinToString("、").ifEmpty { "no-ticket" }
     val last = runCatching { DiagnosticDigestReader.read(chain.log).interesting.lastOrNull() }.getOrNull()
     val lastEvent = last?.let { it.optString("eventType") + "@" + it.optLong("elapsedMs") + "ms" } ?: "无"
     run.trace(JSONObject().put("source", "timeout").put("phase", phase).put("turn", turn)
         .put("ticketStates", states).put("lastEvent", lastEvent)
         .put("elapsedMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)))
-    throw IllegalStateException("[${case.id}] " +
-        TurnTimeouts.describe(turn, phase, seconds, states, lastEvent))
+    throw CaseFailure(CheckFailure(category, "[${case.id}] " +
+        TurnTimeouts.describe(turn, phase, seconds, states, lastEvent)))
 }
 
 /**
@@ -596,11 +635,11 @@ private fun awaitAssistantReply(
         chain.savedConversation().lastOrNull { it.role == "assistant" && it.id !in beforeIds &&
             !WorkspaceDeliveryNaming.isResultLine(it.id) }?.let { return it }
         if (userMessageId != null && chatTurnFailed(chain, userMessageId)) {
-            failTurn(case, run, chain, turn, "回复失败", seconds, startedNs)
+            failTurn(case, run, chain, turn, FailureCategory.ENVIRONMENT, "回复失败", seconds, startedNs)
         }
         Thread.sleep(200)
     }
-    failTurn(case, run, chain, turn, "回复", seconds, startedNs)
+    failTurn(case, run, chain, turn, FailureCategory.ENVIRONMENT, "回复", seconds, startedNs)
 }
 
 /** The conversation recorded a terminal failure for this user message, so no reply is coming. */
@@ -679,7 +718,7 @@ private fun awaitWaitingQuestion(
         }
         Thread.sleep(200)
     }
-    failTurn(case, run, chain, turn, "等待回答", seconds, startedNs)
+    failTurn(case, run, chain, turn, FailureCategory.DELIVERY, "等待回答", seconds, startedNs)
 }
 
 private fun personalStates(chain: BenchmarkChain): List<String> = runCatching {
@@ -765,6 +804,8 @@ private fun format(millis: Long): String {
     return "${total / 60}m${total % 60}s"
 }
 
+private data class DeliveryVerdict(val markdown: String, val failure: CheckFailure?)
+
 private fun verdict(
     case: BenchmarkCase,
     project: String,
@@ -782,7 +823,7 @@ private fun verdict(
     missing: List<String>,
     completed: Boolean,
     pointerWithoutBody: Boolean,
-): String {
+): DeliveryVerdict {
     val cardBodies = cards.map { ReportBody("卡片「${it.title}」", it.document) }
     val reportBodies = cardBodies + workspaceReports
     val body = (deliveries + reportBodies.map { it.text }).filter(String::isNotBlank)
@@ -801,20 +842,29 @@ private fun verdict(
             delivery.stopPushes.size
         else -> null
     }
-    val stop = when {
-        stoppedAfter != null ->
-            "未交付：第 $stoppedAfter 次推动「${case.questionReply}」后工单仍未完成，最新报告仍在停问"
-        stall != null -> TurnTimeouts.describeStop(case.questionReply, stall.state, stall.report, stall.pushes, stall.seconds)
-        delivery.askedTooOften -> "未交付：向用户提问 ${delivery.questions.size} 次，超过 ${DeliveryRun.MAX_QUESTIONS} 次，这一轮提前结束"
-        !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
-        pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
-        missing.isNotEmpty() -> "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、")
-        (true) && cards.isEmpty() -> "未交付：没有卡片"
-        deliveredForVerdict && case.workspace != null -> "无；personal 卡片库已有卡片。"
-        deliveredForVerdict -> "无；工单结束且交付落回原对话。"
-        else -> delivery.declinedText?.let { "主管未受理，且已在对话中给出可见答复：" + plainText(it).take(200) }
-            ?: firstDeviation(last, chain.errorsSeen())
+    val failure: CheckFailure? = when {
+        deliveredForVerdict -> null
+        stoppedAfter != null -> CheckFailure(FailureCategory.DELIVERY,
+            "未交付：第 $stoppedAfter 次推动「${case.questionReply}」后工单仍未完成，最新报告仍在停问")
+        stall != null -> CheckFailure(FailureCategory.DELIVERY,
+            TurnTimeouts.describeStop(case.questionReply, stall.state, stall.report, stall.pushes, stall.seconds))
+        delivery.askedTooOften -> CheckFailure(FailureCategory.DELIVERY,
+            "未交付：向用户提问 ${delivery.questions.size} 次，超过 ${DeliveryRun.MAX_QUESTIONS} 次，这一轮提前结束")
+        !completed && last?.state?.startsWith("person/") == true -> CheckFailure(FailureCategory.DELIVERY,
+            "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果")
+        pointerWithoutBody -> CheckFailure(FailureCategory.DELIVERY,
+            "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片")
+        missing.isNotEmpty() -> CheckFailure(FailureCategory.DELIVERY,
+            "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、"))
+        cards.isEmpty() -> CheckFailure(FailureCategory.DELIVERY, "未交付：没有卡片")
+        delivery.declinedText != null -> CheckFailure(FailureCategory.BEHAVIOR,
+            "主管未受理，且已在对话中给出可见答复：" + plainText(delivery.declinedText.orEmpty()).take(200))
+        chain.errorsSeen().isNotEmpty() -> CheckFailure(FailureCategory.ENVIRONMENT,
+            firstDeviation(last, chain.errorsSeen()))
+        else -> CheckFailure(FailureCategory.BEHAVIOR, firstDeviation(last, chain.errorsSeen()))
     }
+    val stop = failure?.message ?: if (case.workspace != null) "无；personal 卡片库已有卡片。"
+        else "无；工单结束且交付落回原对话。"
     val text = buildString {
         appendLine("# ${case.id} — 交付：${if (deliveredForVerdict) "是" else "否"}")
         appendLine()
@@ -884,7 +934,7 @@ private fun verdict(
         appendLine(". dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=${case.id} --console=plain")
         appendLine("```")
     }
-    return text
+    return DeliveryVerdict(text, failure)
 }
 
 internal data class ReportBody(val source: String, val text: String)

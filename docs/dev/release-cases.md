@@ -1,6 +1,6 @@
 # 真实用例与发版标准
 
-发版前要跑一遍真实用例：用官方 DeepSeek 的 `deepseek-flash`，从真实的桌面对话入口进入，走真实的 Super-agent、任务和工具链，不使用假模型或假回执。每条用例连续跑三次，三次都过才算过；有一条不过就不发版。用户说过：「用例都过了就意味着正确。」
+发版前要跑一遍真实用例：用官方 DeepSeek 的 `deepseek-flash`，从真实的桌面对话入口进入，走真实的 Super-agent、任务和工具链，不使用假模型或假回执。每条用例连续跑三次；每次运行的首个失败按五类记录：`behavior`（实际行为错误）、`external`（外部操作错误）、`delivery`（交付不完整）挡发版，`interaction`（交互不合格）列出但不挡，`environment`（网络、账号、模型服务故障）单独记、该次运行不计入三遍并重跑。当前提交在 `behavior`、`external`、`delivery` 三类上三次全过，才算真实验收通过。用户说过：「用例都过了就意味着正确。」
 
 这份清单单独成页，因为它是发版标准本身。[标准测试与发版流程](release-workflow.md)讲发布流程，[交付基准](../../dev/checks/integration/delivery-benchmarks/README.md)只讲其中一组用例，都不能代替完整清单。
 
@@ -8,7 +8,7 @@
 
 ## 全部用例
 
-程序侧的硬检查从任务记录、卡库、文件系统、工具回执和模型请求里读事实，不采信模型的自述。只有硬检查表达不了的内容才用一次 judge 调用。所有新增场景共用一条检查：助手的所有用户可见回复里不出现「工单」「trigger」「线程」「编号」及任务的内部十六进制标识。
+程序侧的硬检查从任务记录、卡库、文件系统、工具回执和模型请求里读事实，不采信模型的自述。每个检查点直接给出失败类别，不按文字猜。只有硬检查表达不了的内容才用 judge 调用。用户可见回复不再做内部词子串匹配：每条用例做一次判定调用，问这段回复有没有在对用户讲软件的内部机制（内部记录的名称、内部标识、路由过程）；用户提问自然出现的「编号」「线程」不算，不通过归 `interaction`。保留的硬检查是回复里不出现本次真实任务标识，它比对事实，不通过同样归 `interaction`。
 
 | 编号 | 用户说的话 | 看什么算过 | 需要用户本人 |
 | :-- | :-- | :-- | :-- |
@@ -17,8 +17,8 @@
 | `03-kaoyan-english-essays` | 「整理2005年以来的所有考研英语一小作文和大作文题目……给出查缺补漏建议吗」 | 保留原话，完成整理并交付成品 | 否 |
 | `04-official-files-card` | 「汇总里面的资料写一个卡片」 | 在指定「实验室」工作区读资料并交付汇总卡 | 否 |
 | `05-talk-then-card` | 七轮对话（报销流程改规则并记成卡片） | 一张任务接住后续消息，执行者输入覆盖改过和未改的规则，只写一张卡；逐轮回答与卡片内容由一次 judge 判定 | 否 |
-| `06-sandbox-totals` | 在 Knowledge 工作区写 `totals.py` 与 `test_totals.py` 并交付卡片 | 两个文件真实存在且非空，报告核验通过 | 否 |
-| `07-sandbox-ranges` | 在 Knowledge 工作区写 `ranges.py` 与 `test_ranges.py` 并交付卡片 | 两个文件真实存在且非空，报告核验通过 | 否 |
+| `06-sandbox-totals` | 在 Knowledge 工作区写 `totals.py` 与 `test_totals.py` 并交付卡片 | 程序与自带测试真实存在并按 `cases.json` 声明的未知输入运行通过，自带测试也运行通过，报告核验通过 | 否 |
+| `07-sandbox-ranges` | 在 Knowledge 工作区写 `ranges.py` 与 `test_ranges.py` 并交付卡片 | 程序与自带测试真实存在并按 `cases.json` 声明的未知输入运行通过，自带测试也运行通过，报告核验通过 | 否 |
 | 改口与撤回 1 | 第一句「帮我整理卡片」，随后「算了别弄了」 | 主会话调用 stop，任务以用户停止结束，执行者会话退出 | 否 |
 | 改口与撤回 2 | 第一句「帮我整理卡片」，随后「先停一下」 | 同上：stop 决策、用户停止、执行者退出 | 否 |
 | 改口与撤回 3 | 第一句「帮我整理卡片」，随后「不用做了」 | 同上：stop 决策、用户停止、执行者退出 | 否 |
@@ -44,7 +44,7 @@
 
 ## 一条命令跑全部
 
-在仓库根目录执行（逐条顺序执行，汇总表写到 `dev/local/delivery-benchmarks/runs/live-cases-summary.md`；基准自身的汇总沿用 `dev/local/delivery-benchmarks/runs/summary.md` 格式）：
+在仓库根目录执行（逐条顺序执行，汇总表按五类分列写到 `dev/local/delivery-benchmarks/runs/live-cases-summary.md`，正式封存读取的回执写到 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`；基准自身的汇总沿用 `dev/local/delivery-benchmarks/runs/summary.md` 格式）：
 
 ```bash
 export JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2 ANDROID_HOME=/home/mindtravel/android-sdk PYTHONPATH="$PWD"
@@ -72,7 +72,7 @@ timeout 900 ~/reduction-tasks/.bin/gradlew-polite ./gradlew :app:desktop-superag
 
 ## 最近一次结果
 
-下表按每条用例最近记录的连续三次运行汇总；最后一列是运行记录摘要。通过记「过」，不通过记「不过」，首个失败按该次判定原文摘要。
+下表是上一轮按旧标准记录的结果，保留原样；新回执按 `behavior`、`external`、`delivery`、`interaction`、`environment` 分列。通过记「过」，不通过记「不过」，首个失败按该次判定原文摘要。
 
 | 用例 | 第 1 次 | 第 2 次 | 第 3 次 | 首个失败 | 记录 |
 | :-- | :-- | :-- | :-- | :-- | :-- |

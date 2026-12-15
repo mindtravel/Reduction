@@ -110,17 +110,24 @@ class BenchmarkWorkspaceTest {
             cases.map { it.id },
         )
 
-        assertEquals(listOf("totals.py", "test_totals.py"), cases[5].requiredFiles)
-        assertEquals(listOf("ranges.py", "test_ranges.py"), cases[6].requiredFiles)
+        val task = cases[5]
+        assertEquals("totals.py", task.program!!.entry)
+        assertEquals("test_totals.py", task.program!!.tests)
+        assertEquals(2, task.program!!.runs.size)
+        assertTrue(cases[6].program!!.json)
         val root = Files.createTempDirectory("code-delivery").toFile()
         try {
-            val task = cases[5]
-            assertEquals(task.requiredFiles, task.missingFiles(root))
-            write(root, "totals.py", "print(1)")
-            write(root, "test_totals.py", "")
-            assertEquals(listOf("test_totals.py"), task.missingFiles(root))
-            write(root, "test_totals.py", "assert True")
-            assertTrue(task.missingFiles(root).isEmpty())
+            assertEquals(FailureCategory.DELIVERY, ProgramChecks.run(task, root)!!.category)
+            write(root, "totals.py",
+                "import sys\nrows = [line.strip().split(',') for line in sys.stdin if line.strip()]\n" +
+                    "totals = {}\nfor kind, cents in rows[1:]: totals[kind] = totals.get(kind, 0) + int(cents)\n" +
+                    "for kind in sorted(totals): print(f'{kind},{totals[kind]}')")
+            write(root, "test_totals.py", "assert True\n")
+            assertNull(ProgramChecks.run(task, root))
+            write(root, "totals.py", "print('a,3\\nb,6')\n")
+            assertEquals(FailureCategory.BEHAVIOR, ProgramChecks.run(task, root)!!.category)
+            write(root, "test_totals.py", "assert False\n")
+            assertEquals(FailureCategory.BEHAVIOR, ProgramChecks.run(task, root)!!.category)
         } finally {
             root.deleteRecursively()
         }

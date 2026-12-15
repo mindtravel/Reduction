@@ -176,7 +176,7 @@ bash dev/release/release.sh stage python-tests --frozen
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
 | 发版前验证 | `bash dev/release/release.sh check` | 工作树干净；内部源码门禁通过并在私有状态里留下可复用的已封存候选 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
-| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；已有通过的真实联网回执会随候选保存，没有则记录未运行 |
+| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；封存前核对当前提交的真实用例回执，挡发版三类三次全过才封存，回执随候选保存 |
 | 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 该版本封存存在、ZIP 摘要正确，安装程序和本机健康检查均成功，运行中的后端属于这一版；随后把手机文件放进本机更新目录 |
 
 `release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。需要逐阶段汇报或恢复中断时使用 `prepare` 和 `install` 独立命令，两者显式传入同一候选摘要。
@@ -233,7 +233,7 @@ python3 dev/release/check_frozen_source.py
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
-| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；已有通过的真实联网回执随候选保存，不作为封存条件 |
+| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；读取当前提交的真实用例三遍回执，`behavior`、`external`、`delivery` 三次全过才封存，`interaction` 列出不挡，`environment` 不计入三遍 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，然后把手机文件放进本机更新目录 |
 
 独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
@@ -274,17 +274,36 @@ Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPower
 | E08、E09 发送历史副本后追加一条，保留原记录并回到空输入框 | 快速界面回归（chat-composer） + 手工浏览器旅程 |
 | 逐种核验单附件读卡、原件和拖放位置 | Windows 包检查 CARD01 + 手工浏览器旅程 |
 
-根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
+根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与确定性门禁；真实 DeepSeek 用例回执另外作为正式封存的证据，桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 
 Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01、SHELL01、REPLY01 逐项运行。编号、套件、脚本和运行顺序只写在 `dev/checks/platform/windows/checks.json`，Linux 的 `windows_checks.py` 和 Windows 的 `windows-contracts.ps1` 都读这一份，因此两边算出的脚本摘要不会各写各的。每个检查在自己的进程和临时目录里执行，并自行取得验收互斥锁；成功回执按包摘要、源码版本和所执行脚本的字节存入内容寻址的回执库，同一 ZIP 与同一组脚本已经通过的检查不会重跑。中断或单项失败后运行 `python3 dev/release/windows_checks.py run --failed`，只补跑缺少有效回执的检查并保留其余结果；需要暂时回到旧的一次性入口时设置 `REDUCTION_WINDOWS_CHECKS=monolithic`。渠道准备把检查失败的 Windows 包按源码指纹、版本和渠道保留在渠道状态目录；同一源码重试时先核对保留包的身份、类路径和安装程序字节，再只补跑缺少有效回执的检查，包进入候选后删除保留包。身份不符就丢弃并重新构建。失败提示逐个列出失败检查的最后几行输出，并说明哪些检查复用了回执、哪些本次运行。
 
 INSTALL01 检查的是安装器的决定：用小文件夹具直接调用脚本里的函数，不启动安装器、后端或看门程序，同一份源码每次得到同一结论。真实的安装、升级和恢复只在发版最后的本机安装阶段执行一次。原先在候选验收里重复真实安装的 BUILD01、LIBRARY01 和 RELAY01 的进程部分已退役，逐条断言及其去向见 [Windows 安装验收断言清单](checks/windows-acceptance.md)。
 
-真实联网模型验收是可选证据，不在阻塞路径。需要观察时，显式指定授权的 OpenCode `auth.json` 绝对路径（`REDUCTION_TEST_DEEPSEEK_AUTH_FILE`），或给验收进程提供 `DEEPSEEK_API_KEY`，再单独运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。普通编译和离线回归清除这两项环境变量。选定文件后，实际联网进程只接受其中 `deepseek` 的 `type=api` 和非空 `key`；文件无效会中止该次验收。
+真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。验收进程优先读取 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定的 OpenCode `auth.json` 中 `deepseek` 的 `type=api` 非空 `key`，也接受进程环境的 `DEEPSEEK_API_KEY`；普通编译和离线回归清除这两项环境变量。文件无效会中止该次验收，不打印密钥。
 
-真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。冻结源码的桌面检查把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。通过的回执如果已经存在于当前源码的构建报告，`prepare` 会复制到候选并记录 `liveAcceptance: "passed"` 和回执摘要；不存在时记录 `liveAcceptance: "not-run"`，仍然可以封存。封存或提升时，只要携带了回执摘要，就继续校验对应字节。
+真实用例按[真实用例与发版标准](release-cases.md)连续跑三次，汇总任务把每条用例最近三次结果写入 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`。`prepare` 封存正式版本前读取这份唯一回执：提交必须等于当前候选提交，且每条用例的 `runs` 都是三次、首个失败类别不是 `behavior`、`external`、`delivery`；`interaction` 列出但不挡，`environment` 单独记且该次不计入三遍。没有满足条件的回执就不封存。没有凭据时真实用例记 `liveAcceptance: "not-run"`，不阻塞确定性门禁；预览（`try`）和确定性门禁不受影响，受影响的只是正式封存发布这一步。
 
-因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。缺少凭据、模型验收失败或没有回执都不再阻止发布。
+因此，确定性门禁阻塞的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。正式封存另外要求同一提交的真实用例三遍回执通过。
+
+```mermaid
+flowchart LR
+  P["prepare 封存正式版本"] ==> R{当前提交真实用例回执}
+  R ==>|LC01 三遍挡发版通过| S["复制回执并封存"]
+  R -.->|LC02 缺失、未运行或未满三遍| X["拒绝封存"]
+  R -.->|LC03 有 behavior/external/delivery 失败| X
+  R -.->|LC04 只有 interaction 问题| S
+  style S fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
+  style X fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
+```
+
+| 边 | 从 → 到 | 判断依据（实际证据） |
+| --- | --- | --- |
+| LC01 | 封存前 → 复制并封存 | 回执 `schema=1`、`commit` 等于候选 `head`、`complete=true`、`liveAcceptance=passed`，且每个用例 `runs` 恰好三次、每次 `blockingPassed=true` |
+| LC02 | 封存前 → 拒绝 | 回执缺失、是链接、无法解析、提交不同、`complete=false`、`liveAcceptance=not-run`，或任一用例不足三次 |
+| LC03 | 封存前 → 拒绝 | 任一条 `runs` 的类别是 `behavior`、`external`、`delivery`，或 `blockingPassed=false` |
+| LC04 | 封存前 → 复制并封存 | 类别为 `interaction` 时照常列出但 `blockingPassed=true`；候选保存 `live-cases-receipt.json` 和摘要 |
+
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。
 

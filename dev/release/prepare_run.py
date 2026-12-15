@@ -94,7 +94,7 @@ def seal_identity(state, channel, version, candidate):
         raise ValueError("Linked prepare seal")
     keys = ("candidate","source","manifest","android","windows","windowsMetadata","code")
     checked = {}
-    for name in ("android-receipt.json","windows-receipt.json","superagent-deepseek-concurrency.json"):
+    for name in ("android-receipt.json","windows-receipt.json","live-cases-receipt.json"):
         receipt = path.parent / name
         if receipt.is_file() and not receipt.is_symlink():
             checked[name] = digest(receipt)

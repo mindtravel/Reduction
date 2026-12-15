@@ -106,7 +106,7 @@ class LiveCaseChecksTest {
             """{"turns":[{"turn":1,"answered":true,"why":"ok"}],"card":{"captures_agreement":true,"missing":[],"single":false,"why":"改了一条在一张、加的一条在另一张"},"pass":false}""",
         )
         val failure = LiveCaseJudge.firstFailure(verdict, listOf(turn(1)))
-        assertTrue(failure!!, failure.contains("约定散落在多张卡里"))
+        assertTrue(failure!!.message, failure.message!!.contains("约定散落在多张卡里"))
     }
 
     private fun turn(

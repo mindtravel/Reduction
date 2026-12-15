@@ -47,7 +47,7 @@ class PrepareEvidenceTest(unittest.TestCase):
             "candidate": CANDIDATE, "sourceTarSha256": "b" * 64,
             "sourceVersion": SOURCE, "versionCode": 42})
 
-        def failed_android(command, *, cwd, check):
+        def failed_android(command, *, cwd, check, env=None):
             source = Path(cwd)
             results = source / "shared/application/build/test-results/testReleaseUnitTest"
             results.mkdir(parents=True)

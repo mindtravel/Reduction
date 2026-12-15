@@ -23,8 +23,23 @@ class ModelJudgedCorrectionLiveTest {
         ProfileTemplate.resolve(System.getenv("REDUCTION_TEST_DEEPSEEK_AUTH_FILE"), System.getenv("DEEPSEEK_API_KEY"))
     }.getOrNull()
 
-    private fun output(name: String): File =
-        File("build/model-judged-correction-live", "$name.json").apply { parentFile.mkdirs() }
+    private class LiveCheckFailure(val category: String, message: String) : AssertionError(message)
+
+    private fun expect(condition: Boolean, message: () -> String) {
+        if (!condition) throw LiveCheckFailure("behavior", message())
+    }
+
+    private fun commit(): String = runCatching {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }
+            .firstOrNull { File(it, ".git").exists() } ?: File("").absoluteFile
+        val process = ProcessBuilder("git", "-C", root.path, "rev-parse", "HEAD")
+            .redirectErrorStream(true).start()
+        val value = process.inputStream.bufferedReader().readText().trim()
+        if (process.waitFor() == 0 && value.matches(Regex("[0-9a-f]{4,40}"))) value else ""
+    }.getOrDefault("")
+
+    private fun output(name: String, at: Long): File =
+        File("build/model-judged-correction-live", "$name-$at.json").apply { parentFile.mkdirs() }
 
     private fun configure(h: BetaDispatchIntegrationTest.Fixture, key: String) {
         val api = ModelApi("https://api.deepseek.com", "deepseek-flash", key)
@@ -87,24 +102,35 @@ class ModelJudgedCorrectionLiveTest {
 
     private fun runCase(name: String, block: (BetaDispatchIntegrationTest.Fixture) -> JSONObject): JSONObject {
         val key = credential()
+        val commit = commit()
+        val at = java.time.Instant.now().toString()
+        val stamp = System.nanoTime()
+        fun write(receipt: JSONObject) {
+            output(name, stamp).writeText(receipt.put("case", name).put("commit", commit).put("at", at).toString(2))
+        }
         if (key == null) {
-            output(name).writeText(JSONObject().put("liveAcceptance", "not-run").put("case", name)
-                .put("reason", "no DeepSeek credential").toString(2))
+            write(JSONObject().put("liveAcceptance", "not-run").put("passed", false)
+                .put("blockingPassed", false).put("category", JSONObject.NULL).put("failure", JSONObject.NULL)
+                .put("reason", "no DeepSeek credential"))
             assumeTrue("no DeepSeek credential", false)
             return JSONObject()
         }
         return host.fixture("live-$name").use { h ->
             configure(h, key)
             try {
-                val receipt = block(h).put("liveAcceptance", "passed").put("case", name)
+                val receipt = block(h).put("liveAcceptance", "passed").put("passed", true)
+                    .put("blockingPassed", true).put("category", JSONObject.NULL).put("failure", JSONObject.NULL)
                     .put("endpoint", "https://api.deepseek.com/chat/completions")
                     .put("model", "deepseek-flash")
-                output(name).writeText(receipt.toString(2))
+                write(receipt)
                 receipt
             } catch (failure: Throwable) {
-                output(name).writeText(JSONObject().put("liveAcceptance", "failed").put("case", name)
-                    .put("error", failure.message ?: failure.javaClass.simpleName)
-                    .put("state", partial(h)).toString(2))
+                val category = (failure as? LiveCheckFailure)?.category
+                    ?: if (failure is AssertionError) "behavior" else "environment"
+                write(JSONObject().put("liveAcceptance", "failed").put("passed", false)
+                    .put("blockingPassed", false).put("category", category)
+                    .put("failure", failure.message ?: failure.javaClass.simpleName)
+                    .put("state", partial(h)))
                 throw failure
             }
         }
@@ -168,13 +194,13 @@ class ModelJudgedCorrectionLiveTest {
                 .put("workerTurnStatus", runtime.inbox.state(workerId, "turn-status")
                     ?.let { JSONObject(it).optString("state") } ?: JSONObject.NULL)
                 .put("toolCalls", calls).put("routeDecisions", decisions)
-            check(calls.length() > 0) { "the live model produced no tool call" }
-            check(stopDecision) { "the live model did not call stop for ticket $ticketId: $decisions" }
-            check(ended?.by == "human" && ended?.outcome == "stopped") {
+            expect(calls.length() > 0) { "the live model produced no tool call" }
+            expect(stopDecision) { "the live model did not call stop for ticket $ticketId: $decisions" }
+            expect(ended?.by == "human" && ended?.outcome == "stopped") {
                 "the ticket did not end as a human stop: $ended"
             }
-            check(h.tickets().size == 1) { "unexpected ticket count after stop: ${h.tickets().map { it.id to it.title }}" }
-            check(!running && idle.isDone) {
+            expect(h.tickets().size == 1) { "unexpected ticket count after stop: ${h.tickets().map { it.id to it.title }}" }
+            expect(!running && idle.isDone) {
                 "the worker session did not exit after stop: running=$running idle=${idle.isDone}"
             }
             receipt
@@ -228,11 +254,11 @@ class ModelJudgedCorrectionLiveTest {
                 })
                 .put("workerSessionRunning", running)
                 .put("toolCalls", calls).put("routeDecisions", decisions)
-            check(calls.length() > 0) { "the live model produced no tool call" }
-            check(h.tickets().size == 1) { "the status question created another ticket: ${h.tickets().map { it.title }}" }
-            check(ticket.ended == null) { "the status question ended the ticket: ${ticket.ended}" }
-            check(running) { "the worker session stopped after the status question" }
-            check(!receipt.getBoolean("stopDecision")) { "the live model called stop for a status question: $decisions" }
+            expect(calls.length() > 0) { "the live model produced no tool call" }
+            expect(h.tickets().size == 1) { "the status question created another ticket: ${h.tickets().map { it.title }}" }
+            expect(ticket.ended == null) { "the status question ended the ticket: ${ticket.ended}" }
+            expect(running) { "the worker session stopped after the status question" }
+            expect(!receipt.getBoolean("stopDecision")) { "the live model called stop for a status question: $decisions" }
             receipt
         }
     }
@@ -265,15 +291,15 @@ class ModelJudgedCorrectionLiveTest {
                     JSONObject().put("by", it.by).put("outcome", it.outcome).put("reason", it.reason)
                 } ?: JSONObject.NULL)
                 .put("toolCalls", calls).put("routeDecisions", decisions)
-            check(calls.length() > 0) { "the live model produced no tool call" }
-            check(attached) { "the live model did not attach the changed requirement to $ticketId: $decisions" }
-            check(h.tickets().size == 1) {
+            expect(calls.length() > 0) { "the live model produced no tool call" }
+            expect(attached) { "the live model did not attach the changed requirement to $ticketId: $decisions" }
+            expect(h.tickets().size == 1) {
                 "the changed requirement created another ticket: ${h.tickets().map { it.id to it.title }}"
             }
-            check(ticket.inputs.size > beforeInputs) {
+            expect(ticket.inputs.size > beforeInputs) {
                 "the attached requirement did not become a ticket input: before=$beforeInputs after=${ticket.inputs.size}"
             }
-            check(ticket.ended == null) { "attaching the changed requirement ended the ticket: ${ticket.ended}" }
+            expect(ticket.ended == null) { "attaching the changed requirement ended the ticket: ${ticket.ended}" }
             receipt
         }
     }

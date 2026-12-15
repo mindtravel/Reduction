@@ -8,7 +8,7 @@ legacy Chief harness 连同它的生产观测入口一起归档后，本目录�
 `:dev:checks:integration:desktop-windows:modelHarnessChiefCheck`。SuperAgent 是唯一任务 harness，替代证据分两处：
 
 - `:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry` 在桌面 Windows 套件中读取真实 SuperAgent 会话、子 Agent、资源释放和退出回执。
-- `:dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency` 在 release prepare 阶段用官方 `deepseek-flash` 跑真实并发验收。
+- `:dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark` 用官方 `deepseek-flash` 跑真实用例，三遍回执供正式封存核对。
 
 这两项都需要 Windows 宿主或真实模型凭据，因此不并入 Linux 上可离线运行的通用门禁；离线检查不声称覆盖
 Chief 原来的纠正预算和终态提交场景，相关结论以对应 SuperAgent 回执为准。
