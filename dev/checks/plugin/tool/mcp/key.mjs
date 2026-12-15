@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
@@ -173,15 +173,26 @@ input.on('line', line => {
   saveKey(keyHttp, 'fixture-secret');
   saveKey(keyWorker, 'fixture-secret');
   if (process.platform === 'linux' && existsSync('/usr/bin/bwrap')) {
-    const code = `try{require('node:fs').readFileSync(process.argv[1]);process.exitCode=1}` +
+    const repoNode = join(fileURLToPath(root), '.tools', 'node', 'node_modules', '.bin', 'node');
+    const nodePath = existsSync(repoNode) ? repoNode : process.env.NODE && existsSync(process.env.NODE) ? process.env.NODE : process.execPath;
+    const node = realpathSync(nodePath);
+    const code = `process.stdout.write('ran\\n');try{require('node:fs').readFileSync(process.argv[1]);process.exitCode=1}` +
       `catch(e){process.exitCode=['ENOENT','EPERM','EACCES'].includes(e.code)?0:2}`;
-    const sandboxed = spawnSync('/usr/bin/bwrap', [
+    const system = ['/usr/', '/bin/', '/lib/', '/lib64/'];
+    const nodeInSandbox = system.some(prefix => node.startsWith(prefix)) ? node : '/sandbox-node/node';
+    const args = [
       '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib', '--ro-bind', '/lib64', '/lib64',
-      '--ro-bind', '/bin', '/bin', '--dev', '/dev', '--proc', '/proc',
-      '--bind', workspace, '/workspace', '--chdir', '/workspace',
-      '/usr/bin/env', process.execPath, '-e', code, keyHttp
-    ], {encoding: 'utf8'});
-    assert.equal(sandboxed.status, 0, 'task process could read key: ' + sandboxed.stdout + sandboxed.stderr);
+      '--ro-bind', '/bin', '/bin', '--dev', '/dev', '--proc', '/proc'
+    ];
+    if (nodeInSandbox !== node) args.push('--dir', '/sandbox-node', '--ro-bind', node, nodeInSandbox);
+    args.push('--bind', workspace, '/workspace', '--chdir', '/workspace',
+      '/usr/bin/env', nodeInSandbox, '-e', code, keyHttp);
+    const sandboxed = spawnSync('/usr/bin/bwrap', args, {encoding: 'utf8'});
+    assert.equal(sandboxed.error, undefined, 'sandboxed node did not start: ' + sandboxed.error);
+    assert.equal(sandboxed.stdout, 'ran\n', 'sandboxed node did not run: ' + sandboxed.stdout + sandboxed.stderr);
+    assert.equal(sandboxed.status, 0, sandboxed.status === 1
+      ? 'task process could read key: ' + sandboxed.stdout + sandboxed.stderr
+      : 'sandboxed task failed unexpectedly: ' + sandboxed.stdout + sandboxed.stderr);
   }
 
   const seenBeforeHttp = seen.length;
