@@ -114,6 +114,11 @@ internal class DesktopMcp(
             for (index in 0 until assets.length()) { val asset = assets.getJSONObject(index); resolved.put(asset.getString("name"), JSONObject(asset.toString()).put("path", File(home!!, asset.getString("file")).path)) }
             server.put("assets", resolved)
         }
+        declaration.optString("cleanupTool").takeIf(String::isNotBlank)?.let { cleanup ->
+            val methods = server.optJSONArray("methods")?.let { JSONArray(it.toString()) } ?: JSONArray()
+            if ((0 until methods.length()).none { methods.optString(it) == cleanup }) methods.put(cleanup)
+            server.put("methods", methods)
+        }
         return server
     }
     private fun config(plugins: List<JSONObject>): JSONObject {
@@ -560,7 +565,26 @@ internal class DesktopMcp(
                 }
             } finally { hook.close(); pending.remove(id) }
         }
-        fun close(gracefulMillis: Long): JSONObject {
+        fun cleanup(configuration: JSONObject, tool: String, timeoutMillis: Long): JSONObject {
+            val id = ids.incrementAndGet()
+            val future = CompletableFuture<JSONObject>()
+            pending[id] = future
+            return try {
+                val request = JSONObject().put("action", "query").put("server", serverId)
+                    .put("method", tool).put("arguments", JSONObject())
+                val line = JSONObject().put("id", id).put("config", configuration).put("request", request).toString()
+                synchronized(writeLock) {
+                    process.outputStream.write((line + "\n").toByteArray(StandardCharsets.UTF_8))
+                    process.outputStream.flush()
+                }
+                val reply = future.get(timeoutMillis, TimeUnit.MILLISECONDS)
+                JSONObject().put("tool", tool).put("ok", reply.optBoolean("ok", false))
+                    .apply { if (reply.has("code")) put("code", reply.optString("code")) }
+            } catch (_: Exception) {
+                JSONObject().put("tool", tool).put("ok", false)
+            } finally { pending.remove(id) }
+        }
+        fun close(gracefulMillis: Long, cleanup: JSONObject? = null): JSONObject {
             val started = System.nanoTime()
             val alive = process.isAlive
             val captured = runCatching { process.toHandle().descendants().toList() }.getOrDefault(emptyList())
@@ -594,6 +618,7 @@ internal class DesktopMcp(
             return JSONObject().put("server", serverId).put("pid", pid)
                 .put("exitCode", exit ?: JSONObject.NULL).put("treeExited", treeExited).put("forced", forced)
                 .put("elapsedMs", (System.nanoTime() - started) / 1_000_000)
+                .apply { if (cleanup != null) put("cleanup", cleanup) }
         }
     }
     private class McpOwner(val id: Long, val signal: CancelSignal) {
@@ -605,6 +630,7 @@ internal class DesktopMcp(
         private val lock = Any()
         private val ids = AtomicLong()
         private val owners = java.util.IdentityHashMap<CancelSignal, McpOwner>()
+        private val completed = java.util.WeakHashMap<CancelSignal, List<JSONObject>>()
         private fun owner(signal: CancelSignal): McpOwner {
             signal.ensureActive()
             val owner: McpOwner; val fresh: Boolean
@@ -623,8 +649,8 @@ internal class DesktopMcp(
             }
             return owner
         }
-        private fun closeSession(owner: McpOwner, serverId: String, session: McpSession): JSONObject {
-            val evidence = session.close(closeTimeoutMillis)
+        private fun closeSession(owner: McpOwner, serverId: String, session: McpSession, cleanup: JSONObject? = null): JSONObject {
+            val evidence = session.close(closeTimeoutMillis, cleanup)
             synchronized(owner) { owner.receipts += evidence }
             return evidence
         }
@@ -681,12 +707,24 @@ internal class DesktopMcp(
                 owner.hook = null
             }
             runCatching { hook?.close() }
-            for ((serverId, session) in sessions) runCatching { closeSession(owner, serverId, session) }
-            return synchronized(owner) { owner.receipts.toList() }
+            for ((serverId, session) in sessions) runCatching {
+                val cleanup = if (owner.signal.isCancelled)
+                    server(serverId)?.optString("cleanupTool")?.takeIf(String::isNotBlank)?.let { tool ->
+                        session.cleanup(configuration, tool, closeTimeoutMillis)
+                    } else null
+                closeSession(owner, serverId, session, cleanup)
+            }
+            val receipts = synchronized(owner) { owner.receipts.toList() }
+            if (owner.signal.isCancelled) synchronized(lock) { completed[owner.signal] = receipts }
+            return receipts
         }
         fun closeTask(signal: CancelSignal): JSONObject {
-            val owner = synchronized(lock) { owners[signal] } ?: return JSONObject().put("closed", JSONArray())
-            val receipts = closeOwner(owner)
+            val owner = synchronized(lock) { owners[signal] }
+            if (owner != null) {
+                val receipts = closeOwner(owner)
+                return JSONObject().put("closed", JSONArray(receipts))
+            }
+            val receipts = synchronized(lock) { completed.remove(signal) } ?: emptyList()
             return JSONObject().put("closed", JSONArray(receipts))
         }
         fun closeAll() {

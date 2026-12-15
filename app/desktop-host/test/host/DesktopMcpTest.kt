@@ -178,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false): FakeMcp {
+                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false, cleanupTool: String? = null): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -281,7 +281,10 @@ if (process.argv.includes('--session')) session(); else oneShot();
                 .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow").put("rich_tool"))
                 .put("defaults", JSONObject())
                 .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp"))
-                .apply { if (consentScope != null) put("consentScope", consentScope) })
+                .apply {
+                    if (consentScope != null) put("consentScope", consentScope)
+                    if (cleanupTool != null) put("cleanupTool", cleanupTool)
+                })
         val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
             approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
             queryTimeoutMillis = queryTimeoutMillis, closeTimeoutMillis = closeTimeoutMillis)
@@ -651,6 +654,42 @@ input.on('line', line => {
         assertEquals("not_installed", failure.code)
         assertTrue(failure.message.orEmpty().contains("没装好"))
         mcp.closeTask(CancelSignal())
+    }
+
+    @Test fun mcpCancelCallsDeclaredCleanupBeforeClosingTheTree() {
+        val fake = fakeMcp(cleanupTool = "wrapup", approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        tools.getValue("write_note").execute("""{"note":"x"}""")
+        val sessionPid = fake.pid(fake.sessionPid)
+        val childPid = fake.pid(fake.childPid)
+        signal.cancel()
+        val closed = mcp.closeTask(signal)
+        val evidence = closed.getJSONArray("closed").getJSONObject(0)
+        assertTrue(evidence.getBoolean("treeExited"))
+        assertEquals("wrapup", evidence.getJSONObject("cleanup").getString("tool"))
+        assertTrue(evidence.getJSONObject("cleanup").getBoolean("ok"))
+        assertFalse(alive(sessionPid))
+        assertFalse(alive(childPid))
+        assertEquals(1, fake.log().count { it.optString("method") == "wrapup" && it.optString("kind") == "query" })
+        println("MCP_CLEANUP_TRACE declared E01=Cancelled E02=Wrapped E04=Closed")
+
+        val plain = fakeMcp(approval = { _, _, callback -> callback(McpApproval.ALLOW) })
+        val plainSignal = CancelSignal()
+        val plainTool = plain.desktop.tools(plainSignal, true, { it }, { true }).single { it.spec.name == "write_note" }
+        plainTool.execute("""{"note":"x"}""")
+        val plainSession = plain.pid(plain.sessionPid)
+        val plainChild = plain.pid(plain.childPid)
+        plainSignal.cancel()
+        val plainClosed = plain.desktop.closeTask(plainSignal)
+        val plainEvidence = plainClosed.getJSONArray("closed").getJSONObject(0)
+        assertTrue(plainEvidence.getBoolean("treeExited"))
+        assertFalse(plainEvidence.has("cleanup"))
+        assertFalse(alive(plainSession))
+        assertFalse(alive(plainChild))
+        assertEquals(0, plain.log().count { it.optString("method") == "wrapup" })
+        println("MCP_CLEANUP_TRACE undeclared E01=Cancelled E03=Skipped E05=Closed")
     }
 
     @Test fun mcpDeclarationsFeedWorkspaceRepeatSemantics() {
