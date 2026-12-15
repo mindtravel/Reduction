@@ -2119,6 +2119,8 @@ class BetaDispatchIntegrationTest {
             h.submit("交付文件")
             h.await("one ticket") { h.tickets().size == 1 }
             val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("dispatch route saved") { h.masterToolResults().any { it.contains("\"decision\":\"accept\"") } }
             val workspaces = TicketListStore(File(h.data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
             h.await("ticket workspace recorded") { workspaces.read(ticket.id) == listOf("lab") }
             workspaces.write(ticket.id, listOf("papers"))
@@ -2154,6 +2156,8 @@ class BetaDispatchIntegrationTest {
             h.submit("交付 shared.txt")
             h.await("one ticket") { h.tickets().size == 1 }
             val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("dispatch route saved") { h.masterToolResults().any { it.contains("\"decision\":\"accept\"") } }
             File(requireNotNull(ticket.execution).directory).apply { mkdirs() }.let { File(it, "shared.txt").writeText("draft copy") }
             val workspaces = TicketListStore(File(h.data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
             h.await("ticket workspace recorded") { workspaces.read(ticket.id) == listOf("lab") }
