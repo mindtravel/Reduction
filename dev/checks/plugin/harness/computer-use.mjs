@@ -68,7 +68,7 @@ const expected = {
 assert.deepEqual(cua.tools, Object.keys(expected));
 assert.deepEqual(cua.mcpServer.methods, Object.keys(expected));
 assert.deepEqual(Object.keys(cua.mcp), Object.keys(expected));
-const commitTools = new Set(['click', 'double_click', 'right_click', 'drag', 'press_key', 'hotkey']);
+const commitTools = new Set(['click', 'double_click', 'right_click', 'drag', 'type_text', 'press_key', 'hotkey', 'set_value']);
 for (const [name, [risk, idempotent]] of Object.entries(expected)) {
   const item = cua.mcp[name];
   assert.equal(item.risk, risk, name + ' risk');
