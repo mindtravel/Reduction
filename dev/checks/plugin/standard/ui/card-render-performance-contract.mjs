@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {openPreview} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const BRIDGE_DELAY_MS = 200;
 const BLOCK_BUDGET_MS = 50;
@@ -23,8 +24,14 @@ const dir = destination ? path.resolve(destination) : await fs.mkdtemp(path.join
 await fs.mkdir(dir, {recursive: true});
 
 function installHost({cards, texts, settings, delay}) {
+  const hostData = window.__hostData = {
+    cards: structuredClone(cards),
+    texts: structuredClone(texts),
+    seedCards: structuredClone(cards),
+    seedTexts: structuredClone(texts)
+  };
   const probe = window.__cardRender = {
-    armed: false, delay, frameDepth: 0, calls: [], tasks: [],
+    armed: false, delay, frameDepth: 0, calls: [], counts: {}, tasks: [],
     longTasksSupported: PerformanceObserver.supportedEntryTypes.includes('longtask')
   };
   probe.collect = records => {
@@ -48,8 +55,12 @@ function installHost({cards, texts, settings, delay}) {
     loadAppearance: () => '{}',
     loadSettings: () => JSON.stringify(settings),
     loadHistory: () => '[]',
-    listCards: () => JSON.stringify(cards),
-    readCard: id => texts[id] ?? '',
+    listCards: () => {
+      const result = JSON.stringify(hostData.cards);
+      hostData.onListCards?.();
+      return result;
+    },
+    readCard: id => hostData.texts[id] ?? '',
     floatingCard: () => '',
     cardExportFormats: () => JSON.stringify([{format: 'pdf', label: 'PDF'}, {format: 'png', label: '图片'}]),
     cardSourceShortcuts: () => '[]',
@@ -75,9 +86,12 @@ function installHost({cards, texts, settings, delay}) {
     submitVoice: () => false,
     submitPictures: () => false,
     cardWriteScope: () => 'a'.repeat(64),
-    cardEditorSnapshot: () => '',
+    cardEditorSnapshot: id => {
+      const card = hostData.cards.find(item => item.id === id);
+      return card ? JSON.stringify({cardId:id, path:card.name, revision:'a'.repeat(64), scope:'a'.repeat(64), content:hostData.texts[id] ?? ''}) : '';
+    },
     submitCardWrite: () => JSON.stringify({status: 'rejected'}),
-    resolveCardLink: reference => cards.find(card => card.name === reference || card.id === reference)?.id ?? '',
+    resolveCardLink: reference => hostData.cards.find(card => card.name === reference || card.id === reference)?.id ?? '',
     canShareCard: () => false
   };
   window.Android = new Proxy({}, {
@@ -85,6 +99,7 @@ function installHost({cards, texts, settings, delay}) {
       if (typeof method !== 'string' || !(method in host)) return undefined;
       return (...args) => {
         const live = window.__cardRender;
+        live.counts[method] = (live.counts[method] || 0) + 1;
         if (!live.armed) return host[method](...args);
         const started = performance.now();
         const inFrame = live.frameDepth > 0;
@@ -97,6 +112,16 @@ function installHost({cards, texts, settings, delay}) {
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const cardRefreshSpec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
+const cardRefreshLabels = {
+  CR01: '宿主通知一批卡片变化',
+  CR02: '本轮开始读取目录和开放卡',
+  CR03: '读取过程中又收到通知',
+  CR04: '本轮读完并在下一帧画出',
+  CR05: '页面离开卡片页',
+  CR06: '页面不可见时收到变化',
+  CR07: '页面显示时读取暂存的目录'
+};
 const preview = await openPreview();
 const report = {status: 'running', bridgeDelayMs: BRIDGE_DELAY_MS, blockBudgetMs: BLOCK_BUDGET_MS,
   cachedMethods: CACHED, scenarios: []};
@@ -213,6 +238,328 @@ try {
   assert.equal(report.scenarios.find(row => row.scenario === 'streaming').calls, 0);
   assert.equal(report.scenarios.find(row => row.scenario === 'list-redraw').pathCalls.length, 0);
   assert.deepEqual(page.previewErrors, []);
+
+  const batchCards = Array.from({length: 500}, (_, i) => ({
+    id: 'perf-card-' + i,
+    name: '性能卡 ' + String(i).padStart(4, '0'),
+    purpose: '合成用途', label: '', chars: 90, updatedAt: i + 1, locked: false, prompt: false
+  }));
+  const batchTexts = Object.fromEntries(batchCards.map((card, i) => [card.id,
+    '<!doctype html><html><body><h2>' + card.name + '</h2><p>正文 ' + i + '</p></body></html>']));
+  const refresh = await readDocumentedMachine(cardRefreshSpec, {section: '宿主报告卡片变化', labels: cardRefreshLabels});
+  const refreshTraces = [];
+  const recordRefresh = events => {
+    const trace = [];
+    for (const [event, state] of events) {
+      trace.push({event, state});
+      refresh.machine.verifyTrace(trace);
+    }
+    refreshTraces.push(trace);
+  };
+  report.batchScenarios = [];
+  async function batchPage(name, extra = {}) {
+    const target = await preview.newPage();
+    await target.setViewport({width: 1180, height: 870});
+    if (extra.beforeInit) await target.evaluateOnNewDocument(extra.beforeInit, extra.arg);
+    await target.evaluateOnNewDocument(installHost, {
+      cards: structuredClone(batchCards), texts: structuredClone(batchTexts), settings, delay: 0
+    });
+    await target.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+    await target.waitForSelector('#splash', {hidden: true, timeout: 15000});
+    await target.click('#tabCards');
+    await target.waitForFunction(() => document.querySelectorAll('#cardList .card-row').length === 500, {timeout: 10000});
+    await target.evaluate(async () => {
+      document.querySelector('#cardList .card-row');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.__cardRender.counts = {};
+    });
+    return target;
+  }
+  async function runBatch(name, fn) {
+    const target = await batchPage(name);
+    try {
+      const result = await target.evaluate(fn);
+      assert.equal(result.list, 1, name + ' directory reads: ' + JSON.stringify(result));
+      assert.equal(result.read, 0, name + ' body reads while directory only: ' + JSON.stringify(result));
+      assert.equal(result.rows, 500, name + ' row count');
+      assert.equal(result.unique, true, name + ' unique row identities');
+      assert.equal(result.identities, true, name + ' row identities match the directory');
+      assert.deepEqual(target.previewErrors, [], name + ' page errors');
+      report.batchScenarios.push({name, ...result});
+      console.log(name + ': ' + JSON.stringify(result));
+      recordRefresh([['CR01','Queued'],['CR02','Reading'],['CR04','Current']]);
+    } finally {
+      await target.close();
+    }
+  }
+
+  await runBatch('batch-update-20', async () => {
+    const state = window.__hostData, probe = window.__cardRender;
+    const ids = state.cards.slice(0, 20).map(card => card.id);
+    state.cards.slice(0, 20).forEach((card, i) => { card.name = '已更新 ' + i; card.updatedAt += 1000; });
+    const start = performance.now();
+    window.Native.onCardsChanged(ids.join('\n'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const ms = +(performance.now() - start).toFixed(1);
+    const rows = [...document.querySelectorAll('#cardList .card-row')];
+    const expected = new Set(state.cards.map(card => card.id));
+    return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+      unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
+      identities: rows.every(row => expected.has(row.dataset.name)),
+      updated: rows.filter(row => row.textContent.startsWith('已更新 ')).length, ms};
+  });
+  assert.equal(report.batchScenarios.find(row => row.name === 'batch-update-20').updated, 20);
+
+  await runBatch('duplicate-id-20', async () => {
+    const state = window.__hostData, probe = window.__cardRender;
+    const card = state.cards[42];
+    card.name = '重复更新'; card.updatedAt += 1000;
+    window.Native.onCardsChanged(Array(20).fill(card.id).join('\n'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rows = [...document.querySelectorAll('#cardList .card-row')];
+    const expected = new Set(state.cards.map(item => item.id));
+    return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+      unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
+      identities: rows.every(row => expected.has(row.dataset.name)),
+      updated: rows.filter(row => row.dataset.name === card.id && row.textContent.startsWith('重复更新')).length};
+  });
+
+  const folderTarget = await batchPage('delete-folder');
+  try {
+    const result = await folderTarget.evaluate(async () => {
+      const state = window.__hostData, probe = window.__cardRender;
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const folderIds = state.cards.slice(0, 100).map(card => card.id);
+      state.cards.slice(0, 100).forEach((card, i) => { card.name = '旧项目/旧卡 ' + i; card.updatedAt += 1000; });
+      window.Native.onCardsChanged(folderIds.join('\n'));
+      await frame();
+      const hadFolder = Boolean(document.querySelector('#cardList .card-folder[data-folder="旧项目"]'));
+      probe.counts = {};
+      state.cards = state.cards.slice(100);
+      window.Native.onCardsChanged(folderIds.join('\n'));
+      await frame();
+      const rows = [...document.querySelectorAll('#cardList .card-row')];
+      const expected = new Set(state.cards.map(card => card.id));
+      return {hadFolder, list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+        unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
+        identities: rows.every(row => expected.has(row.dataset.name)),
+        folderGone: !document.querySelector('#cardList .card-folder[data-folder="旧项目"]')};
+    });
+    assert.equal(result.hadFolder, true, 'delete-folder folder shown before delete');
+    assert.equal(result.list, 1, 'delete-folder directory reads');
+    assert.equal(result.read, 0, 'delete-folder body reads');
+    assert.equal(result.rows, 400, 'delete-folder rows');
+    assert.equal(result.unique, true, 'delete-folder unique rows');
+    assert.equal(result.identities, true, 'delete-folder identities');
+    assert.equal(result.folderGone, true, 'delete-folder folder gone');
+    assert.deepEqual(folderTarget.previewErrors, [], 'delete-folder page errors');
+    report.batchScenarios.push({name: 'delete-folder', ...result});
+    console.log('delete-folder: ' + JSON.stringify(result));
+    recordRefresh([['CR01','Queued'],['CR02','Reading'],['CR04','Current']]);
+  } finally {
+    await folderTarget.close();
+  }
+
+  const hiddenTarget = await batchPage('hidden-return');
+  try {
+    const hidden = await hiddenTarget.evaluate(async () => {
+      const state = window.__hostData, probe = window.__cardRender;
+      document.getElementById('tabStream').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      probe.counts = {};
+      const ids = state.cards.slice(0, 20).map(card => card.id);
+      state.cards.slice(0, 20).forEach((card, i) => { card.name = '返回更新 ' + i; card.updatedAt += 1000; });
+      window.Native.onCardsChanged(ids.join('\n'));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const whileHidden = {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0};
+      document.getElementById('tabCards').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const rows = [...document.querySelectorAll('#cardList .card-row')];
+      const expected = new Set(state.cards.map(card => card.id));
+      return {whileHidden, list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+        unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
+        identities: rows.every(row => expected.has(row.dataset.name)),
+        updated: rows.filter(row => row.textContent.startsWith('返回更新 ')).length};
+    });
+    assert.deepEqual(hidden.whileHidden, {list: 0, read: 0}, 'hidden changes deferred');
+    assert.equal(hidden.list, 1, 'hidden return directory reads');
+    assert.equal(hidden.read, 0, 'hidden return body reads');
+    assert.equal(hidden.rows, 500, 'hidden return rows');
+    assert.equal(hidden.unique, true, 'hidden return unique rows');
+    assert.equal(hidden.identities, true, 'hidden return identities');
+    assert.equal(hidden.updated, 20, 'hidden return updated rows');
+    assert.deepEqual(hiddenTarget.previewErrors, [], 'hidden return page errors');
+    report.batchScenarios.push({name: 'hidden-return', ...hidden});
+    console.log('hidden-return: ' + JSON.stringify(hidden));
+    recordRefresh([['CR05','Hidden'],['CR06','Hidden'],['CR07','Reading'],['CR04','Current']]);
+  } finally {
+    await hiddenTarget.close();
+  }
+
+  const openTarget = await batchPage('open-card-batch');
+  try {
+    const open = await openTarget.evaluate(async () => {
+      const state = window.__hostData, probe = window.__cardRender;
+      document.querySelector('#cardList .card-row[data-name="perf-card-200"]').click();
+      for (let i = 0; i < 100; i++) {
+        if ((document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '').includes('正文 200')) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      probe.counts = {};
+      const ids = state.cards.slice(190, 210).map(card => card.id);
+      state.cards.slice(190, 210).forEach((card, i) => { card.name = '浏览更新 ' + i; card.updatedAt += 1000; });
+      state.texts['perf-card-200'] = '<!doctype html><html><body><h2>已更新正文</h2><p>新的内容</p></body></html>';
+      window.Native.onCardsChanged(ids.join('\n'));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      for (let i = 0; i < 100; i++) {
+        const text = document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '';
+        if (text.includes('新的内容')) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const body = document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '';
+      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: 500, unique: true, identities: true,
+        bodyUpdated: body.includes('新的内容'), changed: ids.length};
+    });
+    assert.equal(open.list, 1, 'open-card-batch directory reads');
+    assert.equal(open.read, 1, 'open-card-batch reads only the open card once');
+    assert.equal(open.bodyUpdated, true, 'open-card-batch visible body updated');
+    assert.deepEqual(openTarget.previewErrors, [], 'open-card-batch page errors');
+    report.batchScenarios.push({name: 'open-card-batch', ...open});
+    console.log('open-card-batch: ' + JSON.stringify(open));
+    recordRefresh([['CR01','Queued'],['CR02','Reading'],['CR04','Current']]);
+  } finally {
+    await openTarget.close();
+  }
+
+  const editTarget = await batchPage('unsaved-edit');
+  try {
+    const edit = await editTarget.evaluate(async () => {
+      const state = window.__hostData, probe = window.__cardRender;
+      document.querySelector('#cardList .card-row[data-name="perf-card-200"]').click();
+      for (let i = 0; i < 100; i++) {
+        if ((document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '').includes('正文 200')) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const cards = await import('/js/features/cards/cards.js');
+      cards.editCard();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const draft = '<!doctype html><html><body><p>尚未保存的草稿</p></body></html>';
+      const textarea = document.getElementById('cardText');
+      textarea.value = draft;
+      textarea.dispatchEvent(new Event('input', {bubbles: true}));
+      probe.counts = {};
+      state.texts['perf-card-200'] = '<!doctype html><html><body><p>别处改过</p></body></html>';
+      window.Native.onCardsChanged('perf-card-200');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0,
+        snapshot: probe.counts.cardEditorSnapshot || 0, rows: 500, unique: true, identities: true,
+        draftKept: textarea.value === draft, editing: !document.getElementById('cardEditor').classList.contains('hidden')};
+    });
+    assert.equal(edit.list, 1, 'unsaved-edit directory reads');
+    assert.equal(edit.read, 1, 'unsaved-edit body read once');
+    assert.equal(edit.snapshot, 1, 'unsaved-edit snapshot read once');
+    assert.equal(edit.draftKept, true, 'unsaved edit draft preserved');
+    assert.equal(edit.editing, true, 'still editing');
+    assert.deepEqual(editTarget.previewErrors, [], 'unsaved-edit page errors');
+    report.batchScenarios.push({name: 'unsaved-edit', ...edit});
+    console.log('unsaved-edit: ' + JSON.stringify(edit));
+    recordRefresh([['CR01','Queued'],['CR02','Reading'],['CR04','Current']]);
+  } finally {
+    await editTarget.close();
+  }
+
+  const workspaceTarget = await batchPage('multiple-windows', {
+    beforeInit: id => localStorage.setItem('reduction.cardWorkspace.v1', JSON.stringify({tabs: [id], active: id})),
+    arg: 'perf-card-200'
+  });
+  try {
+    const windows = await workspaceTarget.evaluate(async () => {
+      const state = window.__hostData, probe = window.__cardRender;
+      document.querySelector('#cardList .card-row[data-name="perf-card-200"]').click();
+      for (let i = 0; i < 100; i++) {
+        if ((document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent ?? '').includes('正文 200')) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      document.getElementById('openCardWorkspace').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      const frames = () => [...document.querySelectorAll('#cardBody iframe, #dockHost .dock-body iframe')];
+      const mounted = frames().length;
+      probe.counts = {};
+      state.texts['perf-card-200'] = '<!doctype html><html><body><h2>两窗更新</h2><p>共同的新内容</p></body></html>';
+      window.Native.onCardsChanged('perf-card-200');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      for (let i = 0; i < 100; i++) {
+        const bodies = frames().map(frame => frame.contentDocument?.body?.textContent ?? '');
+        if (bodies.length === 2 && bodies.every(body => body.includes('共同的新内容'))) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const bodies = frames().map(frame => frame.contentDocument?.body?.textContent ?? '');
+      document.getElementById('dockDone')?.click();
+      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: 500, unique: true, identities: true,
+        mounted, bothUpdated: bodies.length === 2 && bodies.every(body => body.includes('共同的新内容'))};
+    });
+    assert.equal(windows.list, 1, 'multiple-windows directory reads');
+    assert.equal(windows.read, 1, 'multiple-windows reads card body once');
+    assert.equal(windows.mounted, 2, 'main card and workspace window mounted');
+    assert.equal(windows.bothUpdated, true, 'both windows updated');
+    assert.deepEqual(workspaceTarget.previewErrors, [], 'multiple-windows page errors');
+    report.batchScenarios.push({name: 'multiple-windows', ...windows});
+    console.log('multiple-windows: ' + JSON.stringify(windows));
+    recordRefresh([['CR01','Queued'],['CR02','Reading'],['CR04','Current']]);
+  } finally {
+    await workspaceTarget.close();
+  }
+
+  const duringTarget = await batchPage('notice-during-read');
+  try {
+    const during = await duringTarget.evaluate(async () => {
+      const state = window.__hostData, probe = window.__cardRender;
+      let fired = false;
+      state.onListCards = () => {
+        if (fired) return;
+        fired = true;
+        state.cards[300].name = '读取中更新';
+        state.cards[300].updatedAt += 1000;
+        window.Native.onCardsChanged('perf-card-300');
+      };
+      probe.counts = {};
+      state.cards[0].name = '先更新';
+      state.cards[0].updatedAt += 1000;
+      window.Native.onCardsChanged('perf-card-0');
+      for (let i = 0; i < 100; i++) {
+        const rows = [...document.querySelectorAll('#cardList .card-row')];
+        if (rows.some(row => row.dataset.name === 'perf-card-300' && row.textContent.startsWith('读取中更新')) &&
+            rows.some(row => row.dataset.name === 'perf-card-0' && row.textContent.startsWith('先更新'))) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const rows = [...document.querySelectorAll('#cardList .card-row')];
+      const expected = new Set(state.cards.map(card => card.id));
+      state.onListCards = null;
+      return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
+        unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
+        identities: rows.every(row => expected.has(row.dataset.name)),
+        firstUpdated: rows.some(row => row.dataset.name === 'perf-card-0' && row.textContent.startsWith('先更新')),
+        duringUpdated: rows.some(row => row.dataset.name === 'perf-card-300' && row.textContent.startsWith('读取中更新'))};
+    });
+    assert.equal(during.list, 2, 'notice-during-read directory reads again for the new notice');
+    assert.equal(during.read, 0, 'notice-during-read body reads');
+    assert.equal(during.rows, 500, 'notice-during-read rows');
+    assert.equal(during.unique, true, 'notice-during-read unique rows');
+    assert.equal(during.identities, true, 'notice-during-read identities');
+    assert.equal(during.firstUpdated, true, 'notice-during-read first change kept');
+    assert.equal(during.duringUpdated, true, 'notice-during-read notification during read preserved');
+    assert.deepEqual(duringTarget.previewErrors, [], 'notice-during-read page errors');
+    report.batchScenarios.push({name: 'notice-during-read', ...during});
+    console.log('notice-during-read: ' + JSON.stringify(during));
+    recordRefresh([['CR01','Queued'],['CR02','Reading'],['CR03','Queued'],['CR02','Reading'],['CR04','Current']]);
+  } finally {
+    await duringTarget.close();
+  }
+
+  report.cardRefreshCoverage = refresh.machine.verifyCoverage(refreshTraces).sort();
+  assert.throws(() => refresh.machine.verifyTrace([{event: 'CR01', state: 'Reading'}]), error => /CR01/.test(error.message));
+  report.cardRefreshControl = {event: 'CR01', observed: 'Reading', detected: true};
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';

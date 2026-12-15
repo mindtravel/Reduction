@@ -1171,6 +1171,9 @@ export function loadCards() {
 /** Refreshes the list and the card already being read. */
 let changeFrame = 0;
 const pendingChanges = new Set();
+const frameChanges = new Set();
+let syncScheduled = false;
+let syncing = false;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') onChanged();
 });
@@ -1178,48 +1181,82 @@ document.addEventListener('visibilitychange', () => {
 let pendingEditorSnapshot = null;
 let hiddenCardsChanged = false;
 
+function scheduleSync() {
+  if (syncScheduled) return;
+  syncScheduled = true;
+  queueMicrotask(() => {
+    syncScheduled = false;
+    syncFromHost();
+  });
+}
+
 function syncFromHost() {
-  load();
-  const invalidate = pendingChanges.has('') || hiddenCardsChanged;
-  if (invalidate) state.cardTexts = {};
-  for (const changedName of pendingChanges) {
-    if (changedName && exists(changedName)) syncCardText(changedName);
+  if (syncing || (!pendingChanges.size && !hiddenCardsChanged)) return;
+  syncing = true;
+  try {
+    do {
+      const changes = new Set(pendingChanges);
+      pendingChanges.clear();
+      const hidden = hiddenCardsChanged;
+      hiddenCardsChanged = false;
+      const invalidate = changes.has('') || hidden;
+      load();
+      const open = new Set();
+      if (state.cardName && pageMode.state !== 'closed') open.add(state.cardName);
+      if (workspaceDialog.open && cardWorkspace) {
+        for (const viewName of cardWorkspace.views.keys()) open.add(viewName);
+      }
+      if (invalidate) state.cardTexts = {};
+      else for (const changedName of changes) {
+        if (changedName && !open.has(changedName)) delete state.cardTexts[changedName];
+      }
+      const affected = new Set();
+      if (invalidate) for (const name of open) affected.add(name);
+      else for (const changedName of changes) {
+        if (changedName && open.has(changedName)) affected.add(changedName);
+      }
+      for (const name of affected) {
+        if (!name || name === PLAN_CARD) continue;
+        if (exists(name)) syncCardText(name);
+        else delete state.cardTexts[name];
+      }
+      if (pageMode.state === 'edit' && exists(state.cardName) && (invalidate || changes.has(state.cardName))) pendingEditorSnapshot = readEditorSnapshot(state.cardName);
+      const workspacePlan = workspaceDialog.open && cardWorkspace?.views.has(PLAN_CARD);
+      if (changes.has(PLAN_CARD) || (state.cardName === PLAN_CARD && invalidate) || (workspacePlan && invalidate)) syncMemoView();
+      if (hidden) {
+        syncCardShortcuts();
+        syncCardExportFormats();
+        syncFloatingCard();
+        syncMemoView();
+      }
+      for (const changedName of changes) frameChanges.add(changedName);
+    } while (pendingChanges.size || hiddenCardsChanged);
+  } finally {
+    syncing = false;
   }
-  if (state.cardName && pageMode.state !== 'closed' &&
-      (invalidate || pendingChanges.has(state.cardName)) &&
-      !Object.prototype.hasOwnProperty.call(state.cardTexts, state.cardName)) syncCardText(state.cardName);
-  if (workspaceDialog.open && cardWorkspace) {
-    for (const viewName of cardWorkspace.views.keys()) {
-      if (viewName !== PLAN_CARD && (invalidate || pendingChanges.has(viewName))) syncCardText(viewName);
-    }
-  }
-  if (pageMode.state === 'edit' && exists(state.cardName)) pendingEditorSnapshot = readEditorSnapshot(state.cardName);
-  if (pendingChanges.has(PLAN_CARD) || (state.cardName === PLAN_CARD && invalidate)) syncMemoView();
-  if (hiddenCardsChanged) {
-    syncCardShortcuts();
-    syncCardExportFormats();
-    syncFloatingCard();
-    syncMemoView();
-  }
-  hiddenCardsChanged = false;
 }
 
 export function onChanged(name = '') {
-  pendingChanges.add(name);
+  const names = name ? name.split('\n') : [''];
+  for (const changedName of names) {
+    pendingChanges.add(changedName);
+    frameChanges.add(changedName);
+  }
   listDirty = true;
   // The host push owns the data: read it here, in the event, never inside the redraw frame.
   // While the card page cannot be seen, defer that read until it is shown.
   if (!(ui.cardPaneActive() || workspaceDialog.open || pageMode.state !== 'closed')) {
     hiddenCardsChanged = true;
     pendingChanges.clear();
+    frameChanges.clear();
     return;
   }
-  syncFromHost();
+  scheduleSync();
   if (changeFrame) return;
   changeFrame = requestAnimationFrame(() => {
     changeFrame = 0;
-    const changed = new Set(pendingChanges);
-    pendingChanges.clear();
+    const changed = new Set(frameChanges);
+    frameChanges.clear();
     const currentChanged = changed.has('') || changed.has(state.cardName);
     if (workspaceDialog.open) refreshWorkspace(changed);
     if (pageMode.state === 'closed') {

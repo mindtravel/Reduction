@@ -223,8 +223,10 @@ class CardRepository(
     }
 
     private fun notifyChanges(ids: Iterable<String>) {
-        pendingChanges.get()?.let { pending -> pending.addAll(ids); return }
-        ids.distinct().forEach { id -> runCatching { onChange(id) } }
+        val changed = ids.distinct()
+        pendingChanges.get()?.let { pending -> pending.addAll(changed); return }
+        if (changed.isEmpty()) return
+        runCatching { onChange(changed.joinToString("\n")) }
     }
 
     fun create(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId {
