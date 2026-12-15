@@ -57,6 +57,9 @@ class CardLibraryCutoverTest {
         assertTrue(cards.read(source.value).orEmpty().contains("#card=" + target.value))
         assertEquals(suggestion,cards.suggestions.list(target.value).getJSONObject(0).getString("id"))
         assertEquals(0,cards.suggestions.list(other.value).length())
+        // A program-written card has no library identity: its list is empty, never an error.
+        cards.writeProgramCard("计划", "<p>今天</p>", "程序写入")
+        assertEquals(0,cards.suggestions.list("计划").length())
     }
 
     @Test fun failedEmbeddedAttachmentEditRollsBackTheMountAndPublishesNoNotification() {

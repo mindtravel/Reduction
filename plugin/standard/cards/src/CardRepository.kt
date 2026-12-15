@@ -53,7 +53,8 @@ class CardRepository(
     private data class Generated(val info: Info, val body: String)
     private val generated = java.util.concurrent.ConcurrentHashMap<String, Generated>()
     @Volatile var onChange: (String) -> Unit = {}
-    val suggestions = CardSuggestions(store, ::idOf)
+    // A program-written card has no library identity, so it carries no suggestions.
+    val suggestions = CardSuggestions(store) { if (isProgramCard(it)) null else idOf(it) }
 
     private fun resolve(reference: String, cards: List<Card>): Card? {
         val name = cleanName(reference) ?: return null
