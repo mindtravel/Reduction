@@ -185,18 +185,54 @@ stateDiagram-v2
   Unclean --> [*]
 ```
 
-CP01 在启动进程时传入隔离参数；先读 `initialize` 握手返回的 Codex 版本（无法识别时再运行同程序 `--version`），低于支持 `dynamicTools` 的 `0.177.4` 就在建立线程前提示「Codex 版本太旧，需要升级到 0.177.4」；再核对 ChatGPT 登录、`config/read` 和用户的 MCP/插件开关，任何一项未通过都不建立线程。CP02 用 `thread/start` 的 `dynamicTools` 声明本角色实际可用的 Reduction 工具；响应必须回传指定模型、只读沙箱、空的 `instructionSources`。CP05–07 用 `item/tool/call` 服务端请求接收工具调用，再用同一条请求编号回传 `contentItems`；同一个 Codex 回合没有工具次数上限。CP12 在已常驻的线程上只发送下一条用户消息。CP13–15 只在历史前缀不符或连接已断时重建一次并重灌历史，诊断事件带 `reason`；重建仍走 CP01 相同的账号、版本与配置检查。CP08–09 在角色结束、关闭会话、取消、选择改变、切换库、撤权或退出时终止进程；CP10 必须等到进程实际退出，CP11 保留未确认状态交给上层重试。`CodexProcesses.list()` 可查当前占用的进程编号、会话、账号提供方、模型、开始时间和线程编号。通用会话层只按 `SubscriptionModelPlugin` 的跨轮保持声明决定是否留下会话，不识别 Codex。**未验证**：真实账号的模型响应、额度、服务端实际收到的工具列表和真实退出时序。
+CP01 只启动一个 App Server 进程，不向启动命令写入任何版本相关的功能开关；先读 `initialize` 握手返回的 Codex 版本（无法识别时再运行同程序 `--version`），低于支持 `dynamicTools` 的 `0.177.4` 就在建立线程前提示「Codex 版本太旧，需要升级到 0.177.4」；再核对 ChatGPT 登录，通过 `config/read` 和当前版本的功能列表读取实际存在的配置键与功能名，按语义清单生成只包含这些键的隔离配置，随后在 `thread/start` 的 `config` 中关闭并回读核对；任何一项无法确认都不建立线程。CP02 用 `thread/start` 的 `dynamicTools` 声明本角色实际可用的 Reduction 工具；响应必须回传指定模型、只读沙箱、空的 `instructionSources`。CP05–07 用 `item/tool/call` 服务端请求接收工具调用，再用同一条请求编号回传 `contentItems`；同一个 Codex 回合没有工具次数上限。CP12 在已常驻的线程上只发送下一条用户消息。CP13–15 只在历史前缀不符或连接已断时重建一次并重灌历史，诊断事件带 `reason`；重建仍走 CP01 相同的账号、版本与配置检查。CP08–09 在角色结束、关闭会话、取消、选择改变、切换库、撤权或退出时终止进程；CP10 必须等到进程实际退出，CP11 保留未确认状态交给上层重试。`CodexProcesses.list()` 可查当前占用的进程编号、会话、账号提供方、模型、开始时间和线程编号。通用会话层只按 `SubscriptionModelPlugin` 的跨轮保持声明决定是否留下会话，不识别 Codex。**未验证**：真实账号的模型响应、额度、服务端实际收到的工具列表和真实退出时序。
 
-### 协议依据和停用的内置能力
+## 支持的版本与按版本探测
 
-启动时先核对版本：`initialize` 返回的 `userAgent` 带可用版本号时以它为准，否则运行同一可执行文件的 `--version`；两者都拿不到或低于 `0.177.4` 时，在 `thread/start` 之前失败并给出升级提示，不退回旧的单工具或拼文字方式。
+Reduction 需要 Codex App Server 的 `dynamicTools` 和只读线程能力，最低支持 `0.177.4`。用户电脑上实际安装的版本可能比最低版本新，功能开关的名字和位置会变化；2026-12-16 实测的 Windows 安装是 `codex-cli 0.178.0-alpha.5`，它的 `config/read` 只列出 20 个已显式出现的功能键（完整配置里共有 109 个顶层键），而功能列表接口列出 254 个功能名和各自阶段。旧版写死的 47 个 `features.*` 参数在 0.178 启动时直接报 `unknown configuration field features.config_tools`，所以不再把功能清单写死在启动命令里。
 
-依据是 App Server 0.177.4 的协议 schema 与源码：`thread/start` 的 `dynamicTools`（初始化时声明 `experimentalApi: true`）、服务端 `item/tool/call` 请求及 `DynamicToolCallResponse.contentItems`。没有把工具说明拼进文字或沿用单工具输出格式。
+现在每个角色仍只启动一个 App Server 进程，启动命令不写任何 `-c` 配置。握手并核对 ChatGPT 登录后，先用 `config/read` 读取这个版本实际返回的配置键，再用同一版本提供的只读功能列表（`experimentalFeature/list`，App Server 的等价只读接口）读取实际存在的功能名和阶段。必须关闭的能力用语义清单表达：内置命令行、查看与等待工具、补丁、联网搜索、项目说明与环境提示、记忆、插件与应用、MCP 服务器、技能、计划与提问工具、浏览器与电脑操作、图片生成、自动化脚本与代码模式。对每一项：
 
-- **系统提示**：`thread/start.baseInstructions` 使用 Reduction 给这个角色的系统消息，`developerInstructions` 置空；不叠加 Codex 自带提示。
-- **项目说明和环境**：启动参数 `project_doc_max_bytes=0`、`include_environment_context=false`、`include_environment_context_time=false`、`include_collaboration_mode_instructions=false`、`include_apps_instructions=false`、`include_permissions_instructions=false`、`skills.include_instructions=false`；`thread/start` 返回的 `instructionSources` 非空即判失败。
-- **内置工具**：进程启动时用临时 `model_catalog_json` 把所选模型的 `shell_type` 设为 `disabled`、`apply_patch_tool_type` 设为 `null`、`tool_mode` 设为 `direct`、`supports_search_tool` 设为 `false`，避免模型自带的 shell、补丁和代码模式工具进入请求；同时用 `features.*=false` 停用 `shell_tool`、`unified_exec`、`unified_exec_tty`、`view_image`、`sleep_tool`、`image_generation`、`web_search_request`、`web_search_cached`、`web_search_indexed_default`、`standalone_web_search`、`multi_agent*`、`code_mode*`、`config_tools`、`request_permissions_tool`、`exec_permission_approvals`、`write_stdin_approval`、`goals`、`token_budget`、`current_time_reminder`、`tool_suggest`、`recommended_plugins`、`default_mode_request_user_input`、`send_message_to_user_async` 等工具开关；`web_search="disabled"`，`tools.update_plan.enabled=false`，`tools.experimental_request_user_input.enabled=false`。`config/read` 逐项核对功能开关，线程配置把用户已启用的 `mcp_servers` 和 `plugins` 全部设为 `enabled=false`。收到任何未声明的内置工具或本机操作请求立即停止本轮。
-- **记忆与插件**：`features.memories=false`、`features.memory_tool=false`、`features.chronicle=false`、`memories.generate_memories=false`、`memories.use_memories=false`；`features.plugins=false`、`features.remote_plugin=false`、`features.apps=false`、`features.hooks=false`、`features.plugin_hooks=false`、`features.agent_message_board*` 关闭。`notify=[]`，不启动用户配置的通知程序。
-- **登录和密钥**：启动进程时移除 `CODEX_API_KEY`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`；只接受 `account/read` 的 `chatgpt`，运行中收到 `account/updated` 换成 API 密钥等非 ChatGPT 方式立刻失败并退出，不改用 API 密钥。
+- 当前版本有对应配置键或功能名时，只把这些存在的键写进 `thread/start` 的 `config`；`config` 只使用 `config/read` 列出的顶层键，功能开关只使用功能列表里的名字。字段包括项目文档、环境说明、权限/应用/协作说明、技能说明、记忆、计划/提问工具、用户已有的 MCP 服务器和插件条目，以及临时模型目录 `model_catalog_json`。
+- 功能列表把某项能力的所有候选开关都标为 `removed` 时，才把它当作该版本已经没有这项能力，依据是该版本自己的 `stage=removed` 记录。
+- 缺少必关能力的配置键，功能列表里也找不到对应项，也没有 `removed` 依据时，在建立线程前拒绝启动，错误信息写明是哪一项能力无法确认。例如缺少 `project_doc_max_bytes` 时提示「项目说明与环境提示」无法确认。
 
-版本升级后要重新核对协议字段和上述配置项。隔离测试覆盖：`./gradlew :plugin:model:support:test --tests '*Codex*'`，`./gradlew :app:desktop-superagent-host:test --tests '*Codex*'`，以及 `:plugin:model:support:verifyCodexSession`（核对本页常驻会话状态图与基准）。
+```mermaid
+stateDiagram-v2
+  state "启动进程" as Probe
+  state "核对登录与版本" as Reading
+  state "读取实际键集合" as Keys
+  state "建立隔离线程" as Ready
+  state "拒绝启动" as Refused
+  [*] --> Probe
+  Probe --> Reading: CV01 握手与版本探测
+  Reading --> Keys: CV02 读取 config/read 与功能列表
+  Keys --> Ready: CV03 每项必关能力有键或 removed 依据，thread/start 成功并回读
+  Keys --> Refused: CV04 必关能力无法确认
+  Reading --> Refused: CV05 版本过旧或登录不符
+  Ready --> [*]
+  Refused --> [*]
+```
+
+`thread/start` 返回后，再用带 `threadId` 的只读功能列表回读本次线程的开关，任何应关未关的功能都使本次启动失败。真实 0.178.0-alpha.5 只读核对（不发对话，临时目录结束后删除）的记录：`initialize` 返回 `reduction/0.178.0-alpha.5`，`account/read` 为 `chatgpt`/`pro`，`config/read` 109 个顶层键，功能列表 254 项；生成的线程配置关闭 66 个当前版本存在的语义功能开关，回读 `still_enabled` 为空，`thread/start` 返回 `model=gpt-6.3-astra`、`sandbox={readOnly,networkAccess=false}`、`instructionSources=[]`。没有登录、登出、读取凭据文件内容或改动安装。
+
+## 实测空载开销
+
+先看结论：新版本按上面的语义清单关闭功能后，「回复 ok」一轮的空载输入从上一轮的 32,827 token 降到 22 token（我们的 11 字短提示 + 「回复 ok」）。32,827 不是 `baseInstructions` 或模型目录里的提示模板造成的：把短提示换成空串只少 14 token，把模型目录换成 Codex 自带的大目录条目只到 3,643 token。真正的大头是插件、应用和 MCP 这组功能开关：只把这组开关重新打开（其余仍关闭），输入立刻回到 30,045 token，并出现 `mcpServer/startupStatus/updated`；把全部语义开关关闭再测是 22 token。也就是说约 3.0 万 token 来自这组功能带来的附加内容，剩余约 2.8 千由其他内置功能开关带来；只靠回执无法区分服务端请求里逐条是哪段说明或工具定义，这一点仍未被直接观察。
+
+每次真实对话都在单独的 Windows 临时空目录中运行，只发送「回复 ok」，结束后删除目录；每行只改一个变量，模型目录统一用 `context_window=100000` 便于确认目录确实生效（回执 `modelContextWindow=95000`）。共 8 次真实对话：
+
+| 变量 | 输入 token | 缓存命中 | 输出 token | 说明 |
+| --- | ---: | ---: | ---: | --- |
+| 基线：短提示、短模型目录、无 `dynamicTools`、默认推理 | 22 | 0 | 5 | 全部语义开关关闭 |
+| `baseInstructions` 改为空串 | 8 | 0 | 5 | 短提示本身占 14 token；自带系统提示没有叠加进来 |
+| 模型目录去掉提示模板与 `base_instructions`（空串） | 22 | 0 | 5 | 线程的短提示已覆盖，不再增加输入 |
+| `dynamicTools` 带 1 个工具 | 58 | 0 | 5 | 一个工具声明增加 36 token |
+| 模型目录默认推理摘要改为 `none` | 22 | 0 | 5 | 输入不变，输出仍为 5 |
+| 模型目录换成 Codex 自带完整条目 | 3,643 | 0 | 5 | 仍远低于 3.2 万，说明大头不是目录模板 |
+| 只保留上一轮的 5 个功能开关（其余语义开关未关） | 32,807 | 0 | 5 | 复现上一轮约 3.2 万 |
+| 只打开插件/应用/MCP 功能组，其余关闭 | 30,045 | 0 | 5 | 这组开关是主要来源 |
+
+协议依据仍是 App Server 0.177.4 的 `thread/start.dynamicTools`、服务端 `item/tool/call` 和 `DynamicToolCallResponse.contentItems`；0.178.0-alpha.5 的实际协议和只读核对已按上面的流程通过。收到任何未声明的内置工具或本机操作请求仍立即停止本轮，登录和密钥规则不变：启动进程时移除 `CODEX_API_KEY`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`，只接受 `account/read` 的 `chatgpt`，运行中改用 API 密钥立即失败并退出。
+
+版本升级后要重新核对协议字段与功能列表。隔离测试覆盖：`./gradlew :plugin:model:support:test --tests '*Codex*'`，`./gradlew :app:desktop-superagent-host:test --tests '*Codex*'`，以及 `:plugin:model:support:verifyCodexSession`（核对本页常驻会话状态图与基准）。夹具覆盖 0.177 与 0.178 两种键集合、缺少必关项时拒绝启动、应关未关时失败，以及 `removed` 能力依据。

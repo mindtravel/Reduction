@@ -104,11 +104,10 @@ internal class CodexServer private constructor(
     override fun close() = shutdown()
 
     companion object {
-        fun start(executable: java.io.File, flags: List<String>,
+        fun start(executable: java.io.File,
                   lifetime: CancelSignal, progressTimeoutMillis: Long, model: String): CodexServer {
             lifetime.ensureActive()
             val command = CodexSubscription.command(executable)
-            for (flag in CodexWire.flags + flags) command.command().addAll(listOf("-c", flag))
             val process = command.start()
             val holder = CodexProcesses.register(process, model)
             val queue = LinkedBlockingQueue<Event>()

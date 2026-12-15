@@ -412,27 +412,29 @@ class CodexSessionLifecycleTest {
                 assertEquals(ChatStreamEvent.Content("完成"), events.first())
                 val start = fixture.events("start").single()
                 val args = start.getJSONArray("args").let { array -> (0 until array.length()).map { array.getString(it) } }
-                catalogPath = args.single { it.startsWith("model_catalog_json=") }.substringAfter("=")
-                    .removePrefix("\"").removeSuffix("\"")
-                assertTrue(args.any { it == "features.shell_tool=false" })
-                assertTrue(args.any { it == "features.unified_exec=false" })
-                assertTrue(args.any { it == "features.code_mode=false" })
-                assertTrue(args.any { it == "features.memories=false" })
-                assertTrue(args.any { it == "project_doc_max_bytes=0" })
-                assertTrue(args.any { it == "include_environment_context=false" })
-                assertTrue(args.any { it == "skills.include_instructions=false" })
-                assertTrue(args.any { it == "tools.update_plan.enabled=false" })
+                assertFalse("startup must not carry a version-specific feature list", args.contains("-c"))
+                val thread = fixture.events("thread").single()
+                val overrides = thread.getJSONObject("config")
+                catalogPath = overrides.getString("model_catalog_json")
+                assertTrue(overrides.getJSONObject("features").getBoolean("shell_tool") == false)
+                assertTrue(overrides.getJSONObject("features").getBoolean("code_mode") == false)
+                assertTrue(overrides.getJSONObject("features").getBoolean("memories") == false)
+                assertTrue(overrides.getJSONObject("features").getBoolean("plugins") == false)
+                assertTrue(overrides.getJSONObject("features").getBoolean("apps") == false)
+                assertTrue(overrides.getJSONObject("features").getBoolean("mcp_2026_07_28") == false)
+                assertEquals(0, overrides.getInt("project_doc_max_bytes"))
+                assertEquals(false, overrides.getBoolean("include_environment_context"))
+                assertEquals(false, overrides.getJSONObject("skills").getBoolean("include_instructions"))
+                assertEquals(false, overrides.getJSONObject("tools").getJSONObject("update_plan").getBoolean("enabled"))
                 val catalog = JSONObject(File(catalogPath!!).readText()).getJSONArray("models").getJSONObject(0)
                 assertEquals("disabled", catalog.getString("shell_type"))
                 assertTrue(catalog.isNull("apply_patch_tool_type"))
                 assertEquals("direct", catalog.getString("tool_mode"))
                 assertFalse(catalog.getBoolean("supports_search_tool"))
                 assertTrue(catalog.getJSONArray("input_modalities").toList().containsAll(listOf("text", "image")))
-                val thread = fixture.events("thread").single()
                 assertEquals("角色提示", thread.getString("baseInstructions"))
                 assertEquals("", thread.getString("developerInstructions"))
                 assertEquals(0, thread.getJSONArray("environments").length())
-                val overrides = thread.getJSONObject("config")
                 assertFalse(overrides.getJSONObject("mcp_servers").getJSONObject("extra").getBoolean("enabled"))
                 assertFalse(overrides.getJSONObject("plugins").getJSONObject("helper").getBoolean("enabled"))
                 assertEquals(1, fixture.events("start").size)
@@ -454,6 +456,159 @@ class CodexSessionLifecycleTest {
                 session.close()
             }
             record("CP01" to "Preparing", "CP03" to "Closing", "CP10" to "Stopped")
+        }
+    }
+
+    private fun featureCatalog(vararg stages: Pair<String, String>): JSONArray = JSONArray(stages.map { (name, stage) ->
+        JSONObject().put("name", name).put("stage", stage).put("enabled", stage != "removed")
+            .put("defaultEnabled", stage != "removed")
+    })
+
+    private fun threadConfig(fixture: CodexFixture) = fixture.events("thread").single().getJSONObject("config")
+
+    @Test fun isolationUsesOnlyTheKeysPresentInEachVersion() {
+        val oldFeatures = listOf(
+            "shell_tool", "unified_exec", "unified_exec_tty", "view_image", "sleep_tool",
+            "web_search_request", "web_search_cached", "web_search_indexed_default", "standalone_web_search",
+            "hooks", "memories", "memory_tool", "chronicle", "remote_control",
+            "browser_use", "computer_use", "image_generation", "apps", "plugins",
+            "remote_plugin", "plugin_hooks", "multi_agent", "multi_agent_v2", "multi_agent_mode",
+            "js_repl", "js_repl_tools_only", "code_mode", "code_mode_only", "config_tools",
+            "request_permissions_tool", "exec_permission_approvals", "write_stdin_approval",
+            "goals", "token_budget", "current_time_reminder", "tool_suggest", "recommended_plugins",
+            "default_mode_request_user_input", "send_async_message", "send_message_to_user_async",
+            "defer_async_user_messaging", "defer_environment_context", "per_environment_context",
+            "stable_environment_tools", "deferred_executor", "multi_agent_v2_dynamic_tools",
+            "agent_message_board", "agent_message_board_mcp", "skill_mcp_dependency_install"
+        )
+        val oldScenario = JSONObject()
+            .put("turns", JSONArray().put(JSONArray()))
+            .put("feature_catalog", JSONArray(oldFeatures.map { name ->
+                JSONObject().put("name", name).put("stage", "stable").put("enabled", true).put("defaultEnabled", true)
+            }))
+        CodexFixture.create(oldScenario) { config ->
+            val features = JSONObject()
+            for (name in oldFeatures) features.put(name, true)
+            config.put("features", features)
+            for (name in listOf("apps", "browser_use", "computer_use", "hooks", "goals",
+                "experimental_use_unified_exec_tool", "allow_login_shell")) config.remove(name)
+        }.use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample")
+            try {
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(listOf(system, user))).first())
+                val overrides = threadConfig(fixture)
+                val features = overrides.getJSONObject("features")
+                assertTrue(features.getBoolean("shell_tool") == false)
+                assertTrue(features.getBoolean("view_image") == false)
+                assertTrue(features.getBoolean("browser_use") == false)
+                assertTrue(features.getBoolean("code_mode") == false)
+                assertTrue(features.getBoolean("memories") == false)
+                assertFalse("new-only feature must not be sent to 0.177", features.has("mcp_2026_07_28"))
+                assertFalse("removed top-level key must not be sent", overrides.has("browser_use"))
+                val configuredKeys = JSONObject(File(fixture.folder, "fixture_config.json").readText())
+                    .getJSONObject("config").keys().asSequence().toSet()
+                for (key in overrides.keys()) assertTrue("unexpected key $key", key in configuredKeys)
+                for (key in features.keys()) assertTrue("feature not in 0.177 catalog: $key", key in oldFeatures)
+                assertEquals(0, overrides.getInt("project_doc_max_bytes"))
+            } finally {
+                session.close()
+            }
+        }
+        val newCatalog = featureCatalog(
+            "shell_tool" to "stable", "unified_exec_tty" to "stable", "view_image" to "stable",
+            "sleep_tool" to "stable", "memories" to "stable", "browser_use" to "stable", "computer_use" to "stable",
+            "image_generation" to "stable", "hooks" to "stable", "goals" to "stable",
+            "apps" to "stable", "plugins" to "stable", "remote_plugin" to "stable",
+            "tool_suggest" to "stable", "multi_agent" to "deprecated", "code_mode" to "underDevelopment",
+            "config_tools" to "underDevelopment", "mcp_2026_07_28" to "underDevelopment",
+            "mcp_connection_sharing" to "stable", "js_repl" to "removed", "remote_control" to "removed",
+            "skill_mcp_dependency_install" to "stable", "request_permissions_tool" to "underDevelopment",
+            "write_stdin_approval" to "stable", "browser_use_full_cdp_access" to "stable"
+        )
+        val newScenario = JSONObject()
+            .put("turns", JSONArray().put(JSONArray()))
+            .put("feature_catalog", newCatalog)
+        CodexFixture.create(newScenario) { config ->
+            val features = JSONObject()
+            for (name in listOf("memories", "js_repl", "remote_control", "remote_plugin", "tool_suggest",
+                "mcp_connection_sharing", "mcp_lazy_stdio_startup", "mcp_shared_repl_cwd")) features.put(name, true)
+            config.put("features", features)
+        }.use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample")
+            try {
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(listOf(system, user))).first())
+                val overrides = threadConfig(fixture)
+                val features = overrides.getJSONObject("features")
+                assertTrue(features.getBoolean("shell_tool") == false)
+                assertTrue(features.getBoolean("browser_use") == false)
+                assertTrue(features.getBoolean("mcp_2026_07_28") == false)
+                assertTrue(features.getBoolean("code_mode") == false)
+                assertTrue(features.getBoolean("memories") == false)
+                assertFalse("removed feature is absent capability and not written", features.has("js_repl"))
+                val configuredKeys = CodexFixture.config().keys().asSequence().toSet()
+                for (key in overrides.keys()) assertTrue("unexpected key $key", key == "features" || key in configuredKeys)
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    @Test fun missingRequiredCapabilityKeyRefusesToStartTheThread() {
+        CodexFixture.create(JSONObject().put("turns", JSONArray().put(JSONArray()))) { config ->
+            config.remove("project_doc_max_bytes")
+        }.use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample")
+            try {
+                val failure = runCatching { stream(session, request(listOf(system, user))) }.exceptionOrNull()
+                assertTrue(failure is ModelFailure)
+                assertEquals(ModelFailureKind.PROVIDER_FAILURE, (failure as ModelFailure).kind)
+                assertTrue(failure.message.orEmpty().contains("项目说明"))
+                assertTrue(fixture.events("thread").isEmpty())
+                assertTrue(fixture.events("turn").isEmpty())
+                assertTrue(CodexProcesses.list().isEmpty())
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    @Test fun unconfirmedFeatureDisableFailsBeforeTheTurn() {
+        CodexFixture.create(JSONObject()
+            .put("turns", JSONArray().put(JSONArray()))
+            .put("ignore_thread_features", true)).use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample")
+            try {
+                val failure = runCatching { stream(session, request(listOf(system, user))) }.exceptionOrNull()
+                assertTrue(failure is ModelFailure)
+                assertTrue((failure as? ModelFailure)?.message.orEmpty().contains("Codex 功能未关闭"))
+                assertTrue(fixture.events("turn").isEmpty())
+                assertTrue(CodexProcesses.list().isEmpty())
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    @Test fun removedCapabilityIsAcceptedWithServerEvidence() {
+        val base = featureCatalog(
+            "shell_tool" to "stable", "view_image" to "stable", "browser_use" to "stable",
+            "computer_use" to "stable", "image_generation" to "removed", "defer_image_generation" to "removed",
+            "apps" to "stable", "plugins" to "stable", "remote_plugin" to "stable",
+            "mcp_2026_07_28" to "stable", "skill_mcp_dependency_install" to "stable",
+            "write_stdin_approval" to "stable", "hooks" to "stable", "code_mode" to "stable",
+            "tool_suggest" to "stable", "goals" to "stable", "multi_agent" to "stable"
+        )
+        CodexFixture.create(JSONObject()
+            .put("turns", JSONArray().put(JSONArray()))
+            .put("feature_catalog", base)).use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample")
+            try {
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(listOf(system, user))).first())
+                val features = threadConfig(fixture).getJSONObject("features")
+                assertFalse("removed image generation capability is not written as a flag", features.has("image_generation"))
+            } finally {
+                session.close()
+            }
         }
     }
 
