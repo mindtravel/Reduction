@@ -554,15 +554,17 @@ class Desktop(
     // ── the pet: the small figure on the desktop that stands for all this ────
     private val petListening get() = captures.isRecording(CaptureOwner.Pet)
     private data class PetLine(val id: Long, val text: String, val kind: String, val replyId: String?, val detailId: String? = null,
-                               val cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList())
+                               val cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList(),
+                               val undos: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Undo> = emptyList())
     private var petLine = PetLine(0L, "", "say", null)
     @Volatile private var petReview: Pair<String, String>? = null
     private val petWait = Object()
 
     /** [kind] distinguishes replies from speech ("partial", "transcript", or "dictation" for clipboard output). */
     private fun petSays(line: String, kind: String = "say", replyId: String? = null, detailId: String? = null,
-                        cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList()) = synchronized(petWait) {
-        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId, cards)
+                        cards: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Link> = emptyList(),
+                        undos: List<com.mindtravel.reduction.runtime.api.card.CardLinks.Undo> = emptyList()) = synchronized(petWait) {
+        petLine = PetLine(petLine.id + 1, line.trim(), kind, replyId, detailId, cards, undos)
         petWait.notifyAll()
     }
 
@@ -595,6 +597,11 @@ class Desktop(
         .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
         .putOpt("detailId", line.detailId)
         .put("cards", JSONArray(line.cards.map { JSONObject().put("title", it.title).put("href", it.href) }))
+        .put("undos", JSONArray(line.undos.map { undo ->
+            val id = runCatching { java.net.URLDecoder.decode(undo.href.removePrefix("#card="), "UTF-8") }.getOrDefault("")
+            JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision)
+                .put("status", cards.undoState(id, undo.revision))
+        }))
         .put("readingLine", playback != null && playback == line.replyId)
         .apply {
             installedSkins?.petAppearance(skin)?.let { palette ->
@@ -703,8 +710,8 @@ class Desktop(
         conversation.onWorkspaceDeliveryReady = {
             workspacesOwner.currentOrNull()?.wake()
         }
-        conversation.onReplyPreview = { playbackId, summary, detailId, cards ->
-            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId, cards = cards)
+        conversation.onReplyPreview = { playbackId, summary, detailId, cards, undos ->
+            if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId, cards = cards, undos = undos)
         }
         conversation.onWorkspaceDelivery = { id, text ->
             speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))

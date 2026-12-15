@@ -93,6 +93,7 @@ internal data class ContextLine(
     val attachmentManifest: Lazy<String>? = null, val authoredText: String? = null,
     val speech: String? = null, val spoken: String? = null, val merged: Boolean = false,
     val cards: List<CardLinks.Link> = emptyList(),
+    val undos: List<CardLinks.Undo> = emptyList(),
     val pointerContext: PointerContext? = null
 ) {
     val modelContent: String get() = buildString {

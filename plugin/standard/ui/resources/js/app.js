@@ -149,6 +149,11 @@ window.Native = bindNativeEvents({
 
   onCardsChanged(name) {
     cards.onChanged(name);
+    if (!state.busy && state.messages.some(message => message.undos?.length)) {
+      state.messages = loadHistory();
+      refreshComposerHistory(state.messages);
+      ui.renderAll();
+    }
   },
 
   onAgentActivity(payload) {

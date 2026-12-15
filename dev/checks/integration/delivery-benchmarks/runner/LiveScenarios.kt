@@ -2,6 +2,7 @@ package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDeliveryEvidence
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.api.card.CardLinks
@@ -502,7 +503,20 @@ internal object LiveScenarios {
         if (final.size != initial.size) {
             return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 段落数：修改后应有 ${initial.size} 段，实际 ${final.size} 段", facts)
         }
-        if (check.unchanged) {
+        if (check.restored) {
+            if (CardDocument.from(finalDocument) != CardDocument.from(initialDocument) || final != initial) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 卡片恢复：卡片正文没有恢复为初始内容", facts)
+            }
+            val undo = chain.cards.assistantUndoRecord(card.id.value)
+            facts.put("undoRecord", undo)
+            if (undo == null || !undo.optBoolean("undone") ||
+                undo.optString("afterRevision") == undo.optString("beforeRevision") ||
+                undo.optString("beforeRevision") != initialRevision) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 卡片恢复：没有读到先改动再由撤销恢复的记录（$undo）", facts)
+            }
+        } else if (check.unchanged) {
             if (finalDocument != initialDocument || finalRevision != initialRevision) {
                 return fail(FailureCategory.BEHAVIOR,
                     "卡片上指着说 / 卡片不变：卡片正文或版本发生了变化（版本 $initialRevision → $finalRevision）", facts)
@@ -592,6 +606,40 @@ internal object LiveScenarios {
                     "卡片上指着说 / 回复意见：回复没有针对所指段落给出意见：${judged?.optString("why").orEmpty()}", facts)
             }
             return pass(facts, judged.toString())
+        }
+        if (check.replyUndo) {
+            val pointed = pointedTurn?.say
+            val pointIndex = conversation.indexOfFirst { it.role == "user" && (it.shown ?: it.content) == pointed }
+            val replies = conversation.drop(if (pointIndex >= 0) pointIndex + 1 else 0).filter { it.role == "assistant" }
+            if (replies.isEmpty()) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 撤销入口：改动后没有助手回复记录", facts)
+            }
+            val href = CardLinks.href(card.id.value)
+            val matches = replies.flatMap { reply -> reply.undos.filter { it.href == href } }
+            if (matches.isEmpty()) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 撤销入口：回复记录没有这张卡改动的撤销入口（undos=${replies.flatMap { it.undos }}）", facts)
+            }
+            val distinct = matches.map { it.href + "\n" + it.revision }.distinct()
+            if (distinct.size != 1 || matches.size != 1) {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 撤销入口：同一次改动出现了 ${matches.size} 条撤销入口", facts)
+            }
+            val undo = matches.single()
+            facts.put("replyUndo", JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision))
+            val receipt = JSONObject(chain.cards.undoCard(JSONObject()
+                .put("operationId", java.util.UUID.randomUUID().toString())
+                .put("cardId", card.id.value).put("revision", undo.revision).toString()))
+            if (receipt.optString("status") != "saved") {
+                return fail(FailureCategory.BEHAVIOR,
+                    "卡片上指着说 / 撤销：点入口后撤销没有成功（${receipt}）", facts)
+            }
+            val undone = chain.persistedCards().firstOrNull { it.id.value == card.id.value }?.document
+                ?: return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 撤销：撤销后卡片不存在", facts)
+            facts.put("undoDocument", undone)
+            if (CardDocument.from(undone) != CardDocument.from(initialDocument)) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 撤销：卡片没有逐字恢复为改动前的内容", facts)
+            }
         }
         return pass(facts)
     }

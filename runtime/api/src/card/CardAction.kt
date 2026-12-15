@@ -25,7 +25,7 @@ enum class CardAction(
     DELIVER("deliver", CardEffect.DELIVER),
     LIST("list", CardEffect.READ, "folder", needsTarget = false),
     CREATE("create", CardEffect.EDIT), RENAME("rename", CardEffect.EDIT),
-    DELETE("delete", CardEffect.EDIT), REPLACE("replace", CardEffect.EDIT, "revision"), GITHUB_ACTIVITY("githubActivity", CardEffect.EDIT),
+    DELETE("delete", CardEffect.EDIT), REPLACE("replace", CardEffect.EDIT, "revision"), UNDO("undo", CardEffect.EDIT), GITHUB_ACTIVITY("githubActivity", CardEffect.EDIT),
     MOVE("move", CardEffect.EDIT, "at"), HELP("help", CardEffect.READ, needsTarget = false), BLOCKS("blocks", CardEffect.READ),
     COMMENT("comment", CardEffect.EDIT, "quote", "pdf", "page"),
     NOTE("note", CardEffect.EDIT, "ref"), DATE("date", CardEffect.EDIT),

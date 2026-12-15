@@ -181,7 +181,7 @@ class ToolRegistry(
                 .put("errorCode",result.errorCode).put("elapsedNs",System.nanoTime()-started)
                 .put("awaitingNotification",result.awaitingNotification).put("notificationProject",result.notificationProject)
                 .put("receipts",org.json.JSONArray(result.receipts.map { receipt -> JSONObject().put("kind",receipt.kind)
-                    .put("ref",receipt.ref).put("revision",receipt.revision) })),if (result.status == ToolExecution.Status.SUCCEEDED) "ok" else "failed")
+                    .put("ref",receipt.ref).put("revision",receipt.revision).putOpt("previousRevision",receipt.previousRevision) })),if (result.status == ToolExecution.Status.SUCCEEDED) "ok" else "failed")
             result
         } catch (error: Exception) {
             // Cancellation and a no-longer-trustworthy host state end the turn as before. Every other

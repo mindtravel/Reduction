@@ -173,6 +173,9 @@ class AndroidBridge(
     fun submitCardWrite(request: String): String = cards.submitCardWrite(request)
 
     @JavascriptInterface
+    fun undoCard(request: String): String = cards.undoCard(request)
+
+    @JavascriptInterface
     fun resolveCardLink(reference: String): String = cards.resolveCardLink(reference)
 
     @JavascriptInterface

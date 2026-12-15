@@ -142,6 +142,7 @@ export function decodeModelSettingsConflict(value: unknown) {
   return result;
 }
 const replyCard = fields({title:text, href:text});
+const replyUndo = fields({title:text, href:text, revision:text, status:optional(choice('available','undone','changed','missing'))});
 const positiveInteger: Decoder<number> = (v,p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p,'a positive integer');
 const pointerContext = fields({
   cardId:nonempty, cardName:nonempty,
@@ -161,20 +162,23 @@ const historyLine = fields({
   spoken:optional(text),
   merged:optional(flag),
   cards:optional(array(replyCard)),
+  undos:optional(array(replyUndo)),
   pointer:optional(pointerContext),
 });
-export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'merged' | 'cards' | 'pointer'> & {
+export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | 'diagnostic' | 'speech' | 'spoken' | 'merged' | 'cards' | 'undos' | 'pointer'> & {
   attachments?: {id:string;name:string;mime:string}[];
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
   speech?: string; spoken?: string; merged?: boolean;
   cards?: {title:string;href:string}[];
+  undos?: {title:string;href:string;revision:string;status?: 'available'|'undone'|'changed'|'missing'}[];
   pointer?: ReturnType<typeof pointerContext>;
 };
 export function decodeHistory(value: unknown): HistoryLine[] {
-  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, merged, cards, pointer, ...line}) => ({
+  return array(historyLine)(value,'history').map(({attachments, diagnostic, speech, spoken, merged, cards, undos, pointer, ...line}) => ({
     ...line, ...(attachments ? {attachments} : {}),
     ...(diagnostic ? {diagnostic} : {}), ...(speech === undefined ? {} : {speech}), ...(spoken === undefined ? {} : {spoken}),
     ...(merged === undefined ? {} : {merged}), ...(cards === undefined ? {} : {cards}),
+    ...(undos === undefined ? {} : {undos}),
     ...(pointer === undefined ? {} : {pointer: Object.fromEntries(Object.entries(pointer).filter(([, value]) => value !== undefined)) as ReturnType<typeof pointerContext>})
   }));
 }

@@ -5,6 +5,9 @@ import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
 import { renderReplyCardLinks } from '../features/cards/card-link-text.js';
+import { undoCardChange } from '../features/cards/card-write.js';
+
+const undoReplyCard = undo => undoCardChange(undo.cardId, undo.revision);
 
 /** @param {string} id @returns {HTMLElement} */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -637,7 +640,7 @@ function createMessageNode(message) {
   if (message.role === 'assistant' && typeof message.speech === 'string' && message.speech.trim()) {
     renderAssistantSummary(bubble, message);
   } else if (message.role === 'assistant') {
-    renderAssistantContent(bubble, message.content, message.cards);
+    renderAssistantContent(bubble, message.content, message.cards, message.undos);
   } else {
     renderText(bubble, message.content);
   }
@@ -710,7 +713,7 @@ export function renderAssistantSummary(bubble, message) {
   bubble.append(speech);
   if (!hasFull) {
     if (message.id) expandedSummaries.delete(message.id);
-    renderReplyCardLinks(bubble, message.cards);
+    renderReplyCardLinks(bubble, message.cards, message.undos, undoReplyCard);
     return;
   }
   const detail = document.createElement('div');
@@ -741,11 +744,11 @@ export function renderAssistantSummary(bubble, message) {
     toggle.textContent = open ? '收起' : '展开';
   });
   bubble.append(toggle, detail);
-  renderReplyCardLinks(bubble, message.cards);
+  renderReplyCardLinks(bubble, message.cards, message.undos, undoReplyCard);
 }
 
 /** Draws a reply: the text that is read aloud, as Markdown. */
-export function renderAssistantContent(bubble, text, cards) {
+export function renderAssistantContent(bubble, text, cards, undos) {
   if (!bubble) return;
   const scrollable = '.text-table-scroll, pre, .katex-display';
   const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
@@ -753,7 +756,7 @@ export function renderAssistantContent(bubble, text, cards) {
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
   }
-  if (cards !== undefined) renderReplyCardLinks(bubble, cards);
+  if (cards !== undefined || undos !== undefined) renderReplyCardLinks(bubble, cards, undos, undoReplyCard);
 }
 
 // Each element is a block already drawn, in order: its boundary key and the nodes that belong to it.

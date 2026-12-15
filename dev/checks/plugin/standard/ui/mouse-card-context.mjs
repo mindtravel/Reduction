@@ -8,6 +8,15 @@ import {installPreviewCardWrites} from '../../../support/browser/card-write-fixt
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const spec = new URL('../../../../../docs/platform/windows/mouse-context.md', import.meta.url);
+const noticeSpec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
+const noticeLabels = {
+  EU01: '阅读时卡片被别处改动',
+  EU02: '卡片再次被改动，换成最新一次',
+  EU03: '点撤销且版本仍匹配',
+  EU04: '用户编辑这张卡',
+  EU05: '关掉这张卡',
+  EU06: '点撤销时卡片已被抢改，提示未完成'
+};
 const labels = {
   MP09: '鼠标移到卡片某一块',
   MP10: '鼠标移到另一块',
@@ -26,6 +35,7 @@ await fs.mkdir(dir, {recursive: true});
 const report = {status: 'running', negativeControl: null, spec: 'docs/platform/windows/mouse-context.md', section: '指着卡片说', scenarios: [], covered: []};
 let preview, page;
 let traces = [];
+let noticeFinal = [];
 const trace = [];
 let pending = '';
 
@@ -151,9 +161,10 @@ async function scenario(id, run) {
   assert.deepEqual(page.previewErrors, [], id + ' page errors');
 }
 
-let diagram;
+let diagram, notice;
 try {
   diagram = await readDocumentedMachine(spec, {section: '指着卡片说', labels});
+  notice = await readDocumentedMachine(noticeSpec, {section: '外部改动提示', labels: noticeLabels});
   preview = await openPreview();
   report.browser = await preview.browser.version();
 
@@ -278,42 +289,107 @@ try {
 
   await scenario('external-edit-highlights-and-undoes', async () => {
     await openCard();
-    const changed = await page.evaluate(() => {
+    const noticeTrace = [];
+    const recordNotice = async (event, state) => {
+      noticeTrace.push({event, state});
+      notice.machine.verifyTrace(noticeTrace);
+      report.scenarios.at(-1).steps.push({notice: event, state});
+    };
+    const changeCard = (from, to, notify = true) => page.evaluate(({from, to, notify}) => {
       const before = JSON.parse(window.Android.cardEditorSnapshot('card-report'));
-      const replacement = before.content.replace('<p>这是要改短的段落。</p>', '<p>模型改过的段落。</p>');
+      const replacement = before.content.replace(from, to);
       const receipt = JSON.parse(window.Android.submitCardWrite(JSON.stringify({
         operationId: crypto.randomUUID(), scope: window.Android.cardWriteScope(),
         action: 'save', cardId: before.cardId, revision: before.revision, content: replacement
       })));
-      window.Native.onCardsChanged('card-report');
+      if (notify) window.Native.onCardsChanged('card-report');
       return receipt.status;
-    });
-    assert.equal(changed, 'saved');
-    await page.waitForFunction(() => {
+    }, {from, to, notify});
+    const waitNotice = (text, count = 1) => page.waitForFunction(({text, count}) => {
       const doc = document.querySelector('#cardBody iframe')?.contentDocument;
-      return Boolean(doc?.body?.textContent.includes('模型改过的段落。')) &&
-        doc.querySelectorAll('.card-edit-just-changed').length === 1 &&
+      return Boolean(doc?.body?.textContent.includes(text)) &&
+        doc.querySelectorAll('.card-edit-just-changed').length === count &&
         Boolean(doc.querySelector('.card-edit-undo'));
-    });
-    const notice = await page.evaluate(() => {
+    }, {text, count});
+    const clickNotice = () => page.evaluate(() =>
+      document.querySelector('#cardBody iframe').contentDocument.querySelector('.card-edit-undo').click());
+    const reopenCard = async () => {
+      await page.locator('#cardList .card-row', {hasText: '报告'}).first().click();
+      await page.locator('#cardBody iframe').waitFor({state: 'attached'});
+    };
+
+    assert.equal(await changeCard('这是要改短的段落。', '模型改过的段落。'), 'saved');
+    await waitNotice('模型改过的段落。');
+    const first = await page.evaluate(() => {
       const doc = document.querySelector('#cardBody iframe').contentDocument;
       return {highlight: doc.querySelector('.card-edit-just-changed')?.textContent,
         undo: doc.querySelector('.card-edit-undo')?.textContent};
     });
-    assert.match(notice.highlight, /模型改过的段落/);
-    assert.equal(notice.undo, '撤销');
-    await page.evaluate(() => document.querySelector('#cardBody iframe').contentDocument.querySelector('.card-edit-undo').click());
+    assert.match(first.highlight, /模型改过的段落/);
+    assert.equal(first.undo, '撤销');
+    await recordNotice('EU01', 'Notice');
+    await page.waitForTimeout(6300);
+    assert.equal(await page.evaluate(() =>
+      Boolean(document.querySelector('#cardBody iframe')?.contentDocument?.querySelector('.card-edit-undo'))), true,
+      'the undo button must stay after six seconds');
+
+    assert.equal(await changeCard('模型改过的段落。', '模型又改过的段落。'), 'saved');
+    await waitNotice('模型又改过的段落。');
+    await recordNotice('EU02', 'Notice');
+    await clickNotice();
     await page.waitForFunction(() => {
       const doc = document.querySelector('#cardBody iframe')?.contentDocument;
-      return Boolean(doc?.body?.textContent.includes('这是要改短的段落。')) &&
+      return Boolean(doc?.body?.textContent.includes('模型改过的段落。')) &&
         !doc.querySelector('.card-edit-undo') && !doc.querySelector('.card-edit-just-changed');
     });
-    report.scenarios.at(-1).steps.push({step: 'changed block highlighted with undo and reverted'});
+    await recordNotice('EU03', 'Clear');
+
+    assert.equal(await changeCard('模型改过的段落。', '关掉前的改动。'), 'saved');
+    await waitNotice('关掉前的改动。');
+    await recordNotice('EU01', 'Notice');
+    await page.locator('#cardBackToDirectory').click();
+    await page.locator('#cardList').waitFor({state: 'visible'});
+    await reopenCard();
+    await page.waitForFunction(() => Boolean(document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('关掉前的改动。')));
+    assert.equal(await page.evaluate(() =>
+      Boolean(document.querySelector('#cardBody iframe')?.contentDocument?.querySelector('.card-edit-undo'))), false);
+    await recordNotice('EU05', 'Clear');
+
+    assert.equal(await changeCard('关掉前的改动。', '编辑前的改动。'), 'saved');
+    await waitNotice('编辑前的改动。');
+    await recordNotice('EU01', 'Notice');
+    await page.frameLocator('#cardBody iframe').locator('h2').click();
+    await page.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+    assert.equal(await page.evaluate(() =>
+      Boolean(document.querySelector('#cardBody iframe')?.contentDocument?.querySelector('.card-edit-undo'))), false);
+    await recordNotice('EU04', 'Clear');
+    await page.locator('#cardBackToDirectory').click();
+    await page.locator('#cardList').waitFor({state: 'visible'});
+    await reopenCard();
+    await page.waitForFunction(() => Boolean(document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('编辑前的改动。')));
+
+    assert.equal(await changeCard('编辑前的改动。', '待撤销的改动。'), 'saved');
+    await waitNotice('待撤销的改动。');
+    await recordNotice('EU01', 'Notice');
+    // The UI still shows the first change; a second edit arrives without a host notification.
+    assert.equal(await changeCard('待撤销的改动。', '抢改后的段落。', false), 'saved');
+    await page.waitForFunction(() => Boolean(document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('待撤销的改动。')));
+    await clickNotice();
+    await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('卡片已变化'));
+    await recordNotice('EU06', 'Notice');
+    const kept = await page.evaluate(() => JSON.parse(window.Android.cardEditorSnapshot('card-report')).content);
+    assert.match(kept, /抢改后的段落/);
+    noticeFinal = [...noticeTrace];
+    report.scenarios.at(-1).steps.push({step: 'changed block highlighted with undo and reverted; undo worked until closed or edited; stale click kept newer edit',
+      noticeCoverage: notice.machine.verifyCoverage([noticeTrace])});
   });
 
   if (trace.length) traces.push([...trace]);
   pending = 'coverage';
   report.covered = diagram.machine.verifyCoverage(traces).sort();
+  report.noticeCovered = notice.machine.verifyCoverage([noticeFinal]).sort();
+  assert.throws(() => notice.machine.verifyTrace([{event: 'EU03', state: 'Clear'}]), error => /EU03/.test(error.message));
+  report.noticeComparisonControl = {event: 'EU03', detected: true};
   const wrong = traces[0].map(step => ({...step}));
   wrong[0].state = 'Pointing';
   assert.throws(() => diagram.machine.verifyTrace(wrong), error => /MP17/.test(error.message));

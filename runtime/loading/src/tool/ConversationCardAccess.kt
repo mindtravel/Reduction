@@ -19,4 +19,7 @@ interface ConversationCardAccess {
 
     /** New read-card tools bound to the current authorization callback. */
     fun readTools(checkAccess: () -> Unit): List<ChatTool>
+
+    /** Whether an undo entry written for this card revision still applies. */
+    fun undoState(cardId: String, revision: String): String = "missing"
 }

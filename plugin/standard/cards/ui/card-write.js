@@ -13,6 +13,18 @@ export const pendingLifecycleWrites = () => cardWriteQueue.lifecycle();
 export const runCardWrite = (key,input,expectedScope) => cardWriteQueue.run(key,input,expectedScope);
 export const forgetCardWrite = (key,request) => cardWriteQueue.forget(key,request);
 
+/** The one browser entry for undo: the open-card button and reply entry both call this. */
+export function undoCardChange(cardId, revision, content) {
+  const request = {cardId, revision, operationId: crypto.randomUUID()};
+  if (content !== undefined) request.content = content;
+  try {
+    const raw = callBridge('undoCard', JSON.stringify(request));
+    return raw ? JSON.parse(raw) : {status:'unavailable'};
+  } catch {
+    return {status:'unavailable'};
+  }
+}
+
 export function readEditorSnapshot(cardId) {
   try {
     const value = JSON.parse(callBridge('cardEditorSnapshot', cardId));

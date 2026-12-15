@@ -18,8 +18,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function installHost({settings, autoBegin, blockMs, seedHistory}) {
   const ledger = 'fixture.sendHistory';
-  if (Array.isArray(seedHistory)) localStorage.setItem(ledger, JSON.stringify(seedHistory));
-  else if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
+  if (Array.isArray(seedHistory) && !sessionStorage.getItem('fixture.sendSeeded')) {
+    localStorage.setItem(ledger, JSON.stringify(seedHistory));
+    sessionStorage.setItem('fixture.sendSeeded', '1');
+  } else if (!localStorage.getItem(ledger)) localStorage.setItem(ledger, '[]');
   // The host answers over the network: the page keeps painting and typing until it does.
   const longTasks = [];
   try { new PerformanceObserver(list => { for (const entry of list.getEntries()) longTasks.push(entry.duration); }).observe({type: 'longtask', buffered: true}); } catch (_) {}
@@ -33,6 +35,8 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
     loadDelayMs: 0,
     queue: [],
     seq: 0,
+    undoResult: 'saved',
+    undoRequests: [],
     frame: null,
     begin(id, text) { window.Native.onReplyBegin(id, text); },
     flush() { for (const item of this.queue.splice(0)) window.Native.onReplyBegin(item.id, item.text); },
@@ -91,6 +95,20 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
     submitText(text) {
       return answer(() => host.submissions.push({kind: 'text', text}),
         () => { save(text, text); return true; });
+    },
+    undoCard(raw) {
+      const request = JSON.parse(raw);
+      host.undoRequests.push(request);
+      const status = host.undoResult;
+      if (status === 'saved' || status === 'version_conflict') {
+        const lines = JSON.parse(localStorage.getItem(ledger) || '[]');
+        const href = '#card=' + encodeURIComponent(request.cardId);
+        for (const line of lines) for (const undo of line.undos || [])
+          if (undo.href === href && undo.revision === request.revision)
+            undo.status = status === 'saved' ? 'undone' : 'changed';
+        localStorage.setItem(ledger, JSON.stringify(lines));
+      }
+      return JSON.stringify({status, cardId: request.cardId, revision: request.revision});
     },
     submitVoice(id, text, payload) {
       return answer(() => host.submissions.push({kind: 'voice', id, text}), () => {
@@ -518,6 +536,74 @@ try {
   assert.deepEqual(page.previewErrors, []);
   report.replyCardLinks = replyCards.machine.verifyCoverage(replyCardTraces);
   scene.steps.push({step:'reply cards come from the saved record', cardsView, machine: report.replyCardLinks});
+
+  const replyUndo = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/chat.md', import.meta.url), {
+    section: '回复下方的撤销入口',
+    labels: {
+      RU01: '回复对应的改动含卡片',
+      RU02: '同一改动只保留一条',
+      RU03: '点撤销且卡片仍是改动后的版本',
+      RU04: '卡片之后又被改过',
+      RU05: '刷新或重启读回已撤销',
+      RU06: '刷新或重启读回已改过',
+    }
+  });
+  const undoA = {title:'报告卡', href:'#card=card-a', revision:'a'.repeat(64), status:'available'};
+  const undoB = {title:'乙卡', href:'#card=card-b', revision:'b'.repeat(64), status:'available'};
+  await scenario('reply-undo-entry-follows-the-saved-record', {
+    seedHistory: [
+      {id:'undo-origin', at:1, role:'user', content:'改一下'},
+      {id:'undo-a', at:2, role:'assistant', speech:'改好了。', spoken:'改好了。', content:'改好了。',
+       cards:[{title:'报告卡',href:'#card=card-a'}], undos:[undoA, {...undoA, title:'重复条目'}]},
+      {id:'undo-b', at:3, role:'assistant', speech:'又改了。', spoken:'又改了。', content:'又改了。',
+       cards:[{title:'乙卡',href:'#card=card-b'}], undos:[undoB]},
+      {id:'undo-none', at:4, role:'assistant', speech:'没改卡。', spoken:'没改卡。', content:'没改卡。'}
+    ]
+  });
+  const undoButtons = () => page.$$eval('.msg-row.assistant .bubble', bubbles => bubbles.map(bubble => {
+    const button = bubble.querySelector('.reply-card-undo');
+    return button ? {text: button.textContent, disabled: button.disabled, state: button.dataset.undoState,
+      cardId: button.dataset.cardId, revision: button.dataset.revision} : null;
+  }));
+  let buttons = await undoButtons();
+  assert.deepEqual(buttons, [
+    {text:'撤销', disabled:false, state:'available', cardId:'card-a', revision:'a'.repeat(64)},
+    {text:'撤销', disabled:false, state:'available', cardId:'card-b', revision:'b'.repeat(64)},
+    null
+  ], pending + ': one undo entry per change, duplicates merged');
+  const undoTraces = [
+    [{event:'RU01', state:'Valid'}, {event:'RU02', state:'Valid'}],
+    [{event:'RU01', state:'Valid'}],
+  ];
+  await page.evaluate(() => { window.sendFixture.undoResult = 'saved'; });
+  await page.click('#messages .msg-row.assistant:nth-child(2) .reply-card-undo');
+  await page.waitForFunction(() => document.querySelector('#messages .msg-row.assistant .reply-card-undo')?.textContent === '已撤销');
+  const firstRequest = await page.evaluate(() => window.sendFixture.undoRequests[0]);
+  assert.deepEqual({cardId:firstRequest.cardId, revision:firstRequest.revision},
+    {cardId:'card-a', revision:'a'.repeat(64)});
+  undoTraces[0].push({event:'RU03', state:'Undone'});
+  await page.reload({waitUntil:'load'});
+  await page.waitForSelector('#splash', {hidden:true});
+  await page.waitForSelector('.msg-row.assistant .bubble', {visible:true});
+  buttons = await undoButtons();
+  assert.equal(buttons[0].text, '已撤销');
+  assert.equal(buttons[0].disabled, true);
+  assert.equal(buttons[1].text, '撤销');
+  undoTraces[0].push({event:'RU05', state:'Undone'});
+  await page.evaluate(() => { window.sendFixture.undoResult = 'version_conflict'; });
+  await page.click('#messages .msg-row.assistant:nth-child(3) .reply-card-undo');
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant .reply-card-undo')[1]?.textContent === '卡片已改过，无法撤销');
+  undoTraces[1].push({event:'RU04', state:'Changed'});
+  await page.reload({waitUntil:'load'});
+  await page.waitForSelector('#splash', {hidden:true});
+  await page.waitForSelector('.msg-row.assistant .bubble', {visible:true});
+  buttons = await undoButtons();
+  assert.equal(buttons[1].text, '卡片已改过，无法撤销');
+  assert.equal(buttons[1].disabled, true);
+  undoTraces[1].push({event:'RU06', state:'Changed'});
+  report.replyUndo = replyUndo.machine.verifyCoverage(undoTraces);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step:'reply undo entries show validity and survive reload', buttons, machine:report.replyUndo});
 
   if (trace.length) traces.push([...trace]);
   report.covered = machine.verifyCoverage(traces);
