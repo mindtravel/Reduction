@@ -1639,7 +1639,6 @@ function useLibraryVersion() {
 function showWriteRejection(status, name, text) {
   if (status === 'version_conflict') { showVersionConflict(); return; }
   const messages = {
-    version_conflict: '卡片已在别处改过，草稿已保留。',
     scope_changed: '个人库已变化，原提交需要核对，草稿已保留。',
     path_conflict: '目标位置已有卡片，草稿已保留。',
     limit: '用途说明过长，草稿已保留。',
