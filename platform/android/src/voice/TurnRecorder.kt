@@ -22,6 +22,7 @@ class TurnRecorder(
     private val capture: PcmInput,
     private val voice: VoiceDetector,
     private val endWordSpotter: KeywordSpotterModel,
+    private val onCaptureBound: (String, String) -> Unit = { _, _ -> },
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current }
 ) {
     class Stopped internal constructor(
@@ -125,6 +126,7 @@ class TurnRecorder(
         }
         speechStarted = false
         diagnostics?.bind(session)
+        if (session.isNotBlank()) diagnostics?.traceId?.takeIf(String::isNotBlank)?.let { onCaptureBound(session, it) }
         loudest = 0
         synchronized(pcm) { pcm.reset() }
         endpointer.reset(System.currentTimeMillis())

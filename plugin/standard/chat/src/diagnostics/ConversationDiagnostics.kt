@@ -15,7 +15,9 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
     private val contexts = mutableMapOf<String, DiagnosticSpan>()
     private val inputs = mutableMapOf<String, DiagnosticSpan>()
 
-    @Synchronized fun context(originId: String, turnId: String? = null): DiagnosticSpan? {
+    data class VoiceLink(val submissionId: String, val traceId: String)
+
+    @Synchronized fun context(originId: String, turnId: String? = null, voice: VoiceLink? = null): DiagnosticSpan? {
         contexts[originId]?.let { return it }
         val log = history.diagnosticLog() ?: return null
         val refs = JSONObject().put("originMessageId", originId).putOpt("turnId", turnId)
@@ -37,9 +39,8 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
         if (anchor != null) links.put(JSONObject().put("relation", "resumed_from").put("traceId", originId)
             .put("spanId", anchor.getString("spanId")).put("eventId", anchor.getString("eventId"))
             .put("processInstanceId", anchor.optString("originProcessInstanceId", anchor.optString("processInstanceId"))))
-        if (turnId != null) runCatching { log.findTraces("submissionId", turnId) }.getOrDefault(emptyList()).filter { it != originId }.forEach { audio ->
-            links.put(JSONObject().put("relation", "voice_input").put("traceId", audio).put("submissionId", turnId))
-        }
+        if (voice != null && voice.submissionId.isNotBlank() && voice.traceId.isNotBlank() && voice.traceId != originId)
+            links.put(JSONObject().put("relation", "voice_input").put("traceId", voice.traceId).put("submissionId", voice.submissionId))
         return log.span(originId, "conversation", refs, links = links).also { context ->
             contexts[originId] = context
             if (anchor != null) context.event("conversation.resumed", JSONObject().put("reason", "context_reopened")
@@ -68,9 +69,10 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
     }
 
     fun submission(originId: String, turnId: String, source: String, raw: String, attachmentPayload: String,
-                   uiSubscribed: Boolean, speechExpected: Boolean, voiceSubmissionId: String? = null): Submission {
+                   uiSubscribed: Boolean, speechExpected: Boolean, voiceSubmissionId: String? = null,
+                   voice: VoiceLink? = null): Submission {
         val attempt = runCatching {
-            val root = context(originId, turnId)
+            val root = context(originId, turnId, voice)
             if (root != null) declare(root, if (source == "voice") "voice_chat" else "text_chat", uiSubscribed, speechExpected)
             root?.child("conversation.submission", JSONObject().put("submissionAttemptId", UUID.randomUUID().toString())
                 .put("submissionSource", source))?.also { observed ->

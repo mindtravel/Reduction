@@ -12,6 +12,7 @@ internal class VoiceDiagnostics(private val source: String, private val log: Dia
     val captureId = UUID.randomUUID().toString()
     private val generation = UUID.randomUUID().toString()
     private val device = log?.span("audio-$captureId", "voice.device", JSONObject().put("captureId",captureId).put("generation",generation))
+    val traceId: String get() = device?.traceId.orEmpty()
     var context: DiagnosticSpan? = device
         private set
     private var terminal = false

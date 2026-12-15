@@ -14,6 +14,8 @@ export const events = {
     onReplyBegin: ['string', 'string'],
     onAgentReplyBegin: ['string'],
     onMessageMerged: ['string', 'string'],
+    onUserMessageEcho: ['string', 'string'],
+    onUserMessageAccepted: ['string', 'string'],
     onChatToken: ['string', 'string'],
     onToolStarted: ['string', 'string', 'string', 'string'],
     onToolFinished: ['string', 'string', 'long', 'boolean', 'string'],

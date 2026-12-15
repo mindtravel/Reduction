@@ -255,7 +255,9 @@ class Desktop(
                 if (owner == CaptureOwner.Page) page.onVoicePartial(finalized, tentative)
                 else petSays(finalized + tentative, kind = "partial")
             },
-            final = { owner, purpose, captureId, text -> deliverCaptureText(owner, purpose, captureId, text) },
+            final = { owner, purpose, captureId, submission, text, traceId ->
+                deliverCaptureText(owner, purpose, captureId, text, submission, traceId)
+            },
             error = { owner, captureId, message ->
                 if (owner == CaptureOwner.Page) page.onAsrResult(captureId, false, message) else petSays(message)
             }
@@ -616,18 +618,19 @@ class Desktop(
     }
 
     private fun deliverCaptureText(owner: CaptureOwner, purpose: CapturePurpose, captureId: String, text: String,
-                                   submission: String = java.util.UUID.randomUUID().toString(),
+                                   submission: String, traceId: String? = null,
                                    diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
         if (owner != CaptureOwner.Pet) {
             page.onCaptureText(captureId, submission, text)
             return
         }
+        if (purpose != CapturePurpose.Dictation) page.onUserMessageEcho(submission, text)
         deliverPetTranscript(purpose, text, { tidy(settings.load(), text, diagnostic) }) { line, kind ->
             petSays(line, kind = kind)
         }
         if (purpose != CapturePurpose.Dictation) {
             toolPlugins.localTurn()
-            conversation.submitVoice(submission, text, "[]")
+            conversation.submitVoice(submission, text, "[]", null, traceId)
         }
     }
 
@@ -657,7 +660,7 @@ class Desktop(
                     if (pet) petSays(message) else page.onAsrResult(submission.captureId,false,message)
                 }
                 else -> deliverCaptureText(submission.owner, submission.purpose, submission.captureId,
-                    text, id, submission.diagnostic)
+                    text, id, submission.diagnostic?.traceId, submission.diagnostic)
             }
         }
     }
@@ -748,7 +751,8 @@ class Desktop(
             cardSources = cardSources, activity = ::activity, activityDetail = AgentActivity::detail,
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
-            modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText
+            modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText,
+            captureTrace = { captures.submissionTrace(it) }
         )
     }
     private val http by lazy {

@@ -152,7 +152,7 @@ profile 名称为 text_chat、attachment_chat、voice_chat、background_task、p
 
 图片入口在解析前用 text_chat 固定接收范围并保留 attachmentRequestRef；合法空数组仍是纯文本。实际 parsed.attachmentCount>0 会激活附件核验，原件引用必须与收到或成功持久化的附件相符。即使早期拒绝，原始请求与已经解析出的证据也仍逐一校验，不能因拒绝而丢掉已收到的材料。
 
-voice_chat 可以用 `links[{relation:"voice_input",traceId,submissionId}]` 指向本机 device 追踪。核验器递归核对同一设备、实际绑定的 submissionId、原始录音、转写与资源释放；外部设备、循环引用或另一次录音都不能冒充本轮语音。UI 要求逐条匹配持久化助手消息的 messageId 与内容摘要；仅记录用户输入已经显示不能满足最终回复显示。
+voice_chat 可以用 `links[{relation:"voice_input",traceId,submissionId}]` 指向本机 device 追踪。提交入口沿用录音协调器最初生成的 submissionId，把宿主已知的采集 traceId 直接交给会话，首条 `trace.started` 就写入关联；普通文字消息和没有录音关联的提交不调用全库反查。显式调用 `findTraces` 仍按增量索引补齐并回查原始记录，跨进程新增、重启重建和缺失报告都不变。核验器递归核对同一设备、实际绑定的 submissionId、原始录音、转写与资源释放；外部设备、循环引用或另一次录音都不能冒充本轮语音。缺失原始录音或转写仍如实产生缺口。UI 要求逐条匹配持久化助手消息的 messageId 与内容摘要；仅记录用户输入已经显示不能满足最终回复显示。
 
 UI 摘要与诊断证据摘要有不同范围。displayedContentDigest 对实际保存、将交给页面的原始源文本 UTF-8 字节计算；dataRef.sha256 对已经脱敏的事件 JSON 字节计算。原回复含注册凭据时，两者仍各自有效，不能从已替换为 `[redacted]` 的正文重新推导原显示摘要。页面回执必须匹配同消息、同原消息、同会话的 displayedContentDigest，且相应持久事件的独立业务事务回读通过，才可记 uiRendered。
 

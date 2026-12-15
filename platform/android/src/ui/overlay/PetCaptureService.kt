@@ -143,7 +143,7 @@ class PetCaptureService : Service() {
                 .put("name", still.name)
                 .put("mediaType", still.mediaType)
                 .put("base64", still.base64)
-            app.conversation.submitVoice(voice.id, voice.text, org.json.JSONArray().put(image).toString())
+            app.conversation.submitVoice(voice.id, voice.text, org.json.JSONArray().put(image).toString(), null, app.voiceTraceFor(voice.id))
         }
     }
 

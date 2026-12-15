@@ -19,7 +19,7 @@ internal class DoubaoStreamingCapture(
     private val active: () -> Boolean,
     private val credential: () -> String,
     private val partial: (CaptureOwner, String, String) -> Unit,
-    private val final: (CaptureOwner, CapturePurpose, String, String) -> Unit,
+    private val final: (CaptureOwner, CapturePurpose, String, String, String, String?) -> Unit,
     private val error: (CaptureOwner, String, String) -> Unit
 ) : StreamingCapture {
 
@@ -45,12 +45,12 @@ internal class DoubaoStreamingCapture(
         }
     }
 
-    override fun finish(captureId: String) {
+    override fun finish(captureId: String, submissionId: String, traceId: String?) {
         val session = sessions.remove(captureId) ?: return
         try {
             val text = session.listen.finish()
             if (text.isBlank()) error(session.owner, captureId, "没有识别到文字")
-            else final(session.owner, session.purpose, captureId, text)
+            else final(session.owner, session.purpose, captureId, submissionId, text, traceId)
         } catch (failure: Throwable) {
             error(session.owner, captureId, failure.message ?: "实时语音识别失败")
         }

@@ -22,6 +22,7 @@ class StreamingCaptureRoutingTest {
 
     private class FakeStreaming(val wav: ByteArray) : StreamingCapture {
         val calls = mutableListOf<String>()
+        val finishes = mutableListOf<Triple<String, String, String?>>()
         var on = true
         override fun enabled() = on
         override fun open(ownerId: String, owner: CaptureOwner, captureId: String, purpose: CapturePurpose): CaptureRecording {
@@ -31,7 +32,10 @@ class StreamingCaptureRoutingTest {
                 override fun release() = wav
             }
         }
-        override fun finish(captureId: String) { calls += "finish" }
+        override fun finish(captureId: String, submissionId: String, traceId: String?) {
+            calls += "finish"
+            finishes += Triple(captureId, submissionId, traceId)
+        }
         override fun cancel(captureId: String) { calls += "cancel" }
         override fun releaseOwner(owner: String) { calls += "releaseOwner" }
     }
@@ -96,6 +100,52 @@ class StreamingCaptureRoutingTest {
             assertEquals(2, ordinaryOpened)
             assertEquals(2, submissions.size)
             assertEquals(setOf(CapturePurpose.Chat, CapturePurpose.Dictation), submissions.map { it.purpose }.toSet())
+        }
+    }
+
+    @Test
+    fun submissionKeepsTheOriginalIdAndHostKnownCaptureTrace() {
+        val root = java.nio.file.Files.createTempDirectory("capture-link").toFile()
+        val log = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(root, "fixture")
+        val streaming = FakeStreaming(wav())
+        val worker = java.util.concurrent.Executor { it.run() }
+        try {
+            CaptureCoordinator(
+                openHost = {
+                    object : CaptureRecording {
+                        override fun awaitReady() = true
+                        override fun release() = wav()
+                    }
+                }, submit = {}, worker = worker, diagnostics = { log }, streaming = streaming
+            ).use { coordinator ->
+                fun id() = UUID.randomUUID().toString()
+                val owner = coordinator.register(JSONObject().put("protocol",2).put("ownerId",id()).put("kind","Pet"))
+                var sequence = 0
+                fun command(action: String, captureId: String) = JSONObject()
+                    .put("ownerId",owner.getString("ownerId")).put("token",owner.getString("token"))
+                    .put("epoch",owner.getString("epoch")).put("action",action)
+                    .put("captureId",captureId).put("sequence",++sequence).put("commandId",id())
+                val captureId = id()
+                coordinator.command(command("Begin",captureId).put("source","HostMicrophone").put("purpose","Chat"))
+                coordinator.command(command("PrepareSend",captureId))
+                val committed = coordinator.command(command("CommitSend",captureId)).getJSONObject("capture")
+                val submission = committed.getString("submissionId")
+                val expectedTrace = "capture-${coordinator.epoch}-$captureId"
+                val finished = streaming.finishes.single()
+                assertEquals(captureId, finished.first)
+                assertEquals(submission, finished.second)
+                assertEquals(expectedTrace, finished.third)
+                assertEquals(expectedTrace, coordinator.submissionTrace(submission))
+                val events = log.readTrace(expectedTrace)
+                val bound = (0 until events.length()).map(events::getJSONObject)
+                    .single { it.getString("eventType") == "capture.bound" }
+                val data = JSONObject(log.readEvidence(bound.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+                assertEquals(captureId, data.getString("captureId"))
+                assertEquals(submission, data.getString("submissionId"))
+            }
+        } finally {
+            log.close()
+            root.deleteRecursively()
         }
     }
 

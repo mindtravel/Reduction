@@ -216,6 +216,7 @@ class Conversation(
                 if (result == VoiceSaveResult.ALREADY_SAVED) {
                     submissionObservation?.finish("duplicate", "already_saved", JSONObject().put("receiptResult", result.name)
                         .put("messageId", voice.messageId).put("submissionSignature", voice.signature))
+                    emitter.onUserMessageAccepted(voice.id, voice.messageId)
                     refreshVoiceHistory()
                     return true
                 }
@@ -224,6 +225,7 @@ class Conversation(
             }
             dropOldImageBuffers()
             runCatching { onChange() }
+            emitter.onUserMessageAccepted(voice.id, voice.messageId)
         }
         journal?.begin(id)
         journal?.message(id, "user", lineId, shown.trim().ifEmpty { text })
@@ -395,15 +397,17 @@ class Conversation(
      * What the user typed together with pictures picked, photographed or pasted. [picturesJson]
      * is a list of {name, mediaType, base64}. The words kept say that pictures came along.
      */
-    @Synchronized
-    fun submitVoice(id: String, text: String, pictures: String): Boolean = submitVoice(id,text,pictures,null)
+    fun submitVoice(id: String, text: String, pictures: String): Boolean = submitVoice(id,text,pictures,null,null)
 
-    @Synchronized fun submitVoice(id: String, text: String, pictures: String, skill: TurnSkill?): Boolean {
+    fun submitVoice(id: String, text: String, pictures: String, skill: TurnSkill?): Boolean = submitVoice(id,text,pictures,skill,null)
+
+    @Synchronized fun submitVoice(id: String, text: String, pictures: String, skill: TurnSkill?, voiceTraceId: String?): Boolean {
         val originId = runCatching { HistoryRepository.VoiceSubmission(id, "0".repeat(64)).messageId }
             .getOrElse { "submission-" + UUID.randomUUID() }
         val validation = diagnostics.submission(originId, id, "voice", text, pictures,
             diagnosticPages.values.any { it } && diagnosticUiSubscribed(),
-            runCatching { settingsRepository.load().autoSpeak }.getOrDefault(false), id)
+            runCatching { settingsRepository.load().autoSpeak }.getOrDefault(false), id,
+            voiceTraceId?.takeIf(String::isNotBlank)?.let { ConversationDiagnostics.VoiceLink(id, it) })
         val allowed = try { skill?.authorized?.invoke() != false }
             catch (error: Exception) { validation.finish("rejected", "authorization_check_failed", error = error); throw error }
         if (!allowed) { validation.finish("rejected", "authorization_changed"); return false }
@@ -416,6 +420,7 @@ class Conversation(
         if (previous == VoiceSaveResult.ALREADY_SAVED) {
             validation.finish("duplicate", "already_saved", JSONObject().put("receiptResult", previous.name)
                 .put("messageId", submission.messageId).put("submissionSignature", submission.signature))
+            emitter.onUserMessageAccepted(id, submission.messageId)
             refreshVoiceHistory()
             return true
         }

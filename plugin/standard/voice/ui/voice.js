@@ -134,10 +134,6 @@ export function onMicCancel() {
 }
 
 export function startRecording() {
-  if (state.busy) {
-    ui.toast('请等待当前回复完成');
-    return;
-  }
   const realtime = document.documentElement.dataset.realtimeVoice === 'true';
   const streaming = !realtime && document.documentElement.dataset.voiceService === 'doubao';
   if ((realtime || streaming) && state.pictures?.length) {

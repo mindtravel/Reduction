@@ -263,6 +263,51 @@ try {
   evidence.outboxTrace.push({event:'DR05',state:'Pending'});
   evidence.checks.push('Only host-confirmed metadata is compacted during the next atomic business save');
   assert.deepEqual(page.previewErrors,[]);
+  const voicePage=await preview.newPage();
+  await voicePage.setViewport({width:1050,height:780});
+  await voicePage.evaluateOnNewDocument(installHost,{seed:[],settings:previewSettings()});
+  await voicePage.goto(preview.origin+'/?capture=1',{waitUntil:'load'});
+  await voicePage.waitForFunction(()=>window.diagnosticFixture.historyReads>0);
+  const voiceBefore=await voicePage.evaluate(async()=>{
+    const fixture=window.diagnosticFixture;
+    const initial=fixture.renders.length;
+    window.Native.onUserMessageEcho('voice-sub-1','口述的一句话');
+    const optimistic={rows:[...document.querySelectorAll('.msg-row.user .bubble')].map(node=>node.textContent),
+      renders:fixture.renders.length-initial};
+    window.Native.onUserMessageAccepted('voice-sub-1','voice-persisted');
+    const accepted={rows:[...document.querySelectorAll('.msg-row.user .bubble')].map(node=>node.textContent),
+      ids:(await import('/js/core/state.js')).state.messages.filter(row=>row.role==='user').map(row=>row.id),
+      renders:fixture.renders.length-initial};
+    return {initial,optimistic,accepted};
+  });
+  assert.deepEqual(voiceBefore.optimistic.rows,['口述的一句话']);
+  assert.equal(voiceBefore.optimistic.renders,0,'an optimistic voice bubble without host metadata is not acknowledged');
+  assert.deepEqual(voiceBefore.accepted,{rows:['口述的一句话'],ids:['voice-persisted'],renders:0});
+  await voicePage.evaluate(async()=>{
+    const fixture=window.diagnosticFixture;
+    const content='口述的一句话';
+    const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(content)))]
+      .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+    fixture.history=[{id:'voice-persisted',at:1,role:'user',content,
+      diagnostic:{conversationId:'conversation-1',originMessageId:'voice-persisted',contentDigest:digest}}];
+    window.Native.onHistoryChanged();
+  });
+  await voicePage.waitForFunction(()=>window.diagnosticFixture.renders.filter(row=>row.messageId==='voice-persisted').length===1);
+  await voicePage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const voiceAfter=await voicePage.evaluate(async()=>({
+    rows:[...document.querySelectorAll('.msg-row.user .bubble')].map(node=>node.textContent),
+    ids:[...(await import('/js/core/state.js')).state.messages.filter(row=>row.role==='user').map(row=>row.id)],
+    renders:window.diagnosticFixture.renders.filter(row=>row.messageId==='voice-persisted').map(row=>
+      ({conversationId:row.conversationId,originMessageId:row.originMessageId}))
+  }));
+  assert.deepEqual(voiceAfter.rows,['口述的一句话']);
+  assert.deepEqual(voiceAfter.ids,['voice-persisted']);
+  assert.deepEqual(voiceAfter.renders,[{conversationId:'conversation-1',originMessageId:'voice-persisted'}],
+    'reconnect history binds the same voice bubble once and acknowledges only the persisted message');
+  assert.deepEqual(voicePage.previewErrors,[]);
+  await voicePage.close();
+  evidence.voiceEcho=voiceBefore;evidence.voiceRendered=voiceAfter;
+  evidence.checks.push('A local voice bubble is not acknowledged until bound to the same persisted host message, then acknowledged once');
   evidence.imageChecks=[];
   for(const kind of ['attachment','markdown','html']){
     const result=await checkHistoryImages({directory:process.argv[2],kind});

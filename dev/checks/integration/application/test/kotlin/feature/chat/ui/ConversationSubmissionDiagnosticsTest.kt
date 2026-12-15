@@ -148,8 +148,42 @@ class ConversationSubmissionDiagnosticsTest {
         }
     }
 
+    @Test fun voiceSubmissionUsesHostCaptureLinkWithoutCorrelationScan() {
+        fixture().use { f ->
+            f.log.ioStats.reset()
+            val id = "voice-link-1"
+            assertTrue(f.conversation.submitVoice(id, "语音原话", "[]", null, "capture-fixture-trace"))
+            val messageId = HistoryRepository.VoiceSubmission(id, "0".repeat(64)).messageId
+            assertEquals(0, f.log.ioStats.findTracesCalls)
+            assertEquals(0, f.log.ioStats.traceRootListings)
+            assertEquals(setOf(messageId), f.log.ioStats.listedTraceIds)
+            assertEquals(0, f.log.ioStats.filesInspected)
+            val events = f.log.readTrace(f.log.traceIds().first())
+            val start = (0 until events.length()).map(events::getJSONObject)
+                .single { it.getString("eventType") == "trace.started" }
+            val links = start.getJSONArray("links")
+            val voice = (0 until links.length()).map(links::getJSONObject)
+                .single { it.getString("relation") == "voice_input" }
+            assertEquals("capture-fixture-trace", voice.getString("traceId"))
+            assertEquals(id, voice.getString("submissionId"))
+            val accepted = f.events.filterIsInstance<NativeEvent.UserMessageAccepted>()
+            assertEquals(1, accepted.size)
+            assertEquals(id, accepted.single().submissionId)
+            assertEquals(HistoryRepository.VoiceSubmission(id, "0".repeat(64)).messageId, accepted.single().messageId)
+
+            f.log.ioStats.reset()
+            assertTrue(f.conversation.submit("普通文字消息"))
+            assertEquals(0, f.log.ioStats.findTracesCalls)
+            assertEquals(0, f.log.ioStats.traceRootListings)
+            assertEquals(1, f.log.ioStats.listedTraceIds.size)
+            assertTrue(f.log.ioStats.listedTraceIds.single() != messageId)
+            assertEquals(0, f.log.ioStats.filesInspected)
+        }
+    }
+
     private class Fixture(val root: File, val store: PersonalStore, val log: DiagnosticLog, val history: HistoryRepository,
-                          val conversation: Conversation, val calls: AtomicInteger, val replies: LinkedBlockingQueue<String>) : AutoCloseable {
+                          val conversation: Conversation, val calls: AtomicInteger, val replies: LinkedBlockingQueue<String>,
+                          val events: MutableList<NativeEvent>) : AutoCloseable {
         fun rows(): List<Pair<JSONObject, JSONObject>> = log.traceIds().flatMap { trace ->
             val events = log.readTrace(trace)
             (0 until events.length()).map { index -> val event = events.getJSONObject(index)
@@ -165,7 +199,8 @@ class ConversationSubmissionDiagnosticsTest {
             value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "deepseek",
                 apis = value.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
                     "https://fixture.invalid/v1", "fixture-model", "fixture-key"))))) })
-        val emitter = TestEventSink()
+        val events = mutableListOf<NativeEvent>()
+        val emitter = TestEventSink(events)
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val audio = object : AudioGateway {
             override fun transcribe(apiKey: String, wav: ByteArray): String = error("No transcription expected")
@@ -188,6 +223,6 @@ class ConversationSubmissionDiagnosticsTest {
         }
         val controller = ChatController(settings, engine, speech = speech, say = {}, emitter = emitter, scope = scope)
         val conversation = Conversation(settings, history, CardRepository(store, File(root, "card-cache")), com.mindtravel.reduction.plugin.skill.PromptPack, controller, emitter, { "2026-11-28" })
-        return Fixture(root, store, log, history, conversation, calls, replies)
+        return Fixture(root, store, log, history, conversation, calls, replies, events)
     }
 }
