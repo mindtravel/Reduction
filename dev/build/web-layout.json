@@ -180,6 +180,10 @@
       "source": "plugin/standard/cards/ui/card-conflict.js"
     },
     {
+      "url": "js/features/cards/card-host-sync.js",
+      "source": "plugin/standard/cards/ui/card-host-sync.js"
+    },
+    {
       "url": "js/features/cards/card-lifecycle.js",
       "source": "plugin/standard/cards/ui/card-lifecycle.js"
     },

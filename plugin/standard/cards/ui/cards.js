@@ -15,7 +15,8 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { createCardConflict } from './card-conflict.js';
-import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, cardWriteQueue, runCardWrite, undoCardChange, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, markAllCardsStale, forgetCardSnapshot, needsCardDisplay, decodeCardChanges } from './card-write.js';
+import { createCardHostSync } from './card-host-sync.js';
+import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, cardWriteQueue, runCardWrite, undoCardChange, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, forgetCardSnapshot, needsCardDisplay } from './card-write.js';
 import { cardWriteSucceeded } from './card-write-contract.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
@@ -1069,114 +1070,14 @@ export function loadCards() {
   renderList();
 }
 
-/** Refreshes the list and the card already being read. */
-let changeFrame = 0;
-const pendingChanges = new Map();
-const frameChanges = new Set();
-let syncScheduled = false;
-let syncing = false;
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') onChanged();
+const hostSync = createCardHostSync({
+  load, exists, syncCardShortcuts, syncCardExportFormats, syncFloatingCard, syncMemoView,
+  markListDirty: () => { listDirty = true; },
+  getCardWorkspace: () => cardWorkspace,
+  workspaceDialog, pageMode, planCard: PLAN_CARD,
+  refreshWorkspace, refreshOpenCard, refreshListIfNeeded,
 });
-
-let hiddenCardsChanged = false;
-let allPending = false;
-
-function scheduleSync() {
-  if (syncScheduled) return;
-  syncScheduled = true;
-  queueMicrotask(() => {
-    syncScheduled = false;
-    syncFromHost();
-  });
-}
-
-function syncFromHost() {
-  if (syncing || (!pendingChanges.size && !hiddenCardsChanged && !allPending)) return;
-  syncing = true;
-  try {
-    do {
-      const changes = new Map(pendingChanges);
-      pendingChanges.clear();
-      const hidden = hiddenCardsChanged;
-      hiddenCardsChanged = false;
-      const invalidate = allPending || hidden;
-      allPending = false;
-      load();
-      const open = new Set();
-      if (state.cardName && pageMode.state !== 'closed') open.add(state.cardName);
-      if (workspaceDialog.open && cardWorkspace) {
-        for (const viewName of cardWorkspace.views.keys()) open.add(viewName);
-      }
-      const affected = new Set();
-      if (invalidate) for (const name of open) affected.add(name);
-      else for (const changedName of changes.keys()) {
-        if (changedName && open.has(changedName)) affected.add(changedName);
-      }
-      for (const name of affected) {
-        if (!name || name === PLAN_CARD) continue;
-        if (!exists(name)) { forgetCardSnapshot(name); continue; }
-        const notified = invalidate ? undefined : changes.get(name);
-        const current = cardSnapshot(name);
-        if (notified !== undefined && current && !current.stale && current.revision === notified) continue;
-        const display = !(name === state.cardName && pageMode.state === 'edit');
-        fetchCardSnapshot(name, {display});
-      }
-      const workspacePlan = workspaceDialog.open && cardWorkspace?.views.has(PLAN_CARD);
-      if (changes.has(PLAN_CARD) || (state.cardName === PLAN_CARD && invalidate) || (workspacePlan && invalidate)) syncMemoView();
-      if (hidden) {
-        syncCardShortcuts();
-        syncCardExportFormats();
-        syncFloatingCard();
-        syncMemoView();
-      }
-      for (const changedName of changes.keys()) frameChanges.add(changedName);
-      if (invalidate) frameChanges.add('');
-    } while (pendingChanges.size || hiddenCardsChanged || allPending);
-  } finally {
-    syncing = false;
-  }
-}
-
-export function onChanged(payload = '') {
-  let decoded;
-  try { decoded = decodeCardChanges(payload); }
-  catch { decoded = {all: true, revisions: new Map()}; }
-  if (decoded.all) {
-    markAllCardsStale();
-    allPending = true;
-    frameChanges.add('');
-  } else {
-    for (const [id, revision] of decoded.revisions) {
-      const current = cardSnapshot(id);
-      if (current && current.revision !== revision) current.stale = true;
-      pendingChanges.set(id, revision);
-      frameChanges.add(id);
-    }
-  }
-  listDirty = true;
-  // The host push owns the data: read it here, in the event, never inside the redraw frame.
-  // While the card page cannot be seen, defer that read until it is shown.
-  if (!(ui.cardPaneActive() || workspaceDialog.open || pageMode.state !== 'closed')) {
-    hiddenCardsChanged = true;
-    pendingChanges.clear();
-    allPending = false;
-    frameChanges.clear();
-    return;
-  }
-  scheduleSync();
-  if (changeFrame) return;
-  changeFrame = requestAnimationFrame(() => {
-    changeFrame = 0;
-    const changed = new Set(frameChanges);
-    frameChanges.clear();
-    const currentChanged = changed.has('') || changed.has(state.cardName);
-    if (workspaceDialog.open) refreshWorkspace(changed);
-    if (pageMode.state === 'closed') {
-      if (ui.cardPaneActive()) refreshListIfNeeded();
-    } else if (currentChanged) refreshOpenCard();
-  });
-}
+export const onChanged = hostSync.onChanged;
 
 function refreshOpenCard() {
   if (pageMode.state === 'edit' && !exists(state.cardName) && !hasUnsavedCardDraft()) {
@@ -1304,7 +1205,7 @@ export function openDocument(reference, options = {}) {
     window.dispatchEvent(new Event('open-staff-directory'));
     return true;
   }
-  if (hiddenCardsChanged) { syncFromHost(); listDirty = false; }
+  if (hostSync.hiddenChanged()) { hostSync.syncFromHost(); listDirty = false; }
   if (listDirty || !exists(name)) load();
   if (!exists(name)) {
     const matches = state.cards.filter(card => card.name === name);
@@ -1646,8 +1547,8 @@ export function isOpen() {
 
 /** The page under the tabs changed: the open card shows only on the cards page, and waits there meanwhile. */
 export function onPage() {
-  if (hiddenCardsChanged) {
-    syncFromHost();
+  if (hostSync.hiddenChanged()) {
+    hostSync.syncFromHost();
     listDirty = false;
     renderList();
   }
@@ -1656,8 +1557,8 @@ export function onPage() {
 
 /** The computer opened or folded the cards pane beside the conversation. */
 export function onPanesChanged(layout) {
-  if (hiddenCardsChanged) {
-    syncFromHost();
+  if (hostSync.hiddenChanged()) {
+    hostSync.syncFromHost();
     listDirty = false;
     renderList();
   }
