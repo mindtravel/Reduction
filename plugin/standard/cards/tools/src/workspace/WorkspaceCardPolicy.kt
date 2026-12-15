@@ -155,6 +155,10 @@ class WorkspaceCardPolicy(
                 throw ToolProblem("permission", "按名授权的工作区不能列出整个卡库")
             return null
         }
+        if (!action.needsTarget) {
+            if (!enabled(CardEffect.READ)) throw ToolProblem("permission", "工作区没有对该卡执行此动作的权限")
+            return null
+        }
         requireCard(CardEffect.READ, name)
         requireCard(action.effect, name)
         if (action == CardAction.RENAME) requireCard(CardEffect.EDIT, op.getString("rename"))

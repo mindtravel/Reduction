@@ -225,7 +225,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
             val action = CardAction.decode(op)
             if (action == CardAction.RENAME || action == CardAction.DELETE) throw ToolProblem("invalid_arguments","请使用 card.move 或 card.delete 与 lifecycleRevision")
             val raw = args.optString("card")
-            val source = if (raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
+            val source = if (!action.needsTarget || raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
             policy.check(args,source)
             return
         }
