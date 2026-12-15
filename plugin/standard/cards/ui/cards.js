@@ -649,6 +649,7 @@ let editNoticeCleanup = null;
 
 function cleanPointerText(element, limit = 4000) {
   if (!element) return '';
+  if (typeof element.cloneNode !== 'function') return String(element.textContent || '').replace(/\s+/gu, ' ').trim().slice(0, limit);
   const copy = element.cloneNode(true);
   copy.querySelectorAll('[data-card-copy],button,input,select,textarea,.card-copy,.card-source-head,.card-text-format,.slide-bar,.pdf-options,.pdf-status').forEach(node => node.remove());
   return String(copy.textContent || '').replace(/\s+/gu, ' ').trim().slice(0, limit);
