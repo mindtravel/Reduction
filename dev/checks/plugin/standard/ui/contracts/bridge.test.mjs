@@ -1,7 +1,7 @@
 import {importSource} from '../../../../support/browser/source-modules.mjs';
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-const { callBridge } = await importSource('js/core/bridge.js');
+const { callBridge, callBridgeAsync } = await importSource('js/core/bridge.js');
 
 afterEach(() => {
   delete globalThis.window;
@@ -44,3 +44,21 @@ for (const host of ['Android', 'Windows', 'WSL']) {
     assert.throws(() => callBridge('speak', 'id', '你好'), /Invalid result/);
   });
 }
+
+test('callBridgeAsync accepts Android synchronous booleans and desktop pending promises', async () => {
+  const args = JSON.stringify({messageId:'m1'});
+  globalThis.window = { Android: { acknowledgeChatRender: value => value === args } };
+  globalThis.document = { documentElement: { classList: { contains: () => false } } };
+  assert.equal(await callBridgeAsync('acknowledgeChatRender', args), true);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  globalThis.window = { Android: { acknowledgeChatRender: () => pending } };
+  let settled = false;
+  const result = callBridgeAsync('acknowledgeChatRender', args).then(value => { settled = true; return value; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, false);
+  release(true);
+  assert.equal(await result, true);
+  globalThis.window = { Android: { acknowledgeChatRender: async () => 'true' } };
+  await assert.rejects(callBridgeAsync('acknowledgeChatRender', args), /Invalid result/);
+});
