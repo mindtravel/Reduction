@@ -33,7 +33,7 @@ report_metadata_holders() {
     [ -r "$path" ] || return 1
     while read -r kind pid rest || [ -n "${kind:-}" ]; do
         case "$kind" in
-            exclusive|exclusive-waiting|shared|slot) ;;
+            exclusive|exclusive-waiting|slot) ;;
             *) continue ;;
         esac
         [ -n "${pid:-}" ] || continue
