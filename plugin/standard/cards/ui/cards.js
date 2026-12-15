@@ -15,7 +15,8 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { planMerge } from './merge.js';
-import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue, runCardWrite, undoCardChange } from './card-write.js';
+import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, readEditorSnapshot, cardWriteQueue, runCardWrite, undoCardChange } from './card-write.js';
+import { cardWriteSucceeded } from './card-write-contract.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -619,22 +620,59 @@ function mountReadingBlocks(doc, target, pdfComparison) {
     comparison: pdfComparison,
     editNotes: launchPdf,
     save: writable() ? ({group, reference, index}, ref, details, pages) => {
-      if (state.cardName !== name || !writable()) throw Error('卡片已切换或锁定');
-      if (!editing()) editCard();
-      if (!editing()) throw Error('卡片不可编辑');
-      htmlEditor.updateReadOnlyBlock(source => {
-        const container = group
-          ? [...source.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === group)
-          : [...source.querySelectorAll('img[data-asset]')].filter(el => el.dataset.asset?.slice(2) === reference)[index]?.parentElement;
+      const containerIn = source => group
+        ? [...source.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === group)
+        : [...source.querySelectorAll('img[data-asset]')].filter(el => el.dataset.asset?.slice(2) === reference)[index]?.parentElement;
+      const checkContainer = container => {
         if (!container || (group && ![...container.querySelectorAll('a[data-asset]')].some(a => a.dataset.asset?.slice(2) === ref)))
           throw Error('原 PDF 已从卡片移除');
-        if ([...container.children].some(el => el.dataset.pdfTranslation === ref)) throw Error('此版本已有译文，请重新打开');
-        const translated = source.documentElement.outerHTML.length + details.outerHTML.length > 55000
-          ? storeTranslationParts(source, ref, pages) : details;
-        container.append(source.importNode(translated,true));
-      });
-      autoSave();
-      if (localStorage.getItem(draftKey())) throw Error('译文已保存在本机草稿，请核对卡片保存状态');
+      };
+      if (editing() && state.cardName === name) {
+        const current = new DOMParser().parseFromString(sourcePane.value, 'text/html');
+        const existing = containerIn(current);
+        checkContainer(existing);
+        if ([...existing.children].some(el => el.dataset.pdfTranslation === ref)) return true;
+        htmlEditor.updateReadOnlyBlock(source => {
+          const container = containerIn(source);
+          checkContainer(container);
+          const translated = source.documentElement.outerHTML.length + details.outerHTML.length > 55000
+            ? storeTranslationParts(source, ref, pages) : details;
+          container.append(source.importNode(translated, true));
+        });
+        autoSave();
+        if (localStorage.getItem(draftKey())) throw Error('译文已保存在本机草稿，请核对卡片保存状态');
+        return true;
+      }
+      const card = state.cards.find(item => item.id === name);
+      if (!card || card.locked) throw Error('卡片已切换或锁定');
+      const key = 'pdf-translation:' + name + ':' + ref;
+      const pending = pendingCardWrite(key);
+      const snapshot = readEditorSnapshot(name);
+      let content;
+      if (pending) content = pending.content;
+      else {
+        if (!snapshot?.revision) throw Error('未能读取卡片当前版本');
+        const base = snapshot.content ?? state.cardTexts[name] ??
+          String(callBridge('readCardForPhone', name) || callBridge('readCard', name) || '');
+        const source = new DOMParser().parseFromString(base, 'text/html');
+        const container = containerIn(source);
+        checkContainer(container);
+        if ([...container.children].some(el => el.dataset.pdfTranslation === ref)) return true;
+        const translated = base.length + details.outerHTML.length > 55000
+          ? storeTranslationParts(source, ref, pages) : source.importNode(details, true);
+        container.append(translated);
+        content = '<!doctype html>\n' + source.documentElement.outerHTML;
+      }
+      const scope = pending?.scope ?? snapshot.scope;
+      const result = runCardWrite(key, pending ? null : {action: 'save', cardId: name, revision: snapshot.revision, content}, scope);
+      if (result.status === 'unavailable' || result.status === 'pending' || result.status === 'storage_error' || result.status === 'scope_changed')
+        throw Error('译文暂未写入卡片');
+      forgetCardWrite(key, result.request);
+      if (!cardWriteSucceeded('save', result.status)) throw Error('卡片版本或位置已变化，译文未写入');
+      const saved = result.request?.content ?? content;
+      state.cardTexts[name] = saved;
+      settleAttachments([saved], result.attachmentIds ?? [], scope);
+      return true;
     } : null
   });
 }
@@ -1962,15 +2000,6 @@ export function toggleFloat() {
   render();
 }
 
-/** Draws the pages of the PDF kept as [id] and has the app keep each as a picture. Returns how many. */
-async function keepPages(id, data, progress) {
-  const { drawPages } = await import('../../core/pdf.js');
-  return drawPages(data, (page, jpeg, count) => {
-    if (callBridge('saveCardPage', id, page, jpeg) !== true) throw new Error('第 ' + page + ' 页存不下');
-    if (progress) progress(page, count);
-  });
-}
-
 /** Insert files in selection order. A drop position indexes the authored body, including on a new card. */
 export async function attachMedia(event) {
   const files = [...(event.target.files || [])];
@@ -2031,11 +2060,6 @@ async function attachFiles(files, position) {
       sourcePane.value = inserted.source;
       recordInput();
       ui.toast('已插入 ' + file.name);
-      if (inserted.pdf) {
-        void keepPages(component.id, bytes).catch(() => {
-          if (active()) ui.toast('PDF 原件已保存，部分缩略图未生成');
-        });
-      }
     } catch (error) {
       ui.toast('放不进去：' + (error?.message || '读不了这个文件'));
     }

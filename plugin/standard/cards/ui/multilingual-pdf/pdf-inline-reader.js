@@ -6,6 +6,68 @@ import { readLayout, saveLayout } from './pdf-layout-blocks.js';
 import { drawChinese, translateDocument } from './pdf-page-translation.js';
 import { parallelStyle } from './pdf-parallel-view.js';
 
+const translationJobs = new Map();
+
+function notifyJob(job) {
+  for (const listener of [...job.listeners]) listener(job);
+}
+
+async function runTranslation(job) {
+  let loaded;
+  try {
+    const path = cardMediaPath('a_' + job.reference, 'pdf');
+    if (!path) throw Error('PDF 附件引用无效');
+    const response = await fetch(path);
+    if (!response.ok) throw Error('当前设备缺少附件');
+    loaded = await openPdf(await response.arrayBuffer());
+    await translateDocument(loaded, (page, count) => {
+      job.progress = {page, count};
+      notifyJob(job);
+    }, job.controller.signal, job.pages);
+    if (job.controller.signal.aborted) return;
+    let persisted = false;
+    for (const saver of [...job.savers]) {
+      if (saver(job.reference, job.pages) !== false) persisted = true;
+    }
+    job.persisted = persisted;
+    job.running = false;
+    job.done = true;
+    job.progress = null;
+    job.error = null;
+    notifyJob(job);
+    translationJobs.delete(job.reference);
+  } catch (error) {
+    job.running = false;
+    job.progress = null;
+    if (job.controller.signal.aborted) {
+      job.error = null;
+      job.stopped = true;
+      job.done = false;
+      if (translationJobs.get(job.reference) === job) translationJobs.delete(job.reference);
+    } else {
+      job.error = error;
+    }
+    notifyJob(job);
+  } finally {
+    await loaded?.destroy().catch(() => {});
+  }
+}
+
+function startTranslation(job, saver) {
+  if (saver) job.savers.add(saver);
+  if (!job.running) {
+    job.running = true;
+    job.done = false;
+    job.stopped = false;
+    job.error = null;
+    job.progress = null;
+    job.controller = new AbortController();
+    notifyJob(job);
+    void runTranslation(job);
+  }
+  return job;
+}
+
 const readerStyle = `
 .card-inline-pdf { container-type:inline-size; position:relative; margin:0; }
 .card-inline-pdf[hidden], [data-pdf-parallel][hidden] { display:none; }
@@ -97,7 +159,7 @@ function mountReader(doc, anchor, editions, options) {
   picker.hidden=editions.length===1;
   title.textContent=anchor.matches('img') ? anchor.alt||'PDF' : authoredText(anchor.querySelector(':scope > h3'))||'PDF';
   const container=anchor.matches('img')?anchor.parentElement:anchor;
-  const saved=new Map(), layouts=new Map(), partial=new Map();
+  const saved=new Map(), layouts=new Map();
   scroll.title='Alt + ↑ / ↓ 逐像素滚动';
   for(const details of container.querySelectorAll(':scope > details[data-pdf-translation]')){
     const links=[...details.querySelectorAll(':scope > a[data-asset]')];
@@ -122,7 +184,7 @@ function mountReader(doc, anchor, editions, options) {
   actions.append(picker,original,chinese);
   if(notesButton)actions.append(notesButton);
   optionsMenu.append(more,actions);header.append(optionsMenu);
-  let pdf, sequence=0, translation, currentPage=1, translated=false;
+  let pdf, sequence=0, jobListener=null, currentPage=1, translated=false;
   const active=new Map(), slots=[];
   const viewKeys = ['compare','original','chinese'];
   const labels = ['对照','原文','中文'];
@@ -149,8 +211,9 @@ function mountReader(doc, anchor, editions, options) {
     repaint();
   };
   function flags(){
+    const runningJob=translationJobs.get(picker.value);
     original.setAttribute('aria-pressed',String(!translated));chinese.setAttribute('aria-pressed',String(translated));
-    chinese.textContent=translation?'停止翻译':saved.has(picker.value)?'中文':'翻译为中文';
+    chinese.textContent=runningJob?.running?'停止翻译':saved.has(picker.value)?'中文':'翻译为中文';
     chinese.disabled=!pdf;original.disabled=!pdf;
     const mode=pairedFiles ? (picker.value===spread.ref?'compare':picker.value===overlay.ref?'chinese':'original') :
       facing?'compare':translated?'chinese':'original';
@@ -230,8 +293,35 @@ function mountReader(doc, anchor, editions, options) {
   }
   window.addEventListener('resize',screenZoomChanged);
   window.visualViewport?.addEventListener('resize',screenZoomChanged);
+  function updateFromJob(job){
+    const ref=job.reference;
+    if(ref!==picker.value)return;
+    if(job.running){
+      status.textContent=job.progress?'正在翻译第 '+job.progress.page+' / '+job.progress.count+' 页…':'正在翻译…';
+    }else if(job.stopped){
+      status.textContent='已停止翻译';
+    }else if(job.error){
+      status.textContent='翻译失败：'+job.error.message;
+    }else if(job.done){
+      saved.set(ref,job.pages);translated=true;
+      const skipped=job.pages.filter(blocks=>!blocks.length).length;
+      status.textContent=(job.persisted?'中文译文已写入卡片':'中文译文仅在本次阅读中显示')+(skipped?'；'+skipped+' 页显示原页':'');
+      repaint();
+    }
+    flags();
+  }
+  function watchJob(job){
+    unwatchJob();
+    const listener=()=>updateFromJob(job);
+    job.listeners.add(listener);
+    jobListener=()=>job.listeners.delete(listener);
+    updateFromJob(job);
+  }
+  function unwatchJob(){
+    if(jobListener){jobListener();jobListener=null;}
+  }
   function clear(){
-    translation?.abort();translation=null;
+    unwatchJob();
     for(const slot of slots)release(slot);
     slots.length=0;scroll.replaceChildren();void pdf?.destroy();pdf=null;
   }
@@ -273,6 +363,8 @@ function mountReader(doc, anchor, editions, options) {
       previous.disabled=currentPage===1;next.disabled=currentPage===pdf.numPages;
       total.textContent='/ '+pdf.numPages;status.textContent=layoutProblem;
       repaint();
+      const runningJob=translationJobs.get(ref);
+      if(runningJob?.running)watchJob(runningJob);
       if(options.compare && turn===1 && !translated && !layoutProblem)views[0].click();
     }catch(e){if(turn===sequence)status.textContent='PDF 打开失败：'+e.message;}
   }
@@ -289,22 +381,21 @@ function mountReader(doc, anchor, editions, options) {
   number.onchange=()=>jump(number.value);
   previous.onclick=()=>jump(currentPage-1);next.onclick=()=>jump(currentPage+1);
   original.onclick=()=>{facing=false;translated=false;repaint();};
-  chinese.onclick=async()=>{
-    if(translation){translation.abort();return;}
-    const ref=picker.value,turn=sequence;
+  chinese.onclick=()=>{
+    const ref=picker.value;
+    const runningJob=translationJobs.get(ref);
+    if(runningJob?.running){runningJob.controller?.abort();return;}
     if(saved.has(ref)){translated=true;repaint();return;}
-    const control=new AbortController();translation=control;flags();
-    try{
-      if(!partial.has(ref))partial.set(ref,[]);
-      const pages=await translateDocument(pdf,(n,count)=>{status.textContent='正在翻译第 '+n+' / '+count+' 页…';},control.signal,partial.get(ref));
-      control.signal.throwIfAborted();if(turn!==sequence)return;
-      const updated=saveLayout(doc,ref,pages);
-      if(save) save(ref,updated,pages);
-      partial.delete(ref);
-      const skipped=pages.filter(blocks=>!blocks.length).length;
-      saved.set(ref,pages);translated=true;status.textContent=(save?'中文译文已写入卡片':'中文译文仅在本次阅读中显示')+(skipped?'；'+skipped+' 页显示原页':'');repaint();
-    }catch(e){if(turn===sequence)status.textContent=control.signal.aborted?'已停止翻译':'翻译失败：'+e.message;}
-    finally{if(turn===sequence){translation=null;flags();}}
+    let job=translationJobs.get(ref);
+    if(!job){
+      job={reference:ref,pages:[],controller:null,running:false,done:false,stopped:false,error:null,
+        progress:null,persisted:false,savers:new Set(),listeners:new Set()};
+      translationJobs.set(ref,job);
+    }
+    watchJob(job);
+    const saver=save?((reference,pages)=>save(reference,saveLayout(doc,reference,pages),pages)):null;
+    startTranslation(job,saver);
+    flags();
   };
   for(const button of views)button.onclick=()=>{
     const mode=button.dataset.pdfMode;
@@ -316,7 +407,7 @@ function mountReader(doc, anchor, editions, options) {
     if(mode==='original')original.click();
     else {
       facing=mode==='compare';
-      if(translation)flags();
+      if(translationJobs.get(picker.value)?.running)flags();
       else chinese.click();
     }
   };
