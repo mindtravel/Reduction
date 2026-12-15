@@ -12,6 +12,30 @@ import java.nio.file.Files
 class CardTransactionTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun batchAndFolderDeleteNotifyTheirAffectedIdsOnce() {
+        val directory = temporary.newFolder()
+        val cards = testCards(directory)
+        val events = mutableListOf<String>()
+        cards.onChange = { events += it }
+        val first = cards.create("A", "first").value
+        val second = cards.create("B", "second").value
+        events.clear()
+        cards.batch {
+            cards.save(first, "changed first")
+            cards.save(second, "changed second")
+            cards.save(first, "changed first again")
+        }
+        assertEquals(1, events.size)
+        assertEquals(setOf(first, second), events.single().split("\n").toSet())
+
+        val folderIds = (0 until 3).map { cards.create("文件夹/$it", "body $it").value }
+        events.clear()
+        val receipt = cards.deleteFolder("文件夹", java.util.UUID.randomUUID().toString())
+        assertEquals("deleted-folder", receipt.getString("status"))
+        assertEquals(1, events.size)
+        assertEquals(folderIds.toSet(), events.single().split("\n").toSet())
+    }
+
     @Test fun saveAndSyncRejectAPurposeWriteThatWouldSplitTheCard() {
         val directory = temporary.newFolder()
         val cards = testCards(directory)

@@ -45,15 +45,80 @@ function rememberCurrentRow(event) {
   list.dataset.current = current.dataset.key;
 }
 
+const boundLists = new WeakSet();
+
+function updateFlatCards(list, cards, openDocument) {
+  const desired = new Map(cards.map(card => ['card:' + card.id, card]));
+  const existing = new Map();
+  for (const child of [...list.children]) {
+    const key = child.dataset?.key;
+    if (key && desired.has(key) && child.classList.contains('card-row') && !existing.has(key)) {
+      existing.set(key, child);
+    } else {
+      child.remove();
+    }
+  }
+  let cursor = list.firstElementChild;
+  for (const card of cards) {
+    const key = 'card:' + card.id;
+    const duplicate = cards.some(other => other.id !== card.id && other.name === card.name);
+    const text = duplicate ? card.name + ' · ' + card.id.slice(0, 8) : card.name;
+    let element = existing.get(key);
+    if (element) {
+      existing.delete(key);
+      const label = element.querySelector('.directory-label');
+      if (label && label.textContent !== text) label.textContent = text;
+      if (element.title !== text) element.title = text;
+      if (element.dataset.name !== card.id) element.dataset.name = card.id;
+      if (element.className !== 'directory-row card-row') element.className = 'directory-row card-row';
+      if (element.getAttribute('role') !== 'treeitem') element.setAttribute('role', 'treeitem');
+      if (element.getAttribute('aria-level') !== '1') element.setAttribute('aria-level', '1');
+      if (element.dataset.depth !== '0') element.dataset.depth = '0';
+      if (element.style.getPropertyValue('--indent') !== '0px') element.style.setProperty('--indent', '0px');
+      if (element.style.getPropertyValue('--type-step') !== '0px') element.style.setProperty('--type-step', '0px');
+      element.onclick = () => openDocument({kind: 'card', name: card.id});
+    } else {
+      element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'directory-row card-row';
+      element.setAttribute('role', 'treeitem');
+      element.setAttribute('aria-level', '1');
+      element.dataset.key = key;
+      element.dataset.name = card.id;
+      element.dataset.depth = '0';
+      element.style.setProperty('--indent', '0px');
+      element.style.setProperty('--type-step', '0px');
+      element.tabIndex = -1;
+      const label = document.createElement('span');
+      label.className = 'directory-label';
+      label.textContent = text;
+      element.title = text;
+      element.append(label);
+      element.onclick = () => openDocument({kind: 'card', name: card.id});
+    }
+    if (cursor === element) {
+      cursor = element.nextElementSibling;
+    } else {
+      list.insertBefore(element, cursor);
+      cursor = element.nextElementSibling;
+    }
+  }
+  for (const element of existing.values()) element.remove();
+}
+
 // The visible rows are kept in reading order, including files from mounted directories.
 /** [opened] holds the folder paths the user expanded; every other folder is drawn collapsed. */
 export function renderCardList(list, cards, shortcuts, opened, actions) {
   const { openDocument, readDirectory, openedSources, rememberFolders } = actions;
   const active = list.contains(document.activeElement);
   const oldTop = list.scrollTop;
+  if (list.getAttribute('role') !== 'tree') list.setAttribute('role', 'tree');
+  if (list.getAttribute('aria-label') !== '卡片目录') list.setAttribute('aria-label', '卡片目录');
+  const flat = shortcuts.length === 0 && cards.every(card => !card.label && !card.name.includes('/'));
+  if (flat) {
+    updateFlatCards(list, cards, openDocument);
+  } else {
   list.replaceChildren();
-  list.setAttribute('role', 'tree');
-  list.setAttribute('aria-label', '卡片目录');
 
   function baseRow(parent, label, depth, key, tag, branch) {
     const element = document.createElement(tag);
@@ -219,6 +284,7 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
   for(const {folder,label} of shortcuts) source(fragment,folder,'',label,0,'shortcut');
   draw(fragment,folderTree(cards,shortcuts.map(item=>item.folder),firstLevelFolderNames()),0);
   list.append(fragment);
+  }
   if (!list.childElementCount) {
     const empty = document.createElement('div');
     empty.className='card-empty';empty.textContent='还没有卡片。';
@@ -228,13 +294,17 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
   function rows(){return [...list.querySelectorAll('.directory-row')];}
   const remembered = rows().find(el=>el.dataset.key===list.dataset.current) || rows()[0];
   if(remembered) {
-    remembered.tabIndex = 0;
-    list.dataset.current = remembered.dataset.key;
-    if(active) remembered.focus({preventScroll:true});
+    if (remembered.tabIndex !== 0) remembered.tabIndex = 0;
+    if (list.dataset.current !== remembered.dataset.key) list.dataset.current = remembered.dataset.key;
+    if(active && document.activeElement !== remembered) remembered.focus({preventScroll:true});
   }
+  for (const row of rows()) if (row !== remembered && row.tabIndex !== -1) row.tabIndex = -1;
   list.scrollTop = oldTop;
-  list.addEventListener('focusin',rememberCurrentRow);
-  list.addEventListener('click',rememberCurrentRow,true);
+  if (!boundLists.has(list)) {
+    list.addEventListener('focusin',rememberCurrentRow);
+    list.addEventListener('click',rememberCurrentRow,true);
+    boundLists.add(list);
+  }
   list.onkeydown = event => {
     if(event.altKey||event.metaKey||event.ctrlKey||event.shiftKey||event.isComposing)return;
     const current=event.target.closest('.directory-row');

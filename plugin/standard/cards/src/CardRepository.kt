@@ -194,13 +194,21 @@ class CardRepository(
         }
     }
     override fun read(name: String): String? = generated[name]?.body ?: resolve(name)?.document
+    private data class PointerDirectory(val cardId: String, val source: String, val refs: List<String>)
+    @Volatile private var pointerDirectory: PointerDirectory? = null
+
+    @Synchronized
     override fun pointerRef(cardId: String, block: Int): String? {
         if (block <= 0 || isProgramCard(cardId)) return null
-        val source = readSnapshot(cardId)?.text ?: return null
-        return runCatching {
-            val directory = CardComponents.apply(JSONObject().put("source", CardDocument.from(source)).put("cardId", cardId))
-            directory.getJSONArray("blocks").getJSONObject(block - 1).getString("ref")
-        }.getOrNull()
+        val snapshot = readSnapshot(cardId) ?: return null
+        val cached = pointerDirectory
+        val directory = if (cached != null && cached.cardId == cardId && cached.source == snapshot.text) cached
+        else runCatching {
+            val blocks = CardComponents.apply(JSONObject().put("source", CardDocument.from(snapshot.text)).put("cardId", cardId))
+                .getJSONArray("blocks")
+            PointerDirectory(cardId, snapshot.text, List(blocks.length()) { blocks.getJSONObject(it).getString("ref") })
+        }.getOrNull()?.also { pointerDirectory = it } ?: return null
+        return directory.refs.getOrNull(block - 1)
     }
     override fun mayRead(reference: String): Boolean = findCards(reference).isNotEmpty()
     override fun readTools(checkAccess: () -> Unit): List<com.mindtravel.reduction.runtime.loading.tool.ChatTool> =
@@ -223,8 +231,10 @@ class CardRepository(
     }
 
     private fun notifyChanges(ids: Iterable<String>) {
-        pendingChanges.get()?.let { pending -> pending.addAll(ids); return }
-        ids.distinct().forEach { id -> runCatching { onChange(id) } }
+        val changed = ids.distinct()
+        pendingChanges.get()?.let { pending -> pending.addAll(changed); return }
+        if (changed.isEmpty()) return
+        runCatching { onChange(changed.joinToString("\n")) }
     }
 
     fun create(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId {
