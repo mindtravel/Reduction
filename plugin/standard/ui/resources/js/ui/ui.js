@@ -298,12 +298,17 @@ export function setPcConnection(state, detail) {
   const connected = state === 'connected';
   const connecting = ['connecting', 'checking'].includes(state);
   const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
-  els.pcPill.classList.remove('offline', 'connecting', 'online');
-  els.pcPill.classList.add(next);
+  const classes = ['offline', 'connecting', 'online'];
+  if (!els.pcPill.classList.contains(next) || classes.some(name => name !== next && els.pcPill.classList.contains(name))) {
+    els.pcPill.classList.remove(...classes);
+    els.pcPill.classList.add(next);
+  }
   const labels = {'pairing-required':'待配对', 'authorization-required':'待授权', unavailable:'不可用', stopped:'已停止'};
-  els.pcPillText.textContent = connected ? (desktop ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
-  els.pcPill.title = connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
-    detail?.message || els.pcPillText.textContent;
+  const text = connected ? (desktop ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
+  if (els.pcPillText.textContent !== text) els.pcPillText.textContent = text;
+  const title = connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
+    detail?.message || text;
+  if (els.pcPill.title !== title) els.pcPill.title = title;
   return state;
 }
 
@@ -328,7 +333,7 @@ function showSyncStatus(id, text) {
     target.dataset.syncMessage = source;
     target.textContent = source;
   }
-  target.classList.toggle('hidden', !text);
+  if (target.classList.contains('hidden') !== !text) target.classList.toggle('hidden', !text);
 }
 
 function showLibraryProgress(id, visible) {
@@ -338,16 +343,18 @@ function showLibraryProgress(id, visible) {
   const syncing = pcLibraryState === 'syncing';
   const { verifiedOriginals: verified, totalOriginals: total } = pcLibraryProgress ?? {};
   const showCount = visible && syncing && total > 0;
-  bar.classList.toggle('hidden', !visible);
-  count.classList.toggle('hidden', !showCount);
-  /** @type {HTMLElement} */ (count.lastElementChild).textContent = showCount ? verified + ' / ' + total : '';
+  if (bar.classList.contains('hidden') !== !visible) bar.classList.toggle('hidden', !visible);
+  if (count.classList.contains('hidden') !== !showCount) count.classList.toggle('hidden', !showCount);
+  const countText = showCount ? verified + ' / ' + total : '';
+  const label = /** @type {HTMLElement} */ (count.lastElementChild);
+  if (label.textContent !== countText) label.textContent = countText;
   if (visible && pcLibraryState === 'synced') {
-    bar.max = 1;
-    bar.value = 1;
+    if (bar.max !== 1) bar.max = 1;
+    if (bar.value !== 1) bar.value = 1;
   } else if (visible && syncing && verified < total) {
-    bar.max = total;
-    bar.value = verified;
-  } else {
+    if (bar.max !== total) bar.max = total;
+    if (bar.value !== verified) bar.value = verified;
+  } else if (bar.hasAttribute('value')) {
     // The fraction is unavailable before the manifest and while the final transaction commits.
     bar.removeAttribute('value');
   }
@@ -605,9 +612,9 @@ export function hideRecordingBar() {
 }
 
 export function setPcStatus(text, kind) {
-  els.pcStatus.textContent = text;
-  els.pcStatus.classList.remove('ok', 'err');
-  if (kind) els.pcStatus.classList.add(kind);
+  if (els.pcStatus.textContent !== text) els.pcStatus.textContent = text;
+  if (els.pcStatus.classList.contains('ok') !== (kind === 'ok')) els.pcStatus.classList.toggle('ok', kind === 'ok');
+  if (els.pcStatus.classList.contains('err') !== (kind === 'err')) els.pcStatus.classList.toggle('err', kind === 'err');
 }
 
 export function setPcOutput(text) {

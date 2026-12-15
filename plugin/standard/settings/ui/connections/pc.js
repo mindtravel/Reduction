@@ -13,19 +13,27 @@ let pcRequestId = null;
 let fromSettings = false;
 let pairing = null;
 let pcStatusTimer = null;
+let librarySnapshot;
 if (!document.documentElement.classList.contains('desktop-client')) {
   androidInvitation(createWorkspaceClient(false).api);
 }
 
-export function refreshLibraryState(connection) {
-  let detail;
-  try { detail = JSON.parse(callBridge('pcConnectionStatus')); } catch (_) {}
+function readConnection() {
+  try { return JSON.parse(callBridge('pcConnectionStatus')); } catch (_) { return undefined; }
+}
+
+function readLibrary() {
   const rawStatus = callBridge('pcLibraryStatus');
   let status;
   if (typeof rawStatus === 'string') {
     try { status = JSON.parse(rawStatus); } catch (_) {}
   }
   const library = status?.state ?? callBridge('pcLibraryState');
+  librarySnapshot = {library, status};
+  return librarySnapshot;
+}
+
+function renderConnection(detail, connection, library, status) {
   const transport = ui.setPcConnection(detail?.state ?? callBridge('pcState') ?? connection, detail);
   const labels = {
     connected: '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
@@ -44,8 +52,20 @@ export function refreshLibraryState(connection) {
   return transport;
 }
 
+export function refreshLibraryState(connection) {
+  const detail = readConnection();
+  const {library, status} = readLibrary();
+  return renderConnection(detail, connection, library, status);
+}
+
+function refreshConnectionState() {
+  const detail = readConnection();
+  const snapshot = librarySnapshot ?? readLibrary();
+  renderConnection(detail, undefined, snapshot.library, snapshot.status);
+}
+
 if (!document.documentElement.classList.contains('desktop-client') && typeof window.Android?.pcConnectionStatus === 'function') {
-  setInterval(() => { if (!document.hidden) refreshLibraryState(); }, 1000);
+  setInterval(() => { if (!document.hidden) refreshConnectionState(); }, 1000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) { ui.setPcConnection('checking'); refreshLibraryState(); }
   });

@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.api.events.TestEventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.TestSettingsGateway
+import com.mindtravel.reduction.platform.android.pc.ui.PcConnectionConfig
 import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +53,10 @@ class UnconfiguredPcStartupTest {
                 val controller = PcController(TestSettingsGateway(settings), gateway,
                     TestEventSink(events), scope,
                     { _, _ -> error("Startup must not probe a relay") },
-                    configuredProfile = { gateway.profile(profile) },
-                    relaySelected = { gateway.profile(profile) == ComputerGateway.PROFILE },
+                    currentConfig = {
+                        val current = gateway.profile(profile)
+                        PcConnectionConfig(current, current == ComputerGateway.PROFILE)
+                    },
                     clock = { 0L }, ioDispatcher = Dispatchers.Unconfined)
                 try {
                     controller.connectSaved()
