@@ -24,6 +24,7 @@
     "test:ui:detection": "node --test integration/detection-checks.test.mjs",
     "test:frontend": "node integration/frontend-journey.mjs",
     "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
+    "test:computer-readiness": "node plugin/standard/ui/computer-readiness-contract.mjs",
     "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
     "test:pairing": "node integration/pairing/pairing-acceptance.mjs",
     "test:paired-relay": "node platform/android/paired-relay.mjs",
@@ -44,7 +45,8 @@
     "test:windows-retention": "node --test dev/release/windows-retention.test.mjs",
     "test:pointer-context": "node --test platform/windows/pointer-context.mjs",
     "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs && node plugin/tool/mcp/key.mjs",
-    "test:mouse-card-context": "node plugin/standard/ui/mouse-card-context.mjs"
+    "test:mouse-card-context": "node plugin/standard/ui/mouse-card-context.mjs",
+    "test:card-pdf-reading": "node plugin/standard/ui/card-pdf-reading.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

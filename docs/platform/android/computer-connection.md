@@ -44,11 +44,11 @@ stateDiagram-v2
 
 请求失败和有效期失效均以单调时钟判断。生产计时使用包含设备休眠的 elapsedRealtime，休眠不会冻结旧回执的有效期。失败只影响它所属的连接身份；已停止状态不会自动重连。前台恢复立即重新检查，页面不会沿用上一前台会话的可用状态。
 
-每次状态观察只读取一份当前设置和一次时钟；目标、主机指纹和连接代次变化会弃用旧回执。后台监测沿用配置变更通知和身份核对，稳定时每 500ms 只复核连接与有效期。连接页每秒只重读连接状态，个人库状态跟随现有事件推进；状态和进度没有变化时不重写页面。
+每次状态观察只读取一份当前设置和一次时钟；目标、主机指纹和连接代次变化会弃用旧回执。后台监测沿用配置变更通知和身份核对，稳定时每 500ms 只复核连接与有效期。连接页的定时核对只重读连接状态，用于有效期到达和丢失连接事件后的兜底；个人库进度事件只重读个人库状态，不重查连接。状态和进度没有变化时不重写页面。打开连接面板安排的补查在关闭面板时取消。
 
 Stop 保留配对身份，同时撤销本会话代次并取消自有的在途请求。切换直连或转接、更换电脑同样退休原会话。显式 connect 才能创建新会话。请求同时受调用方和会话取消约束，返回前复核配对与代次，完成后解除两份订阅。旧 connect 的取消只能回滚自己发布的会话。业务 Ready 仍由当前代次的密封握手产生。
 
-当前 Android 界面没有导出的停止连接 bridge 调用。关闭电脑面板只改变显示，不调用 PcController.close。这里的停止边和相应用例证明控制器接口行为，不能作为 UI 停止按钮的验收。
+当前 Android 界面没有导出的停止连接 bridge 调用。关闭电脑面板只改变显示并取消面板补查，不调用 PcController.close。这里的停止边和相应用例证明控制器接口行为，不能作为 UI 停止按钮的验收。
 
 ## 测试与证据
 
@@ -67,3 +67,51 @@ PcControllerReadinessTest 从实际控制器读取状态，并捕获 EventSink �
 Android 定向入口为 `:platform:android:testDebugUnitTest --tests '*PcControllerReadinessTest'`。该 Gradle 命令写入 `platform/android/build/reports/computer-connection/testDebugUnitTest/observed.json`。直接运行 JUnit 时，可通过 JVM 属性 `reduction.pcConnectionEvidence` 指定回执位置。随后运行 `node dev/checks/platform/android/computer-connection-contract.mjs --trace <回执文件>`，核对 PC01–PC19 全覆盖。适配器会故意把已观察的 Ready 改成 Unavailable，并删除 PC18，确认这两类负对照均失败。
 
 SSH 命令结果与取消规则见 [SSH 传输](ssh-transport.md)。连接和同步共用 [工程行为约定](../../overview/engineering-contracts.md)。
+
+## 连接页刷新状态
+
+个人库同步进度连续变化时，顶栏的连接标记和详细连接状态不跟着重查。只有回到前台、收到连接变化或回执到期时核对一次连接；显示值没有变化就不重写页面。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "显示与当前回执一致" as Current
+    state "顶部显示检查中" as Checking
+    [*] --> Current
+    Current --> Checking: PF01 回到前台、连接变化或回执到期后核对为检查中
+    Checking --> Current: PF02 读到新的有效连接回执
+    Current --> Current: PF03 个人库进度通知只更新个人库
+    Checking --> Checking: PF04 个人库进度通知只更新个人库
+    Current --> Current: PF05 连接变化但显示值未变
+    Checking --> Checking: PF06 重复检查仍为检查中且显示值未变
+```
+
+| 边 | 从页面和桥接调用读到的证据 |
+| --- | --- |
+| PF01 | 回执有效期变为 0 后，定时核对读到检查中，顶栏文字退回「检查中」 |
+| PF02 | 拿到新的有效连接回执后，顶栏恢复「已验证」并更新详细状态 |
+| PF03、PF04 | 连续 12 次个人库进度通知，`pcConnectionStatus` 仍为 0 次，`pcLibraryStatus` 为 12 次，顶栏连接标记没有 DOM 变更 |
+| PF05、PF06 | 连接显示值相同的多次核对和重复检查不产生连接标记的 DOM 变更 |
+
+## 连接面板补查状态
+
+打开电脑连接面板会安排几次补查；关闭面板后，还没到点的补查不会再读取连接或个人库状态。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "面板关闭，没有待执行补查" as Closed
+    state "面板打开，补查计时中" as Pending
+    [*] --> Closed
+    Closed --> Pending: PF07 打开连接面板
+    Pending --> Pending: PF08 补查到点刷新一次
+    Pending --> Closed: PF09 关闭连接面板取消未到点的补查
+```
+
+| 边 | 从页面和桥接调用读到的证据 |
+| --- | --- |
+| PF07 | 打开连接面板后安排三次补查，并读取一次当前连接和个人库状态 |
+| PF08 | 补查到点时读取一次连接和个人库状态，面板仍打开 |
+| PF09 | 关闭连接面板后取消未到点的计时；再触发旧回包也不增加读取次数 |
+
+反例对照：把一条个人库进度观察的状态改错或漏掉 PF06，状态机校验会报出本文档对应的边编号，确认调用次数和显示状态都来自实际页面。
