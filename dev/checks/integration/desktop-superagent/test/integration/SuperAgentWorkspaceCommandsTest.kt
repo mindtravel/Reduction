@@ -274,7 +274,8 @@ class SuperAgentWorkspaceCommandsTest {
         val access=desktopCommandAccess(
             authorized.map{WorkspaceCommandMount(File(it.root),it.writable)},execution,
             beta.protectedRoots(data,config)){}
-        assertEquals(emptyList<File>(),access.excluded.filter{execution.toPath().startsWith(it.toPath())})
+        assertTrue("the whole application data root stays hidden",access.hiddenRoots.any{it.toPath()==data.toPath()})
+        assertTrue("the broad home mount also excludes the application data root",access.excluded.any{it.toPath()==data.toPath()})
         val pool=Executors.newSingleThreadExecutor()
         val signal=CancelSignal()
         val records=CopyOnWriteArrayList<WorkspaceCommandResult>()

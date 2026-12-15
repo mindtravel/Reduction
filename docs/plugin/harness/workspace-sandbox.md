@@ -14,7 +14,7 @@ interface WorkspaceSandbox {
 
 每个 `AuthorizedRoot` 带路径、权限档（只读 / 可写 / 完全权限）和是否保护 `.git`。`SandboxPolicy` 描述“这次允许写哪里”以及这次是否完全权限：真实 `cwd`、`writableRoots`、挂载项（真实路径、读写、是否保护 `.git`）、`excluded`（只读覆盖的嵌套根）、`hiddenRoots`（应用自己的、任务读不到也写不了的路径）、`scratch`、`environment`、可缺省的 `timeoutMillis`、`fullAccess`。`timeoutMillis` 缺省即运行不限时；任务里的命令都不带它，只有直接调用给了显式时限才计时。宿主不推导 SID、不读写授权清单、不知道 staging 在哪。完全权限不是第二个入口：`WorkspaceBash` 仍只调用同一个 `WorkspaceSandbox.run`，由策略决定是否加沙箱限制；它仍保留可选的显式时限、取消时收掉整棵进程树和输出上限。
 
-`reconcile` 比原始方案多了 `protectedRoots`：应用自己的数据、配置和安装目录由宿主交进来，沙箱在两个平台上用同一份清单隐藏它们。清单只在 `DesktopBetaWorkspace.protectedRoots` 定义一次：应用数据目录里除内部工作区自身以外的每一处（工具状态、各任务的草稿与冻结输入、会话与任务库、日志等）、配置目录（含加密密钥与设置）和 `~/.reduction-mcp-accounts`。宿主把这同一份清单交给两个平台；任务自己的主工作区、草稿目录和只读附件目录作为本次挂载覆盖回来，因此只有它们可见。草稿上级目录按用户决定整个登记为可写，Windows 对账把该上级目录从受保护清单里排除（新任务目录靠继承获得可写权限），因此 Windows 上同一上级目录里的其他任务草稿仍可被受限命令读写；Linux 每命令只叠加本次任务的草稿目录，其他任务草稿被整目录遮住。其余清单项两个平台都读不到也写不了。
+`reconcile` 比原始方案多了 `protectedRoots`：应用自己的数据、配置和账号目录由宿主交进来，沙箱在两个平台上用同一份清单整目录隐藏它们。清单只在 `DesktopBetaWorkspace.protectedRoots` 定义一次：整个应用数据目录、整个配置目录（含加密密钥与设置）和 `~/.reduction-mcp-accounts`，不再逐个列举当时已存在的子路径，所以之后新写入的内部文件也自动受保护。宿主把这同一份清单交给两个平台；任务自己的主工作区、草稿目录和只读附件目录作为本次挂载从这些整目录里放开，别的同级文件仍不可见。草稿上级目录按用户决定整个登记为可写：Windows 在受保护数据目录下给它显式放开，同一上级目录里的其他任务草稿仍受已有平台限制；Linux 每命令只叠加本次任务的草稿和附件目录，其他任务目录被整目录遮住。其余清单项两个平台都读不到也写不了。
 
 ```mermaid
 flowchart LR
@@ -75,7 +75,7 @@ stateDiagram-v2
 2. **ACL 只由沙箱改。** 只有 `reconcile` 和 `run` 两个入口；宿主不写 ACL。检查：宿主侧没有任何 ACL 调用，沙箱的权限改动只发生在这两个入口。
 3. **可写＝令牌带该 SID 且目标从父目录继承到同一 SID。** 可写根永远保持可继承，不因含受保护子目录而降级。检查：可写根下 `echo > new.txt`、`touch`、`mkdir -p a/b && echo > a/b/c` 成功。
 4. **只读根永远没有可写 SID。** 检查：只读根读成功、写被拒；根下不出现该路径的写条目。
-5. **应用自己的目录任务读不到也写不了。** 两个平台共用 `DesktopBetaWorkspace.protectedRoots` 的同一份清单：Linux 按路径深度把目录遮成空只读临时挂载、文件遮成空只读占位（内容读不到、写被拒），任务自己的挂载覆盖回来；Windows 给这些目录设只允许 SYSTEM 与带 LOCAL 组的当前用户访问的受保护 DACL（受限令牌禁用 LOCAL 组）。不触碰清单之外的用户文件夹。检查：含受保护应用目录的用户根下新建仍成功；沙箱进程读、写、删除受保护目录及其子项都被拒；宿主进程仍可读写；`protected` 在 Windows 实跑，`nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 和 `ticket-workspace.py` 在 Linux 实跑。
+5. **应用自己的目录任务读不到也写不了。** 两个平台共用 `DesktopBetaWorkspace.protectedRoots` 的同一份整目录清单（数据目录、配置目录和 `~/.reduction-mcp-accounts`）：Linux 按路径深度把整目录遮成空只读临时挂载、文件遮成空只读占位（内容读不到、写被拒），任务自己的挂载按路径深度覆盖回来；Windows 给整目录设只允许 SYSTEM 与带 LOCAL 组的当前用户访问的受保护 DACL（受限令牌禁用 LOCAL 组），再只对本次需要的可写根和只读挂载目录加显式放行条目，目录内新建文件继承受保护 DACL。不触碰清单之外的用户文件夹。检查：含受保护应用目录的用户根下新建仍成功；对账后新写入内部目录的文件读不到；沙箱进程读、写、删除受保护目录及其子项都被拒；宿主进程仍可读写；`protected`、`privateWhole`、`stableInput` 在 Windows 实跑，`nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs`、`privateWhole` 在 Linux 实跑。
 6. **每个可写根在登记时被真实写入验证过。** 检查：预先制造失败（deny 或去掉继承）时 `reconcile` 返回 `sandbox_write_denied` 且带证据，命令不启动。
 7. **登记失败的事实只有沙箱一份。** 某个可写根自检失败时，它不留在清单的 `roots` 里，只进拒绝清单，`WorkspaceSandbox` 实例记住该根与原因；之后任何把这些根（或其下目录）列为可写的 `run` 在启动进程前返回 `sandbox_write_denied`，其他登记成功的根不受影响；下一次对账成功即清空。检查：`deniedRoot` 用例没有进程、没有副作用、错误带原 code 和路径、健康根仍能运行，清单不含失败根。
 8. **可写根内用户登记为只读的根不能被写穿也不能删。** 给只读子根显式设置可继承的 Medium 完整性标签，覆盖父根的 Low 继承，其他 DACL 条目不动；取消只读登记时清除显式标签，恢复继承父根 Low。检查：`nestedReadOnly` 在 Windows 上标签为显式 Medium、写/删被拒、读成功、非沙箱 ACL 条目逐条不变、撤销后恢复继承 Low 并可写；Linux 用只读挂载达到同一结果。

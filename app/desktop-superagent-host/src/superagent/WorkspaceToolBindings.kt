@@ -53,6 +53,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONArray
@@ -60,6 +61,7 @@ import org.json.JSONObject
 
 /** The main session's own engine tools; registered into its harness group, never into a ticket's. */
 private val MAIN_SESSION_TOOLS = setOf("orchestrator_route", "orchestrator_read", "orchestrator_ticket_note")
+private const val ACKNOWLEDGEMENT_TOOL = "orchestrator_ack"
 
 internal class WorkspaceToolBindings(
     private val binding: DesktopWorkspaceBinding,
@@ -91,6 +93,11 @@ internal class WorkspaceToolBindings(
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
         val initial=ticket(runtime,info);val assignment=initial?.let(::latestAssignment)?.id
         val main=info.role==SessionRole.orchestrator
+        // Acknowledging needs the task source to carry a real reply channel; desktop conversation
+        // triggers have none, so offering the tool there only produces failed calls.
+        val sourceHasChannel = initial != null &&
+            (initial.origin.triggerIds + initial.inputs.mapNotNull { it.triggerId }).distinct()
+                .any { runtime.store.triggers.get(it)?.channel != null }
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
@@ -108,13 +115,15 @@ internal class WorkspaceToolBindings(
                 .filter { it in MAIN_SESSION_TOOLS }.toSet() + "submit_reply"
         ) else ToolGroup(
             "harness.worker.mutate", CapabilityProvider.HARNESS, CapabilityRisk.MUTATE,
-            (if (child == null) OrchestrationTools.roleToolNames(worker = true) + "skill" else emptySet<String>()) +
+            (if (child == null) OrchestrationTools.roleToolNames(worker = true)
+                .let { if (sourceHasChannel) it else it - ACKNOWLEDGEMENT_TOOL } + "skill" else emptySet<String>()) +
                 (if (managedJobs == null) emptySet() else WorkspaceToolPolicy.JOB_TOOLS.map { it.name }.toSet()) +
                 (if (childService == null) emptySet() else WorkspaceToolPolicy.CHILD_TOOLS.map { it.name }.toSet())
         )
         val harnessGroups = mapOf(harnessGroup.id to harnessGroup)
         val harnessGroupOf: Map<String, ToolGroup> = harnessGroup.members.associateWith { harnessGroup }
         fun harnessAllows(name: String): Boolean {
+            if (name == ACKNOWLEDGEMENT_TOOL && !sourceHasChannel) return false
             val group = harnessGroupOf[name] ?: return roleGrant().permitsCapability(name)
             return ToolAuthorization.decide(roleGrant(), group, name, harnessGroups.keys).allowed
         }
@@ -187,9 +196,11 @@ internal class WorkspaceToolBindings(
                 if (initial == null) triggers.singleOrNull()?.text.orEmpty()
                 else triggers.joinToString("\n") { it.text }.ifBlank { initial.title }
             }, checkCurrent = check)
+            val inputDirectory = receipts.inputDirectory(runtime,
+                initial?.let { workerSessionId(it.id) } ?: info.id)
             return SuperAgentWorkspaceTools(factory.create(ToolBinding(
                 project = binding.project, workspace = access, executionDirectory = execution,
-                stateDirectory = folder, materials = snapshot, signal = signal, grants = ::roleGrants,
+                stateDirectory = folder, inputDirectory = inputDirectory, materials = snapshot, signal = signal, grants = ::roleGrants,
                 ticketGrant = ::roleGrant, checkActive = check,
                 authorize = { name, _ -> if (!roleGrants().permitsTool(name)) throw ToolProblem("permission", "当前工作区未授权 $name") },
                 nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },

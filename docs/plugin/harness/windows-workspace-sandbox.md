@@ -8,7 +8,7 @@
 
 第一次给刚建好的大文件夹授权时，DACL 和 Low 标签在同一次 `TreeSetNamedSecurityInfo` 遍历里设置，系统按对象回调进度，整棵树只走一遍。宿主不设总时长上限，只看进度：连续 15 秒没有收到进度才判“卡住”并结束助手。授权开始前清单会记下正在处理的根（`pending`），整棵树和写入自检都完成后才清空；助手中途被结束时，下一次对账会重走这些根的整棵树，不只看根目录。授权进行中到达的命令会等对账完成后再开始，不会在半套权限上运行；崩溃留下的 `pending` 根在下次对账完成前拒绝命令。
 
-可写根本身始终保留一条可继承的 Modify 条目和一条可继承的 Low 标签，所以根下新建的文件和目录自动继承。应用自己的受保护目录使用与 MCP 账号目录相同的受保护 DACL：只允许 SYSTEM 和同时带当前用户与 LOCAL 登录组的进程访问；工作区受限令牌禁用 LOCAL 组，所以读不到也写不了、删不了，普通桌面进程照常访问。受保护清单由 `DesktopBetaWorkspace.protectedRoots` 在一处给出，Linux 和 Windows 共用；用户文件夹原有的权限结构不在清单内，保持不变。草稿上级目录按用户决定整个登记为可写，宿主对账把它从 Windows 的受保护清单里排除，好让新任务目录继承写权限；因此 Windows 上同一上级目录里的其他任务草稿仍可被受限命令读写，Linux 则每命令只叠加当前任务草稿并遮住其他任务。
+可写根本身始终保留一条可继承的 Modify 条目和一条可继承的 Low 标签，所以根下新建的文件和目录自动继承。应用自己的受保护目录使用受保护 DACL：只允许 SYSTEM 和同时带当前用户与 LOCAL 登录组的进程访问；工作区受限令牌禁用 LOCAL 组，所以读不到也写不了、删不了，普通桌面进程照常访问。受保护清单由 `DesktopBetaWorkspace.protectedRoots` 在一处给出，Linux 和 Windows 共用，内容是整个数据目录、整个配置目录和 `~/.reduction-mcp-accounts`；对账后新写入内部目录的文件继承保护。任务需要的草稿上级目录作为已登记可写根在受保护数据目录下显式放开：用户本人条目和该路径的能力 SID 条目按继承设置，命令令牌只带当前授权的 SID，所以别的任务无法凭自己的令牌进入；Linux 则每命令只叠加当前任务草稿并遮住其他任务。只读附件目录在命令启动时按同一规则放开为只读，旧 job 私有目录不在放行名单里。
 
 ```mermaid
 flowchart LR
@@ -144,7 +144,7 @@ stateDiagram-v2
 
 ## 应用自己的受保护目录
 
-`DesktopBetaWorkspace.protectedRoots(data, config, home)` 是唯一清单：数据目录里除内部工作区自身以外的每一处（工具状态、各任务的草稿与冻结输入、会话与任务库、日志等）、配置目录（含保存密钥与设置）和 `~/.reduction-mcp-accounts`。Windows 对账把清单中除草稿上级目录（按用户决定整个登记为可写）以外的项交给助手，助手把每一项设成受保护 DACL（`D:P`，仅 SYSTEM 与同时带当前用户和 LOCAL 的进程可读写）；受限令牌禁用 LOCAL，因此读、写、删除都被拒。任务本次挂载的主工作区、草稿目录和只读附件目录不在受保护清单上，照常可见。检查用 `protected` 在 Windows 实跑读、写、删除三种拒绝（根内、根外各一份），并证明外层可写根仍可新建、宿主文件不变；Linux 用同一份清单遮成空只读挂载，在 `ticket-workspace.py` 和 `nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 核对。
+`DesktopBetaWorkspace.protectedRoots(data, config, home)` 是唯一清单：整个数据目录、整个配置目录（含保存密钥与设置）和 `~/.reduction-mcp-accounts`，不再按快照逐项列举，下一层嵌套的路径去重。Windows 对账先给这些整目录设受保护 DACL（`D:P`，仅 SYSTEM 与同时带当前用户和 LOCAL 的进程可读写），再对位于其中的授权根和本次只读挂载加显式放行：写根的用户本人与能力 SID Modify、只读挂载的用户本人与能力 SID ReadAndExecute。受限令牌禁用 LOCAL，所以只有带本次 SID 的命令能打开放行的那一块，别的内部文件和旧 job 目录仍读不到、写不了、删不了。检查用 `protected`、`privateWhole`、`stableInput` 在 Windows 实跑读、写、删除拒绝、对账后新文件和第二命令仍可读输入；Linux 用同一份清单遮成空只读挂载，在 `ticket-workspace.py`、`HostCommandContract` 和 `nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs` 核对。
 
 ## 只读根与撤权范围
 

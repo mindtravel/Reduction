@@ -118,7 +118,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("style","新增 text 组件的样式。二级标题用 {\"text\":\"小标题\",\"style\":\"h2\"}，三级标题用 h3。写入后用 blocks 核对 tag。routine 用于合写 API 开销、开源说明和仓库链接。ref 或 target 只改原组件内容，改变已有组件类型需读取 source 和 revision 后用 replace。",false,choices=cardTextStyles),
                 ToolParam("target","唯一匹配的原文片段或组件标签。与 text 同传修改文字，与 view 同传切换表格样式 table、share 或 bar。",false),
                 ToolParam("old","表格操作要求完整、精确的单元格当前 text，可为空字符串。其他组件的 ref + old 可替换唯一原文片段。",false),
-                ToolParam("media","本卡已有附件编号或文件名，也可传工作区内绝对路径并导入为附件。",false),
+                ToolParam("media","本卡已有附件编号或文件名，也可传工作区或任务只读材料目录内的绝对路径并导入为附件。",false),
                 ToolParam("caption","媒体图注或表格标题",false),
                 ToolParam("svg","自包含的静态 SVG 源码",false),
                 ToolParam("timeline","时间轴事件数组。每项为 [时间文字, 事件文字]，按传入顺序展示。",false,

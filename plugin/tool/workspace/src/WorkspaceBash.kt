@@ -39,6 +39,7 @@ internal class WorkspaceBash(
     private val onUnconfirmedStop: (() -> Unit)? = null,
     private val stateDirectory: File? = null,
     private val shellDefaultTimeoutSeconds: Int = 35,
+    private val inputDirectory: File = File(ticketFolder, "input"),
 ) : WorkspaceShellTool {
     override val metadata = CapabilityMetadata(provider = CapabilityProvider.WORKSPACE,
         resources = setOf(CapabilityResource.PATHS, CapabilityResource.PROCESS))
@@ -114,16 +115,19 @@ internal class WorkspaceBash(
         checkAccess()
         mounted?.let { return it }
         val folder = Files.createDirectories(ticketFolder.toPath()).toRealPath()
-        discardInputs(folder.toFile())
         val work = Files.createDirectories(workingDirectory.toPath().toAbsolutePath().normalize())
         require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "任务工作目录不可用" }
         require(!folder.startsWith(work) && !work.startsWith(folder)) { "Private tool state cannot overlap the working root" }
-        val input = Files.createDirectory(folder.resolve("input"))
-        try {
-            originals.copyTo(input, checkAccess)
-        } catch (error: Exception) {
-            deleteInput(input)
-            throw error
+        val input = try {
+            val path = Files.createDirectories(inputDirectory.toPath().toAbsolutePath().normalize())
+            require(Files.isDirectory(path, NOFOLLOW_LINKS) && path.toRealPath() == path) { "任务输入目录不可用" }
+            require(!path.startsWith(work) && !work.startsWith(path)) { "任务输入目录不能和任务工作目录重叠" }
+            originals.copyTo(path, checkAccess)
+            path
+        } catch (problem: ToolProblem) { throw problem }
+        catch (problem: IllegalArgumentException) { throw problem }
+        catch (error: Exception) {
+            throw ToolProblem("input_unreadable", "无法读取输入目录：${error.message ?: error.javaClass.simpleName}")
         }
         return Mounts(input, work).also { mounted = it }
     }
@@ -227,17 +231,6 @@ internal class WorkspaceBash(
             ToolParam("workspaceWritable", ModelText.text("tool/shell/param/workspaceWritable"), false, jsonType = JsonType.Boolean),
             ToolParam("run_in_background", ModelText.text("tool/shell/param/run_in_background"), false, jsonType = JsonType.Boolean)
         ))
-
-        fun discardInputs(ticketFolder: File) {
-            val folder = ticketFolder.toPath()
-            if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) return
-            val input = folder.resolve("input")
-            if (Files.exists(input, NOFOLLOW_LINKS)) deleteInput(input)
-        }
-
-        private fun deleteInput(path: Path) {
-            Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
-        }
 
     }
 }

@@ -1274,8 +1274,9 @@ class BetaDispatchIntegrationTest {
     /**
      * Baseline recorded before tools became groups: the master keeps its six dispatch/read tools
      * and gains the two read-only workspace tools its `workspace.read` group carries; the worker
-     * keeps these twenty-three. card_files is not registered by any provider in this build, so it
-     * is absent from both sides.
+     * keeps these twenty-two. card_files is not registered by any provider in this build, so it is
+     * absent from both sides; orchestrator_ack is absent because desktop triggers have no reply
+     * channel (the channel-bearing engine case keeps it in SuperAgentOrchestrationToolsTest).
      */
     @Test fun theMasterAndWorkerAreOfferedTheSameToolSetsAsBeforeGroups() {
         fixture("tool-groups-baseline").use { h ->
@@ -1289,7 +1290,7 @@ class BetaDispatchIntegrationTest {
                 h.gateway.masterTools.first().toSet())
             assertEquals(
                 setOf(
-                    "orchestrator_read", "orchestrator_ack", "orchestrator_thread_unrelated",
+                    "orchestrator_read", "orchestrator_thread_unrelated",
                     "orchestrator_thread_follow", "orchestrator_trigger_handback", "orchestrator_report",
                     "skill",
                     "job_list", "job_output", "job_kill", "subagent", "list_agents", "send_message", "interrupt_agent",

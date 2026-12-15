@@ -144,14 +144,31 @@ Super-agent 因此在你面前只做三件事：听你说、读、派活。活�
 | `orchestrator_reply` | 被 `submit_reply` 取代；回答走对话而不是来源回执 |
 | `orchestrator_eval`、`orchestrator_eval_read`、`orchestrator_eval_decide`、`orchestrator_trigger_requeue` | 没有评估 |
 | `orchestrator_thread_unsubscribe`、`orchestrator_thread_unrelated`、`orchestrator_thread_follow` | 没有话题订阅 |
-| `orchestrator_ack` | 没有确认回执 |
+| `orchestrator_ack` | 对话来源没有回复通道；任务来源有通道时执行者仍有（见下） |
 | `orchestrator_trigger_handback` | 没有第二个工作区可转交 |
 | `orchestrator_settings_save`、`orchestrator_policy_sync`、`orchestrator_prompts_save` | 设置和提示词由程序配置、由你定稿 |
 | `orchestrator_ticket_retry` | 重试就是重新派一张工单 |
 
 `orchestrator_ticket_note` 保留：它管的是 Super-agent 自己发现的情况（比如一张卡已经改名、另一张工单查到了什么），也可以给进行中的工单追加工作区或修改交付要求；这些变动都由软件作为结构化输入送进执行者当前这一轮的下一个工具间隙，见[任务变动直接送达执行者](superagent-delivery.md#任务变动直接送达执行者)。人自己后面说的话由主会话用 `orchestrator_route` 决定去向，见下面的“一条消息只由主会话决定去向”，不需要它。
 
-执行者保留 `orchestrator_report`，以及 `orchestrator_ack`、`orchestrator_trigger_handback`、`orchestrator_thread_unrelated`。后三样正是执行者处理人后续消息的方式，见下一节。
+执行者保留 `orchestrator_report`、`orchestrator_trigger_handback`、`orchestrator_thread_unrelated`，以及只在任务来源真的带回复通道时出现的 `orchestrator_ack`。桌面对话进来的消息不带 `channel`，所以这里的执行者工具声明里没有它；有通道的来源照旧提供并成功发出确认。
+
+```mermaid
+stateDiagram-v2
+  state "任务来源已落盘" as Source
+  state "声明回执工具" as Offered
+  state "不声明回执工具" as Hidden
+  [*] --> Source
+  Source --> Offered: AK01 任务来源触发器带回复通道
+  Source --> Hidden: AK02 任务来源触发器没有回复通道
+  Offered --> [*]
+  Hidden --> [*]
+```
+
+| 边 | 能区分结果的证据 |
+| --- | --- |
+| AK01 | 来源触发器 `channel != null`：执行者工具声明含 `orchestrator_ack`，带通道来源调用返回真实 outbox 状态 |
+| AK02 | 来源触发器 `channel == null`：执行者工具声明不含 `orchestrator_ack`，硬调用被拒绝；固定引擎本身不改 |
 
 ## 一条消息只由主会话决定去向
 
