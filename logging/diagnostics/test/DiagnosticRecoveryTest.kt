@@ -68,6 +68,77 @@ class DiagnosticRecoveryTest {
         context.event("trace.finished", JSONObject().put("result", "ok").put("text", text), "ok")!!
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    /** Opens one recorder and leaves its lock released without a close marker, like an abrupt exit. */
+    private fun interruptedRound(root: File, body: (DiagnosticLog) -> Unit): String {
+        val folder = File(root, "v2/recorders")
+        fun recorders() = folder.listFiles().orEmpty()
+            .filter { it.extension == "json" && !it.name.endsWith(".closed.json") }
+            .map { it.nameWithoutExtension }.toSet()
+        val before = recorders()
+        val recorder = log(root)
+        try { body(recorder) } finally { recorder.close() }
+        val owner = (recorders() - before).single()
+        File(folder, "$owner.closed.json").delete()
+        return owner
+    }
+    private fun recoveryCount(recorder: DiagnosticLog, traceId: String): Int {
+        val rows = recorder.readTrace(traceId)
+        return (0 until rows.length()).count { rows.getJSONObject(it).getString("eventType") == "recovery.observed" }
+    }
+    private fun started(context: DiagnosticContext) {
+        assertNotNull(context.event("trace.started", JSONObject().put("profile", "device").put("profileVersion", 2)
+            .put("conditions", JSONObject().put("uiSubscribed", false).put("remoteExpected", false)), "", null, null))
+    }
+
+    @Test fun repeatedReopenStopsReportingRecoveryOnlyRecordersAsInterrupted() {
+        val root = temporary.newFolder()
+        val open = listOf("open-a", "open-b", "open-c")
+        val traces = open + "finished"
+        val totals = mutableListOf(0)
+        val finishedCounts = mutableListOf(0)
+        lateinit var counts: Map<String, Int>
+        interruptedRound(root) { recorder ->
+            for (id in traces) {
+                val context = recorder.context(id, "fixture")
+                started(context)
+                if (id == "finished") completed(context)
+            }
+            counts = traces.associateWith { recoveryCount(recorder, it) }
+        }
+        assertEquals(0, open.sumOf { counts.getValue(it) })
+        assertEquals(0, counts.getValue("finished"))
+        repeat(3) {
+            interruptedRound(root) { recorder ->
+                counts = traces.associateWith { recoveryCount(recorder, it) }
+            }
+            totals += open.sumOf { counts.getValue(it) }
+            finishedCounts += counts.getValue("finished")
+        }
+        assertEquals(listOf(0, 3, 3, 3), totals)
+        assertEquals(listOf(0, 0, 0, 0), finishedCounts)
+    }
+
+    @Test fun recorderThatWroteBusinessAfterRecoveryIsStillReportedInterrupted() {
+        val root = temporary.newFolder()
+        val traceId = "mixed"
+        val seed = interruptedRound(root) { recorder -> started(recorder.context(traceId, "fixture")) }
+        val recoveryOnly = interruptedRound(root) { recorder ->
+            assertEquals(1, recoveryCount(recorder, traceId))
+            assertNotNull(recorder.context(traceId, "fixture").event("trace.coverage",
+                JSONObject().put("stage", "recovery").put("status", "observed").put("reason", "mixed_business")))
+        }
+        interruptedRound(root) { recorder ->
+            val rows = recorder.readTrace(traceId)
+            val recoveries = (0 until rows.length()).map(rows::getJSONObject)
+                .filter { it.getString("eventType") == "recovery.observed" }
+            val previous = recoveries.map {
+                JSONObject(recorder.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+                    .getString("previousProcessInstanceId")
+            }
+            assertEquals(listOf(seed, recoveryOnly), previous)
+        }
+    }
+
     @Test fun historicalV1BytesAreNeverRewrittenByV2StartupReadOrWrite() {
         val root = temporary.newFolder()
         val bytes = """{"text":"historical evidence"}""".toByteArray()
