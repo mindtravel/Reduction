@@ -49,8 +49,8 @@ enum class CardAction(
         val extra = op.keys().asSequence().toSet() - arguments
         require(extra.isEmpty()) {
             if (this in setOf(REF, TARGET) && "style" in extra)
-                "ref 或 target 只改现有组件内容。改标题级别请读取 source 和 revision，再用 replace 提交完整正文。"
-            else "${field} 不接受字段 ${extra.joinToString()}。每次只提交一种操作。"
+                "ref 或 target 只改现有组件内容。改标题级别请读取 source 和 revision，再用 replace 提交完整正文。$CARD_READ_FORMS"
+            else "${field} 不接受字段 ${extra.joinToString()}。每次只提交一种操作。$CARD_READ_FORMS"
         }
     }
 
@@ -74,10 +74,10 @@ enum class CardAction(
             if (op.has("action")) {
                 val action = op.getString("action")
                 return entries.firstOrNull { '.' in it.field && it.field == action }
-                    ?: if (action == "block.move") MOVE else throw IllegalArgumentException("未知卡片动作")
+                    ?: if (action == "block.move") MOVE else throw IllegalArgumentException("未知卡片动作。$CARD_READ_FORMS")
             }
             return entries.firstOrNull { '.' !in it.field && op.has(it.field) }
-                ?: throw IllegalArgumentException("缺少卡片操作")
+                ?: throw IllegalArgumentException("缺少卡片操作。$CARD_READ_FORMS")
         }
     }
 }

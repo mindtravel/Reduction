@@ -18,12 +18,35 @@
 
 组件引用同时绑定正文和能力声明文件的 SHA-256。即使正文没有改变，只要能力声明发生变化，旧引用也必须重新读取；不能让新增的前置组件把旧序号悄悄指向另一段内容。摘要由运行时读取的声明字节自动计算，无需另外维护版本常量。
 
+## 读卡和写错参数
+
+模型要读一张卡的正文时只传卡名，需要源码和版本时把 `source` 放在 `do` 里。若模型把 `source` 放到顶层，或给了空的 `do`，工具不执行读写，卡库保持原样，失败回执直接给出这两种最短写法。写入仍按原规则严格校验，不会为了兼容而接受错误位置。
+
+```mermaid
+stateDiagram-v2
+    state "等待卡片调用" as Ready
+    state "已返回卡片正文" as Read
+    state "已返回源码与版本" as Source
+    state "已拒绝且卡库未变" as Refused
+    [*] --> Ready
+    Ready --> Read: CR01 只传 card 读取正文和版本
+    Ready --> Source: CR02 do 内 source=true 读取源码和版本
+    Ready --> Refused: CR03 顶层放 source 等字段，回执给出最短读法和读源码写法
+    Ready --> Refused: CR04 do 为空或缺少操作，回执给出最短读法和读源码写法
+    Ready --> Refused: CR05 写入参数非法，严格拒绝且不改卡
+    Read --> [*]
+    Source --> [*]
+    Refused --> [*]
+```
+
+模型实际收到的声明和失败回执由 `CardDeclarationAuthorizationTest`、`CardReadReceiptTest` 和 `CardOperationTest` 核对。
+
 ## 正式工具入口
 
 - `{"card":"卡片ID","do":{"blocks":true}}` 返回当前组件目录和引用。
 - 追加二级标题用 `{"card":"卡片ID","do":{"text":"小标题","style":"h2"}}`。`text` 按纯文本保存，省略 `style` 写为段落。写入后用 `blocks` 核对组件的 `tag`。
 - `ref` 或 `target` 与 `text` 一起使用时只修改原组件的文字。要把已有段落改成标题，先读取 `source` 和 `revision`，再用 `replace` 提交完整正文及该版本。整卡的 `create` 和 `replace` 接受 HTML 或 Markdown。
-- 带出处的引用用 `{"card":"卡片ID","do":{"quote":"引文","source":"https://example.org/report"}}`。`source:true` 单独使用时读取整卡正文及版本，与 `import` 或 `importMarkdown` 同用时传挂载目录名。
+- 带出处的引用用 `{"card":"卡片ID","do":{"quote":"引文","source":"https://example.org/report"}}`。只读卡片正文和版本用 `{"card":"卡片ID"}`；读完整源码和版本用 `{"card":"卡片ID","do":{"source":true}}`，与 `import` 或 `importMarkdown` 同用时 `source` 传挂载目录名。
 - `{"card":"卡片ID","do":{"ref":"当前引用","private":true}}` 包裹完整组件；`false` 只解除所选隐私容器。
 - `{"card":"卡片ID","do":{"components":[{"type":"text","text":"私密说明"},{"type":"media","id":"本卡附件ID"}]}}` 新建私密组，子项允许继续嵌套 `type:private`。
 - 组内媒体由宿主递归解析，必须属于当前卡片；无效、其他卡片或不存在的 ID 都在保存前拒绝。纯组件核心只使用宿主提供的类型映射，不自行读取文件或扩大授权。

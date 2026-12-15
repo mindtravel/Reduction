@@ -63,12 +63,12 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         /** Every value `do.action` may take; each role is then shown the subset it may use. */
         private val declaredActions = CardAction.declaredActions()
 
-        private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
+        private val baseSpec = ToolSpec("card", "读卡片正文和版本用 {\"card\":\"卡名\"}；读完整 CARD 源码和版本用 {\"card\":\"卡名\",\"do\":{\"source\":true}}。按组件编辑，查看同版本渲染图。" +
             "要撤销助手对这张卡最近一次改动、把卡改回去时，用 {\"do\":{\"undo\":true}} 恢复改动前正文，不要重新编辑正文代替。" +
             CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"do\":{\"help\":true}} 看演示格式和挂载方法。", listOf(
             ToolParam("deliverable", "交付到任务指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
-            ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"do\":{\"blocks\":true}} 读取组件的 ref 和 tag。用 {\"do\":{\"help\":true}} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
+            ToolParam("do", "每次提交一种操作，字段都放入 do。只读完整正文和版本用最短写法 {\"card\":\"卡名\"}，省略 do；读源码和版本用 {\"card\":\"卡名\",\"do\":{\"source\":true}}。用 {\"do\":{\"blocks\":true}} 读取组件的 ref 和 tag。用 {\"do\":{\"help\":true}} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
                 ToolParam("comment","写入新的批注正文；可用 quote 选中唯一段落，或用 pdf 与 page 标注附件原页",false),
                 ToolParam("quote","新增引用时传原文，并在 source 中提供完整 HTTPS 链接。配合 comment 时用它定位原文或记录 PDF 页摘录。",false),
                 ToolParam("pdf","本卡有多个 PDF 时，用附件名或编号指定要批注的版本",false),
@@ -87,7 +87,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("view","用于选择操作的显示方式。render 默认 public，author 含私人标注。",false)
             ) + listOf(
                 ToolParam("export","导出卡片。导出 PNG 时可用 page 选择一个分片。",false,CardExportRoutes.formats(CardExportRoutes.Host.WINDOWS)),
-                ToolParam("source","单独传 true 读取完整 CARD 正文及版本。与 quote 同传时是 HTTPS 来源链接。" +
+                ToolParam("source","放在 do 内：{\"card\":\"卡名\",\"do\":{\"source\":true}} 读取完整 CARD 正文及版本。与 quote 同传时是 HTTPS 来源链接。" +
                     "与 import 或 importMarkdown 同传时是挂载目录名。",false,
                     jsonType=JsonType.Boolean,otherTypes=listOf(JsonType.Text)),
                 ToolParam("deliver","true 将指定现有卡片的链接与当前版本交付给 Assistant。成功写入的卡片自动列入交付。",false,jsonType=JsonType.Boolean),
