@@ -66,8 +66,9 @@ class WorkspaceCardPolicy(
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card)
     val bashCanMutateCards get() = enabled(CardEffect.EDIT)
 
-    override fun cardPermissions(): JSONObject {
-        val current = permissions()
+    override fun cardPermissions(): JSONObject = cardPermissions(permissions())
+
+    private fun cardPermissions(current: WorkspaceGrant): JSONObject {
         val initialNames = initial.cardNames
         val currentNames = current.cardNames
         val names = when {
@@ -140,7 +141,7 @@ class WorkspaceCardPolicy(
             """编辑表格先调用 {"card":"卡片ID","do":{"blocks":true}}。若刚读过源码，直接用 tableDirectory。下一次调用应写入：单格用 table.cell.replace，多格用 table.cells.replace；复制表格的 revision、tableRef、cellRef 和原值 old。相同的读取不提供新信息。""" + "\n"
             else ""
         return spec.copy(parameters = doFields, description = guide + (if (effects.isEmpty()) "" else spec.description) +
-            "\n本次卡片权限：" + cardPermissions() +
+            "\n本次卡片权限：" + cardPermissions(grant) +
             "。cardNames 为 null 时卡名不限；列出时只读写 cardNames 中的完整卡名。新建卡也必须满足此范围。")
     }
 

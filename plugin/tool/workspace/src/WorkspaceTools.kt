@@ -25,7 +25,9 @@ class WorkspaceTools(
     private val checkActive: () -> Unit,
     /** The ticket authorization a ticket carries; the two-argument constructors keep the legacy gate. */
     private val ticket: () -> TicketGrant,
-    override val interactive: Boolean = false
+    override val interactive: Boolean = false,
+    /** One combined check supplying the live grant when the caller can validate both facts at once. */
+    private val live: (() -> TicketGrant)? = null
 ) : WorkspaceToolCatalog {
     /** Keeps the legacy workspace-only gate for callers that have no ticket grant. */
     constructor(grants: () -> WorkspaceGrant, checkActive: () -> Unit) :
@@ -83,19 +85,20 @@ class WorkspaceTools(
             override val metadata: CapabilityMetadata get() = tool.metadata
             override val spec: ToolSpec get() = policy.declaration(tool.spec)
         }
-        bind(declared, "builtin", policy::enabled, describe, authorizeCard)
+        bind(declared, "builtin", policy::enabled, describe, authorizeCard, name = "card")
         registerDeclared(declared)
     }
 
     private fun bind(tool: ChatTool, origin: String, enabled: () -> Boolean, effect: (JSONObject) -> WorkspaceToolEffect,
-                     checkArguments: (JSONObject) -> Unit = {}) {
-        val name = tool.spec.name
+                     checkArguments: (JSONObject) -> Unit = {}, name: String = tool.spec.name) {
         require(name !in entries) { "重复的工具名：$name" }
         val guarded = object : ChatTool by tool {
             override val metadata: CapabilityMetadata get() = tool.metadata
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {
-                authorize(name, JSONObject(argumentsJson))
+                val arguments = JSONObject(argumentsJson)
+                requireEnabled(name)
+                authorize(name, arguments)
                 return tool.executeWithOutcome(argumentsJson)
             }
         }
@@ -104,14 +107,15 @@ class WorkspaceTools(
 
     private fun groupFor(name: String): ToolGroup? = groupOfTool[name]?.let(groups::get)
 
+    private fun state(): TicketGrant = live?.invoke() ?: run { checkActive(); ticket() }
+
     private fun allowed(name: String, grant: TicketGrant): Boolean {
         val group = groupFor(name) ?: return false
         return ToolAuthorization.decide(grant, group, name, groups.keys).allowed
     }
 
     override fun enabled(names: Collection<String>): Set<String> {
-        checkActive()
-        val grant = ticket()
+        val grant = state()
         return names.filterTo(linkedSetOf()) { name ->
             val entry = entries[name]
             entry != null && atStart.permitsTool(name) && allowed(name, grant) && entry.enabled()
@@ -119,10 +123,14 @@ class WorkspaceTools(
     }
 
     override fun requireEnabled(name: String) {
-        checkActive()
+        requireEnabled(name) { checkActive() }
+    }
+
+    override fun requireEnabled(name: String, checkActive: () -> Unit) {
+        val grant = live?.invoke() ?: run { checkActive(); ticket() }
         val entry = entries[name] ?: throw ToolProblem("permission", "工作区未安装工具 $name")
         if (!atStart.permitsTool(name)) throw ToolProblem("permission", "工作区未授权调用 $name")
-        val decision = groupFor(name)?.let { group -> ToolAuthorization.decide(ticket(), group, name, groups.keys) }
+        val decision = groupFor(name)?.let { group -> ToolAuthorization.decide(grant, group, name, groups.keys) }
         if (decision !is ToolDecision.Allowed) {
             val detail = (decision as? ToolDecision.Denied)?.detail ?: "任务未授权工具组 $name"
             throw ToolProblem("permission", detail)
@@ -131,8 +139,7 @@ class WorkspaceTools(
     }
 
     override fun authorize(name: String, arguments: JSONObject) {
-        requireEnabled(name)
-        val entry = entries.getValue(name)
+        val entry = entries[name] ?: throw ToolProblem("permission", "工作区未安装工具 $name")
         val business = if (arguments.has("deliverable")) JSONObject(arguments.toString()).apply { remove("deliverable") } else arguments
         entry.checkArguments(business)
     }
@@ -149,12 +156,16 @@ class WorkspaceTools(
         }, origin, effect, enabled)
 
     override val tools: List<ChatTool> get() {
-        checkActive()
+        state()
         return entries.values.map { it.tool }
     }
 
+    override val toolNames: List<String> get() = entries.keys.toList()
+
+    override fun tool(name: String): ChatTool? = entries[name]?.tool
+
     override fun origins(): JSONObject {
-        checkActive()
+        state()
         return JSONObject(entries.mapValues { it.value.origin })
     }
 

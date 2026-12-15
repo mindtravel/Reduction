@@ -54,7 +54,6 @@ class WorkspaceShellInputs(
      * material in the task's input directory.
      */
     fun access(checkAccess: () -> Unit): Access {
-        checkAccess()
         val binding = policy.shellBinding()
         val checkBinding = binding.check
         val check = { checkAccess(); checkBinding() }
@@ -98,7 +97,6 @@ class WorkspaceShellInputs(
             checkAccess()
             policy.requireBinding()
         }
-        checkAccess()
     }
 
     private fun real(file: File): Path =
