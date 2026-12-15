@@ -42,8 +42,8 @@
 - `allowed` 表示授权，`ready` 表示就绪。有写权限但配置未就绪时显示“已授权，配置待处理”；断线、缺模型或缺资源不能改写授权事实。
 - 保存新目录或收窄原授权时，原执行器须确认受影响任务已经停止。活进程、子进程或无法核实的状态继续等待停机回执。
 - 权限查询返回宿主事实，不创建工单、不调用模型、不执行写探针。
-- 授权文件夹有三档权限（只读 / 可写 / 完全权限，默认只读），存储为三档值；旧布尔记录在加载事务中一次性改写。主工作区完全权限时同一 `WorkspaceSandbox.run` 以用户本人权限运行，仍有时限、取消收树和输出上限。
-- 两个平台都整盘可读、只有获准可写文件夹可写，未授权位置写不了也删不了；Linux 用只读根、可写挂载和隐藏遮罩，Windows 用受限令牌、能力 SID 和受保护 DACL；应用自己的目录在两边都读不到也写不了（唯一清单在 `DesktopBetaWorkspace.protectedRoots`；草稿上级目录的 Windows 例外见 [Windows 原地工作区](../plugin/harness/windows-workspace-sandbox.md)）。
+- 授权文件夹有三档权限（只读 / 可写 / 完全权限，默认只读），存储为三档值；旧布尔记录在加载事务中一次性改写。主工作区完全权限时同一 `WorkspaceSandbox.run` 以用户本人权限运行，仍有时限、取消收树和输出上限；完全权限根保持 Medium，不标 Low。
+- 两个平台都整盘可读、只有获准可写文件夹可写，未授权位置写不了也删不了；Linux 用只读根、可写挂载和隐藏遮罩，Windows 用低完整性令牌、可写根的 Low 标签、能力 SID 和受保护 DACL；Windows 可写文件夹之间不互相隔离（一个受限任务能删除另一个 Low 可写根里的既有文件，已接受的已知边界，见 [Windows 原地工作区](../plugin/harness/windows-workspace-sandbox.md)）。应用自己的目录在两边都读不到也写不了（唯一清单在 `DesktopBetaWorkspace.protectedRoots`；草稿上级目录的 Windows 例外见 Windows 文档）。
 - 授权登记只有 `reconcile` 一条路径：启动对账把草稿上级目录整个登记为可写；登记失败根不留在清单 `roots`、进入拒绝清单并拒绝命令；命令被拒时工具结果保留原 code、路径和原因。
 - 可写文件夹默认保护 `.git` 目录不被删除或整体移走（只拦目录本身，不干扰 add/commit/切分支/gc；设置页可关，完全权限不适用）。[沙箱接口](../plugin/harness/workspace-sandbox.md)
 
