@@ -201,7 +201,7 @@ const destination = process.argv[2];
 assert(process.argv.length <= 3, 'Usage: node chat-send-immediate.mjs [evidence-directory]');
 const dir = destination ? path.resolve(destination) : await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-send-immediate-'));
 await fs.mkdir(dir, {recursive: true});
-const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/standard/chat/chat-composer.md', section: '发送状态图', scenarios: [], covered: []};
+const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/standard/chat/chat-composer.md', section: '发送状态图', scenarios: [], covered: [], voiceFirstPaint: [], maximizeFirstPaint: []};
 let preview, page, scene, pending, machine, trace, voiceDiagram, voiceTrace = [];
 const traces = [];
 const voiceTraces = [];
@@ -236,7 +236,7 @@ async function scenario(id, options) {
     seedHistory: options?.seedHistory
   });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
-  await openInput();
+  if (options?.openInput !== false) await openInput();
   assert.deepEqual(page.previewErrors, [], id);
 }
 
@@ -313,6 +313,205 @@ function assertPainted(observation, text) {
 async function assertOne(text) {
   const shown = await rows();
   assert.deepEqual(shown, [text], pending + ': expected one user message');
+}
+
+const historyEighty = Array.from({length:80}, (_, index) => ({
+  id: 'voice-first-history-' + index, at: index + 1,
+  role: index % 2 ? 'assistant' : 'user',
+  content: index % 2 ? ('历史回复 ' + index + '\n\n' + '合成历史正文。'.repeat(12)) : ('历史问题 ' + index + ' ' + '合成历史问题。'.repeat(6))
+}));
+
+async function setPageVisibility(visibility) {
+  await page.evaluate(visibility => {
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => visibility});
+    Object.defineProperty(document, 'hidden', {configurable: true, get: () => visibility !== 'visible'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, visibility);
+}
+
+async function measureVoiceFirstPaint({mode = 'page', blockMs = 150, backgroundReturn = false, submission, text}) {
+  return page.evaluate(async ({mode, blockMs, backgroundReturn, submission, text}) => {
+    const host = window.sendFixture;
+    const {state} = await import('/js/core/state.js');
+    host.autoBegin = true;
+    host.blockMs = blockMs;
+    host.longTasks.length = 0;
+    const setVisibility = visibility => {
+      Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => visibility});
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => visibility !== 'visible'});
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    if (backgroundReturn) {
+      setVisibility('hidden');
+      await new Promise(resolve => setTimeout(resolve, 40));
+      setVisibility('visible');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+    const hit = node => {
+      const box = node?.getBoundingClientRect();
+      if (!box || box.width <= 0 || box.height <= 0) return false;
+      const x = Math.min(window.innerWidth - 1, Math.max(0, box.left + box.width / 2));
+      const y = Math.min(window.innerHeight - 1, Math.max(0, box.top + Math.min(box.height / 2, 12)));
+      const at = document.elementFromPoint(x, y);
+      return Boolean(at && (at === node || node.contains(at)));
+    };
+    const rowOf = () => [...document.querySelectorAll('.msg-row.user')].find(row => row.textContent.includes(text));
+    let bubbleNode = null, bubbleAt = null, boundAt = null, receiptNode = null, replyAt = null, replyNode = null, replyText = '';
+    let resolveDone;
+    const done = new Promise(resolve => { resolveDone = resolve; });
+    const receiptObserver = new MutationObserver(() => {
+      const row = rowOf();
+      const receipt = row?.querySelector('[data-received]');
+      if (receipt && bubbleNode && bubbleNode.isConnected && boundAt === null) {
+        boundAt = performance.now();
+        receiptNode = receipt;
+      }
+    });
+    receiptObserver.observe(document.getElementById('messages'), {subtree: true, childList: true, attributes: true});
+    const poll = () => {
+      const now = performance.now();
+      const row = rowOf();
+      if (row && bubbleNode === null) {
+        const bubble = row.querySelector('.bubble');
+        if (bubble && hit(bubble)) { bubbleNode = bubble; bubbleAt = now; }
+      }
+      if (row && bubbleNode && boundAt === null && row.querySelector('[data-received]')) boundAt = now;
+      const assistant = [...document.querySelectorAll('.msg-row.assistant .bubble')].at(-1);
+      if (assistant && assistant.textContent.trim() && hit(assistant) && boundAt !== null && replyAt === null) {
+        replyAt = now;
+        replyNode = assistant;
+        replyText = assistant.textContent.trim();
+      }
+      if (replyAt !== null) resolveDone(); else requestAnimationFrame(poll);
+    };
+    requestAnimationFrame(poll);
+    const started = performance.now();
+    let replyId;
+    if (mode === 'pet') {
+      const saved = await host.petFinalize(submission, text, {delayMs: blockMs});
+      replyId = saved.replyId;
+    } else {
+      const capture = 'capture-' + submission;
+      state.recId = capture;
+      host.hostPageFinalize(capture, submission, text);
+      const saved = await host.waitSaved(submission);
+      replyId = saved.replyId;
+    }
+    while (boundAt === null) await new Promise(resolve => requestAnimationFrame(resolve));
+    const finishAt = performance.now();
+    host.finish(replyId);
+    await done;
+    receiptObserver.disconnect();
+    const row = rowOf();
+    return {
+      mode, backgroundReturn, started,
+      bubbleFirstVisibleMs: bubbleAt - started,
+      bindingMs: boundAt - started,
+      replyVisibleMs: replyAt - started,
+      replyFromBindingMs: replyAt - boundAt,
+      finishToReplyMs: replyAt - finishAt,
+      bubbleText: bubbleNode?.textContent.trim() ?? '',
+      receiptText: receiptNode?.textContent ?? row?.querySelector('[data-received]')?.textContent ?? '',
+      replyText,
+      sameBubble: Boolean(bubbleNode && bubbleNode.isConnected && row?.contains(bubbleNode) && row?.querySelectorAll('.bubble').length === 1),
+      oneRow: [...document.querySelectorAll('.msg-row.user .bubble')].filter(node => node.textContent.includes(text)).length,
+      longTasks: host.longTasks.slice(),
+      maxBlockMs: Math.max(0, ...host.longTasks)
+    };
+  }, {mode, blockMs, backgroundReturn, submission, text});
+}
+
+async function measureMaximize({backgroundReturn = false, expectedHistoryRows = 80}) {
+  await setPageVisibility('visible');
+  if (backgroundReturn) {
+    await setPageVisibility('hidden');
+    await delay(40);
+  }
+  await page.evaluate(expectedHistoryRows => {
+    const host = window.sendFixture;
+    host.longTasks.length = 0;
+    const stream = document.getElementById('streamPage');
+    const app = document.querySelector('.app');
+    const probe = window.__firstPaintProbe = {
+      startedAt: performance.now(), oldWidth: stream.getBoundingClientRect().width,
+      resizeEventAt: null, widthAt: null, firstCorrectAt: null, frames: [performance.now()]
+    };
+    const hit = node => {
+      const box = node?.getBoundingClientRect();
+      if (!box || box.width <= 0 || box.height <= 0) return false;
+      const x = Math.min(window.innerWidth - 1, Math.max(0, box.left + box.width / 2));
+      const y = Math.min(window.innerHeight - 1, Math.max(0, box.top + Math.min(box.height / 2, 12)));
+      const at = document.elementFromPoint(x, y);
+      return Boolean(at && (at === node || node.contains(at)));
+    };
+    window.addEventListener('resize', () => { if (probe.resizeEventAt === null) probe.resizeEventAt = performance.now(); }, {once: true});
+    const poll = () => {
+      const now = performance.now();
+      probe.frames.push(now);
+      const width = stream.getBoundingClientRect().width;
+      const appWidth = app.getBoundingClientRect().width;
+      const adopted = width > probe.oldWidth + 100 && Math.abs(width - appWidth) <= 1.5;
+      if (adopted && probe.widthAt === null) probe.widthAt = now;
+      const rows = [...document.querySelectorAll('#messages .msg-row')];
+      const last = rows.at(-1);
+      const bubbles = [...document.querySelectorAll('#messages .msg-row .bubble')];
+      const messages = document.getElementById('messages');
+      const visibleBubbles = bubbles.filter(bubble => {
+        const box = bubble.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight &&
+          bubble.textContent.trim().length > 0;
+      });
+      const correct = adopted && rows.length >= expectedHistoryRows && last &&
+        visibleBubbles.length > 0 &&
+        bubbles.every(bubble => { const box = bubble.getBoundingClientRect(); return box.width > 0 && box.left >= -1 && box.right <= window.innerWidth + 1; }) &&
+        messages.scrollWidth <= messages.clientWidth + 1;
+      if (correct && probe.firstCorrectAt === null) probe.firstCorrectAt = now;
+      if (probe.firstCorrectAt === null) requestAnimationFrame(poll);
+    };
+    requestAnimationFrame(poll);
+  }, expectedHistoryRows);
+  await page.setViewport({width: 1600, height: 1000, deviceScaleFactor: 1});
+  if (backgroundReturn) await setPageVisibility('visible');
+  try {
+    await page.waitForFunction(() => window.__firstPaintProbe?.firstCorrectAt != null, {timeout: 10000});
+  } catch (error) {
+    const debug = await page.evaluate(() => {
+      const p = window.__firstPaintProbe, s = document.getElementById('streamPage'), a = document.querySelector('.app');
+      const rows = document.querySelectorAll('#messages .msg-row').length;
+      const bubbles = [...document.querySelectorAll('#messages .msg-row .bubble')];
+      const box = b => { const r = b.getBoundingClientRect(); return [r.left,r.top,r.width,r.height]; };
+      return {oldWidth:p.oldWidth, widthAt:p.widthAt, firstCorrectAt:p.firstCorrectAt,
+        stream:s.getBoundingClientRect().width, app:a.getBoundingClientRect().width, innerWidth, rows,
+        messagesScroll:[document.getElementById('messages').scrollWidth, document.getElementById('messages').clientWidth],
+        bubbleCount:bubbles.length, first:box(bubbles[0]), last:box(bubbles.at(-1)),
+        hidden:document.hidden, visibility:document.visibilityState};
+    });
+    throw new Error('maximize probe did not complete: ' + JSON.stringify(debug) + ' ' + error.message);
+  }
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  return page.evaluate(expectedHistoryRows => {
+    const probe = window.__firstPaintProbe;
+    const host = window.sendFixture;
+    const frames = probe.frames;
+    let maxFrameGapMs = 0;
+    for (let index = 1; index < frames.length; index++) maxFrameGapMs = Math.max(maxFrameGapMs, frames[index] - frames[index - 1]);
+    const rows = document.querySelectorAll('#messages .msg-row').length;
+    const bubbles = [...document.querySelectorAll('#messages .msg-row .bubble')];
+    return {
+      oldWidth: probe.oldWidth,
+      newWidth: document.getElementById('streamPage').getBoundingClientRect().width,
+      innerWidth: window.innerWidth,
+      firstAdoptMs: probe.widthAt - probe.startedAt,
+      firstCorrectFrameMs: probe.firstCorrectAt - probe.startedAt,
+      resizeEventMs: probe.resizeEventAt === null ? null : probe.resizeEventAt - probe.startedAt,
+      maxBlockMs: Math.max(0, ...host.longTasks),
+      longTasks: host.longTasks.slice(),
+      maxFrameGapMs,
+      historyRows: rows,
+      allBubblesInViewport: bubbles.length > 0 && bubbles.every(bubble => { const box = bubble.getBoundingClientRect(); return box.width > 0 && box.left >= -1 && box.right <= window.innerWidth + 1; }),
+      expectedHistoryRows
+    };
+  }, expectedHistoryRows);
 }
 
 try {
@@ -1038,6 +1237,126 @@ try {
   scene.steps.push({step: 'voice finalization latency samples', pet: report.voiceLatency.pet.firstFrameMs,
     page: report.voiceLatency.page.firstFrameMs, keyboard: report.voiceLatency.keyboard.firstFrameMs});
   assert.deepEqual(page.previewErrors, []);
+
+  async function runVoiceMeasurement(id, {mode = 'page', blockMs = 150, backgroundReturn = false, seedHistory} = {}) {
+    await scenario(id, {autoBegin: false, blockMs, seedHistory, openInput: mode === 'page' && !seedHistory});
+    const text = '首次可见语音 ' + id;
+    const submission = 'first-paint-' + id;
+    const result = await measureVoiceFirstPaint({mode, blockMs, backgroundReturn, submission, text});
+    assert.ok(result.bubbleFirstVisibleMs >= 0 && result.bubbleFirstVisibleMs < 100,
+      id + ': VM01 finalization to first visible bubble: ' + JSON.stringify(result));
+    assert.ok(result.bindingMs >= 0 && result.replyVisibleMs >= result.bindingMs,
+      id + ': ordered finalize -> bubble -> binding -> reply timing: ' + JSON.stringify(result));
+    assert.equal(result.bubbleText, text, id + ': VM01 bubble text');
+    assert.equal(result.receiptText, '已收到', id + ': VM02 same bubble bound to a persisted message');
+    assert.equal(result.sameBubble, true, id + ': VM02 keeps the same bubble');
+    assert.equal(result.oneRow, 1, id + ': one own message row');
+    assert.ok(result.replyText.includes('收到'), id + ': assistant reply became visible: ' + JSON.stringify(result));
+    voiceObserve('VM01', 'Echoed');
+    voiceObserve('VM02', 'Accepted');
+    voiceObserve('VM06', 'Replied');
+    finishVoiceTrace();
+    const row = {
+      scenario: id, edge: ['VM01', 'VM02', 'VM06'], mode, backgroundReturn,
+      foreground: !backgroundReturn && !seedHistory,
+      coldStartHistory: seedHistory ? seedHistory.length : 0,
+      finalizeToBubbleFirstVisibleMs: result.bubbleFirstVisibleMs,
+      finalizeToPersistedBindingMs: result.bindingMs,
+      finalizeToReplyVisibleMs: result.replyVisibleMs,
+      bindingToReplyVisibleMs: result.replyFromBindingMs,
+      maxBlockMs: result.maxBlockMs,
+      longTasks: result.longTasks,
+      sameBubble: result.sameBubble,
+      oneRow: result.oneRow,
+      hostSaveDelayMs: blockMs
+    };
+    report.voiceFirstPaint.push(row);
+    scene.steps.push({step: 'voice first visible measurement', ...row});
+    assert.deepEqual(page.previewErrors, []);
+    return result;
+  }
+
+  await runVoiceMeasurement('voice-first-paint-foreground', {mode: 'page'});
+  await runVoiceMeasurement('voice-first-paint-foreground-pet', {mode: 'pet'});
+  await runVoiceMeasurement('voice-first-paint-background-return', {mode: 'page', backgroundReturn: true});
+
+  async function runMaximizeMeasurement(id, {backgroundReturn = false, seedHistory, coldStart = false, voiceAfter = false} = {}) {
+    await scenario(id, {seedHistory, openInput: false});
+    if (!coldStart) {
+      await page.waitForFunction(() => document.querySelectorAll('#messages .msg-row').length >= 80, {timeout: 15000});
+    }
+    const result = await measureMaximize({backgroundReturn, expectedHistoryRows: 80});
+    assert.equal(result.historyRows, 80, id + ': 80 history messages remain rendered');
+    assert.ok(result.newWidth > result.oldWidth + 100, id + ': page adopted the wider window: ' + JSON.stringify(result));
+    assert.ok(result.firstAdoptMs >= 0 && result.firstCorrectFrameMs >= result.firstAdoptMs,
+      id + ': first width adoption precedes first correct frame: ' + JSON.stringify(result));
+    assert.equal(result.allBubblesInViewport, true, id + ': every rendered bubble fits the new width');
+    assert.deepEqual(page.previewErrors, []);
+    const row = {
+      scenario: id, backgroundReturn, coldStart, historyRows: result.historyRows,
+      oldWidth: result.oldWidth, newWidth: result.newWidth, innerWidth: result.innerWidth,
+      maximizeToFirstWidthMs: result.firstAdoptMs,
+      maximizeToFirstCorrectFrameMs: result.firstCorrectFrameMs,
+      resizeEventMs: result.resizeEventMs,
+      maxBlockMs: result.maxBlockMs,
+      maxFrameGapMs: result.maxFrameGapMs,
+      longTasks: result.longTasks,
+      viewport: 'headless browser viewport 1050x780 -> 1600x1000; not a real Windows host window'
+    };
+    report.maximizeFirstPaint.push(row);
+    scene.steps.push({step: 'maximize first paint measurement', ...row});
+    if (voiceAfter) {
+      const text = '冷启动最大化语音';
+      const submission = 'first-paint-cold-maximized';
+      const voice = await measureVoiceFirstPaint({mode: 'page', blockMs: 150, submission, text});
+      assert.ok(voice.bubbleFirstVisibleMs >= 0 && voice.bubbleFirstVisibleMs < 100,
+        'voice-first-paint-cold-80-history-maximized: VM01 timing: ' + JSON.stringify(voice));
+      assert.ok(voice.bindingMs >= 0 && voice.replyVisibleMs >= voice.bindingMs,
+        'voice-first-paint-cold-80-history-maximized: ordered timing: ' + JSON.stringify(voice));
+      assert.equal(voice.bubbleText, text);
+      assert.equal(voice.receiptText, '已收到');
+      assert.equal(voice.sameBubble, true);
+      assert.equal(voice.oneRow, 1);
+      voiceObserve('VM01', 'Echoed');
+      voiceObserve('VM02', 'Accepted');
+      voiceObserve('VM06', 'Replied');
+      finishVoiceTrace();
+      const voiceRow = {
+        scenario: 'voice-first-paint-cold-80-history-maximized', edge: ['VM01', 'VM02', 'VM06'],
+        mode: 'page', backgroundReturn: false, foreground: false, coldStartHistory: 80,
+        finalizeToBubbleFirstVisibleMs: voice.bubbleFirstVisibleMs,
+        finalizeToPersistedBindingMs: voice.bindingMs,
+        finalizeToReplyVisibleMs: voice.replyVisibleMs,
+        bindingToReplyVisibleMs: voice.replyFromBindingMs,
+        maxBlockMs: voice.maxBlockMs, longTasks: voice.longTasks,
+        sameBubble: voice.sameBubble, oneRow: voice.oneRow, hostSaveDelayMs: 150
+      };
+      report.voiceFirstPaint.push(voiceRow);
+      scene.steps.push({step: 'voice first visible measurement', ...voiceRow});
+      assert.deepEqual(page.previewErrors, []);
+    }
+  }
+
+  await runMaximizeMeasurement('maximize-foreground-80-history', {seedHistory: historyEighty});
+  await runMaximizeMeasurement('maximize-background-return-80-history', {seedHistory: historyEighty, backgroundReturn: true});
+  await runMaximizeMeasurement('maximize-cold-start-80-history', {seedHistory: historyEighty, coldStart: true, voiceAfter: true});
+
+  report.firstPaintLimits = {
+    unmeasured: [
+      '真实 Windows 宿主窗口尺寸、DPI 缩放、系统标题栏与任务栏占用',
+      '系统窗口最大化/还原事件触发到 WebView2/Chromium 实际呈现的真实帧时刻',
+      '真实窗口最小化、遮挡、系统挂起后的后台切回及焦点变化',
+      '真实麦克风按键、音频设备租约、桌宠原生窗口和真实桌面宠显隐',
+      '真实显示器上的肉眼可见性与首帧，需要真人或真实窗口录屏/追踪'
+    ],
+    requiredForRealHost: [
+      '在 Windows 10/11 宿主用隔离个人库打开当前候选，记录实际窗口/客户区尺寸、DPI 和最大化前后坐标',
+      '用系统窗口操作最大化，同时采集宿主与 WebView 事件、主线程长任务和屏幕录制首帧',
+      '重复前台最大化、最小化/后台切回后最大化、冷启动加载 80 条历史并最大化',
+      '由真人确认气泡首次可见、同一气泡绑定和回复可见，并由宿主回执核对持久身份'
+    ],
+    browserFixture: '无头 Chromium 视口、合成历史、合成宿主回执；只改变浏览器视口，不使用 CSS/浏览器缩放冒充窗口尺寸'
+  };
 
   await scenario('empty-text-and-attachments', {autoBegin: false, blockMs: 2000});
   const beforeEmpty = await page.evaluate(() => window.sendFixture.submissions.length);
