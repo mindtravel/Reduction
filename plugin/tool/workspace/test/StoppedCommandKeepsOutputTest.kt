@@ -49,6 +49,7 @@ class StoppedCommandKeepsOutputTest {
         val result = sandbox.run(policy, listOf("/bin/sh", "-c", "true"), signal, null, stillAuthorized)
         assertTrue("the stop must be reported as a cancellation, not a revoked grant", result.cancelled)
         assertEquals("before-stop", result.stdout)
+        assertTrue("the host records when the command first produced output", result.firstOutputAtNanos != null)
         assertTrue(result.processTreeExited)
     }
 

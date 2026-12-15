@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.runtime.permissions
 
 import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.runtime.api.io.EntryFile
 import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import org.json.JSONObject
@@ -26,16 +27,18 @@ class TicketGrantStore(private val file: File) {
 
     fun read(ticketId: String): TicketGrant? {
         if (!file.isFile) return null
-        return synchronized(lock) { entries.readEntriesStrict(file)[ticketId] }
+        return synchronized(lock) { WorkspaceStageProbe.measure("grant.read") { entries.readEntriesStrict(file)[ticketId] } }
     }
 
     /** Return the stored grant, or derive, persist and return it exactly once. */
-    fun ensure(ticketId: String, derive: () -> TicketGrant): TicketGrant = synchronized(lock) {
-        val stored = if (file.isFile) entries.readEntriesStrict(file)[ticketId] else null
-        if (stored != null) return stored
-        val grant = derive()
-        entries.saveEntry(file, ticketId, grant)
-        grant
+    fun ensure(ticketId: String, derive: () -> TicketGrant): TicketGrant = WorkspaceStageProbe.measure("grant.ensure") {
+        synchronized(lock) {
+            val stored = if (file.isFile) entries.readEntriesStrict(file)[ticketId] else null
+            if (stored != null) return@synchronized stored
+            val grant = derive()
+            entries.saveEntry(file, ticketId, grant)
+            grant
+        }
     }
 
     fun write(ticketId: String, grant: TicketGrant) = synchronized(lock) {

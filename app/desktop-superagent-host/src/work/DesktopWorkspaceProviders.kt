@@ -89,7 +89,6 @@ fun workspaceToolFactory(
         roots = reachable, bindingRoots = roots, scratchRoots = { listOf(work.toPath(), input.toPath()) },
         allowBoundOverProtected = true, permissions = binding.grants)
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
-    val atStart = binding.grants()
     val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root,
         fileScope = policy::requireFile) }
     val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack,
@@ -109,9 +108,9 @@ fun workspaceToolFactory(
         (researchSettings?.permits?.invoke(binding.project, name) != false)
     val sandbox = platform.workspaceSandbox()
     val shell = WorkspaceFileToolProvider.shell(platform, context.signal, {
-        check()
-        catalog.authorize("shell", JSONObject())
-        if (binding.grants() != atStart) throw ToolProblem("permission", "本次 Shell 的工作区授权已变化")
+        context.signal.ensureActive()
+        catalog.requireEnabled("shell")
+        policy.requireBinding()
     }, protectedDirectories + root, state,
         WorkspaceShellInputs(work, policy, originals, selection, workspaces = binding.workspaces),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },

@@ -88,6 +88,7 @@ object DiagnosticContract {
         add("tool.receipt.persisted", fields("status" to Type.ID, "text" to Type.TEXT, "receipts" to Type.ARRAY, "authorizedAtReturn" to Type.BOOLEAN), tool + setOf("operationId"))
         add("shell.launch.requested", fields("command" to Type.ID, "cwd" to Type.ID, "timeoutSeconds" to Type.NULLABLE_NUMBER), setOf("executionCallId"), "shell", "start")
         add("shell.started", fields("pid" to Type.NUMBER, "scope" to Type.ID), setOf("executionCallId"))
+        add("shell.first_output", fields("elapsedNs" to Type.NUMBER), setOf("executionCallId"))
         add("shell.launch.rejected", fields("exception" to Type.ARRAY), setOf("executionCallId"), "shell", "end")
         add("shell.sandbox.ready", fields("pid" to Type.NUMBER), setOf("executionCallId"))
         add("shell.stop.requested", fields("reason" to Type.ID, "pid" to Type.NUMBER), setOf("executionCallId"))

@@ -29,15 +29,17 @@ class DesktopWorkspaceToolFactory(
 ) : ToolFactory {
     override fun create(binding: ToolBinding): ToolCatalog {
         val context = ToolContext(binding, platform)
+        val grant = binding.ticketGrant
         val catalog = WorkspaceTools(binding.grants, {
             binding.signal.ensureActive()
             binding.checkActive()
-        }, binding.ticketGrant ?: { com.mindtravel.reduction.runtime.permissions.TicketGrant.legacy(binding.grants()) }, binding.main)
+        }, grant ?: { com.mindtravel.reduction.runtime.permissions.TicketGrant.legacy(binding.grants()) }, binding.main,
+            live = grant?.let { current -> { binding.signal.ensureActive(); current() } })
         val installed = install(context, catalog)
         val business = ToolProvider {
-            val previous = catalog.tools.map { it.spec.name }.toSet()
+            val previous = catalog.toolNames.toSet()
             registerWorkspaceBusiness(catalog, installed.resources, installed.registerBusiness)
-            catalog.tools.filter { it.spec.name !in previous }
+            catalog.toolNames.filter { it !in previous }.mapNotNull(catalog::tool)
         }
         return ToolRegistry(context, listOf(installed.card, installed.files, business), catalog)
     }

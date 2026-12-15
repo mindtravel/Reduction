@@ -72,7 +72,7 @@ class WorkspaceFileToolProvider(
         // The personal profile's description is fixed, so only the other workspaces keep a summary.
         val summary = if (context.binding.grants().personal) null else WorkspaceSummaryTool(summaries, context.binding.project)
         summary?.let { catalog.register(it, "workspace", effect = { WorkspaceToolEffect.REPEATABLE }) }
-        val names = setOfNotNull(shell.spec.name, read.spec.name, summary?.spec?.name, local?.spec?.name)
-        return catalog.tools.filter { it.spec.name in names }
+        val names = listOfNotNull(shell.spec.name, read.spec.name, summary?.spec?.name, local?.spec?.name)
+        return names.mapNotNull(catalog::tool)
     }
 }

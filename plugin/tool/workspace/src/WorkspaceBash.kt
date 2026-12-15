@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandCancelled
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRefused
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -98,12 +99,13 @@ internal class WorkspaceBash(
             requested
         }
         val variables=executionEnvironment()
-        val access = originals.access {
-            checkAccess()
-            if(executionEnvironment()!=variables)throw ToolProblem("permission","Shell execution environment changed")
+        val access = WorkspaceStageProbe.measure("shell.access") {
+            originals.access {
+                checkAccess()
+                if(executionEnvironment()!=variables)throw ToolProblem("permission","Shell execution environment changed")
+            }
         }
         val mounts = mounts()
-        access.check()
         return run(command, mounts.input, mounts.work, access, timeout,variables)
     }
     private fun executionEnvironment()=environmentVariables().toMap().filterKeys { name->
@@ -111,9 +113,8 @@ internal class WorkspaceBash(
         !Regex("KEY|PASSWORD|SECRET|TOKEN",RegexOption.IGNORE_CASE).containsMatchIn(name)
     }.also { values->require(values.values.none{it.contains('\u0000')}) }
 
-    @Synchronized private fun mounts(): Mounts {
-        checkAccess()
-        mounted?.let { return it }
+    @Synchronized private fun mounts(): Mounts = WorkspaceStageProbe.measure("shell.mounts") {
+        mounted?.let { return@measure it }
         val folder = Files.createDirectories(ticketFolder.toPath()).toRealPath()
         val work = Files.createDirectories(workingDirectory.toPath().toAbsolutePath().normalize())
         require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "任务工作目录不可用" }
@@ -122,19 +123,24 @@ internal class WorkspaceBash(
             val path = Files.createDirectories(inputDirectory.toPath().toAbsolutePath().normalize())
             require(Files.isDirectory(path, NOFOLLOW_LINKS) && path.toRealPath() == path) { "任务输入目录不可用" }
             require(!path.startsWith(work) && !work.startsWith(path)) { "任务输入目录不能和任务工作目录重叠" }
-            originals.copyTo(path, checkAccess)
+            WorkspaceStageProbe.measure("shell.inputs") { originals.copyTo(path, checkAccess) }
             path
         } catch (problem: ToolProblem) { throw problem }
         catch (problem: IllegalArgumentException) { throw problem }
         catch (error: Exception) {
             throw ToolProblem("input_unreadable", "无法读取输入目录：${error.message ?: error.javaClass.simpleName}")
         }
-        return Mounts(input, work).also { mounted = it }
+        return@measure Mounts(input, work).also { mounted = it }
     }
 
     private fun run(command: String, inputPath: Path, work: Path, access: WorkspaceShellInputs.Access, timeout: Int?, variables:Map<String,String>): ToolExecution {
-        access.check()
         val trace = diagnostic?.child("shell.process")
+        val launchStarted = System.nanoTime()
+        fun reportFirstOutput(result: com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult) {
+            result.firstOutputAtNanos?.let { at ->
+                trace?.event("shell.first_output", JSONObject().put("elapsedNs", (at - launchStarted).coerceAtLeast(0L)))
+            }
+        }
         trace?.event("shell.launch.requested",environment().put("command",command).put("actualWorkDirectory",work.toString())
             .put("inputDirectory",inputPath.toString()).put("timeoutSeconds",timeout ?: JSONObject.NULL))
         val fullOutput = trace?.openTextCapture("shell-combined-output")
@@ -183,6 +189,7 @@ internal class WorkspaceBash(
             throw ToolProblem(refused.code, detail)
         } catch (cancelled: WorkspaceCommandCancelled) {
             fullOutput?.interrupted("cancelled"); fullOutput?.finish()
+            reportFirstOutput(cancelled.result)
             trace?.event("shell.exited", JSONObject().put("pid", cancelled.result.supervisorPid)
                 .put("exitCode", cancelled.result.exitCode).put("timedOut", cancelled.result.timedOut)
                 .put("stdoutTruncated", cancelled.result.stdoutTruncated)
@@ -199,6 +206,7 @@ internal class WorkspaceBash(
             fullOutput?.interrupted(failure.message.orEmpty()); fullOutput?.finish()
             throw failure
         }
+        reportFirstOutput(result)
         fullOutput?.append(result.stdout); fullOutput?.append(result.stderr)
         fullOutput?.finish()?.let { trace?.event("shell.output", JSONObject().put("evidence",it).put("combinedStreams",true)) }
         trace?.event("shell.exited", JSONObject().put("pid", result.supervisorPid).put("exitCode", result.exitCode)

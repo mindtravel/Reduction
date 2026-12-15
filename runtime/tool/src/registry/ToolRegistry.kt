@@ -102,20 +102,25 @@ class ToolRegistry(
         val authority = authority ?: return
         // Cancellation and a changed binding/assignment are host facts, not tool failures: keep them
         // as aborts. The authority's own ToolProblem (permission, disabled) is still a model-visible result.
-        try {
-            context.signal.ensureActive()
-            context.binding.checkActive()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            throw ToolInvocationAborted(error.message ?: "工作区状态已变化", error)
+        fun checkBinding() {
+            try {
+                context.signal.ensureActive()
+                context.binding.checkActive()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                throw ToolInvocationAborted(error.message ?: "工作区状态已变化", error)
+            }
         }
         try {
-            authority.requireEnabled(name)
+            context.signal.ensureActive()
+            authority.requireEnabled(name) { checkBinding() }
         } catch (denied: ToolProblem) {
             throw denied
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (aborted: ToolInvocationAborted) {
+            throw aborted
         } catch (error: Throwable) {
             throw ToolInvocationAborted(error.message ?: "工作区状态已变化", error)
         }

@@ -14,6 +14,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+private fun JSONArray.referencesCopy(): JSONArray = JSONArray().also { copy ->
+    for (index in 0 until length()) copy.put(get(index))
+}
+
 /** Borrows a bound model session. Its owner closes it after all pages and final replies. */
 class ModelLoop(
     private val session: ModelSession,
@@ -37,7 +41,7 @@ class ModelLoop(
         val cancellation = input.cancellation
         cancellation.ensureActive()
         val messages = input.messages.toMutableList()
-        var sources = JSONArray(input.diagnosticSources.toString())
+        var sources = input.diagnosticSources.referencesCopy()
         fun append(message: ChatMessage, kind: String, id: String, callId: String? = null) {
             hooks.messageAppended(message, kind, id, callId)
             messages += message
@@ -64,7 +68,7 @@ class ModelLoop(
             hooks.beforeStep()?.let { snapshot ->
                 messages.clear()
                 messages.addAll(snapshot)
-                sources = hooks.diagnosticSourcesForStep(snapshot)?.let { JSONArray(it.toString()) } ?: JSONArray()
+                sources = hooks.diagnosticSourcesForStep(snapshot)?.referencesCopy() ?: JSONArray()
             }
             round++
             var attempt = 1
@@ -78,7 +82,7 @@ class ModelLoop(
                 requestId = UUID.randomUUID().toString()
                 val declared = if (input.requirement == ToolRequirement.NONE) emptyList() else tools.declarations()
                 val outgoing = input.copy(messages = messages.toList(), tools = declared,
-                    diagnosticSources = JSONArray(sources.toString()), diagnosticRequestId = requestId)
+                    diagnosticSources = sources.referencesCopy(), diagnosticRequestId = requestId)
                 hooks.beforeModelRequest()
                 hooks.request(round, attempt, outgoing)
                 try {

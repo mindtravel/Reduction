@@ -116,7 +116,7 @@ class WorkspaceProcessRunner(
                        argv: List<String>, checkCurrent: () -> Unit, signal: CancelSignal): WorkspaceCommandResult {
         fun outcome(cancelled: Boolean) = WorkspaceCommandResult(kind, directory, result.exitCode, result.stdout,
             result.stderr, result.stdoutTruncated, result.stderrTruncated, cancelled, result.processTreeExited,
-            result.supervisorPid, result.observedPids, result.timedOut)
+            result.supervisorPid, result.observedPids, result.timedOut, result.firstOutputAtNanos)
         fun record(outcome: WorkspaceCommandResult) {
             recordTransport(JSONObject().put("kind", kind).put("argv", JSONArray(argv)).put("cwd", directory)
                 .put("launcherExit", result.exitCode).put("stdoutPrefix", result.stdout.take(4096))

@@ -24,6 +24,6 @@ class ManagedCardToolProvider(
     val plan = ManagedCardOperations({ edit.cards }, policy, prompts, replyKey = replyKey)
     override fun tools(context: ToolContext): List<ChatTool> {
         plan.register(catalog, { edit }, operationId, delivery, reconcile, requireAttempt)
-        return listOf(catalog.tools.single { it.spec.name == "card" })
+        return listOf(checkNotNull(catalog.tool("card")) { "card tool was not registered" })
     }
 }

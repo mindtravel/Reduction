@@ -7,18 +7,43 @@ import java.util.concurrent.CopyOnWriteArraySet
 /** Redacts credentials before a byte enters the diagnostic store. Business text has no length limit. */
 internal class DiagnosticRedactor {
     private val secrets = CopyOnWriteArraySet<String>()
-    fun register(value: String) { if (value.isNotBlank()) secrets += value }
-    internal fun registeredSecrets(): List<String> = secrets.sortedByDescending(String::length)
+    @Volatile private var orderedSecrets: List<String> = emptyList()
+    // Same business text recurs on every request; keep its redacted form while the secret set is unchanged.
+    private val textCache = object : LinkedHashMap<String, String>(1024, 0.75f, true) {}
+    private var cachedChars = 0
+    private val maxCacheChars = 8 * 1024 * 1024
+    fun register(value: String) {
+        if (value.isNotBlank() && secrets.add(value)) {
+            synchronized(textCache) {
+                orderedSecrets = secrets.sortedByDescending(String::length)
+                textCache.clear()
+                cachedChars = 0
+            }
+        }
+    }
+    internal fun registeredSecrets(): List<String> = orderedSecrets
 
-    fun text(value: String): String {
+    fun text(value: String): String = synchronized(textCache) {
+        textCache[value]?.let { return it }
         var result = value
-        for (secret in secrets.sortedByDescending(String::length)) result = result.replace(secret, "[redacted]")
+        for (secret in orderedSecrets) result = result.replace(secret, "[redacted]")
         result = pem.replace(result, "[redacted private key]")
         result = header.replace(result, "[redacted header]")
         result = assignment.replace(result) { it.groupValues[1] + "[redacted]" }
         result = bearer.replace(result, "Bearer [redacted]")
         result = key.replace(result, "[redacted key]")
-        return result
+        val cost = value.length + result.length
+        if (cost <= maxCacheChars) {
+            textCache[value] = result
+            cachedChars += cost
+            while (cachedChars > maxCacheChars && textCache.isNotEmpty()) {
+                val eldest = textCache.entries.iterator()
+                val first = eldest.next()
+                cachedChars -= first.key.length + first.value.length
+                eldest.remove()
+            }
+        }
+        result
     }
 
     fun safe(value: Any?): Any = safeValue(value, false)

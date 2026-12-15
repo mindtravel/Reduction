@@ -66,6 +66,8 @@ data class SandboxResult(
     val supervisorPid: Long,
     val observedPids: List<Long>,
     val timedOut: Boolean,
+    /** Monotonic time the host first read a positive byte from the command's pipes; null if it wrote none. */
+    val firstOutputAtNanos: Long? = null,
 )
 
 /** The sandbox stopped a running command because the authorization changed under it. */

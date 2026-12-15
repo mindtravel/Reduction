@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.runtime.workspace
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -41,14 +42,19 @@ class SupervisedSandbox(
         signal.ensureActive()
         val cards = channel?.let { serveCards?.invoke(it) }
         val process = try {
-            startProcess()
+            WorkspaceStageProbe.measure("shell.supervisor") { startProcess() }
         } catch (failure: Exception) {
             cards?.close()
             throw WorkspaceCommandRefused("executor_unavailable", null, "无法启动受限 Bash：${failure.message}")
         }
-        val stdout = Capture(process.inputStream)
-        val stderr = Capture(process.errorStream)
         val began = System.nanoTime()
+        val firstOutput = java.util.concurrent.atomic.AtomicLong(0L)
+        val noteFirstOutput = {
+            val now = System.nanoTime()
+            if (firstOutput.compareAndSet(0L, now)) WorkspaceStageProbe.record("shell.firstOutput", now - began)
+        }
+        val stdout = Capture(process.inputStream, noteFirstOutput)
+        val stderr = Capture(process.errorStream, noteFirstOutput)
         var cancelled = false
         var timedOut = false
         var guardFailure: Throwable? = null
@@ -105,6 +111,7 @@ class SupervisedSandbox(
             supervisorPid = pid,
             observedPids = listOf(pid),
             timedOut = timedOut,
+            firstOutputAtNanos = firstOutput.get().takeIf { it != 0L },
         )
         guardFailure?.let { throw SandboxGuardFailure(result, it) }
         return result
@@ -120,7 +127,7 @@ class SupervisedSandbox(
             json.optString("path").takeIf { it.isNotBlank() }, message)
     }
 
-    private class Capture(input: InputStream) {
+    private class Capture(input: InputStream, private val firstByte: () -> Unit = {}) {
         private val bytes = ByteArrayOutputStream()
         @Volatile var truncated = false
         private var error: Throwable? = null
@@ -130,6 +137,7 @@ class SupervisedSandbox(
                     val buffer = ByteArray(8192)
                     while (true) {
                         val count = stream.read(buffer); if (count < 0) break
+                        if (count > 0) firstByte()
                         val keep = minOf(count, OUTPUT_LIMIT_BYTES - bytes.size()); if (keep > 0) bytes.write(buffer, 0, keep)
                         if (keep < count) truncated = true
                     }
