@@ -112,6 +112,8 @@ class CodexModalitiesTest {
                             assertTrue(input.toString().contains("data:image/jpeg;base64,BQYHCA=="))
                             assertFalse(input.getJSONObject(0).getString("text").contains("base64"))
                             assertEquals(1,starts.size)
+                            val serialized=raw.toString()
+                            assertEquals("same image is sent once across injection and new input",1,Regex("BQYHCA==").findAll(serialized).count())
                         }
                         trace(bound,sent,if (outcome == "IO07") edge("IO07","Done") else edge("IO06","Done"))
                     }

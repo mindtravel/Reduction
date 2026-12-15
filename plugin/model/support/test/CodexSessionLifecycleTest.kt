@@ -384,6 +384,30 @@ class CodexSessionLifecycleTest {
         record("CP01" to "Preparing", "CP03" to "Closing", "CP10" to "Stopped")
     }
 
+    @Test fun repeatedImageIsNotResentWithHistoryOnLaterUserMessages() {
+        val image = ChatImage("截图", "image/png", "AQIDBA==")
+        CodexFixture.create(JSONObject().put("turns", JSONArray().put(JSONArray()).put(JSONArray()))).use { fixture ->
+            val session = CodexModelSession(fixture.executable, capabilities, "sample")
+            try {
+                val first = listOf(system, ChatMessage(Role.USER, "看这张图", images = listOf(image)))
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(first)).first())
+                val second = first + listOf(ChatMessage(Role.ASSISTANT, "完成"),
+                    ChatMessage(Role.USER, "同一张图再看一次", images = listOf(image)))
+                assertEquals(ChatStreamEvent.Content("完成"), stream(session, request(second)).first())
+                val recvs = fixture.trace().filter { it.optString("event") == "recv" }
+                assertTrue("later messages must not inject history", recvs.none { it.optString("method") == "thread/inject_items" })
+                val turnStarts = recvs.filter { it.optString("method") == "turn/start" }
+                assertEquals(2, turnStarts.size)
+                turnStarts.forEach { turn ->
+                    assertEquals(1, Regex("AQIDBA==").findAll(turn.toString()).count())
+                }
+                assertEquals(2, Regex("AQIDBA==").findAll(recvs.toString()).count())
+            } finally {
+                session.close()
+            }
+        }
+    }
+
     @Test fun modelCatalogAndThreadConfigDisableNativeToolsAndInstructions() {
         val scenario = JSONObject()
             .put("turns", JSONArray().put(JSONArray()))
