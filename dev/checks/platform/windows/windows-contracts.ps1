@@ -232,6 +232,7 @@ function Invoke-ReplyCheck {
         & (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 "/out:$reply" @references (Join-Path $PSScriptRoot 'PetReplyCheck.cs')
         if ($LASTEXITCODE) { throw 'Reply contract compilation failed.' }
         $probe = Start-Process -FilePath $reply -ArgumentList ('"' + (Join-Path $install 'ReductionPet.exe') + '" "http://127.0.0.1:' + $port + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $profile 'reply.out.log') -RedirectStandardError (Join-Path $profile 'reply.err.log')
+        $null = $probe.Handle  # without the handle PowerShell reports no exit code, and a failed probe reads as passed
         if (!$probe.WaitForExit(45000)) { $probe.Kill(); $probe.WaitForExit(); throw 'Reply contract timed out.' }
         Get-Content -LiteralPath (Join-Path $profile 'reply.out.log')
         if ($probe.ExitCode) { Get-Content -LiteralPath (Join-Path $profile 'reply.err.log'); throw 'Reply contract failed.' }

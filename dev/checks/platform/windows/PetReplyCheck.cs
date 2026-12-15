@@ -320,7 +320,7 @@ class PetReplyCheck {
       string target = null;
       type.GetField("OpenReply").SetValue(box,new Action<string>(id => target=id));
       var expand = (Button)type.GetField("expand",Fields).GetValue(box);
-      type.GetMethod("ShowReply").Invoke(box,new object[]{"摘要 [报告](#card=verified)",60d,null,"saved-id",null});
+      type.GetMethod("ShowReply").Invoke(box,new object[]{"摘要 [报告](#card=verified)",60d,null,"saved-id",null,null});
       if (!expand.IsVisible || text.Text != "摘要 [报告](#card=verified)") throw new Exception("pet-reply.md PR01");
       expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
       if (target != "saved-id" || window.IsVisible) throw new Exception("pet-reply.md PR02");
@@ -468,7 +468,7 @@ class PetReplyCheck {
     var showReply=type.GetMethod("ShowReply");
     if(showReply==null) throw new Exception("ReplyBox.ShowReply is missing");
     string reply="普通回复";
-    showReply.Invoke(box,new object[]{reply,60d,null,null,null});
+    showReply.Invoke(box,new object[]{reply,60d,null,null,null,null});
     Rect placed=ActualBounds(window);
     if(type.GetField("renderState",Fields).GetValue(box).ToString()!="Text" || text.Text!=reply || !text.IsVisible || web.IsVisible)
       throw new Exception("SB04: reply did not return to the plain reply layer");
