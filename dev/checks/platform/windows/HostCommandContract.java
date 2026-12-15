@@ -834,9 +834,10 @@ public final class HostCommandContract {
         }
         JSONObject firstJson = new JSONObject(first.getText());
         String inputPath = firstJson.getJSONObject("input").getString("path");
+        String expectedInput = inputDirectory.getCanonicalPath();
         if (!firstJson.getString("output").contains("stable-material")
-                || !firstJson.getString("output").contains("ENV=" + inputDirectory.getCanonicalPath())
-                || !inputPath.equals(inputDirectory.getCanonicalPath())) {
+                || !slashPath(firstJson.getString("output")).contains("ENV=" + slashPath(expectedInput))
+                || !new File(inputPath).getCanonicalFile().equals(new File(expectedInput).getCanonicalFile())) {
             fail("stableInput", "the first command did not use the stable input path: " + quote(first.getText()));
             return;
         }
@@ -859,7 +860,8 @@ public final class HostCommandContract {
         }
         JSONObject secondJson = new JSONObject(second.getText());
         String output = secondJson.getString("output");
-        if (!output.contains("stable-material") || !output.contains("INPUT=" + inputDirectory.getCanonicalPath())
+        if (!output.contains("stable-material")
+                || !slashPath(output).contains("INPUT=" + slashPath(expectedInput))
                 || !output.contains("HIDDEN_OLD") || !output.contains("HIDDEN_PRIVATE")
                 || !secondJson.getJSONObject("input").getString("path").equals(inputPath)) {
             fail("stableInput", "the second command lost the stable reference or read a private path: " + quote(output));
@@ -867,6 +869,8 @@ public final class HostCommandContract {
         }
         pass("stableInput");
     }
+
+    private static String slashPath(String path) { return path.replace('\\', '/'); }
 
     private static String sha256(byte[] bytes) throws Exception {
         StringBuilder hex = new StringBuilder();
