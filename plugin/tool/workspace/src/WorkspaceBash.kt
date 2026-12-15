@@ -180,7 +180,8 @@ internal class WorkspaceBash(
         } catch (cancelled: WorkspaceCommandCancelled) {
             fullOutput?.interrupted("cancelled"); fullOutput?.finish()
             trace?.event("shell.exited", JSONObject().put("pid", cancelled.result.supervisorPid)
-                .put("exitCode", cancelled.result.exitCode).put("stdoutTruncated", cancelled.result.stdoutTruncated)
+                .put("exitCode", cancelled.result.exitCode).put("timedOut", cancelled.result.timedOut)
+                .put("stdoutTruncated", cancelled.result.stdoutTruncated)
                 .put("stderrTruncated", cancelled.result.stderrTruncated).put("cancelRequested", true)
                 .put("processTreeExited", cancelled.result.processTreeExited))
             if (cancelled.result.timedOut) {
@@ -197,6 +198,7 @@ internal class WorkspaceBash(
         fullOutput?.append(result.stdout); fullOutput?.append(result.stderr)
         fullOutput?.finish()?.let { trace?.event("shell.output", JSONObject().put("evidence",it).put("combinedStreams",true)) }
         trace?.event("shell.exited", JSONObject().put("pid", result.supervisorPid).put("exitCode", result.exitCode)
+            .put("timedOut", result.timedOut)
             .put("stdoutTruncated", result.stdoutTruncated).put("stderrTruncated", result.stderrTruncated)
             .put("cancelRequested", cancellation.isCancelled).put("processTreeExited", result.processTreeExited))
         val report = environment(access, inputPath, work).put("workspace", workspaceDescription(access)).put("timeoutSeconds",timeout ?: JSONObject.NULL)
