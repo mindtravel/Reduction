@@ -264,7 +264,8 @@
   const captureMessage = code => ({ Busy:'已有录音正在进行', NotConfigured:'语音录入需要配置语音 API Key',
     OpenFailed:'无法打开麦克风，请检查连接或更换输入设备', MicrophoneDisconnected:'所选麦克风未连接，请重新连接或更换输入设备',
     EmptyAudio:'没有录到声音', Cancelled:'录音已取消', NotReady:'麦克风还没准备好，请再试一次',
-    SpeakerBusy:'扬声器没能停下，请稍后再试', OwnerExpired:'录音连接已过期，请重新录音' }[code] || code || '录音服务未响应');
+    SpeakerBusy:'扬声器没能停下，请稍后再试', ResourceReleaseFailed:'麦克风没能释放，请再试一次',
+    ResourceReleaseUnconfirmed:'麦克风还没能释放，请稍后再试', OwnerExpired:'录音连接已过期，请重新录音' }[code] || code || '录音服务未响应');
   async function captureRequest(path, body, options = {}) {
     const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 1500);
     try {

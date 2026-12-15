@@ -73,6 +73,9 @@ internal fun verifyCaptureSessions() {
     verifyPendingTaskResultWaitsForRecordingStart()
     verifyHangingSpeechStopIsForceEnded()
     verifyCaptureYieldStateMachine()
+    verifyCaptureHoldersStartYieldForced()
+    verifyCaptureHoldersReleaseFailure()
+    verifySpeechStopReleasesControllerLock()
     var now = 100L
     var opened = 0
     var released = 0
@@ -534,13 +537,287 @@ private fun verifyCaptureYieldStateMachine() {
         }
         traces += trace
     }
+    // CAP10->CAP13->CAP12: release failure keeps the capture, an unconfirmed force reports again, then confirmed reclaim frees it.
+    run {
+        val trace = mutableListOf<Pair<String, String>>()
+        val now = AtomicLong(100)
+        val attempts = AtomicInteger(0)
+        val opened = CountDownLatch(1)
+        val ready = CountDownLatch(1)
+        runScenario(clock = now, openHost = {
+            opened.countDown()
+            object : CaptureRecording {
+                override fun awaitReady(): Boolean { ready.await(2, TimeUnit.SECONDS); return true }
+                override fun release(): ByteArray? {
+                    if (attempts.getAndIncrement() < 2) error("recording process still alive")
+                    return fixtureWav()
+                }
+            }
+        }) { coordinator, pet, _ ->
+            val id = pet.begin()
+            trace += step("CAP01", "Reserved")
+            check(opened.await(2, TimeUnit.SECONDS))
+            trace += step("CAP02", "Opening")
+            ready.countDown()
+            captureStateIs(pet, id, "Recording")
+            trace += step("CAP06", "Held")
+            pet.send("Discard", id)
+            captureStateIs(pet, id, "ReleaseFailed")
+            check(pet.state(id).getString("error") == "ResourceReleaseFailed")
+            trace += step("CAP10", "ReleaseFailed")
+            now.addAndGet(1_000)
+            coordinator.expire()
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (System.nanoTime() < until && pet.state(id).getString("error") != "ResourceReleaseUnconfirmed") Thread.sleep(10)
+            check(pet.state(id).getString("error") == "ResourceReleaseUnconfirmed")
+            trace += step("CAP13", "ReleaseFailed")
+            now.addAndGet(1_000)
+            coordinator.expire()
+            captureStateIs(pet, id, "Released")
+            check(pet.holders(coordinator).isEmpty())
+            trace += step("CAP12", "Free")
+        }
+        traces += trace
+    }
+    // CAP11->CAP12: discarding an opening capture whose release fails also keeps the holder until confirmed reclaim.
+    run {
+        val trace = mutableListOf<Pair<String, String>>()
+        val now = AtomicLong(100)
+        val attempts = AtomicInteger(0)
+        val opened = CountDownLatch(1)
+        val ready = CountDownLatch(1)
+        runScenario(clock = now, openHost = {
+            opened.countDown()
+            object : CaptureRecording {
+                override fun awaitReady(): Boolean { ready.await(2, TimeUnit.SECONDS); return false }
+                override fun release(): ByteArray? {
+                    if (attempts.getAndIncrement() == 0) error("recording process still alive")
+                    return fixtureWav()
+                }
+            }
+        }) { coordinator, pet, _ ->
+            val id = pet.begin()
+            trace += step("CAP01", "Reserved")
+            check(opened.await(2, TimeUnit.SECONDS))
+            trace += step("CAP02", "Opening")
+            ready.countDown()
+            captureStateIs(pet, id, "ReleaseFailed")
+            check(pet.state(id).getString("error") == "ResourceReleaseFailed")
+            trace += step("CAP11", "ReleaseFailed")
+            now.addAndGet(1_000)
+            coordinator.expire()
+            captureStateIs(pet, id, "Released")
+            check(pet.holders(coordinator).isEmpty())
+            trace += step("CAP12", "Free")
+        }
+        traces += trace
+    }
     val check = ProcessBuilder("node", "capture-session.mjs",
         org.json.JSONArray(traces.map { trace -> org.json.JSONArray(trace.map { (event, state) -> JSONObject().put("event", event).put("state", state) }) }).toString())
         .redirectErrorStream(true).start()
     val output = check.inputStream.bufferedReader().use { it.readText() }
     check(check.waitFor(30, TimeUnit.SECONDS)) { "capture state machine timed out:\n$output" }
     check(check.exitValue() == 0) { "capture state machine exited ${check.exitValue()}:\n$output" }
-    println("PASS capture yield state machine CAP01-CAP09")
+    println("PASS capture yield state machine CAP01-CAP13")
+}
+
+private fun CaptureClientFixture.holders(coordinator: CaptureCoordinator): List<JSONObject> =
+    coordinator.renew(owner.getString("ownerId"), JSONObject().put("epoch", owner.getString("epoch"))
+        .put("token", owner.getString("token"))).getJSONArray("holders").objects().toList()
+
+private fun verifyCaptureHoldersStartYieldForced() {
+    val worker = Executors.newSingleThreadExecutor { Thread(it, "capture-holder-worker").apply { isDaemon = true } }
+    val yields = Executors.newCachedThreadPool { Thread(it, "capture-holder-yield").apply { isDaemon = true } }
+    val now = AtomicLong(100)
+    val yieldStarted = CountDownLatch(1)
+    val releaseYield = CountDownLatch(1)
+    val opened = CountDownLatch(1)
+    val continueOpen = CountDownLatch(1)
+    val forced = AtomicInteger(0)
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
+    val coordinator = CaptureCoordinator(
+        openHost = {
+            opened.countDown()
+            continueOpen.await(2, TimeUnit.SECONDS)
+            object : CaptureRecording {
+                override fun awaitReady() = true
+                override fun release(): ByteArray = fixtureWav()
+            }
+        },
+        submit = {}, clock = { now.get() }, worker = worker,
+        yieldOutput = { yieldStarted.countDown(); releaseYield.await(2, TimeUnit.SECONDS) },
+        forceStopOutput = { forced.incrementAndGet(); true },
+        yieldExecutor = yields)
+    try {
+        val pet = CaptureClientFixture(coordinator)
+        val id = pet.begin()
+        // 开始：清单在 Begin 后立即列出占用者、用途和开始时间。
+        val startedAt = pet.state(id)
+        check(startedAt.getString("ownerId") == pet.owner.getString("ownerId"))
+        check(startedAt.getString("ownerKind") == "Pet")
+        check(startedAt.getString("source") == "HostMicrophone")
+        check(startedAt.getString("purpose") == "Chat")
+        check(startedAt.getLong("openedAt") == 100L)
+        check(startedAt.getLong("occupiedForMs") == 0L)
+        val atStart = pet.holders(coordinator)
+        check(atStart.size == 1 && atStart.single().getString("id") == id)
+        // 让路：停扬声器期间仍显示同一占用和增长的占用时长。
+        check(yieldStarted.await(2, TimeUnit.SECONDS)) { "the speaker yield never started" }
+        now.addAndGet(250)
+        val yielding = pet.state(id)
+        check(yielding.getString("state") == "Opening")
+        check(yielding.getString("purpose") == "Chat")
+        check(yielding.getLong("occupiedForMs") == 250L)
+        val atYield = pet.holders(coordinator)
+        check(atYield.size == 1 && atYield.single().getString("id") == id)
+        check(atYield.single().getString("ownerId") == pet.owner.getString("ownerId"))
+        // 超时强收：强制出口后清单仍是同一起始时间和拥有者，随后释放才清空。
+        now.addAndGet(CaptureCoordinator.YIELD_MS + 1)
+        check(opened.await(2, TimeUnit.SECONDS)) { "forced stop did not let the microphone open" }
+        check(forced.get() == 1)
+        val duringForced = pet.holders(coordinator)
+        check(duringForced.size == 1 && duringForced.single().getString("id") == id)
+        check(duringForced.single().getLong("openedAt") == 100L)
+        check(duringForced.single().getLong("occupiedForMs") == 250L + CaptureCoordinator.YIELD_MS + 1)
+        continueOpen.countDown()
+        captureStateIs(pet, id, "Recording")
+        val recording = pet.state(id)
+        check(recording.getLong("openedAt") == 100L)
+        check(pet.holders(coordinator).single().getString("id") == id)
+        pet.send("Discard", id)
+        captureStateIs(pet, id, "Released")
+        check(pet.holders(coordinator).isEmpty())
+        println("PASS capture holder snapshot shows owner, use and duration while starting, yielding and after forced stop")
+    } finally {
+        releaseYield.countDown(); continueOpen.countDown()
+        coordinator.close(); worker.shutdownNow(); yields.shutdownNow()
+    }
+}
+
+private fun verifyCaptureHoldersReleaseFailure() {
+    val work = CaptureWork()
+    val now = AtomicLong(100)
+    val attempts = AtomicInteger(0)
+    var failures = 0
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
+    val coordinator = CaptureCoordinator(
+        openHost = {
+            object : CaptureRecording {
+                override fun awaitReady() = true
+                override fun release(): ByteArray? {
+                    if (attempts.getAndIncrement() < failures) error("recording process still alive")
+                    return fixtureWav()
+                }
+            }
+        },
+        submit = {}, clock = { now.get() }, worker = work)
+    try {
+        val pet = CaptureClientFixture(coordinator)
+        val id = pet.begin()
+        work.drain()
+        check(pet.state(id).getString("state") == "Recording")
+        // 释放失败：保留占用、错误和开始时间，未到兜底时限不强行收回。
+        failures = 2
+        attempts.set(0)
+        pet.send("Discard", id)
+        work.drain()
+        val failed = pet.state(id)
+        check(failed.getString("state") == "ReleaseFailed")
+        check(failed.getString("error") == "ResourceReleaseFailed")
+        check(failed.getString("ownerId") == pet.owner.getString("ownerId"))
+        check(failed.getString("purpose") == "Chat")
+        check(failed.getLong("openedAt") == 100L)
+        now.addAndGet(400)
+        check(pet.state(id).getLong("occupiedForMs") == 400L)
+        val failedHolders = pet.holders(coordinator)
+        check(failedHolders.size == 1 && failedHolders.single().getString("state") == "ReleaseFailed")
+        now.addAndGet(599)
+        coordinator.expire(); work.drain()
+        check(pet.state(id).getString("state") == "ReleaseFailed")
+        check(attempts.get() == 1) { "the release was retried before the fallback deadline" }
+        // 兜底时限后第一次强制收回仍确认不了：明确报错，清单继续保留并可在下一次再试。
+        now.addAndGet(1)
+        coordinator.expire(); work.drain()
+        val unconfirmed = pet.state(id)
+        check(unconfirmed.getString("state") == "ReleaseFailed")
+        check(unconfirmed.getString("error") == "ResourceReleaseUnconfirmed")
+        check(attempts.get() == 2)
+        val stillHeld = pet.holders(coordinator)
+        check(stillHeld.size == 1 && stillHeld.single().getString("error") == "ResourceReleaseUnconfirmed")
+        // 下一次兜底时限强制收回确认退出后归还空闲，下一次 Begin 可以重新占用设备。
+        now.addAndGet(1_000L)
+        coordinator.expire(); work.drain()
+        val reclaimed = pet.state(id)
+        check(reclaimed.getString("state") == "Released")
+        check(reclaimed.getString("decision") == "Discarded")
+        check(reclaimed.getString("error") == "")
+        check(attempts.get() == 3)
+        check(pet.holders(coordinator).isEmpty())
+        val next = pet.begin()
+        work.drain()
+        check(pet.state(next).getString("state") == "Recording")
+        pet.send("Discard", next); work.drain()
+        check(pet.state(next).getString("state") == "Released")
+        println("PASS release failure keeps the holder visible, reports unconfirmed retries and returns the device after confirmed force release")
+    } finally { coordinator.close(); work.drain() }
+}
+
+private class BlockingStopOutput(private val release: CountDownLatch) : SpeechOutput {
+    private var next = 0L
+    @Volatile private var started = false
+    val stopStarted = CountDownLatch(1)
+    override fun start(onStart: () -> Unit, onDone: () -> Unit): Long {
+        val token = ++next
+        started = true
+        onStart()
+        return token
+    }
+    override suspend fun send(pcm: ByteArray, token: Long) = true
+    override fun finish(token: Long) = Unit
+    override fun stop() {
+        if (!started) return
+        stopStarted.countDown()
+        release.await()
+    }
+}
+
+private fun verifySpeechStopReleasesControllerLock() {
+    val folder = Files.createTempDirectory("capture-blocking-speech-stop").toFile()
+    val release = CountDownLatch(1)
+    val output = BlockingStopOutput(release)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val cache = TtsCache(File(folder, "tts"))
+    val gateway = object : AudioGateway {
+        override fun transcribe(apiKey: String, wav: ByteArray) = ""
+        override fun synthesize(apiKey: String, text: String, voice: String) = ByteArray(2400)
+    }
+    val settings = object : SettingsGateway {
+        override fun load() = AppSettings(apiKey = "fixture", autoSpeak = true, voice = "stella")
+    }
+    val speech = SpeechController(settings,
+        ReplyStreamer(TtsSynthesizer(gateway, cache), output, scope, diagnosticLog = { null }), cache,
+        object : EventSink { override fun emit(event: NativeEvent) = Unit })
+    val stopper = Executors.newSingleThreadExecutor { Thread(it, "speech-stop-probe").apply { isDaemon = true } }
+    val probe = Executors.newSingleThreadExecutor { Thread(it, "speech-lock-probe").apply { isDaemon = true } }
+    try {
+        speech.speak("current", "正在说话")
+        val stopped = stopper.submit { speech.stop(notify = false) }
+        check(output.stopStarted.await(2, TimeUnit.SECONDS)) { "the player stop never started" }
+        val held = probe.submit { speech.hold("probe", true) }
+        try {
+            held.get(500, TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            error("speech.stop held the controller lock while the player stop was blocked")
+        }
+        probe.submit { speech.hold("probe", false) }.get(500, TimeUnit.MILLISECONDS)
+        check(!stopped.isDone)
+        release.countDown()
+        stopped.get(2, TimeUnit.SECONDS)
+        println("PASS speech stop releases the controller lock before waiting for the player")
+    } finally {
+        release.countDown(); stopper.shutdownNow(); probe.shutdownNow()
+        speech.dispose(); scope.cancel(); folder.deleteRecursively()
+    }
 }
 
 private class PendingSpeechOutput : SpeechOutput {

@@ -13,6 +13,10 @@ const {machine} = await readDocumentedMachine(new URL('../../../../docs/app/desk
     CAP07: '预留到期或打开失败',
     CAP08: '提交或取消并确认释放',
     CAP09: 'owner 租约过期',
+    CAP10: '释放失败保留占用与错误',
+    CAP11: '打开阶段释放失败保留占用与错误',
+    CAP12: '兜底时限后强制收回并确认退出',
+    CAP13: '强制收回未确认，明确报错并可再次尝试',
   },
 });
 const traces = JSON.parse(process.argv[2]);
@@ -20,4 +24,4 @@ machine.verifyCoverage(traces);
 const broken = structuredClone(traces);
 broken.flat().find(step => step.event === 'CAP04').state = 'Opening';
 assert.throws(() => machine.verifyCoverage(broken), /CAP04/);
-console.log('PASS capture yield CAP01-CAP09');
+console.log('PASS capture yield CAP01-CAP13');
