@@ -12,6 +12,23 @@ function notifyJob(job) {
   for (const listener of [...job.listeners]) listener(job);
 }
 
+function persistJob(job) {
+  let persisted = false;
+  for (const saver of [...job.savers]) {
+    try {
+      if (saver(job.reference, job.pages) !== false) { persisted = true; break; }
+    } catch { /* The translation pages stay in this job for a later write retry. */ }
+  }
+  job.persisted = persisted;
+  job.running = false;
+  job.done = true;
+  job.progress = null;
+  job.error = null;
+  if (persisted && translationJobs.get(job.reference) === job) translationJobs.delete(job.reference);
+  notifyJob(job);
+  return persisted;
+}
+
 async function runTranslation(job) {
   let loaded;
   try {
@@ -25,17 +42,7 @@ async function runTranslation(job) {
       notifyJob(job);
     }, job.controller.signal, job.pages);
     if (job.controller.signal.aborted) return;
-    let persisted = false;
-    for (const saver of [...job.savers]) {
-      if (saver(job.reference, job.pages) !== false) persisted = true;
-    }
-    job.persisted = persisted;
-    job.running = false;
-    job.done = true;
-    job.progress = null;
-    job.error = null;
-    notifyJob(job);
-    translationJobs.delete(job.reference);
+    persistJob(job);
   } catch (error) {
     job.running = false;
     job.progress = null;
@@ -210,10 +217,12 @@ function mountReader(doc, anchor, editions, options) {
     scroll.style.setProperty('--pdf-zoom',zoom.value);
     repaint();
   };
+  const saver=save?((reference,pages)=>save(reference,saveLayout(doc,reference,pages),pages)):null;
   function flags(){
     const runningJob=translationJobs.get(picker.value);
+    const retryable=Boolean(save && runningJob?.done && !runningJob.persisted);
     original.setAttribute('aria-pressed',String(!translated));chinese.setAttribute('aria-pressed',String(translated));
-    chinese.textContent=runningJob?.running?'停止翻译':saved.has(picker.value)?'中文':'翻译为中文';
+    chinese.textContent=runningJob?.running?'停止翻译':retryable?'重试写入':saved.has(picker.value)?'中文':'翻译为中文';
     chinese.disabled=!pdf;original.disabled=!pdf;
     const mode=pairedFiles ? (picker.value===spread.ref?'compare':picker.value===overlay.ref?'chinese':'original') :
       facing?'compare':translated?'chinese':'original';
@@ -305,7 +314,7 @@ function mountReader(doc, anchor, editions, options) {
     }else if(job.done){
       saved.set(ref,job.pages);translated=true;
       const skipped=job.pages.filter(blocks=>!blocks.length).length;
-      status.textContent=(job.persisted?'中文译文已写入卡片':'中文译文仅在本次阅读中显示')+(skipped?'；'+skipped+' 页显示原页':'');
+      status.textContent=(job.persisted?'中文译文已写入卡片':'中文译文暂未写入卡片，已保留，稍后再试')+(skipped?'；'+skipped+' 页显示原页':'');
       repaint();
     }
     flags();
@@ -363,8 +372,12 @@ function mountReader(doc, anchor, editions, options) {
       previous.disabled=currentPage===1;next.disabled=currentPage===pdf.numPages;
       total.textContent='/ '+pdf.numPages;status.textContent=layoutProblem;
       repaint();
-      const runningJob=translationJobs.get(ref);
-      if(runningJob?.running)watchJob(runningJob);
+      let existingJob=translationJobs.get(ref);
+      if(existingJob?.done && !existingJob.persisted && saver){
+        existingJob.savers.add(saver);
+        persistJob(existingJob);
+      }
+      if(existingJob?.running || existingJob?.done)watchJob(existingJob);
       if(options.compare && turn===1 && !translated && !layoutProblem)views[0].click();
     }catch(e){if(turn===sequence)status.textContent='PDF 打开失败：'+e.message;}
   }
@@ -385,6 +398,13 @@ function mountReader(doc, anchor, editions, options) {
     const ref=picker.value;
     const runningJob=translationJobs.get(ref);
     if(runningJob?.running){runningJob.controller?.abort();return;}
+    if(runningJob?.done && !runningJob.persisted){
+      if(saver)runningJob.savers.add(saver);
+      watchJob(runningJob);
+      persistJob(runningJob);
+      flags();
+      return;
+    }
     if(saved.has(ref)){translated=true;repaint();return;}
     let job=translationJobs.get(ref);
     if(!job){
@@ -393,7 +413,6 @@ function mountReader(doc, anchor, editions, options) {
       translationJobs.set(ref,job);
     }
     watchJob(job);
-    const saver=save?((reference,pages)=>save(reference,saveLayout(doc,reference,pages),pages)):null;
     startTranslation(job,saver);
     flags();
   };
