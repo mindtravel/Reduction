@@ -80,7 +80,7 @@ test('acknowledgement never rewrites another window newer draft asynchronously',
 
 test('empty v2 payload prevents old drafts from reappearing and unknown versions are not overwritten',async()=>{
   const store=storage();store.setItem('reduction.chatDraft','old private draft');
-  const drafts=new ComposerDrafts(store,()=>true);drafts.accepted();await drafts.flushDiagnostics();
+  const drafts=new ComposerDrafts(store,()=>true);drafts.take();await drafts.flushDiagnostics();
   assert.equal(new ComposerDrafts(store).text,'');
   store.setItem(key,JSON.stringify({schemaVersion:99,payload:{draft:'preserve'}}));
   const before=store.getItem(key);assert.throws(()=>new ComposerDrafts(store),/Unsupported/);assert.equal(store.getItem(key),before);

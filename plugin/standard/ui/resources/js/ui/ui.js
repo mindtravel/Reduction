@@ -682,9 +682,27 @@ function createMessageNode(message) {
     link.className = 'message-original';
     bubble.append(link);
   }
+  if (message.localPictures?.length) {
+    const strip = document.createElement('div');
+    strip.className = 'bubble-pictures';
+    for (const url of message.localPictures) {
+      const image = document.createElement('img');
+      image.src = url;
+      strip.appendChild(image);
+    }
+    bubble.append(strip);
+  }
   messageMenu.bind(bubble, message);
   if (message.role === 'assistant') row.appendChild(trace);
   row.appendChild(bubble);
+  if (message.role === 'user' && message.localFailed) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'send-retry';
+    retry.dataset.retrySend = '';
+    retry.textContent = '重试';
+    row.append(retry);
+  }
   if (message.role === 'user' && message.merged) appendMergedMarker(row, message);
   return { row, bubble, trace };
 }

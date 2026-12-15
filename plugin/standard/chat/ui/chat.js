@@ -44,12 +44,20 @@ function attachPictures(bubble, urls) {
   bubble.appendChild(strip);
 }
 
-/** The host may add attachment labels under the words the user typed. */
-function sameLocalText(message, shown) {
-  const local = message.content || '';
-  if (local === shown) return true;
-  if (!local) return Boolean(message.localPictures?.length);
-  return shown.startsWith(local + '\n');
+const pendingOrigins = [];
+function queueOrigin(message) {
+  if (!pendingOrigins.includes(message)) pendingOrigins.push(message);
+}
+function dropOrigin(message) {
+  const index = pendingOrigins.indexOf(message);
+  if (index >= 0) pendingOrigins.splice(index, 1);
+}
+function takePendingOrigin() {
+  while (pendingOrigins.length) {
+    const message = pendingOrigins.shift();
+    if (state.messages.includes(message) && message.localPending && !message.localFailed) return message;
+  }
+  return null;
 }
 
 /** Draws the user's message at once. A host acknowledgement later reuses this bubble. */
@@ -57,6 +65,7 @@ function showLocalMessage(text, urls, submissionId = '') {
   const said = ui.appendMessage('user', text);
   said.message.id = 'local-' + uid();
   said.message.localPending = true;
+  queueOrigin(said.message);
   if (submissionId) said.message.localSubmission = submissionId;
   if (urls.length) said.message.localPictures = urls;
   attachPictures(said.bubble, urls);
@@ -86,6 +95,7 @@ export function handleUserMessageAccepted(submissionId, messageId) {
   if (!message) return false;
   if (messageId) message.id = messageId;
   delete message.localPending;
+  dropOrigin(message);
   const bubble = bubbleOf(message);
   if (bubble) markReceived(bubble);
   return true;
@@ -107,10 +117,13 @@ function localFor(text, urls, submissionId = '') {
 
 /** Removes a message the host refused, so a failed send leaves no one behind. */
 function discardLocalMessage(message) {
-  if (!message.localPending || !state.messages.includes(message)) return;
+  if ((!message.localPending && !message.localFailed) || !state.messages.includes(message)) return;
   delete message.localPending;
+  delete message.localFailed;
   delete message.localPictures;
   delete message.localSubmission;
+  dropOrigin(message);
+  retryableMessages.delete(message);
   ui.removeMessage(message);
 }
 
@@ -140,15 +153,16 @@ function drawUserMessage(text, originMessageId) {
     (message.id === originMessageId || message.localSubmission === originMessageId)) : -1;
   let said;
   if (existing >= 0) {
-    said = { message: state.messages[existing], bubble: ui.els.messages.children[existing].querySelector('.bubble') };
+    const message = state.messages[existing];
+    dropOrigin(message);
+    said = { message, bubble: ui.els.messages.children[existing].querySelector('.bubble') };
   } else {
-    const local = state.messages.findIndex(message =>
-      message.role === 'user' && message.localPending && sameLocalText(message, text));
-    if (local < 0) {
+    const message = takePendingOrigin();
+    if (!message) {
       said = ui.appendMessage('user', text);
     } else {
-      const message = state.messages[local];
-      said = { message, bubble: ui.els.messages.children[local].querySelector('.bubble') };
+      const index = state.messages.indexOf(message);
+      said = { message, bubble: ui.els.messages.children[index].querySelector('.bubble') };
       delete message.localPending;
       const pictures = message.localPictures || [];
       delete message.localPictures;
@@ -171,34 +185,65 @@ function drawUserMessage(text, originMessageId) {
  * otherwise a Promise of acceptance.
  */
 let submissionQueue = Promise.resolve();
-export function sendText(raw, voiceId) {
-  const text = String(raw || '').trim();
-  if (state.loadingAttachments) return false;
-  const going = [...state.pictures];
-  if (!text && !going.length) return false;
-  const picturesToShow = going.filter(attachment => attachment.url).map(attachment => attachment.url);
-  // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
-  const local = localFor(text, picturesToShow, voiceId || '');
-  const payload = going.length ? JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 }))) : null;
+const retryableMessages = new WeakMap();
+function submitLocal(local, request, onRejected) {
   // One submission at a time keeps two quick sends in the order the user typed them.
   const sending = submissionQueue.then(async () => {
     let accepted;
     try {
-      accepted = !going.length
-        ? await (voiceId ? callBridgeAsync('submitVoice', voiceId, text, '[]') : callBridgeAsync('submitText', text))
-        : await (voiceId ? callBridgeAsync('submitVoice', voiceId, text, payload) : callBridgeAsync('submitPictures', text, payload));
+      accepted = !request.going.length
+        ? await (request.voiceId ? callBridgeAsync('submitVoice', request.voiceId, request.text, '[]') : callBridgeAsync('submitText', request.text))
+        : await (request.voiceId ? callBridgeAsync('submitVoice', request.voiceId, request.text, request.payload) : callBridgeAsync('submitPictures', request.text, request.payload));
     } catch (_) {
       accepted = undefined;
     }
-    if (accepted !== true) discardLocalMessage(local.message);
-    else if (state.messages.includes(local.message)) markReceived(bubbleOf(local.message) || local.bubble);
     // A rejection from the host already reports the actual route or storage error.
     if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
-    if (accepted === true && going.length) pictures.clear();
-    return accepted === true;
+    if (accepted === true) {
+      if (state.messages.includes(local.message)) markReceived(bubbleOf(local.message) || local.bubble);
+      return true;
+    }
+    if (onRejected(request.going) !== true) {
+      discardLocalMessage(local.message);
+      return false;
+    }
+    dropOrigin(local.message);
+    local.message.localPending = false;
+    local.message.localFailed = true;
+    retryableMessages.set(local.message, () => {
+      if (!state.messages.includes(local.message) || !local.message.localFailed) return Promise.resolve(false);
+      retryableMessages.delete(local.message);
+      delete local.message.localFailed;
+      local.message.localPending = true;
+      queueOrigin(local.message);
+      ui.renderAll();
+      return submitLocal(local, request, onRejected);
+    });
+    ui.renderAll();
+    return false;
   });
   submissionQueue = sending.catch(() => {});
   return sending;
+}
+
+export function sendText(raw, voiceId = '', options = {}) {
+  const text = String(raw || '').trim();
+  if (state.loadingAttachments) return false;
+  if (!text && !state.pictures.length) return false;
+  const going = pictures.take();
+  const picturesToShow = going.filter(attachment => attachment.url).map(attachment => attachment.url);
+  // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
+  const local = localFor(text, picturesToShow, voiceId || '');
+  const payload = going.length ? JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 }))) : null;
+  const onRejected = typeof options.onRejected === 'function'
+    ? options.onRejected
+    : attachments => { pictures.restore(attachments); return false; };
+  return submitLocal(local, {text, voiceId, going, payload}, onRejected);
+}
+
+export function retryMessage(message) {
+  const retry = retryableMessages.get(message);
+  return retry ? retry() : Promise.resolve(false);
 }
 
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */
@@ -243,14 +288,16 @@ function startAssistantReply(id, originMessageId = '') {
 function reconcileHistory(history) {
   const previous = state.messages;
   const knownPersisted = new Set(previous.filter(message => message.role === 'user' &&
-    !message.localPending && !message.localSubmission).map(message => message.id));
+    !message.localPending && !message.localSubmission && !message.localFailed).map(message => message.id));
   const remaining = previous.filter(message => message.role === 'user' &&
-    (message.localPending || message.localSubmission));
+    (message.localPending || message.localSubmission || message.localFailed));
   const rows = history.slice(-100).map(row => {
     if (row.role !== 'user') return row;
-    let index = remaining.findIndex(local => local.id === row.id);
+    let index = remaining.findIndex(local => local.id === row.id || local.localSubmission === row.id);
     if (index < 0 && !knownPersisted.has(row.id)) {
-      index = remaining.findIndex(local => local.localPending && local.content === row.content);
+      const queued = takePendingOrigin();
+      if (queued) index = remaining.indexOf(queued);
+      if (index < 0) index = remaining.findIndex(local => local.localPending && !local.localFailed);
     }
     if (index < 0) return row;
     const local = remaining.splice(index, 1)[0];
@@ -258,6 +305,8 @@ function reconcileHistory(history) {
     delete local.localPending;
     delete local.localPictures;
     delete local.localSubmission;
+    delete local.localFailed;
+    dropOrigin(local);
     return local;
   });
   return rows.concat(remaining);
@@ -466,7 +515,7 @@ export function handleMerged(messageId, text) {
   let message = state.messages.find(item => item.role === 'user' &&
     (item.id === messageId || item.localSubmission === messageId));
   if (!message) {
-    message = state.messages.find(item => item.role === 'user' && item.localPending && sameLocalText(item, text));
+    message = takePendingOrigin();
     if (!message) return;
     message.id = messageId;
     delete message.localPending;

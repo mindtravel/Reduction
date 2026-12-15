@@ -9,8 +9,11 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 const spec = new URL('../../../../../docs/plugin/standard/chat/chat-composer.md', import.meta.url);
 const sendLabels = {
   S01: '发送，气泡先画到屏幕上',
-  S02: '宿主接受回执',
-  S03: '宿主拒绝，撤回气泡并恢复草稿'
+  S02: '宿主接受回执，只结算原消息',
+  S03: '宿主拒绝且输入区未改，撤回气泡并恢复草稿',
+  S04: '回执前继续写，下一条独立保留',
+  S05: '宿主拒绝且已有新稿，保留新稿并标记原消息可重试',
+  S06: '重试原消息，只重新提交这一条'
 };
 const voiceLabels = {
   VM01: '定稿立即画出本人消息，不等保存或上一轮结束',
@@ -260,6 +263,20 @@ const toast = () => page.$eval('#toast', el => ({text: el.textContent, hidden: e
 const busy = () => page.evaluate(async () => (await import('/js/core/state.js')).state.busy);
 const frame = () => page.evaluate(() => window.sendFixture.frame);
 const longTasks = () => page.evaluate(() => window.sendFixture.longTasks.slice());
+const draftText = () => page.evaluate(() => JSON.parse(localStorage.getItem('reduction.chatComposer.v2') || 'null')?.payload?.draft ?? null);
+const waitDraft = expected => page.waitForFunction(value => {
+  try { return JSON.parse(localStorage.getItem('reduction.chatComposer.v2') || 'null')?.payload?.draft === value; }
+  catch { return false; }
+}, {timeout: 15000}, expected);
+const attached = () => page.$$eval('#pictureStrip .picture-thumb', nodes => nodes.map(node => node.title));
+async function attach(name) {
+  await page.evaluate(async name => {
+    const chatPictures = await import('/js/features/chat/pictures.js');
+    await chatPictures.add([new File(['Sample ' + name], name, {type: 'text/plain'})]);
+  }, name);
+  await page.waitForFunction(async () => !(await import('/js/core/state.js')).state.loadingAttachments);
+  await page.waitForFunction(name => [...document.querySelectorAll('#pictureStrip .picture-thumb')].some(node => node.title === name), {timeout: 15000}, name);
+}
 
 async function waitSubmissions(count) {
   await page.waitForFunction(expected => window.sendFixture.submissions.length >= expected, {timeout: 15000}, count);
@@ -314,21 +331,32 @@ try {
   const painted = await waitFrame();
   assertPainted(painted, '先看见我的消息');
   observe('S01', 'Sending');
+  await page.click(input);
+  await page.keyboard.sendCharacter('回执前写下的下一句');
+  await waitDraft('回执前写下的下一句');
+  assert.equal(await value(), '回执前写下的下一句', pending + ': the composer takes the next message before the receipt');
+  assert.equal(await disabled(), false, pending + ': typing the next message enables send before the receipt');
+  observe('S04', 'Sending');
+  const beforeReceipt = {box: await value(), draft: await draftText(), rows: await rows()};
+  assert.deepEqual(beforeReceipt, {box: '回执前写下的下一句', draft: '回执前写下的下一句', rows: ['先看见我的消息']});
   await waitSubmissions(1);
   assert.deepEqual(await submissions(), [{kind: 'text', text: '先看见我的消息'}], pending + ': one submission');
   await assertOne('先看见我的消息');
-  assert.equal(await value(), '');
-  assert.equal(await disabled(), true);
   scene.steps.push({step: 'drawn before onReplyBegin', rows: await rows()});
+  await page.waitForSelector('.msg-row.user [data-received]');
   await page.evaluate(() => window.sendFixture.flush());
   await page.waitForSelector('.msg-row.assistant');
   await assertOne('先看见我的消息');
   observe('S02', 'Accepted');
-  scene.steps.push({step: 'delayed receipt reuses the bubble', rows: await rows()});
-  await page.click(input);
-  await page.keyboard.sendCharacter('下一句');
-  assert.equal(await value(), '下一句', pending + ': the composer takes the next message');
-  await replace('');
+  const afterReceipt = {box: await value(), draft: await draftText(), rows: await rows()};
+  assert.deepEqual(afterReceipt, beforeReceipt, pending + ': the receipt settles only the sent message');
+  scene.steps.push({step: 'delayed receipt reuses the bubble', beforeReceipt, afterReceipt});
+  await page.reload({waitUntil: 'load'});
+  await page.waitForSelector('#splash', {hidden: true});
+  await openInput();
+  assert.equal(await value(), '回执前写下的下一句', pending + ': the next draft survives reopen');
+  assert.equal(await draftText(), '回执前写下的下一句', pending + ': the next draft is still stored after reopen');
+  assert.deepEqual(await rows(), ['先看见我的消息']);
   assert.deepEqual(page.previewErrors, []);
 
   await scenario('slow-host-keeps-the-page-responsive', {autoBegin: false, blockMs: 2000});
@@ -447,6 +475,207 @@ try {
   await page.evaluate(() => window.Native.onError('turn-rejected', '消息发送失败'));
   assert.deepEqual(await toast(), {text: '消息发送失败', hidden: false}, pending + ': host rejection is reported');
   scene.steps.push({step: 'refused without a fake message', value: await value()});
+  await page.evaluate(() => { window.sendFixture.reject = false; });
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.click(input);
+  await page.keyboard.press('Enter');
+  const retryPainted = await waitFrame();
+  assertPainted(retryPainted, '会被拒绝');
+  observe('S01', 'Sending');
+  await waitSubmissions(2);
+  await page.waitForFunction(() => window.sendFixture.seq >= 1, {timeout: 15000});
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  observe('S02', 'Accepted');
+  await delay(100);
+  assert.equal((await submissions()).length, 2, pending + ': retrying a refused draft submits once more');
+  assert.deepEqual((await submissions()).map(row => row.text), ['会被拒绝', '会被拒绝']);
+  assert.deepEqual(await rows(), ['会被拒绝']);
+  const retriedHistory = await page.evaluate(() => JSON.parse(localStorage.getItem('fixture.sendHistory')).filter(row => row.role === 'user'));
+  assert.deepEqual(retriedHistory.map(row => row.content), ['会被拒绝']);
+  scene.steps.push({step: 'rejected draft restored and retried once', calls: (await submissions()).length, rows: await rows()});
+
+  await scenario('same-text-sends-keep-independent-drafts', {autoBegin: false, blockMs: 1500});
+  await page.click(input);
+  await replace('同一句');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  const samePainted = await waitFrame();
+  assertPainted(samePainted, '同一句');
+  observe('S01', 'Sending');
+  await page.click(input);
+  await page.keyboard.sendCharacter('同一句');
+  await waitDraft('同一句');
+  observe('S04', 'Sending');
+  const sameBefore = {box: await value(), draft: await draftText(), rows: await rows()};
+  assert.deepEqual(sameBefore, {box: '同一句', draft: '同一句', rows: ['同一句']}, pending + ': equal text starts a separate next draft');
+  await page.waitForSelector('.msg-row.user [data-received]');
+  observe('S02', 'Accepted');
+  const sameAfter = {box: await value(), draft: await draftText(), rows: await rows()};
+  assert.deepEqual(sameAfter, sameBefore, pending + ': an equal-text receipt settles only the sent message');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  const sameSecondFrame = await waitFrame();
+  assertPainted(sameSecondFrame, '同一句');
+  await waitSubmissions(2);
+  assert.deepEqual((await submissions()).map(row => row.text), ['同一句', '同一句']);
+  assert.deepEqual(await rows(), ['同一句', '同一句']);
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user [data-received]').length === 2, {timeout: 15000});
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  await delay(100);
+  assert.deepEqual(await rows(), ['同一句', '同一句']);
+  const sameHistory = await page.evaluate(() => JSON.parse(localStorage.getItem('fixture.sendHistory')).filter(row => row.role === 'user'));
+  assert.deepEqual(sameHistory.map(row => row.content), ['同一句', '同一句']);
+  const sameIds = await page.evaluate(async () => {
+    const {state} = await import('/js/core/state.js');
+    const users = state.messages.filter(message => message.role === 'user');
+    return {ids: users.map(message => message.id), pending: users.filter(message => message.localPending).length};
+  });
+  assert.equal(sameIds.ids.length, 2);
+  assert.equal(new Set(sameIds.ids).size, 2);
+  assert.equal(sameIds.pending, 0);
+  scene.steps.push({step: 'same text keeps separate drafts, bubbles and records', sameBefore, sameAfter, sameIds});
+
+  await scenario('ime-composition-survives-previous-receipt', {autoBegin: false, blockMs: 250});
+  const imeSession = await page.createCDPSession();
+  try {
+    await page.click(input);
+    await replace('前一条');
+    await page.evaluate(() => { window.sendFixture.frame = null; });
+    await page.keyboard.press('Enter');
+    const imePainted = await waitFrame();
+    assertPainted(imePainted, '前一条');
+    observe('S01', 'Sending');
+    await page.click(input);
+    await imeSession.send('Input.imeSetComposition', {text: 'zhong', selectionStart: 5, selectionEnd: 5});
+    assert.equal(await value(), 'zhong', pending + ': the IME composition is visible');
+    observe('S04', 'Sending');
+    await page.waitForSelector('.msg-row.user [data-received]');
+    assert.equal(await value(), 'zhong', pending + ': the previous receipt keeps the composing text');
+    await page.$eval(input, el => el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 229, isComposing: true, bubbles: true, cancelable: true})));
+    assert.equal((await submissions()).length, 1, pending + ': Enter while composing does not send');
+    assert.equal(await value(), 'zhong');
+    await imeSession.send('Input.insertText', {text: '中文'});
+    assert.equal(await value(), '中文', pending + ': committing Chinese replaces the composition once');
+    await waitDraft('中文');
+    await page.evaluate(() => { window.sendFixture.frame = null; });
+    await page.keyboard.press('Enter');
+    const imeSecondFrame = await waitFrame();
+    assertPainted(imeSecondFrame, '中文');
+    await waitSubmissions(2);
+    assert.deepEqual((await submissions()).map(row => row.text), ['前一条', '中文']);
+    assert.equal(await value(), '');
+    await waitDraft('');
+    scene.steps.push({step: 'IME composition kept across receipt and sent once after commit', submissions: await submissions()});
+  } finally {
+    await imeSession.detach();
+  }
+
+  await scenario('rejected-send-keeps-new-draft-and-retries-once', {autoBegin: false, blockMs: 1200});
+  await page.evaluate(() => { window.sendFixture.reject = true; });
+  await page.click(input);
+  await replace('会被拒绝');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  const rejectedPainted = await waitFrame();
+  assertPainted(rejectedPainted, '会被拒绝');
+  observe('S01', 'Sending');
+  await page.click(input);
+  await page.keyboard.sendCharacter('先写的新稿');
+  await waitDraft('先写的新稿');
+  observe('S04', 'Sending');
+  await waitSubmissions(1);
+  await page.waitForSelector('[data-retry-send]', {timeout: 15000});
+  observe('S05', 'Retryable');
+  const retryButton = await page.$eval('[data-retry-send]', el => ({text: el.textContent, visible: el.checkVisibility()}));
+  assert.deepEqual(retryButton, {text: '重试', visible: true}, pending + ': failed message offers retry');
+  assert.deepEqual({box: await value(), draft: await draftText(), rows: await rows()},
+    {box: '先写的新稿', draft: '先写的新稿', rows: ['会被拒绝']}, pending + ': new draft survives rejection');
+  await page.evaluate(() => { window.sendFixture.reject = false; });
+  await page.evaluate(() => { const button = document.querySelector('[data-retry-send]'); button.click(); button.click(); });
+  observe('S06', 'Sending');
+  await waitSubmissions(2);
+  await page.waitForFunction(() => window.sendFixture.seq >= 1, {timeout: 15000});
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  observe('S02', 'Accepted');
+  await delay(100);
+  assert.equal((await submissions()).length, 2, pending + ': retry submits the old message exactly once');
+  assert.deepEqual((await submissions()).map(row => row.text), ['会被拒绝', '会被拒绝']);
+  assert.deepEqual(await rows(), ['会被拒绝']);
+  const retriedOnce = await page.evaluate(() => ({
+    history: JSON.parse(localStorage.getItem('fixture.sendHistory')).filter(row => row.role === 'user').map(row => row.content),
+    saved: window.sendFixture.saved.filter(row => row.text === '会被拒绝').length
+  }));
+  assert.deepEqual(retriedOnce, {history: ['会被拒绝'], saved: 1});
+  assert.equal(await value(), '先写的新稿');
+  assert.equal(await draftText(), '先写的新稿');
+  scene.steps.push({step: 'rejection keeps the new draft and retry sends once', retryButton, retriedOnce});
+
+  await scenario('attachment-receipt-keeps-next-selection', {autoBegin: false, blockMs: 1500});
+  await page.click(input);
+  await attach('A.txt');
+  await page.keyboard.sendCharacter('一');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  const attachmentPainted = await waitFrame();
+  assertPainted(attachmentPainted, '一');
+  observe('S01', 'Sending');
+  assert.deepEqual(await attached(), [], pending + ': sent attachments leave the composer at once');
+  assert.equal(await page.$eval('#pictureStrip', el => el.classList.contains('hidden')), true);
+  await attach('B.txt');
+  await page.click(input);
+  await page.keyboard.sendCharacter('二');
+  await waitDraft('二');
+  observe('S04', 'Sending');
+  const attachBefore = {box: await value(), draft: await draftText(), files: await attached(), rows: await rows()};
+  assert.deepEqual(attachBefore, {box: '二', draft: '二', files: ['B.txt'], rows: ['一']});
+  await page.waitForSelector('.msg-row.user [data-received]');
+  observe('S02', 'Accepted');
+  const attachAfter = {box: await value(), draft: await draftText(), files: await attached(), rows: await rows()};
+  assert.deepEqual(attachAfter, attachBefore, pending + ': the receipt keeps the next attachment and draft');
+  assert.deepEqual((await submissions()).map(call => ({kind: call.kind, text: call.text, files: call.files.map(file => file.name)})),
+    [{kind: 'pictures', text: '一', files: ['A.txt']}]);
+  await page.reload({waitUntil: 'load'});
+  await page.waitForSelector('#splash', {hidden: true});
+  await openInput();
+  assert.equal(await value(), '二', pending + ': the next draft survives reopen after an attachment receipt');
+  assert.equal(await draftText(), '二');
+  assert.deepEqual(await attached(), []);
+  assert.deepEqual(await rows(), ['一\n［附件：A.txt］']);
+  scene.steps.push({step: 'attachment receipt keeps next draft and uploaded selection', attachBefore, attachAfter});
+
+  await scenario('two-attachment-sends-keep-strict-sets', {autoBegin: false, blockMs: 600});
+  await page.click(input);
+  await attach('A.txt');
+  await page.keyboard.sendCharacter('一');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  const firstAttachmentFrame = await waitFrame();
+  assertPainted(firstAttachmentFrame, '一');
+  observe('S01', 'Sending');
+  await attach('B.txt');
+  await page.click(input);
+  await page.keyboard.sendCharacter('二');
+  await page.evaluate(() => { window.sendFixture.frame = null; });
+  await page.keyboard.press('Enter');
+  const secondAttachmentFrame = await waitFrame();
+  assertPainted(secondAttachmentFrame, '二');
+  await waitSubmissions(2);
+  const attachmentCalls = await submissions();
+  assert.deepEqual(attachmentCalls.map(call => ({kind: call.kind, text: call.text, files: call.files.map(file => file.name)})),
+    [{kind: 'pictures', text: '一', files: ['A.txt']}, {kind: 'pictures', text: '二', files: ['B.txt']}],
+    pending + ': each message submits only its own attachments');
+  assert.deepEqual(await rows(), ['一', '二']);
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.user [data-received]').length === 2, {timeout: 15000});
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForSelector('.msg-row.assistant');
+  await delay(100);
+  const attachmentHistory = await page.evaluate(() => JSON.parse(localStorage.getItem('fixture.sendHistory'))
+    .filter(row => row.role === 'user').map(row => row.content));
+  assert.deepEqual(attachmentHistory, ['一\n［附件：A.txt］', '二\n［附件：B.txt］']);
+  scene.steps.push({step: 'two attachment sends keep strict attachment sets', attachmentCalls, attachmentHistory});
 
   await scenario('double-enter-submits-once', {autoBegin: false, blockMs: 2000});
   await page.click(input);
