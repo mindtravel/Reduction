@@ -5,8 +5,10 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.model.TestChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import com.mindtravel.reduction.runtime.model.PairedApiModel
 import com.mindtravel.reduction.runtime.model.PairedModelRole
+import com.mindtravel.reduction.runtime.http.ModelHttp
 
 import com.mindtravel.reduction.runtime.model.RoutingChatGateway
 
@@ -80,7 +82,8 @@ internal fun verifyPairedApiModels(temp: File) {
     server.start()
     try {
         val base = "http://127.0.0.1:" + server.address.port + "/v1"
-        fun role(key:String) = RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi(base,"fixture",key,
+        val model = "deepseek-flash"
+        fun role(key:String) = RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://api.deepseek.com",model,key,
             ModelPluginOptions("deepseek",JSONObject().put("max_tokens",101)))))
         var cfg = AppSettings(roleModels=RoleModels(role("desk-assistant"),role("desk-orchestrator"),role("desk-worker")))
         fun peer(name:String) = com.mindtravel.reduction.data.sync.SealedPersonalExchange(
@@ -92,7 +95,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val invitation = desk.pairDirect(JSONObject().put("phone",publicKeyHash).put("library",library))
         val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.data.storage.library.LibraryId(library),publicKeyHash) { true }
         val sender = pair.identity
-        val routing = RoutingChatGateway.installed()
+        val routing = RoutingChatGateway.installed(http = ModelHttp(baseUrl = base))
         val gateway = object : TestChatGateway() {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 if (request.messages.last().content == "hold")
@@ -114,7 +117,7 @@ internal fun verifyPairedApiModels(temp: File) {
             }
             return phone.controlReply(outbound,reply)
         }
-        fun inference(role:String, text:String) = JSONObject().put("profile","deepseek").put("model","fixture")
+        fun inference(role:String, text:String) = JSONObject().put("profile","deepseek").put("model",model)
             .put("inference",JSONObject().put("version",1).put("role",role).put("messages",JSONArray().put(
                 JSONObject().put("role","user").put("content",text))))
         fun start(body: JSONObject,id:String = UUID.randomUUID().toString()) = packet("start",id).put("request",body)
@@ -126,9 +129,9 @@ internal fun verifyPairedApiModels(temp: File) {
         check(publicCatalog.keySet() == setOf("assistant","orchestrator") && publicCatalog.keySet().all {
             val entry = publicCatalog.getJSONObject(it)
             val caps = entry.getJSONObject("capabilities")
-            entry.keySet() == setOf("profile","model","capabilities") && entry.getString("model") == "fixture" &&
-                entry.getString("profile") == "deepseek" && caps.getString("source") == "unknown" &&
-                caps.getJSONArray("inputs").toList() == listOf("text") && caps.getJSONArray("outputs").toList() == listOf("text")
+            entry.keySet() == setOf("profile","model","capabilities") && entry.getString("model") == model &&
+                entry.getString("profile") == "deepseek" && caps.getString("source") == "preset" &&
+                caps.getJSONArray("inputs").toList() == listOf("text","image") && caps.getJSONArray("outputs").toList() == listOf("text")
         })
         check(send(start(sample),"c".repeat(64)).has("error"))
         for (body in listOf(inference("worker","rejected"),inference("orchestrator","rejected").put("model","other"),
@@ -145,7 +148,8 @@ internal fun verifyPairedApiModels(temp: File) {
         check(seen.isEmpty())
 
         var lastModelRequestBytes = 0
-        fun client(role:PairedModelRole) = PairedApiModel(role,"deepseek","fixture",com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown).gateway { bytes, _:CancelSignal, _, emit ->
+        fun client(role:PairedModelRole) = PairedApiModel(role,"deepseek",model,
+            ModelCapabilities.parse(publicCatalog.getJSONObject(role.wire).getJSONObject("capabilities"))).gateway { bytes, _:CancelSignal, _, emit ->
             val id=UUID.randomUUID().toString()
             val request=start(JSONObject(String(bytes,Charsets.UTF_8)),id)
             lastModelRequestBytes = request.toString().toByteArray(Charsets.UTF_8).size
@@ -170,7 +174,7 @@ internal fun verifyPairedApiModels(temp: File) {
             override fun execute(argumentsJson:String):String { calls++; return "phone-only tool result" }
         }
         val tools = ToolRegistry(listOf(readCard))
-        val request = ChatRequest("ignored-phone-key","fixture",listOf(ChatMessage(Role.USER,"ordinary")),emptyList(),
+        val request = ChatRequest("ignored-phone-key",model,listOf(ChatMessage(Role.USER,"ordinary")),emptyList(),
             modelPlugin="deepseek",apiBase="https://phone.invalid")
         var reply=""
         ChatSession(client(PairedModelRole.ASSISTANT),networkAttempts=1).run(request,tools,object:TestChatCallbacks() {
