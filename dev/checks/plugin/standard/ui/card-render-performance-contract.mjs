@@ -284,6 +284,7 @@ try {
       assert.equal(result.rows, 500, name + ' row count');
       assert.equal(result.unique, true, name + ' unique row identities');
       assert.equal(result.identities, true, name + ' row identities match the directory');
+      assert.equal(result.retained, true, name + ' existing row nodes retained');
       assert.deepEqual(target.previewErrors, [], name + ' page errors');
       report.batchScenarios.push({name, ...result});
       console.log(name + ': ' + JSON.stringify(result));
@@ -295,6 +296,7 @@ try {
 
   await runBatch('batch-update-20', async () => {
     const state = window.__hostData, probe = window.__cardRender;
+    const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
     const ids = state.cards.slice(0, 20).map(card => card.id);
     state.cards.slice(0, 20).forEach((card, i) => { card.name = '已更新 ' + i; card.updatedAt += 1000; });
     const start = performance.now();
@@ -306,12 +308,14 @@ try {
     return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
       unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
       identities: rows.every(row => expected.has(row.dataset.name)),
+      retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
       updated: rows.filter(row => row.textContent.startsWith('已更新 ')).length, ms};
   });
   assert.equal(report.batchScenarios.find(row => row.name === 'batch-update-20').updated, 20);
 
   await runBatch('duplicate-id-20', async () => {
     const state = window.__hostData, probe = window.__cardRender;
+    const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
     const card = state.cards[42];
     card.name = '重复更新'; card.updatedAt += 1000;
     window.Native.onCardsChanged(Array(20).fill(card.id).join('\n'));
@@ -321,6 +325,7 @@ try {
     return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
       unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
       identities: rows.every(row => expected.has(row.dataset.name)),
+      retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
       updated: rows.filter(row => row.dataset.name === card.id && row.textContent.startsWith('重复更新')).length};
   });
 
@@ -334,6 +339,7 @@ try {
       window.Native.onCardsChanged(folderIds.join('\n'));
       await frame();
       const hadFolder = Boolean(document.querySelector('#cardList .card-folder[data-folder="旧项目"]'));
+      const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
       probe.counts = {};
       state.cards = state.cards.slice(100);
       window.Native.onCardsChanged(folderIds.join('\n'));
@@ -343,6 +349,7 @@ try {
       return {hadFolder, list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
         unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
         identities: rows.every(row => expected.has(row.dataset.name)),
+        retained: rows.length === 400 && rows.every(row => beforeRows.get(row.dataset.name) === row),
         folderGone: !document.querySelector('#cardList .card-folder[data-folder="旧项目"]')};
     });
     assert.equal(result.hadFolder, true, 'delete-folder folder shown before delete');
@@ -351,6 +358,7 @@ try {
     assert.equal(result.rows, 400, 'delete-folder rows');
     assert.equal(result.unique, true, 'delete-folder unique rows');
     assert.equal(result.identities, true, 'delete-folder identities');
+    assert.equal(result.retained, true, 'delete-folder surviving row nodes retained');
     assert.equal(result.folderGone, true, 'delete-folder folder gone');
     assert.deepEqual(folderTarget.previewErrors, [], 'delete-folder page errors');
     report.batchScenarios.push({name: 'delete-folder', ...result});
@@ -366,6 +374,7 @@ try {
       const state = window.__hostData, probe = window.__cardRender;
       document.getElementById('tabStream').click();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
       probe.counts = {};
       const ids = state.cards.slice(0, 20).map(card => card.id);
       state.cards.slice(0, 20).forEach((card, i) => { card.name = '返回更新 ' + i; card.updatedAt += 1000; });
@@ -379,6 +388,7 @@ try {
       return {whileHidden, list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
         unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
         identities: rows.every(row => expected.has(row.dataset.name)),
+        retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
         updated: rows.filter(row => row.textContent.startsWith('返回更新 ')).length};
     });
     assert.deepEqual(hidden.whileHidden, {list: 0, read: 0}, 'hidden changes deferred');
@@ -387,6 +397,7 @@ try {
     assert.equal(hidden.rows, 500, 'hidden return rows');
     assert.equal(hidden.unique, true, 'hidden return unique rows');
     assert.equal(hidden.identities, true, 'hidden return identities');
+    assert.equal(hidden.retained, true, 'hidden return row nodes retained');
     assert.equal(hidden.updated, 20, 'hidden return updated rows');
     assert.deepEqual(hiddenTarget.previewErrors, [], 'hidden return page errors');
     report.batchScenarios.push({name: 'hidden-return', ...hidden});
@@ -523,6 +534,7 @@ try {
         state.cards[300].updatedAt += 1000;
         window.Native.onCardsChanged('perf-card-300');
       };
+      const beforeRows = new Map([...document.querySelectorAll('#cardList .card-row')].map(row => [row.dataset.name, row]));
       probe.counts = {};
       state.cards[0].name = '先更新';
       state.cards[0].updatedAt += 1000;
@@ -539,6 +551,7 @@ try {
       return {list: probe.counts.listCards || 0, read: probe.counts.readCard || 0, rows: rows.length,
         unique: new Set(rows.map(row => row.dataset.name)).size === rows.length,
         identities: rows.every(row => expected.has(row.dataset.name)),
+        retained: rows.length === beforeRows.size && rows.every(row => beforeRows.get(row.dataset.name) === row),
         firstUpdated: rows.some(row => row.dataset.name === 'perf-card-0' && row.textContent.startsWith('先更新')),
         duringUpdated: rows.some(row => row.dataset.name === 'perf-card-300' && row.textContent.startsWith('读取中更新'))};
     });
@@ -547,6 +560,7 @@ try {
     assert.equal(during.rows, 500, 'notice-during-read rows');
     assert.equal(during.unique, true, 'notice-during-read unique rows');
     assert.equal(during.identities, true, 'notice-during-read identities');
+    assert.equal(during.retained, true, 'notice-during-read row nodes retained');
     assert.equal(during.firstUpdated, true, 'notice-during-read first change kept');
     assert.equal(during.duringUpdated, true, 'notice-during-read notification during read preserved');
     assert.deepEqual(duringTarget.previewErrors, [], 'notice-during-read page errors');
