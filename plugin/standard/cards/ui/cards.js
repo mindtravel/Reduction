@@ -647,12 +647,16 @@ let pointerPayload = null, pointerElement = null, pointerDoc = null, pointerHold
 let pendingCardChange = null;
 let editNoticeCleanup = null;
 
+function normalizePointerText(value, limit = 4000) {
+  return String(value ?? '').replace(/\s+/gu, ' ').trim().slice(0, limit);
+}
+
 function cleanPointerText(element, limit = 4000) {
   if (!element) return '';
-  if (typeof element.cloneNode !== 'function') return String(element.textContent || '').replace(/\s+/gu, ' ').trim().slice(0, limit);
+  if (typeof element.cloneNode !== 'function') return normalizePointerText(element.textContent, limit);
   const copy = element.cloneNode(true);
   copy.querySelectorAll('[data-card-copy],button,input,select,textarea,.card-copy,.card-source-head,.card-text-format,.slide-bar,.pdf-options,.pdf-status').forEach(node => node.remove());
-  return String(copy.textContent || '').replace(/\s+/gu, ' ').trim().slice(0, limit);
+  return normalizePointerText(copy.textContent, limit);
 }
 
 const pointerDirectorySelector = capabilitySelector('directory');
@@ -701,7 +705,17 @@ function pointerTableCell(cell) {
   };
 }
 
-function cardPointerAt(target, cardId) {
+let pointerMemo = null;
+function pointerMemoAt(doc, element, version, key) {
+  const memo = pointerMemo;
+  return memo && memo.doc === doc && memo.element === element && memo.version === version && memo.key === key ? memo.hit : null;
+}
+function rememberPointer(doc, element, version, key, hit) {
+  pointerMemo = {doc, element, version, key, hit};
+  return hit;
+}
+
+function cardPointerAt(target, cardId, doc, version) {
   const element = target?.nodeType === 1 ? target : target?.parentElement;
   if (!element) return null;
   if (element.closest('button,input,select,textarea,.card-copy,.card-margin-notes,.card-text-format,.card-privacy-control,.card-source-head')) return null;
@@ -709,14 +723,24 @@ function cardPointerAt(target, cardId) {
   if (pdf) {
     const page = element.closest('.pdf-page');
     if (!page) return null;
+    const pageNumber = Number(page.dataset.page) || 1;
+    const key = String(pageNumber);
+    const cached = pointerMemoAt(doc, page, version, key);
+    if (cached) return cached;
     const title = cleanPointerText(pdf.querySelector(':scope > header strong'), 500);
-    return {payload: pointerCard(cardId, 'pdf-page', {page: Number(page.dataset.page) || 1, ...(title ? {text: title} : {})}), element: page};
+    return rememberPointer(doc, page, version, key,
+      {payload: pointerCard(cardId, 'pdf-page', {page: pageNumber, ...(title ? {text: title} : {})}), element: page});
   }
   const slide = element.closest('.slide-reader');
   if (slide) {
     const page = Number(slide.dataset.pointerPage || slide.querySelector('[data-slide-number]')?.value) || 1;
-    const text = cleanPointerText({textContent: slide.dataset.pointerText || ''}) || cleanPointerText(slide);
-    return {payload: pointerCard(cardId, 'slide-page', {page, ...(text ? {text} : {})}), element: slide};
+    const rawText = slide.dataset.pointerText;
+    const text = normalizePointerText(rawText) || cleanPointerText(slide);
+    const key = page + '\n' + (rawText ?? '') + '\n' + text;
+    const cached = pointerMemoAt(doc, slide, version, key);
+    if (cached) return cached;
+    return rememberPointer(doc, slide, version, key,
+      {payload: pointerCard(cardId, 'slide-page', {page, ...(text ? {text} : {})}), element: slide});
   }
   const chartOutput = element.closest('.reduction-chart-output');
   const chartTable = element.closest('table[data-chart]');
@@ -724,40 +748,69 @@ function cardPointerAt(target, cardId) {
     const previous = chartOutput?.previousElementSibling;
     const table = chartTable || (previous?.matches?.('table') ? previous : previous?.querySelector?.('table[data-chart]'));
     const cell = chartTable ? element.closest('td,th') : null;
-    if (cell) return {payload: pointerCard(cardId, 'chart', pointerTableCell(cell)), element: chartOutput || chartTable || table || cell};
+    if (cell) {
+      const cached = pointerMemoAt(doc, cell, version, '');
+      if (cached) return cached;
+      return rememberPointer(doc, cell, version, '',
+        {payload: pointerCard(cardId, 'chart', pointerTableCell(cell)), element: chartOutput || chartTable || table || cell});
+    }
+    const unit = chartOutput || table || chartTable;
+    const cached = pointerMemoAt(doc, unit, version, '');
+    if (cached) return cached;
     const caption = cleanPointerText(table?.querySelector(':scope > caption')) || cleanPointerText(chartOutput || table);
-    return {payload: pointerCard(cardId, 'chart', caption ? {text: caption} : {}), element: chartOutput || table || chartTable};
+    return rememberPointer(doc, unit, version, '',
+      {payload: pointerCard(cardId, 'chart', caption ? {text: caption} : {}), element: chartOutput || table || chartTable});
   }
   const table = element.closest('table');
   if (table) {
     const cell = element.closest('td,th');
-    if (cell) return {payload: pointerCard(cardId, 'table-cell', pointerTableCell(cell)), element: cell};
+    if (cell) {
+      const cached = pointerMemoAt(doc, cell, version, '');
+      if (cached) return cached;
+      return rememberPointer(doc, cell, version, '',
+        {payload: pointerCard(cardId, 'table-cell', pointerTableCell(cell)), element: cell});
+    }
+    const cached = pointerMemoAt(doc, table, version, '');
+    if (cached) return cached;
     const text = cleanPointerText(table.querySelector(':scope > caption')) || cleanPointerText(table);
-    return {payload: pointerCard(cardId, 'table', text ? {text} : {}), element: table};
+    return rememberPointer(doc, table, version, '',
+      {payload: pointerCard(cardId, 'table', text ? {text} : {}), element: table});
   }
   const media = element.closest('img,svg,audio,video');
   if (media) {
     const figure = media.closest('figure');
+    const unit = figure && figure.querySelectorAll('img,svg,audio,video').length === 1 ? figure : media;
+    const cached = pointerMemoAt(doc, unit, version, '');
+    if (cached) return cached;
     const caption = cleanPointerText(figure?.querySelector(':scope > figcaption')) ||
       (media.getAttribute('alt') || '').trim().slice(0, 4000) || (media.getAttribute('title') || '').trim().slice(0, 4000);
     const kind = media.localName === 'audio' ? 'audio' : media.localName === 'video' ? 'video' : 'image';
-    const unit = figure && figure.querySelectorAll('img,svg,audio,video').length === 1 ? figure : media;
-    return {payload: pointerCard(cardId, kind, caption ? {text: caption} : {}), element: unit};
+    return rememberPointer(doc, unit, version, '',
+      {payload: pointerCard(cardId, kind, caption ? {text: caption} : {}), element: unit});
   }
   const heading = element.closest('h1,h2,h3,h4,h5,h6');
   if (heading) {
+    const cached = pointerMemoAt(doc, heading, version, '');
+    if (cached) return cached;
     const text = cleanPointerText(heading);
-    return {payload: pointerCard(cardId, 'heading', text ? {text} : {}), element: heading};
+    return rememberPointer(doc, heading, version, '',
+      {payload: pointerCard(cardId, 'heading', text ? {text} : {}), element: heading});
   }
   const item = element.closest('li');
   if (item) {
+    const cached = pointerMemoAt(doc, item, version, '');
+    if (cached) return cached;
     const text = cleanPointerText(item);
-    return {payload: pointerCard(cardId, 'list-item', text ? {text} : {}), element: item};
+    return rememberPointer(doc, item, version, '',
+      {payload: pointerCard(cardId, 'list-item', text ? {text} : {}), element: item});
   }
   const block = element.closest('p,blockquote,dd,dt,figcaption,pre,aside');
   if (block) {
+    const cached = pointerMemoAt(doc, block, version, '');
+    if (cached) return cached;
     const text = cleanPointerText(block);
-    return {payload: pointerCard(cardId, 'paragraph', text ? {text} : {}), element: block};
+    return rememberPointer(doc, block, version, '',
+      {payload: pointerCard(cardId, 'paragraph', text ? {text} : {}), element: block});
   }
   return null;
 }
@@ -769,6 +822,7 @@ function setPointerHighlight() {
 function publishPointer(hit, doc) {
   const payload = hit?.payload || null;
   if (!payload) {
+    pointerMemo = null;
     if (!pointerPayload) return;
     pointerElement?.classList.remove('card-pointer-target');
     pointerPayload = null; pointerElement = null; pointerDoc = null;
@@ -779,7 +833,7 @@ function publishPointer(hit, doc) {
     return;
   }
   if (pointerElement && pointerElement !== hit.element) pointerElement.classList.remove('card-pointer-target');
-  if (!['pdf-page', 'slide-page'].includes(payload.kind)) {
+  if (!['pdf-page', 'slide-page'].includes(payload.kind) && payload.block == null) {
     const block = pointerBlock(hit.element, doc);
     if (block) payload.block = block;
   }
@@ -797,10 +851,18 @@ function clearPointerContext() {
 }
 
 function bindCardPointer(doc, cardId, target) {
+  const version = () => {
+    const frame = doc.defaultView?.frameElement;
+    return frame && typeof frame.cardSource === 'string' ? frame.cardSource : (target?.cardSource ?? '');
+  };
   const update = event => {
     if (event.pointerType === 'touch') return;
-    const hit = cardPointerAt(event.target, cardId);
-    publishPointer(hit, doc);
+    try {
+      const hit = cardPointerAt(event.target, cardId, doc, version());
+      publishPointer(hit, doc);
+    } catch (_) {
+      clearPointerContext();
+    }
   };
   doc.addEventListener('pointermove', update, {passive: true});
   doc.addEventListener('mouseover', update, {passive: true});
