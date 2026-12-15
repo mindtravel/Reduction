@@ -139,6 +139,8 @@ function Invoke-ReplyCheck {
         if (!(Test-Path -LiteralPath $node -PathType Leaf)) { throw 'REPLY01 requires the packaged Node runtime.' }
         & $node (Join-Path $PSScriptRoot 'pet-speech.mjs') (Join-Path $profile 'reply.out.log')
         if ($LASTEXITCODE) { throw 'Windows speech transition trace failed.' }
+        & $node (Join-Path $PSScriptRoot 'pet-reply-display.mjs') (Join-Path $profile 'reply.out.log')
+        if ($LASTEXITCODE) { throw 'Windows reply display transition trace failed.' }
     } catch {
         $failure = $_
         throw

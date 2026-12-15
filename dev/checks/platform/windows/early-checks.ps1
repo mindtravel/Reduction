@@ -182,6 +182,8 @@ try {
                     & (Join-Path $PSScriptRoot 'pet-reply-probe.ps1') -ShellDirectory $shell -Service ('http://127.0.0.1:' + $port) -Profile (Join-Path $profile 'reply') -EvidenceDir $evidence
                     & $CardNode (Join-Path $PSScriptRoot 'pet-speech.mjs') (Join-Path $profile 'reply/reply.out.log')
                     if ($LASTEXITCODE) { throw 'Windows speech transition trace failed.' }
+                    & $CardNode (Join-Path $PSScriptRoot 'pet-reply-display.mjs') (Join-Path $profile 'reply/reply.out.log')
+                    if ($LASTEXITCODE) { throw 'Windows reply display transition trace failed.' }
                 } finally {
                     if ($hostPid) {
                         $hostRunning = $true
