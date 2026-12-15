@@ -3,6 +3,15 @@
     "id": "CARD01",
     "suite": "Package",
     "function": "Invoke-CardCheck",
+    "exclusive": false,
+    "early": true,
+    "products": [
+      "app/desktop-host/card/**",
+      "plugin/standard/cards/**",
+      "dev/build/assemble-web-assets.mjs",
+      "dev/build/web-layout.json",
+      "plugin/skin/**"
+    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -16,10 +25,14 @@
     "id": "GESTURE01",
     "suite": "Package",
     "function": "Invoke-GestureCheck",
+    "exclusive": false,
+    "early": true,
+    "products": [],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/PetGesturesCheck.cs",
+      "dev/checks/platform/windows/pet-gestures.ps1",
       "platform/windows/native/pet-gestures.cs"
     ]
   },
@@ -27,6 +40,14 @@
     "id": "CAPTURE01",
     "suite": "Package",
     "function": "Invoke-CaptureCheck",
+    "exclusive": false,
+    "early": true,
+    "products": [
+      "platform/windows/native/*.cs",
+      "platform/windows/reduction.ico",
+      "platform/windows/webview2-sdk.lock",
+      "runtime/api/resources/desktop-defaults.json"
+    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -38,6 +59,12 @@
     "id": "INSTALL01",
     "suite": "Package",
     "function": "Invoke-InstallCheck",
+    "exclusive": false,
+    "early": true,
+    "products": [
+      "platform/windows/*.ps1",
+      "platform/windows/resources/**"
+    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -48,6 +75,7 @@
       "platform/windows/windows-release.ps1",
       "platform/windows/windows-installation.ps1",
       "platform/windows/install-package.ps1",
+      "dev/checks/platform/windows/install-contracts.ps1",
       "platform/windows/start-windows.ps1"
     ]
   },
@@ -55,6 +83,16 @@
     "id": "SHELL01",
     "suite": "Interactive",
     "function": "Invoke-ShellCheck",
+    "exclusive": true,
+    "early": false,
+    "products": [
+      "platform/windows/native/*.cs",
+      "platform/windows/reduction.ico",
+      "platform/windows/webview2-sdk.lock",
+      "platform/windows/workspace-shell.lock",
+      "platform/windows/git-shell.lock",
+      "runtime/api/resources/desktop-defaults.json"
+    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -68,10 +106,14 @@
     "id": "WORKSPACEHOST01",
     "suite": "Interactive",
     "function": "Invoke-HostCommandCheck",
+    "exclusive": true,
+    "early": true,
+    "products": [],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/HostCommandContract.java",
+      "dev/checks/platform/windows/host-command-contract.ps1",
       "platform/windows/native/workspace-command.cs"
     ]
   },
@@ -79,10 +121,20 @@
     "id": "REPLY01",
     "suite": "Interactive",
     "function": "Invoke-ReplyCheck",
+    "exclusive": true,
+    "early": true,
+    "products": [
+      "platform/windows/native/*.cs",
+      "platform/windows/reduction.ico",
+      "platform/windows/webview2-sdk.lock",
+      "runtime/api/resources/desktop-defaults.json",
+      "docs/platform/windows/pet-reply.md"
+    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/PetReplyCheck.cs",
+      "dev/checks/platform/windows/pet-reply-probe.ps1",
       "dev/checks/platform/windows/pet-speech.mjs"
     ]
   }

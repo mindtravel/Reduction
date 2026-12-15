@@ -154,7 +154,7 @@ test('preview public cards copy complete plain text while program cards reject e
         deleteHidden:document.getElementById('cardDelete').classList.contains('hidden'), moveHidden:document.getElementById('cardMove').hidden};
     }, {ordinaryId, programId});
     assert.equal(locked.row.locked, true);
-    assert.equal(locked.snapshot, '');
+    assert.equal(JSON.parse(locked.snapshot).content, program);
     assert.equal(locked.editorHidden, true);
     assert.equal(locked.deleteHidden, true);
     assert.equal(locked.moveHidden, true);
@@ -180,11 +180,95 @@ test('preview public cards copy complete plain text while program cards reject e
       assert.equal(Object.hasOwn(rejected, 'text'), false);
     }
     await page.reload({waitUntil:'load'});
-    assert.deepEqual(await page.evaluate(({ordinaryId, programId}) => ({
+    const reloaded = await page.evaluate(({ordinaryId, programId}) => ({
       ordinary:Android.readCard(ordinaryId), program:Android.readCard(programId),
       locked:JSON.parse(Android.listCards()).find(card => card.id === programId).locked,
       editor:Android.cardEditorSnapshot(programId),
-    }), {ordinaryId, programId}), {ordinary, program, locked:true, editor:''});
+    }), {ordinaryId, programId});
+    assert.equal(reloaded.ordinary, ordinary);
+    assert.equal(reloaded.program, program);
+    assert.equal(reloaded.locked, true);
+    assert.equal(JSON.parse(reloaded.editor).content, program);
+    assert.equal(JSON.parse(reloaded.editor).path, programId);
     assert.deepEqual(page.previewErrors, []);
   } finally { await preview.close(); }
+});
+
+test('an old local draft and a queued write request open after upgrading the page format', async () => {
+  const preview = await openPreview();
+  const initial = '<!doctype html><html><body><p>原文</p></body></html>';
+  const oldDraft = '<!doctype html><html><body><p>上次留下的草稿</p></body></html>';
+  const queued = '<!doctype html><html><body><p>排队等待确认的正文</p></body></html>';
+  const seed = async page => {
+    await page.evaluateOnNewDocument(({settings, initial, oldDraft, queued}) => {
+      window.__cards = {
+        '旧草稿卡': {id: 'legacy-draft-id', purpose: '', text: initial},
+        '旧排队卡': {id: 'legacy-write-id', purpose: '', text: initial},
+      };
+      window.Android = {loadSettings: () => JSON.stringify(settings), loadHistory: () => '[]'};
+      if (location.protocol.startsWith('http')) {
+        localStorage.setItem('reduction.card.draft.id:legacy-draft-id', JSON.stringify({
+          original: {text: initial, path: '旧草稿卡'}, name: '旧草稿卡', text: oldDraft,
+        }));
+        localStorage.setItem('reduction.card.write:reduction.card.draft.id:legacy-write-id', JSON.stringify({
+          action: 'save', cardId: 'legacy-write-id', revision: '0'.repeat(63) + '1',
+          scope: 'a'.repeat(64), operationId: crypto.randomUUID(), content: queued,
+        }));
+      }
+    }, {settings: previewSettings(), initial, oldDraft, queued});
+    await page.evaluateOnNewDocument(installPreviewCardWrites);
+    await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+    await page.waitForSelector('#splash', {hidden: true, timeout: 15000});
+  };
+  try {
+    const draftPage = await preview.newPage();
+    await seed(draftPage);
+    await draftPage.evaluate(async () => {
+      const cards = await import('/js/features/cards/cards.js');
+      cards.openDocument({kind: 'card', name: 'legacy-draft-id'});
+      cards.editCard();
+    });
+    await draftPage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+    const draftState = await draftPage.evaluate(() => ({
+      text: document.getElementById('cardText').value,
+      status: document.getElementById('cardSaveState').textContent,
+      stored: JSON.parse(localStorage.getItem('reduction.card.draft.id:legacy-draft-id') || 'null'),
+      library: window.__cards['旧草稿卡'].text,
+    }));
+    assert.equal(draftState.text, oldDraft);
+    assert.equal(draftState.status, '已恢复本机草稿');
+    assert.equal(draftState.stored?.text, oldDraft);
+    assert.equal(draftState.library, initial);
+    await draftPage.evaluate(() => new Promise(resolve => setTimeout(resolve, 850)));
+    assert.equal(await draftPage.evaluate(() => window.__cards['旧草稿卡'].text), initial,
+      'opening an old draft must not save by itself');
+    assert.deepEqual(draftPage.previewErrors, []);
+    await draftPage.close();
+
+    const queuePage = await preview.newPage();
+    await seed(queuePage);
+    await queuePage.evaluate(async () => {
+      const cards = await import('/js/features/cards/cards.js');
+      cards.openDocument({kind: 'card', name: 'legacy-write-id'});
+      cards.editCard();
+    });
+    await queuePage.waitForSelector('#cardSaveState button', {visible: true});
+    const pendingState = await queuePage.evaluate(() => ({
+      text: document.getElementById('cardText').value,
+      status: document.getElementById('cardSaveState').textContent,
+      button: document.querySelector('#cardSaveState button')?.textContent,
+      request: localStorage.getItem('reduction.card.write:reduction.card.draft.id:legacy-write-id'),
+    }));
+    assert.equal(pendingState.text, queued);
+    assert.match(pendingState.status, /保存结果待核对/);
+    assert.equal(pendingState.button, '重试');
+    assert.ok(pendingState.request);
+    await queuePage.click('#cardSaveState button');
+    await queuePage.waitForFunction(() => document.getElementById('cardSaveState').textContent === '已自动保存');
+    assert.equal(await queuePage.evaluate(() => window.__cards['旧排队卡'].text), queued);
+    assert.deepEqual(queuePage.previewErrors, []);
+    await queuePage.close();
+  } finally {
+    await preview.close();
+  }
 });

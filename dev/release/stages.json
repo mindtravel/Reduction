@@ -11,6 +11,10 @@
       "entries": {"release": ["dev/release/release.sh", "check"]}
     },
     {
+      "id": "early-checks",
+      "entries": {"release": ["dev/release/release.sh", "early-checks"]}
+    },
+    {
       "id": "internal",
       "entries": {"release": ["dev/release/release.sh", "internal"]}
     },

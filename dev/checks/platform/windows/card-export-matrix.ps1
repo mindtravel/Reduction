@@ -2,14 +2,15 @@
 param(
     [Parameter(Mandatory)][string]$Bundle,
     [Parameter(Mandatory)][string]$EvidenceDir,
-    [string]$JavaHome = $env:JAVA_HOME
+    [string]$JavaHome = $env:JAVA_HOME,
+    [string]$Java
 )
 
 $ErrorActionPreference = 'Stop'
 $bundlePath = (Resolve-Path -LiteralPath $Bundle).Path
 if (!$JavaHome) { throw 'Supply JavaHome with a JDK 17 installation for the contract compiler.' }
 $compiler = Join-Path $JavaHome 'bin/javac.exe'
-$java = Join-Path $bundlePath 'java/bin/java.exe'
+if (!$Java) { $Java = Join-Path $bundlePath 'java/bin/java.exe' }
 $lib = Join-Path $bundlePath 'lib'
 $classpath = Join-Path $lib '*'
 foreach ($file in $compiler, $java, (Join-Path $lib 'desktop.jar'), (Join-Path $lib 'card.jar')) {

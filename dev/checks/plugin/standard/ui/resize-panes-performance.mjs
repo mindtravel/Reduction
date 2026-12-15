@@ -159,6 +159,10 @@ function installHost({settings, history, cards, texts, activity, pdfBase64, slow
       }));
     });
   }
+  const snapshotFor = id => {
+    const card = cards.find(item => item.id === id);
+    return card ? JSON.stringify({cardId:id, path:card.name, revision:'a'.repeat(64), scope:'a'.repeat(64), content:texts[id] ?? ''}) : '';
+  };
   const rawHost = {
     loadSettings: () => JSON.stringify(settings),
     loadHistory: () => JSON.stringify(history),
@@ -166,7 +170,7 @@ function installHost({settings, history, cards, texts, activity, pdfBase64, slow
     cardSourceShortcuts: () => '[]',
     cardExportFormats: () => JSON.stringify([{format: 'pdf', label: 'PDF'}, {format: 'png', label: '图片'}]),
     readCard: id => texts[id] ?? '',
-    readCardForPhone: id => texts[id] ?? '',
+    readCardForPhone: id => snapshotFor(id),
     floatingCard: () => '',
     memoView: () => JSON.stringify({today: [], future: [], undated: [], reminders: null}),
     agentActivity: () => activity,
@@ -213,7 +217,7 @@ function installHost({settings, history, cards, texts, activity, pdfBase64, slow
     cardWriteScope: () => 'a'.repeat(64),
     stageCardAttachment: () => 'a'.repeat(32),
     releaseCardAttachment: () => true,
-    cardEditorSnapshot: () => '',
+    cardEditorSnapshot: id => snapshotFor(id),
     submitCardWrite: () => JSON.stringify({status: 'rejected'}),
     resolveCardLink: reference => cards.find(card => card.name === reference || card.id === reference)?.id ?? '',
     canShareCard: () => false,

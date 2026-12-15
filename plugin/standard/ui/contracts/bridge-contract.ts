@@ -52,7 +52,6 @@ export const bridgeMethods = {
   downloadCardAsset: ['string', 'string', 'string'],
   canShareCard: ['boolean', 'string'],
   cardPurpose: ['string', 'string'],
-  reviewCardConflict: ['void', 'string', 'string'],
   exportCard: ['string', 'string', 'string'],
   cardExportFormats: ['string'],
   cardWriteScope: ['string'],

@@ -23,11 +23,13 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox;
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission;
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform;
 import com.mindtravel.reduction.platform.windows.WindowsWorkspaceSandbox;
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -124,6 +126,7 @@ public final class HostCommandContract {
         contract.runCase("readonly", contract::readOnlyWorkspaceIsReadableButNotWritable);
         contract.runCase("network", contract::loopbackNetworkIsAvailable);
         contract.runCase("checkout", () -> contract.checkoutShapedFolderStartsAtOnce(files));
+        contract.runCase("interruptedReconcile", contract::interruptedReconciliationResumesWholeTree);
         contract.runCase("card", contract::cardCallbackReachesTheHostDispatcher);
         contract.runCase("prepare", contract::missingFolderIsRefusedBeforeTheCommand);
         contract.runCase("newEntries", contract::newFilesAndDirectories);
@@ -521,6 +524,90 @@ public final class HostCommandContract {
                 + " ms, first command " + firstMillis + " ms, reused " + secondMillis + " ms");
     }
 
+    /**
+     * Killing the helper midway through the first tree authorization must leave the root marked in
+     * progress; the next reconcile rewalks the whole tree so deep files become writable while the
+     * external delete boundary still holds.
+     */
+    private void interruptedReconciliationResumesWholeTree() throws Exception {
+        if (!windows) { skip("interruptedReconcile"); return; }
+        Room room = room("interrupted-reconcile");
+        File source = new File(room.workspace, "src");
+        File outside = new File(room.base, "outside");
+        mkdirs(source);
+        mkdirs(outside);
+        mkdirs(room.state);
+        mkdirs(room.work);
+        int count = 12000;
+        for (int index = 0; index < count; index++) {
+            File folder = new File(source, "m" + (index / 500));
+            if (!folder.isDirectory()) mkdirs(folder);
+            Files.writeString(new File(folder, "f" + index + ".kt").toPath(), "x", StandardCharsets.UTF_8);
+        }
+        File victim = writeFile(outside, "victim.txt", "outside");
+        JSONArray roots = new JSONArray()
+                .put(new JSONObject().put("path", room.workspace.getCanonicalPath()).put("access", "write").put("protectGit", true))
+                .put(new JSONObject().put("path", room.work.getCanonicalPath()).put("access", "write").put("protectGit", true));
+        JSONObject request = new JSONObject().put("op", "reconcile")
+                .put("stateRoot", room.state.getCanonicalPath()).put("roots", roots).put("privatePaths", new JSONArray());
+        Process helper = startSupervisor();
+        try {
+            helper.getOutputStream().write((request.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            helper.getOutputStream().flush();
+            helper.getOutputStream().close();
+            BufferedReader error = new BufferedReader(new InputStreamReader(helper.getErrorStream(), StandardCharsets.UTF_8));
+            boolean sawProgress = false;
+            String line;
+            while ((line = error.readLine()) != null) {
+                JSONObject row = null;
+                try { row = new JSONObject(line); } catch (Exception ignored) { }
+                if (row != null && "progress".equals(row.optString("stage"))) { sawProgress = true; break; }
+            }
+            if (!sawProgress) {
+                fail("interruptedReconcile", "the helper did not report during tree authorization");
+                return;
+            }
+            helper.destroyForcibly();
+            if (!helper.waitFor(10, TimeUnit.SECONDS)) {
+                fail("interruptedReconcile", "the interrupted helper did not exit");
+                return;
+            }
+        } finally {
+            if (helper.isAlive()) { helper.destroyForcibly(); helper.waitFor(); }
+        }
+        File grants = new File(room.state, "grants.json");
+        JSONObject manifest = new JSONObject(Files.readString(grants.toPath(), StandardCharsets.UTF_8));
+        JSONArray pending = manifest.optJSONArray("pending");
+        boolean listed = false;
+        if (pending != null) for (int index = 0; index < pending.length(); index++) {
+            if (room.workspace.getCanonicalPath().equalsIgnoreCase(pending.optString(index))) listed = true;
+        }
+        if (!listed) {
+            fail("interruptedReconcile", "the interrupted root was not recorded in progress");
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(room.work, true)));
+        manifest = new JSONObject(Files.readString(grants.toPath(), StandardCharsets.UTF_8));
+        pending = manifest.optJSONArray("pending");
+        if (pending == null || pending.length() != 0) {
+            fail("interruptedReconcile", "the completed reconcile kept a pending root");
+            return;
+        }
+        File deep = new File(source, "m" + ((count - 1) / 500) + "/f" + (count - 1) + ".kt");
+        String relative = room.workspace.toPath().relativize(deep.toPath()).toString().replace('\\', '/');
+        ToolExecution result = run(room,
+                "printf ok > " + relative + " 2>/dev/null && echo WROTE_DEEP || echo WRITE_DEEP_DENIED; "
+                        + "rm -f ../outside/victim.txt 2>/dev/null && echo DELETED_OUTSIDE || echo DEL_OUTSIDE_DENIED", 30);
+        String output = result.getStatus() == ToolExecution.Status.SUCCEEDED
+                ? new JSONObject(result.getText()).getString("output") : "";
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED || !output.contains("WROTE_DEEP")
+                || !output.contains("DEL_OUTSIDE_DENIED") || !sameFile(deep, "ok") || !sameFile(victim, "outside")) {
+            fail("interruptedReconcile", "deep write or outside delete boundary changed: " + result.getText());
+            return;
+        }
+        pass("interruptedReconcile");
+    }
+
     /** A command that calls the packaged reduction CLI must reach this host's card dispatcher. */
     private void cardCallbackReachesTheHostDispatcher() throws Exception {
         Room room = room("card");
@@ -711,7 +798,9 @@ public final class HostCommandContract {
                 fail("selfCheck", "reconcile exited " + result.exit + " instead of 125: " + quote(result.stderr));
                 return;
             }
-            JSONObject refusal = new JSONObject(result.stderr.trim());
+            String lastLine = result.stderr.lines().filter(line -> !line.isBlank())
+                    .reduce((earlier, later) -> later).orElse("");
+            JSONObject refusal = new JSONObject(lastLine);
             if (!"sandbox_write_denied".equals(refusal.optString("code"))
                     || !room.workspace.getCanonicalPath().equals(refusal.optString("path"))
                     || !refusal.optString("message").contains("sid=")

@@ -20,6 +20,18 @@ try {
     releaseCardAttachment:()=>true,importCard:s=>s};
  },{settings:previewSettings(),activity:previewTaskActivity()});
  await page.addInitScript(installPreviewCardWrites);
+ await page.addInitScript(() => {
+   const submit = window.Android.submitCardWrite;
+   window.__slideWrites = [];
+   window.Android.submitCardWrite = raw => {
+     const request = JSON.parse(raw);
+     const reply = submit(raw);
+     const receipt = JSON.parse(reply);
+     window.__slideWrites.push({action:request.action, revision:request.revision,
+       status:receipt.status, replyRevision:receipt.revision});
+     return reply;
+   };
+ });
  await page.addInitScript(installTaskPreviewFixture);
  const open=async()=>{
    await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle'});
@@ -39,6 +51,9 @@ try {
  await page.waitForFunction(()=>window.__cards['演示'].text.includes('总协调'));
  const original=await page.evaluate(()=>window.__cards['演示'].text);
  assert(original.length<750&&original.includes('data-slides'));
+ const firstSlideWrite = await page.evaluate(()=>window.__slideWrites.filter(row=>row.status==='saved').at(-1));
+ assert.equal(firstSlideWrite.action,'save');
+ assert(/^[0-9a-f]{64}$/.test(firstSlideWrite.revision),'slide edit did not send a baseline revision');
  await open();
  await label('总协调').waitFor();
  if(process.argv[2]){
@@ -80,6 +95,8 @@ try {
  await f.getByLabel('选中文字').fill('第二次改写');
  await label('应用').click();
  await page.waitForFunction(()=>window.__cards['演示'].text.includes('第二次改写'));
+ const secondSlideWrite=await page.evaluate(()=>window.__slideWrites.filter(row=>row.status==='saved').at(-1));
+ assert.equal(secondSlideWrite.revision,firstSlideWrite.replyRevision,'slide edit did not use the receipt revision');
  assert.deepEqual(page.previewErrors,[]);
  console.log('PASS import → edit → persist → reload → edit');
 }finally{await preview.close();}

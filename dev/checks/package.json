@@ -34,7 +34,7 @@
     "test:plugin-pages": "node plugin/standard/ui/plugin-pages-contract.mjs",
     "test:chat-resilience": "node plugin/standard/ui/chat-resilience-contract.mjs",
     "test:chat-input-performance": "node plugin/standard/ui/chat-input-performance-contract.mjs",
-    "test:card-render-performance": "node plugin/standard/ui/card-render-performance-contract.mjs",
+    "test:card-render-performance": "node plugin/standard/ui/card-render-performance-contract.mjs && node plugin/standard/ui/card-one-truth.mjs",
     "test:resize-panes-performance": "node plugin/standard/ui/resize-panes-performance.mjs",
     "test:stream-incremental": "node plugin/standard/ui/stream-incremental-contract.mjs",
     "test:performance": "node integration/performance-contracts.mjs",

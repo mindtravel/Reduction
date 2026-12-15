@@ -230,11 +230,22 @@ class CardRepository(
         return result
     }
 
-    private fun notifyChanges(ids: Iterable<String>) {
+    private fun generatedRevision(body: String): String =
+        BlobHash.of(CardDocument.from(body).toByteArray(Charsets.UTF_8)).value
+
+    /** Announces changed cards as a JSON object: card ID to the version now in the library. */
+    fun notifyChanges(ids: Iterable<String>) {
         val changed = ids.distinct()
         pendingChanges.get()?.let { pending -> pending.addAll(changed); return }
         if (changed.isEmpty()) return
-        runCatching { onChange(changed.joinToString("\n")) }
+        val payload = JSONObject()
+        changed.filter { generated[it] != null }.forEach { payload.put(it, generatedRevision(requireNotNull(generated[it]).body)) }
+        store.transaction {
+            changed.filter { generated[it] == null }.forEach { id ->
+                payload.put(id, runCatching { CardId(id) }.getOrNull()?.let { card(it)?.lifecycleRevision() }.orEmpty())
+            }
+        }
+        runCatching { onChange(payload.toString()) }
     }
 
     fun create(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId {
@@ -268,6 +279,11 @@ class CardRepository(
     override fun cardWriteScope(): String = store.transaction { editorCardScope(libraryId) }
 
     fun cardEditorSnapshot(cardId: String): String = store.transaction {
+        generated[cardId]?.let { program ->
+            return@transaction JSONObject().put("cardId", cardId).put("path", program.info.name)
+                .put("revision", generatedRevision(program.body)).put("scope", editorCardScope(libraryId))
+                .put("content", CardDocument.from(program.body)).toString()
+        }
         val id = runCatching { CardId(cardId) }.getOrNull() ?: return@transaction ""
         val row = card(id) ?: return@transaction ""
         if (isProgramCard(id.value) || isProgramCard(row.path)) return@transaction ""

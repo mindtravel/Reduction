@@ -49,10 +49,6 @@
       "source": "plugin/standard/chat/resources/prompts/workflow/assistant.txt"
     },
     {
-      "name": "card-conflict",
-      "source": "plugin/standard/cards/resources/prompts/workflow/card-conflict.txt"
-    },
-    {
       "name": "chat",
       "source": "plugin/standard/chat/resources/prompts/workflow/chat.txt"
     },

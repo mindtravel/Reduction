@@ -164,6 +164,7 @@ function Stop-OwnedHost {
         $stop = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/taskkill.exe') `
             -ArgumentList "/PID $hostPid /T /F" -WindowStyle Hidden -PassThru `
             -RedirectStandardError (Join-Path $Evidence 'shutdown.stderr.log')
+        $null = $stop.Handle
         try {
             if (!$stop.WaitForExit(10000)) { $stop.Kill() }
         } finally { $stop.Dispose() }
@@ -251,6 +252,7 @@ try {
     $hostProcess = Start-Process -FilePath $Java -ArgumentList $arguments -WorkingDirectory $scratch `
         -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $hostPid = [int]$hostProcess.Id
+    $null = $hostProcess.Handle
     $scenario.host.pid = $hostPid
 
     Add-Step 'wait for the packaged host to serve its loopback port' {

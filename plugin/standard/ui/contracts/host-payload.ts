@@ -228,14 +228,6 @@ export const decodeDraft = fields({original:fields({text,path:text,revision:opti
   name:text, text, rejected:optional(text), stagedAttachments:optional(array(text))});
 export const decodeTemplate = fields({template:text, style:text, problem:(v:unknown,p:string) => v === null ? null : text(v,p)});
 export const decodePrivacyRule = fields({attribute:text, pattern:text});
-const askForMerge = fields({ask:text});
-const mergedFields = fields({merged:array(text)});
-export function decodeConflictReview(value:unknown) {
-  const row = object(value,'card conflict');
-  if ('ask' in row) return {kind:'question' as const, ...askForMerge(row,'card conflict')};
-  return {kind:'merge' as const, ...mergedFields(row,'card conflict')};
-}
-
 const audio = fields({signal:choice('audio'), session:count, pcm:text, playbackGeneration:optional(text)});
 const audioEnd = fields({signal:choice('audioEnd'), session:count, playbackGeneration:optional(text)});
 const audioStop = fields({signal:choice('audioStop'),session:optional(count),playbackGeneration:optional(text)});

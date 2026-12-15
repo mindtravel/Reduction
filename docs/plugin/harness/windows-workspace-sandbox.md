@@ -6,6 +6,8 @@
 
 授权文件夹的可写权限和 Low 标签只在**授权时**加一次（保存设置或应用启动对账），不在每条命令里重复；取消授权、改成只读或改成完全权限时立即撤销标签和能力 SID（嵌套只读改为显式 Medium；撤销嵌套只读后恢复继承）。对账时每个可写根用同一个低完整性受限令牌真实创建、写入、删除一个临时文件，失败就让这个根登记失败，并不把失败根写进清单的可写授权；关闭保护或完全权限档不适用 `.git` 保护。命令启动只做一件事：按宿主给出的真实工作目录、读写文件夹列表、环境、可选的显式时限启动低完整性受限进程（主工作区完全权限时启动普通用户进程），再用作业对象收掉整棵进程树；命令路径上没有任何准备性读写。请求不带 `timeoutMs` 时进程不限时运行，任务里的命令都是这样。
 
+第一次给刚建好的大文件夹授权时，DACL 和 Low 标签在同一次 `TreeSetNamedSecurityInfo` 遍历里设置，系统按对象回调进度，整棵树只走一遍。宿主不设总时长上限，只看进度：连续 15 秒没有收到进度才判“卡住”并结束助手。授权开始前清单会记下正在处理的根（`pending`），整棵树和写入自检都完成后才清空；助手中途被结束时，下一次对账会重走这些根的整棵树，不只看根目录。授权进行中到达的命令会等对账完成后再开始，不会在半套权限上运行；崩溃留下的 `pending` 根在下次对账完成前拒绝命令。
+
 可写根本身始终保留一条可继承的 Modify 条目和一条可继承的 Low 标签，所以根下新建的文件和目录自动继承。应用自己的受保护目录使用与 MCP 账号目录相同的受保护 DACL：只允许 SYSTEM 和同时带当前用户与 LOCAL 登录组的进程访问；工作区受限令牌禁用 LOCAL 组，所以读不到也写不了、删不了，普通桌面进程照常访问。受保护清单由 `DesktopBetaWorkspace.protectedRoots` 在一处给出，Linux 和 Windows 共用；用户文件夹原有的权限结构不在清单内，保持不变。草稿上级目录按用户决定整个登记为可写，宿主对账把它从 Windows 的受保护清单里排除，好让新任务目录继承写权限；因此 Windows 上同一上级目录里的其他任务草稿仍可被受限命令读写，Linux 则每命令只叠加当前任务草稿并遮住其他任务。
 
 ```mermaid
@@ -52,7 +54,7 @@ stateDiagram-v2
   state "文件夹不存在" as Missing
   state "已拒绝" as Refused
   [*] --> Absent
-  Absent --> Granted: WD02 / WW01 对账登记可写（Low 标签 + 能力 SID）
+  Absent --> Granted: WD02 / WW01 对账登记可写（一次遍历 DACL + Low 标签）
   Absent --> ReadOnly: WD01 / WW18 对账登记只读（不加标签）
   Absent --> Full: WD08 / WW19 对账登记完全权限（不标 Low）
   Granted --> Running: WD04 / WW02 开始受限命令（Low 令牌 + 该根 SID）
@@ -76,6 +78,7 @@ stateDiagram-v2
   Granted --> Missing: WW12 命令前发现文件夹已不存在
   Absent --> Refused: WW13 对账标签或写入失败
   Granted --> Refused: WD02 / WW14 对账标签或写入失败
+  Granted --> Refused: WD10 连续 15 秒没有进度（卡住）
   Missing --> Granted: WW16 文件夹恢复后重新对账
   Refused --> Granted: WW17 修复后重新对账
   Revoked --> Granted: WW15 重新授权
@@ -84,7 +87,8 @@ stateDiagram-v2
 | 边 | 失败去向 | 能区分结果的证据 |
 | --- | --- | --- |
 | WD01 / WW01、WW18 | 根不存在去 Missing/拒绝 | 只读根没有能力 SID 条目，也没有 Low 标签；读成功，写/删失败 |
-| WD02 / WW01、WW06 | 标签或自检失败去 Refused（`sandbox_write_denied`，带路径、SID、ACL 和标签） | 可写根出现 `Low Mandatory Level:(OI)(CI)(NW)`，已有子文件变为 `(I)(NW)`；自检在 Low 令牌下真实创建、写入、删除成功；重复对账不重写既有标签和 ACL |
+| WD02 / WW01、WW06 | 标签或自检失败去 Refused（`sandbox_write_denied`，带路径、SID、ACL 和标签） | 一次 `TreeSetNamedSecurityInfo` 同时设置可继承 Modify 和 Low 标签并逐对象报告进度；可写根出现 `Low Mandatory Level:(OI)(CI)(NW)`，已有子文件变为 `(I)(NW)`；自检在 Low 令牌下真实创建、写入、删除成功；重复对账不重写既有标签和 ACL |
+| WD10 / `interruptedReconcile`、`test_in_progress_root_rewalks_whole_tree` | 连续 15 秒没有任何进度时报“卡住”（不是总时长超时）；中断后未完成的根在再次对账前拒绝命令（`sandbox_write_denied`），下次对账重走整棵树 | 助手 stderr 逐对象写 `{"stage":"progress","root","objects"}`；打断后 `grants.json` 的 `pending` 含该根，再次对账后清空且深处文件有 Low 标签和能力 SID，受限命令可写，外部仍不可删；授权进行中到达的命令等对账完成后第一条命令立刻启动 |
 | WD03 / WW07、WW09、WW10 | 移除失败保留拒绝原因，不等下一条命令 | 改只读或取消授权后原根不再是 Low（顶层清除显式标签，嵌套只读改为显式 Medium 或恢复继承）；能力 SID 消失；随后写/删失败，原文件字节不变 |
 | WD04 / WW02、WW04、WW05、WW08 | 准备失败或目录不存在去 WW12，返回 125 | 命令在真实 `cwd` 里以 Low 令牌运行；可写根内新建/修改/删除、`git status/log/diff/add/commit` 都成功；退出码等于命令退出码；取消后作业树退出；重复命令和重复对账没有新的安全描述符变化；任务里的命令请求不带 `timeoutMs`，没有运行时限，停止任务后进程树退出 |
 | WD05 / WW03、WW13、WW14 | 失败表现为命令非零、原文件仍在、目标不存在 | 可写根外文件、空目录、`rm -rf` 整棵树、移入可写根的源文件、同目录重命名、只读根文件删除全部被拒且原文件字节不变；仍可读可写根外文件和启动常用程序 |
@@ -167,11 +171,12 @@ stateDiagram-v2
 - 权限的添加、撤销、完整性标签和稳定 SID 都在可信的 `ReductionWorkspace.exe`（C#）里完成。宿主只表达“文件夹、三档权限（`read` / `write` / `full`）、是否保护 `.git`、私有路径”，不读写授权清单。
 - 登记自检失败的事实只有一份，存在 `WindowsWorkspaceSandbox` 实例里（宿主不另存）：一次对账会验证所有可写根，把失败的根和当时的路径、SID、ACL 证据写进结构化的 `sandbox_write_denied`，并把失败根从清单的 `roots` 移出、撤销其授权；之后任何把这些根或其下目录列为可写的 `run` 都在启动进程之前被拒绝，其他已通过自检的根照常运行。下一次对账成功即清空。
 - 可写根里由用户自己登记为只读的根（`A\B`）不会写穿：给 `B` 显式设置可继承的 `Medium` 完整性标签覆盖父根 `A` 的 Low 继承，读仍成功，写、新建、删除失败；不改动 `B` 原有 DACL 条目。取消该只读登记时清除显式标签，`B` 恢复继承父根的 Low，可写恢复。
-- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存通过登记的授权根（路径、权限档 `read`/`write`/`full`、是否保护 `.git`）、已通过写入自检的根；应用启动和设置变化走同一个入口，草稿上级目录也在同一份清单里；清单里不再出现的路径被撤销并清除其标签，级别变化的路径按新档位加/撤标签和 SID；登记失败的根不在 `roots` 里。
+- 对账的清单只有一份：`<config>/native-workspace/grants.json` 保存通过登记的授权根（路径、权限档 `read`/`write`/`full`、是否保护 `.git`）、已通过写入自检的根，以及本轮对账开始前记下、全部完成才清空的 `pending` 根；应用启动和设置变化走同一个入口，草稿上级目录也在同一份清单里；清单里不再出现的路径被撤销并清除其标签，级别变化的路径按新档位加/撤标签和 SID；登记失败的根不在 `roots` 里。`pending` 中的根下一次对账强制重走整棵树；命令的 `cwd` 或可写路径与 `pending` 相交时在启动前以 `sandbox_write_denied` 拒绝，授权进行中到达的命令由宿主等到对账完成后再启动。
+- 首次注册可写根用一次 `TreeSetNamedSecurityInfo` 同时写入可继承 Modify 和 `S:(ML;OICI;NW;;;LW)`，并逐对象回调把进度以 `{"stage":"progress","root","objects"}` 写到 stderr；嵌套只读的显式 Medium 与清除显式标签也走同一次树遍历并报告进度。宿主只在连续 15 秒（正常每个对象几毫秒，即使杀毒软件拖慢也很少超过这个间隔）没有收到进度时判“卡住”并结束助手，总时长不设上限；成功退出码仍由最后的 `stage="prepare"` 行或 0 判定。
 - 授权文件夹的权限存储值是只读 `read` / 可写 `write` / 完全权限 `full`（默认只读），不再用旧的布尔字段；读到旧布尔记录时在加载事务里按“可写=可写、其余=只读”写回新值，之后只处理新格式。助手对账请求和清单也只带 `access` 档位。完全权限只改变主工作区命令的策略值，仍是同一个 `run` 入口；完全权限根不标 Low、不加 `.git` 保护，受限任务不能删除它。
 - 命令被拒时 `WorkspaceBash` 把沙箱返回的原 code、路径和原因原样交给模型（结构化失败回执的 `errorCode` 是真实 code，正文带路径和原因），不再统一改写成 `executor_unavailable`。
 - 旧版本留下的 `grants-*.json` 与 `Reduction.Workspace.*` AppContainer profile 只在对账时按旧清单清理；清单外的东西不碰。
-- 授权条目用托管 ACL API 添加，因为能力 SID 不是本机账户，`icacls` 无法解析。撤销时删除显式条目，继承条目由系统随父项 DACL 更新。完整性标签用安全描述符标签 API 读写：可写根 `S:(ML;OICI;NW;;;LW)`，嵌套只读/完全权限根在可写父根内用显式 `ME`，撤销时清除显式标签；对账先比较已有标签和规则，已是目标值不重写，非 NTFS 卷在授权时返回 `sandbox_write_denied`（带文件系统和标签证据），不静默降级。
+- 授权条目由托管 ACL API 计算目标 DACL（能力 SID 不是本机账户，`icacls` 无法解析），再与完整性标签组成同一个安全描述符交给 `TreeSetNamedSecurityInfo`：可写根 `S:(ML;OICI;NW;;;LW)`，嵌套只读/完全权限根在可写父根内用显式 `ME`，撤销时清除显式标签。撤销时删除显式条目，继承条目由系统随父项 DACL 更新；对账先比较已有标签和规则，已是目标值不重写，非 NTFS 卷在授权时返回 `sandbox_write_denied`（带文件系统和标签证据），不静默降级。
 - 命令不再复制 busybox/git、不再建临时目录树、不再映射盘符；`PATH` 直接加入安装包里 `busybox.exe` 与 `git` 的真实目录。
 - 卡片回调：宿主为每条命令在 `127.0.0.1` 上开一次性 HTTP 端点（随机端口 + 一次性口令），把 URL 和口令放进受限命令的环境；`reduction` CLI 向它 POST 一次并打印宿主分派器的结果。网络已经可用，这比命名管道更简单，也便于两个平台以后共用同一协议。Linux 监督器本任务不改，仍走原有通道。
 - 命令请求的 `timeoutMs` 可缺省：缺省时不设运行时限，只在命令自己结束、任务结束、用户停止或软件退出时收掉进程树；显式给出的正整数仍作为直接调用的时限，任务里的命令不带它。Windows 助手和 Linux 监督器都按同一个规则读取这个字段。
@@ -402,3 +407,24 @@ PASS all 27 host command cases on windows
 ```
 
 `native-workspace-command.py` 在暂存外壳上 11 条通过（含重复对账不重写 ACL 和 Low 标签、嵌套只读显式 Medium 与恢复继承）；`test_host_path_and_packaged_document_conversion` 因暂存目录没有 pandoc 未通过（`pandoc: not found`），不是本轮改动引入。非 NTFS 卷和从别处移入的中完整性文件未在本机单独实验；它们的处理与边界写在上文。临时目录、标签和进程在检查结束后清理。
+
+## 验证记录（2026-12-16，首次授权一遍走完、进度看门狗与可续做）
+
+测量都在 `%TEMP%` 下自建的独立临时目录里完成；每档每个状态各新建目录测三次。改前用探针分别调用托管 ACL 写入与标签写入（对应旧 `EnsureRule` 和 `EnsureLowLabel` 两次遍历）；改后调用真实助手的 `reconcile`（一次 `TreeSetNamedSecurityInfo` 同时写 DACL 与 Low 标签，含写入自检和清单）。单位毫秒：
+
+| 文件数 | 状态 | 改前 DACL 三次 | 改前标签三次 | 改前两遍合计（三组） | 改后 reconcile 三次 |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 刚创建 | 85 / 74 / 64 | 76 / 71 / 67 | 161 / 145 / 131 | 283 / 296 / 265 |
+| 1,000 | 已存在（20 秒后） | 67 / 64 / 59 | 64 / 71 / 84 | 131 / 135 / 143 | 291 / 293 / 256 |
+| 10,000 | 刚创建 | 751 / 820 / 886 | 1043 / 1120 / 685 | 1794 / 1940 / 1571 | 1243 / 1096 / 1010 |
+| 10,000 | 已存在（20 秒后） | 921 / 1151 / 830 | 563 / 642 / 742 | 1484 / 1793 / 1572 | 1520 / 1305 / 1285 |
+| 70,000 | 刚创建 | 13874 / 9080 / 10760 | 11959 / 8757 / 8651 | 25833 / 17837 / 19411 | 16047 / 16568 / 8736 |
+| 70,000 | 已存在（20 秒后） | 20586 / 15739 / 14450 | 15357 / 16395 / 16734 | 35943 / 32134 / 31184 | 23194 / 15829 / 9759 |
+
+测量期间机器上有用户正在运行的 Reduction 应用进程，没有其他 Windows 包检查；不同批次磁盘负载有波动。改后总时长比改前两遍短，且进度行约每 128 个对象一行（70,000 文件 1096 行）。
+
+打断实证：用自己启动的助手 PID，在 30,000 文件首次对账的 DACL 与标签传播中分别 `taskkill /PID <pid> /F`。打断后检查到部分子项已有权限/标签而深处文件没有（中途状态），根目录当时未提交；再次对账重走整棵树后深处文件恢复可写、外部文件删除仍被拒。授权开始前 `grants.json` 写入 `pending`，完成后清空；把根目录已完好但深处文件缺少标签的现场标记为 `pending` 后再次对账，整棵树被重写（`test_in_progress_root_rewalks_whole_tree`）。`pending` 期间命令在启动前以 `sandbox_write_denied` 拒绝；`HostCommandContract` 的 `interruptedReconcile` 在 Windows 上实跑通过。
+
+进度看门狗：假进程不输出进度时 15.06 秒报 `Windows workspace reconciliation stuck: no progress for 15 seconds`；每秒输出进度行的假进程运行 32.6 秒后正常通过（没有总时长上限）。
+
+本机 Windows 上 `HostCommandContract` 29 条用例连续三次通过（`--files 70000`，三次均 `PASS all 29 host command cases on windows`）；`native-workspace-command.py` 14 条通过；Linux 上 `HostCommandContract` 18 条通过；`:platform:windows:verifyWindowsCheckSources` 通过。

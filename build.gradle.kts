@@ -154,6 +154,23 @@ fun isVerificationTask(task: Task): Boolean {
     if (name.startsWith("checkKotlinGradlePluginConfigurationErrors")) return false
     return task.group == "verification" || name.startsWith("verify")
 }
+val writeGateTaskList by tasks.registering {
+    group = "build"
+    description = "Write each module's verification tasks from the live Gradle model for branch checks."
+    val output = layout.buildDirectory.file("reports/gate-tasks.json")
+    outputs.file(output)
+    outputs.upToDateWhen { false }
+    doLast {
+        val rows = subprojects.filter { it.buildFile.isFile }.sortedBy { it.path }.associate { module ->
+            module.path to module.tasks.filter(::isVerificationTask).map { it.name }.sorted()
+        }
+        output.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("schema" to 1, "projects" to rows))) + "\n")
+        }
+    }
+}
+
 
 fun failedBlocker(path: String, failed: Set<String>, seen: MutableSet<String>): String? {
     if (!seen.add(path)) return null
