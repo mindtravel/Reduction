@@ -111,10 +111,19 @@ def module_gate_tasks(projects, env):
     inventory = ROOT / "build/reports/gate-tasks.json"
     run_step("gate task list", [*gradle_base_command(), "--console=plain", "-q", ":writeGateTaskList"], env=env)
     data = json.loads(inventory.read_text(encoding="utf-8"))
+    result = subprocess.run([*gradle_base_command(), "--console=plain", ":verifyRelease", "--dry-run"],
+                            cwd=ROOT, env=env, text=True, capture_output=True, errors="replace")
+    if result.returncode != 0:
+        print(result.stdout, end="")
+        print(result.stderr, end="", file=sys.stderr)
+        raise SystemExit(result.returncode)
+    in_gate = set(re.findall(r"(?m)^(:[^\s]+)\s+SKIPPED\s*$", result.stdout))
     tasks = []
     for project in sorted(projects):
         for name in data.get("projects", {}).get(project, []):
-            tasks.append(f"{project}:{name}")
+            path = f"{project}:{name}"
+            if path in in_gate:
+                tasks.append(path)
     return tasks
 
 
