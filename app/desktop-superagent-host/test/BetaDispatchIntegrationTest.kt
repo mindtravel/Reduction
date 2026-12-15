@@ -22,6 +22,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.worke
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
@@ -1521,6 +1522,64 @@ class BetaDispatchIntegrationTest {
             assertEquals(name, line.getJSONArray("cards").getJSONObject(0).getString("title"))
             assertEquals("#card=$id", line.getJSONArray("cards").getJSONObject(0).getString("href"))
             assertFalse(line.getString("content").contains("#card="))
+        }
+    }
+
+    @Test fun workerCardEditAddsOneUndoEntryAndItsStatusFollowsTheCard() {
+        fixture("card-undo").use { h ->
+            val name = "工程/草稿"
+            val initial = "<!doctype html><html><head></head><body><p>第一段</p><p>旧文字</p></body></html>"
+            val id = h.cards.create(name, initial).value
+            val ref = CardComponents.apply(JSONObject().put("source", initial).put("cardId", id))
+                .getJSONArray("blocks").getJSONObject(1).getString("ref")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", id)
+                .put("do", JSONObject().put("ref", ref).put("old", "旧文字").put("text", "新文字")).toString()
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "改好了")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.gateway.workerGate.countDown()
+            h.submit("改文字")
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val line = h.resultRows().single()
+            assertEquals(1, line.getJSONArray("cards").length())
+            val undos = line.getJSONArray("undos")
+            assertEquals(1, undos.length())
+            val undo = undos.getJSONObject(0)
+            val record = requireNotNull(h.cards.assistantUndoRecord(id))
+            assertEquals("#card=$id", undo.getString("href"))
+            assertEquals(name, undo.getString("title"))
+            assertEquals(record.getString("afterRevision"), undo.getString("revision"))
+            assertEquals("available", undo.getString("status"))
+            val receipt = JSONObject(h.cards.undoCard(JSONObject().put("cardId", id)
+                .put("revision", undo.getString("revision")).put("operationId", UUID.randomUUID().toString()).toString()))
+            assertEquals("saved", receipt.getString("status"))
+            assertEquals(initial, h.cards.document(id))
+            val updated = h.resultRows().single().getJSONArray("undos").getJSONObject(0)
+            assertEquals("undone", updated.getString("status"))
+        }
+    }
+
+    @Test fun replyUndoEntryChangesWhenTheCardIsEditedAgainAndKeepsTheNewEdit() {
+        fixture("card-undo-changed").use { h ->
+            val name = "工程/草稿"
+            val initial = "<!doctype html><html><head></head><body><p>第一段</p><p>旧文字</p></body></html>"
+            val id = h.cards.create(name, initial).value
+            val ref = CardComponents.apply(JSONObject().put("source", initial).put("cardId", id))
+                .getJSONArray("blocks").getJSONObject(1).getString("ref")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", id)
+                .put("do", JSONObject().put("ref", ref).put("old", "旧文字").put("text", "新文字")).toString()
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "改好了")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.gateway.workerGate.countDown()
+            h.submit("改文字")
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val undo = h.resultRows().single().getJSONArray("undos").getJSONObject(0)
+            val changed = "<!doctype html><html><head></head><body><p>第一段</p><p>别处又改了</p></body></html>"
+            assertTrue(h.cards.save(id, changed))
+            assertEquals("changed", h.resultRows().single().getJSONArray("undos").getJSONObject(0).getString("status"))
+            val receipt = JSONObject(h.cards.undoCard(JSONObject().put("cardId", id)
+                .put("revision", undo.getString("revision")).put("operationId", UUID.randomUUID().toString()).toString()))
+            assertEquals("version_conflict", receipt.getString("status"))
+            assertEquals(changed, h.cards.document(id))
         }
     }
 

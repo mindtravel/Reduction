@@ -248,8 +248,12 @@ internal class DesktopSuperAgent(
         val cards = visible.entries.map { (id, name) -> CardLinks.link(id, name) }
         val undos = ArrayList<CardLinks.Undo>()
         val session = workerSessionId(ticket.id)
+        val reportAt = source.getString("report").removePrefix(ReportDeliverables.storeKey(ticket.id, ""))
+        val assignment = ticket.assignments.lastOrNull { it.report?.at == reportAt } ?: ticket.assignments.lastOrNull()
+        val since = assignment?.startedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
         for (key in runtime.store.keys("native-tool-receipt:")) {
             val record = runtime.store.get(key) as? JSONObject ?: continue
+            if (record.optLong("at", 0L) < since) continue
             val identity = record.optJSONObject("identity") ?: continue
             if (identity.optString("sessionId") != session) continue
             val proofs = record.optJSONArray("proofs") ?: continue
@@ -262,11 +266,6 @@ internal class DesktopSuperAgent(
                 val name = readable(id) ?: continue
                 undos += CardLinks.undo(id, name, revision)
             }
-        }
-        for (id in visible.keys) {
-            val revision = storage.personalCards.assistantUndoRecord(id)?.optString("afterRevision").orEmpty()
-            val name = readable(id) ?: continue
-            if (revision.isNotBlank()) undos += CardLinks.undo(id, name, revision)
         }
         return CardLinks.Reply(cards, CardLinks.distinctUndos(undos))
     }

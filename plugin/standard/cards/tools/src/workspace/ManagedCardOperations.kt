@@ -34,6 +34,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.path
 import com.mindtravel.reduction.runtime.api.card.cardOperation
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
@@ -126,21 +127,18 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                         val commit = commitFor(catalog,args,target,invocation?.second,action,requireAttempt)
                         val reference = target.id ?: target.path
                         commit.check(reference)
+                        val before = target.id?.let(::cardById)
                         if (action == CardAction.GITHUB_ACTIVITY) {
                             action.requireArguments(op)
-                            return refreshGithub(op.getString(action.field), catalog, target, commit, delivery)
+                            val result = refreshGithub(op.getString(action.field), catalog, target, commit, delivery)
+                            val edited = if (action != CardAction.UNDO && CardEffect.EDIT == action.effect)
+                                editReceipt(before, target.id?.let(::cardById)) else emptyList()
+                            return if (edited.isEmpty()) result else result.copy(receipts = result.receipts + edited)
                         }
-                        val before = target.id?.let(::cardById)
                         val output = tool.execute(args.put("card",reference).toString(),commit,delivery)
                         val after = target.id?.let(::cardById) ?: cards.resolve(reference)?.let { cardById(it.id.value) }
-                        val edited = if (action.effect == CardEffect.EDIT && action != CardAction.UNDO &&
-                            before != null && after != null && before.document != after.document)
-                            cards.assistantUndoRecord(after.id.value)?.let { record ->
-                                listOf(ToolReceipt("card_edit", after.id.value, record.optString("afterRevision"),
-                                    cardTitle = record.optString("title").ifBlank { after.path },
-                                    previousRevision = record.optString("beforeRevision").ifBlank { null }))
-                            }.orEmpty()
-                        else emptyList()
+                        val edited = if (action != CardAction.UNDO && action.effect == CardEffect.EDIT)
+                            editReceipt(before, after) else emptyList()
                         return ToolExecution(output, receipts = edited)
                     }
                     val namedRead = action.effect == CardEffect.READ && action !in setOf(CardAction.LIST,CardAction.HELP)
@@ -165,6 +163,16 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
     }
 
     private fun cardById(id: String): Card? = cards.cardTransaction { card(CardId(id)) }
+
+    private fun editReceipt(before: Card?, after: Card?): List<ToolReceipt> {
+        if (before == null || after == null || CardDocument.from(before.document) == CardDocument.from(after.document))
+            return emptyList()
+        cards.recordAssistantUndo(before, after)
+        val record = cards.assistantUndoRecord(after.id.value) ?: return emptyList()
+        return listOf(ToolReceipt("card_edit", after.id.value, record.optString("afterRevision"),
+            cardTitle = record.optString("title").ifBlank { after.path },
+            previousRevision = record.optString("beforeRevision").ifBlank { null }))
+    }
 
     private fun refreshGithub(repo: String, catalog: WorkspaceToolCatalog, target: WorkspaceCardTarget, commit: CardCommit,
                               delivery: (String, CardSnapshot?) -> Unit): ToolExecution {

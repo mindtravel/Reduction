@@ -602,13 +602,15 @@ internal object LiveScenarios {
         if (check.replyUndo) {
             val pointed = pointedTurn?.say
             val pointIndex = conversation.indexOfFirst { it.role == "user" && (it.shown ?: it.content) == pointed }
-            val reply = conversation.drop(if (pointIndex >= 0) pointIndex + 1 else 0).firstOrNull { it.role == "assistant" }
-                ?: return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 撤销入口：改动后没有助手回复记录", facts)
+            val replies = conversation.drop(if (pointIndex >= 0) pointIndex + 1 else 0).filter { it.role == "assistant" }
+            if (replies.isEmpty()) {
+                return fail(FailureCategory.BEHAVIOR, "卡片上指着说 / 撤销入口：改动后没有助手回复记录", facts)
+            }
             val href = CardLinks.href(card.id.value)
-            val matches = reply.undos.filter { it.href == href }
+            val matches = replies.flatMap { reply -> reply.undos.filter { it.href == href } }
             if (matches.isEmpty()) {
                 return fail(FailureCategory.BEHAVIOR,
-                    "卡片上指着说 / 撤销入口：回复记录没有这张卡改动的撤销入口（undos=${reply.undos}）", facts)
+                    "卡片上指着说 / 撤销入口：回复记录没有这张卡改动的撤销入口（undos=${replies.flatMap { it.undos }}）", facts)
             }
             val distinct = matches.map { it.href + "\n" + it.revision }.distinct()
             if (distinct.size != 1 || matches.size != 1) {

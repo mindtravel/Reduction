@@ -294,6 +294,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             require(!cards.isProgramCard(row.id.value) && !cards.isProgramCard(row.path)) { "程序卡只读" }
             val record = cards.assistantUndoRecord(row.id.value)
                 ?: throw ToolProblem("not_found","这张卡没有可撤销的助手改动")
+            if (record.optBoolean("undone")) throw ToolProblem("not_found","这张卡没有可撤销的助手改动")
             commit?.beforeWrite()
             commit?.check(row.id.value)
             val request = JSONObject().put("operationId", java.util.UUID.randomUUID().toString())
