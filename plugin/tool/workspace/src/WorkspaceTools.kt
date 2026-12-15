@@ -124,7 +124,7 @@ class WorkspaceTools(
         if (!atStart.permitsTool(name)) throw ToolProblem("permission", "工作区未授权调用 $name")
         val decision = groupFor(name)?.let { group -> ToolAuthorization.decide(ticket(), group, name, groups.keys) }
         if (decision !is ToolDecision.Allowed) {
-            val detail = (decision as? ToolDecision.Denied)?.detail ?: "工单未授权工具组 $name"
+            val detail = (decision as? ToolDecision.Denied)?.detail ?: "任务未授权工具组 $name"
             throw ToolProblem("permission", detail)
         }
         if (!entry.enabled()) throw ToolProblem("permission", "当前配置未启用 $name")

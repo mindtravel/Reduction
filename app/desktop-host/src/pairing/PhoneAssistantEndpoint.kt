@@ -267,7 +267,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             val schema = declaration.getJSONObject("parameters")
             val properties = schema.getJSONObject("properties")
             require(WorkspaceAssistantProtocol.fields.getValue(tool).all { properties.has(it) }) {
-                "工作区工具不能接收原文、来源身份或旧工单字段"
+                "工作区工具不能接收原文、来源身份或旧任务字段"
             }
             require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required.getValue(spec.name)) {
                 "工作区工具声明缺少项目选择"

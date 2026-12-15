@@ -90,7 +90,7 @@ assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.des
 
 用户确认后已改，对应条目的 `version` 已加一：
 
-- `harness/superagent-beta/master.txt:4`：「对用户只说已经交给工单《标题》」改为「对用户只说这件事已经并到正在做的《标题》里」。原句直接教模型对用户说「工单」，真实用例 05、08、09、10、11、13、15 都因此不过。同一文件第 2、3 行仍用「工单」向模型讲机制，没有动。
+- `harness/superagent-beta/master.txt:4`：「对用户只说已经交给工单《标题》」改为「对用户只说这件事已经并到正在做的《标题》里」。原句直接教模型对用户说「工单」，真实用例 05、08、09、10、11、13、15 都因此不过。2026-12-15 的改名把同一文件第 2、3 行向模型讲机制的「工单」也改成了「任务」。
 - `tool/submit_reply/param/summary.txt:1`：删去「可以带卡片链接、」。卡片链接由软件按回复记录附在回复下方，不需要模型在摘要里写。
 - `plugin/skill/prompts/workflow/personal-card.txt:1`：删去「用可打开的卡片链接交付」，理由同上。
 
@@ -98,4 +98,4 @@ assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.des
 
 - 鼠标指着卡片里一段说话时，消息已带上卡片 ID、块位置和发送时的可编辑组件引用 `ref`，并随原话传给执行者；真实模型仍有时把命令式「这段压成一句话」只答成建议（`15-pointer-command` 第 3 次），或把询问式「这段是不是太长了？」当成命令去改卡（`15-pointer-question` 第 1、3 次）。建议在 `runtime/api/resources/prompts/catalog/harness/superagent-beta/master.txt` 第 2 行后加一句提示，说明按口吻决定改卡还是只回答；建议句和依据见 [鼠标上下文](../../platform/windows/mouse-context.md#待用户定稿提示词里的上下文说明)。
 - 演示卡格式说明目前是代码里的一段给模型看的文字（`plugin/standard/cards/format/src/CardDeliveryEvidence.kt` 的 `SLIDES_GUIDE`，执行者开工时和被拒绝时都读它）。它是为了让 `10-declared-deliverables` 能做出来而写的初稿，应移进提示词目录并由用户定稿。
-- 真实用例的回复措辞判定初稿（`dev/checks/integration/delivery-benchmarks/runner/LiveScenarios.kt` 的 `REPLY_JUDGE`，每条用例一次 judge 调用，同一 `deepseek-flash`）。系统文字：「你是验收评审。判断下面助手的用户可见回复有没有在对用户讲软件的内部机制，包括内部记录的名称、内部标识和路由过程。用户提问中自然出现的「编号」「线程」等词不算，除非回复借此讲软件内部机制。只输出严格 JSON：{"internal":true或false,"why":"简短理由"}。不要 Markdown 或额外文字。」用户文字：「完整对话（JSON）：\n<完整对话 JSON>」。
+- 真实用例的回复措辞判定初稿（`dev/checks/integration/delivery-benchmarks/runner/LiveScenarios.kt` 的 `REPLY_JUDGE`，每条用例一次 judge 调用，同一 `deepseek-flash`）。系统文字：「你是验收评审。判断下面助手的用户可见回复有没有在对用户说软件的内部用语或标识。算：对用户说「工单」「执行者」「派单」「开单」「路由」「触发」，或出现内部标识（如 #card=…、十六进制任务标识）。不算：「任务」「在做了」「做完了」、用户自己的文件夹名（如「Knowledge」）、卡片名、「卡片」这个词、因用户提问而自然出现的「编号」「线程」。只输出严格 JSON：{"internal":true或false,"why":"简短理由"}。不要 Markdown 或额外文字。」用户文字：「完整对话（JSON）：\n<完整对话 JSON>」。

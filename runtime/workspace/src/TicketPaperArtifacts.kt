@@ -7,7 +7,7 @@ import org.json.JSONObject
 object TicketPaperArtifacts {
     fun list(ticket: JSONObject): List<JSONObject> {
         require(!ticket.has("pdfSha256") && !(ticket.has("arxivId") && ticket.has("card"))) {
-            "工单含旧论文回执，须先离线核验转换；原始证据未修改"
+            "任务含旧论文回执，须先离线核验转换；原始证据未修改"
         }
         if (!ticket.has("papers")) return emptyList()
         val papers = ticket.getJSONArray("papers")

@@ -168,9 +168,9 @@ class SuperAgentWorkspaceManagement(
     private fun environmentDeclarations(): JSONArray {
         val actual = host.environment(null).orEmpty().associateBy { it.key }
         val executor = listOf(
-            Triple("DSH_SUPERAGENT_DIR","这个工单的执行目录","This ticket's execution directory"),
-            Triple("DSH_SUPERAGENT_NAME","工单的短名","This ticket's short name"),
-            Triple("DSH_SUPERAGENT_TICKET","工单标识","This ticket's identity"),
+            Triple("DSH_SUPERAGENT_DIR","这个任务的执行目录","This ticket's execution directory"),
+            Triple("DSH_SUPERAGENT_NAME","任务的短名","This ticket's short name"),
+            Triple("DSH_SUPERAGENT_TICKET","任务标识","This ticket's identity"),
             Triple("DSH_SUPERAGENT_BLOCKED_COMMANDS","此执行环境禁止调用的命令","Commands blocked in this execution environment")
         ).map { (key,zh,en) -> JSONObject().put("key",key).put("description",localized(Localized(zh,en))).also {
             if (key != "DSH_SUPERAGENT_BLOCKED_COMMANDS") it.put("ticket",true)

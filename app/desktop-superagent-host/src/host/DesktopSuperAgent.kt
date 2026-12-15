@@ -593,7 +593,7 @@ internal class DesktopSuperAgent(
     /** Settings changes wake work here, so a withdrawn folder is cleaned up before the next command. */
     private fun reconcileWorkspaceAccess(snapshot: AppSettings) = synchronized<Unit>(workspaceAccessLock) {
         Files.createDirectories(workRoot.toPath())
-        require(workRoot.toPath().toRealPath() == workRoot.toPath()) { "工单草稿根目录不可用" }
+        require(workRoot.toPath().toRealPath() == workRoot.toPath()) { "任务草稿根目录不可用" }
         val authorized = WorkspaceAccess.readAll(snapshot, execution.platform::localPath)
             .filterNot { it.root == beta.root.canonicalPath } +
             WorkspaceAccess(workRoot.path, access = WorkspacePermission.WRITE, excluded = emptyList(), protectGit = true)

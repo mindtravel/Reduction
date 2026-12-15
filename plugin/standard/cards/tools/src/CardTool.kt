@@ -65,7 +65,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
             CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"help\":true} 看演示格式和挂载方法。", listOf(
-            ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
+            ToolParam("deliverable", "交付到任务指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
             ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"blocks\":true} 读取组件的 ref 和 tag。用 {\"help\":true} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
                 ToolParam("comment","写入新的批注正文；可用 quote 选中唯一段落，或用 pdf 与 page 标注附件原页",false),

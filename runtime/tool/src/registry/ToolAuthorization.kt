@@ -54,6 +54,6 @@ object ToolAuthorization {
             ToolDenial.WORKSPACE_DENIED, tool, group.id, "工作区禁用了 $tool")
         if (grant.permitsGroup(group.id) || grant.permitsCapability(tool)) return ToolDecision.Allowed
         return ToolDecision.Denied(
-            ToolDenial.GROUP_NOT_GRANTED, tool, group.id, "工单未授予工具组 ${group.id}")
+            ToolDenial.GROUP_NOT_GRANTED, tool, group.id, "任务未授予工具组 ${group.id}")
     }
 }

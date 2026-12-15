@@ -38,7 +38,7 @@ class WorkspaceMaterialTools(
                 require(names.length() in 1..16)
                 val inputs = (0 until names.length()).map { names.getString(it) }.distinct()
                 val existing = (0 until selected.length()).map(selected::getJSONObject).filter { it.getString("kind") == "card" }.associateBy { it.getString("key") }
-                require(inputs.all(existing::containsKey)) { "请先在工单中选择要整理的卡片" }
+                require(inputs.all(existing::containsKey)) { "请先在任务中选择要整理的卡片" }
                 JSONArray(inputs.map(existing::getValue))
             }
             require((0 until refs.length()).any { refs.getJSONObject(it).optString("kind") == "card" }) { "请选择要整理的卡片" }
