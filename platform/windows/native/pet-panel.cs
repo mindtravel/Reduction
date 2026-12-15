@@ -199,6 +199,8 @@ class Panel {
   public bool Open { get { return host != null && host.IsVisible; } }
   public bool IsFront { get { return host != null && host.IsVisible && host.IsActive; } }
   public bool Full { get { return full; } }
+  public Action<bool,bool> StateChanged;
+  void NotifyState() { var changed = StateChanged; if (changed != null) changed(IsFront, Open); }
 
   public void Show(string url, string dataFolder) {
     if (leaving) return;
@@ -236,7 +238,7 @@ class Panel {
       host.Background = Brushes.Black; host.Title = "Reduction Panel"; host.Width = width; host.Height = height;
       host.MinWidth = LeastWidth; host.MinHeight = LeastHeight;
       host.WindowStartupLocation = WindowStartupLocation.Manual;
-      host.SourceInitialized += delegate { if (!leaving && Object.ReferenceEquals(host,builtHost)) Shape(); };
+      host.SourceInitialized += delegate { if (!leaving && Object.ReferenceEquals(host,builtHost)) Shape(); NotifyState(); };
       host.SizeChanged += delegate {
         if (leaving || !Object.ReferenceEquals(host,builtHost)) return;
         if (!full) { width = host.ActualWidth; height = host.ActualHeight; }
@@ -247,7 +249,8 @@ class Panel {
       };
       gaze = new PetGaze(host.Dispatcher, PublishGaze, GazeViewportBounds, GazeInViewport);
       host.LocationChanged += delegate { if (!leaving && Object.ReferenceEquals(host,builtHost)) gaze.CheckCalibrationBounds(); };
-      host.Deactivated += delegate { if (!leaving && Object.ReferenceEquals(host,builtHost)) gaze.ClearPoint(); };
+      host.Activated += delegate { if (!leaving && Object.ReferenceEquals(host,builtHost)) NotifyState(); };
+      host.Deactivated += delegate { if (!leaving && Object.ReferenceEquals(host,builtHost)) { gaze.ClearPoint(); NotifyState(); } };
       host.IsVisibleChanged += delegate {
         if (leaving || !Object.ReferenceEquals(host,builtHost)) return;
         if (!Open) {
@@ -256,6 +259,7 @@ class Panel {
           HideGazeResults();
         }
         PublishGaze(new { type = "gaze", kind = "visibility", visible = Open });
+        NotifyState();
       };
 
       view = new Microsoft.Web.WebView2.Wpf.WebView2();

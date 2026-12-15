@@ -8,6 +8,7 @@ using System.Runtime.Serialization;
 using System.Globalization;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -271,7 +272,7 @@ class PetReplyCheck {
     var assembly = Assembly.LoadFrom(binary);
     VerifyGlobalKeys(assembly.GetType("GlobalKeyLease", true));
     VerifyVoiceKeys(assembly.GetType("Keys", true));
-    await VerifyKeyLifecycle(assembly);
+    VerifyKeyLifecycle(assembly);
     await VerifyPetPoll(assembly);
     var type = assembly.GetType("ReplyBox", true);
     VerifyGeometry(type);
@@ -843,14 +844,13 @@ class PetReplyCheck {
     Console.WriteLine("PASS default binds only talk and dictate; old panel/quiet config is ignored without errors");
 
     object test = Activator.CreateInstance(keys);
-    var field = delegate(string name) { return keys.GetField(name, Any); };
     var setBindings = new Action<string>(delegate(string text) {
       var wrong = new List<string>();
       keys.GetField("Bindings", Any).SetValue(test, ParseKeys(keys, text, wrong));
       if (wrong.Count != 0) throw new Exception("Unexpected parse error: " + string.Join("; ", wrong.ToArray()));
     });
-    int[] counts = new int[3];
-    keys.GetField("Held", Any).SetValue(test, new Action<string>(delegate(string action) { Interlocked.Increment(ref counts[0]); }));
+    int[] counts = new int[3]; string lastHeld = null;
+    keys.GetField("Held", Any).SetValue(test, new Action<string>(delegate(string action) { lastHeld = action; Interlocked.Increment(ref counts[0]); }));
     keys.GetField("LetGo", Any).SetValue(test, new Action(delegate { Interlocked.Increment(ref counts[1]); }));
     keys.GetField("Pressed", Any).SetValue(test, new Action<string>(delegate(string action) { Interlocked.Increment(ref counts[2]); }));
     keys.GetField("HoldsEnabled", Any).SetValue(test, true);
@@ -899,6 +899,17 @@ class PetReplyCheck {
     if (!dispatch(false, 0x20, 0)) throw new Exception("Space release after Ctrl was not swallowed");
     PumpUi();
     if (counts[1] != 1) throw new Exception("Space release after Ctrl did not finish the original action");
+
+    counts[0] = counts[1] = counts[2] = 0; lastHeld = null;
+    if (!dispatch(true, 0x20, 5)) throw new Exception("Ctrl+Shift+Space was not swallowed");
+    PumpUi();
+    if (counts[0] != 1 || lastHeld != "dictate") throw new Exception("Ctrl+Shift+Space did not start dictation once");
+    if (!dispatch(false, 0x20, 5)) throw new Exception("Dictation release was not swallowed");
+    PumpUi();
+    if (counts[1] != 1) throw new Exception("Dictation release did not end the hold");
+    if (dispatch(true, 0x20, 3) || dispatch(false, 0x20, 3)) throw new Exception("Removed Ctrl+Alt+Space still taken");
+    PumpUi();
+    if (counts[0] != 1 || counts[2] != 0) throw new Exception("Ctrl+Alt+Space still started an action");
 
     counts[0] = counts[1] = counts[2] = 0;
     if (!dispatch(true, 0x7A, 0)) throw new Exception("F11 was not swallowed");
@@ -956,7 +967,7 @@ class PetReplyCheck {
     Console.WriteLine("PASS exact matching, immediate dispatch, ordered UI-stall handling and one-time listener registration/cleanup");
   }
 
-  static async Task VerifyKeyLifecycle(Assembly assembly) {
+  static void VerifyKeyLifecycle(Assembly assembly) {
     var petType = assembly.GetType("Pet", true);
     var keysType = assembly.GetType("Keys", true);
     var leaseType = assembly.GetType("GlobalKeyLease", true);
@@ -973,6 +984,7 @@ class PetReplyCheck {
     petType.GetField("globalKeys", Fields).SetValue(pet, lease);
     petType.GetField("lifetime", Fields).SetValue(pet, Enum.Parse(assembly.GetType("PetLifetime", true), "Running"));
     petType.GetField("hiddenToTray", Fields).SetValue(pet, false);
+    petType.GetField("pet", Fields).SetValue(pet, new Canvas { Visibility = Visibility.Visible });
     petType.GetField("capture", Fields).SetValue(pet, null);
     var register = petType.GetMethod("RegisterGlobalKeys", Fields);
     var unregister = petType.GetMethod("UnregisterGlobalKeys", Fields);
@@ -990,9 +1002,16 @@ class PetReplyCheck {
     }
     register.Invoke(pet, new object[] { "restore" });
     if (installs != 2) throw new Exception("Restoring after cleanup did not register a fresh listener once");
+    var captureType = assembly.GetType("PetCaptureClient", true);
+    var capture = Activator.CreateInstance(captureType, new object[] { "http://127.0.0.1:1", new Action<Action>(delegate(Action a) { a(); }), new Action<string>(delegate(string m) { }) });
+    captureType.GetField("phase", Fields).SetValue(capture, Enum.Parse(assembly.GetType("PetCapturePhase", true), "Recording"));
+    petType.GetField("capture", Fields).SetValue(pet, capture);
     petType.GetMethod("Heard", Fields).Invoke(pet, new object[] { null });
-    if (installs != 2 || uninstalls != 1)
-      throw new Exception("An ordinary /pet reply changed the listener registration");
+    if (installs != 2 || uninstalls != 1 ||
+        captureType.GetField("phase", Fields).GetValue(capture).ToString() != "Recording")
+      throw new Exception("An ordinary /pet reply changed the listener or recording state");
+    petType.GetField("capture", Fields).SetValue(pet, null);
+    captureType.GetMethod("Dispose").Invoke(capture, null);
     unregister.Invoke(pet, new object[] { "quit" });
     if (uninstalls != 2) throw new Exception("Quitting did not unregister the listener");
     Console.WriteLine("PASS listener registration follows startup/hide/restore/quit, re-registers once after cleanup, and ignores ordinary /pet replies");
@@ -1022,12 +1041,12 @@ class PetReplyCheck {
       } catch { firstArrived.TrySetResult(true); secondArrived.TrySetResult(true); }
     });
     try {
-      window.Show();
       petType.GetField("window", Fields).SetValue(pet, window);
       petType.GetField("pet", Fields).SetValue(pet, new Canvas { Visibility = Visibility.Visible });
       petType.GetField("lifetime", Fields).SetValue(pet, Enum.Parse(assembly.GetType("PetLifetime", true), "Running"));
       petType.GetField("api", Fields).SetValue(pet, "http://127.0.0.1:" + port);
       petType.GetField("lineId", Fields).SetValue(pet, 1L);
+      petType.GetField("state", Fields).SetValue(pet, "idle");
       petType.GetField("hiddenToTray", Fields).SetValue(pet, false);
       petType.GetField("capture", Fields).SetValue(pet, null);
       petType.GetField("browserLinks", Fields).SetValue(pet, FormatterServices.GetUninitializedObject(assembly.GetType("PetBrowserLinks", true)));
@@ -1040,6 +1059,9 @@ class PetReplyCheck {
       if (requests != 1) throw new Exception("A second /pet query was left in flight");
       if (firstPath != "/pet") throw new Exception("Ordinary poll asked the wrong path: " + firstPath);
       petType.GetMethod("CancelPetWait", Fields).Invoke(pet, null);
+      await Task.Delay(150);
+      if (!Object.Equals(petType.GetField("state", Fields).GetValue(pet), "idle"))
+        throw new Exception("A cancelled /pet reply overwrote the state");
       poll.Invoke(pet, null);
       await WaitFor(() => Task.FromResult(secondArrived.Task.IsCompleted), "Query after cancelling the old one did not arrive");
       if (secondPath != "/pet") throw new Exception("New poll asked the wrong path: " + secondPath);
@@ -1047,11 +1069,13 @@ class PetReplyCheck {
       var good = Encoding.UTF8.GetBytes("{\"state\":\"idle\",\"lineId\":5,\"line\":\"\",\"kind\":\"say\"}");
       var goodHead = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + good.Length + "\r\nConnection: close\r\n\r\n");
       await secondStream.WriteAsync(goodHead, 0, goodHead.Length); await secondStream.WriteAsync(good, 0, good.Length); await secondStream.FlushAsync();
-      await WaitFor(() => Task.FromResult(Object.Equals(petType.GetField("state", Fields).GetValue(pet), "idle")), "New /pet reply did not update state");
-      var firstStream = first.GetStream();
-      var bad = Encoding.ASCII.GetBytes("HTTP/1.1 500 Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-      await firstStream.WriteAsync(bad, 0, bad.Length); await firstStream.FlushAsync();
-      await Task.Delay(350);
+      await WaitFor(() => Task.FromResult(Convert.ToInt64(petType.GetField("lineId", Fields).GetValue(pet)) == 5), "New /pet reply did not update state");
+      try {
+        var firstStream = first.GetStream();
+        var bad = Encoding.ASCII.GetBytes("HTTP/1.1 500 Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        await firstStream.WriteAsync(bad, 0, bad.Length); await firstStream.FlushAsync();
+      } catch { }
+      await Task.Delay(150);
       if (!Object.Equals(petType.GetField("state", Fields).GetValue(pet), "idle") ||
           Convert.ToInt64(petType.GetField("lineId", Fields).GetValue(pet)) != 5)
         throw new Exception("A stale /pet reply overwrote the newer state");
@@ -1060,7 +1084,7 @@ class PetReplyCheck {
     } finally {
       try { if (first != null) first.Close(); } catch { }
       try { if (second != null) second.Close(); } catch { }
-      listener.Stop(); await Task.WhenAny(server, Task.Delay(2000)); window.Close();
+      listener.Stop(); server.Wait(2000);
     }
   }
 

@@ -71,7 +71,21 @@
         document.documentElement.classList.toggle('panel-full', full);
       };
       draw(false);
-      button.addEventListener('click', () => host.postMessage('fullscreen'));
+      /** @type {HTMLElement|null} */
+      let pointerReturn = null;
+      button.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        const active = document.activeElement, area = document.querySelector('.app');
+        pointerReturn = active && active !== button && active !== document.body && active !== document.documentElement && active !== area ? /** @type {HTMLElement} */ (active) : null;
+      });
+      button.addEventListener('click', (event) => {
+        host.postMessage('fullscreen');
+        if (event.detail === 0) return;
+        const target = pointerReturn; pointerReturn = null;
+        if (target && target.isConnected && typeof target.focus === 'function') { target.focus({preventScroll:true}); return; }
+        const area = /** @type {HTMLElement|null} */ (document.querySelector('.app'));
+        if (area && typeof area.focus === 'function') { if (!area.hasAttribute('tabindex')) area.tabIndex = -1; area.focus({preventScroll:true}); }
+      });
       host.addEventListener('message', (event) => {
         const message = event.data;
         if (typeof message === 'string' && message.startsWith('review:')) {

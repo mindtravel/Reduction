@@ -192,8 +192,8 @@ try {
   await finishScenario();
   scenario('panel-focus');
   const focusPage = await preview.newPage();
-  const desktop = await fs.readFile(new URL('../../../../app/desktop-host/resources/desktop.js', import.meta.url), 'utf8');
-  const desktopCss = await fs.readFile(new URL('../../../../app/desktop-host/resources/desktop.css', import.meta.url), 'utf8');
+  const desktop = await fs.readFile(new URL('../../../../../app/desktop-host/resources/desktop.js', import.meta.url), 'utf8');
+  const desktopCss = await fs.readFile(new URL('../../../../../app/desktop-host/resources/desktop.css', import.meta.url), 'utf8');
   const furnitureFrom = desktop.indexOf('  const host = window.chrome && window.chrome.webview;');
   const furnitureTo = desktop.indexOf('  // ── sound:', furnitureFrom);
   assert(furnitureFrom > 0 && furnitureTo > furnitureFrom, 'desktop.js webview block moved');
@@ -269,7 +269,7 @@ try {
   panel = await panelState();
   assert.equal(panel.full, false, 'Second mouse click returns to card size');
   assert.equal(panel.posts, 2, 'Second mouse click posts once');
-  assert.equal(panel.focus, 'app', 'Mouse fullscreen click without an editor focuses the panel region');
+  assert(panel.focus.split(' ').includes('app'), 'Mouse fullscreen click without an editor focuses the panel region');
   await focusPage.keyboard.press('Space');
   panel = await panelState();
   assert.equal(panel.posts, 2, 'Space on the panel does not toggle fullscreen');

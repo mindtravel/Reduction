@@ -18,6 +18,7 @@ static class PetCaptureCheck {
     volatile bool stopped;
     public readonly string Origin;
     public volatile int Owners, Beginnings, Commits, Closes, CloseRequests, Renews;
+    public volatile string LastPurpose;
     public volatile bool HoldPrepare, RejectClose, Opening, FailOnRenew, FailOnRelease;
     public volatile string RejectBegin, FailReason = "SpeakerBusy";
     public readonly ManualResetEvent PrepareArrived = new ManualResetEvent(false);
@@ -51,15 +52,15 @@ static class PetCaptureCheck {
           string action=body.ContainsKey("action")?(string)body["action"]:"Renew";
           if(action=="Renew") {
             Renews++;
-            if(Opening && FailOnRenew && capture!=null) {
-              capture["state"]="Released";capture["decision"]="Discarded";capture["reason"]=FailReason;
-              capture["error"]=FailReason;
+            if(Opening && FailOnRenew) foreach(var active in captures.Values) {
+              active["state"]="Released";active["decision"]="Discarded";active["reason"]=FailReason;
+              active["error"]=FailReason;
             }
           }
           if(action=="Begin") {
             if(RejectBegin!=null){Write(stream,new {error=RejectBegin},400);return;}
             if(closed||++inOwner>128)throw new InvalidOperationException("Owner rotation was not performed");
-            Beginnings++;
+            LastPurpose=(string)body["purpose"]; Beginnings++;
             capture=new Dictionary<string,object>{{"id",body["captureId"]},{"state",Opening?"Opening":"Recording"},{"decision","Undecided"}};
             captures.Add((string)body["captureId"],capture);
           } else if(action=="PrepareSend") {
@@ -177,6 +178,24 @@ static class PetCaptureCheck {
     }
     Console.WriteLine("PASS capture rejections, startup failures and release receipts share one plain single notice; slow closing gives a reason; early cancel is quiet");
   }
+  static void VerifyBothVoiceModes(Type type) {
+    using(var server=new Fixture()) {
+      using(var client=(IDisposable)Activator.CreateInstance(type,new object[]{server.Origin,new Action<Action>(a=>a()),new Action<string>(m=>{})})) {
+        foreach(bool dictate in new[]{true,false}) {
+          type.GetMethod("Begin").Invoke(client,new object[]{dictate});
+          Wait(()=>(bool)type.GetProperty("Listening").GetValue(client,null),"Voice mode did not start");
+          if(server.LastPurpose!=(dictate?"Dictation":"Chat"))throw new Exception("Wrong capture destination for "+(dictate?"dictation":"talk"));
+          type.GetMethod("Finish").Invoke(client,new object[]{true});
+          type.GetMethod("Finish").Invoke(client,new object[]{true});
+          Wait(()=>!(bool)type.GetProperty("Active").GetValue(client,null),"Voice mode did not finish");
+        }
+        Thread.Sleep(100);
+        if(server.Beginnings!=2 || server.Commits!=2 || server.Owners<1)throw new Exception("Each voice mode must start once and commit once");
+      }
+    }
+    Console.WriteLine("PASS talk and dictate each start once, commit once and keep their own destination");
+  }
+
   static int Main(string[] args) {
     try {
       var assembly=Assembly.LoadFrom(Path.GetFullPath(args[0]));var type=assembly.GetType("PetCaptureClient",true);
@@ -227,6 +246,7 @@ static class PetCaptureCheck {
           Console.WriteLine("PASS failed close stops renewal, discards send intent and reports unconfirmed release after {0} ms",elapsed.ElapsedMilliseconds);
         }
       }
+      VerifyBothVoiceModes(type);
       VerifyTerminalFeedback(type);
       return 0;
     } catch(Exception error){Console.Error.WriteLine(error);return 1;}
