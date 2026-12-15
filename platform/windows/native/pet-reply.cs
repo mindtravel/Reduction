@@ -446,10 +446,15 @@ class ReplyBox {
   }
 
   /// Puts what the box holds on the clipboard, and says on the button whether it got there.
-  public bool Copy() {
-    // Another program may hold the clipboard for a moment: asked a few times before giving up.
+  public bool Copy() { return OnClipboard(delegate { Clipboard.SetDataObject(text.Text, true); }); }
+
+  /// Empties the clipboard, so nothing from before can be pasted.
+  public bool ClearClipboard() { return OnClipboard(Clipboard.Clear); }
+
+  // Another program may hold the clipboard for a moment: asked a few times before giving up.
+  static bool OnClipboard(Action change) {
     for (int attempt = 0; attempt < 6; attempt++) {
-      try { Clipboard.SetDataObject(text.Text, true); return true; }
+      try { change(); return true; }
       catch { Thread.Sleep(40); }
     }
     return false;

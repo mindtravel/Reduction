@@ -570,7 +570,12 @@ partial class Pet {
 
     keys.Held = delegate(string action) {
       if(annotation.PointerActive&&action=="talk")annotation.FirstContact();
-      else if (!annotation.Active) { OpenPet(); capture.Begin(action == "dictate"); }
+      else if (!annotation.Active) {
+        // Dictation ends on the clipboard. It is emptied the moment the key goes down, so a paste
+        // gives either nothing or what was just said, and never what an earlier turn left there.
+        if (action == "dictate") box.ClearClipboard();
+        OpenPet(); capture.Begin(action == "dictate");
+      }
     };
     keys.LetGo = delegate { if(annotation.PointerActive)annotation.ReleasePointer();else {capture.Finish(true);CancelPetWait();} };
     spaceFile = System.IO.Path.Combine(home, "pet-space.txt");
