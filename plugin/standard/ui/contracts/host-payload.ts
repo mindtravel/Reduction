@@ -142,7 +142,7 @@ export function decodeModelSettingsConflict(value: unknown) {
   return result;
 }
 const replyCard = fields({title:text, href:text});
-const replyUndo = fields({title:text, href:text, revision:text, status:optional(choice('available','undone','changed','missing'))});
+const replyUndo = fields({title:text, href:text, beforeRevision:text});
 const positiveInteger: Decoder<number> = (v,p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p,'a positive integer');
 const pointerContext = fields({
   cardId:nonempty, cardName:nonempty,
@@ -170,7 +170,7 @@ export type HistoryLine = Omit<ReturnType<typeof historyLine>, 'attachments' | '
   diagnostic?: {conversationId:string;originMessageId:string;contentDigest:string};
   speech?: string; spoken?: string; merged?: boolean;
   cards?: {title:string;href:string}[];
-  undos?: {title:string;href:string;revision:string;status?: 'available'|'undone'|'changed'|'missing'}[];
+  undos?: {title:string;href:string;beforeRevision:string}[];
   pointer?: ReturnType<typeof pointerContext>;
 };
 export function decodeHistory(value: unknown): HistoryLine[] {

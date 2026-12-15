@@ -589,6 +589,7 @@ class Desktop(
         }
         val playback = speech.playingId
         val skin = currentPetSkin
+        val undos = cards.availableUndos(line.undos)
         return JSONObject().put("choices", JSONArray())
         .put("state", when {
             petListening -> "listening"
@@ -599,10 +600,8 @@ class Desktop(
         .put("line", line.text).put("lineId", line.id).put("kind", line.kind).put("skin", skin)
         .putOpt("detailId", line.detailId)
         .put("cards", JSONArray(line.cards.map { JSONObject().put("title", it.title).put("href", it.href) }))
-        .put("undos", JSONArray(line.undos.map { undo ->
-            val id = runCatching { java.net.URLDecoder.decode(undo.href.removePrefix("#card="), "UTF-8") }.getOrDefault("")
-            JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision)
-                .put("status", cards.undoState(id, undo.revision))
+        .put("undos", JSONArray(undos.map { undo ->
+            JSONObject().put("title", undo.title).put("href", undo.href).put("beforeRevision", undo.beforeRevision)
         }))
         .put("readingLine", playback != null && playback == line.replyId)
         .apply {

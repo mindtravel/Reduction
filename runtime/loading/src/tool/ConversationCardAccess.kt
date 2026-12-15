@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.runtime.loading.tool
 
+import com.mindtravel.reduction.runtime.api.card.CardLinks
+
 /** One conversation turn's card capabilities; implemented by standard:cards and injected by the assembly. */
 interface ConversationCardAccess {
     /** Stable token for the current card library scope; a change means the library has switched. */
@@ -20,6 +22,6 @@ interface ConversationCardAccess {
     /** New read-card tools bound to the current authorization callback. */
     fun readTools(checkAccess: () -> Unit): List<ChatTool>
 
-    /** Whether an undo entry written for this card revision still applies. */
-    fun undoState(cardId: String, revision: String): String = "missing"
+    /** The reply's available undo entries, folded to at most one per card. */
+    fun availableUndos(undos: List<CardLinks.Undo>): List<CardLinks.Undo> = emptyList()
 }

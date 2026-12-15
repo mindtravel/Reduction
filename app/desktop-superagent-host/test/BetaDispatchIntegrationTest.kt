@@ -167,6 +167,8 @@ class BetaDispatchIntegrationTest {
         @Volatile var workerReadsTicketFirst = false
         /** A host tool the worker calls in its first round, with these arguments. */
         @Volatile var workerCallsFirst: Pair<String, String>? = null
+        /** A host tool the worker calls in another round, chosen from the round number. */
+        @Volatile var workerCall: ((Int) -> Pair<String, String>?)? = null
         val masterMessages = CopyOnWriteArrayList<String>()
         val masterImages = CopyOnWriteArrayList<List<ChatImage>>()
         val masterTools = CopyOnWriteArrayList<List<String>>()
@@ -287,6 +289,13 @@ class BetaDispatchIntegrationTest {
                 val first = workerCallsFirst
                 if (first != null && round == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                    return
+                }
+                val scriptedCall = workerCall?.invoke(round)
+                if (scriptedCall != null) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), scriptedCall.first, scriptedCall.second))
                     onEvent(ChatStreamEvent.Finished("tool_calls"))
                     onEvent(ChatStreamEvent.Done)
                     return
@@ -1525,11 +1534,12 @@ class BetaDispatchIntegrationTest {
         }
     }
 
-    @Test fun workerCardEditAddsOneUndoEntryAndItsStatusFollowsTheCard() {
+    @Test fun workerCardEditAddsOneUndoEntryAndHidesItAfterUndo() {
         fixture("card-undo").use { h ->
             val name = "工程/草稿"
             val initial = "<!doctype html><html><head></head><body><p>第一段</p><p>旧文字</p></body></html>"
             val id = h.cards.create(name, initial).value
+            val beforeRevision = h.cards.lifecycleRevision(id)
             val ref = CardComponents.apply(JSONObject().put("source", initial).put("cardId", id))
                 .getJSONArray("blocks").getJSONObject(1).getString("ref")
             h.gateway.workerCallsFirst = "card" to JSONObject().put("card", id)
@@ -1547,18 +1557,58 @@ class BetaDispatchIntegrationTest {
             val record = requireNotNull(h.cards.assistantUndoRecord(id))
             assertEquals("#card=$id", undo.getString("href"))
             assertEquals(name, undo.getString("title"))
-            assertEquals(record.getString("afterRevision"), undo.getString("revision"))
-            assertEquals("available", undo.getString("status"))
+            assertEquals(beforeRevision, undo.getString("beforeRevision"))
+            assertEquals(record.getString("beforeRevision"), undo.getString("beforeRevision"))
+            assertFalse(undo.has("status"))
             val receipt = JSONObject(h.cards.undoCard(JSONObject().put("cardId", id)
-                .put("revision", undo.getString("revision")).put("operationId", UUID.randomUUID().toString()).toString()))
+                .put("beforeRevision", undo.getString("beforeRevision"))
+                .put("operationId", UUID.randomUUID().toString()).toString()))
             assertEquals("saved", receipt.getString("status"))
             assertEquals(initial, h.cards.document(id))
-            val updated = h.resultRows().single().getJSONArray("undos").getJSONObject(0)
-            assertEquals("undone", updated.getString("status"))
+            assertFalse(h.resultRows().single().has("undos"))
         }
     }
 
-    @Test fun replyUndoEntryChangesWhenTheCardIsEditedAgainAndKeepsTheNewEdit() {
+    @Test fun twoCardEditsInOneReplyKeepOneUndoBackToBeforeTheReply() {
+        fixture("card-undo-twice").use { h ->
+            val name = "工程/草稿"
+            val initial = "<!doctype html><html><head></head><body><p>第一段</p><p>旧文字</p></body></html>"
+            val id = h.cards.create(name, initial).value
+            val beforeRevision = h.cards.lifecycleRevision(id)
+            val ref = CardComponents.apply(JSONObject().put("source", initial).put("cardId", id))
+                .getJSONArray("blocks").getJSONObject(1).getString("ref")
+            h.gateway.workerCallsFirst = "card" to JSONObject().put("card", id)
+                .put("do", JSONObject().put("ref", ref).put("old", "旧文字").put("text", "新文字")).toString()
+            h.gateway.workerCall = { round ->
+                if (round != 2) null else {
+                    val current = requireNotNull(h.cards.document(id))
+                    val next = CardComponents.apply(JSONObject().put("source", current).put("cardId", id))
+                        .getJSONArray("blocks").getJSONObject(1).getString("ref")
+                    "card" to JSONObject().put("card", id)
+                        .put("do", JSONObject().put("ref", next).put("old", "新文字").put("text", "再改一次")).toString()
+                }
+            }
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "改了两次")
+                .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
+            h.gateway.workerGate.countDown()
+            h.submit("改两次")
+            h.await("worker result line") { h.resultRows().size == 1 }
+            val line = h.resultRows().single()
+            val undos = line.getJSONArray("undos")
+            assertEquals(1, undos.length())
+            val undo = undos.getJSONObject(0)
+            assertEquals(beforeRevision, undo.getString("beforeRevision"))
+            assertTrue(h.cards.read(id)!!.contains("再改一次"))
+            val receipt = JSONObject(h.cards.undoCard(JSONObject().put("cardId", id)
+                .put("beforeRevision", undo.getString("beforeRevision"))
+                .put("operationId", UUID.randomUUID().toString()).toString()))
+            assertEquals("saved", receipt.getString("status"))
+            assertEquals(initial, h.cards.document(id))
+            assertFalse(h.resultRows().single().has("undos"))
+        }
+    }
+
+    @Test fun replyUndoEntryDisappearsWhenTheCardIsEditedAgainOrDeleted() {
         fixture("card-undo-changed").use { h ->
             val name = "工程/草稿"
             val initial = "<!doctype html><html><head></head><body><p>第一段</p><p>旧文字</p></body></html>"
@@ -1575,11 +1625,14 @@ class BetaDispatchIntegrationTest {
             val undo = h.resultRows().single().getJSONArray("undos").getJSONObject(0)
             val changed = "<!doctype html><html><head></head><body><p>第一段</p><p>别处又改了</p></body></html>"
             assertTrue(h.cards.save(id, changed))
-            assertEquals("changed", h.resultRows().single().getJSONArray("undos").getJSONObject(0).getString("status"))
+            assertFalse(h.resultRows().single().has("undos"))
             val receipt = JSONObject(h.cards.undoCard(JSONObject().put("cardId", id)
-                .put("revision", undo.getString("revision")).put("operationId", UUID.randomUUID().toString()).toString()))
+                .put("beforeRevision", undo.getString("beforeRevision"))
+                .put("operationId", UUID.randomUUID().toString()).toString()))
             assertEquals("version_conflict", receipt.getString("status"))
             assertEquals(changed, h.cards.document(id))
+            assertTrue(h.cards.delete(id, h.cards.lifecycleRevision(id)))
+            assertFalse(h.resultRows().single().has("undos"))
         }
     }
 

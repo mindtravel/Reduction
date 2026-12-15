@@ -200,7 +200,7 @@ internal class WorkspaceToolBindings(
                 environment = { environmentVariables(runtime, ticket(runtime, info)) },
                 workspaces = { workspaceTicket?.let { runtime.store.tickets.get(it) }?.let(ticketWorkspaces) ?: emptyList() },
                 processStarted = started, diagnostic = trace, workRecord = artifacts,
-                main = main,
+                main = main, replyKey = { assignment.orEmpty() },
                 assignedWorker = {
                     !main && child == null && assignment != null && ticket(runtime,info)?.let {
                         it.id == workspaceTicket && liveTicket(it) && latestAssignment(it)?.id == assignment

@@ -50,6 +50,7 @@ import com.mindtravel.reduction.checks.application.blockPersonalWrites
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import com.mindtravel.reduction.data.storage.library.Record
 import com.mindtravel.reduction.data.sync.PersonalWire
 import java.io.File
@@ -148,20 +149,87 @@ class ConversationHistoryTest {
     @Test fun replyUndoEntriesPersistOnceAndReadBack() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("source", "改短这一段")))
+        val cards = CardRepository(testLibrary(dir), File(dir, ".cards-undo"))
+        val original = "<!doctype html><html><head></head><body><p>旧正文</p></body></html>"
+        val id = cards.create("报告", original).value
+        val before = cards.resolve(id)!!
+        assertTrue(cards.save(id, "<!doctype html><html><head></head><body><p>新正文</p></body></html>"))
+        val after = cards.resolve(id)!!
+        cards.recordAssistantUndo(before, after, "reply-1")
+        val revision = before.lifecycleRevision()
         val conversation = open(dir, runEngine = { _, _ -> })
-        val revision = "a".repeat(64)
-        val undo = CardLinks.Undo("报告", "#card=card-one", revision)
+        val undo = CardLinks.Undo("报告", CardLinks.href(id), revision)
         assertTrue(conversation.acceptStandingReply("undo-preview", "摘要", "口播", 2, "正文",
-            undos = listOf(undo, CardLinks.Undo("重复名", "#card=card-one", revision))))
+            undos = listOf(undo, CardLinks.Undo("重复名", CardLinks.href(id), revision))))
         val row = JSONArray(conversation.historyJson()).getJSONObject(1)
         val undos = row.getJSONArray("undos")
         assertEquals(1, undos.length())
         assertEquals("报告", undos.getJSONObject(0).getString("title"))
-        assertEquals("#card=card-one", undos.getJSONObject(0).getString("href"))
-        assertEquals(revision, undos.getJSONObject(0).getString("revision"))
+        assertEquals(CardLinks.href(id), undos.getJSONObject(0).getString("href"))
+        assertEquals(revision, undos.getJSONObject(0).getString("beforeRevision"))
         val reopened = JSONArray(open(dir).historyJson()).getJSONObject(1).getJSONArray("undos")
         assertEquals(1, reopened.length())
-        assertEquals(revision, reopened.getJSONObject(0).getString("revision"))
+        assertEquals(revision, reopened.getJSONObject(0).getString("beforeRevision"))
+        val receipt = JSONObject(cards.undoCard(JSONObject().put("cardId", id)
+            .put("beforeRevision", revision).put("operationId", java.util.UUID.randomUUID().toString()).toString()))
+        assertEquals("saved", receipt.getString("status"))
+        assertEquals(original, cards.document(id))
+    }
+
+    @Test fun twoRepliesChangingTheSameCardOnlyShowTheNewestUndo() {
+        val dir = temp.newFolder()
+        seed(dir, JSONArray().put(line("source", "改两次")))
+        val cards = CardRepository(testLibrary(dir), File(dir, ".cards-two-replies"))
+        val id = cards.create("报告", "<!doctype html><html><head></head><body><p>原文</p></body></html>").value
+        val beforeFirst = cards.resolve(id)!!
+        val middle = "<!doctype html><html><head></head><body><p>第一次改</p></body></html>"
+        assertTrue(cards.save(id, middle))
+        val beforeSecond = cards.resolve(id)!!
+        cards.recordAssistantUndo(beforeFirst, beforeSecond, "reply-1")
+        val final = "<!doctype html><html><head></head><body><p>第二次改</p></body></html>"
+        assertTrue(cards.save(id, final))
+        val afterSecond = cards.resolve(id)!!
+        cards.recordAssistantUndo(beforeSecond, afterSecond, "reply-2")
+        val first = CardLinks.Undo("报告", CardLinks.href(id), beforeFirst.lifecycleRevision())
+        val second = CardLinks.Undo("报告", CardLinks.href(id), beforeSecond.lifecycleRevision())
+        val conversation = open(dir, runEngine = { _, _ -> })
+        assertTrue(conversation.acceptStandingReply("first", "第一次", "第一次", 2, "第一次", undos = listOf(first)))
+        assertTrue(conversation.acceptStandingReply("second", "第二次", "第二次", 3, "第二次", undos = listOf(second)))
+        val rows = (0 until JSONArray(conversation.historyJson()).length())
+            .map { JSONArray(conversation.historyJson()).getJSONObject(it) }
+            .associateBy { it.getString("id") }
+        assertFalse(rows.getValue("workspace-result-first").has("undos"))
+        val shown = rows.getValue("workspace-result-second").getJSONArray("undos")
+        assertEquals(1, shown.length())
+        assertEquals(beforeSecond.lifecycleRevision(), shown.getJSONObject(0).getString("beforeRevision"))
+        val stored = JSONObject(requireNotNull(testLibrary(dir).transaction { meta("history.results") }))
+        assertEquals(1, stored.getJSONObject("workspace-result-first").getJSONArray("undos").length())
+        assertEquals(second.beforeRevision, stored.getJSONObject("workspace-result-second")
+            .getJSONArray("undos").getJSONObject(0).getString("beforeRevision"))
+        val receipt = JSONObject(cards.undoCard(JSONObject().put("cardId", id)
+            .put("beforeRevision", second.beforeRevision)
+            .put("operationId", java.util.UUID.randomUUID().toString()).toString()))
+        assertEquals("saved", receipt.getString("status"))
+        assertEquals(middle, cards.document(id))
+    }
+
+    @Test fun oldPerChangeReplyUndoRecordsOpenWithoutEntries() {
+        val dir = temp.newFolder()
+        seed(dir, JSONArray().put(line("source", "旧对话"))
+            .put(JSONObject().put("id", "old-reply").put("at", 2).put("role", "assistant").put("content", "旧回复")))
+        testLibrary(dir).transaction {
+            setMeta("history.undos.old-reply", JSONArray()
+                .put(JSONObject().put("title", "报告").put("href", "#card=card-one").put("revision", "a".repeat(64)))
+                .put(JSONObject().put("title", "报告").put("href", "#card=card-one").put("revision", "b".repeat(64)))
+                .toString())
+        }
+        val conversation = open(dir, runEngine = { _, _ -> })
+        val history = conversation.historyJson()
+        val old = (0 until JSONArray(history).length()).map { JSONArray(history).getJSONObject(it) }
+            .single { it.getString("id") == "old-reply" }
+        assertFalse(old.has("undos"))
+        assertFalse(history.contains("卡片已改过"))
+        assertFalse(history.contains("无法撤销"))
     }
 
     @Test fun replyCardsComeFromToolReceiptsWithinOneTurn() {

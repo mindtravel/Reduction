@@ -221,14 +221,14 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         val reference = row?.id?.value ?: name
         if (delivery == null || action.effect != CardEffect.EDIT) {
             val result = operate(reference,op,action,commit)
-            recordAssistantUndo(row, if (row == null) null else cards.resolve(row.id.value), action)
+            if (commit == null) recordAssistantUndo(row, if (row == null) null else cards.resolve(row.id.value), action)
             return result
         }
         val result = operate(reference,op,action,commit)
         val after = cards.resolve(reference)
         commit?.check(after?.id?.value ?: reference)
         delivery(after?.id?.value ?: reference,after?.let { cards.deliverySnapshot(it.id.value) })
-        recordAssistantUndo(row, after, action)
+        if (commit == null) recordAssistantUndo(row, after, action)
         return result
     }
 
@@ -299,7 +299,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             commit?.beforeWrite()
             commit?.check(row.id.value)
             val request = JSONObject().put("operationId", java.util.UUID.randomUUID().toString())
-                .put("cardId", row.id.value).put("revision", record.optString("afterRevision"))
+                .put("cardId", row.id.value).put("beforeRevision", record.optString("beforeRevision"))
             val receipt = JSONObject(cards.undoCard(request.toString()))
             commit?.check(row.id.value)
             when (receipt.optString("status")) {

@@ -39,7 +39,7 @@ const inputs=['app/desktop-host/resources/pet-reply.html','app/desktop-host/reso
   'dev/checks/platform/windows/pet-reply-theme.mjs'];
 const sourceHashes=Object.fromEntries(await Promise.all(inputs.map(async name=>[name,
   createHash('sha256').update(await readFile(path.join(root,name))).digest('hex')])));
-const imported=[],pending=new Map(),httpErrors=[],events=[],skinObservations=[];
+const imported=[],pending=new Map(),undoRequests=[],httpErrors=[],events=[],skinObservations=[];
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript',
   '.css':'text/css','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff',
   '.ttf':'font/ttf','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.wasm':'application/wasm'};
@@ -80,6 +80,18 @@ const server=http.createServer(async(req,res)=>{
         res.writeHead(failure?503:200,{'Content-Type':'application/json'});
         res.end(JSON.stringify(failure?{error:'fixture conversion failure'}:{result:documentFor(args[0])}));
       });
+      return;
+    }
+    if(url.pathname==='/bridge/undoCard'){
+      assert.equal(req.method,'POST');assert.equal(req.headers['x-reduction'],'1');
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      const args=JSON.parse(Buffer.concat(chunks).toString());
+      assert.equal(args.length,1);assert.equal(typeof args[0],'string');
+      const request=JSON.parse(args[0]);
+      undoRequests.push(request);
+      res.writeHead(200,{'Content-Type':'application/json'});
+      res.end(JSON.stringify({result:JSON.stringify({status:'saved',cardId:request.cardId,
+        beforeRevision:request.beforeRevision})}));
       return;
     }
     assert.equal(req.method,'GET');
@@ -326,6 +338,21 @@ try{
   await send({type:'dismiss',version:10});await observed('RC07','closed');
   assert.equal(await page.$(documents),null);
   reader.verifyTrace(trace);reader.verifyCoverage([trace]);
+  await send({version:11,words:'NOTES',previewCards:true,cards:[{title:'西湖散步路线',href:'#card=walk'}],
+    undos:[{title:'西湖散步路线',href:'#card=walk',beforeRevision:'a'.repeat(64)}]});
+  await release('NOTES');await shown(11,'西湖');
+  const undoFrame=await (await page.$('main iframe')).contentFrame();
+  assert.equal(await undoFrame.$eval('.reply-card-undo',button=>button.textContent),'撤销');
+  await undoFrame.click('.reply-card-undo');
+  await page.waitForFunction(()=>document.querySelector('main iframe')?.contentDocument?.querySelector('.reply-card-undo')?.textContent==='已撤销');
+  assert.equal(undoRequests.length,1);
+  assert.deepEqual({cardId:undoRequests[0].cardId,beforeRevision:undoRequests[0].beforeRevision},
+    {cardId:'walk',beforeRevision:'a'.repeat(64)});
+  assert.equal(typeof undoRequests[0].operationId,'string');
+  await send({version:12,words:'NOTES',previewCards:true,cards:[{title:'西湖散步路线',href:'#card=walk'}]});
+  await release('NOTES');await shown(12,'西湖');
+  assert.equal(await (await page.$('main iframe')).contentFrame().then(frame=>frame.$('.reply-card-undo')),null,
+    'A re-rendered reply without an available undo must not keep the old undo entry');
   async function releasePreview(){
     const deadline=Date.now()+4000;
     while(!finishLate){assert(Date.now()<deadline);await new Promise(resolve=>setTimeout(resolve,10));}
