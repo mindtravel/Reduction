@@ -1190,7 +1190,7 @@ public final class HostCommandContract {
         WorkspaceSandbox sandbox = sandbox(room);
         return new WorkspaceBash(sandbox, signal, noop(), List.of(room.workspace, room.state),
                 room.state, inputs, () -> true, cardCommand(), never(), null, room.work, () -> java.util.Map.of("DSH_SUPERAGENT_DIR", room.work.getPath()), null,
-                room.state, 35, 300);
+                room.state, 35);
     }
 
     /** The one sandbox instance a room reconciles and runs through, so its denial state is shared. */
