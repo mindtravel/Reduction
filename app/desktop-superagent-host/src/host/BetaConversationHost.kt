@@ -20,6 +20,7 @@ import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -84,8 +85,9 @@ private fun ticketFact(ticket: Ticket, source: Trigger?): JSONObject =
 /** One card-shaped prompt: the message, the open tickets it may attach to, and the workspaces it may name. */
 internal fun betaPrompt(trigger: Trigger, openTickets: List<Ticket>, workspaces: List<JSONObject> = emptyList(),
                         progress: (String) -> JSONObject? = { null },
-                        source: (String) -> Trigger? = { null }): String {
-    val value = triggerMessage(trigger).put("kind", "message")
+                        source: (String) -> Trigger? = { null },
+                        zone: ZoneId = ZoneId.systemDefault()): String {
+    val value = triggerMessage(trigger, zone = zone).put("kind", "message")
     val attachments = betaAttachmentNames(trigger)
     if (attachments.isNotEmpty()) value.put("attachments", JSONArray(attachments))
     value.put("open_tickets", JSONArray(openTickets.map { ticket ->
