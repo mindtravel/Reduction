@@ -26,5 +26,6 @@ const traces=evidence.map(row=>{
   if(row.state==='FAILED')assert.notEqual(row.exit,0,location(event));
   return [{event:'LA02',state:'Running'},{event,state}];
 });
-assert.deepEqual(evidence.filter(r=>r.state==='REVIEW').map(r=>r.agent).sort(),['CLAUDE','CODEX','DSH']);
+// Each assistant finishes normally at least once; the run without a time limit adds a second one for CLAUDE.
+assert.deepEqual([...new Set(evidence.filter(r=>r.state==='REVIEW').map(r=>r.agent))].sort(),['CLAUDE','CODEX','DSH']);
 console.log(machine.verifyCoverage(traces));
