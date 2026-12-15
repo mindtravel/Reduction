@@ -493,8 +493,11 @@ class AppCore private constructor(private val context: Context) {
         emitter = ui,
         scope = scope,
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
-        configuredProfile = { settingsRepository.load().pcProfile() },
-        relaySelected = { settingsRepository.load().pcProfile() == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE }
+        currentConfig = {
+            val profile = settingsRepository.load().pcProfile()
+            com.mindtravel.reduction.platform.android.pc.ui.PcConnectionConfig(
+                profile, profile == com.mindtravel.reduction.platform.android.sync.ComputerGateway.PROFILE)
+        }
     )
 
 

@@ -186,8 +186,13 @@ class TurnListener(
         val recordedIn = session
         events.onTurnEnding(heard = speechStarted)
         reset(cancelRecorder = false)
-        val wav = recorder.stop()
-        events.onTurnEnd(Turn(stripEndWord(heard), wav, key, recordedIn,recorder.diagnosticContext()))
+        val stopped = recorder.stop()
+        val wav = if (stopped.speech) stopped.wav else null
+        val turn = Turn(stripEndWord(heard), wav, key, recordedIn, recorder.diagnosticContext())
+        scope.launch(Dispatchers.IO) {
+            stopped.persistEvidence()
+            scope.launch { events.onTurnEnd(turn) }
+        }
     }
 
     private fun fail(events: Events, message: String) {

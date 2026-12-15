@@ -44,6 +44,8 @@ stateDiagram-v2
 
 请求失败和有效期失效均以单调时钟判断。生产计时使用包含设备休眠的 elapsedRealtime，休眠不会冻结旧回执的有效期。失败只影响它所属的连接身份；已停止状态不会自动重连。前台恢复立即重新检查，页面不会沿用上一前台会话的可用状态。
 
+每次状态观察只读取一份当前设置和一次时钟；目标、主机指纹和连接代次变化会弃用旧回执。后台监测沿用配置变更通知和身份核对，稳定时每 500ms 只复核连接与有效期。连接页每秒只重读连接状态，个人库状态跟随现有事件推进；状态和进度没有变化时不重写页面。
+
 Stop 保留配对身份，同时撤销本会话代次并取消自有的在途请求。切换直连或转接、更换电脑同样退休原会话。显式 connect 才能创建新会话。请求同时受调用方和会话取消约束，返回前复核配对与代次，完成后解除两份订阅。旧 connect 的取消只能回滚自己发布的会话。业务 Ready 仍由当前代次的密封握手产生。
 
 当前 Android 界面没有导出的停止连接 bridge 调用。关闭电脑面板只改变显示，不调用 PcController.close。这里的停止边和相应用例证明控制器接口行为，不能作为 UI 停止按钮的验收。
@@ -60,7 +62,7 @@ PcControllerReadinessTest 从实际控制器读取状态，并捕获 EventSink �
 
 浏览器通过真实前端模块显示控制器回执，核对顶栏、详细状态和同步进度。状态图适配器从测试产生的回执读取观测值，交给通用状态机套件验证边覆盖，并保留篡改观测值的负对照。真机使用独立调试包和隔离电脑资料，检查服务中止、恢复、前后台切换与实际作答。
 
-`PcControllerReadinessTest` 保留连接失败、过期、转接通路、停止、配置切换和超时的原有用例，另生成完整状态轨迹。每条轨迹同时记录 `statusJson()`、`isConnected()`、实际 `EventSink` 事件增量、检查次数和取消信号状态。PC10、PC18、PC19 还核对迟到检查的真实结束、旧代次和未新增界面事件，避免用测试设定的目标状态代替控制器回执。报告保存被测控制器、依赖、测试和本文的 SHA-256。
+`PcControllerReadinessTest` 保留连接失败、过期、转接通路、停止、配置切换和超时的原有用例，另生成完整状态轨迹。每条轨迹同时记录 `statusJson()`、`isConnected()`、实际 `EventSink` 事件增量、检查次数和取消信号状态。PC10、PC18、PC19 还核对迟到检查的真实结束、旧代次和未新增界面事件，避免用测试设定的目标状态代替控制器回执。报告保存被测控制器、依赖、测试和本文的 SHA-256。`PcNativeAuditTest` 以真实设置存储和计数器核对 60 秒与 10 分钟稳定前台的设置读取、事务与传输状态检查次数，并验证断开探测和有效期续约。连接页浏览器回归记录相同前台时长下的桥接读取与 DOM 写入。
 
 Android 定向入口为 `:platform:android:testDebugUnitTest --tests '*PcControllerReadinessTest'`。该 Gradle 命令写入 `platform/android/build/reports/computer-connection/testDebugUnitTest/observed.json`。直接运行 JUnit 时，可通过 JVM 属性 `reduction.pcConnectionEvidence` 指定回执位置。随后运行 `node dev/checks/platform/android/computer-connection-contract.mjs --trace <回执文件>`，核对 PC01–PC19 全覆盖。适配器会故意把已观察的 Ready 改成 Unavailable，并删除 PC18，确认这两类负对照均失败。
 

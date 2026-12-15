@@ -7,9 +7,17 @@ import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.runtime.api.audio.WavCapture
 import java.io.ByteArrayOutputStream
 
+/** One growable PCM buffer whose used range can be encoded without copying it out first. */
+internal class PcmBuffer : ByteArrayOutputStream() {
+    fun encodeRange(rate: Int, channels: Int, from: Int, until: Int): ByteArray {
+        require(until <= size()) { "PCM range exceeds written audio" }
+        return WavEncoder.encodeRange(buf, rate, channels, from, until)
+    }
+}
+
 class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 * 1024 * 1024,
                   private val sessions: AndroidAudioSessionCoordinator? = null) : WavCapture {
-    private val pcm = ByteArrayOutputStream()
+    private val pcm = PcmBuffer()
 
     @Volatile
     private var recording = false
@@ -68,7 +76,7 @@ class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 
                 synchronized(pcm) {
                     if (!recording || generation != take || overflow) return@start
                     recording = false
-                    completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
+                    completedAudio = encodeCurrent()
                 }
                 Logs.add("Record error: $message")
                 onFailure(message)
@@ -81,7 +89,7 @@ class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 
         capture.stop()
         return synchronized(pcm) {
             logSignal("stopped")
-            completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
+            completedAudio = encodeCurrent()
             val captured = completedAudio.takeIf { peak > 0 }
             pcm.reset()
             peak = 0
@@ -94,7 +102,7 @@ class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 
         capture.cancel()
         synchronized(pcm) {
             logSignal("cancelled")
-            completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
+            completedAudio = encodeCurrent()
             pcm.reset(); peak = 0
         }
     }
@@ -104,11 +112,16 @@ class WavRecorder(private val capture: PcmInput, private val maxBytes: Int = 64 
     override fun onResourceReleased(observer: () -> Unit): AutoCloseable = capture.onResourceReleased(observer)
     override fun capturedAudio(): ByteArray? = completedAudio?.copyOf()
 
+    private fun encodeCurrent(): ByteArray? {
+        val bytes = pcm.size()
+        return if (bytes == 0) null else pcm.encodeRange(WavEncoder.SAMPLE_RATE, 1, 0, bytes)
+    }
+
     private fun logSignal(outcome:String) {
         if(pcm.size()==0)return
         val signal="Microphone $outcome: samples=${pcm.size()/2}, peak=$peak"
         Logs.add(signal)
-        if(com.mindtravel.reduction.BuildConfig.DEBUG)android.util.Log.d("ReductionAudio",signal)
+        if(com.mindtravel.reduction.BuildConfig.DEBUG)runCatching { android.util.Log.d("ReductionAudio",signal) }
     }
 
     private fun writeShortArray(out: ByteArrayOutputStream, frame: ShortArray) {

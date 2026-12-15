@@ -67,7 +67,7 @@ class PcControllerReadinessTest {
                 signals += signal
                 checked.countDown()
                 verify(profile, signal)
-            }, configuredProfile = ::profile, relaySelected = { relay }, clock = time::get,
+            }, currentConfig = { PcConnectionConfig(profile(), relay) }, clock = time::get,
             checkTimeoutMs = timeout, ioDispatcher = dispatcher)
         private val initialObservation = JSONObject(controller.statusJson())
         fun observe(event: String, details: JSONObject = JSONObject()) {
