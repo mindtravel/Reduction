@@ -449,8 +449,15 @@ class ReplyBox {
   /// Puts what the box holds on the clipboard, and says on the button whether it got there.
   public bool Copy() { return OnClipboard(delegate { Clipboard.SetDataObject(text.Text, true); }); }
 
-  /// Empties the clipboard, so nothing from before can be pasted.
-  public bool ClearClipboard() { return OnClipboard(Clipboard.Clear); }
+  /// Empties the clipboard, so nothing from before can be pasted. Called as the dictation key goes
+  /// down, on the thread that also answers the keyboard hook: one attempt here and no waiting, so a
+  /// clipboard another program is holding cannot make the hook reply late. The retries, if needed,
+  /// run on their own clipboard thread.
+  public void ClearClipboard() {
+    try { Clipboard.Clear(); return; } catch { }
+    var retry = new Thread(delegate() { OnClipboard(Clipboard.Clear); });
+    retry.SetApartmentState(ApartmentState.STA); retry.IsBackground = true; retry.Start();
+  }
 
   // Another program may hold the clipboard for a moment: asked a few times before giving up.
   static bool OnClipboard(Action change) {
