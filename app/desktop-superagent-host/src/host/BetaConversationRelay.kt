@@ -142,7 +142,7 @@ internal class BetaConversationRelay(
 
     private fun takeReply(): CardLinks.Reply {
         val (ids, resolve, reads) = synchronized(lock) {
-            Triple(inputs.toList(), reportReply, readCards.toList().also { readCards.clear() })
+            Triple(inputs.toList().also { inputs.clear() }, reportReply, readCards.toList().also { readCards.clear() })
         }
         val verified = ids.fold(CardLinks.Reply()) { acc, id ->
             runCatching { resolve(id) }.getOrNull()?.let { CardLinks.merge(acc, it) } ?: acc
@@ -150,7 +150,7 @@ internal class BetaConversationRelay(
         return CardLinks.merge(verified, CardLinks.Reply(cards = reads))
     }
 
-    private fun clearCards() = synchronized(lock) { readCards.clear() }
+    private fun clearCards() = synchronized(lock) { readCards.clear(); inputs.clear() }
 
     /** Idempotent, and rebinds when a restarted runtime brings a new session owner. */
     fun attach(masterId: String, sessions: WorkerSessions, inbox: SessionInbox?, lifetime: CancelSignal? = null,
