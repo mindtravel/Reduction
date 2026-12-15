@@ -65,7 +65,7 @@ function exists(name) {
 }
 
 // One owner per fact: a card's version and body live in the store, and every redraw reads them there.
-function storedCardText(name) { return cardSnapshot(name)?.content ?? ''; }
+function storedCardText(name) { const snapshot = cardSnapshot(name); return snapshot?.display ?? snapshot?.content ?? ''; }
 function syncCardShortcuts() {
   try { state.cardShortcuts = decodeShortcuts(JSON.parse(callBridge('cardSourceShortcuts') ?? '[]'), 'shortcuts'); }
   catch { state.cardShortcuts = []; }
@@ -120,7 +120,7 @@ function refreshWindow(name, target) {
   if (name === PLAN_CARD) { renderPlan(target); return; }
   let snapshot = cardSnapshot(name);
   if (!snapshot || snapshot.stale || needsCardDisplay(name)) snapshot = fetchCardSnapshot(name, {display: true});
-  const text = snapshot?.content ?? '';
+  const text = snapshot?.display ?? snapshot?.content ?? '';
   if (target.cardSource === text) return;
   target.cardSource = text;
   const previous = target.querySelector('iframe')?.contentDocument?.scrollingElement?.scrollTop || 0;
@@ -521,13 +521,15 @@ function renderOpenCard(options = {}) {
   const text = String(storedCardText(state.cardName)).trim();
   const frame = ui.els.cardBody.querySelector('iframe');
   if (!frame?.boundForEditing && frame?.contentDocument && frame.cardName === state.cardName && frame.cardSource === text) {
+    frame.cardRawSource = cardSnapshot(state.cardName)?.content ?? frame.cardRawSource ?? '';
     frame.contentDocument.dispatchEvent(new Event('card-suggestions-changed'));
     return;
   }
   clearEditNotice();
   const external = options.external && frame?.cardName === state.cardName &&
     typeof frame.cardSource === 'string' && frame.cardSource !== text
-    ? {cardId: state.cardName, previous: frame.cardSource, revision: cardSnapshot(state.cardName)?.revision} : null;
+    ? {cardId: state.cardName, previous: frame.cardRawSource, shown: frame.cardSource,
+       revision: cardSnapshot(state.cardName)?.revision} : null;
   const editor = createCardEditor(text);
   renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison, external);
 
@@ -536,6 +538,7 @@ function renderOpenCard(options = {}) {
     mounted.preparedEditor = editor;
     mounted.cardName = state.cardName;
     mounted.cardSource = text;
+    mounted.cardRawSource = cardSnapshot(state.cardName)?.content ?? '';
   }
   ui.els.cardBody.scrollTop = 0;
 }
@@ -900,9 +903,9 @@ function changedTopLevelBlocks(from, to) {
   return Array.from({length: newBlocks.length - prefix - suffix}, (_, i) => prefix + i);
 }
 
-function showExternalChangeNotice(doc, cardId, previous, revision) {
+function showExternalChangeNotice(doc, cardId, previous, revision, shown = previous) {
   clearEditNotice();
-  const changed = changedTopLevelBlocks(previous, doc.documentElement.outerHTML);
+  const changed = changedTopLevelBlocks(shown, doc.documentElement.outerHTML);
   const elements = changed.map(index => doc.body.children[index]).filter(Boolean);
   if (!elements.length) return;
   for (const element of elements) element.classList.add('card-edit-just-changed');
@@ -1000,7 +1003,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pd
     if (target === ui.els.cardBody) {
       bindCardPointer(doc, card, target);
       if (external && external.cardId === card)
-        showExternalChangeNotice(doc, card, external.previous, external.revision);
+        showExternalChangeNotice(doc, card, external.previous, external.revision, external.shown);
     }
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
@@ -1781,7 +1784,7 @@ function autoSave(retry = false) {
     ui.els.cardText.value = result.fields.text;
   }
   // The receipt is what moves the stored version and body forward for every view of this card.
-  if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text, presented:false});
+  if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text});
   if (result.cardId && workspaceDialog.open) refreshWorkspace(new Set([result.cardId]));
   if (result.reopen) {
     state.cardName = result.cardId;load();renderList();startEditing();
