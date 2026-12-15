@@ -30,7 +30,7 @@ export class CardEditorSession {
     this.rejected=draft.rejected;
     this.current={name:draft.name,text:draft.text,stagedAttachments:draft.stagedAttachments};
     this.event(pending?'CE08':'CE11',pending?'Pending':'Draft');
-    return {restored:true,draft,pending,needsSave:!pending&&!this.rejected&&!this.creating&&this.base.text!==base.text};
+    return {restored:true,draft,pending};
   }
   rebase(base) { this.base=base;this.rejected=undefined; }
   resetUndo(fields) { this.current={...fields};this.undoStack.length=0; }
@@ -40,11 +40,12 @@ export class CardEditorSession {
     this.storage().setItem(key,JSON.stringify({...fields,original:base,...(rejected?{rejected}:{})}));
   }
   record(fields,remember=true,{undo=false}={}) {
-    this.rejected=undefined;
+    const rejected=this.rejected==='version_conflict'?this.rejected:undefined;
+    this.rejected=rejected;
     if(remember && this.current){this.undoStack.push(this.current);if(this.undoStack.length>100)this.undoStack.shift();}
     this.current={...fields};
     const pending=this.pending();
-    try { this.persist(this.current); }
+    try { this.persist(this.current,rejected); }
     catch { this.event(pending?'CE15':'CE06','StorageBlocked');return {status:'storage_error'}; }
     if(pending)this.event('CE09','Pending');
     else if(undo)this.event('CE12','Draft');

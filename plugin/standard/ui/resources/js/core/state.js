@@ -20,7 +20,6 @@ export const LEDGER_CARD = '/task-ledger';
  * @property {string} page
  * @property {Array<{id?: string, name?: string, label?: string, locked?: boolean}>} cards
  * @property {string} cardName
- * @property {Record<string, string>} cardTexts
  * @property {Array<{folder: string, label: string}>} cardShortcuts
  * @property {Array<{format: string, label: string}>} cardExportFormats
  * @property {string} floatingCard
@@ -55,9 +54,6 @@ export const state = {
   // Memo cards: the directory, and the one that is open, if any.
   cards: [],
   cardName: '',
-  // Facts the card page reads on every redraw. A user action or a host push writes them here;
-  // drawing a page reads them and never asks the host again.
-  cardTexts: {},
   cardShortcuts: [],
   cardExportFormats: [],
   floatingCard: '',

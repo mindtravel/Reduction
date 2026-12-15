@@ -25,11 +25,77 @@ export function undoCardChange(cardId, revision, content) {
   }
 }
 
-export function readEditorSnapshot(cardId) {
+const revisionPattern = /^[0-9a-f]{64}$/;
+const snapshots = new Map();
+
+function parseSnapshot(cardId, raw) {
   try {
-    const value = JSON.parse(callBridge('cardEditorSnapshot', cardId));
+    const value = JSON.parse(raw);
     if (value?.cardId === cardId && typeof value.content === 'string' &&
-        typeof value.path === 'string' && /^[0-9a-f]{64}$/.test(value.scope) && /^[0-9a-f]{64}$/.test(value.revision)) return value;
-  } catch { /* Keep the recorded baseline until the host is available. */ }
+        typeof value.path === 'string' && revisionPattern.test(value.scope) &&
+        revisionPattern.test(value.revision)) return value;
+  } catch { /* An unavailable or damaged answer is not a card version. */ }
   return null;
+}
+
+/** One stored version and body per card. Both read and write go through this map. */
+export function cardSnapshot(cardId) {
+  return snapshots.get(cardId) ?? null;
+}
+
+export function rememberCardSnapshot(snapshot) {
+  const entry = {...snapshot, presented: Boolean(snapshot.presented), stale: false};
+  snapshots.set(snapshot.cardId, entry);
+  return entry;
+}
+
+function phoneDisplay() {
+  return typeof document !== 'undefined' && !document.documentElement.classList.contains('desktop-client') &&
+    typeof window?.Android?.readCardForPhone === 'function';
+}
+
+export function needsCardDisplay(cardId) {
+  const snapshot = snapshots.get(cardId);
+  return phoneDisplay() && !snapshot?.presented;
+}
+
+export function markAllCardsStale() {
+  for (const entry of snapshots.values()) entry.stale = true;
+}
+
+export function forgetCardSnapshot(cardId) {
+  snapshots.delete(cardId);
+}
+
+/** Reads one versioned snapshot from the host. Display reads may use the phone projection. */
+export function fetchCardSnapshot(cardId, {display = false} = {}) {
+  let value = null, presented = false;
+  if (display && phoneDisplay()) {
+    try {
+      const raw = callBridge('readCardForPhone', cardId);
+      if (typeof raw === 'string' && raw) {
+        value = parseSnapshot(cardId, raw);
+        presented = Boolean(value);
+      }
+    } catch { /* Fall through to the raw snapshot below. */ }
+  }
+  if (!value) {
+    try { value = parseSnapshot(cardId, callBridge('cardEditorSnapshot', cardId)); }
+    catch { value = null; }
+  }
+  if (!value) { const current = snapshots.get(cardId); if (current) current.stale = true; return null; }
+  return rememberCardSnapshot({...value, presented});
+}
+
+/** Host notifications: empty string invalidates all cards; otherwise an object of ID to version. */
+export function decodeCardChanges(payload) {
+  if (payload === '') return {all: true, revisions: new Map()};
+  const value = JSON.parse(payload);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid card changes');
+  const revisions = new Map();
+  for (const [id, revision] of Object.entries(value)) {
+    if (typeof revision !== 'string') throw new TypeError('Invalid card revision');
+    revisions.set(id, revision);
+  }
+  return {all: false, revisions};
 }

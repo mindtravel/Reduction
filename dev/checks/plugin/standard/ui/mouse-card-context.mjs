@@ -289,7 +289,7 @@ try {
         operationId: crypto.randomUUID(), scope: window.Android.cardWriteScope(), action: 'save',
         cardId: before.cardId, revision: before.revision, content: before.content.replace('Section 0', 'Updated 0')
       })));
-      window.Native.onCardsChanged('card-big-table');
+      window.Native.onCardsChanged(JSON.stringify({[before.cardId]: receipt.revision}));
       return receipt.status;
     });
     assert.equal(status, 'saved');
@@ -534,7 +534,7 @@ try {
         operationId: crypto.randomUUID(), scope: window.Android.cardWriteScope(),
         action: 'save', cardId: before.cardId, revision: before.revision, content: replacement
       })));
-      if (notify) window.Native.onCardsChanged('card-report');
+      if (notify) window.Native.onCardsChanged(JSON.stringify({[before.cardId]: receipt.revision}));
       return receipt.status;
     }, {from, to, notify});
     const waitNotice = (text, count = 1) => page.waitForFunction(({text, count}) => {

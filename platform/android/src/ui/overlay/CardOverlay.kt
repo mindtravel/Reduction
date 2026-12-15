@@ -121,9 +121,12 @@ class CardOverlay(private val context: Context, private val cards: CardRepositor
         }
     }
 
-    /** A card was written or deleted. */
-    fun onCardChanged(name: String) {
-        if (name.isEmpty() || name == pinned()) main.post { sync() }
+    /** Cards were written or deleted; the host passes card IDs mapped to their current versions. */
+    fun onCardChanged(changes: String) {
+        if (changes.isEmpty()) { main.post { sync() }; return }
+        val id = pinned()
+        val changed = runCatching { org.json.JSONObject(changes).has(id) }.getOrDefault(false)
+        if (id.isNotEmpty() && changed) main.post { sync() }
     }
 
     /** Brings what is on screen in line with what should be. Main thread only. */

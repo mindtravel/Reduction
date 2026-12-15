@@ -237,13 +237,6 @@ class AppCore private constructor(private val context: Context) {
     }
     val cardJobs = com.mindtravel.reduction.plugin.standard.cards.model.CardModelJobs(cardSessions, settingsRepository::load) { id, result -> ui.onCardJobDone(id, result) }
 
-    fun reviewCardConflict(id: String, changes: String) {
-        scope.launch(Dispatchers.IO) {
-            val result = runCatching { com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes,com.mindtravel.reduction.plugin.skill.PromptPack) }
-            ui.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
-        }
-    }
-
     private val chatEngine: ChatEngine = ChatSession(routingGateway)
     /** Sets cards as articles: for the assistant's tool, and for the page's preview, which asks for the template in use. */
     private val publicProjection = com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy.builtIn(
@@ -582,9 +575,9 @@ class AppCore private constructor(private val context: Context) {
         }
         startupPhase("memo") { writeMemos() }
         // A change made on the card is the user's own: the to-dos are read again afterwards.
-        cardRepository.onChange = { name ->
-            cardOverlay.onCardChanged(name)
-            ui.onCardsChanged(name)
+        cardRepository.onChange = { changes ->
+            cardOverlay.onCardChanged(changes)
+            ui.onCardsChanged(changes)
         }
         audioSessions.onCaptureInterrupted = { owner ->
             if (owner == AudioSessionPolicy.Owner.PUSH_TO_TALK) pushToTalk.interruptFromSystem()
