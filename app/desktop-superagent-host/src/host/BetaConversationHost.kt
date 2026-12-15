@@ -73,7 +73,7 @@ internal fun betaAttachmentNames(trigger: Trigger): List<String> =
 
 /** Every unfinished ticket's stable facts, so the master decides new work versus a follow-up itself. */
 internal fun betaOpenTickets(runtime: WorkspaceRuntime): List<Ticket> =
-    runtime.store.tickets.list().filter(::liveTicket).sortedBy { it.createdAt }
+    runtime.store.tickets.open().filter(::liveTicket).sortedBy { it.createdAt }
 
 private fun ticketFact(ticket: Ticket, source: Trigger?): JSONObject =
     JSONObject().put("ticket_id", ticket.id).put("title", ticket.title)

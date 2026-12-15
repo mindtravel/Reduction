@@ -125,12 +125,28 @@ class DesktopWorkspaces(
         val foundTriggers=if(search==null)runtime.store.read.recentTriggers(limit=READ_LIMIT+1) else runtime.store.read.search(search,READ_LIMIT+1)
         val triggers=foundTriggers.take(READ_LIMIT)
         val matching=triggers.map{it.id}.toSet()
-        val allTickets=runtime.store.tickets.list()
-        val foundTickets=if(search==null) allTickets else allTickets.filter { ticket-> ticket.id==search ||
-            ticket.origin.triggerIds.any{it in matching} || ticket.inputs.any{it.triggerId in matching} || ticket.title.contains(search,ignoreCase=true) }
-        val first=(panelOffset ?: 0L).coerceIn(0L,foundTickets.size.toLong()).toInt()
-        val tickets=foundTickets.subList(first,minOf(first+READ_LIMIT,foundTickets.size))
-        if(panelOffset!=null) envelope.put("offset",panelOffset).put("has_more",first+tickets.size<foundTickets.size)
+        val tickets:List<Ticket>
+        val ticketsTotal:Int
+        val ticketsHasMore:Boolean
+        if(search==null) {
+            val page=runtime.store.read.ticketPage(panelOffset ?: 0L,READ_LIMIT)
+            tickets=page.items
+            ticketsTotal=page.total
+            ticketsHasMore=page.total>READ_LIMIT
+            if(panelOffset!=null) {
+                val first=panelOffset.coerceIn(0L,page.total.toLong())
+                envelope.put("offset",panelOffset).put("has_more",first+tickets.size<page.total.toLong())
+            }
+        } else {
+            val allTickets=runtime.store.tickets.list()
+            val foundTickets=allTickets.filter { ticket-> ticket.id==search ||
+                ticket.origin.triggerIds.any{it in matching} || ticket.inputs.any{it.triggerId in matching} || ticket.title.contains(search,ignoreCase=true) }
+            val first=(panelOffset ?: 0L).coerceIn(0L,foundTickets.size.toLong()).toInt()
+            tickets=foundTickets.subList(first,minOf(first+READ_LIMIT,foundTickets.size))
+            ticketsTotal=allTickets.size
+            ticketsHasMore=foundTickets.size>READ_LIMIT
+            if(panelOffset!=null) envelope.put("offset",panelOffset).put("has_more",first+tickets.size<foundTickets.size)
+        }
         val evaluations=runtime.store.threads.active().mapNotNull{it.evaluating}
         val pendingReplies=runtime.store.receipts.waiting().filter{search==null || it.message.ticketId in tickets.map{ticket->ticket.id}}
         envelope
@@ -149,13 +165,13 @@ class DesktopWorkspaces(
                         }
                     }
                 }
-            })).put("tickets_total",allTickets.size)
+            })).put("tickets_total",ticketsTotal)
             .put("receipt",search?.let{runtime.store.receipts.get(it)?.let(::compactReceipt)})
             .put("waiting",JSONArray(pendingReplies.take(READ_LIMIT).map(::compactReceipt))).put("waiting_total",pendingReplies.size)
             .put("limits",JSONObject().put("recordsPerList",READ_LIMIT).put("queryCharacters",MAX_QUERY_CHARS)
                 .put("pageCharacters",PAGE_CHARS).put("offsetUnit","utf16")
                 .put("waitingHasMore",pendingReplies.size>READ_LIMIT).put("evaluationsHasMore",evaluations.size>READ_LIMIT)
-                .put("ticketsHasMore",foundTickets.size>READ_LIMIT).put("triggersHasMore",foundTriggers.size>READ_LIMIT))
+                .put("ticketsHasMore",ticketsHasMore).put("triggersHasMore",foundTriggers.size>READ_LIMIT))
             .put("health",JSONObject(runtime.board.all.entries.take(READ_LIMIT).associate { (name,health)->name to JSONObject()
                 .put("state",health.state).put("detail",health.detail.take(400)).put("detail_chars",health.detail.length).put("at",health.at) }))
         } }

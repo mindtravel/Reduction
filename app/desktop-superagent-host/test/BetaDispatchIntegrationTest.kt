@@ -7,6 +7,12 @@ import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketEnd
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
@@ -1680,6 +1686,27 @@ class BetaDispatchIntegrationTest {
             }
             assertEquals("the master's own answer must not create a ticket", 1, h.tickets().size)
             assertNull(h.runtime().store.tickets.get(ticket.id)?.ended)
+        }
+    }
+
+    @Test fun openTicketPromptUsesOpenRowsAndKeepsCreatedAtThenRowOrder() {
+        fixture("open-order").use { h ->
+            val runtime = h.runtime()
+            fun ticket(id: String, created: String, ended: Boolean = false) = Ticket(
+                id, id, "decision", Mandate("explicit", "v", emptyMap(), ActorRef("assistant", "person"), "scope"),
+                mutableListOf(), mutableListOf(Assignment("a-$id", "pending", created)), mutableListOf(), mutableListOf(),
+                created, created, Origin("source", emptyList()),
+                ended = if (ended) TicketEnd("2026-12-01T00:00:09.000Z", "human", "stopped") else null)
+            runtime.command {
+                runtime.store.atomic {
+                    runtime.store.tickets.save(ticket("old", "2026-12-01T00:00:01.000Z", ended = true))
+                    runtime.store.tickets.save(ticket("same-b", "2026-12-01T00:00:03.000Z"))
+                    runtime.store.tickets.save(ticket("same-a", "2026-12-01T00:00:03.000Z"))
+                    runtime.store.tickets.save(ticket("early", "2026-12-01T00:00:02.000Z"))
+                    runtime.store.tickets.save(ticket("late-ended", "2026-12-01T00:00:04.000Z", ended = true))
+                }
+            }.get(5, TimeUnit.SECONDS)
+            assertEquals(listOf("early", "same-a", "same-b"), betaOpenTickets(runtime).map { it.id })
         }
     }
 
