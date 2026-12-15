@@ -27,13 +27,33 @@ class BetaHarnessToolsTest {
     private class RecordingTools(private val names: List<String>) : HarnessTools {
         val executed = mutableListOf<String>()
         val prepared = mutableListOf<String>()
+        val prepareBatches = mutableListOf<List<String>>()
+        var prepareCalls = 0
         override fun declarations(): List<ToolSpec> = names.map { ToolSpec(it, "", emptyList()) }
-        override fun prepare(calls: List<ToolCall>) { prepared += calls.map { it.name } }
+        override fun prepare(calls: List<ToolCall>) {
+            prepareCalls++
+            prepareBatches += calls.map { it.name }
+            prepared += calls.map { it.name }
+        }
         override fun presentation(call: ToolCall) = ToolPresentation("wrapped:" + call.name)
         override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
             executed += call.name
             return HarnessToolResult("wrapped", true)
         }
+    }
+
+    private class GuardedTools(private val names: List<String>) : HarnessTools, ToolBatchGuard {
+        var checks = 0
+        var fail = false
+        var prepareCalls = 0
+        override fun declarations(): List<ToolSpec> = names.map { ToolSpec(it, "", emptyList()) }
+        override fun checkBatch() {
+            checks++
+            if (fail) throw IllegalStateException("assignment ended")
+        }
+        override fun prepare(calls: List<ToolCall>) { prepareCalls++ }
+        override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult =
+            error("wrapped execute must not be used for submit_reply")
     }
 
     private fun session(role: SessionRole) = SessionInfo("session", "/tmp/session", "title", role)
@@ -60,6 +80,40 @@ class BetaHarnessToolsTest {
         val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
         master.prepare(listOf(ToolCall("one", "orchestrator_read", "{}"), ToolCall("two", SubmitReplyTool.NAME, "{}")))
         assertEquals(listOf("orchestrator_read"), wrapped.prepared)
+        assertEquals(listOf(listOf("orchestrator_read")), wrapped.prepareBatches)
+    }
+
+    @Test fun prepareSkipsDownstreamWhenOnlyReplyRemainsButStillChecksTheSession() {
+        val wrapped = GuardedTools(upstream)
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
+        master.prepare(listOf(ToolCall("reply", SubmitReplyTool.NAME, "{}")))
+        assertEquals(0, wrapped.prepareCalls)
+        assertEquals(1, wrapped.checks)
+    }
+
+    @Test fun mixedBatchDelegatesRemainingCallsOnceInOriginalOrder() {
+        val wrapped = RecordingTools(upstream)
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
+        master.prepare(listOf(
+            ToolCall("r1", "read_card", "{}"),
+            ToolCall("reply", SubmitReplyTool.NAME, "{}"),
+            ToolCall("r2", "orchestrator_read", "{}"),
+            ToolCall("reply2", SubmitReplyTool.NAME, "{}"),
+        ))
+        assertEquals(1, wrapped.prepareCalls)
+        assertEquals(listOf(listOf("read_card", "orchestrator_read")), wrapped.prepareBatches)
+    }
+
+    @Test fun replyExecutionChecksTheSessionBeforeSubmitting() {
+        val wrapped = GuardedTools(upstream).apply { fail = true }
+        val master = betaHarnessTools(session(SessionRole.orchestrator), wrapped)
+        val arguments = JSONObject().put(StructuredReply.SUMMARY, "结论已确认。")
+            .put(StructuredReply.SPOKEN, "结论已确认。").toString()
+        val failure = runCatching {
+            master.execute(ToolCall("reply", SubmitReplyTool.NAME, arguments), "reply", "turn")
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(1, wrapped.checks)
     }
 
     @Test fun theFunctionReferenceTheHostUsesStillAddsTheReplyTool() {
@@ -98,6 +152,46 @@ class BetaHarnessToolsTest {
         assertTrue(result.succeeded)
         assertEquals(ModelText.text("tool/submit_reply/success"), result.text)
         assertEquals(StructuredReply("结论已确认。", "结论已确认。", "完整正文。"), StructuredReply.parse(result.completion.orEmpty()))
+    }
+
+    @Test fun documentedPreparationPathsCoverSkippedMixedSubmittedAndRefusedBatches() {
+        val traces = org.json.JSONArray()
+        val replyArgs = JSONObject().put(StructuredReply.SUMMARY, "结论已确认。")
+            .put(StructuredReply.SPOKEN, "结论已确认。").toString()
+        val only = GuardedTools(upstream)
+        val masterOnly = betaHarnessTools(session(SessionRole.orchestrator), only)
+        masterOnly.prepare(listOf(ToolCall("reply", SubmitReplyTool.NAME, "{}")))
+        assertTrue(masterOnly.execute(ToolCall("reply", SubmitReplyTool.NAME, replyArgs), "reply", "turn").succeeded)
+        traces.put(org.json.JSONArray()
+            .put(JSONObject().put("event", "TP01").put("state", "ReplyOnly"))
+            .put(JSONObject().put("event", "TP03").put("state", "Submitted")))
+
+        val refused = GuardedTools(upstream)
+        val masterRefused = betaHarnessTools(session(SessionRole.orchestrator), refused)
+        masterRefused.prepare(listOf(ToolCall("reply", SubmitReplyTool.NAME, "{}")))
+        refused.fail = true
+        assertTrue(runCatching {
+            masterRefused.execute(ToolCall("reply", SubmitReplyTool.NAME, replyArgs), "reply", "turn")
+        }.isFailure)
+        traces.put(org.json.JSONArray()
+            .put(JSONObject().put("event", "TP01").put("state", "ReplyOnly"))
+            .put(JSONObject().put("event", "TP04").put("state", "Refused")))
+
+        val mixed = RecordingTools(upstream)
+        val masterMixed = betaHarnessTools(session(SessionRole.orchestrator), mixed)
+        masterMixed.prepare(listOf(
+            ToolCall("r1", "read_card", "{}"),
+            ToolCall("reply", SubmitReplyTool.NAME, "{}"),
+            ToolCall("r2", "orchestrator_read", "{}"),
+        ))
+        assertTrue(masterMixed.execute(ToolCall("r1", "read_card", "{}"), "r1", "turn").succeeded)
+        traces.put(org.json.JSONArray()
+            .put(JSONObject().put("event", "TP02").put("state", "Downstream"))
+            .put(JSONObject().put("event", "TP05").put("state", "Done")))
+        java.io.File("build/tool-preparation.json").apply {
+            parentFile.mkdirs()
+            writeText(JSONObject().put("traces", traces).toString())
+        }
     }
 
     @Test fun anInvalidSubmitReplyFailsForTheModelToCorrect() {

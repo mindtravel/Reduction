@@ -81,7 +81,11 @@ val verifyCodexRoles by tasks.registering(Exec::class) {
     group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
     commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/codex-roles.mjs"), codexRolesTrace.get().asFile.absolutePath)
 }
-tasks.named("check") { dependsOn(verifyCodexChoice, verifyCodexSubscription, verifyCodexRoles) }
+val verifyToolPreparation by tasks.registering(Exec::class) {
+    group = "verification"; dependsOn(tasks.test); workingDir(rootProject.projectDir)
+    commandLine("node", rootProject.file("dev/checks/app/desktop-superagent-host/tool-preparation.mjs"))
+}
+tasks.named("check") { dependsOn(verifyCodexChoice, verifyCodexSubscription, verifyCodexRoles, verifyToolPreparation) }
 
 tasks.processResources {
     filePermissions { unix("rw-r--r--") }

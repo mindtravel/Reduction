@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
@@ -118,6 +119,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Real PersonalStore, runtime SQLite, native card/file tools and model request bridge. */
 class DesktopSuperAgentWorkspaceHostTest {
@@ -129,6 +131,13 @@ class DesktopSuperAgentWorkspaceHostTest {
     private val emptyTools=object:HarnessTools {
         override fun declarations()=emptyList<ToolSpec>()
         override fun execute(call:ToolCall,executionId:String,requestId:String)=error("No fixture core tool")
+    }
+    private class AcceptRoute(private val triggerId: String) : HarnessTools {
+        override fun declarations() = listOf(ToolSpec("orchestrator_route", "Accept a trigger", emptyList()))
+        override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult =
+            HarnessToolResult(JSONObject().put("results", JSONArray().put(JSONObject()
+                .put("trigger_id", triggerId).put("kind", "accept").put("decision", "accept")
+                .put("ticket", JSONObject().put("ticket_id", "ticket")))).toString(), true)
     }
     private inner class Fixture(val name:String="one", val beta:Boolean=false, val userWritable:Boolean=true):AutoCloseable {
         val root=folder.newFolder(name)
@@ -163,6 +172,8 @@ class DesktopSuperAgentWorkspaceHostTest {
         var modelGateway: ChatGateway? = null
         var enableJobs = false
         var enableSubagents = false
+        var attachmentCapture: WorkspaceAttachmentCapture? = null
+        var orchestrationTool: HarnessTools = emptyTools
         lateinit var openedHost: DesktopSuperAgentWorkspaceHost
         val reference=AssistantMessageRef(source.libraryId.value,DesktopSuperAgentWorkspaceHost.CONVERSATION,"user-message")
         init { source.transaction { put(PersonalMessage(MessageId(reference.messageId),"user","Research original",123456)) } }
@@ -202,7 +213,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                         onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
                     } },
                     ingress = trusted,
-                    attachments = WorkspaceChatAttachments(source),
+                    attachments = attachmentCapture ?: WorkspaceChatAttachments(source),
                     onOpen = {},
                     prompt = { runtime, info -> rolePrompt(runtime, info) },
                 ),
@@ -234,7 +245,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                     enableSubagents = enableSubagents,
                 ),
                 tools = WorkspaceHostTools(
-                    orchestration = { _, _, _, _ -> emptyTools },
+                    orchestration = { _, _, _, _ -> orchestrationTool },
                 ),
             )
         }
@@ -1256,6 +1267,92 @@ class DesktopSuperAgentWorkspaceHostTest {
             snapshotEvidence("external-execution-root",JSONObject().put("logical",logical).put("actual",actual.path).put("shell",JSONObject(result.text)))
         }
     }
+    private fun seedTextMessages(h: Fixture, runtime: WorkspaceRuntime, count: Int): List<String> =
+        (1..count).map { index ->
+            val id = "plain-$index"
+            val at = 1_000_000L + index
+            h.source.transaction { put(PersonalMessage(MessageId(id), "user", "plain-$index", at)) }
+            val reference = AssistantMessageRef(h.source.libraryId.value,
+                DesktopSuperAgentWorkspaceHost.CONVERSATION, id)
+            h.submit(runtime, reference, "brief-$index").triggerId
+        }
+
+    @Test fun pureTextDeclarationsDoNotCaptureOriginalsForTwoOrFiftySources() {
+        for (rows in listOf(2, 50)) Fixture("plain-sources-$rows").use { h ->
+            val captured = AtomicInteger()
+            h.attachmentCapture = WorkspaceAttachmentCapture { origin, objects, check ->
+                captured.incrementAndGet()
+                WorkspaceChatAttachments(h.source).capture(origin, objects, check)
+            }
+            val runtime = h.open()
+            val triggers = seedTextMessages(h, runtime, rows)
+            val tools = h.openedHost.modelHost(runtime).tools(h.main(runtime), CancelSignal())
+            assertTrue(tools.declarations().any { it.name == "read" })
+            assertEquals("rows=$rows", 0, captured.get())
+            for (id in triggers) assertNull("rows=$rows trigger=$id", runtime.store.get("native-material:$id"))
+            assertFalse("rows=$rows", File(runtime.config.stateDirectory, "originals").exists())
+        }
+    }
+
+    @Test fun unknownMissingOrBrokenManifestIsNeverTreatedAsEmpty() {
+        Fixture().use { h ->
+            val runtime = h.open()
+            val received = h.submit(runtime)
+            val trigger = requireNotNull(runtime.store.triggers.get(received.triggerId))
+            val tools = h.openedHost.modelHost(runtime).tools(h.main(runtime), CancelSignal())
+            val cases = listOf(
+                trigger.meta.toMutableMap().apply { remove("attachments") },
+                trigger.meta.toMutableMap().apply { put("attachments", "broken") },
+                trigger.meta.toMutableMap().apply { put("attachments", listOf("broken")) },
+                trigger.meta.toMutableMap().apply { put("attachments", listOf(linkedMapOf("id" to "x"))) },
+            )
+            for (meta in cases) {
+                runtime.store.triggers.save(trigger.copy(meta = meta))
+                assertThrows(RuntimeException::class.java) { tools.declarations() }
+            }
+            runtime.store.triggers.save(trigger)
+            h.source.transaction { deleteMessage(MessageId(h.reference.messageId)) }
+            runtime.store.triggers.save(trigger.copy(meta = trigger.meta.toMutableMap().apply { remove("attachments") }))
+            assertThrows(RuntimeException::class.java) { tools.declarations() }
+        }
+    }
+
+    @Test fun pureTextHandoffKeepsRestorableEvidenceAfterChatClear() {
+        Fixture().use { h ->
+            val runtime = h.open()
+            val received = h.submit(runtime)
+            h.orchestrationTool = AcceptRoute(received.triggerId)
+            val main = h.openedHost.modelHost(runtime).tools(h.main(runtime), CancelSignal())
+            val decision = JSONObject().put("trigger_id", received.triggerId).put("kind", "accept")
+                .put("title", "Plain task").put("worktree_name", "ticket").put("acknowledgement", "好")
+            val result = main.execute(ToolCall("route", "orchestrator_route",
+                JSONObject().put("decisions", JSONArray().put(decision)).toString()), "route-execution", "route-request")
+            assertTrue(result.text, result.succeeded)
+            val saved = runtime.store.get("native-material:${received.triggerId}") as? JSONObject
+            assertNotNull("handoff must leave frozen evidence", saved)
+            assertEquals(0, saved!!.getJSONArray("chatAttachments").length())
+            assertFalse("empty material must not create the originals directory",
+                File(runtime.config.stateDirectory, "originals").exists())
+
+            h.source.transaction { deleteMessage(MessageId(h.reference.messageId)) }
+            assertNull(h.source.transaction { message(MessageId(h.reference.messageId)) })
+            val worker = h.worker(runtime)
+            runtime.command {
+                runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(
+                    origin = Origin(received.triggerId, listOf(received.triggerId))))
+            }.get(5, TimeUnit.SECONDS)
+            assertTrue(h.openedHost.modelHost(runtime).tools(worker, CancelSignal()).declarations().isNotEmpty())
+            trace("frozen-empty-handoff", listOf("FM06" to "Handoff", "FM07" to "Ready"),
+                JSONObject().put("handoffSnapshotSaved", true).put("sourceMissing", true)
+                    .put("workerRestored", true).put("chatAttachmentsEmpty", true))
+
+            runtime.store.set("native-material:${received.triggerId}", JSONObject(saved.toString()).put("messageId", "other"))
+            assertThrows(RuntimeException::class.java) {
+                h.openedHost.modelHost(runtime).tools(worker, CancelSignal()).declarations()
+            }
+        }
+    }
+
     @Test fun frozenChatMaterialRemainsUsableAfterItsOriginalMessageIsCleared() {
         Fixture().use { h->
             val bytes="Previously frozen attachment".toByteArray()
