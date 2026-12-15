@@ -49,9 +49,11 @@ class CardReadToolsTest {
             assertTrue(candidate.has("purpose") && candidate.has("updatedAt"))
         }
         assertFalse(search.text.contains("FIRST_BODY") || search.text.contains("SECOND_BODY") || search.text.contains(unrelated))
+        assertFalse(search.text.contains("#card="))
         val selected = read(second)
         assertEquals("found", selected.getString("status"))
         assertEquals(second, selected.getJSONObject("card").getString("id"))
+        assertFalse(selected.toString().contains("#card="))
         assertEquals("SECOND_BODY", selected.getString("text"))
         assertEquals(com.mindtravel.reduction.plugin.standard.cards.format.CardComponents.revision("SECOND_BODY"), selected.getString("revision"))
         assertTrue(selected.getString("sha256").matches(Regex("[a-f0-9]{64}")))
