@@ -205,6 +205,7 @@ const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/sta
 let preview, page, scene, pending, machine, trace, voiceDiagram, voiceTrace = [];
 const traces = [];
 const voiceTraces = [];
+const mergedTraces = [];
 
 function voiceObserve(event, state) {
   voiceTrace.push({event, state});
@@ -282,6 +283,30 @@ async function waitSubmissions(count) {
   await page.waitForFunction(expected => window.sendFixture.submissions.length >= expected, {timeout: 15000}, count);
 }
 
+async function sendWhileBusy(first, second) {
+  await send(first);
+  await waitSubmissions(1);
+  await page.waitForSelector('.msg-row.assistant');
+  assert.equal(await busy(), true);
+  await page.evaluate(() => { window.sendFixture.autoBegin = false; });
+  await page.click(input);
+  await page.keyboard.sendCharacter(second);
+  await page.keyboard.press('Enter');
+  await waitSubmissions(2);
+  await page.waitForSelector('.msg-row.user [data-received]');
+}
+
+function persistMergedAndNotify() {
+  return page.evaluate(() => {
+    const key = 'fixture.sendHistory';
+    const lines = JSON.parse(localStorage.getItem(key));
+    const merged = {...lines.at(-1), merged: true};
+    lines[lines.length - 1] = merged;
+    localStorage.setItem(key, JSON.stringify(lines));
+    window.Native.onMessageMerged(merged.id, merged.content);
+  });
+}
+
 async function send(text, click = false) {
   await page.click(input);
   if (text) await replace(text);
@@ -319,7 +344,9 @@ try {
   const diagram = await readDocumentedMachine(spec, {section: '发送状态图', labels: sendLabels});
   machine = diagram.machine;
   const mergedDiagram = await readDocumentedMachine(spec, {section: '连说两句时的并入标记', labels: {
-    CH01: '这一轮处理中再发一句', CH02: '宿主确认并入当前轮', CH03: '未并入，正常排队',
+    CH01: '这一轮处理中再发一句', CH06: '投递结果待核', CH07: '读回收件箱已持有原投递编号',
+    CH08: '读回已落库，只恢复唤醒', CH03: '未并入，正常排队', CH09: '存储暂不可读，保留可重试',
+    CH02: '宿主确认并入当前轮', CH10: '本轮答复未读取第二句，第二句单独排队',
     CH04: '这一轮的回复出现', CH05: '刷新对话记录'
   }});
   voiceDiagram = await readDocumentedMachine(spec, {section: '语音本人消息的独立回显', labels: voiceLabels});
@@ -413,24 +440,10 @@ try {
   scene.steps.push({step: 'queued send shown and kept', rows: await rows()});
 
   await scenario('merged-second-message-shows-persisted-marker');
-  await send('第一句');
-  await waitSubmissions(1);
-  await page.waitForSelector('.msg-row.assistant');
-  assert.equal(await busy(), true);
-  await page.evaluate(() => { window.sendFixture.autoBegin = false; });
-  await page.click(input);
-  await page.keyboard.sendCharacter('第二句');
-  await page.keyboard.press('Enter');
-  await waitSubmissions(2);
-  await page.waitForSelector('.msg-row.user [data-received]');
-  await page.evaluate(() => {
-    const key = 'fixture.sendHistory';
-    const lines = JSON.parse(localStorage.getItem(key));
-    const merged = {...lines.at(-1), merged: true};
-    lines[lines.length - 1] = merged;
-    localStorage.setItem(key, JSON.stringify(lines));
-    window.Native.onMessageMerged(merged.id, merged.content);
-  });
+  await sendWhileBusy('第一句', '第二句');
+  assert.equal(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0,
+    pending + ': delivered but unread message keeps only the received receipt');
+  await persistMergedAndNotify();
   await page.waitForFunction(() => document.querySelectorAll('.msg-row.user').length === 2 &&
     document.querySelectorAll('.msg-row.user')[1].querySelector('[data-merged]')?.textContent === '已并入正在处理的这一轮');
   assert.equal(await page.$$eval('.msg-row.user', nodes => nodes[0].querySelectorAll('[data-merged]').length), 0);
@@ -441,10 +454,12 @@ try {
     return {tag: node.tagName, color: node.style.color, background: node.style.backgroundColor};
   });
   assert.deepEqual(markerStyle, {tag: 'SMALL', color: 'var(--muted)', background: ''});
-  mergedDiagram.machine.verifyTrace([
-    {event: 'CH01', state: 'Sending'}, {event: 'CH02', state: 'Merged'},
-    {event: 'CH04', state: 'Replied'}, {event: 'CH05', state: 'Replied'}
-  ]);
+  const persistedTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH07', state: 'Delivered'},
+    {event: 'CH02', state: 'Merged'}, {event: 'CH04', state: 'Replied'}, {event: 'CH05', state: 'Replied'}
+  ];
+  mergedDiagram.machine.verifyTrace(persistedTrace);
+  mergedTraces.push(persistedTrace);
   const markerText = () => page.$$eval('.msg-row.user', nodes =>
     nodes.at(-1).querySelector('[data-merged]')?.textContent ?? null);
   await page.evaluate(() => window.sendFixture.finish('turn-1'));
@@ -459,6 +474,64 @@ try {
   assert.equal(await markerText(), '已并入正在处理的这一轮');
   assert.deepEqual(page.previewErrors, []);
   scene.steps.push({step: 'merged marker kept in live page, after reply and after reload', rows: await rows()});
+
+  await scenario('stored-after-ambiguous-delivery-merges-only-when-read');
+  await sendWhileBusy('第一句', '第二句');
+  const ambiguousTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH06', state: 'Verifying'}, {event: 'CH08', state: 'Delivered'}
+  ];
+  mergedDiagram.machine.verifyTrace(ambiguousTrace);
+  assert.equal(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  await persistMergedAndNotify();
+  await page.waitForSelector('.msg-row.user [data-merged]');
+  ambiguousTrace.push({event: 'CH02', state: 'Merged'});
+  mergedDiagram.machine.verifyTrace(ambiguousTrace);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  ambiguousTrace.push({event: 'CH04', state: 'Replied'});
+  mergedDiagram.machine.verifyTrace(ambiguousTrace);
+  mergedTraces.push(ambiguousTrace);
+  assert.equal(await page.$$eval('.msg-row.assistant', nodes => nodes.length), 1);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'stored delivery marks merged only when the answer reads it', rows: await rows()});
+
+  await scenario('unread-delivery-answers-separately-without-merge');
+  await sendWhileBusy('第一句', '第二句');
+  const unreadTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH07', state: 'Delivered'}, {event: 'CH10', state: 'Busy'}
+  ];
+  mergedDiagram.machine.verifyTrace(unreadTrace);
+  mergedTraces.push(unreadTrace);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  await delay(100);
+  assert.deepEqual(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  assert.equal(await page.$$eval('.msg-row.assistant', nodes => nodes.length), 1);
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant').length === 2);
+  await page.evaluate(() => window.sendFixture.finish('turn-2'));
+  assert.deepEqual(await page.$$eval('.msg-row.user', nodes =>
+    nodes.map(node => node.querySelector('[data-merged]')?.textContent ?? null)), [null, null]);
+  assert.deepEqual(await rows(), ['第一句', '第二句']);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'unread second message gets its own reply without a merged marker', rows: await rows()});
+
+  await scenario('unverified-delivery-stays-retryable-then-queues');
+  await sendWhileBusy('第一句', '第二句');
+  const retryTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH06', state: 'Verifying'},
+    {event: 'CH09', state: 'Verifying'}, {event: 'CH03', state: 'Busy'}
+  ];
+  mergedDiagram.machine.verifyTrace(retryTrace);
+  mergedTraces.push(retryTrace);
+  assert.equal(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  await delay(100);
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant').length === 2);
+  await page.evaluate(() => window.sendFixture.finish('turn-2'));
+  assert.deepEqual(await rows(), ['第一句', '第二句']);
+  assert.deepEqual(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'unverified delivery keeps retryable state then queues without merge', rows: await rows()});
 
   await scenario('rejected-send-leaves-no-message', {autoBegin: false, blockMs: 2000});
   await page.evaluate(() => { window.sendFixture.reject = true; });
@@ -1222,9 +1295,13 @@ try {
   report.covered = machine.verifyCoverage(traces);
   finishVoiceTrace();
   report.voiceCovered = voiceDiagram.machine.verifyCoverage(voiceTraces).sort();
+  report.mergedCovered = mergedDiagram.machine.verifyCoverage(mergedTraces).sort();
   assert.throws(() => voiceDiagram.machine.verifyTrace([{event: 'VM01', state: 'Accepted'}]),
     error => /VM01/.test(error.message));
   report.voiceNegativeControl = 'VM01 with wrong observed state is rejected';
+  assert.throws(() => mergedDiagram.machine.verifyTrace([{event: 'CH01', state: 'Merged'}]),
+    error => /CH01/.test(error.message));
+  report.mergedNegativeControl = 'CH01 with wrong observed state is rejected';
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';

@@ -16,8 +16,12 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.TicketEnd
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantMessageRef
@@ -45,6 +49,7 @@ import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.TestWorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.TestSettingsGateway
@@ -344,6 +349,53 @@ class BetaDispatchIntegrationTest {
         }
     }
 
+    private class ScriptedSessions(private val masterId: String) : WorkerSessions {
+        var listener: NativeSessionListener? = null
+        val prompted = CopyOnWriteArrayList<Pair<String, String>>()
+        val deliveries = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val resumes = CopyOnWriteArrayList<String>()
+        @Volatile var promptFailure: Throwable? = null
+        @Volatile var holdsFailure: Throwable? = null
+        @Volatile var resumeFailure: Throwable? = null
+        @Volatile var storeOnPrompt = true
+        @Volatile var holdsCheck: ((String) -> Boolean)? = null
+        @Volatile var existsResult = true
+        @Volatile var runningResult = true
+
+        override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
+                            authorize: () -> Unit, accepted: () -> Unit): java.util.concurrent.CompletionStage<Unit> {
+            prompted += requestId to text
+            if (storeOnPrompt) deliveries += promptedId(requestId)
+            promptFailure?.let { return CompletableFuture.failedFuture(it) }
+            accepted()
+            return CompletableFuture.completedFuture(Unit)
+        }
+
+        override fun subscribe(listener: NativeSessionListener): AutoCloseable {
+            this.listener = listener
+            return AutoCloseable { if (this.listener === listener) this.listener = null }
+        }
+
+        override fun ensure(info: SessionInfo): java.util.concurrent.CompletionStage<Unit> = CompletableFuture.completedFuture(Unit)
+        override fun holds(sessionId: String, requestId: String): java.util.concurrent.CompletionStage<Boolean> {
+            holdsFailure?.let { return CompletableFuture.failedFuture(it) }
+            val deliveryId = promptedId(requestId)
+            return CompletableFuture.completedFuture(holdsCheck?.invoke(deliveryId) ?: (deliveryId in deliveries))
+        }
+        override fun promptedId(requestId: String): String = "dsh-superagent:test:" + requestId
+        override fun removePending(sessionId: String, messageId: String): java.util.concurrent.CompletionStage<Unit> = CompletableFuture.completedFuture(Unit)
+        override fun exists(sessionId: String): Boolean = existsResult
+        override fun running(sessionId: String): Boolean = runningResult
+        override fun cancel(sessionId: String, keepInbox: Boolean) {}
+        override fun whenIdle(sessionId: String): java.util.concurrent.CompletionStage<Unit> = CompletableFuture.completedFuture(Unit)
+        override fun lastAssistantText(sessionId: String): String = ""
+        override fun resume(sessionId: String): java.util.concurrent.CompletionStage<Unit> {
+            resumes += sessionId
+            resumeFailure?.let { return CompletableFuture.failedFuture(it) }
+            return CompletableFuture.completedFuture(Unit)
+        }
+    }
+
     internal inner class Fixture(val name: String, authorized: Boolean = true, writable: Boolean = true,
                                 directories: List<AgentDirectory>? = null,
         private val nativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> }) : AutoCloseable {
@@ -409,6 +461,26 @@ class BetaDispatchIntegrationTest {
         }
 
         fun runtime(): WorkspaceRuntime = owner.runtimeFor(DesktopBetaWorkspace.ID)
+
+        fun awaitReady() { runtime().ready.get(10, TimeUnit.SECONDS) }
+
+        fun origin(messageId: String) = DispatchOrigin(messageId, System.currentTimeMillis(),
+            libraryId = store.libraryId.value, conversationId = ASSISTANT_MAIN_CONVERSATION)
+
+        fun engineWith(sessions: WorkerSessions): BetaConversationEngine {
+            val relay = BetaConversationRelay(conversation = { error("no conversation in this delivery test") })
+            return BetaConversationEngine(relay = relay) {
+                val runtime = runtime()
+                relay.attach(runtime.masterId, sessions, runtime.inbox, runtime.lifetime)
+                BetaConversationRuntime(runtime.masterId, sessions, runtime, workspaces = owner.masterWorkspaces())
+            }
+        }
+
+        fun storedEntries(): List<HistoryRepository.Entry> {
+            var entries: List<HistoryRepository.Entry> = emptyList()
+            HistoryRepository(store, File(data, "context-reopen")) { null }.load { entries = it.entries }
+            return entries
+        }
 
         fun agentConfiguration() = owner.agentConfiguration()
         fun saveRoleModels(request: JSONObject) = owner.saveRoleModels(request)
@@ -1439,7 +1511,7 @@ class BetaDispatchIntegrationTest {
         fixture("read-card-links").use { h ->
             val names = listOf("验收/甲", "验收/乙")
             val ids = names.map(h::createCard)
-            h.gateway.masterTurn = { request, onEvent ->
+            h.gateway.masterTurn = master@{ request, onEvent ->
                 val prompt = runCatching {
                     JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty())
                 }.getOrNull()
@@ -1494,7 +1566,7 @@ class BetaDispatchIntegrationTest {
             var reads = 0
             h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "已整理")
                 .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", name)))
-            h.gateway.masterTurn = { request, onEvent ->
+            h.gateway.masterTurn = master@{ request, onEvent ->
                 val prompt = runCatching {
                     JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty())
                 }.getOrNull()
@@ -1954,6 +2026,284 @@ class BetaDispatchIntegrationTest {
                     .put("queued", queued.any { it.optString("change") == name })
                     .put("nextRequest", parsed.any { it.optString("change") == name }) }
             File("build/ticket-changes.json").apply { parentFile.mkdirs() }.writeText(JSONObject().put("changes", JSONArray(changes)).toString())
+        }
+    }
+
+    private fun emitReply(onEvent: (ChatStreamEvent) -> Unit, summary: String, spoken: String = summary) {
+        onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "submit_reply",
+            StructuredReply(summary, spoken).toJson().toString()))
+    }
+
+    private fun promptOf(request: ChatRequest): JSONObject? =
+        runCatching { JSONObject(request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()) }.getOrNull()
+
+    @Test fun queuedSecondMessageAfterLastRequestAnswersSeparatelyWithoutMergedMark() {
+        fixture("queued-after-last").use { h ->
+            val firstSeen = CompletableFuture<Unit>()
+            val releaseFirst = CompletableFuture<Unit>()
+            val requestTexts = CopyOnWriteArrayList<String>()
+            h.gateway.masterTurn = master@{ request, onEvent ->
+                val prompt = promptOf(request) ?: return@master false
+                if (prompt.optString("kind") != "message") return@master false
+                val text = prompt.optString("text")
+                requestTexts += text
+                when (text) {
+                    "第一句" -> {
+                        firstSeen.complete(Unit)
+                        releaseFirst.get(15, TimeUnit.SECONDS)
+                        emitReply(onEvent, "第一句的答复。")
+                        true
+                    }
+                    "第二句" -> { emitReply(onEvent, "第二句的答复。"); true }
+                    else -> false
+                }
+            }
+            h.submit("第一句")
+            firstSeen.get(15, TimeUnit.SECONDS)
+            h.submit("第二句")
+            val runtime = h.runtime()
+            h.await("second message reached the running turn inbox") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.nextStep)
+                    .any { it.message().optString("content").contains("\"text\":\"第二句\"") }
+            }
+            releaseFirst.complete(Unit)
+            h.await("two separate answers") { h.assistantRows().size == 2 }
+            assertEquals(listOf("第一句", "第二句"), requestTexts.toList())
+            assertEquals("第一句的答复。", h.assistantRows().first().getString("content"))
+            assertEquals("第二句的答复。", h.assistantRows().last().getString("content"))
+            val second = h.rows().single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+            assertFalse("unread second message must not be marked merged", second.optBoolean("merged", false))
+            assertEquals(0, h.tickets().size)
+            assertFalse(h.storedEntries().single { it.id == second.getString("id") }.merged)
+        }
+    }
+
+    @Test fun queuedSecondMessageReadAfterToolCallMarksMergedOnceWithCardAttribution() {
+        fixture("queued-after-tool").use { h ->
+            val cardName = "工程/合并卡"
+            val cardId = h.createCard(cardName)
+            val firstSeen = CompletableFuture<Unit>()
+            val releaseFirst = CompletableFuture<Unit>()
+            val requestTexts = CopyOnWriteArrayList<String>()
+            val lastTurnUsers = java.util.concurrent.atomic.AtomicReference<List<String>>(emptyList())
+            h.gateway.masterTurn = master@{ request, onEvent ->
+                val prompt = promptOf(request) ?: return@master false
+                if (prompt.optString("kind") != "message") return@master false
+                val text = prompt.optString("text")
+                requestTexts += text
+                if (request.messages.none { it.role == Role.TOOL }) {
+                    firstSeen.complete(Unit)
+                    releaseFirst.get(15, TimeUnit.SECONDS)
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "read_card",
+                        JSONObject().put("card_ref", cardId).toString()))
+                    true
+                } else {
+                    lastTurnUsers.set(request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty() })
+                    emitReply(onEvent, "一起答完了。")
+                    true
+                }
+            }
+            h.submit("第一句")
+            firstSeen.get(15, TimeUnit.SECONDS)
+            h.submit("第二句")
+            val runtime = h.runtime()
+            h.await("second message reached the running turn inbox") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.nextStep)
+                    .any { it.message().optString("content").contains("\"text\":\"第二句\"") }
+            }
+            releaseFirst.complete(Unit)
+            h.await("one combined reply") { h.assistantRows().size == 1 }
+            h.await("second message marked merged") {
+                h.rows().any { it.getString("role") == "user" && it.getString("content") == "第二句" && it.optBoolean("merged", false) }
+            }
+            assertEquals(listOf("第一句", "第二句"), requestTexts.toList())
+            assertTrue("the second request must contain both messages",
+                lastTurnUsers.get().any { it.contains("第二句") } && lastTurnUsers.get().any { it.contains("第一句") })
+            val second = h.rows().single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+            assertTrue(second.optBoolean("merged"))
+            val reply = h.assistantRows().single()
+            assertEquals("一起答完了。", reply.getString("content"))
+            val cards = reply.getJSONArray("cards")
+            assertEquals(1, cards.length())
+            assertEquals(cardName, cards.getJSONObject(0).getString("title"))
+            assertEquals("#card=$cardId", cards.getJSONObject(0).getString("href"))
+            assertEquals(0, h.tickets().size)
+            assertTrue(h.storedEntries().single { it.id == second.getString("id") }.merged)
+            h.conversation.reloadPersonalMessages()
+            assertTrue(h.rows().single { it.getString("id") == second.getString("id") }.optBoolean("merged", false))
+            assertEquals(1, h.assistantRows().size)
+        }
+    }
+
+    @Test fun queuedSecondMessageAfterReplyPreparedDeliversFirstReplyThenAnswersSeparately() {
+        fixture("queued-after-prepared").use { h ->
+            val prepared = CompletableFuture<Unit>()
+            val release = CompletableFuture<Unit>()
+            val requestTexts = CopyOnWriteArrayList<String>()
+            h.gateway.masterTurn = master@{ request, onEvent ->
+                val prompt = promptOf(request) ?: return@master false
+                if (prompt.optString("kind") != "message") return@master false
+                val text = prompt.optString("text")
+                requestTexts += text
+                when (text) {
+                    "第一句" -> {
+                        emitReply(onEvent, "第一句先答。")
+                        prepared.complete(Unit)
+                        release.get(15, TimeUnit.SECONDS)
+                        true
+                    }
+                    "第二句" -> { emitReply(onEvent, "第二句随后答。"); true }
+                    else -> false
+                }
+            }
+            h.submit("第一句")
+            prepared.get(15, TimeUnit.SECONDS)
+            h.submit("第二句")
+            val runtime = h.runtime()
+            h.await("second message delivered before the first turn closed") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.nextStep)
+                    .any { it.message().optString("content").contains("\"text\":\"第二句\"") }
+            }
+            release.complete(Unit)
+            h.await("two separate answers") { h.assistantRows().size == 2 }
+            assertEquals(listOf("第一句", "第二句"), requestTexts.toList())
+            assertEquals("第一句先答。", h.assistantRows().first().getString("content"))
+            assertEquals("第二句随后答。", h.assistantRows().last().getString("content"))
+            val second = h.rows().single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+            assertFalse(second.optBoolean("merged", false))
+            assertEquals(0, h.tickets().size)
+        }
+    }
+
+    @Test fun queuedSecondMessageReadInFirstStepIsConfirmedFromTheAnswerInputSet() {
+        fixture("queued-first-read").use { h ->
+            h.awaitReady()
+            val sessions = ScriptedSessions(h.runtime().masterId)
+            val engine = h.engineWith(sessions)
+            val deliveryId = sessions.promptedId("chat:b-first")
+            var joined = 0
+            assertTrue(engine.queued(h.origin("a-first"), h.origin("b-first"), "第二句", emptyList()) { joined++ })
+            assertEquals(1, sessions.prompted.size)
+            assertEquals("chat:b-first", sessions.prompted.single().first)
+            assertEquals(0, joined)
+            sessions.listener!!.inputsRead(h.runtime().masterId, listOf("dsh-superagent:test:chat:a-first", deliveryId))
+            sessions.listener!!.output(h.runtime().masterId, StructuredReply("一起。", "一起。").toJson().toString())
+            assertEquals(1, joined)
+            assertEquals(0, h.tickets().size)
+        }
+    }
+
+    @Test fun queuedDeliveryFailureReadsBackOriginalIdWithoutResendOrMerge() {
+        fixture("queued-failure").use { h ->
+            h.awaitReady()
+            val sessions = ScriptedSessions(h.runtime().masterId).apply {
+                storeOnPrompt = false
+                promptFailure = IllegalStateException("投递失败")
+            }
+            val engine = h.engineWith(sessions)
+            var joined = 0
+            val accepted = engine.queued(h.origin("a-fail"), h.origin("b-fail"), "第二句", emptyList()) { joined++ }
+            assertFalse("a failed delivery is not accepted into the turn", accepted)
+            assertEquals(1, sessions.prompted.size)
+            assertEquals("chat:b-fail", sessions.prompted.single().first)
+            assertEquals(0, sessions.resumes.size)
+            assertEquals(0, joined)
+            assertEquals(0, h.tickets().size)
+            assertNotNull("the trigger was recorded once before delivery", h.runtime().store.triggers.get(triggerOf(h, "b-fail")))
+        }
+    }
+
+    @Test fun queuedDeliveryStoredButWakeFailedOnlyRestoresWakeAndMarksWhenRead() {
+        fixture("queued-wake-failure").use { h ->
+            h.awaitReady()
+            val sessions = ScriptedSessions(h.runtime().masterId).apply {
+                storeOnPrompt = true
+                promptFailure = IllegalStateException("唤醒失败")
+            }
+            val engine = h.engineWith(sessions)
+            val deliveryId = sessions.promptedId("chat:b-wake")
+            var joined = 0
+            assertTrue(engine.queued(h.origin("a-wake"), h.origin("b-wake"), "第二句", emptyList()) { joined++ })
+            assertEquals(1, sessions.prompted.size)
+            assertEquals(1, sessions.resumes.size)
+            assertEquals(0, joined)
+            sessions.listener!!.inputsRead(h.runtime().masterId, listOf("dsh-superagent:test:chat:a-wake"))
+            sessions.listener!!.output(h.runtime().masterId, StructuredReply("第一句单独答。", "第一句单独答。").toJson().toString())
+            assertEquals("an answer without the second message must not mark it", 0, joined)
+            sessions.listener!!.idle(h.runtime().masterId, false)
+            sessions.listener!!.inputsRead(h.runtime().masterId, listOf(deliveryId))
+            sessions.listener!!.output(h.runtime().masterId, StructuredReply("第二句随后答。", "第二句随后答。").toJson().toString())
+            assertEquals("a later separate answer must not confirm the cleared join", 0, joined)
+        }
+    }
+
+    @Test fun queuedDeliveryStorageUnreadableKeepsRetryableWithoutBlindResend() {
+        fixture("queued-unreadable").use { h ->
+            h.awaitReady()
+            val sessions = ScriptedSessions(h.runtime().masterId).apply {
+                storeOnPrompt = false
+                promptFailure = IllegalStateException("投递失败")
+                holdsFailure = IllegalStateException("存储不可读")
+            }
+            val engine = h.engineWith(sessions)
+            var joined = 0
+            val accepted = engine.queued(h.origin("a-unreadable"), h.origin("b-unreadable"), "第二句", emptyList()) { joined++ }
+            assertTrue("an unverified delivery must stay pending instead of resending", accepted)
+            assertEquals(1, sessions.prompted.size)
+            assertEquals(0, sessions.resumes.size)
+            assertEquals(0, joined)
+            assertEquals(0, h.tickets().size)
+        }
+    }
+
+    @Test fun queuedSecondMessageFromAnotherLibraryOrConversationIsNotDelivered() {
+        fixture("queued-other-library").use { h ->
+            h.awaitReady()
+            val sessions = ScriptedSessions(h.runtime().masterId)
+            val engine = h.engineWith(sessions)
+            var joined = 0
+            val previous = h.origin("a-other")
+            val otherLibrary = previous.copy(libraryId = "another-library")
+            val otherConversation = previous.copy(conversationId = "another-conversation")
+            assertFalse(engine.queued(previous, otherLibrary, "第二句", emptyList()) { joined++ })
+            assertFalse(engine.queued(previous, otherConversation, "第二句", emptyList()) { joined++ })
+            assertEquals(0, sessions.prompted.size)
+            assertEquals(0, joined)
+        }
+    }
+
+    @Test fun cancelingWhileSecondMessageIsDeliveredLeavesItUnmarked() {
+        fixture("queued-cancel").use { h ->
+            val firstSeen = CompletableFuture<Unit>()
+            val release = CompletableFuture<Unit>()
+            h.gateway.masterTurn = master@{ request, onEvent ->
+                val prompt = promptOf(request) ?: return@master false
+                if (prompt.optString("kind") != "message") return@master false
+                if (prompt.optString("text") == "第一句") {
+                    firstSeen.complete(Unit)
+                    release.get(15, TimeUnit.SECONDS)
+                    emitReply(onEvent, "取消前的回答。")
+                    true
+                } else {
+                    emitReply(onEvent, "取消后的回答。")
+                    true
+                }
+            }
+            h.submit("第一句")
+            firstSeen.get(15, TimeUnit.SECONDS)
+            h.submit("第二句")
+            val runtime = h.runtime()
+            h.await("second message reached the running turn inbox") {
+                runtime.inbox.messages(runtime.masterId, SessionBox.nextStep)
+                    .any { it.message().optString("content").contains("\"text\":\"第二句\"") }
+            }
+            assertTrue(h.conversation.interrupt())
+            release.complete(Unit)
+            h.await("chat idle after cancel", timeoutMs = 10_000) { !h.conversation.isBusy() }
+            val second = h.rows().single { it.getString("role") == "user" && it.getString("content") == "第二句" }
+            assertFalse("a canceled turn must not mark the queued message merged", second.optBoolean("merged", false))
+            assertTrue(h.assistantRows().isEmpty())
+            assertEquals(0, h.tickets().size)
         }
     }
 

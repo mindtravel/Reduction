@@ -1403,7 +1403,12 @@ class ConversationHistoryTest {
         val engine = object : ChatEngine {
             override fun queued(previous: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin,
                                 origin: com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin, text: String,
-                                images: List<com.mindtravel.reduction.runtime.api.model.ChatImage>): Boolean = text == "第二句"
+                                images: List<com.mindtravel.reduction.runtime.api.model.ChatImage>,
+                                onJoined: () -> Unit): Boolean {
+                if (text != "第二句") return false
+                onJoined()
+                return true
+            }
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
                 callbacks.onInitialInputAccepted()
                 firstStarted.countDown()

@@ -68,6 +68,7 @@ internal class BetaConversationRelay(
     private var inbox: SessionInbox? = null
     private var reportReply: (String) -> CardLinks.Reply = { CardLinks.Reply() }
     private val inputs = linkedSetOf<String>()
+    private val joins = LinkedHashMap<String, () -> Unit>()
     private val readCards = ArrayList<CardLinks.Link>()
     private val callNames = HashMap<String, String>()
     private var sessions: WorkerSessions? = null
@@ -106,20 +107,21 @@ internal class BetaConversationRelay(
             if (sessionId != masterId) return
             val turn = synchronized(lock) { turns.removeFirstOrNull() }
             val cause = takeCause()
-            val reply = if (cause != null) {
+            val taken = if (cause != null) {
                 clearCards()
-                CardLinks.Reply()
+                emptySet<String>() to CardLinks.Reply()
             } else takeReply()
+            finishJoins(taken.first)
             // The host's sentence stands in for the master's words in the same reply shape, so a
             // live turn accepts it exactly as a standing reply does.
             val content = cause?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
-            if (turn != null) { turn.claim(content, reply); return }
-            standing(sessionId, content, reply)
+            if (turn != null) { turn.claim(content, taken.second); return }
+            standing(sessionId, content, taken.second)
         }
 
         override fun error(sessionId: String, failure: Throwable) {
             if (sessionId != masterId) return
-            synchronized(lock) { readCards.clear(); callNames.clear() }
+            synchronized(lock) { readCards.clear(); callNames.clear(); joins.clear() }
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
             turn.fail(failure)
@@ -131,6 +133,7 @@ internal class BetaConversationRelay(
                 inputs.clear()
                 readCards.clear()
                 callNames.clear()
+                joins.clear()
             }
             val turn = synchronized(lock) { turns.removeFirstOrNull() } ?: return
             failPending(turn)
@@ -140,14 +143,33 @@ internal class BetaConversationRelay(
         }
     }
 
-    private fun takeReply(): CardLinks.Reply {
+    private fun takeReply(): Pair<Set<String>, CardLinks.Reply> {
         val (ids, resolve, reads) = synchronized(lock) {
             Triple(inputs.toList().also { inputs.clear() }, reportReply, readCards.toList().also { readCards.clear() })
         }
         val verified = ids.fold(CardLinks.Reply()) { acc, id ->
             runCatching { resolve(id) }.getOrNull()?.let { CardLinks.merge(acc, it) } ?: acc
         }
-        return CardLinks.merge(verified, CardLinks.Reply(cards = reads))
+        return ids.toSet() to CardLinks.merge(verified, CardLinks.Reply(cards = reads))
+    }
+
+    /** Registers the follow-up that may be answered by the running master turn. */
+    fun awaitJoin(deliveryId: String, onJoined: () -> Unit) {
+        synchronized(lock) { joins[deliveryId] = onJoined }
+    }
+
+    fun forgetJoin(deliveryId: String) {
+        synchronized(lock) { joins.remove(deliveryId) }
+    }
+
+    /** A join is confirmed only by the message id this answer actually read. */
+    private fun finishJoins(read: Set<String>) {
+        val confirmed = synchronized(lock) {
+            val callbacks = joins.filterKeys { it in read }.values.toList()
+            joins.clear()
+            callbacks
+        }
+        for (callback in confirmed) runCatching { callback() }
     }
 
     private fun clearCards() = synchronized(lock) { readCards.clear(); inputs.clear() }
@@ -165,6 +187,7 @@ internal class BetaConversationRelay(
             inputs.clear()
             readCards.clear()
             callNames.clear()
+            joins.clear()
             this.sessions = sessions
             subscription = sessions.subscribe(listener)
         }
@@ -185,6 +208,7 @@ internal class BetaConversationRelay(
             inputs.clear()
             readCards.clear()
             callNames.clear()
+            joins.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }
@@ -196,7 +220,7 @@ internal class BetaConversationRelay(
         Turn(sessionId, callbacks).also { synchronized(lock) { turns.addLast(it) } }
 
     fun cancelTurn(turn: Turn) {
-        synchronized(lock) { turns.remove(turn); readCards.clear() }
+        synchronized(lock) { turns.remove(turn); readCards.clear(); joins.clear() }
         failPending(turn)
         turn.fail(CancellationException("回复已取消"))
     }
@@ -330,6 +354,7 @@ internal class BetaConversationRelay(
             inputs.clear()
             readCards.clear()
             callNames.clear()
+            joins.clear()
             causes.clear()
             turns.toList().also { turns.clear() }
         }
