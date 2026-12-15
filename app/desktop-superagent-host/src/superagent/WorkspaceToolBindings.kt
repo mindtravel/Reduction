@@ -53,6 +53,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONArray
@@ -195,9 +196,11 @@ internal class WorkspaceToolBindings(
                 if (initial == null) triggers.singleOrNull()?.text.orEmpty()
                 else triggers.joinToString("\n") { it.text }.ifBlank { initial.title }
             }, checkCurrent = check)
+            val inputDirectory = receipts.inputDirectory(runtime,
+                initial?.let { workerSessionId(it.id) } ?: info.id)
             return SuperAgentWorkspaceTools(factory.create(ToolBinding(
                 project = binding.project, workspace = access, executionDirectory = execution,
-                stateDirectory = folder, materials = snapshot, signal = signal, grants = ::roleGrants,
+                stateDirectory = folder, inputDirectory = inputDirectory, materials = snapshot, signal = signal, grants = ::roleGrants,
                 ticketGrant = ::roleGrant, checkActive = check,
                 authorize = { name, _ -> if (!roleGrants().permitsTool(name)) throw ToolProblem("permission", "当前工作区未授权 $name") },
                 nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },

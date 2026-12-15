@@ -46,16 +46,26 @@ fun main() {
     // Each case gets its own profile, workspace and run directory; run them sequentially because
     // the live turns are memory-heavy and the dialogue prompt is process-global.
     val startedAll = System.nanoTime()
-    val results = if (key == null) cases.map { case ->
-        notRunResult(case.id).also { println("[${case.id}] liveAcceptance=not-run") }
-    } else cases.map { case ->
-        try {
-            runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true)
-        } catch (failure: Throwable) {
-            val check = (failure as? CaseFailure)?.check
-                ?: CheckFailure(FailureCategory.ENVIRONMENT, "运行异常：$failure")
-            println("[${case.id}] failed: ${check.message}")
-            caseResult(case.id, check)
+    // One suite directory is the shared config root, so every case's profile is below a protected
+    // application directory and no case can read another case's workspace.
+    val suite = if (key == null) null else Files.createTempDirectory("delivery-benchmark-").toFile()
+    val results = try {
+        if (key == null) cases.map { case ->
+            notRunResult(case.id).also { println("[${case.id}] liveAcceptance=not-run") }
+        } else cases.map { case ->
+            try {
+                runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, true, suite!!)
+            } catch (failure: Throwable) {
+                val check = (failure as? CaseFailure)?.check
+                    ?: CheckFailure(FailureCategory.ENVIRONMENT, "运行异常：$failure")
+                println("[${case.id}] failed: ${check.message}")
+                caseResult(case.id, check)
+            }
+        }
+    } finally {
+        if (suite != null) {
+            if (System.getProperty("deliveryBenchmarkKeepProfile").isNullOrBlank()) suite.deleteRecursively()
+            else println("[suite] kept profiles in $suite")
         }
     }
     try {
@@ -74,6 +84,13 @@ fun main() {
 }
 
 private fun property(name: String): String = requireNotNull(System.getProperty(name)) { "Missing $name" }
+
+/** A fresh case profile below the shared protected suite root, with this case's config files reset. */
+private fun prepareCaseRoot(suite: File, case: BenchmarkCase): File {
+    suite.listFiles()?.filter { it.name != "cases" }?.forEach { it.deleteRecursively() }
+    val cases = File(suite, "cases").apply { mkdirs() }
+    return File(cases, case.id).apply { mkdirs() }
+}
 
 /**
  * Writes a case's prompt draft into this run's own config as the user-edited assistant dialogue
@@ -105,9 +122,10 @@ private fun runCase(
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
+    suite: File,
 ): CaseResult {
     if (case.turns.isNotEmpty()) {
-        return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, configurePrompts)
+        return runConversationCase(case, projectRoot, runsRoot, runId, timeoutMinutes, turnTimeoutSeconds, key, casesRoot, configurePrompts, suite)
     }
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
@@ -115,11 +133,11 @@ private fun runCase(
     val attachment = case.attachment?.let { BenchmarkCases.attachmentText(projectRoot, case) }
     val workspaceSnapshot = case.workspace?.let { WorkspaceSnapshots.snapshot(projectRoot, it) }
     val project = case.workspace?.name?.takeIf(String::isNotBlank) ?: PROJECT
-    val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
+    val root = prepareCaseRoot(suite, case)
     // The case starts from a copy; the snapshot itself is only read.
     workspaceSnapshot?.let { WorkspaceSnapshots.copyInto(it, File(root, "workspace")) }
     println("[${case.id}] profile $root")
-    val chain = BenchmarkChain(root, project, template, key)
+    val chain = BenchmarkChain(root, project, template, key, configDirectory = suite)
     val snapshotFiles = workspaceSnapshot?.let { WorkspaceSnapshots.relativeFiles(it) }.orEmpty()
     try {
         WorkflowPolicy.useConfig(chain.config)
@@ -252,16 +270,17 @@ private fun runConversationCase(
     key: String,
     casesRoot: File,
     configurePrompts: Boolean,
+    suite: File,
 ): CaseResult {
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
-    val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
+    val root = prepareCaseRoot(suite, case)
     println("[${case.id}] profile $root")
     val directories = case.directories.takeIf { it.isNotEmpty() }?.map { spec ->
         val directory = File(root, "workspace-${spec.name}").apply { mkdirs() }
         AgentDirectory(directory.path, WorkspacePermission.fromWire(spec.access), projectId = spec.name)
     }
-    val chain = BenchmarkChain(root, PROJECT, template, key, directories)
+    val chain = BenchmarkChain(root, PROJECT, template, key, directories, configDirectory = suite)
     try {
         WorkflowPolicy.useConfig(chain.config)
         if (configurePrompts) installPrompts(chain.config, case, casesRoot)

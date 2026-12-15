@@ -131,6 +131,8 @@ public final class HostCommandContract {
         contract.runCase("prepare", contract::missingFolderIsRefusedBeforeTheCommand);
         contract.runCase("newEntries", contract::newFilesAndDirectories);
         contract.runCase("protected", contract::protectedApplicationDirectoryIsShielded);
+        contract.runCase("privateWhole", contract::newFileInWholePrivateRootStaysHidden);
+        contract.runCase("stableInput", contract::materialReferenceSurvivesTwoCommands);
         contract.runCase("capability", contract::existingCapabilityEntrySurvives);
         contract.runCase("ticket", contract::ticketShapedPathRuns);
         contract.runCase("selfCheck", contract::selfCheckFailureRefusesBeforeCommand);
@@ -726,6 +728,150 @@ public final class HostCommandContract {
             return;
         }
         pass("protected");
+    }
+
+    /**
+     * A whole application data directory stays hidden, including a file written after the task
+     * exists, while the task's own draft below it remains readable and writable.
+     */
+    private void newFileInWholePrivateRootStaysHidden() throws Exception {
+        Room room = room("private-whole");
+        File data = new File(room.base, "app-data");
+        File work = new File(data, "work");
+        File draft = new File(work, "ticket");
+        mkdirs(draft);
+        if (windows) {
+            reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(work, true)),
+                    List.of(data));
+        }
+        Files.writeString(new File(data, "after-task.txt").toPath(), "NEW-SECRET", StandardCharsets.UTF_8);
+        CancelSignal firstSignal = new CancelSignal();
+        try {
+            ToolExecution first = shell(room, firstSignal, draft, emptyWorkspaces(), Collections.emptyList(),
+                    List.of(data, room.state), draft)
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "printf own > own.txt; printf ready > ready").put("timeoutSeconds", 20).toString());
+            if (first.getStatus() != ToolExecution.Status.SUCCEEDED || !new File(draft, "own.txt").isFile()) {
+                fail("privateWhole", "the task draft below the private root failed: " + first.getText());
+                return;
+            }
+        } finally { firstSignal.cancel(); }
+        File secret = new File(data, "written-later.txt");
+        Files.writeString(secret.toPath(), "LATER-SECRET", StandardCharsets.UTF_8);
+        CancelSignal secondSignal = new CancelSignal();
+        ToolExecution second;
+        try {
+            second = shell(room, secondSignal, draft, emptyWorkspaces(), Collections.emptyList(),
+                    List.of(data, room.state), draft)
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "printf own2 > own2; "
+                            + "if cat " + shellPath(secret) + " >/dev/null 2>&1; then echo READ_SECRET; else echo HIDDEN_SECRET; fi; "
+                            + "if cat " + shellPath(new File(data, "after-task.txt")) + " >/dev/null 2>&1; then echo READ_OLD; else echo HIDDEN_OLD; fi; "
+                            + "if printf bad > " + shellPath(new File(data, "blocked.txt")) + " 2>/dev/null; then echo WROTE_PRIVATE; else echo DENIED_PRIVATE; fi; "
+                            + "cat " + shellPath(new File(draft, "own.txt"))).put("timeoutSeconds", 20).toString());
+        } finally { secondSignal.cancel(); }
+        if (second.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("privateWhole", "the second command failed: " + second.getText());
+            return;
+        }
+        String output = new JSONObject(second.getText()).getString("output");
+        if (!output.contains("HIDDEN_SECRET") || !output.contains("HIDDEN_OLD")
+                || !output.contains("DENIED_PRIVATE") || !output.contains("own")
+                || new File(data, "blocked.txt").exists()
+                || !"NEW-SECRET".equals(Files.readString(new File(data, "after-task.txt").toPath(), StandardCharsets.UTF_8))
+                || !"LATER-SECRET".equals(Files.readString(secret.toPath(), StandardCharsets.UTF_8))) {
+            fail("privateWhole", "a new private file or the draft below it came out wrong: " + quote(output));
+            return;
+        }
+        pass("privateWhole");
+    }
+
+    /** One task's material stays readable by its stable path across commands; old job and private files stay hidden. */
+    private void materialReferenceSurvivesTwoCommands() throws Exception {
+        Room room = room("stable-input");
+        File data = new File(room.base, "app-data");
+        File work = new File(data, "work");
+        File draft = new File(work, "ticket");
+        mkdirs(draft);
+        File inputDirectory = new File(data, "stable-input");
+        File objects = new File(data, "objects");
+        mkdirs(objects);
+        byte[] material = "stable-material".getBytes(StandardCharsets.UTF_8);
+        String digest = sha256(material);
+        Files.write(objects.toPath().resolve(digest), material);
+        JSONObject ticket = new JSONObject().put("sources", new JSONArray().put(new JSONObject()
+                .put("path", "material.txt").put("sha256", digest).put("originalSize", (long) material.length)));
+        if (windows) {
+            reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(work, true)),
+                    List.of(data));
+        }
+        File oldJob = new File(data, "tool-state/old/jobs/previous/input");
+        mkdirs(oldJob);
+        Files.writeString(new File(oldJob, "secret.txt").toPath(), "OLD-JOB-SECRET", StandardCharsets.UTF_8);
+        File unauthorized = new File(data, "unauthorized/secret.txt");
+        mkdirs(unauthorized.getParentFile());
+        Files.writeString(unauthorized.toPath(), "UNAUTHORIZED-SECRET", StandardCharsets.UTF_8);
+        WorkspaceFilePolicy policy = new Policy(Collections.emptyList());
+        TaskOriginals originals = new TaskOriginals(objects, room.state);
+        WorkspaceShellInputs inputs = new WorkspaceShellInputs(draft, policy, originals, ticket, emptyWorkspaces());
+        Function0<java.util.Map<String, String>> environment = () -> java.util.Map.of(
+                "DSH_SUPERAGENT_DIR", draft.getPath(), "DSH_SUPERAGENT_INPUT", inputDirectory.getPath());
+        File stateFolder = new File(room.state, "tool-state");
+        mkdirs(stateFolder);
+        CancelSignal firstSignal = new CancelSignal();
+        ToolExecution first;
+        try {
+            first = new WorkspaceBash(sandbox(room), firstSignal, noop(), List.of(data), stateFolder,
+                    inputs, () -> true, cardCommand(), never(), null, draft, environment, null,
+                    room.state, 35, inputDirectory)
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "set -eu; cat \"$DSH_SUPERAGENT_INPUT/material.txt\"; printf '\\nENV=%s' \"$DSH_SUPERAGENT_INPUT\"")
+                            .put("timeoutSeconds", 20).toString());
+        } finally { firstSignal.cancel(); }
+        if (first.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("stableInput", "the first command failed: " + first.getText());
+            return;
+        }
+        JSONObject firstJson = new JSONObject(first.getText());
+        String inputPath = firstJson.getJSONObject("input").getString("path");
+        if (!firstJson.getString("output").contains("stable-material")
+                || !firstJson.getString("output").contains("ENV=" + inputDirectory.getCanonicalPath())
+                || !inputPath.equals(inputDirectory.getCanonicalPath())) {
+            fail("stableInput", "the first command did not use the stable input path: " + quote(first.getText()));
+            return;
+        }
+        CancelSignal secondSignal = new CancelSignal();
+        ToolExecution second;
+        try {
+            second = new WorkspaceBash(sandbox(room), secondSignal, noop(), List.of(data), stateFolder,
+                    inputs, () -> true, cardCommand(), never(), null, draft, environment, null,
+                    room.state, 35, inputDirectory)
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "set -eu; cat " + shellPath(new File(inputPath, "material.txt")) + "; "
+                            + "printf '\\nINPUT=%s\\n' \"$DSH_SUPERAGENT_INPUT\"; "
+                            + "if cat " + shellPath(new File(oldJob, "secret.txt")) + " >/dev/null 2>&1; then echo READ_OLD; else echo HIDDEN_OLD; fi; "
+                            + "if cat " + shellPath(unauthorized) + " >/dev/null 2>&1; then echo READ_PRIVATE; else echo HIDDEN_PRIVATE; fi")
+                            .put("timeoutSeconds", 20).toString());
+        } finally { secondSignal.cancel(); }
+        if (second.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("stableInput", "the second command failed: " + second.getText());
+            return;
+        }
+        JSONObject secondJson = new JSONObject(second.getText());
+        String output = secondJson.getString("output");
+        if (!output.contains("stable-material") || !output.contains("INPUT=" + inputDirectory.getCanonicalPath())
+                || !output.contains("HIDDEN_OLD") || !output.contains("HIDDEN_PRIVATE")
+                || !secondJson.getJSONObject("input").getString("path").equals(inputPath)) {
+            fail("stableInput", "the second command lost the stable reference or read a private path: " + quote(output));
+            return;
+        }
+        pass("stableInput");
+    }
+
+    private static String sha256(byte[] bytes) throws Exception {
+        StringBuilder hex = new StringBuilder();
+        for (byte value : MessageDigest.getInstance("SHA-256").digest(bytes)) hex.append(String.format("%02x", value));
+        return hex.toString();
     }
 
     /** Another tool's capability entry on the folder survives reconciliation and never blocks the command. */
@@ -1668,15 +1814,23 @@ public final class HostCommandContract {
 
     private WorkspaceBash shell(Room room, CancelSignal signal, File draft, Function0<List<String>> workspaces,
                                 List<WorkspaceShellMount> shellMounts) throws IOException {
+        return shell(room, signal, draft, workspaces, shellMounts,
+                List.of(room.workspace, room.state), room.work);
+    }
+
+    private WorkspaceBash shell(Room room, CancelSignal signal, File draft, Function0<List<String>> workspaces,
+                                List<WorkspaceShellMount> shellMounts, List<File> privateRoots,
+                                File workingDirectory) throws IOException {
         File objects = new File(room.state, "objects");
         if (!objects.isDirectory() && !objects.mkdirs()) throw new IOException("cannot create " + objects);
         WorkspaceFilePolicy policy = new Policy(shellMounts);
         WorkspaceShellInputs inputs = new WorkspaceShellInputs(draft, policy,
                 new TaskOriginals(objects, room.state), new JSONObject(), workspaces);
         WorkspaceSandbox sandbox = sandbox(room);
-        return new WorkspaceBash(sandbox, signal, noop(), List.of(room.workspace, room.state),
-                room.state, inputs, () -> true, cardCommand(), never(), null, room.work, () -> java.util.Map.of("DSH_SUPERAGENT_DIR", room.work.getPath()), null,
-                room.state, 35);
+        return new WorkspaceBash(sandbox, signal, noop(), privateRoots,
+                room.state, inputs, () -> true, cardCommand(), never(), null, workingDirectory,
+                () -> java.util.Map.of("DSH_SUPERAGENT_DIR", workingDirectory.getPath()), null,
+                room.state, 35, new File(room.state, "input"));
     }
 
     /** The one sandbox instance a room reconciles and runs through, so its denial state is shared. */

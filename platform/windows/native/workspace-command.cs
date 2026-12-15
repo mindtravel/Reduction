@@ -601,16 +601,57 @@ internal static class WorkspaceCommand {
             SaveFileAcl(path, security);
         }
     }
-    static void RevokeReadRoots(Dictionary<string,string> accesses, HashSet<string> holes) {
+    static void RevokeReadRoots(Dictionary<string,string> accesses) {
         // A read-only or full-permission root keeps no capability SID. Writable roots get their
         // SID and Low label together in ApplyWritableRoot.
         foreach (var root in accesses.Keys.OrderBy(p => p.Split('\\').Length)) {
             if (!Directory.Exists(root) || accesses[root] == "write") continue;
             Revoke(root, SidFor(root));
         }
-        // The shared protected-root list is the same on both platforms. Mask every application
-        // path from the restricted token; a writable root may not be hidden by its own ancestor.
-        foreach (string hole in holes.OrderBy(p => p.Split('\\').Length)) ProtectPrivate(hole);
+    }
+    static bool InsidePrivate(string path, IEnumerable<string> privatePaths) {
+        if (privatePaths == null) return false;
+        foreach (string item in privatePaths)
+            if (!String.IsNullOrEmpty(item) && Within(path, item)) return true;
+        return false;
+    }
+    static bool HasAllowRule(FileSystemSecurity security, SecurityIdentifier identity, FileSystemRights rights,
+                             InheritanceFlags inheritance) {
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier))) {
+            if (rule.AccessControlType != AccessControlType.Allow) continue;
+            if (!rule.IdentityReference.Equals(identity)) continue;
+            if (!SameRights(rule.FileSystemRights, rights)) continue;
+            if (rule.InheritanceFlags != inheritance || rule.PropagationFlags != PropagationFlags.None) continue;
+            return true;
+        }
+        return false;
+    }
+    // A task-needed folder below a whole protected root is opened back to the restricted token:
+    // the signed-in user passes the normal check, and the command's own capability SID passes the
+    // restricted check. Other tasks' tokens do not carry that SID, so their access still fails.
+    static void EnsureHoleAccess(string path, bool writable, string sid) {
+        bool directory = Directory.Exists(path);
+        if (!directory && !File.Exists(path)) return;
+        string user = WindowsIdentity.GetCurrent().User.Value;
+        var userRights = writable ? FileSystemRights.FullControl : FileSystemRights.ReadAndExecute;
+        var sidRights = writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute;
+        var inheritance = directory ? (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) : InheritanceFlags.None;
+        FileSystemSecurity security = directory ? (FileSystemSecurity)DirectoryAcl(path) : FileAcl(path);
+        bool changed = false;
+        var userIdentity = new SecurityIdentifier(user);
+        if (!HasAllowRule(security, userIdentity, userRights, inheritance)) {
+            security.AddAccessRule(new FileSystemAccessRule(userIdentity, userRights, inheritance,
+                PropagationFlags.None, AccessControlType.Allow));
+            changed = true;
+        }
+        var capability = new SecurityIdentifier(sid);
+        if (!HasAllowRule(security, capability, sidRights, inheritance)) {
+            security.AddAccessRule(new FileSystemAccessRule(capability, sidRights, inheritance,
+                PropagationFlags.None, AccessControlType.Allow));
+            changed = true;
+        }
+        if (!changed) return;
+        if (directory) SaveDirectoryAcl(path, (DirectorySecurity)security); else SaveFileAcl(path, (FileSecurity)security);
     }
     static bool NestedInWrite(string path, Dictionary<string,string> accesses) {
         foreach (var row in accesses)
@@ -633,6 +674,7 @@ internal static class WorkspaceCommand {
         public int? timeoutMs { get; set; }
         public int outputLimitBytes { get; set; }
         public List<string> writable { get; set; }
+        public List<string> readable { get; set; }
         public Callback callback { get; set; }
         public string stateRoot { get; set; }
         public string bin { get; set; }
@@ -1021,9 +1063,34 @@ internal static class WorkspaceCommand {
         catch (Exception error) { throw new PrepareException("prepare_failed", error.Message); }
         Manifest manifest = !String.IsNullOrEmpty(request.stateRoot) ? ReadManifest(FullLocal(request.stateRoot)) : null;
         EnsureAuthorizationComplete(manifest, cwd, writable);
+        if (!request.unrestricted && manifest != null && manifest.privatePaths != null && manifest.privatePaths.Count > 0) {
+            foreach (string raw in writable) {
+                string owner = raw;
+                if (manifest.roots != null) {
+                    var match = manifest.roots
+                        .Where(root => root != null && root.access == "write" && Within(raw, root.path))
+                        .OrderByDescending(root => root.path.Split('\\').Length).FirstOrDefault();
+                    if (match != null) owner = match.path;
+                }
+                if (InsidePrivate(owner, manifest.privatePaths)) EnsureHoleAccess(owner, true, SidFor(owner));
+            }
+            if (request.readable != null) foreach (string raw in request.readable) {
+                if (String.IsNullOrEmpty(raw)) continue;
+                string path = FullLocal(raw);
+                if (InsidePrivate(path, manifest.privatePaths)) EnsureHoleAccess(path, false, SidFor(path));
+            }
+        }
         IntPtr token = IntPtr.Zero;
         try {
-            if (!request.unrestricted) token = CreateTokenForSids(WritableSids(request, writable, manifest));
+            if (!request.unrestricted) {
+                var sids = new List<string>(WritableSids(request, writable, manifest));
+                if (request.readable != null) foreach (string raw in request.readable) {
+                    if (String.IsNullOrEmpty(raw)) continue;
+                    string sid = SidFor(FullLocal(raw));
+                    if (!sids.Contains(sid, StringComparer.OrdinalIgnoreCase)) sids.Add(sid);
+                }
+                token = CreateTokenForSids(sids);
+            }
             try {
                 return RunForward(token, cwd, argv, environment, request.timeoutMs);
             } catch (PrepareException) { throw; }
@@ -1165,7 +1232,6 @@ internal static class WorkspaceCommand {
         }
         var privatePaths = new List<string>();
         if (request.privatePaths != null) foreach (string raw in request.privatePaths) if (!String.IsNullOrEmpty(raw)) privatePaths.Add(FullLocal(raw));
-        var holes = new HashSet<string>(privatePaths, StringComparer.OrdinalIgnoreCase);
         var previous = ReadManifest(state);
         var previousRoots = previous != null && previous.roots != null ? previous.roots : new List<Root>();
         var previousPending = previous != null && previous.pending != null ? previous.pending : new List<string>();
@@ -1189,36 +1255,50 @@ internal static class WorkspaceCommand {
         foreach (string old in removed)
             if (PreviousHadLabel(old, previousRoots) || previousPending.Any(p => String.Equals(p, old, StringComparison.OrdinalIgnoreCase)))
                 ClearExplicitLabel(old);
-        // Prove each writable root once under the same Low integrity restricted token a command
-        // will get. One failing root must not hide the others: verify every root, then report failures.
+        // Writable roots get their capability SID and Low label, then the whole application roots
+        // are protected, then the task-needed roots below them are opened back as holes. Finally
+        // every writable root is proved once under the same Low integrity restricted token.
         var verified = new List<string>();
         var denied = new List<PrepareException>();
-        var applied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var changedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots.Where(row => row.access == "write")) {
-            bool changed = false;
             try {
                 bool force = !PreviouslyVerifiedWrite(root.path, previous) || PendingPath(previousPending, root.path);
-                changed = ApplyWritableRoot(root.path, SidFor(root.path), force);
-                VerifyWritableRoot(root.path);
-                verified.Add(root.path);
+                if (ApplyWritableRoot(root.path, SidFor(root.path), force)) changedRoots.Add(root.path);
             } catch (PrepareException failure) {
-                if (changed || PreviousHadLabel(root.path, previousRoots) || PendingPath(previousPending, root.path)) applied.Add(root.path);
                 denied.Add(failure);
             }
         }
-        RevokeReadRoots(accesses, holes);
+        RevokeReadRoots(accesses);
+        foreach (string path in privatePaths.OrderBy(p => p.Split('\\').Length)) ProtectPrivate(path);
+        foreach (var root in roots.Where(row => row.access == "write" && !denied.Any(failure => String.Equals(failure.path, row.path, StringComparison.OrdinalIgnoreCase)))) {
+            if (!InsidePrivate(root.path, privatePaths)) continue;
+            try { EnsureHoleAccess(root.path, true, SidFor(root.path)); }
+            catch (Exception error) {
+                denied.Add(new PrepareException("sandbox_write_denied", LabelFailure(root.path, error.Message), root.path));
+            }
+        }
+        foreach (var root in roots.Where(row => row.access == "write" && !denied.Any(failure => String.Equals(failure.path, row.path, StringComparison.OrdinalIgnoreCase)))) {
+            try {
+                VerifyWritableRoot(root.path);
+                verified.Add(root.path);
+            } catch (PrepareException failure) { denied.Add(failure); }
+        }
         if (denied.Count > 0) {
             var failed = new HashSet<string>(denied.Select(failure => failure.path).Where(path => !String.IsNullOrEmpty(path)),
                 StringComparer.OrdinalIgnoreCase);
             foreach (string path in failed) {
                 Revoke(path, SidFor(path));
-                if (applied.Contains(path)) ClearExplicitLabel(path);
+                if (changedRoots.Contains(path) || PreviousHadLabel(path, previousRoots) ||
+                    previousPending.Any(p => String.Equals(p, path, StringComparison.OrdinalIgnoreCase)))
+                    ClearExplicitLabel(path);
                 accesses.Remove(path);
             }
             roots.RemoveAll(row => row.access == "write" && failed.Contains(row.path));
         }
         foreach (var root in roots.Where(row => row.access != "write")) {
             if (!Directory.Exists(root.path)) continue;
+            if (InsidePrivate(root.path, privatePaths)) EnsureHoleAccess(root.path, false, SidFor(root.path));
             if (NestedInWrite(root.path, accesses)) EnsureMediumLabel(root.path);
             else if (PreviousHadLabel(root.path, previousRoots)) ClearExplicitLabel(root.path);
         }

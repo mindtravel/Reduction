@@ -84,6 +84,8 @@ data class ToolBinding(
     val workspace: WorkspaceAccess,
     val executionDirectory: File,
     val stateDirectory: File,
+    /** The task's stable read-only material directory, shared by every command in the task. */
+    val inputDirectory: File = File(stateDirectory, "input"),
     val materials: ToolMaterials,
     val signal: CancelSignal,
     val grants: () -> WorkspaceGrant,

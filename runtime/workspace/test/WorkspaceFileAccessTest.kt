@@ -90,6 +90,22 @@ class WorkspaceFileAccessTest {
         assertEquals(readOnlyFile, access.requireFile(readOnlyFile))
     }
 
+    @Test fun aLiveRootBelowAWholeProtectedDirectoryIsOpenedWhileItsSiblingStaysHidden() {
+        val data = temporary.newFolder("data").canonicalFile
+        val draft = File(data, "work/task").apply { mkdirs() }.canonicalFile
+        val own = File(draft, "own.txt").apply { writeText("own") }
+        val secret = File(data, "internal.json").apply { writeText("secret") }
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(AgentDirectory(draft.path, WorkspacePermission.WRITE, projectId = "work"))
+        }
+        val access = WorkspaceFileAccess({ draft }, "work", draft, { grants }, listOf(data),
+            roots = { listOf(draft.toPath().toRealPath() to true) })
+
+        assertEquals(own, access.requireFile(own))
+        assertEquals(own, access.requireWritable(own))
+        assertThrows(ToolProblem::class.java) { access.requireFile(secret) }
+    }
+
     @Test fun aNestedAuthorizedRootIsReachedOnlyThroughItsOwnRoot() {
         val outer = temporary.newFolder("outer").canonicalFile
         val inner = File(outer, "inner").apply { mkdir() }.canonicalFile

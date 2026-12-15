@@ -45,26 +45,19 @@ class DesktopBetaWorkspace(data: File) {
         settings.agentDirectories.map { it.projectId }.filter(String::isNotBlank).filter { it != ID }.distinct()
 
     /**
-     * Protect every application-owned path except the internal workspace itself. The workspace
-     * lives under the runtime state directory, so the whole data directory cannot be one blanket
-     * protected root; its siblings still are.
+     * The application's own directories, protected as whole roots so a new internal file is hidden
+     * without being added here. A task only gets the mounts it needs, such as its draft and
+     * read-only inputs, over these roots.
      */
     fun protectedRoots(data: File, config: File, home: File = File(System.getProperty("user.home"))): List<File> {
-        val allowed = root.canonicalFile.toPath()
-        val protected = linkedSetOf<File>()
-        fun visit(current: File) {
-            val target = current.canonicalFile
-            if (target.toPath() == allowed) return
-            if (!allowed.startsWith(target.toPath()) || target.listFiles() == null) {
-                protected += target
-                return
-            }
-            target.listFiles().orEmpty().forEach(::visit)
+        val roots = linkedSetOf(
+            data.canonicalFile,
+            config.canonicalFile,
+            File(home.canonicalFile, ".reduction-mcp-accounts"),
+        )
+        return roots.filterNot { candidate ->
+            roots.any { other -> other != candidate && candidate.toPath().startsWith(other.toPath()) }
         }
-        visit(data.canonicalFile)
-        protected += config.canonicalFile
-        protected += File(home.canonicalFile, ".reduction-mcp-accounts")
-        return protected.toList()
     }
 
     companion object {

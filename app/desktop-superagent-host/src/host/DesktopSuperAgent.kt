@@ -632,7 +632,6 @@ internal class DesktopSuperAgent(
         // Returning to the last successful configuration must run the check again.
         reconciledWorkspaceAccess = null
         val protectedPaths = beta.protectedRoots(data, config)
-            .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
                 authorized.map { AuthorizedRoot(File(it.root), it.access, it.protectGit) },
