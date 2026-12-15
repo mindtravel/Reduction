@@ -105,13 +105,19 @@ def matches(patterns, paths):
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns for path in paths)
 
 
+def slot_build_command(command):
+    return ["bash", str(ROOT / "dev/build/build-lock.sh"), "with_build_slot", *command]
+
+
 def module_gate_tasks(projects, env):
     if not projects:
         return []
     inventory = ROOT / "build/reports/gate-tasks.json"
-    run_step("gate task list", [*gradle_base_command(), "--console=plain", "-q", ":writeGateTaskList"], env=env)
+    run_step("gate task list", slot_build_command(
+        [*gradle_base_command(), "--console=plain", "-q", ":writeGateTaskList"]), env=env)
     data = json.loads(inventory.read_text(encoding="utf-8"))
-    result = subprocess.run([*gradle_base_command(), "--console=plain", ":verifyRelease", "--dry-run"],
+    result = subprocess.run(slot_build_command(
+                                [*gradle_base_command(), "--console=plain", ":verifyRelease", "--dry-run"]),
                             cwd=ROOT, env=env, text=True, capture_output=True, errors="replace")
     if result.returncode != 0:
         print(result.stdout, end="")
@@ -177,8 +183,8 @@ def run_early_windows(selected, env):
     distribution = ROOT / "platform/windows/build/install/reduction"
     needs_distribution = any(check in selected for check in ("CARD01", "WORKSPACEHOST01", "REPLY01"))
     if needs_distribution or not (distribution / "lib/desktop.jar").is_file():
-        run_step("installDist", [*gradle_base_command(), "--console=plain",
-                                 ":platform:windows:installDist"], env=env)
+        run_step("installDist", slot_build_command(
+            [*gradle_base_command(), "--console=plain", ":platform:windows:installDist"]), env=env)
     command = [
         str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-File", to_windows_path(ROOT / "dev/checks/platform/windows/early-checks.ps1"),
@@ -235,8 +241,8 @@ def main(argv=None):
         if any(path.startswith("docs/plugin/harness/") for path in docs_changed):
             tasks.add(":verifyHarnessReceipts")
     if tasks:
-        run_step("module gates", [*gradle_base_command(), "--console=plain", "--continue", *sorted(tasks)],
-                 env=env)
+        run_step("module gates", slot_build_command(
+            [*gradle_base_command(), "--console=plain", "--continue", *sorted(tasks)]), env=env)
     if docs_changed:
         run_step("layout and docs", ["npm", "run", "test:layout", "--prefix", "dev/checks"], env=env)
         run_step("release workflow document", ["node", "--test",
