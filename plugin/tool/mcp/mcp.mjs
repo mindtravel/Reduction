@@ -1,11 +1,11 @@
-import {existsSync, readFileSync, unlinkSync} from 'node:fs';
-import {dirname, join} from 'node:path';
+import {accessSync, constants, existsSync, readFileSync, statSync, unlinkSync} from 'node:fs';
+import {dirname, isAbsolute, join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {Worker} from 'node:worker_threads';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
-import {getDefaultEnvironment} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {getDefaultEnvironment, StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {contentPictures} from './media.mjs';
 const adapters = new Map();
@@ -48,6 +48,7 @@ function workerTransport(home, launch) {
   return {transport, dispose: () => worker.terminate()};
 }
 class MissingKey extends Error {}
+class NotInstalled extends Error {}
 
 function resolveKey(server) {
   const rule = server.key;
@@ -94,6 +95,17 @@ async function openSession(server, context) {
     if (key && !key.header) throw Error('http key must be a request header');
     return httpTransport(launch.url, key ? {[key.header.name]: key.header.value} : {});
   }
+  if (launch.type === 'stdio') {
+    if (key && !key.environment) throw Error('stdio key must be an environment variable');
+    const executable = isAbsolute(launch.file || '') ? launch.file : join(context.home, launch.file || '');
+    try { if (!statSync(executable).isFile()) throw Error(); accessSync(executable, constants.X_OK); }
+    catch { throw new NotInstalled(); }
+    const env = environment(server, launch);
+    if (key?.environment) env[key.environment.name] = key.environment.value;
+    const transport = new StdioClientTransport({command: executable, args: launch.arguments || [], cwd: context.home, env, stderr: 'pipe'});
+    transport.stderr?.resume?.();
+    return {transport, dispose: () => transport.close()};
+  }
   throw Error('unknown launch');
 }
 async function connect(server, context) {
@@ -108,7 +120,8 @@ async function connect(server, context) {
     return {client, session, available, options};
   } catch (error) {
     if (session?.transport?.sessionId) await session.transport.terminateSession().catch(() => {});
-    await client.close().catch(() => {}); await session?.dispose?.(); throw error;
+    await client.close().catch(() => {}); await session?.dispose?.();
+    throw server.launch?.type === 'stdio' ? new NotInstalled() : error;
   }
 }
 async function close(session) {
@@ -159,6 +172,7 @@ async function queryResult(request, config, cache) {
     return {code: 0, value: {ok: true, events, text, pictures}};
   } catch (error) {
     if (error instanceof MissingKey) return {code: 1, value: {ok: false, events: [...events, 'M06'], code: 'M06'}};
+    if (error instanceof NotInstalled) return {code: 1, value: {ok: false, events: [...events, 'M07'], code: 'M07'}};
     return {code: 1, value: {ok: false, events: [...events, failure], code: failure}};
   }
 }
@@ -175,6 +189,7 @@ async function listResult(request, config, cache) {
     return {code: 0, value: {ok: true, tools: connected.available.map(({name, inputSchema, annotations}) =>
       ({name, inputSchema, annotations: annotations || {}}))}};
   } catch (error) {
+    if (error instanceof NotInstalled) return {code: 1, value: {ok: false, code: 'M07'}};
     return {code: 1, value: {ok: false, code: error instanceof MissingKey ? 'M06' : 'M04'}};
   }
 }

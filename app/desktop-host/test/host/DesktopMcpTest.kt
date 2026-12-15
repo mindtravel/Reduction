@@ -435,6 +435,55 @@ if (process.argv.includes('--session')) session(); else oneShot();
         println("MCP_CAP_TRACE connect timeout L01=Open L05=Closed")
     }
 
+    @Test fun localProgramUsesRelativePathAndReportsNotInstalled() {
+        val dir = root.newFolder()
+        val home = File(dir, "install").apply { mkdirs() }
+        val accounts = File(dir, "accounts").apply { mkdirs() }
+        val draft = File(dir, "draft").apply { mkdirs() }
+        val node = listOf("/usr/bin/node", "/usr/local/bin/node").map(::File).firstOrNull(File::isFile)
+            ?: File(System.getenv("NODE") ?: "node")
+        File(home, "mcp.mjs").writeText("fixture")
+        File(home, "node_modules/@modelcontextprotocol/sdk/package.json").apply { parentFile.mkdirs(); writeText("{}") }
+        val program = File(dir, "tools/fake-mcp").apply {
+            parentFile.mkdirs(); writeText("#!/bin/sh\nexit 0\n"); setExecutable(true)
+        }
+        val plugin = JSONObject()
+            .put("id", "mcp-local").put("kind", "tool").put("name", "Local").put("mark", "L")
+            .put("description", "local fixture").put("tools", JSONArray().put("ping"))
+            .put("mcp", JSONObject().put("ping", tool("ping", "ping", "本地程序", "read", true)))
+            .put("mcpServer", JSONObject().put("methods", JSONArray().put("ping"))
+                .put("launch", JSONObject().put("type", "stdio").put("file", "../tools/fake-mcp")
+                    .put("arguments", JSONArray().put("mcp"))))
+        val mcp = DesktopMcp(home = home, accountRoot = accounts, node = node, draft = draft)
+        mcp.configure(listOf(plugin))
+        assertTrue(mcp.installed("local"))
+        program.delete()
+        assertFalse("missing local program must not appear installed", mcp.installed("local"))
+        program.writeText("#!/bin/sh\nexit 0\n")
+        if (File.separatorChar != '\\') {
+            assertFalse("non-executable local program must not appear installed", mcp.installed("local"))
+            program.setExecutable(true)
+            assertTrue(mcp.installed("local"))
+        }
+        File(home, "mcp.mjs").writeText("""
+import {createInterface} from 'node:readline';
+const input = createInterface({input:process.stdin});
+input.on('line', line => {
+  const document = JSON.parse(line);
+  const reply = document.request?.action === 'close'
+    ? {id:document.id, ok:true}
+    : {id:document.id, ok:false, code:'M07'};
+  process.stdout.write(JSON.stringify(reply) + '\n');
+  if (document.request?.action === 'close') process.exit(0);
+});
+""".trimStart())
+        val broken = mcp.tools(CancelSignal(), false, { it }, { true }).single { it.spec.name == "ping" }
+        val failure = assertThrows(ToolProblem::class.java) { broken.execute("""{"note":"x"}""") }
+        assertEquals("not_installed", failure.code)
+        assertTrue(failure.message.orEmpty().contains("没装好"))
+        mcp.closeTask(CancelSignal())
+    }
+
     @Test fun mcpDeclarationsFeedWorkspaceRepeatSemantics() {
         val fake = fakeMcp()
         try {

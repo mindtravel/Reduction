@@ -130,6 +130,12 @@ internal class DesktopMcp(
         if (!File(root, "node_modules/@modelcontextprotocol/sdk/package.json").isFile) return false
         val launch = declaration.optJSONObject("launch")
         if (launch?.optString("type") == "worker" && !File(root, "node_modules/" + launch.getString("module") + "/package.json").isFile) return false
+        if (launch?.optString("type") == "stdio") {
+            val declared = launch.optString("file")
+            val program = if (File(declared).isAbsolute) File(declared) else File(root, declared)
+            if (!program.isFile) return false
+            if (File.separatorChar != '\\' && !program.canExecute()) return false
+        }
         val assets = declaration.optJSONArray("assets") ?: JSONArray()
         for (index in 0 until assets.length()) if (!File(root, assets.getJSONObject(index).getString("file")).isFile) return false
         return true
@@ -421,6 +427,7 @@ internal class DesktopMcp(
         return when (json.optString("code")) {
             "M03" -> throw ToolProblem("permission", "当前工作区未授权该工具")
             "M06" -> throw ToolProblem("not_configured", "需要填写密钥：请在插件设置中填写服务密钥")
+            "M07" -> throw ToolProblem("not_installed", "插件没装好：本机程序不存在或无法启动")
             "M04" -> throw ToolProblem("unavailable", "插件连接失败，请检查服务")
             else -> throw ToolProblem("unavailable", "插件查询失败，登录状态未改变")
         }
