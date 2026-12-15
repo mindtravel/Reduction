@@ -87,7 +87,7 @@ stateDiagram-v2
 | 模型执行计划 | execution.model.planned / aborted；独立 requestId、provider、model、attempt 与准备边界 | 每个计划必须有同身份 request/response，或准备失败且 invocationStarted=false；两条路互斥 |
 | 传输 | model.wire.request / response_batch / capture_closed、HTTP 状态；传输身份、可见请求、分片序号 | 流中断保留已收到部分及最后序号 |
 | 工具 | tool.requested / authorization / executing / returned；请求与实际参数、声明、授权决定、输出和回执 | 拒绝可在开始前收尾；实际执行必须有结果或效果未知 |
-| Shell | shell.launch.requested / started / launch.failed / exited / output；命令、cwd、进程身份、输出、退出与超时 | launch.requested 开始尝试；started 仅在实际进程创建后观察，launch.failed 或 exited 唯一收尾；停止尚未确认保留未收尾状态 |
+| Shell | shell.launch.requested / started / first_output / launch.failed / exited / output；命令、cwd、进程身份、输出、退出与超时 | launch.requested 开始尝试；started 仅在实际监督进程创建后观察（scope=supervisor），first_output 记录命令第一块输出到达及 elapsedNs；launch.failed 或 exited 唯一收尾；停止尚未确认保留未收尾状态 |
 | 工单 | task.accepted / started / state.persisted；工单、尝试、授权代次、原件与产物引用 | 以业务账本和回执核对最终结果 |
 | 上下文绑定 | task.context.bound；ticket、epoch、kind=node/model/chief_response 及实际绑定快照 | 只证明父作用域已经绑定，不表示模型或执行器已启动；子项不能指向从未留下事实的父 span |
 | 复用报告 | task.reused；原报告版本、状态、原件摘要和当前交付身份 | outcome=referenced 只证明本次引用已核验报告，不伪造新的 accepted/started，也不展开旧 UI 义务 |

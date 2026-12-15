@@ -79,6 +79,7 @@ stateDiagram-v2
   Running --> Finished: CX10 输出达到上限（排空并截断）
   Running --> Running: CX17 卡片回调成功
   Running --> Running: CX18 卡片回调失败（命令继续）
+  Running --> Running: CX19 命令第一块输出到达
   Stopping --> Finished: CX11 进程树确认退出
   Stopping --> Unconfirmed: CX12 助手被强杀或无法确认
   Finished --> Returned: CX13 交付退出码与输出
@@ -92,7 +93,7 @@ stateDiagram-v2
 | CX01 | 收到执行请求 | Windows 直接去启动，Linux 去授权阶段 | 宿主记录本次真实 `cwd`、可写文件夹、环境和可选时限；任务里的命令不带 `timeoutMs`；Windows 的命令启动不遍历或复制文件夹；助手进程尚未启动 |
 | CX02 | 授权成功（Linux） | 去启动沙箱 | Linux 把授权可写文件夹映射为可写挂载（`.git` 保护为独立挂载点），把应用自己的目录遮成读不到也写不了，不写 ACL，授权耗时与命令时限分开记录；Windows 的 ACL 条目在设置对账时已经加好 |
 | CX03 | 授权失败 / 文件夹不存在 / 身份建立失败 | 去“未启动”，交回拒绝 | 助手返回保留退出码和结构化错误；没有命令进程，没有命令副作用；文件夹不存在时 `code` 为 `folder_missing` 且带原路径；工具结果保留原 code、路径和原因 |
-| CX04 | 助手开始运行命令 | 去运行中 | 助手 PID 存在；命令写入的标记文件出现或第一块输出到达；有显式时限时命令计时从这里开始 |
+| CX04 | 助手开始运行命令 | 去运行中 | 助手 PID 存在；命令写入的标记文件出现或 `shell.first_output` 到达；有显式时限时命令计时从这里开始。`shell.started` 只说明监督进程已创建（`scope=supervisor`），不单独证明命令已执行 |
 | CX05 | 助手起不来或准备阶段失败 | 去“未启动” | 启动器抛错或助手以保留退出码退出；stderr 有结构化“准备失败”；没有命令副作用；模型收到真实 code，不再统一显示 `executor_unavailable` |
 | CX06 | 命令自行结束 | 去“已结束” | 助手退出码等于命令退出码；stdout/stderr 与命令实际输出一致；写出的文件在真实文件夹里 |
 | CX07 | 到显式时限 | 去停止，最终交回“超时” | 只在宿主收到显式时限时发生；宿主按记录的 PID 结束助手；进程树不再存活；超时后本来会写的文件不存在 |
@@ -107,6 +108,12 @@ stateDiagram-v2
 | CX16 | 下一次命令 | 回空闲 | 复用同一身份，不再遍历整个目录；新命令重新计时 |
 | CX17 | 卡片回调成功 | 留在运行中 | 宿主卡片分派器执行了一次；CLI 拿到它的结果；命令继续 |
 | CX18 | 卡片回调失败 | 留在运行中 | 分派器或通道返回结构化错误；CLI 拿到错误；命令按自己的逻辑继续或退出，不被判成沙箱失败 |
+| CX19 | 命令第一块输出到达（观察） | 留在运行中 | 宿主从命令 stdout/stderr 读到第一个正字节，记录 `shell.first_output` 及相对 `shell.launch.requested` 的 `elapsedNs`；没有输出时以命令写入的标记文件或退出结果核对副作用 |
+
+
+## 命令真的开始以首次输出为证
+
+监督进程创建成功不等于命令已经运行。`shell.started` 明确只记录监督进程已创建（`scope=supervisor`）；宿主另外在命令的 stdout/stderr 管道读到第一个正字节时记录 `shell.first_output` 和相对 `shell.launch.requested` 的 `elapsedNs`。计时和启动判断都以 `shell.first_output`（或命令实际写出的文件等副作用）为依据；没有任何输出的命令仍通过退出码和它实际写出的文件核对，不把 `shell.started` 当成“命令已执行”。
 
 ## 首次授权的耗时
 

@@ -15,6 +15,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceRoleMo
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.runtime.model.ModelSelections
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
@@ -82,7 +83,8 @@ class DesktopSuperAgentWorkspaceHost(
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null
 
-    override fun checkWorkspace(workspace: AssistantWorkspaceRef) = access.checkWorkspace(workspace)
+    override fun checkWorkspace(workspace: AssistantWorkspaceRef) =
+        WorkspaceStageProbe.measure("checkWorkspace") { access.checkWorkspace(workspace) }
     override fun deliverableGuide(kinds: List<String>): String? = storage.cardLibrary.deliverableGuide(kinds)
     override fun openDatabase(file:File)=JdbcSqliteDatabase(file)
 
@@ -106,20 +108,21 @@ class DesktopSuperAgentWorkspaceHost(
     /** What a chat turn must be told when the selected role models cannot start the master session. */
     internal fun roleModelProblem(): String? = models.configurationProblem(owner)
 
-    private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? {
-        checkWorkspace(runtime.config.workspace)
-        if(info.role==SessionRole.orchestrator) {
-            require(info.id==runtime.masterId && executionFile(info.directory)==runtime.config.stateDirectory.canonicalFile) { "Invalid orchestrator session binding" }
-            return null
+    private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? =
+        WorkspaceStageProbe.measure("ticket") {
+            checkWorkspace(runtime.config.workspace)
+            if(info.role==SessionRole.orchestrator) {
+                require(info.id==runtime.masterId && executionFile(info.directory)==runtime.config.stateDirectory.canonicalFile) { "Invalid orchestrator session binding" }
+                return@measure null
+            }
+            val child = subagents?.binding(info.id)
+            child?.authorize?.invoke()
+            val value=requireNotNull(ticketOfSession(child?.root ?: info.id)?.let(runtime.store.tickets::get)) { "Worker has no persisted Ticket" }
+            if (child != null) check(liveTicket(value) && latestAssignment(value)?.id==child.assignment) { "Subagent assignment ended or changed" }
+            require(value.execution?.directory?.let(::executionFile)==executionFile(info.directory)) { "Worker directory differs from Ticket" }
+            check(value.ended?.by!="human") { "Ticket was stopped by a person" }
+            value
         }
-        val child = subagents?.binding(info.id)
-        child?.authorize?.invoke()
-        val value=requireNotNull(ticketOfSession(child?.root ?: info.id)?.let(runtime.store.tickets::get)) { "Worker has no persisted Ticket" }
-        if (child != null) check(liveTicket(value) && latestAssignment(value)?.id==child.assignment) { "Subagent assignment ended or changed" }
-        require(value.execution?.directory?.let(::executionFile)==executionFile(info.directory)) { "Worker directory differs from Ticket" }
-        check(value.ended?.by!="human") { "Ticket was stopped by a person" }
-        return value
-    }
     override fun modelHost(runtime:WorkspaceRuntime):NativeSessionsHost {
         check(owner==null || owner===runtime) { "One host cannot own multiple runtimes" };owner=runtime
         return object:NativeSessionsHost {
@@ -171,7 +174,6 @@ class DesktopSuperAgentWorkspaceHost(
     override fun workspaceRoot():File { checkWorkspace(binding.workspace);return root }
     /** Upstream declared public values only; ambient worker process variables never enter prompt text. */
     override fun publicEnvironment(runtime:WorkspaceRuntime,ticket:Ticket?):List<PromptVariable> {
-        checkWorkspace(runtime.config.workspace)
         val config=runtime.store.settings()
         val variables=mutableListOf<PromptVariable>()
         if(ticket!=null) {

@@ -61,6 +61,7 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.runtime.loading.tool.*
 import com.mindtravel.reduction.data.storage.library.MessageId
@@ -202,23 +203,24 @@ internal class DesktopSuperAgent(
     private fun binding(project: String): DesktopWorkspaceBinding =
         withBindingSnapshot { settings, library -> resolveBinding(project, settings, library) }
 
-    private fun resolveBinding(project: String, current: AppSettings, library: String): DesktopWorkspaceBinding {
-        beta.prepare(project, current)
-        val effective = beta.effectiveSettings(current)
-        val directory = requireNotNull(effective.agentDirectories.singleOrNull { it.projectId == project }) { "工作区未绑定" }
-        val root = execution.platform.localPath(directory.path).canonicalFile
-        require(root.isDirectory) { "工作区目录不可用" }
-        val grant = cardGrant(project, current)
-        val fileKey = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java).fileKey()?.toString().orEmpty()
-        val legacyFingerprint = key("superagent-workspace-v1", library, project, root.path, fileKey,
-            directory.access.wire + ":" + directory.protectGit,
-            grant.personal.toString(), grant.personal.toString(), grant.card.sorted().joinToString(","),
-            grant.cardNames?.let { JSONArray(it.sorted()).toString() } ?: "all", grant.denyTools.sorted().joinToString(","))
-        val access=requireNotNull(WorkspaceAccess.read(project,effective,execution.platform::localPath))
-        val fingerprint=key(legacyFingerprint,JSONArray(access.excluded).toString())
-        val registered=bindingJournal.resolve(library,project,root,fingerprint,legacyFingerprint)
-        return DesktopWorkspaceBinding(project,registered.workspace,root,library,registered.authorizationId,registered.stateDirectoryName)
-    }
+    private fun resolveBinding(project: String, current: AppSettings, library: String): DesktopWorkspaceBinding =
+        WorkspaceStageProbe.measure("resolveBinding") {
+            beta.prepare(project, current)
+            val effective = beta.effectiveSettings(current)
+            val directory = requireNotNull(effective.agentDirectories.singleOrNull { it.projectId == project }) { "工作区未绑定" }
+            val root = execution.platform.localPath(directory.path).canonicalFile
+            require(root.isDirectory) { "工作区目录不可用" }
+            val grant = cardGrant(project, current)
+            val fileKey = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java).fileKey()?.toString().orEmpty()
+            val legacyFingerprint = key("superagent-workspace-v1", library, project, root.path, fileKey,
+                directory.access.wire + ":" + directory.protectGit,
+                grant.personal.toString(), grant.personal.toString(), grant.card.sorted().joinToString(","),
+                grant.cardNames?.let { JSONArray(it.sorted()).toString() } ?: "all", grant.denyTools.sorted().joinToString(","))
+            val access=requireNotNull(WorkspaceAccess.read(project,effective,execution.platform::localPath))
+            val fingerprint=key(legacyFingerprint,JSONArray(access.excluded).toString())
+            val registered=bindingJournal.resolve(library,project,root,fingerprint,legacyFingerprint)
+            DesktopWorkspaceBinding(project,registered.workspace,root,library,registered.authorizationId,registered.stateDirectoryName)
+        }
     /**
      * A folder the person sees but that has no runtime of its own belongs to no per-folder task
      * store: only the harness's hidden global runtime carries tasks. Such a folder has no scope.
@@ -446,19 +448,20 @@ internal class DesktopSuperAgent(
      * worker gets the grant persisted when its ticket was accepted, or the migration derivation
      * for a ticket created before this build.
      */
-    private fun ticketGrant(binding: DesktopWorkspaceBinding, ticket: Ticket?): TicketGrant {
-        if (ticket == null) {
-            val snapshot = settings()
-            val search = if (snapshot.webSearchEnabled)
-                setOf(TicketGrant.SEARCH_READ) else emptySet()
-            return TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpReadGroups() + search).readOnly()
+    private fun ticketGrant(binding: DesktopWorkspaceBinding, ticket: Ticket?): TicketGrant =
+        WorkspaceStageProbe.measure("ticketGrant") {
+            if (ticket == null) {
+                val snapshot = settings()
+                val search = if (snapshot.webSearchEnabled)
+                    setOf(TicketGrant.SEARCH_READ) else emptySet()
+                return@measure TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpReadGroups() + search).readOnly()
+            }
+            ticketGrants.ensure(ticket.id) {
+                // A ticket created before this build has no grant; derive it once with the old gate.
+                if (createdBeforeInstalled(ticket.createdAt)) legacyTicketGrant(binding.project)
+                else deriveTicketGrant(binding.project)
+            }
         }
-        return ticketGrants.ensure(ticket.id) {
-            // A ticket created before this build has no grant; derive it once with the old gate.
-            if (createdBeforeInstalled(ticket.createdAt)) legacyTicketGrant(binding.project)
-            else deriveTicketGrant(binding.project)
-        }
-    }
 
     private fun createdBeforeInstalled(at: String): Boolean =
         runCatching { java.time.Instant.parse(at).isBefore(grantsInstalledAt) }.getOrDefault(false)
@@ -576,6 +579,8 @@ internal class DesktopSuperAgent(
 
     /** Open (or reuse) the one runtime behind a project. Used by the harness boot tests. */
     internal fun runtimeFor(project: String): WorkspaceRuntime = open(binding(project).workspace).join()
+
+    internal fun hostFor(runtime: WorkspaceRuntime): DesktopSuperAgentWorkspaceHost = contexts.getValue(runtime).host
 
     /** Why a chat turn cannot reach the master session, if the role models are incomplete. */
     internal fun conversationProblem(runtime: WorkspaceRuntime): String? =

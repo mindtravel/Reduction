@@ -34,6 +34,7 @@ data class WorkspaceCommandResult(
     val supervisorPid: Long,
     val observedPids: List<Long>,
     val timedOut: Boolean = false,
+    val firstOutputAtNanos: Long? = null,
 )
 
 class WorkspaceCommandFailed(val result: WorkspaceCommandResult, message: String) : IllegalStateException(message)
