@@ -295,14 +295,10 @@ function refreshListIfNeeded() {
   renderList();
 }
 
-// A plugin that decorates first-level folders changed its data: refresh that state, then redraw.
+// A plugin that decorates first-level folders changed its folders: redraw from the loaded data.
 onFolderRowsChanged(() => {
   listDirty = true;
-  if (pageMode.state === 'closed' && ui.cardPaneActive()) {
-    load();
-    syncCardShortcuts();
-    refreshListIfNeeded();
-  }
+  if (pageMode.state === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
 });
 
 const bindFolderButton = document.getElementById('cardBindFolder');

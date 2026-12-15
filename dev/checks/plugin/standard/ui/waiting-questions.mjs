@@ -14,7 +14,9 @@ const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/
     WQ03: '在一条问题上写回答', WQ11: '刷新时保留正在写的字', WQ04: '点发送',
     WQ05: '宿主接受这条消息', WQ06: '宿主拒绝这条消息', WQ07: '保留输入后再次发送',
     WQ08: '刷新时这一条仍在，保持已发送', WQ09: '刷新后这一条消失，其他问题还在',
-    WQ10: '刷新后最后一个问题消失', WQ12: '回到全部任务或关闭', WQ13: '关闭待回答列表'}});
+    WQ10: '刷新后最后一个问题消失', WQ12: '回到全部任务或关闭', WQ13: '关闭待回答列表',
+    WQ14: '重连核对目录更新等你入口', WQ15: '静置刷新不重读卡库并保留输入',
+    WQ16: '请求在途时合并通知并采用最后变化', WQ17: '隐藏期间的变化显示后再核对'}});
 
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (output) await fs.mkdir(output, {recursive: true});
@@ -49,6 +51,8 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
         offset: 20, next_query: null, nextReference: null},
     }};
   const copy = value => structuredClone(value);
+  let paused = false;
+  const gates = [];
   const syncWaitingCount = () => {
     const row = state.directory?.workspaces?.find(item => item.project === 'beta');
     if (!row) return;
@@ -75,6 +79,7 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (url.pathname.startsWith('/chief/')) {
       const value = respond(url.pathname.slice(7), JSON.parse(init?.body || '{}'));
+      if (paused) await new Promise(resolve => gates.push(resolve));
       return new Response(JSON.stringify(value), {status: 200, headers: {'Content-Type': 'application/json'}});
     }
     return original(input, init);
@@ -83,6 +88,8 @@ function installHost({settings, cards, directory, activity, waiting, tickets, sk
   window.workspaceFixture = {
     configure(values) { Object.assign(state, values); syncWaitingCount(); },
     snapshot() { return copy(state); },
+    pause() { paused = true; },
+    resume() { paused = false; for (const resolve of gates.splice(0)) resolve(); },
   };
   window.Android = {
     loadSettings: () => JSON.stringify(settings),
@@ -131,6 +138,13 @@ async function openDirectory({directory, waiting, tickets = [], skin = 'white_mi
   await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory,
     activity: previewTaskActivity(), waiting, tickets, skin, longQuestion});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
+  await page.evaluateOnNewDocument(() => {
+    window.cardReads = [];
+    for (const name of ['listCards', 'cardSourceShortcuts']) {
+      const original = window.Android[name] || (() => '[]');
+      window.Android[name] = (...args) => { window.cardReads.push(name); return original(...args); };
+    }
+  });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#splash', {hidden: true});
   await page.click('#tabCards');
@@ -219,6 +233,30 @@ function configureWaiting(page, waiting, tickets) {
     window.workspaceFixture.configure(tickets === undefined ? {waiting} : {waiting, tickets});
     window.dispatchEvent(new Event('reduction-tasks-changed'));
   }, {waiting, tickets});
+}
+async function callCounts(page) {
+  return page.evaluate(() => {
+    const actions = {};
+    for (const call of window.workspaceFixture.snapshot().calls) actions[call.action] = (actions[call.action] || 0) + 1;
+    const cardReads = {};
+    for (const name of window.cardReads) cardReads[name] = (cardReads[name] || 0) + 1;
+    return {actions, cardReads};
+  });
+}
+async function settleFrames(page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
+    requestAnimationFrame(() => setTimeout(resolve, 0)))));
+}
+async function visibleInputFacts(page, id) {
+  return page.evaluate(id => {
+    const input = document.querySelector('[data-waiting-ticket="' + id + '"] .waiting-answer');
+    if (!input) return null;
+    const box = input.getBoundingClientRect();
+    const shown = typeof input.checkVisibility === 'function'
+      ? input.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) : box.width > 0 && box.height > 0;
+    return {shown, value: input.value, focused: input === document.activeElement,
+      start: input.selectionStart, end: input.selectionEnd};
+  }, id);
 }
 try {
   preview = await openPreview();
@@ -392,6 +430,190 @@ try {
     assert.deepEqual(pageB.previewErrors, []);
   } finally { await pageB.browserContext().close(); }
 
+  const scenarioD = [];
+  const firstQuestion = waitingPair()[0];
+  const lastQuestion = {ticket_id: 't2', title: '最后一条变化', question: '最后的问题？',
+    chars: '最后的问题？'.length, read: 'ticket/t2/attention'};
+  const thirdQuestion = {ticket_id: 't3', title: '显示后的问题', question: '显示后才出现？',
+    chars: '显示后才出现？'.length, read: 'ticket/t3/attention'};
+  const pageD = await openDirectory({directory: directoryFor([firstQuestion]), waiting: [firstQuestion]});
+  try {
+    await pageD.click(waitingRow);
+    await pageD.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'waiting');
+    await pageD.waitForSelector(entry('t1') + ' .waiting-answer');
+    await pageD.type(entry('t1') + ' .waiting-answer', '保留中的草稿');
+    await pageD.evaluate(() => {
+      const input = document.querySelector('[data-waiting-ticket="t1"] .waiting-answer');
+      input.focus();
+      input.setSelectionRange(2, 2);
+      document.querySelector('#runRows')?.setAttribute('data-checked-frame', 'visible');
+      window.__kept = {
+        cardRow: document.querySelector('#cardList .directory-row'),
+        badge: document.querySelector('#allTasksRow [data-task-count="waiting"]'),
+        ticket: document.querySelector('[data-waiting-ticket="t1"]'),
+        input,
+      };
+      window.cardReads.length = 0;
+    });
+    scenarioD.push({event: 'WQ01', state: 'Open'});
+    scenarioD.push({event: 'WQ03', state: 'Writing'});
+    await settleFrames(pageD);
+    const beforeIdle = await callCounts(pageD);
+    await new Promise(resolve => setTimeout(resolve, 4700));
+    await settleFrames(pageD);
+    const afterIdle = await callCounts(pageD);
+    assert((afterIdle.actions.directory || 0) > (beforeIdle.actions.directory || 0),
+      'a visible waiting list polls the directory at least once while idle');
+    assert.deepEqual(afterIdle.cardReads, {}, 'idle polling reads no card library or shortcut data');
+    const keptIdle = await pageD.evaluate(() => ({
+      cardRow: window.__kept.cardRow.isConnected,
+      badge: window.__kept.badge.isConnected,
+      ticket: window.__kept.ticket.isConnected,
+      input: window.__kept.input === document.querySelector('[data-waiting-ticket="t1"] .waiting-answer'),
+    }));
+    assert.deepEqual(keptIdle, {cardRow: true, badge: true, ticket: true, input: true},
+      'an unchanged idle poll keeps the directory row, badge, question and input nodes');
+    let inputFacts = await visibleInputFacts(pageD, 't1');
+    assert.deepEqual({shown: inputFacts.shown, value: inputFacts.value, focused: inputFacts.focused,
+      start: inputFacts.start, end: inputFacts.end},
+    {shown: true, value: '保留中的草稿', focused: true, start: 2, end: 2},
+    'idle polling keeps the visible input, its text, focus and caret');
+
+    const beforeFive = await callCounts(pageD);
+    for (let index = 0; index < 5; index++) {
+      await pageD.evaluate(() => window.dispatchEvent(new Event('reduction-tasks-changed')));
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await settleFrames(pageD);
+    const afterFive = await callCounts(pageD);
+    const delta = (a, b) => Object.fromEntries(Object.keys({...a, ...b}).map(key => [key, (b[key] || 0) - (a[key] || 0)]));
+    report.observations = {fiveUnchangedNotifications: {
+      directory: delta(beforeFive.actions, afterFive.actions).directory || 0,
+      listCards: (afterFive.cardReads.listCards || 0) - (beforeFive.cardReads.listCards || 0),
+      cardSourceShortcuts: (afterFive.cardReads.cardSourceShortcuts || 0) - (beforeFive.cardReads.cardSourceShortcuts || 0),
+    }};
+    console.log('five unchanged notifications ' + JSON.stringify(report.observations.fiveUnchangedNotifications));
+    assert.equal(report.observations.fiveUnchangedNotifications.listCards, 0,
+      'five unchanged notifications read no card library');
+    assert.equal(report.observations.fiveUnchangedNotifications.cardSourceShortcuts, 0,
+      'five unchanged notifications read no card shortcut data');
+    assert.equal(report.observations.fiveUnchangedNotifications.directory, 5,
+      'five answered notifications each calibrate the visible waiting task once');
+    assert.equal(await pageD.evaluate(() => window.__kept.cardRow.isConnected && window.__kept.badge.isConnected &&
+      window.__kept.ticket.isConnected && window.__kept.input ===
+      document.querySelector('[data-waiting-ticket="t1"] .waiting-answer')), true,
+      'equivalent notifications keep every existing row, badge and input node');
+    scenarioD.push({event: 'WQ15', state: 'Writing'});
+
+    await pageD.evaluate(() => window.workspaceFixture.pause());
+    const beforeBurst = await callCounts(pageD);
+    await pageD.evaluate(() => window.dispatchEvent(new Event('reduction-tasks-changed')));
+    await waitUntil(pageD, before => window.workspaceFixture.snapshot().calls
+      .filter(call => call.action === 'directory').length === before + 1, beforeBurst.actions.directory || 0);
+    await pageD.evaluate(waiting => window.workspaceFixture.configure({waiting}), [firstQuestion, lastQuestion]);
+    for (let index = 0; index < 5; index++)
+      await pageD.evaluate(() => window.dispatchEvent(new Event('reduction-tasks-changed')));
+    await pageD.evaluate(() => window.workspaceFixture.resume());
+    await pageD.waitForSelector(entry('t2'), {timeout: 2500});
+    await settleFrames(pageD);
+    const afterBurst = await callCounts(pageD);
+    const burstDelta = delta(beforeBurst.actions, afterBurst.actions);
+    assert.equal(burstDelta.directory || 0, 2,
+      'five notifications during one in-flight read coalesce into that read plus one follow-up');
+    assert.equal((afterBurst.cardReads.listCards || 0) - (beforeBurst.cardReads.listCards || 0), 0);
+    assert.equal((afterBurst.cardReads.cardSourceShortcuts || 0) -
+      (beforeBurst.cardReads.cardSourceShortcuts || 0), 0);
+    const coalesced = await facts(pageD);
+    assert.deepEqual(coalesced.entries.map(item => item.id), ['t1', 't2'],
+      'the follow-up read keeps the last change instead of the in-flight snapshot');
+    assert.equal(coalesced.entries[1].question, '最后的问题？');
+    inputFacts = await visibleInputFacts(pageD, 't1');
+    assert.deepEqual({shown: inputFacts.shown, value: inputFacts.value, focused: inputFacts.focused,
+      start: inputFacts.start, end: inputFacts.end},
+    {shown: true, value: '保留中的草稿', focused: true, start: 2, end: 2},
+    'the last-change refresh keeps the visible draft, focus and caret in the input method');
+    scenarioD.push({event: 'WQ16', state: 'Writing'});
+
+    await pageD.evaluate(() => {
+      window.__hidden = false;
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => Boolean(window.__hidden)});
+    });
+    const beforeHidden = await callCounts(pageD);
+    await pageD.evaluate(({waiting}) => {
+      window.__hidden = true;
+      window.workspaceFixture.configure({waiting});
+      window.dispatchEvent(new Event('reduction-tasks-changed'));
+    }, {waiting: [firstQuestion, lastQuestion, thirdQuestion]});
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const duringHidden = await callCounts(pageD);
+    assert.deepEqual(duringHidden, beforeHidden,
+      'a hidden page performs no task directory, task list, card library or shortcut read');
+    await pageD.evaluate(() => {
+      window.__hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await pageD.waitForSelector(entry('t3'), {timeout: 2500});
+    await settleFrames(pageD);
+    const afterShown = await callCounts(pageD);
+    const shownDelta = delta(beforeHidden.actions, afterShown.actions);
+    assert.equal(shownDelta.directory || 0, 1, 'showing the page checks the directory once');
+    const final = await facts(pageD);
+    assert.deepEqual(final.entries.map(item => item.id), ['t1', 't2', 't3'],
+      'the change deferred while hidden appears when the page is shown');
+    inputFacts = await visibleInputFacts(pageD, 't1');
+    assert.deepEqual({shown: inputFacts.shown, value: inputFacts.value, focused: inputFacts.focused,
+      start: inputFacts.start, end: inputFacts.end},
+    {shown: true, value: '保留中的草稿', focused: true, start: 2, end: 2},
+    'showing the page after a hidden change keeps the draft, focus and caret');
+    scenarioD.push({event: 'WQ17', state: 'Writing'});
+    assert.deepEqual(pageD.previewErrors, []);
+  } finally { await pageD.browserContext().close(); }
+
+  const scenarioR = [];
+  const pageR = await openDirectory({directory: directoryFor([]), waiting: []});
+  try {
+    await pageR.evaluate(() => {
+      window.cardReads.length = 0;
+      window.__rowKept = document.querySelector('#cardList .directory-row');
+      window.__allTasksKept = document.getElementById('allTasksRow');
+    });
+    const beforeReconnect = await callCounts(pageR);
+    await pageR.evaluate(waiting => {
+      window.workspaceFixture.configure({waiting});
+      window.dispatchEvent(new Event('reduction-desktop-reconnected'));
+    }, [firstQuestion]);
+    await pageR.waitForFunction(() => {
+      const entry = document.querySelector('#allTasksRow button.waiting-entry');
+      return entry && entry.textContent.trim() === '1';
+    }, {timeout: 2000});
+    await settleFrames(pageR);
+    const afterReconnect = await callCounts(pageR);
+    assert.equal((afterReconnect.actions.directory || 0) - (beforeReconnect.actions.directory || 0), 1,
+      'reconnect checks the directory once');
+    assert.equal((afterReconnect.cardReads.listCards || 0) - (beforeReconnect.cardReads.listCards || 0), 0,
+      'reconnect badge refresh reads no card library');
+    assert.equal((afterReconnect.cardReads.cardSourceShortcuts || 0) -
+      (beforeReconnect.cardReads.cardSourceShortcuts || 0), 0,
+    'reconnect badge refresh reads no card shortcuts');
+    const recovered = await pageR.evaluate(() => ({
+      rowKept: window.__rowKept.isConnected,
+      allTasksKept: window.__allTasksKept.isConnected,
+      label: document.querySelector('#allTasksRow button.waiting-entry')?.getAttribute('aria-label'),
+      state: document.getElementById('runProgress')?.classList.contains('hidden') ? 'Closed' : 'Open',
+    }));
+    assert.deepEqual(recovered, {rowKept: true, allTasksKept: true,
+      label: '等你回答 1 个问题', state: 'Closed'},
+    'reconnect finds the only waiting entry without replacing the directory rows');
+    scenarioR.push({event: 'WQ14', state: 'Closed'});
+    await pageR.click(waitingRow);
+    await pageR.waitForSelector(entry('t1'), {visible: true});
+    scenarioR.push({event: 'WQ01', state: 'Open'});
+    await pageR.click('#runRows button::-p-text(关闭)');
+    await pageR.waitForFunction(() => document.querySelector('#runProgress')?.classList.contains('hidden'));
+    scenarioR.push({event: 'WQ13', state: 'Closed'});
+    assert.deepEqual(pageR.previewErrors, []);
+  } finally { await pageR.browserContext().close(); }
+
   // The count stays a plain, unclickable number at zero, and the three official skins keep the
   // shared form-control surface for the answer box.
   const zeroPage = await openDirectory({directory: directoryFor([]), waiting: []});
@@ -426,16 +648,16 @@ try {
     } finally { await page.browserContext().close(); }
   }
 
-  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB]).sort();
+  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioD, scenarioR]).sort();
   const tampered = structuredClone(scenarioA);
   tampered[0].state = 'Empty';
   assert.throws(() => diagram.machine.verifyTrace(tampered), /WQ01/);
-  const missing = [scenarioA.filter(item => item.event !== 'WQ11'), scenarioB];
+  const missing = [scenarioA.filter(item => item.event !== 'WQ11'), scenarioB, scenarioD, scenarioR];
   assert.throws(() => diagram.machine.verifyCoverage(missing), /WQ11/);
   report.negativeChecks = {tamperedState: 'rejected at WQ01', missingEdge: 'rejected at WQ11'};
   report.status = 'passed';
   report.edges = covered;
-  report.scenarios = [scenarioA, scenarioB];
+  report.scenarios = [scenarioA, scenarioB, scenarioD, scenarioR];
   console.log('PASS waiting questions ' + covered.join(' '));
 } catch (error) {
   report.status = 'failed';
