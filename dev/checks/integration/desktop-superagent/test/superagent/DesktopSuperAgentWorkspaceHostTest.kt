@@ -1012,6 +1012,69 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(result.text,Regex("INPUTS=(\\d+)").find(shell.getString("output"))!!.groupValues[1].toInt()>=1)
         }
     }
+    @Test fun isolatedMaterialStaysReadableAcrossCommandsAndCardImport() {
+        Fixture(beta = true).use { h ->
+            h.enableJobs = true
+            val bytes = "Stable material".toByteArray()
+            val attachment = h.source.transaction {
+                val digest = putBlob(bytes.inputStream())
+                val value = AttachmentRef(AttachmentId("stable-material"), "material.png", "image/png", digest)
+                put(PersonalMessage(MessageId(h.reference.messageId), "user", "Research original", 123456, listOf(value)))
+                value
+            }
+            val runtime = h.open()
+            val received = h.submit(runtime)
+            val info = h.worker(runtime)
+            runtime.command {
+                runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!
+                    .copy(origin = Origin(received.triggerId, listOf(received.triggerId))))
+            }.get(5, TimeUnit.SECONDS)
+            val tools = h.openedHost.modelHost(runtime).tools(info, CancelSignal())
+            val relative = TaskOriginals.attachmentPath(h.reference.messageId,
+                com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(
+                    attachment.id.value, attachment.filename, attachment.mediaType, attachment.content.value))
+            val first = tools.execute(ToolCall("first", "shell", JSONObject().put("command",
+                "set -eu; cat \"\$DSH_SUPERAGENT_INPUT/$relative\"; printf '\\nENV=%s' \"\$DSH_SUPERAGENT_INPUT\"")
+                .put("timeoutSeconds", 20).toString()), "first-execution", "request")
+            assertTrue(first.text, first.succeeded)
+            val firstObject = JSONObject(first.text)
+            val inputPath = firstObject.getJSONObject("input").getString("path")
+            assertTrue(first.text, firstObject.getString("output").contains("Stable material"))
+            assertTrue(first.text, firstObject.getString("output").contains("ENV=$inputPath"))
+            val jobId = key("native-shell-job", "first-execution")
+            val oldJob = File(runtime.config.stateDirectory, "tool-state/${key(info.id)}/jobs/$jobId")
+            oldJob.mkdirs()
+            File(oldJob, "old-secret.txt").writeText("OLD-JOB-SECRET")
+            val unauthorized = File(runtime.config.stateDirectory, "originals/unauthorized-secret.txt").apply {
+                parentFile.mkdirs(); writeText("UNAUTHORIZED-SECRET")
+            }
+            val second = tools.execute(ToolCall("second", "shell", JSONObject().put("command",
+                "set -eu; cat " + shellQuote(File(inputPath, relative).path) + "; " +
+                    "printf '\\nINPUT=%s\\n' \"\$DSH_SUPERAGENT_INPUT\"; " +
+                    "if cat " + shellQuote(File(oldJob, "old-secret.txt").path) + " >/dev/null 2>&1; then echo READ_OLD_JOB; else echo HIDDEN_OLD_JOB; fi; " +
+                    "if cat " + shellQuote(unauthorized.path) + " >/dev/null 2>&1; then echo READ_UNAUTHORIZED; else echo HIDDEN_UNAUTHORIZED; fi")
+                .put("timeoutSeconds", 20).toString()), "second-execution", "request")
+            assertTrue(second.text, second.succeeded)
+            val output = JSONObject(second.text).getString("output")
+            assertTrue(second.text, output.contains("Stable material"))
+            assertTrue(second.text, output.contains("INPUT=$inputPath"))
+            assertTrue(second.text, output.contains("HIDDEN_OLD_JOB"))
+            assertTrue(second.text, output.contains("HIDDEN_UNAUTHORIZED"))
+            assertEquals(inputPath, JSONObject(second.text).getJSONObject("input").getString("path"))
+            val created = tools.execute(ToolCall("create", "card", JSONObject().put("card", "Knowledge/Material")
+                .put("do", JSONObject().put("create", "<p>material</p>")).toString()), "create-card-execution", "request")
+            assertTrue(created.text, created.succeeded)
+            val media = tools.execute(ToolCall("media", "card", JSONObject().put("card", "Knowledge/Material")
+                .put("do", JSONObject().put("media", File(inputPath, relative).path).put("caption", "material"))
+                .toString()), "media-card-execution", "request")
+            assertTrue(media.text, media.succeeded)
+            assertEquals(listOf("material.png"), h.cards.listAttachments("Knowledge/Material").map { it.filename })
+            val denied = tools.execute(ToolCall("media-denied", "card", JSONObject().put("card", "Knowledge/Material")
+                .put("do", JSONObject().put("media", unauthorized.path)).toString()), "media-denied-execution", "request")
+            assertFalse(denied.text, denied.succeeded)
+        }
+    }
+
     /** A shell call the host will not run comes back as a result the model can correct; it must not end the work. */
     @Test fun aShellCallOutsideItsLimitsIsRefusedWithAReasonInsteadOfFailingTheWork() {
         Fixture(beta=true).use { h->

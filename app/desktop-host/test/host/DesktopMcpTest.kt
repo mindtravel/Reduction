@@ -77,7 +77,7 @@ class DesktopMcpTest {
         fun voice() = plugins.assistantTools(AssistantToolExposure.LOCAL).registry
         val group = "mcp.xhs.read"
         val input = JSONObject().put("keyword","露营").toString()
-        val grant = TicketGrant(groups=plugins.mcpReadGroups()).readOnly()
+        val grant = TicketGrant(groups=plugins.mcpGroups()).readOnly()
         assertTrue(group in grant.groups)
         assertFalse("mcp.outlook.read" in grant.groups)
         val catalog = WorkspaceTools({ WorkspaceGrant() }, {}, { grant })
@@ -119,6 +119,7 @@ class DesktopMcpTest {
             .put("description", "Test-only service that needs a key")
             .put("tools", JSONArray().put("keyed_check"))
             .put("mcp", JSONObject().put("keyed_check", JSONObject()
+                .put("risk", "read").put("idempotent", true)
                 .put("method", "check").put("description", "Check the key")
                 .put("inputs", JSONObject())))
             .put("mcpServer", JSONObject()
@@ -159,6 +160,300 @@ class DesktopMcpTest {
         assertFalse(File(accounts, "keyed/${McpKeyStore.FILE}").exists())
         keyTrace += "K04=Required"
         println("KEY_TRACE_B " + keyTrace.joinToString(" "))
+    }
+
+    private data class FakeMcp(val desktop: DesktopMcp, val events: File, val sessionPid: File, val childPid: File) {
+        fun log(): List<JSONObject> = events.takeIf(File::isFile)?.readLines()?.filter(String::isNotBlank)
+            ?.map(::JSONObject).orEmpty()
+        fun pid(file: File): Long = file.readText().trim().toLong()
+    }
+
+    private fun tool(name: String, method: String, description: String = "", risk: String? = null,
+                     idempotent: Boolean? = null): JSONObject {
+        val item = JSONObject().put("method", method).put("description", description)
+            .put("inputs", JSONObject().put("note", "内容"))
+        if (risk != null) item.put("risk", risk)
+        if (idempotent != null) item.put("idempotent", idempotent)
+        return item
+    }
+
+    private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
+                        queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
+                        approval: ((String, String, (Boolean) -> Unit) -> Unit)? = null): FakeMcp {
+        val dir = root.newFolder()
+        val home = File(dir, "home").apply { mkdirs() }
+        val accounts = File(dir, "accounts").apply { mkdirs() }
+        val draft = File(dir, "draft").apply { mkdirs() }
+        val events = File(dir, "events.log")
+        val sessionPid = File(dir, "session.pid")
+        val childPid = File(dir, "child.pid")
+        val node = listOf("/usr/bin/node", "/usr/local/bin/node").map(::File).firstOrNull(File::isFile)
+            ?: File(System.getenv("NODE") ?: "node")
+        val script = """
+import {appendFileSync, writeFileSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+const log = __LOG__;
+const sessionPidFile = __SESSION_PID__;
+const childPidFile = __CHILD_PID__;
+const honorClose = __HONOR_CLOSE__;
+const tools = [
+  {name:'read_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true, idempotentHint:true}},
+  {name:'write_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:false, destructiveHint:false, idempotentHint:false}},
+  {name:'delete_note', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{destructiveHint:true}},
+  {name:'bare_tool', inputSchema:{type:'object',properties:{note:{type:'string'}}}},
+  {name:'slow', inputSchema:{type:'object',properties:{note:{type:'string'}}}, annotations:{readOnlyHint:true}}
+];
+function record(value) { appendFileSync(log, JSON.stringify(value) + '\n'); }
+function write(value) { process.stdout.write(JSON.stringify(value) + '\n'); }
+function oneShot() {
+  let raw = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => raw += chunk);
+  process.stdin.on('end', () => {
+    let document;
+    try { document = JSON.parse(raw); } catch { write({ok:false, code:'invalid_request'}); process.exitCode = 1; return; }
+    const request = document.request || {};
+    if (request.action === 'list') {
+      if (!document.config?.servers?.[request.server]) { write({ok:false, code:'M03'}); process.exitCode = 1; return; }
+      record({kind:'list', server:request.server});
+      write({ok:true, tools});
+      return;
+    }
+    write({ok:true, events:['M01','M02'], text:'one-shot', pictures:[]});
+  });
+}
+function session() {
+  const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {stdio:'ignore'});
+  writeFileSync(sessionPidFile, String(process.pid));
+  writeFileSync(childPidFile, String(child.pid));
+  record({kind:'open', pid:process.pid, child:child.pid});
+  let calls = 0, closing = false;
+  const shutdown = () => {
+    if (closing) return;
+    closing = true;
+    try { child.kill('SIGTERM'); } catch {}
+    setTimeout(() => { record({kind:'close', pid:process.pid, child:child.pid}); process.exit(0); }, 20);
+  };
+  const input = createInterface({input:process.stdin});
+  input.on('line', line => {
+    let document;
+    try { document = JSON.parse(line); } catch { write({ok:false, code:'invalid_request'}); return; }
+    const id = document.id, request = document.request || {};
+    if (request.action === 'close') { if (honorClose) shutdown(); return; }
+    if (request.action === 'tools') { write({id, ok:true, tools}); return; }
+    if (request.action === 'query') {
+      if (request.method === 'slow') return;
+      calls++;
+      record({kind:'query', method:request.method, arguments:request.arguments, pid:process.pid, child:child.pid, calls});
+      write({id, ok:true, events:['M01','M02'], text:'done:' + request.method + ':' + JSON.stringify(request.arguments || {}) + ':' + child.pid + ':' + calls, pictures:[]});
+      return;
+    }
+    write({id, ok:false, code:'invalid_request'});
+  });
+  input.on('close', () => { if (honorClose) shutdown(); });
+}
+if (process.argv.includes('--session')) session(); else oneShot();
+""".trimStart()
+            .replace("__LOG__", JSONObject.quote(events.path))
+            .replace("__SESSION_PID__", JSONObject.quote(sessionPid.path))
+            .replace("__CHILD_PID__", JSONObject.quote(childPid.path))
+            .replace("__HONOR_CLOSE__", honorClose.toString())
+        File(home, "mcp.mjs").writeText(script)
+        val plugin = JSONObject()
+            .put("id", "mcp-fake").put("kind", "tool").put("name", "Fake").put("mark", "F")
+            .put("description", "fake mcp service")
+            .put("tools", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool")
+                .put("read_override").put("slow_tool"))
+            .put("mcp", JSONObject()
+                .put("read_note", tool("read_note", "read_note", "读取内容"))
+                .put("write_note", tool("write_note", "write_note", "写入内容"))
+                .put("delete_note", tool("delete_note", "delete_note", "删除内容"))
+                .put("bare_tool", tool("bare_tool", "bare_tool", "没有声明"))
+                .put("read_override", tool("read_override", "write_note", "清单覆盖为只读", "read", true))
+                .put("slow_tool", tool("slow_tool", "slow", "不会回应")))
+            .put("mcpServer", JSONObject()
+                .put("methods", JSONArray().put("read_note").put("write_note").put("delete_note").put("bare_tool").put("slow"))
+                .put("defaults", JSONObject())
+                .put("launch", JSONObject().put("type", "http").put("url", "http://127.0.0.1:1/mcp")))
+        val desktop = DesktopMcp({ true }, home = home, accountRoot = accounts, node = node, draft = draft,
+            approval = approval, approvalTimeoutMillis = approvalTimeoutMillis,
+            queryTimeoutMillis = queryTimeoutMillis, closeTimeoutMillis = closeTimeoutMillis)
+        desktop.configure(listOf(plugin))
+        return FakeMcp(desktop, events, sessionPid, childPid)
+    }
+
+    private fun alive(pid: Long): Boolean = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+
+    @Test fun mcpSideEffectDeclarationsDriveConfirmationAndInvalidation() {
+        var allow = false
+        var asks = 0
+        var title = ""
+        var message = ""
+        val fake = fakeMcp(approval = { requestedTitle, requestedMessage, callback ->
+            asks++
+            title = requestedTitle
+            message = requestedMessage
+            callback(allow)
+        })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        assertEquals(com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk.READ, tools.getValue("read_note").metadata.risk)
+        assertTrue(tools.getValue("read_note").metadata.idempotent)
+        assertEquals(com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk.MUTATE, tools.getValue("write_note").metadata.risk)
+        assertFalse(tools.getValue("write_note").metadata.idempotent)
+        assertEquals(com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk.IRREVERSIBLE, tools.getValue("delete_note").metadata.risk)
+        assertEquals(com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk.MUTATE, tools.getValue("bare_tool").metadata.risk)
+        assertEquals(com.mindtravel.reduction.runtime.loading.tool.CapabilityRisk.READ, tools.getValue("read_override").metadata.risk)
+        assertTrue(tools.getValue("read_override").metadata.idempotent)
+
+        assertTrue(tools.getValue("read_note").execute("""{"note":"hello"}""").startsWith("done:read_note"))
+        assertEquals(0, asks)
+        println("MCP_CAP_TRACE confirm read C01=ReadRunning C02=Returned")
+
+        val denied = assertThrows(ToolProblem::class.java) { tools.getValue("write_note").execute("""{"note":"secret note"}""") }
+        assertEquals("denied", denied.code)
+        assertEquals(1, asks)
+        assertTrue(title, title.contains("修改"))
+        assertTrue(message, message.contains("write_note") && message.contains("secret note") && message.contains("fake"))
+        assertEquals(1, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_CAP_TRACE confirm deny C03=Confirming C06=Denied")
+
+        assertThrows(ToolProblem::class.java) { tools.getValue("bare_tool").execute("""{"note":"undeclared"}""") }
+        assertEquals(2, asks)
+        assertEquals(1, fake.log().count { it.optString("kind") == "query" })
+
+        allow = true
+        assertTrue(tools.getValue("write_note").execute("""{"note":"hello"}""").startsWith("done:write_note"))
+        assertEquals(2, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_CAP_TRACE confirm approve C03=Confirming C04=Mutating C05=Returned")
+
+        allow = false
+        val asksBeforeOverride = asks
+        assertTrue(tools.getValue("read_override").execute("""{"note":"override"}""").startsWith("done:write_note"))
+        assertEquals(asksBeforeOverride, asks)
+        assertEquals(3, fake.log().count { it.optString("kind") == "query" })
+
+        var late: ((Boolean) -> Unit)? = null
+        val expiring = fakeMcp(approvalTimeoutMillis = 80, approval = { _, _, callback -> late = callback })
+        val expiringSignal = CancelSignal()
+        val expiringTools = expiring.desktop.tools(expiringSignal, true, { it }, { true }).associateBy { it.spec.name }
+        expiringTools.getValue("read_note").execute("""{"note":"keep"}""")
+        val queriesBeforeExpiry = expiring.log().count { it.optString("kind") == "query" }
+        val expired = assertThrows(ToolProblem::class.java) { expiringTools.getValue("write_note").execute("""{"note":"late"}""") }
+        assertEquals("expired", expired.code)
+        late?.invoke(true)
+        assertEquals(queriesBeforeExpiry, expiring.log().count { it.optString("kind") == "query" })
+        println("MCP_CAP_TRACE confirm expire C03=Confirming C07=Expired")
+
+        var permitted = true
+        val changing = fakeMcp(approval = { _, _, callback -> permitted = false; callback(true) })
+        val changingSignal = CancelSignal()
+        val changingTools = changing.desktop.tools(changingSignal, true, { it }, { permitted }).associateBy { it.spec.name }
+        changingTools.getValue("read_note").execute("""{"note":"open"}""")
+        val changingSessionPid = changing.pid(changing.sessionPid)
+        val changingChildPid = changing.pid(changing.childPid)
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { changingTools.getValue("write_note").execute("""{"note":"changed"}""") }.code)
+        assertEquals(1, changing.log().count { it.optString("kind") == "query" })
+        val changedReceipt = changing.desktop.closeTask(changingSignal).getJSONArray("closed").getJSONObject(0)
+        assertTrue(changedReceipt.getBoolean("treeExited"))
+        assertFalse(alive(changingSessionPid))
+        assertFalse(alive(changingChildPid))
+        println("MCP_CAP_TRACE confirm changed C03=Confirming C07=Expired")
+
+        val closed = mcp.closeTask(signal)
+        assertTrue(closed.getJSONArray("closed").length() >= 1)
+        assertTrue(expiring.desktop.closeTask(expiringSignal).getJSONArray("closed").length() >= 1)
+    }
+
+    @Test fun mcpTaskReusesOneConnectionAndClosesItsTree() {
+        val fake = fakeMcp(approval = { _, _, callback -> callback(true) })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        assertEquals(1, tools.getValue("read_note").execute("""{"note":"one"}""").let { mcp.holders().size })
+        tools.getValue("read_note").execute("""{"note":"two"}""")
+        val holders = mcp.holders()
+        assertEquals(1, holders.size)
+        val holder = holders.single()
+        assertEquals("fake", holder.getString("server"))
+        assertEquals(2, holder.getLong("requests"))
+        val sessionPid = fake.pid(fake.sessionPid)
+        val childPid = fake.pid(fake.childPid)
+        assertEquals(sessionPid, holder.getLong("pid"))
+        val opened = fake.log().filter { it.optString("kind") == "open" }
+        val queries = fake.log().filter { it.optString("kind") == "query" }
+        assertEquals(1, opened.size)
+        assertEquals(2, queries.size)
+        assertTrue(queries.all { it.getLong("pid") == sessionPid && it.getLong("child") == childPid })
+        println("MCP_CAP_TRACE connect reuse L01=Open L02=Open")
+        val closed = mcp.closeTask(signal)
+        val evidence = closed.getJSONArray("closed").getJSONObject(0)
+        assertEquals("fake", evidence.getString("server"))
+        assertEquals(sessionPid, evidence.getLong("pid"))
+        assertTrue(evidence.getBoolean("treeExited"))
+        assertFalse(evidence.getBoolean("forced"))
+        assertFalse(alive(sessionPid))
+        assertFalse(alive(childPid))
+        assertTrue(mcp.holders().isEmpty())
+        println("MCP_CAP_TRACE connect close L01=Open L03=Closed")
+    }
+
+    @Test fun mcpRevocationClosesConnectionWithoutAnotherCall() {
+        val fake = fakeMcp()
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        var permitted = true
+        val tools = mcp.tools(signal, true, { it }, { permitted }).associateBy { it.spec.name }
+        tools.getValue("read_note").execute("""{"note":"open"}""")
+        val sessionPid = fake.pid(fake.sessionPid)
+        val childPid = fake.pid(fake.childPid)
+        permitted = false
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { tools.getValue("read_note").execute("""{"note":"revoked"}""") }.code)
+        val evidence = mcp.closeTask(signal).getJSONArray("closed").getJSONObject(0)
+        assertTrue(evidence.getBoolean("treeExited"))
+        assertFalse(alive(sessionPid))
+        assertFalse(alive(childPid))
+        println("MCP_CAP_TRACE connect revoke L01=Open L04=Closed")
+    }
+
+    @Test fun mcpStalledSessionIsReclaimedWithExitEvidence() {
+        val fake = fakeMcp(honorClose = false, queryTimeoutMillis = 120, closeTimeoutMillis = 120)
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+        tools.getValue("read_note").execute("""{"note":"open"}""")
+        val sessionPid = fake.pid(fake.sessionPid)
+        val childPid = fake.pid(fake.childPid)
+        assertEquals("unavailable", assertThrows(ToolProblem::class.java) { tools.getValue("slow_tool").execute("""{"note":"wait"}""") }.code)
+        val evidence = mcp.closeTask(signal).getJSONArray("closed").getJSONObject(0)
+        assertTrue(evidence.getBoolean("treeExited"))
+        assertTrue(evidence.getBoolean("forced"))
+        assertFalse(alive(sessionPid))
+        assertFalse(alive(childPid))
+        println("MCP_CAP_TRACE connect timeout L01=Open L05=Closed")
+    }
+
+    @Test fun mcpDeclarationsFeedWorkspaceRepeatSemantics() {
+        val fake = fakeMcp()
+        try {
+            val mcp = fake.desktop
+            val signal = CancelSignal()
+            val tools = mcp.tools(signal, true, { it }, { true }).associateBy { it.spec.name }
+            val catalog = WorkspaceTools({ WorkspaceGrant() }, {}, { TicketGrant().readOnly() })
+            for (tool in tools.values) catalog.registerHostedTool(tool, "fake", tool.metadata.idempotent) { true }
+            assertFalse(catalog.effect("read_note", JSONObject().put("note", "x")).needsReconciliation)
+            assertTrue(catalog.effect("write_note", JSONObject().put("note", "x")).needsReconciliation)
+            assertTrue(catalog.effect("bare_tool", JSONObject().put("note", "x")).needsReconciliation)
+            assertTrue(catalog.effect("delete_note", JSONObject().put("note", "x")).needsReconciliation)
+            val grant = TicketGrant(groups = setOf("mcp.fake.read", "mcp.fake.mutate")).readOnly()
+            assertTrue(grant.permitsGroup("mcp.fake.read"))
+            assertTrue(grant.permitsGroup("mcp.fake.mutate"))
+            mcp.closeTask(signal)
+        } finally {
+            fake.desktop.closeAccounts()
+        }
     }
 
 }

@@ -97,6 +97,30 @@ class CardDeclarationAuthorizationTest {
         }
     }
 
+    @Test fun declarationPlacesSourceInsideDoAndShowsBothShortestReadForms() {
+        Fixture { WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver")) }.use { fixture ->
+            val function = fixture.catalog.tools.single().spec.toJson().getJSONObject("function")
+            val properties = function.getJSONObject("parameters").getJSONObject("properties")
+            assertTrue("source 不能作为顶层字段声明", !properties.has("source"))
+            val operation = properties.getJSONObject("do")
+            val fields = operation.getJSONObject("properties")
+            assertTrue("source 应在 do 内声明", fields.has("source"))
+            val doDescription = operation.getString("description")
+            assertTrue(doDescription, """{"card":"卡名"}""" in doDescription)
+            assertTrue(doDescription, """{"card":"卡名","do":{"source":true}}""" in doDescription)
+            val sourceDescription = fields.getJSONObject("source").getString("description")
+            assertTrue(sourceDescription, """{"card":"卡名","do":{"source":true}}""" in sourceDescription)
+            assertTrue("不能再用单独传 true 引导顶层写法：$sourceDescription", "单独传 true" !in sourceDescription)
+        }
+    }
+
+    @Test fun readOnlyGrantUsesTheInDoSourceExample() {
+        Fixture { WorkspaceGrant(personal = true, card = setOf("read")) }.use { fixture ->
+            val source = fixture.operationProperties().getJSONObject("source").getString("description")
+            assertTrue(source, """{"card":"卡名","do":{"source":true}}""" in source)
+        }
+    }
+
     @Test fun readWriteGrantExposesWriteOperationsAndPrivateFields() {
         Fixture {
             WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"))

@@ -9,21 +9,11 @@ import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
-/** Workspace-scoped installation. It never receives a shared API key. */
-interface LocalModelAccess {
-    val provider: String; val name: String; val defaultModel: String
-    val installed: Boolean; val locked: Boolean; val unavailable: String
-    /** Changes when the installed program file or its version changes. Never an account value. */
-    val programKey: String get() = ""
-    fun discover(signal: CancelSignal): DiscoveredModels
-    fun validate(model: String, effort: String?)
-    fun open(model: String, capabilities: ModelCapabilities): ModelSession
-}
 data class DiscoveredModels(
     val login: String = "unknown", val models: Map<String, ModelCapabilities> = emptyMap(),
     val account: String = "", val version: String = ""
 )
-class LocalModelCatalog(private val access: LocalModelAccess) {
+class LocalModelCatalog(private val access: SubscriptionModelPlugin) {
     private data class Snapshot(val key: String, val data: DiscoveredModels)
     @Volatile private var snapshot: Snapshot? = null
     @Volatile private var pending: CompletableFuture<DiscoveredModels>? = null
@@ -31,6 +21,7 @@ class LocalModelCatalog(private val access: LocalModelAccess) {
     val locked get() = access.locked
     val installed get() = access.installed
     val provider get() = access.provider
+    val agent get() = access.agent
     val unavailable get() = access.unavailable
     private fun key(data: DiscoveredModels) = listOf(access.programKey, data.account, data.version).joinToString("\u0000")
     private fun usable(): Snapshot? {

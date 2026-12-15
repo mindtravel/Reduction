@@ -57,7 +57,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     state "等待配置" as Waiting
-    state "已分配" as Working
+    state "任务执行中" as Working
     state "完成" as Completed
     state "执行器退出中" as Exiting
     state "已停止" as Stopped

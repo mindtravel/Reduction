@@ -7,7 +7,7 @@ import java.time.Instant
 /** Executable event catalog. Validation produces evidence gaps; it never changes business execution. */
 object DiagnosticContract {
     const val VERSION = 2
-    enum class Type { TEXT, ID, NUMBER, BOOLEAN, OBJECT, ARRAY, VALUE, EVIDENCE }
+    enum class Type { TEXT, ID, NUMBER, NULLABLE_NUMBER, BOOLEAN, OBJECT, ARRAY, VALUE, EVIDENCE }
     data class Definition(val name: String, val fields: Map<String, Type>, val refs: Set<String>,
                           val lifecycle: String = "", val role: String = "observe", val identity: String = "spanId")
     private val definitions = linkedMapOf<String, Definition>()
@@ -43,6 +43,7 @@ object DiagnosticContract {
         add("conversation.rendered", fields("messageId" to Type.ID, "contentDigest" to Type.ID, "pageInstanceId" to Type.ID), conversation)
         add("conversation.speech.linked", fields("speechTraceId" to Type.ID, "utteranceId" to Type.ID), conversation)
         add("conversation.image.fallback", fields("sessionId" to Type.ID, "reason" to Type.TEXT))
+        add("conversation.image.rejected", fields("sessionId" to Type.ID, "reason" to Type.TEXT))
         add("speech.skipped", fields("speechOwnerId" to Type.ID, "reason" to Type.ID))
         add("chat.queued", fields("text" to Type.TEXT, "shown" to Type.TEXT, "role" to Type.ID), conversation)
         add("chat.exception", fields("exception" to Type.ARRAY, "phase" to Type.ID), conversation)
@@ -79,20 +80,23 @@ object DiagnosticContract {
         for (name in listOf("tool.denied", "tool.cancelled")) add(name, fields("reason" to Type.ID), tool, "tool", "end", "refs.executionCallId")
         for (name in listOf("tool.exception", "tool.audit.failed")) add(name, fields("exception" to Type.ARRAY), tool)
         add("tool.failed", fields("exception" to Type.ARRAY), tool, "tool", "end", "refs.executionCallId")
+        add("tool.aborted", fields("exception" to Type.ARRAY), tool, "tool", "end", "refs.executionCallId")
         add("tool.audit.cancelled", fields("reason" to Type.ID, "executionStopped" to Type.BOOLEAN, "effectStatus" to Type.ID), tool)
         add("tool.plugin.linked", fields("pluginTraceId" to Type.ID, "pluginId" to Type.ID, "executionCallId" to Type.ID, "scope" to Type.ID))
         add("model.plugin.linked", fields("pluginTraceId" to Type.ID, "pluginId" to Type.ID, "scope" to Type.ID))
         add("plugin.invocation.linked", fields("pluginTraceId" to Type.ID, "pluginId" to Type.ID, "scope" to Type.ID))
         add("tool.receipt.persisted", fields("status" to Type.ID, "text" to Type.TEXT, "receipts" to Type.ARRAY, "authorizedAtReturn" to Type.BOOLEAN), tool + setOf("operationId"))
-        add("shell.launch.requested", fields("command" to Type.ID, "cwd" to Type.ID, "timeoutSeconds" to Type.NUMBER), setOf("executionCallId"), "shell", "start")
+        add("shell.launch.requested", fields("command" to Type.ID, "cwd" to Type.ID, "timeoutSeconds" to Type.NULLABLE_NUMBER), setOf("executionCallId"), "shell", "start")
         add("shell.started", fields("pid" to Type.NUMBER, "scope" to Type.ID), setOf("executionCallId"))
         add("shell.first_output", fields("elapsedNs" to Type.NUMBER), setOf("executionCallId"))
-        add("shell.launch.rejected", fields("pid" to Type.NUMBER, "supervisorLinuxPid" to Type.NUMBER, "stage" to Type.ID, "workerStarted" to Type.BOOLEAN, "reason" to Type.TEXT), setOf("executionCallId"), "shell", "end")
+        add("shell.launch.rejected", fields("exception" to Type.ARRAY), setOf("executionCallId"), "shell", "end")
         add("shell.sandbox.ready", fields("pid" to Type.NUMBER), setOf("executionCallId"))
         add("shell.stop.requested", fields("reason" to Type.ID, "pid" to Type.NUMBER), setOf("executionCallId"))
         add("shell.exited", fields("exitCode" to Type.NUMBER, "timedOut" to Type.BOOLEAN), setOf("executionCallId"), "shell", "end")
         add("shell.launch.failed", fields("exception" to Type.ARRAY), setOf("executionCallId"), "shell", "end")
         add("shell.output", fields("evidence" to Type.EVIDENCE, "combinedStreams" to Type.BOOLEAN), setOf("executionCallId"))
+        add("shell.job.dispatched", fields("command" to Type.TEXT), setOf("executionCallId"))
+        add("shell.job.result", fields("command" to Type.TEXT, "exit" to Type.NULLABLE_NUMBER, "succeeded" to Type.BOOLEAN, "outputPrefix" to Type.TEXT), setOf("executionCallId"))
         add("shell.output.interrupted", fields("exception" to Type.ARRAY))
         add("shell.output.incomplete", fields("reason" to Type.ID))
         add("shell.stop.unconfirmed", fields("reason" to Type.ID, "pid" to Type.NUMBER, "scope" to Type.ID))
@@ -126,6 +130,31 @@ object DiagnosticContract {
         add("phone.stream.finished", fields("transportRequestId" to Type.ID, "localExecutionEnded" to Type.BOOLEAN, "receivedCharacters" to Type.NUMBER, "resultAvailable" to Type.BOOLEAN, "remoteExecution" to Type.ID), transport, "phone_stream", "end", "refs.transportRequestId")
         add("phone.claim.receipt.failed", fields("exception" to Type.ARRAY, "transportRequestId" to Type.ID), transport)
         add("recovery.observed", fields("previousProcessInstanceId" to Type.ID, "recoveredFrom" to Type.VALUE, "reason" to Type.ID, "externalEffects" to Type.ID, "issues" to Type.ARRAY))
+        for (name in listOf("trigger.received", "trigger.followup", "eval.started", "trigger.requeued", "policy.changed",
+            "decision.recorded", "assignment.started", "ticket.created", "ticket.autoRetried", "thread.unsubscribed",
+            "ticket.resumed", "ticket.ended", "assignment.ended", "thread.subscribed"))
+            add("workspace.$name", fields("at" to Type.ID, "data" to Type.OBJECT))
+        add("workspace.policy.sync_failed", fields("message" to Type.TEXT))
+        add("workspace.tool.started", fields("executionId" to Type.ID, "requestId" to Type.ID, "call" to Type.OBJECT))
+        add("workspace.tool.completed", fields("executionId" to Type.ID, "callId" to Type.ID, "succeeded" to Type.BOOLEAN, "result" to Type.TEXT))
+        add("workspace.model.retry", fields("kind" to Type.ID, "provider" to Type.ID, "attempt" to Type.NUMBER, "maximumAttempts" to Type.NUMBER, "since" to Type.ID))
+        add("workspace.tool.recovered", fields("executionId" to Type.ID, "call" to Type.OBJECT))
+        add("workspace.tool.unconfirmed", fields("call" to Type.OBJECT))
+        add("workspace.model.request", fields("requestId" to Type.ID, "sources" to Type.ARRAY, "messages" to Type.NUMBER, "tools" to Type.ARRAY))
+        add("workspace.correction", fields("used" to Type.NUMBER, "limit" to Type.NUMBER, "message" to Type.TEXT, "round" to Type.NUMBER))
+        add("workspace.model.completed_without_output", fields("round" to Type.NUMBER))
+        add("workspace.invalid_model_output", fields("kind" to Type.ID, "message" to Type.TEXT, "round" to Type.NUMBER))
+        for (name in listOf("network_error", "gateway_error"))
+            add("workspace.$name", fields("attempt" to Type.NUMBER, "partial" to Type.TEXT, "round" to Type.NUMBER))
+        add("workspace.response", fields("content" to Type.TEXT, "calls" to Type.ARRAY, "round" to Type.NUMBER))
+        add("workspace.tool_result", fields("callId" to Type.ID, "name" to Type.ID, "result" to Type.TEXT, "round" to Type.NUMBER))
+        add("workspace.awaiting_notification", fields("round" to Type.NUMBER))
+        add("workspace.host.failure", fields("ticketId" to Type.ID, "code" to Type.ID, "message" to Type.TEXT, "detail" to Type.TEXT, "at" to Type.ID))
+        add("workspace.workspace.command", fields("kind" to Type.ID, "directory" to Type.TEXT, "exitCode" to Type.NUMBER,
+            "cancelled" to Type.BOOLEAN, "processTreeExited" to Type.BOOLEAN, "supervisorPid" to Type.NUMBER, "observedPids" to Type.ARRAY))
+        add("workspace.workspace.command.transport", fields("kind" to Type.ID, "argv" to Type.ARRAY, "cwd" to Type.TEXT,
+            "launcherExit" to Type.NUMBER, "stdoutPrefix" to Type.TEXT, "stderrPrefix" to Type.TEXT))
+        add("workspace.lifecycle", fields("action" to Type.ID, "state" to Type.ID, "masterSessionId" to Type.ID))
         add("evidence.capture.started", fields("captureId" to Type.ID, "name" to Type.TEXT, "mimeType" to Type.ID), domain = "capture", role = "start", identity = "data.captureId")
         add("evidence.capture.segment", fields("captureId" to Type.ID, "sequence" to Type.NUMBER, "evidence" to Type.EVIDENCE))
         add("evidence.capture.interrupted", fields("captureId" to Type.ID, "reason" to Type.ID))
@@ -183,7 +212,7 @@ object DiagnosticContract {
         fun issue(code: String, field: String, detail: String) { issues.put(problem(code, field, detail)) }
         val definition = definitions[eventType]
         if (definition == null) { issue("unknown_event", "eventType", eventType); return issues }
-        for ((field, type) in definition.fields) if (!matches(data.opt(field), type))
+        for ((field, type) in definition.fields) if (!data.has(field) || !matches(data.opt(field), type))
             issue("invalid_field", "data.$field", "Required ${type.name.lowercase()}")
         for (field in definition.refs) if (!matches(businessRefs.opt(field), if (field in setOf("epoch", "attempt")) Type.NUMBER else Type.ID))
             issue("missing_identity", "businessRefs.$field", "The declared business identity and type are required")
@@ -293,6 +322,7 @@ object DiagnosticContract {
         Type.TEXT -> value is String
         Type.ID -> value is String && value.isNotBlank()
         Type.NUMBER -> value is Number && value.toDouble().isFinite()
+        Type.NULLABLE_NUMBER -> value == null || value == JSONObject.NULL || (value is Number && value.toDouble().isFinite())
         Type.BOOLEAN -> value is Boolean
         Type.OBJECT -> value is JSONObject
         Type.ARRAY -> value is JSONArray

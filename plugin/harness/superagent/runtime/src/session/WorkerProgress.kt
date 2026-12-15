@@ -44,7 +44,8 @@ internal class WorkerProgress {
                 "permission","permission_denied" -> "权限不足"
                 "timeout" -> "等待超时"
                 "not_found" -> "未找到目标"
-                else -> "执行失败"
+                "input_unreadable" -> "上一步命令无法读取输入目录"
+                else -> if(name=="shell") "上一步命令未成功" else "执行失败"
             }
             val failure=name to reason
             attempts=if(failure==lastFailure) attempts+1 else 1

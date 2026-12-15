@@ -176,6 +176,14 @@
       "source": "plugin/standard/cards/ui/attachment-insertion.js"
     },
     {
+      "url": "js/features/cards/card-conflict.js",
+      "source": "plugin/standard/cards/ui/card-conflict.js"
+    },
+    {
+      "url": "js/features/cards/card-host-sync.js",
+      "source": "plugin/standard/cards/ui/card-host-sync.js"
+    },
+    {
       "url": "js/features/cards/card-lifecycle.js",
       "source": "plugin/standard/cards/ui/card-lifecycle.js"
     },
@@ -194,6 +202,14 @@
     {
       "url": "js/features/cards/card-page-mode.js",
       "source": "plugin/standard/cards/ui/card-page-mode.js"
+    },
+    {
+      "url": "js/features/cards/card-pointer.js",
+      "source": "plugin/standard/cards/ui/card-pointer.js"
+    },
+    {
+      "url": "js/features/cards/card-reading.js",
+      "source": "plugin/standard/cards/ui/card-reading.js"
     },
     {
       "url": "js/features/cards/card-presentation.js",

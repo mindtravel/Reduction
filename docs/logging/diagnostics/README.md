@@ -87,7 +87,9 @@ stateDiagram-v2
 | 模型执行计划 | execution.model.planned / aborted；独立 requestId、provider、model、attempt 与准备边界 | 每个计划必须有同身份 request/response，或准备失败且 invocationStarted=false；两条路互斥 |
 | 传输 | model.wire.request / response_batch / capture_closed、HTTP 状态；传输身份、可见请求、分片序号 | 流中断保留已收到部分及最后序号 |
 | 工具 | tool.requested / authorization / executing / returned；请求与实际参数、声明、授权决定、输出和回执 | 拒绝可在开始前收尾；实际执行必须有结果或效果未知 |
-| Shell | shell.launch.requested / started / first_output / launch.failed / exited / output；命令、cwd、进程身份、输出、退出与超时 | launch.requested 开始尝试；started 仅在实际监督进程创建后观察（scope=supervisor），first_output 记录命令第一块输出到达及 elapsedNs；launch.failed 或 exited 唯一收尾；停止尚未确认保留未收尾状态 |
+| Shell | shell.launch.requested / started / first_output / launch.failed / exited / output；命令、cwd、进程身份、输出、退出与超时（无运行时限时 timeoutSeconds 为 null，exited 始终带实测 timedOut） | launch.requested 开始尝试；started 仅在实际监督进程创建后观察（scope=supervisor），first_output 记录命令第一块输出到达及 elapsedNs；launch.failed 或 exited 唯一收尾；停止尚未确认保留未收尾状态 |
+| 命令作业 | shell.job.dispatched / result；命令、退出码或 null、成功标记与输出前缀 | 记录已派发的后台命令作业及其实际结果，不替代 shell.exited 的进程结束事实 |
+| 工作区运行 | workspace.* 观察（生命周期、任务事件、模型与工具观察、命令执行与传输）；动作、状态、身份与观察数据 | 只记录已提交的运行观察，不替代任务账本或业务回执 |
 | 工单 | task.accepted / started / state.persisted；工单、尝试、授权代次、原件与产物引用 | 以业务账本和回执核对最终结果 |
 | 上下文绑定 | task.context.bound；ticket、epoch、kind=node/model/chief_response 及实际绑定快照 | 只证明父作用域已经绑定，不表示模型或执行器已启动；子项不能指向从未留下事实的父 span |
 | 复用报告 | task.reused；原报告版本、状态、原件摘要和当前交付身份 | outcome=referenced 只证明本次引用已核验报告，不伪造新的 accepted/started，也不展开旧 UI 义务 |
@@ -202,7 +204,7 @@ mirror_replaced 使用独立的 notification.mirror.closed：只有真实新增�
 
 业务提交与诊断追加之间使用事务内待投递事实或可重建回执引用。稳定 eventId 支持至少一次投递与去重；同身份不同内容报冲突。诊断补送不能重新执行业务。丢失的输出和模型分片不能从成功回执补造。秘密必须在进入待投递记录前脱敏。
 
-重启先核对旧记录器是否已失效。发现坏尾行时保留旧段全部字节，报告偏移、长度和摘要，在新段追加 recovery.observed。不得截断或接在坏行之后拼写。旧记录器中断不证明外部工具已停止，必须另查执行身份或业务回执。
+重启先核对旧记录器是否已失效。发现坏尾行时保留旧段全部字节，报告偏移、长度和摘要，在新段追加 recovery.observed。不得截断或接在坏行之后拼写。旧记录器中断不证明外部工具已停止，必须另查执行身份或业务回执。核对中断按「来源记录器 + 轨迹」读取它实际写过的事件：同一来源在该轨迹里只写过 recovery.observed、段完整可读时，后续重开不再把这份恢复观察当成新的中断；真实业务事件、坏段或观察事实变化仍再次报告，不能仅因整条轨迹已有恢复记录就跳过。
 
 磁盘满、权限拒绝、写入失败与不支持的格式必须可见；不得删除旧记录腾空间。非关键诊断错误不应把输入或录音卡死，也不得绕过业务必须持久化的意图与回执。
 

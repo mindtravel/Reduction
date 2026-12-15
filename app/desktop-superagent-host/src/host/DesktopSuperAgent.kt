@@ -29,7 +29,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.tool.workspace.LocalAgent
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.CodexRole
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.CardId
@@ -248,7 +247,7 @@ internal class DesktopSuperAgent(
             return name.takeIf { current.permits("read", it) && granted.permitsCard("read", it) }
         }
         val cards = visible.entries.map { (id, name) -> CardLinks.link(id, name) }
-        val undos = ArrayList<CardLinks.Undo>()
+        val edits = LinkedHashMap<String, MutableList<Pair<String, String>>>()
         val session = workerSessionId(ticket.id)
         val reportAt = source.getString("report").removePrefix(ReportDeliverables.storeKey(ticket.id, ""))
         val assignment = ticket.assignments.lastOrNull { it.report?.at == reportAt } ?: ticket.assignments.lastOrNull()
@@ -263,11 +262,16 @@ internal class DesktopSuperAgent(
                 val proof = proofs.optJSONObject(index) ?: continue
                 if (proof.optString("kind") != "card_edit") continue
                 val id = proof.optString("ref")
-                val revision = proof.optString("revision")
-                if (id.isBlank() || revision.isBlank()) continue
-                val name = readable(id) ?: continue
-                undos += CardLinks.undo(id, name, revision)
+                val before = proof.optString("previousRevision")
+                val after = proof.optString("revision")
+                if (id.isBlank() || before.isBlank() || after.isBlank()) continue
+                edits.getOrPut(id) { ArrayList() } += before to after
             }
+        }
+        val undos = edits.mapNotNull { (id, changes) ->
+            val starts = changes.map { it.first }.toSet() - changes.map { it.second }.toSet()
+            if (starts.size != 1) return@mapNotNull null
+            readable(id)?.let { CardLinks.undo(id, it, starts.single()) }
         }
         return CardLinks.Reply(cards, CardLinks.distinctUndos(undos))
     }
@@ -419,6 +423,7 @@ internal class DesktopSuperAgent(
                 enableShellJobs = true,
                 enableSubagents = true,
             ),
+            releaseTask = tools.closeTask,
             tools = WorkspaceHostTools(
                 orchestration = { runtime, info, signal, onReady -> contexts.getValue(runtime).services.tools(info, signal, onReady) },
                 wrap = { runtime, info, offered ->
@@ -454,7 +459,7 @@ internal class DesktopSuperAgent(
                 val snapshot = settings()
                 val search = if (snapshot.webSearchEnabled)
                     setOf(TicketGrant.SEARCH_READ) else emptySet()
-                return@measure TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpReadGroups() + search).readOnly()
+                return@measure TicketGrant(workspace = cardGrant(binding.project, snapshot), groups = tools.mcpGroups() + search).readOnly()
             }
             ticketGrants.ensure(ticket.id) {
                 // A ticket created before this build has no grant; derive it once with the old gate.
@@ -469,7 +474,7 @@ internal class DesktopSuperAgent(
     /** Newly accepted tickets get the executor's groups; members come from the providers. */
     private fun deriveTicketGrant(project: String): TicketGrant {
         val snapshot = settings()
-        return TicketGrant(workspace = cardGrant(project, snapshot), groups = TicketGrant.WORKER_GROUPS + tools.mcpReadGroups())
+        return TicketGrant(workspace = cardGrant(project, snapshot), groups = TicketGrant.WORKER_GROUPS + tools.mcpGroups())
     }
 
     /** Old tickets had no capability list, so this keeps the old workspace/tool gate exactly. */
@@ -637,7 +642,6 @@ internal class DesktopSuperAgent(
         // Returning to the last successful configuration must run the check again.
         reconciledWorkspaceAccess = null
         val protectedPaths = beta.protectedRoots(data, config)
-            .filterNot { it.canonicalFile.toPath().startsWith(workRoot.toPath()) }
         runCatching {
             execution.platform.workspaceSandbox().reconcile(
                 authorized.map { AuthorizedRoot(File(it.root), it.access, it.protectGit) },
@@ -770,9 +774,10 @@ internal class DesktopSuperAgent(
         val enabled = LocalAgentEnvironment.enabled(beta.id,env)
         val agents = LocalAgent.entries.map { agent ->
             val installed = agent.executable(env) != null
+            val models = context?.host?.localModels
             JSONObject().put("id",agent.name.lowercase()).put("name",agent.label)
                 .put("installed",installed).put("enabled",installed && enabled)
-                .put("provider",if (agent == LocalAgent.CODEX) CodexRole.PROVIDER else null)
+                .put("provider",if (models != null && agent.name.lowercase() == models.agent) models.provider else null)
         }
         val status = context?.host?.roleStatus(context.runtime)
         return JSONObject().put("tools",JSONArray(agents))

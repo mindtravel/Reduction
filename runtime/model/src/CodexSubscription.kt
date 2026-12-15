@@ -49,13 +49,14 @@ object CodexSubscription {
             send("""{"method":"initialize","id":1,"params":{"clientInfo":{"name":"reduction","version":"1"},"capabilities":{"experimentalApi":$experimental}}}""")
             val initialize = result(1); send("""{"method":"initialized"}"""); send("""{"method":"account/read","id":2,"params":{"refreshToken":false}}""")
             val account = result(2).get("account"); val version = initialize.optString("userAgent")
-            when {
-                account === JSONObject.NULL -> Identity(Status.SignedOut, version = version)
-                account !is JSONObject || account.optString("type").isBlank() -> Identity(Status.Unavailable, version = version)
-                account.getString("type") == "chatgpt" -> Identity(Status.Ready, accountKey(account), version)
-                else -> Identity(Status.WrongAuth, accountKey(account), version)
-            }
+            return fromAccount(version, account)
         } catch (_: Exception) { Identity(Status.Unavailable) }
+    }
+    fun fromAccount(version: String, account: Any?): Identity = when {
+        account === JSONObject.NULL || account == null -> Identity(Status.SignedOut, version = version)
+        account !is JSONObject || account.optString("type").isBlank() -> Identity(Status.Unavailable, version = version)
+        account.getString("type") == "chatgpt" -> Identity(Status.Ready, accountKey(account), version)
+        else -> Identity(Status.WrongAuth, accountKey(account), version)
     }
     private fun accountKey(account: JSONObject): String = MessageDigest.getInstance("SHA-256")
         .digest(account.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -67,7 +68,6 @@ object LocalAgentEnvironment {
     fun enabled(project: String, env: Map<String,String> = System.getenv()): Boolean = project.isNotBlank() && project != "*" && project == env[PROJECT]
     fun executable(agent: String, env: Map<String,String> = System.getenv()): File? {
         val name = agent.lowercase()
-        if (name == "codex") return CodexSubscription.executable(env["REDUCTION_CODEX_EXE"])
         return (env["REDUCTION_${agent.uppercase()}_EXE"]?.let(::File) ?: return null).takeIf {
             it.isAbsolute && it.name.equals("$name.exe", ignoreCase = true) && it.isFile && it.canExecute() && it.canonicalFile == it
         }

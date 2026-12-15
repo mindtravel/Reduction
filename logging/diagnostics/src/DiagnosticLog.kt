@@ -539,10 +539,25 @@ class DiagnosticLog private constructor(
                 if (parts.none { it.first.name.contains(previous) }) continue
                 val issues = JSONArray()
                 var finished = false
-                for ((part,length) in parts) scan(part, length, traceId, VERSION, issues) {
-                    if (it.optString("eventType") == "trace.finished") finished = true
+                var sourceEvents = 0
+                var sourceOnlyRecovery = true
+                var sourceDamaged = false
+                for ((part,length) in parts) {
+                    val partIssues = JSONArray()
+                    scan(part, length, traceId, VERSION, partIssues) {
+                        if (it.optString("eventType") == "trace.finished") finished = true
+                        if (it.optString("processInstanceId") == previous) {
+                            sourceEvents++
+                            if (it.optString("eventType") != "recovery.observed") sourceOnlyRecovery = false
+                        }
+                    }
+                    for (index in 0 until partIssues.length()) issues.put(partIssues.get(index))
+                    if (part.name.contains(previous) && partIssues.length() > 0) sourceDamaged = true
                 }
                 if (finished && issues.length() == 0) continue
+                // A recovery observation is never evidence of another interruption. Skip a source
+                // recorder that only wrote recovery.observed in this trace and left readable segments.
+                if (sourceEvents > 0 && sourceOnlyRecovery && !sourceDamaged) continue
                 val data = JSONObject().put("previousProcessInstanceId", previous).put("recoveredFrom", previous)
                     .put("reason", "recorder_interrupted").put("externalEffects", "not_observed").put("issues", issues)
                 // The facts can change after a locked segment becomes readable. A recovery event is

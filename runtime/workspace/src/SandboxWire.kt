@@ -29,6 +29,7 @@ object SandboxWire {
             .apply { policy.timeoutMillis?.let { put("timeoutMs", it) } }
             .put("outputLimitBytes", SupervisedSandbox.OUTPUT_LIMIT_BYTES)
             .put("writable", JSONArray(policy.writableRoots.map { it.canonicalPath }.distinct()))
+            .put("readable", JSONArray(policy.mounts.filter { !it.writable }.map { it.source.canonicalPath }.distinct()))
             .put("unrestricted", policy.fullAccess)
             .put("scratch", policy.scratch.canonicalPath)
             .apply { policy.stateRoot?.let { put("stateRoot", it.canonicalPath) } }

@@ -58,6 +58,7 @@ fun workspaceToolFactory(
     val root = File(context.workspace.root).canonicalFile
     val work = binding.executionDirectory.canonicalFile
     val state = binding.stateDirectory.canonicalFile
+    val input = binding.inputDirectory.canonicalFile
     val objects = binding.materials.objectDirectory.canonicalFile
     require(!state.toPath().startsWith(work.toPath()) && !work.toPath().startsWith(state.toPath())) {
         "Tool state and execution root must be separate"
@@ -80,16 +81,18 @@ fun workspaceToolFactory(
             // (it is not one of the person's folders); an authorized folder the ticket did not name
             // does not enter this list.
             val bound = if (binding.workspaces().isEmpty()) listOf(root.toPath() to false) else emptyList()
-            bound + (listOf(layout.workspace) + layout.also).map { it.source to it.writable } + (work.toPath() to true)
+            bound + (listOf(layout.workspace) + layout.also).map { it.source to it.writable } +
+                (work.toPath() to true) + (input.toPath() to false)
         }
     }
     val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories,
-        roots = reachable, bindingRoots = roots, scratchRoots = { listOf(work.toPath()) },
+        roots = reachable, bindingRoots = roots, scratchRoots = { listOf(work.toPath(), input.toPath()) },
         allowBoundOverProtected = true, permissions = binding.grants)
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
     val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root,
         fileScope = policy::requireFile) }
-    val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack)
+    val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack,
+        replyKey = { context.binding.replyKey() })
     val originals = TaskOriginals(objects, state)
     val selection = binding.materials.snapshot()
     val record = binding.workRecord
@@ -113,7 +116,8 @@ fun workspaceToolFactory(
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
         workingDirectory = work, environmentVariables = binding.environment, sandbox = sandbox,
         stateDirectory = File(platform.configDir, "native-workspace"),
-        shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds).also {
+        shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
+        inputDirectory = input).also {
         it.processStarted = binding.processStarted
         it.diagnostic = binding.diagnostic
     }

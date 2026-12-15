@@ -16,6 +16,7 @@ import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +36,11 @@ class BetaConversationEngineTest {
         var promptedMode: DeliveryMode? = null
         var cancels = 0
         var respond: (NativeSessionListener) -> Unit = {}
+        var promptResult: () -> CompletionStage<Unit> = { CompletableFuture.completedFuture(Unit) }
+        var holdsResult: ((String) -> Boolean)? = null
+        var holdsFailure: Throwable? = null
+        var resumeResult: () -> CompletionStage<Unit> = { CompletableFuture.completedFuture(Unit) }
+        var resumes = 0
 
         override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
                             authorize: () -> Unit, accepted: () -> Unit): CompletionStage<Unit> {
@@ -42,7 +48,7 @@ class BetaConversationEngineTest {
             promptedText = text
             promptedMode = mode
             respond(requireNotNull(listener))
-            return CompletableFuture.completedFuture(Unit)
+            return promptResult()
         }
 
         override fun subscribe(listener: NativeSessionListener): AutoCloseable {
@@ -51,7 +57,11 @@ class BetaConversationEngineTest {
         }
 
         override fun ensure(info: SessionInfo): CompletionStage<Unit> = error("ensure is not used")
-        override fun holds(sessionId: String, requestId: String): CompletionStage<Boolean> = error("holds is not used")
+        override fun holds(sessionId: String, requestId: String): CompletionStage<Boolean> {
+            holdsFailure?.let { return CompletableFuture.failedFuture(it) }
+            val check = holdsResult
+            return CompletableFuture.completedFuture(check?.invoke(requestId) ?: (requestId == promptedId))
+        }
         override fun promptedId(requestId: String): String = "message-$requestId"
         override fun removePending(sessionId: String, messageId: String): CompletionStage<Unit> = error("removePending is not used")
         override fun exists(sessionId: String): Boolean = error("exists is not used")
@@ -59,7 +69,7 @@ class BetaConversationEngineTest {
         override fun cancel(sessionId: String, keepInbox: Boolean) { cancels++ }
         override fun whenIdle(sessionId: String): CompletionStage<Unit> = error("whenIdle is not used")
         override fun lastAssistantText(sessionId: String): String = error("lastAssistantText is not used")
-        override fun resume(sessionId: String): CompletionStage<Unit> = error("resume is not used")
+        override fun resume(sessionId: String): CompletionStage<Unit> { resumes++; return resumeResult() }
     }
 
     private fun request(turnId: String = "turn-9", text: String = "请读一下这张卡") =
@@ -113,6 +123,49 @@ class BetaConversationEngineTest {
             .run(request(), ToolRegistry(emptyList()), callbacks)
         assertEquals(listOf(submitted), callbacks.completed)
         assertEquals(emptyList<String>(), callbacks.failed)
+    }
+
+    @Test(timeout = 5000) fun failedDeliveryFutureDoesNotCompleteTheTurn() {
+        val sessions = FakeSessions(master)
+        sessions.holdsResult = { false }
+        sessions.promptResult = { CompletableFuture.failedFuture(IllegalStateException("投递失败")) }
+        val callbacks = TestChatCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        assertEquals(emptyList<String>(), callbacks.completed)
+        assertTrue(callbacks.failed.single().contains("投递失败"))
+        assertEquals(0, sessions.resumes)
+    }
+
+    @Test(timeout = 5000) fun deliveryFutureThatFailsLaterDoesNotCompleteTheTurn() {
+        val sessions = FakeSessions(master)
+        val delivery = CompletableFuture<Unit>()
+        sessions.holdsResult = { false }
+        sessions.promptResult = { delivery }
+        sessions.respond = { it.output(master, StructuredReply("摘要。", "摘要。", "正文。").toJson().toString()) }
+        val thread = Thread { Thread.sleep(80); delivery.completeExceptionally(IllegalStateException("稍后失败")) }
+        thread.start()
+        val callbacks = TestChatCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        thread.join()
+        assertEquals(emptyList<String>(), callbacks.completed)
+        assertTrue(callbacks.failed.single().contains("稍后失败"))
+        assertEquals(0, sessions.resumes)
+    }
+
+    @Test(timeout = 5000) fun storedDeliveryWithFailedWakeIsStillAcceptedByResumingTheSession() {
+        val sessions = FakeSessions(master)
+        val submitted = StructuredReply("摘要。", "摘要。", "正文。")
+        sessions.holdsResult = { true }
+        sessions.promptResult = { CompletableFuture.failedFuture(IllegalStateException("唤醒失败")) }
+        sessions.respond = { it.output(master, submitted.toJson().toString()) }
+        val callbacks = TestChatCallbacks()
+        BetaConversationEngine { BetaConversationRuntime(master, sessions) }
+            .run(request(), ToolRegistry(emptyList()), callbacks)
+        assertEquals(listOf(submitted.toJson().toString()), callbacks.completed)
+        assertEquals(emptyList<String>(), callbacks.failed)
+        assertEquals("a stored delivery only needs its wake restored", 1, sessions.resumes)
     }
 
     @Test fun inboxAppendFailureStopsBeforeTextAndLeavesADiagnosticRecord() {

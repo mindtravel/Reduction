@@ -780,6 +780,12 @@
     "class": "A"
   },
   {
+    "glob": "plugin/standard/cards/ui/card-reading.js",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "stored event name shared with the task plugin.",
+    "class": "B"
+  },
+  {
     "glob": "plugin/standard/cards/ui/cards.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "stored URL fragment.",

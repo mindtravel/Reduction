@@ -44,7 +44,7 @@
     "test:docs": "node docs/check-links.mjs",
     "test:windows-retention": "node --test dev/release/windows-retention.test.mjs",
     "test:pointer-context": "node --test platform/windows/pointer-context.mjs",
-    "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs && node plugin/tool/mcp/key.mjs",
+    "test:mcp": "node plugin/tool/mcp/contract.mjs && node plugin/tool/mcp/install.mjs && node plugin/tool/mcp/auth.mjs && node plugin/tool/mcp/voice.mjs && node plugin/tool/mcp/key.mjs && node plugin/tool/mcp/capabilities.mjs",
     "test:mouse-card-context": "node plugin/standard/ui/mouse-card-context.mjs",
     "test:card-pdf-reading": "node plugin/standard/ui/card-pdf-reading.mjs"
   },

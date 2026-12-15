@@ -109,21 +109,26 @@ class ChatController(
     private val waiting = linkedSetOf<Reply>()
     private var tail: Job? = null
 
-    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
+    private fun enqueue(reply: Reply, onFinished: () -> Unit, queued: (DispatchOrigin, () -> Unit) -> Boolean, onJoined: () -> Unit = {}, run: suspend CoroutineScope.() -> Unit) {
         val job = synchronized(lock) {
             val previous = tail
             val ahead = (waiting.lastOrNull() ?: current)?.origin
             waiting.add(reply)
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
-                var joined = false
+                var accepted = false
                 if (previous != null && ahead != null && reply.authorized()) {
-                    try { joined = queued(ahead) } catch (error: Exception) { reply.recordFailure(error,"queued") }
-                }
-                if (joined) {
-                    try { onJoined() } catch (error: Exception) { reply.recordFailure(error,"queued") }
+                    val confirmJoined: () -> Unit = {
+                        scope.launch(Dispatchers.IO) {
+                            if (!reply.cancellationRequested && !reply.cancellation.isCancelled && reply.authorized()) {
+                                try { onJoined() } catch (error: Exception) { reply.recordFailure(error, "queued") }
+                            }
+                        }
+                        Unit
+                    }
+                    try { accepted = queued(ahead, confirmJoined) } catch (error: Exception) { reply.recordFailure(error,"queued") }
                 }
                 previous?.join()
-                if (joined) return@launch
+                if (accepted) return@launch
                 synchronized(lock) {
                     if (!waiting.remove(reply)) return@launch
                     current = reply
@@ -208,7 +213,7 @@ class ChatController(
                 outcome = if (error is CancellationException) "cancelled" else "failed") }
         })
 
-        enqueue(reply, onFinished, { previous -> engine?.queued(previous, origin, userText, images) == true }, onJoined) {
+        enqueue(reply, onFinished, { previous, confirm -> engine?.queued(previous, origin, userText, images, confirm) == true }, onJoined) {
             var receivedReply = false
             try {
                 reply.cancellation.ensureActive()

@@ -84,6 +84,8 @@ data class ToolBinding(
     val workspace: WorkspaceAccess,
     val executionDirectory: File,
     val stateDirectory: File,
+    /** The task's stable read-only material directory, shared by every command in the task. */
+    val inputDirectory: File = File(stateDirectory, "input"),
     val materials: ToolMaterials,
     val signal: CancelSignal,
     val grants: () -> WorkspaceGrant,
@@ -107,6 +109,8 @@ data class ToolBinding(
     val ticketGrant: (() -> TicketGrant)? = null,
     /** The main session reads every authorized folder by name and never writes one. */
     val main: Boolean = false,
+    /** The assistant reply whose card edits fold into one undo entry; empty keeps each edit alone. */
+    val replyKey: () -> String = { "" },
     /** False for the orchestrator, nested workers and inactive assignments. */
     val assignedWorker: () -> Boolean = { false }
 )

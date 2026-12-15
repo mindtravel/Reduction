@@ -169,12 +169,14 @@ function installHost({settings, autoBegin, blockMs, seedHistory}) {
       if (status === 'saved' || status === 'version_conflict') {
         const lines = JSON.parse(localStorage.getItem(ledger) || '[]');
         const href = '#card=' + encodeURIComponent(request.cardId);
-        for (const line of lines) for (const undo of line.undos || [])
-          if (undo.href === href && undo.revision === request.revision)
-            undo.status = status === 'saved' ? 'undone' : 'changed';
+        for (const line of lines) {
+          if (!Array.isArray(line.undos)) continue;
+          line.undos = line.undos.filter(undo => !(undo.href === href && undo.beforeRevision === request.beforeRevision));
+          if (!line.undos.length) delete line.undos;
+        }
         localStorage.setItem(ledger, JSON.stringify(lines));
       }
-      return JSON.stringify({status, cardId: request.cardId, revision: request.revision});
+      return JSON.stringify({status, cardId: request.cardId, beforeRevision: request.beforeRevision});
     },
     submitVoice(id, text, payload) {
       return answer(() => host.submissions.push({kind: 'voice', id, text}), () => {
@@ -205,6 +207,7 @@ const report = {status: 'running', negativeControl: null, spec: 'docs/plugin/sta
 let preview, page, scene, pending, machine, trace, voiceDiagram, voiceTrace = [];
 const traces = [];
 const voiceTraces = [];
+const mergedTraces = [];
 
 function voiceObserve(event, state) {
   voiceTrace.push({event, state});
@@ -282,6 +285,30 @@ async function waitSubmissions(count) {
   await page.waitForFunction(expected => window.sendFixture.submissions.length >= expected, {timeout: 15000}, count);
 }
 
+async function sendWhileBusy(first, second) {
+  await send(first);
+  await waitSubmissions(1);
+  await page.waitForSelector('.msg-row.assistant');
+  assert.equal(await busy(), true);
+  await page.evaluate(() => { window.sendFixture.autoBegin = false; });
+  await page.click(input);
+  await page.keyboard.sendCharacter(second);
+  await page.keyboard.press('Enter');
+  await waitSubmissions(2);
+  await page.waitForSelector('.msg-row.user [data-received]');
+}
+
+function persistMergedAndNotify() {
+  return page.evaluate(() => {
+    const key = 'fixture.sendHistory';
+    const lines = JSON.parse(localStorage.getItem(key));
+    const merged = {...lines.at(-1), merged: true};
+    lines[lines.length - 1] = merged;
+    localStorage.setItem(key, JSON.stringify(lines));
+    window.Native.onMessageMerged(merged.id, merged.content);
+  });
+}
+
 async function send(text, click = false) {
   await page.click(input);
   if (text) await replace(text);
@@ -319,7 +346,9 @@ try {
   const diagram = await readDocumentedMachine(spec, {section: '发送状态图', labels: sendLabels});
   machine = diagram.machine;
   const mergedDiagram = await readDocumentedMachine(spec, {section: '连说两句时的并入标记', labels: {
-    CH01: '这一轮处理中再发一句', CH02: '宿主确认并入当前轮', CH03: '未并入，正常排队',
+    CH01: '这一轮处理中再发一句', CH06: '投递结果待核', CH07: '读回收件箱已持有原投递编号',
+    CH08: '读回已落库，只恢复唤醒', CH03: '未并入，正常排队', CH09: '存储暂不可读，保留可重试',
+    CH02: '宿主确认并入当前轮', CH10: '本轮答复未读取第二句，第二句单独排队',
     CH04: '这一轮的回复出现', CH05: '刷新对话记录'
   }});
   voiceDiagram = await readDocumentedMachine(spec, {section: '语音本人消息的独立回显', labels: voiceLabels});
@@ -413,24 +442,10 @@ try {
   scene.steps.push({step: 'queued send shown and kept', rows: await rows()});
 
   await scenario('merged-second-message-shows-persisted-marker');
-  await send('第一句');
-  await waitSubmissions(1);
-  await page.waitForSelector('.msg-row.assistant');
-  assert.equal(await busy(), true);
-  await page.evaluate(() => { window.sendFixture.autoBegin = false; });
-  await page.click(input);
-  await page.keyboard.sendCharacter('第二句');
-  await page.keyboard.press('Enter');
-  await waitSubmissions(2);
-  await page.waitForSelector('.msg-row.user [data-received]');
-  await page.evaluate(() => {
-    const key = 'fixture.sendHistory';
-    const lines = JSON.parse(localStorage.getItem(key));
-    const merged = {...lines.at(-1), merged: true};
-    lines[lines.length - 1] = merged;
-    localStorage.setItem(key, JSON.stringify(lines));
-    window.Native.onMessageMerged(merged.id, merged.content);
-  });
+  await sendWhileBusy('第一句', '第二句');
+  assert.equal(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0,
+    pending + ': delivered but unread message keeps only the received receipt');
+  await persistMergedAndNotify();
   await page.waitForFunction(() => document.querySelectorAll('.msg-row.user').length === 2 &&
     document.querySelectorAll('.msg-row.user')[1].querySelector('[data-merged]')?.textContent === '已并入正在处理的这一轮');
   assert.equal(await page.$$eval('.msg-row.user', nodes => nodes[0].querySelectorAll('[data-merged]').length), 0);
@@ -441,10 +456,12 @@ try {
     return {tag: node.tagName, color: node.style.color, background: node.style.backgroundColor};
   });
   assert.deepEqual(markerStyle, {tag: 'SMALL', color: 'var(--muted)', background: ''});
-  mergedDiagram.machine.verifyTrace([
-    {event: 'CH01', state: 'Sending'}, {event: 'CH02', state: 'Merged'},
-    {event: 'CH04', state: 'Replied'}, {event: 'CH05', state: 'Replied'}
-  ]);
+  const persistedTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH07', state: 'Delivered'},
+    {event: 'CH02', state: 'Merged'}, {event: 'CH04', state: 'Replied'}, {event: 'CH05', state: 'Replied'}
+  ];
+  mergedDiagram.machine.verifyTrace(persistedTrace);
+  mergedTraces.push(persistedTrace);
   const markerText = () => page.$$eval('.msg-row.user', nodes =>
     nodes.at(-1).querySelector('[data-merged]')?.textContent ?? null);
   await page.evaluate(() => window.sendFixture.finish('turn-1'));
@@ -459,6 +476,64 @@ try {
   assert.equal(await markerText(), '已并入正在处理的这一轮');
   assert.deepEqual(page.previewErrors, []);
   scene.steps.push({step: 'merged marker kept in live page, after reply and after reload', rows: await rows()});
+
+  await scenario('stored-after-ambiguous-delivery-merges-only-when-read');
+  await sendWhileBusy('第一句', '第二句');
+  const ambiguousTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH06', state: 'Verifying'}, {event: 'CH08', state: 'Delivered'}
+  ];
+  mergedDiagram.machine.verifyTrace(ambiguousTrace);
+  assert.equal(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  await persistMergedAndNotify();
+  await page.waitForSelector('.msg-row.user [data-merged]');
+  ambiguousTrace.push({event: 'CH02', state: 'Merged'});
+  mergedDiagram.machine.verifyTrace(ambiguousTrace);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  ambiguousTrace.push({event: 'CH04', state: 'Replied'});
+  mergedDiagram.machine.verifyTrace(ambiguousTrace);
+  mergedTraces.push(ambiguousTrace);
+  assert.equal(await page.$$eval('.msg-row.assistant', nodes => nodes.length), 1);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'stored delivery marks merged only when the answer reads it', rows: await rows()});
+
+  await scenario('unread-delivery-answers-separately-without-merge');
+  await sendWhileBusy('第一句', '第二句');
+  const unreadTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH07', state: 'Delivered'}, {event: 'CH10', state: 'Busy'}
+  ];
+  mergedDiagram.machine.verifyTrace(unreadTrace);
+  mergedTraces.push(unreadTrace);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  await delay(100);
+  assert.deepEqual(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  assert.equal(await page.$$eval('.msg-row.assistant', nodes => nodes.length), 1);
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant').length === 2);
+  await page.evaluate(() => window.sendFixture.finish('turn-2'));
+  assert.deepEqual(await page.$$eval('.msg-row.user', nodes =>
+    nodes.map(node => node.querySelector('[data-merged]')?.textContent ?? null)), [null, null]);
+  assert.deepEqual(await rows(), ['第一句', '第二句']);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'unread second message gets its own reply without a merged marker', rows: await rows()});
+
+  await scenario('unverified-delivery-stays-retryable-then-queues');
+  await sendWhileBusy('第一句', '第二句');
+  const retryTrace = [
+    {event: 'CH01', state: 'Sending'}, {event: 'CH06', state: 'Verifying'},
+    {event: 'CH09', state: 'Verifying'}, {event: 'CH03', state: 'Busy'}
+  ];
+  mergedDiagram.machine.verifyTrace(retryTrace);
+  mergedTraces.push(retryTrace);
+  assert.equal(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  await page.evaluate(() => window.sendFixture.finish('turn-1'));
+  await delay(100);
+  await page.evaluate(() => window.sendFixture.flush());
+  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant').length === 2);
+  await page.evaluate(() => window.sendFixture.finish('turn-2'));
+  assert.deepEqual(await rows(), ['第一句', '第二句']);
+  assert.deepEqual(await page.$$eval('.msg-row.user [data-merged]', nodes => nodes.length), 0);
+  assert.deepEqual(page.previewErrors, []);
+  scene.steps.push({step: 'unverified delivery keeps retryable state then queues without merge', rows: await rows()});
 
   await scenario('rejected-send-leaves-no-message', {autoBegin: false, blockMs: 2000});
   await page.evaluate(() => { window.sendFixture.reject = true; });
@@ -1153,78 +1228,107 @@ try {
   const replyUndo = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/chat.md', import.meta.url), {
     section: '回复下方的撤销入口',
     labels: {
-      RU01: '回复对应的改动含卡片',
-      RU02: '同一改动只保留一条',
-      RU03: '点撤销且卡片仍是改动后的版本',
-      RU04: '卡片之后又被改过',
-      RU05: '刷新或重启读回已撤销',
-      RU06: '刷新或重启读回已改过',
+      RU01: '回复里这张卡的改动仍可撤销',
+      RU02: '同一回复再次改这张卡，仍只有这一个入口',
+      RU03: '点撤销且卡片仍是这条回复最后改完的版本',
+      RU04: '卡片之后被改过、不存在或版本已变',
+      RU05: '重新渲染或刷新对话',
+      RU06: '旧对话只有旧的逐次撤销记录',
+      RU07: '两条回复各改一次同一张卡，较早回复的撤销不显示',
     }
   });
-  const undoA = {title:'报告卡', href:'#card=card-a', revision:'a'.repeat(64), status:'available'};
-  const undoB = {title:'乙卡', href:'#card=card-b', revision:'b'.repeat(64), status:'available'};
-  await scenario('reply-undo-entry-follows-the-saved-record', {
+  const undoA = {title:'报告卡', href:'#card=card-a', beforeRevision:'a'.repeat(64)};
+  const undoB = {title:'乙卡', href:'#card=card-b', beforeRevision:'b'.repeat(64)};
+  await scenario('reply-undo-one-entry-per-card-and-hidden-when-unusable', {
     seedHistory: [
       {id:'undo-origin', at:1, role:'user', content:'改一下'},
-      {id:'undo-a', at:2, role:'assistant', speech:'改好了。', spoken:'改好了。', content:'改好了。',
-       cards:[{title:'报告卡',href:'#card=card-a'}], undos:[undoA, {...undoA, title:'重复条目'}]},
-      {id:'undo-b', at:3, role:'assistant', speech:'又改了。', spoken:'又改了。', content:'又改了。',
+      {id:'undo-old', at:2, role:'assistant', speech:'旧回复。', spoken:'旧回复。', content:'旧回复。',
+       cards:[{title:'报告卡',href:'#card=card-a'}]},
+      {id:'undo-older-same-card', at:3, role:'assistant', speech:'更早改过报告卡。', spoken:'更早改过报告卡。', content:'更早改过报告卡。',
+       cards:[{title:'报告卡',href:'#card=card-a'}]},
+      {id:'undo-a', at:4, role:'assistant', speech:'改好了。', spoken:'改好了。', content:'改好了。',
+       cards:[{title:'报告卡',href:'#card=card-a'}], undos:[undoA]},
+      {id:'undo-b', at:5, role:'assistant', speech:'又改了。', spoken:'又改了。', content:'又改了。',
        cards:[{title:'乙卡',href:'#card=card-b'}], undos:[undoB]},
-      {id:'undo-none', at:4, role:'assistant', speech:'没改卡。', spoken:'没改卡。', content:'没改卡。'}
+      {id:'undo-none', at:6, role:'assistant', speech:'没改卡。', spoken:'没改卡。', content:'没改卡。'}
     ]
   });
   const undoButtons = () => page.$$eval('.msg-row.assistant .bubble', bubbles => bubbles.map(bubble => {
     const button = bubble.querySelector('.reply-card-undo');
-    return button ? {text: button.textContent, disabled: button.disabled, state: button.dataset.undoState,
+    return button ? {text: button.textContent, disabled: button.disabled,
       cardId: button.dataset.cardId, revision: button.dataset.revision} : null;
   }));
+  const undoText = () => page.$$eval('.msg-row.assistant .bubble', bubbles => bubbles.map(b => b.textContent).join('\n'));
+  const assertNoUnavailable = async message => {
+    const text = await undoText();
+    assert(!/卡片已改过|无法撤销/.test(text), message + ': no unavailable explanation text is shown');
+  };
   let buttons = await undoButtons();
   assert.deepEqual(buttons, [
-    {text:'撤销', disabled:false, state:'available', cardId:'card-a', revision:'a'.repeat(64)},
-    {text:'撤销', disabled:false, state:'available', cardId:'card-b', revision:'b'.repeat(64)},
+    null,
+    null,
+    {text:'撤销', disabled:false, cardId:'card-a', revision:'a'.repeat(64)},
+    {text:'撤销', disabled:false, cardId:'card-b', revision:'b'.repeat(64)},
     null
-  ], pending + ': one undo entry per change, duplicates merged');
-  const undoTraces = [
-    [{event:'RU01', state:'Valid'}, {event:'RU02', state:'Valid'}],
-    [{event:'RU01', state:'Valid'}],
-  ];
+  ], pending + ': one undo entry per card and no entry for an old or unchanged reply');
+  await assertNoUnavailable(pending);
+  const traceA = [{event:'RU01', state:'Valid'}];
+  const traceB = [{event:'RU01', state:'Valid'}];
+  const traceOld = [{event:'RU06', state:'Hidden'}];
+  const traceOlder = [{event:'RU07', state:'Hidden'}];
+  await page.reload({waitUntil:'load'});
+  await page.waitForSelector('#splash', {hidden:true});
+  await page.waitForSelector('.msg-row.assistant .bubble', {visible:true});
+  buttons = await undoButtons();
+  assert.deepEqual(buttons.map(button => button?.cardId ?? null), [null, null, 'card-a', 'card-b', null]);
+  traceA.push({event:'RU02', state:'Valid'});
   await page.evaluate(() => { window.sendFixture.undoResult = 'saved'; });
-  await page.click('#messages .msg-row.assistant:nth-child(2) .reply-card-undo');
-  await page.waitForFunction(() => document.querySelector('#messages .msg-row.assistant .reply-card-undo')?.textContent === '已撤销');
+  await page.click('.reply-card-undo[data-card-id="card-a"]');
+  await page.waitForFunction(() => document.querySelector('.reply-card-undo[data-card-id="card-a"]')?.textContent === '已撤销');
   const firstRequest = await page.evaluate(() => window.sendFixture.undoRequests[0]);
-  assert.deepEqual({cardId:firstRequest.cardId, revision:firstRequest.revision},
-    {cardId:'card-a', revision:'a'.repeat(64)});
-  undoTraces[0].push({event:'RU03', state:'Undone'});
+  assert.deepEqual({cardId:firstRequest.cardId, beforeRevision:firstRequest.beforeRevision},
+    {cardId:'card-a', beforeRevision:'a'.repeat(64)});
+  assert.equal('revision' in firstRequest, false);
+  traceA.push({event:'RU03', state:'Undone'});
+  const afterUndo = await undoButtons();
+  assert.equal(afterUndo[2].text, '已撤销');
+  assert.equal(afterUndo[2].disabled, true);
+  assert.equal(afterUndo[3].text, '撤销');
   await page.reload({waitUntil:'load'});
   await page.waitForSelector('#splash', {hidden:true});
   await page.waitForSelector('.msg-row.assistant .bubble', {visible:true});
   buttons = await undoButtons();
-  assert.equal(buttons[0].text, '已撤销');
-  assert.equal(buttons[0].disabled, true);
-  assert.equal(buttons[1].text, '撤销');
-  undoTraces[0].push({event:'RU05', state:'Undone'});
+  assert.deepEqual(buttons.map(button => button?.cardId ?? null), [null, null, null, 'card-b', null]);
+  traceA.push({event:'RU05', state:'Hidden'});
   await page.evaluate(() => { window.sendFixture.undoResult = 'version_conflict'; });
-  await page.click('#messages .msg-row.assistant:nth-child(3) .reply-card-undo');
-  await page.waitForFunction(() => document.querySelectorAll('.msg-row.assistant .reply-card-undo')[1]?.textContent === '卡片已改过，无法撤销');
-  undoTraces[1].push({event:'RU04', state:'Changed'});
+  await page.click('.reply-card-undo[data-card-id="card-b"]');
+  await page.waitForFunction(() => !document.querySelector('.reply-card-undo[data-card-id="card-b"]'));
+  traceB.push({event:'RU04', state:'Hidden'});
+  await assertNoUnavailable(pending + ' after conflict');
   await page.reload({waitUntil:'load'});
   await page.waitForSelector('#splash', {hidden:true});
   await page.waitForSelector('.msg-row.assistant .bubble', {visible:true});
   buttons = await undoButtons();
-  assert.equal(buttons[1].text, '卡片已改过，无法撤销');
-  assert.equal(buttons[1].disabled, true);
-  undoTraces[1].push({event:'RU06', state:'Changed'});
-  report.replyUndo = replyUndo.machine.verifyCoverage(undoTraces);
+  assert.deepEqual(buttons, [null, null, null, null, null]);
+  await assertNoUnavailable(pending + ' after reload');
+  report.replyUndo = replyUndo.machine.verifyCoverage([traceA, traceB, traceOld, traceOlder]);
+  assert.throws(() => replyUndo.machine.verifyTrace([{event: 'RU01', state: 'Undone'}]),
+    error => /RU01/.test(error.message));
   assert.deepEqual(page.previewErrors, []);
-  scene.steps.push({step:'reply undo entries show validity and survive reload', buttons, machine:report.replyUndo});
+  scene.steps.push({step:'reply undo entries fold per card, hide when unusable and survive reload',
+    buttons, machine:report.replyUndo});
 
   if (trace.length) traces.push([...trace]);
   report.covered = machine.verifyCoverage(traces);
   finishVoiceTrace();
   report.voiceCovered = voiceDiagram.machine.verifyCoverage(voiceTraces).sort();
+  report.mergedCovered = mergedDiagram.machine.verifyCoverage(mergedTraces).sort();
   assert.throws(() => voiceDiagram.machine.verifyTrace([{event: 'VM01', state: 'Accepted'}]),
     error => /VM01/.test(error.message));
   report.voiceNegativeControl = 'VM01 with wrong observed state is rejected';
+  assert.throws(() => mergedDiagram.machine.verifyTrace([{event: 'CH01', state: 'Merged'}]),
+    error => /CH01/.test(error.message));
+  report.mergedNegativeControl = 'CH01 with wrong observed state is rejected';
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';

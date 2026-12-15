@@ -12,7 +12,7 @@ const settle = async () => { for(let i=0;i<15;i++) await new Promise(resolve => 
 const response = value => ({ok:true,status:200,text:async()=>JSON.stringify(value),json:async()=>value});
 const failure = error => ({ok:false,json:async()=>({error})});
 
-function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=()=>false,failClose=()=>false,eventSource=class{},bridgeAck=null}={}) {
+function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=()=>false,failClose=()=>false,eventSource=class{},beginFailure,bridgeAck=null}={}) {
   const events=[],signals=[],commands=[],uploads=[],contexts=[],intervals=[],xhrCalls=[],bridgeCalls=[];
   const owners=new Map(); let submissions=0;
   const snapshot=owner=>({epoch:'fixture-epoch',ownerId:owner.id,closed:owner.closed,released:[...owner.captures.values()].every(c=>c.state==='Released'),captures:[...owner.captures.values()]});
@@ -61,7 +61,8 @@ function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=
     if(owner.closed&&body.action!=='GetReceipt')return failure('OwnerExpired');
     let capture=owner.captures.get(body.captureId);
     if(body.action==='Begin'){
-      capture={id:body.captureId,state:'Recording',decision:'Undecided',source:body.source};owner.captures.set(capture.id,capture);
+      capture={id:body.captureId,state:beginFailure?'Released':'Recording',decision:beginFailure?'Discarded':'Undecided',
+        ...(beginFailure?{reason:beginFailure}:{}),source:body.source};owner.captures.set(capture.id,capture);
       if(holdBegin?.id===body.captureId)await holdBegin.promise;
     } else if(body.action==='Discard'){
       if(capture?.decision==='Submitted')return failure('AlreadySubmitted');
@@ -160,6 +161,16 @@ test('renewal failure permanently ends the local capture even when close fails a
   unavailable=false;finish();await settle();
   assert.equal(track.readyState,'ended');assert.equal(fixture.submissions,0);
   assert(!fixture.commands.some(c=>c.action==='CommitSend'));
+});
+
+test('a speaker that cannot stop shows a readable reason instead of the internal code',async()=>{
+  const fixture=desktopWindow({beginFailure:'SpeakerBusy'});
+  const id=randomUUID();
+  fixture.client.beginCapture(id);
+  for(let i=0;i<100&&!fixture.events.some(event=>event[0]==='result'&&event[1]===id);i++) await settle();
+  const result=fixture.events.find(event=>event[0]==='result'&&event[1]===id);
+  assert.deepEqual(result?.slice(0,3),[ 'result', id, false ]);
+  assert.equal(result?.[3],'扬声器没能停下，请稍后再试');
 });
 
 test('render acknowledgement uses the asynchronous bridge and resolves only after the host answers',async()=>{

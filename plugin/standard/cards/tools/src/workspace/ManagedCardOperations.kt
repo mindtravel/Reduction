@@ -39,13 +39,15 @@ import com.mindtravel.reduction.plugin.standard.cards.path
 import com.mindtravel.reduction.runtime.api.card.cardOperation
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.data.storage.library.CardLifecycleException
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import com.mindtravel.reduction.data.storage.library.PersonalTransaction
 import com.mindtravel.reduction.data.storage.library.TrashedCardInfo
 import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
 class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
-                            private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT) {
+                            private val writer: WorkflowPromptCards.Writer = WorkflowPromptCards.Writer.AGENT,
+                            private val replyKey: () -> String = { "" }) {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -167,11 +169,9 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
     private fun editReceipt(before: Card?, after: Card?): List<ToolReceipt> {
         if (before == null || after == null || CardDocument.from(before.document) == CardDocument.from(after.document))
             return emptyList()
-        cards.recordAssistantUndo(before, after)
-        val record = cards.assistantUndoRecord(after.id.value) ?: return emptyList()
-        return listOf(ToolReceipt("card_edit", after.id.value, record.optString("afterRevision"),
-            cardTitle = record.optString("title").ifBlank { after.path },
-            previousRevision = record.optString("beforeRevision").ifBlank { null }))
+        cards.recordAssistantUndo(before, after, replyKey())
+        return listOf(ToolReceipt("card_edit", after.id.value, after.lifecycleRevision(),
+            cardTitle = after.path, previousRevision = before.lifecycleRevision()))
     }
 
     private fun refreshGithub(repo: String, catalog: WorkspaceToolCatalog, target: WorkspaceCardTarget, commit: CardCommit,

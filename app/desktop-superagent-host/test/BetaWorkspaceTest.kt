@@ -33,7 +33,7 @@ class BetaWorkspaceTest {
 
     private fun platform(root: File): CompanyPlatform = TestCompanyPlatform(root)
 
-    @Test fun betaWorkspaceIsHiddenInjectedAndProtectsEverythingButItsOwnRoot() {
+    @Test fun betaWorkspaceHidesWholeApplicationDirectoriesAndStaysInjected() {
         val data = folder.newFolder("data")
         val config = folder.newFolder("config")
         val user = folder.newFolder("user")
@@ -51,11 +51,11 @@ class BetaWorkspaceTest {
         assertEquals(setOf("read", "deliver", "edit"), beta.defaultGrant("beta", settings).card)
         assertFalse(beta.defaultGrant("beta", settings).personal)
         assertTrue(beta.defaultGrant("demo", settings).card.isEmpty())
-        val protected = beta.protectedRoots(data, config).map { it.canonicalFile }
-        assertTrue("the internal workspace is not protected", protected.none { beta.root.toPath().startsWith(it.toPath()) })
-        assertTrue("its sibling application data stays protected", protected.contains(File(data, "sensitive.txt").canonicalFile))
-        assertTrue("its sibling runtime state stays protected",
-            protected.contains(File(data, "native-runtime/superagent-beta/runtime.sqlite").canonicalFile))
+        val protected = beta.protectedRoots(data, config, user)
+        assertEquals(listOf(data.canonicalFile, config.canonicalFile,
+            File(user, ".reduction-mcp-accounts").canonicalFile), protected)
+        assertTrue("the whole data directory, including its internal workspace, is protected",
+            protected.contains(data.canonicalFile))
     }
 
     private fun ticketDatabase(file: File, values: List<String>): File {

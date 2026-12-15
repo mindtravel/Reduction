@@ -37,8 +37,6 @@ class WorkspaceFileToolProvider(
 
         fun cardCommand(dispatch: (JSONObject, DiagnosticSpan?) -> ToolExecution): WorkspaceCardCommand = ReductionCardCli(dispatch)
 
-        fun discardInputs(folder: File) = WorkspaceBash.discardInputs(folder)
-
         fun shell(
             platform: CompanyPlatform, cancellation: CancelSignal, checkAccess: () -> Unit,
             privateRoots: List<File>, ticketFolder: File, originals: WorkspaceShellInputs,
@@ -48,10 +46,11 @@ class WorkspaceFileToolProvider(
             environmentVariables: () -> Map<String, String> = { emptyMap() },
             onUnconfirmedStop: (() -> Unit)? = null, stateDirectory: File? = null,
             sandbox: WorkspaceSandbox = WorkspaceBash.sandbox(platform),
-            shellDefaultTimeoutSeconds: Int = 35
+            shellDefaultTimeoutSeconds: Int = 35,
+            inputDirectory: File = File(ticketFolder, "input"),
         ): WorkspaceShellTool = WorkspaceBash(sandbox, cancellation, checkAccess, privateRoots, ticketFolder,
             originals, cardsAvailable, cardCommand(cardCall), mayManageWorkspace, updateWorkspaceAccess, workingDirectory,
-            environmentVariables, onUnconfirmedStop, stateDirectory, shellDefaultTimeoutSeconds)
+            environmentVariables, onUnconfirmedStop, stateDirectory, shellDefaultTimeoutSeconds, inputDirectory)
     }
 
     override fun tools(context: ToolContext): List<ChatTool> {

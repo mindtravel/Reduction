@@ -367,7 +367,7 @@ class Conversation(
                 }
             },
             record = { stage, detail -> journal?.action(stage, detail, id) },
-            onJoined = { markMerged(input.id) },
+            onJoined = { if (turn == generation) markMerged(input.id) },
             onCompleted = { reply, cards, undos ->
                 val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
                 val stored = remember(turn, input.id, id, reply, summary ?: reply, spoken ?: summary ?: reply,
@@ -778,14 +778,6 @@ class Conversation(
                 pointerContext = line.pointerContext?.toJson()?.toString())
         }, clearTime, receipts.toSet())
 
-    private fun transcriptUndos(undos: List<CardLinks.Undo>): JSONArray = JSONArray(undos.map { undo ->
-        val id = runCatching {
-            java.net.URLDecoder.decode(undo.href.removePrefix("#card="), "UTF-8")
-        }.getOrDefault("")
-        JSONObject().put("title", undo.title).put("href", undo.href).put("revision", undo.revision)
-            .put("status", cards.undoState(id, undo.revision))
-    })
-
     /** JSON is only the host-to-Web transcript format; storage uses typed snapshots. */
     private fun encodeTranscript(entries: List<ContextLine>): JSONArray = JSONArray(entries.map { line ->
         JSONObject().put("id", line.id).put("at", line.at)
@@ -796,7 +788,8 @@ class Conversation(
                 line.spoken?.let { put("spoken", it) }
                 line.pointerContext?.let { put("pointer", it.toJson()) }
                 if (line.cards.isNotEmpty()) put("cards", CardLinks.linksJson(line.cards))
-                if (line.undos.isNotEmpty()) put("undos", transcriptUndos(line.undos))
+                val undos = cards.availableUndos(line.undos)
+                if (undos.isNotEmpty()) put("undos", CardLinks.undosJson(undos))
             }
     })
 

@@ -163,6 +163,7 @@ class SuperAgentNativeSessionsTest {
         var tool:(CancelSignal)->HarnessToolResult={ File(root,"work.txt").appendText("write\n");HarnessToolResult("file committed",true) }
         var factory:((SessionInfo)->ModelSession)?=null
         var recovery:(SessionToolIntent)->HarnessToolResult?={null}
+        var repeatableCall:(ToolCall)->Boolean={false}
         var specs=listOf(ToolSpec("write_file","Write the isolated file",emptyList()))
         val host=object:NativeSessionsHost {
             override fun openModel(info:SessionInfo):ModelSession = factory?.invoke(info)?:object:ModelSession {
@@ -180,6 +181,7 @@ class SuperAgentNativeSessionsTest {
                 override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult {
                     toolCalls.incrementAndGet();return tool(cancellation)
                 }
+                override fun repeatable(call:ToolCall)=repeatableCall(call)
             }
             override fun systemPrompt(info:SessionInfo)="Use only the declared isolated tool."
             override fun checkActive(info:SessionInfo) {}
@@ -611,6 +613,70 @@ class SuperAgentNativeSessionsTest {
         assertEquals(1,f.toolCalls.get());assertTrue("tool.recovered" in f.observed)
         assertEquals("recovered",JSONObject(f.inbox.state(info.id,"tool-intent:write-1")!!).getString("phase"))
     }
+    @Test fun lostReceiptRetriesIdempotentToolsAndOnlyVerifiesNonIdempotentTools() {
+        Fixture(folder.newFolder("receipt-recovered")).use { f ->
+            f.listenerHistoryChecks = false
+            val calls = JSONArray().put(JSONObject().put("id", "call-r").put("name", "write_file").put("arguments", "{}"))
+            f.inbox.atomic {
+                check(f.inbox.append(info.id, storedMessage("req-r", "user", "恢复回执"), SessionBox.history))
+                check(f.inbox.append(info.id, storedMessage("asst-r", "assistant", null, toolCalls = calls), SessionBox.history))
+            }
+            f.inbox.saveState(info.id, "tool-intent:call-r", JSONObject().put("executionId", "exec-r")
+                .put("requestId", "req-r").toString())
+            f.recovery = { HarnessToolResult("原回执", true) }
+            f.action = { input, emit ->
+                assertTrue(input.messages.any { it.role == Role.TOOL && it.content == "原回执" })
+                reply(emit, "Done")
+            }
+            f.send("继续", "recovered-turn"); f.idle()
+            assertEquals(0, f.toolCalls.get())
+            assertTrue("tool.recovered" in f.observed)
+            println("MCP_CAP_TRACE receipt recovered R01=ReceiptFound R02=Confirmed")
+        }
+        Fixture(folder.newFolder("receipt-repeat")).use { f ->
+            f.repeatableCall = { true }
+            var attempts = 0
+            f.tool = {
+                attempts++
+                File(f.root, "work.txt").appendText("attempt-$attempts\n")
+                if (attempts == 1) throw IllegalStateException("lost return")
+                HarnessToolResult("重试结果", true)
+            }
+            f.action = { _, emit -> calls(emit) }
+            f.send("第一次", "repeat-first"); f.idle()
+            assertEquals(1, f.toolCalls.get())
+            f.action = { input, emit ->
+                assertTrue(input.messages.any { it.role == Role.TOOL && it.content == "重试结果" })
+                reply(emit, "Done")
+            }
+            get(f.sessions.resume(info.id)); f.idle()
+            assertEquals(2, f.toolCalls.get())
+            assertEquals("attempt-1\nattempt-2\n", File(f.root, "work.txt").readText())
+            assertTrue("tool.retried" in f.observed)
+            println("MCP_CAP_TRACE receipt repeatable R03=Missing R04=Retried R05=Confirmed")
+        }
+        Fixture(folder.newFolder("receipt-verify")).use { f ->
+            f.tool = {
+                File(f.root, "work.txt").appendText("once\n")
+                throw IllegalStateException("lost return")
+            }
+            f.action = { _, emit -> calls(emit) }
+            f.send("第一次", "verify-first"); f.idle()
+            assertEquals(1, f.toolCalls.get())
+            f.action = { input, emit ->
+                val prior = input.messages.single { it.role == Role.TOOL }
+                assertTrue(prior.content!!.contains("outcome is unknown"))
+                assertTrue(prior.content!!.contains("read back actual state"))
+                reply(emit, "Inspected")
+            }
+            get(f.sessions.resume(info.id)); f.idle()
+            assertEquals(1, f.toolCalls.get())
+            assertEquals("once\n", File(f.root, "work.txt").readText())
+            assertTrue("tool.unconfirmed" in f.observed)
+            println("MCP_CAP_TRACE receipt verify R03=Missing R06=Verify R07=Confirmed")
+        }
+    }
+
     @Test fun modelFailureKeepsAdoptedHistoryAndResumeDoesNotDuplicateInput() = Fixture().use { f ->
         f.action={_,_->throw IllegalStateException("provider disconnected")}
         f.send();f.idle();assertEquals(1,f.modelCalls.get());assertNotNull(f.errors.poll(2,TimeUnit.SECONDS))
