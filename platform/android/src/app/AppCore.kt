@@ -210,6 +210,12 @@ class AppCore private constructor(private val context: Context) {
         describeOutput = { AudioRoutes.describe(context) }
     )
     val speech = SpeechController(settingsRepository, ReplyStreamer(ttsSynthesizer, pcmPlayer, scope, com.mindtravel.reduction.platform.android.model.voice.AndroidTts(context, ttsCache)::openVoice), ttsCache, ui)
+    private val voiceTraces = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal fun voiceTraceFor(id: String): String? = voiceTraces[id]
+    private fun bindVoiceTrace(id: String, trace: String) {
+        voiceTraces[id] = trace
+        while (voiceTraces.size > 256) voiceTraces.keys.firstOrNull()?.let(voiceTraces::remove)
+    }
     private val pushToTalk = PushToTalkSession(
         settingsRepository = settingsRepository,
         audioGateway = audioGateway,
@@ -217,7 +223,8 @@ class AppCore private constructor(private val context: Context) {
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
         scope = scope,
-        onActiveChange = { speech.hold("push-to-talk", it) }
+        onActiveChange = { speech.hold("push-to-talk", it) },
+        onCaptureBound = ::bindVoiceTrace
     )
     val recording = RecordingController(ui, pushToTalk, voiceEvents)
 
@@ -415,7 +422,7 @@ class AppCore private constructor(private val context: Context) {
 
             override fun stopAndTranscribe(id: String) = recording.stopAndTranscribe(id)
             override fun cancelRecording(id: String) = recording.cancelRecording(id)
-            override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]")
+            override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]", null, voiceTraceFor(id))
             override fun sendText(text: String) = conversation.submit(text)
             override fun tidy(text: String, done: (Result<String>) -> Unit) {
                 scope.launch(Dispatchers.IO) {
@@ -444,6 +451,7 @@ class AppCore private constructor(private val context: Context) {
             capture = microphone(AudioSessionPolicy.Owner.TURN),
             voice = VoiceDetector.create(context),
             endWordSpotter = KeywordSpotterModel(context, KeywordSpotterModel.Language.CHINESE),
+            onCaptureBound = ::bindVoiceTrace,
         ),
         headsetMic = headsetMic,
         keepRecording = ::keepAudioForLog,
@@ -467,7 +475,7 @@ class AppCore private constructor(private val context: Context) {
         cue = ackCue,
         capture = turnListener,
         isPushToTalkActive = pushToTalk::isActive,
-        submit = { id, text -> conversation.submitVoice(id, text, "[]") },
+        submit = { id, text -> conversation.submitVoice(id, text, "[]", null, voiceTraceFor(id)) },
         abortReply = { conversation.interrupt() },
         emitter = ui,
         scope = scope,

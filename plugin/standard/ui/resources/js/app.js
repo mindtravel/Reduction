@@ -85,6 +85,14 @@ window.Native = bindNativeEvents({
     chat.handleMerged(id, text);
   },
 
+  onUserMessageEcho(submissionId, text) {
+    chat.handleUserMessageEcho(submissionId, text);
+  },
+
+  onUserMessageAccepted(submissionId, messageId) {
+    chat.handleUserMessageAccepted(submissionId, messageId);
+  },
+
   onChatToken(id, token) {
     chat.handleToken(id, token);
   },
@@ -167,7 +175,7 @@ window.Native = bindNativeEvents({
   onHistoryChanged() {
     composerHistoryChanged = true;
     if (state.busy) return;
-    state.messages = loadHistory();
+    chat.replaceHistory(loadHistory());
     refreshComposerHistory(state.messages);
     ui.renderAll();
   },
@@ -219,6 +227,7 @@ window.Native = bindNativeEvents({
       return;
     }
     if (state.recording) voice.cancelRecording();
+    chat.handleSubmissionError(id);
     ui.toast(message || '出错了');
     ui.setStatus('');
   }

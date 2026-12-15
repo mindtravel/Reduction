@@ -24,7 +24,8 @@ class PushToTalkSession(
     private val emitter: EventSink,
     private val scope: CoroutineScope,
     private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
-    private val onActiveChange: (Boolean) -> Unit = {}
+    private val onActiveChange: (Boolean) -> Unit = {},
+    private val onCaptureBound: (String, String) -> Unit = { _, _ -> }
 ) {
     private class Take(val id: String, val captureEnded: () -> Unit, val diagnostics: VoiceDiagnostics) {
         var finishing = false
@@ -35,6 +36,7 @@ class PushToTalkSession(
     @Synchronized
     fun start(id: String, captureEnded: () -> Unit = {}): Boolean {
         val observed = VoiceDiagnostics("android.push-to-talk",diagnosticLog()).also { it.bind(id) }
+        observed.traceId.takeIf(String::isNotBlank)?.let { onCaptureBound(id, it) }
         if (current != null || wavRecorder.isRecording()) {
             observed.failed("busy_before_resource_acquisition",true)
             emitter.onError(id, "正在处理上一段语音")

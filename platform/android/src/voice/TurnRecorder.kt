@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
 class TurnRecorder(
     private val capture: PcmInput,
     private val voice: VoiceDetector,
-    private val endWordSpotter: KeywordSpotterModel
+    private val endWordSpotter: KeywordSpotterModel,
+    private val onCaptureBound: (String, String) -> Unit = { _, _ -> }
 ) {
     private class Turn(
         val onSpeechStart: () -> Unit,
@@ -112,6 +113,7 @@ class TurnRecorder(
         }
         speechStarted = false
         diagnostics?.bind(session)
+        if (session.isNotBlank()) diagnostics?.traceId?.takeIf(String::isNotBlank)?.let { onCaptureBound(session, it) }
         loudest = 0
         synchronized(pcm) { pcm.reset() }
         endpointer.reset(System.currentTimeMillis())

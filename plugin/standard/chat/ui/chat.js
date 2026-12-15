@@ -53,13 +53,56 @@ function sameLocalText(message, shown) {
 }
 
 /** Draws the user's message at once. A host acknowledgement later reuses this bubble. */
-function showLocalMessage(text, urls) {
+function showLocalMessage(text, urls, submissionId = '') {
   const said = ui.appendMessage('user', text);
   said.message.id = 'local-' + uid();
   said.message.localPending = true;
+  if (submissionId) said.message.localSubmission = submissionId;
   if (urls.length) said.message.localPictures = urls;
   attachPictures(said.bubble, urls);
   return said;
+}
+
+function bubbleOf(message) {
+  const index = state.messages.indexOf(message);
+  const row = index >= 0 ? ui.els?.messages?.children?.[index] : null;
+  return row?.querySelector?.('.bubble') ?? null;
+}
+
+function findLocalMessage(key) {
+  if (!key) return null;
+  return state.messages.find(message => message.role === 'user' &&
+    (message.id === key || message.localSubmission === key)) || null;
+}
+
+export function handleUserMessageEcho(submissionId, text) {
+  const existing = findLocalMessage(submissionId);
+  if (existing) return existing;
+  return showLocalMessage(String(text || '').trim(), [], submissionId).message;
+}
+
+export function handleUserMessageAccepted(submissionId, messageId) {
+  const message = findLocalMessage(submissionId) || findLocalMessage(messageId);
+  if (!message) return false;
+  if (messageId) message.id = messageId;
+  delete message.localPending;
+  const bubble = bubbleOf(message);
+  if (bubble) markReceived(bubble);
+  return true;
+}
+
+export function handleSubmissionError(id) {
+  const message = state.messages.find(item => item.role === 'user' &&
+    item.localPending && (item.localSubmission === id || item.id === id));
+  if (!message) return false;
+  discardLocalMessage(message);
+  return true;
+}
+
+function localFor(text, urls, submissionId = '') {
+  const existing = submissionId ? findLocalMessage(submissionId) : null;
+  if (existing) return { message: existing, bubble: bubbleOf(existing) };
+  return showLocalMessage(text, urls, submissionId);
 }
 
 /** Removes a message the host refused, so a failed send leaves no one behind. */
@@ -67,6 +110,7 @@ function discardLocalMessage(message) {
   if (!message.localPending || !state.messages.includes(message)) return;
   delete message.localPending;
   delete message.localPictures;
+  delete message.localSubmission;
   ui.removeMessage(message);
 }
 
@@ -92,7 +136,8 @@ function clearReceipt() {
 }
 
 function drawUserMessage(text, originMessageId) {
-  const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
+  const existing = originMessageId ? state.messages.findIndex(message => message.role === 'user' &&
+    (message.id === originMessageId || message.localSubmission === originMessageId)) : -1;
   let said;
   if (existing >= 0) {
     said = { message: state.messages[existing], bubble: ui.els.messages.children[existing].querySelector('.bubble') };
@@ -133,7 +178,7 @@ export function sendText(raw, voiceId) {
   if (!text && !going.length) return false;
   const picturesToShow = going.filter(attachment => attachment.url).map(attachment => attachment.url);
   // The message shows before the host answers, so a slow or queued reply never looks like a lost send.
-  const local = showLocalMessage(text, picturesToShow);
+  const local = localFor(text, picturesToShow, voiceId || '');
   const payload = going.length ? JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 }))) : null;
   // One submission at a time keeps two quick sends in the order the user typed them.
   const sending = submissionQueue.then(async () => {
@@ -146,7 +191,7 @@ export function sendText(raw, voiceId) {
       accepted = undefined;
     }
     if (accepted !== true) discardLocalMessage(local.message);
-    else if (local.message.localPending) markReceived(local.bubble);
+    else if (state.messages.includes(local.message)) markReceived(bubbleOf(local.message) || local.bubble);
     // A rejection from the host already reports the actual route or storage error.
     if (typeof accepted !== 'boolean') ui.toast('消息发送失败');
     if (accepted === true && going.length) pictures.clear();
@@ -166,7 +211,7 @@ export function handleBegin(id, text, originMessageId = '') {
 // Status notices were already persisted on the assistant side. Only the reply streams here.
 export function handleReportBegin(id, originMessageId = '') {
   if (state.busy) closeReply();
-  state.messages = loadHistory();
+  replaceHistory(loadHistory());
   ui.renderAll();
   startAssistantReply(id, originMessageId);
 }
@@ -195,6 +240,33 @@ function startAssistantReply(id, originMessageId = '') {
   ui.setStatus('思考中…');
 }
 
+function reconcileHistory(history) {
+  const previous = state.messages;
+  const knownPersisted = new Set(previous.filter(message => message.role === 'user' &&
+    !message.localPending && !message.localSubmission).map(message => message.id));
+  const remaining = previous.filter(message => message.role === 'user' &&
+    (message.localPending || message.localSubmission));
+  const rows = history.slice(-100).map(row => {
+    if (row.role !== 'user') return row;
+    let index = remaining.findIndex(local => local.id === row.id);
+    if (index < 0 && !knownPersisted.has(row.id)) {
+      index = remaining.findIndex(local => local.localPending && local.content === row.content);
+    }
+    if (index < 0) return row;
+    const local = remaining.splice(index, 1)[0];
+    Object.assign(local, row);
+    delete local.localPending;
+    delete local.localPictures;
+    delete local.localSubmission;
+    return local;
+  });
+  return rows.concat(remaining);
+}
+
+export function replaceHistory(history) {
+  state.messages = reconcileHistory(history);
+}
+
 /** Replace only the transcript from the host's atomic display snapshot. Drafts and uploads stay local. */
 export function restoreSnapshot(snapshot) {
   clearReceipt();
@@ -206,7 +278,7 @@ export function restoreSnapshot(snapshot) {
   state.assistantBubble = null;
   state.assistantTrace = null;
   // Match loadHistory's existing display window; the active reply is added separately.
-  state.messages = snapshot.history.slice(-100);
+  state.messages = reconcileHistory(snapshot.history);
   state.chatId = snapshot.active?.id ?? null;
   state.busy = snapshot.active !== null;
   state.playingId = snapshot.playingId;
@@ -319,7 +391,7 @@ export function handleDone(id, full) {
   if (id !== state.chatId) {
     // A reply that began before this page was showing: take it from the app's history.
     if (!state.busy) {
-      state.messages = loadHistory();
+      replaceHistory(loadHistory());
       ui.renderAll();
     }
     return;
@@ -391,7 +463,8 @@ export function stopSpeaking() {
 
 /** The host persisted that this user message joined the turn already in progress. */
 export function handleMerged(messageId, text) {
-  let message = state.messages.find(item => item.role === 'user' && item.id === messageId);
+  let message = state.messages.find(item => item.role === 'user' &&
+    (item.id === messageId || item.localSubmission === messageId));
   if (!message) {
     message = state.messages.find(item => item.role === 'user' && item.localPending && sameLocalText(item, text));
     if (!message) return;

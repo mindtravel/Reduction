@@ -17,7 +17,6 @@ internal class ChatStreamState(private val playingId: () -> String? = { null }) 
         var phase = "thinking"
         var status = "思考中…"
         val tools = mutableListOf<JSONObject>()
-        var history: JSONArray? = null
         fun json() = JSONObject().put("id", id).put("originMessageId", origin)
             .put("content", content.toString()).put("phase", phase).put("status", status)
             .put("tools", JSONArray(tools.map { JSONObject(it.toString()) }))
@@ -79,15 +78,18 @@ internal class ChatStreamState(private val playingId: () -> String? = { null }) 
     fun snapshot(history: JSONArray): JSONObject {
         val reply = active
         val baseline = if (reply == null) history else {
-            if (reply.history == null) {
-                val originIndex = (0 until history.length()).firstOrNull { index ->
-                    history.getJSONObject(index).optString("id") == reply.origin &&
-                        history.getJSONObject(index).optString("role") == "user"
-                }
-                check(reply.origin.isEmpty() || originIndex != null) { "进行中回复缺少原始用户消息" }
-                reply.history = JSONArray((0 until (originIndex?.plus(1) ?: history.length())).map(history::get))
+            val originIndex = if (reply.origin.isEmpty()) null else (0 until history.length()).firstOrNull { index ->
+                history.getJSONObject(index).optString("id") == reply.origin &&
+                    history.getJSONObject(index).optString("role") == "user"
             }
-            requireNotNull(reply.history)
+            check(reply.origin.isEmpty() || originIndex != null) { "进行中回复缺少原始用户消息" }
+            if (originIndex == null) history else JSONArray().apply {
+                for (index in 0..originIndex) put(history.get(index))
+                for (index in originIndex + 1 until history.length()) {
+                    val row = history.getJSONObject(index)
+                    if (row.optString("role") == "user") put(history.get(index))
+                }
+            }
         }
         val playing = playingId()
         return JSONObject().put("signal", "chatSnapshot").put("epoch", epoch).put("sequence", sequence)
