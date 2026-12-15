@@ -2,12 +2,14 @@
 package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
 import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 
 data class TimelinePlace(val at: String, val id: String)
 data class Page<T>(val items: List<T>, val more: Boolean)
+data class TicketPage(val items: List<Ticket>, val total: Int)
 data class TriggerStats(val received: Long, val filtered: Long, val lastAt: String)
 data class Flow(val judged: Long, val accepted: Long)
 data class Neighbours(val before: Trigger?, val after: Trigger?)
@@ -94,6 +96,17 @@ class StoreRead internal constructor(private val store: Store) {
         "SELECT value FROM outbox WHERE dropped IS NOT NULL ORDER BY dropped DESC LIMIT ?",limit).map(Receipt::fromJson)
     fun droppedSince(since: String): Long = store.readSql {
         it.query("SELECT COUNT(*) FROM outbox WHERE dropped>=?",since).single().long(0)
+    }
+    /** One statement keeps the total and the newest page from the same SQLite snapshot. */
+    fun ticketPage(offset: Long, limit: Int): TicketPage = store.readSql { db ->
+        require(limit >= 0) { "Page limit cannot be negative" }
+        val rows = db.query(
+            "WITH page AS (SELECT rowid AS ticket_rowid, value FROM ticket ORDER BY rowid DESC LIMIT ? OFFSET ?), " +
+                "total AS (SELECT COUNT(*) AS total FROM ticket) " +
+                "SELECT total.total, page.value FROM total LEFT JOIN page ON 1=1 ORDER BY page.ticket_rowid DESC",
+            limit, offset.coerceAtLeast(0L))
+        val total = (rows.firstOrNull()?.long(0) ?: 0L).toInt()
+        TicketPage(rows.mapNotNull { row -> if (row.isNull(1)) null else Ticket.fromJson(org.json.JSONObject(row.text(1))) }, total)
     }
     fun subscribedThreads(source: String? = null): List<AgentThread> =
         (if(!source.isNullOrEmpty()) store.values("SELECT value FROM thread WHERE subscribed=? ORDER BY rowid",source)

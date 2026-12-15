@@ -18,6 +18,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.runningAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.mandateInstructions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationPromptPreview
@@ -88,7 +89,7 @@ class RuntimeServices(private val runtime: WorkspaceRuntime, private val host: R
             check(info.id == runtime.masterId) { "Only the registered main Session may orchestrate" }
             return OrchestrationScope(info, null, null)
         }
-        val ticket = runtime.store.tickets.list().singleOrNull { workerSessionId(it.id) == info.id }
+        val ticket = ticketOfSession(info.id)?.let(runtime.store.tickets::get)
             ?: throw SecurityException("No Ticket owns this Session")
         val assignment = runningAssignment(ticket)
         check(liveTicket(ticket) && assignment != null && latestAssignment(ticket)?.id == assignment.id &&
