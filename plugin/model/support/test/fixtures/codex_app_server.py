@@ -41,6 +41,11 @@ def read_config():
 
 
 CONFIGURED = read_config()
+if "--version" in sys.argv:
+    append_trace({"event": "version", "pid": PID, "args": sys.argv})
+    nested = CONFIGURED.get("config") or {}
+    print(CONFIGURED.get("cli_version") or nested.get("cli_version") or "codex-cli 0.177.4")
+    sys.exit(0)
 
 
 def send(value):
@@ -188,7 +193,7 @@ def main():
                     finish({"type": "agentMessage", "id": "msg-1", "text": final, "phase": "final_answer"})
                 continue
             if method == "initialize":
-                result(request_id, {"userAgent": "fixture-1"})
+                result(request_id, {"userAgent": option("user_agent", "codex-cli 0.177.4")})
             elif method == "initialized":
                 continue
             elif method == "account/read":

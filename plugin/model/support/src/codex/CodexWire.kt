@@ -198,8 +198,9 @@ class CodexWire internal constructor(
         return rows
     }
 
-    fun discover(): DiscoveredModels {
+    fun discover(verifyVersion: (String) -> Unit): DiscoveredModels {
         val identity = initialize()
+        verifyVersion(identity.version)
         val login = when (identity.status) {
             CodexSubscription.Status.Ready -> "ready"
             CodexSubscription.Status.WrongAuth -> "wrong_auth"

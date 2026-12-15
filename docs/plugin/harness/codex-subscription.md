@@ -185,9 +185,11 @@ stateDiagram-v2
   Unclean --> [*]
 ```
 
-CP01 在启动进程时传入隔离参数；核对 ChatGPT 登录、`config/read` 和用户的 MCP/插件开关，未通过时不建立线程。CP02 用 `thread/start` 的 `dynamicTools` 声明本角色实际可用的 Reduction 工具；响应必须回传指定模型、只读沙箱、空的 `instructionSources`。CP05–07 用 `item/tool/call` 服务端请求接收工具调用，再用同一条请求编号回传 `contentItems`；同一个 Codex 回合没有工具次数上限。CP12 在已常驻的线程上只发送下一条用户消息。CP13–15 只在历史前缀不符或连接已断时重建一次并重灌历史，诊断事件带 `reason`；重建仍走 CP01 相同的账号、版本与配置检查。CP08–09 在角色结束、关闭会话、取消、选择改变、切换库、撤权或退出时终止进程；CP10 必须等到进程实际退出，CP11 保留未确认状态交给上层重试。`CodexProcesses.list()` 可查当前占用的进程编号、会话、账号提供方、模型、开始时间和线程编号。通用会话层只按 `SubscriptionModelPlugin` 的跨轮保持声明决定是否留下会话，不识别 Codex。**未验证**：真实账号的模型响应、额度、服务端实际收到的工具列表和真实退出时序。
+CP01 在启动进程时传入隔离参数；先读 `initialize` 握手返回的 Codex 版本（无法识别时再运行同程序 `--version`），低于支持 `dynamicTools` 的 `0.177.4` 就在建立线程前提示「Codex 版本太旧，需要升级到 0.177.4」；再核对 ChatGPT 登录、`config/read` 和用户的 MCP/插件开关，任何一项未通过都不建立线程。CP02 用 `thread/start` 的 `dynamicTools` 声明本角色实际可用的 Reduction 工具；响应必须回传指定模型、只读沙箱、空的 `instructionSources`。CP05–07 用 `item/tool/call` 服务端请求接收工具调用，再用同一条请求编号回传 `contentItems`；同一个 Codex 回合没有工具次数上限。CP12 在已常驻的线程上只发送下一条用户消息。CP13–15 只在历史前缀不符或连接已断时重建一次并重灌历史，诊断事件带 `reason`；重建仍走 CP01 相同的账号、版本与配置检查。CP08–09 在角色结束、关闭会话、取消、选择改变、切换库、撤权或退出时终止进程；CP10 必须等到进程实际退出，CP11 保留未确认状态交给上层重试。`CodexProcesses.list()` 可查当前占用的进程编号、会话、账号提供方、模型、开始时间和线程编号。通用会话层只按 `SubscriptionModelPlugin` 的跨轮保持声明决定是否留下会话，不识别 Codex。**未验证**：真实账号的模型响应、额度、服务端实际收到的工具列表和真实退出时序。
 
 ### 协议依据和停用的内置能力
+
+启动时先核对版本：`initialize` 返回的 `userAgent` 带可用版本号时以它为准，否则运行同一可执行文件的 `--version`；两者都拿不到或低于 `0.177.4` 时，在 `thread/start` 之前失败并给出升级提示，不退回旧的单工具或拼文字方式。
 
 依据是 App Server 0.177.4 的协议 schema 与源码：`thread/start` 的 `dynamicTools`（初始化时声明 `experimentalApi: true`）、服务端 `item/tool/call` 请求及 `DynamicToolCallResponse.contentItems`。没有把工具说明拼进文字或沿用单工具输出格式。
 

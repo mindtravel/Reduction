@@ -213,6 +213,7 @@ class CodexModelSession(
         wire = connection
         try {
             val identity = connection.initialize()
+            CodexVersion.require(identity.version, executable)
             if (identity.status != CodexSubscription.Status.Ready) {
                 throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE,
                     if (identity.status == CodexSubscription.Status.WrongAuth) "请使用 ChatGPT 登录，不能用 API 密钥代替订阅"
@@ -322,7 +323,7 @@ class CodexModelSession(
         val started = CodexServer.start(executable, emptyList(), signal, discoveryTimeoutMillis, model)
         val connection = CodexWire({ started.readLine() }, started::write)
         try {
-            return connection.discover()
+            return connection.discover { version -> CodexVersion.require(version, executable) }
         } finally {
             started.shutdown()
         }
@@ -338,6 +339,7 @@ class CodexModelSession(
         try {
             val connection = CodexWire({ started.readLine() }, started::write)
             val identity = connection.initialize()
+            CodexVersion.require(identity.version, executable)
             check(identity.status == CodexSubscription.Status.Ready) { "Codex ChatGPT login is not ready" }
             val config = connection.isolatedConfig()
             val overrides = connection.threadConfigOverrides(config)
