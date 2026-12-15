@@ -44,7 +44,7 @@ CS01 用指定的本机程序通过标准输入输出启动 [Codex App Server](h
 
 Windows 启动时优先用配置好的程序。如果该位置已经失效，只在用户的 OpenAI Codex 安装目录内寻找签名有效的官方程序。没有可用文件时提示未找到，不改用别人的密钥。
 
-两个角色沿用工作区的模型设置。填入 `codex-subscription` 和指定的模型名（例如 `gpt-6.3-astra`）后，每个新线程先按[官方协议](https://learn.chatgpt.com/docs/app-server)指定模型并核对返回值，成功才交给它本轮内容。选择 `default` 才跟随 CLI 默认值。清空该角色的覆盖即可恢复应用模型。文字和图片按[模型和多模态接入设计](../model/model-modalities.md)分别传输。用户和工具引用同一张图时，保留两处引用，只发送一份图像。
+两个角色沿用工作区的模型设置。填入 `codex-subscription` 和指定的模型名（例如 `gpt-6.3-astra`）后，每个新线程先按[官方协议](https://learn.chatgpt.com/docs/app-server)指定模型并核对返回值，成功才交给它本轮内容。选择 `default` 时使用 Reduction 默认的本机 Codex 模型 `gpt-6.3-astra`（隔离目录只包含这一项，便于在启动时停用内置工具；以后若 CLI 默认模型变化需另行核对）。清空该角色的覆盖即可恢复应用模型。文字和图片按[模型和多模态接入设计](../model/model-modalities.md)分别传输。用户和工具引用同一张图时，保留两处引用，只发送一份图像。
 
 ```mermaid
 stateDiagram-v2
