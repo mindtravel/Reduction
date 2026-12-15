@@ -1,0 +1,72 @@
+{
+  "voice": "stella",
+  "promptLibrary": {
+    "assistantId": "",
+    "versions": []
+  },
+  "pcPort": 2207,
+  "apiKey": "fixture-api-key",
+  "assistantName": "历史助手",
+  "pcUser": "old-user",
+  "roleModels": {
+    "orchestrator": {
+      "deepseek": {
+        "baseUrl": "https://orchestrator.fixture.invalid/v1",
+        "model": "history-orchestrator-model",
+        "key": "orchestrator-secret"
+      },
+      "opencode-go": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
+      },
+      "plugin": "deepseek"
+    },
+    "assistant": {
+      "deepseek": {
+        "baseUrl": "https://assistant.fixture.invalid/v1",
+        "model": "history-assistant-model",
+        "key": "assistant-secret"
+      },
+      "opencode-go": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
+      },
+      "plugin": "deepseek"
+    },
+    "worker": {
+      "deepseek": {
+        "baseUrl": "https://worker.fixture.invalid/v1",
+        "model": "history-worker-model",
+        "key": "worker-secret"
+      },
+      "opencode-go": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
+      },
+      "plugin": "deepseek"
+    }
+  },
+  "webSearchEnabled": false,
+  "wakePhrase": "你好历史",
+  "pcHost": "old-host.invalid",
+  "headsetMicEnabled": true,
+  "agentDirectories": [
+    {
+      "path": "/home/fixture/work",
+      "projectId": "fixture-work",
+      "writable": true
+    },
+    {
+      "path": "/home/fixture/read",
+      "projectId": "fixture-read",
+      "writable": false
+    }
+  ],
+  "calculatorEnabled": false,
+  "autoSpeak": false,
+  "bargeInEnabled": false,
+  "wakeWordEnabled": true
+}
