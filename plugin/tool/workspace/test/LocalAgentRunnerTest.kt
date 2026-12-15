@@ -32,9 +32,11 @@ class LocalAgentRunnerTest {
         override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) = Unit
         var unknown = false
         var argv = emptyList<String>()
+        var timeoutMillis: Long? = null
         override fun run(policy: SandboxPolicy, argv: List<String>, signal: CancelSignal,
                          channel: SandboxCardChannel?, stillAuthorized: () -> Unit): SandboxResult {
             this.argv=argv
+            timeoutMillis=policy.timeoutMillis
             assertNull(channel)
             assertEquals(listOf(policy.cwd),policy.writableRoots)
             assertTrue(policy.environment.isEmpty())
@@ -57,7 +59,8 @@ class LocalAgentRunnerTest {
         val receipts=JSONArray()
         val access=WorkspaceCommandAccess(listOf(WorkspaceCommandMount(root,true)),emptyList()) {}
         fun run(agent:LocalAgent, expected:LocalAgentState, task:String="hello ; echo 'ok'", folder:File=root,
-                account:Boolean=true, stop:Boolean=false, revoke:Boolean=false, unknown:Boolean=false, immediate:Boolean=false) {
+                account:Boolean=true, stop:Boolean=false, revoke:Boolean=false, unknown:Boolean=false, immediate:Boolean=false,
+                unlimited:Boolean=false) {
             val fixture=Fixture().also { it.unknown=unknown }
             val signal=CancelSignal()
             var pid=0L
@@ -65,10 +68,11 @@ class LocalAgentRunnerTest {
                 if(stop && pid>0)signal.cancel()
                 account && !(revoke && pid>0)
             }
-            val result=runner.run(task,signal,if(expected==LocalAgentState.TIMEOUT) 1 else 12) {
+            val result=runner.run(task,signal,if(unlimited) null else if(expected==LocalAgentState.TIMEOUT) 1 else 12) {
                 pid=it
                 if(immediate) signal.cancel()
             }
+            if(unlimited) assertNull(fixture.timeoutMillis)
             val alive=pid>0 && ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
             assertFalse(alive)
             assertEquals(expected,result.state)
@@ -98,6 +102,7 @@ class LocalAgentRunnerTest {
         run(LocalAgent.CLAUDE,LocalAgentState.REVOKED,"wait",revoke=true)
         run(LocalAgent.DSH,LocalAgentState.UNKNOWN,unknown=true)
         run(LocalAgent.DSH,LocalAgentState.TIMEOUT,"wait")
+        run(LocalAgent.CLAUDE,LocalAgentState.REVIEW,unlimited=true)
         File("build/local-agent.json").writeText(receipts.toString())
     }
 }

@@ -92,7 +92,7 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
             // A slow start stays owned by the registry until a terminal receipt arrives.
             val foreground = if (foregroundMs == 0L) null else try {
                 waiting.get(foregroundMs, MILLISECONDS)
-            } catch (_: TimeoutException) { requestStop(job); null }
+            } catch (_: TimeoutException) { null }
             turn.ensureActive()
             val result = foreground ?: HarnessToolResult(
                 JSONObject().put("job_id", id).put("status", "running").put("phase", phase(job)).toString(), true)

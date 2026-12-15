@@ -34,7 +34,7 @@ internal class LocalAgentTool private constructor(
         val runner = runners[name]
         if (runner == null || task == null)
             throw ToolProblem("invalid_arguments", "请指定本机助手和任务")
-        val receipt = runner.run(task, signal, 300, checkInstallation = true) { started?.invoke() }
+        val receipt = runner.run(task, signal, null, checkInstallation = true) { started?.invoke() }
         signal.ensureActive()
         val result = JSONObject().put("agent",name).put("state",receipt.state.name).put("exitCode",receipt.exitCode)
         if (receipt.state == LocalAgentState.REVIEW)

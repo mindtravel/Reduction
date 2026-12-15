@@ -331,8 +331,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn("completed", output)
 
     def test_command_without_timeout_ms_has_no_limit(self):
-        self.reconcile([{"path": str(self.workspace), "writable": True},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "write"},
+                        {"path": str(self.work), "access": "write"}])
         output = self.shell("printf unlimited", timeout_ms=None)
         self.assertIn("unlimited", output)
         code, _, err = self.execute("printf invalid", timeout_ms=0)

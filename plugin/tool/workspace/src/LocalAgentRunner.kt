@@ -61,7 +61,7 @@ class LocalAgentRunner(
     private val executable: File,
     private val authorized: () -> Boolean
 ) {
-    fun run(task: String, signal: CancelSignal, timeoutSeconds: Long, checkInstallation: Boolean = false,
+    fun run(task: String, signal: CancelSignal, timeoutSeconds: Long?, checkInstallation: Boolean = false,
             onStarted: (Long) -> Unit): LocalAgentReceipt {
         val root = directory.toPath().toAbsolutePath().normalize()
         var started = false
@@ -83,14 +83,14 @@ class LocalAgentRunner(
         }
         return try {
             require(task.isNotBlank() && task.length <= 8192 && !task.trimStart().startsWith('-') && '\u0000' !in task)
-            require(timeoutSeconds in 1L..300L)
+            require(timeoutSeconds == null || timeoutSeconds >= 1L)
             require(executable.isAbsolute && executable.isFile && executable.canExecute())
             val program=executable.canonicalFile
             require(!program.toPath().startsWith(root))
             checkGrant()
             // A private runner leaves command arguments, reasoning and credentials out of transport logs.
             val runner=WorkspaceProcessRunner(sandbox,{ recorded=it })
-            fun execute(args: List<String>, seconds: Long, callback: ((Long) -> Unit)?) =
+            fun execute(args: List<String>, seconds: Long?, callback: ((Long) -> Unit)?) =
                 runner.executeShell("local-agent", listOf(WorkspaceMountRequest(root.toString(),root.toFile(),true)),
                     access.excluded,sandbox.commandDirectory(root.toFile()),listOf(program.path)+args,
                     emptyMap(),signal,seconds,null,null,::checkGrant,callback)

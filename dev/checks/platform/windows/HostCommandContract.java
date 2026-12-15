@@ -204,7 +204,7 @@ public final class HostCommandContract {
         pass("timeout");
     }
 
-    /** A task-managed command sends no limit, keeps running past the old cap, and stops with its tree. */
+    /** A task-managed command carries no runtime limit and stops with its tree when the task stops. */
     private void managedCommandRunsWithoutLimitAndStopsWithItsTree() throws Exception {
         Room room = room("no-command-cap");
         authorize(room, true);
@@ -235,8 +235,6 @@ public final class HostCommandContract {
             RecordingOutputStream tap = lastSupervisorRequest;
             JSONObject request = tap == null ? null : tap.request();
             if (request == null || request.has("timeoutMs")) {
-                signal.cancel();
-                worker.join(20000);
                 fail("noCommandCap", "a task-managed command carried a runtime limit: "
                         + (request == null ? "no request" : request.opt("timeoutMs")));
                 return;
@@ -264,10 +262,13 @@ public final class HostCommandContract {
             long gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (survivor(pid) && System.nanoTime() < gone) Thread.sleep(100);
             if (survivor(pid)) {
-                fail("noCommandCap", "the task command paused by the old cap is still alive");
+                fail("noCommandCap", "the task command is still alive after the task stop");
                 return;
             }
-        } finally { signal.cancel(); }
+        } finally {
+            signal.cancel();
+            worker.join(20000);
+        }
         pass("noCommandCap");
     }
 
