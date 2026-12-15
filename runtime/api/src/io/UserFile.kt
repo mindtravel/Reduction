@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.runtime.api.io
 
+import com.mindtravel.reduction.runtime.api.diagnostics.WorkspaceStageProbe
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -170,6 +171,16 @@ class UserFile<T>(
     fun <E> readEntries(file: File, parseEntry: (String, Any?) -> E): Map<String, E> =
         readDocument(file)?.let { parseEntries(it, parseEntry) } ?: emptyMap()
 
+    /** Parse every entry strictly from one read of the file; any unusable document or entry fails. */
+    fun <E> readEntriesStrict(file: File, parseEntry: (String, Any?) -> E): Map<String, E> = when (val loaded = load(file)) {
+        Load.Absent -> emptyMap()
+        is Load.Bad -> throw UserFileUnreadable(file, loaded.reason)
+        is Load.Ready -> {
+            val current = content(loaded.json)
+            current.keys().asSequence().associateWith { key -> parseEntry(key, current.opt(key)) }
+        }
+    }
+
     /** Rewrite one entry and carry every other entry, including the ones that cannot be parsed. */
     fun <E> saveEntry(file: File, key: String, value: E, renderEntry: (E) -> Any?) {
         val base = loadForSave(file).also { it.remove("schema") }
@@ -185,22 +196,24 @@ class UserFile<T>(
 
     private fun content(json: JSONObject): JSONObject = JSONObject(json.toString()).also { it.remove("schema") }
 
-    private fun load(file: File): Load = try {
-        if (!file.exists()) Load.Absent
-        else if (!file.isFile) Load.Bad("不是普通文件")
-        else {
-            val bytes = file.readBytes()
-            when {
-                bytes.isEmpty() -> Load.Bad("文件为空")
-                bytes.size > maxBytes -> Load.Bad("大小超过 $maxBytes 字节上限")
-                else -> {
-                    val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-                    if (text.isBlank()) Load.Bad("文件为空") else readVersion(text)
+    private fun load(file: File): Load = WorkspaceStageProbe.measure("entry.load") {
+        try {
+            if (!file.exists()) Load.Absent
+            else if (!file.isFile) Load.Bad("不是普通文件")
+            else {
+                val bytes = file.readBytes()
+                when {
+                    bytes.isEmpty() -> Load.Bad("文件为空")
+                    bytes.size > maxBytes -> Load.Bad("大小超过 $maxBytes 字节上限")
+                    else -> {
+                        val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+                        if (text.isBlank()) Load.Bad("文件为空") else readVersion(text)
+                    }
                 }
             }
+        } catch (_: Exception) {
+            Load.Bad("无法读取")
         }
-    } catch (_: Exception) {
-        Load.Bad("无法读取")
     }
 
     private fun readVersion(text: String): Load {
@@ -307,18 +320,9 @@ class EntryFile<E>(
 
     fun parseEntries(document: JSONObject): Map<String, E> = this.document.parseEntries(document, parse)
 
-    /** Parse every entry or fail; use this for security policy, never for recoverable user data. */
-    fun parseEntriesStrict(document: JSONObject): Map<String, E> =
-        document.keys().asSequence().associateWith { key -> parse(key, document.opt(key)) }
-
     fun readEntries(file: File): Map<String, E> = document.readEntries(file, parse)
 
-    fun readEntriesStrict(file: File): Map<String, E> {
-        val inspection = document.inspect(file)
-        if (inspection is UserFileInspection.Unusable) throw UserFileUnreadable(file, inspection.reason)
-        val current = document.readDocument(file) ?: return emptyMap()
-        return parseEntriesStrict(current)
-    }
+    fun readEntriesStrict(file: File): Map<String, E> = document.readEntriesStrict(file, parse)
 
     fun saveEntry(file: File, key: String, value: E) = document.saveEntry(file, key, value, render)
 
