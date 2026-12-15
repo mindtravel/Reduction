@@ -176,7 +176,7 @@ bash dev/release/release.sh stage python-tests --frozen
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
 | 发版前验证 | `bash dev/release/release.sh check` | 工作树干净；内部源码门禁通过并在私有状态里留下可复用的已封存候选 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
-| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；封存前核对当前提交的真实用例回执，挡发版三类三次全过才封存，回执随候选保存 |
+| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；封存前核对当前提交的真实用例回执：beta 要每条用例最近一遍通过，stable 要最近三遍都通过；回执随候选保存 |
 | 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 该版本封存存在、ZIP 摘要正确，安装程序和本机健康检查均成功，运行中的后端属于这一版；随后把手机文件放进本机更新目录 |
 
 `release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。需要逐阶段汇报或恢复中断时使用 `prepare` 和 `install` 独立命令，两者显式传入同一候选摘要。
@@ -233,7 +233,7 @@ python3 dev/release/check_frozen_source.py
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
-| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；读取当前提交的真实用例三遍回执，`behavior`、`external`、`delivery` 三次全过才封存，`interaction` 不挡 beta、挡 stable，`environment` 不计入三遍 |
+| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；读取当前提交的真实用例回执，`behavior`、`external`、`delivery` 在规定遍数内全过才封存（beta 一遍、stable 三遍），`interaction` 不挡 beta、挡 stable，`environment` 不计入三遍 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，然后把手机文件放进本机更新目录 |
 
 独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
@@ -282,15 +282,15 @@ INSTALL01 检查的是安装器的决定：用小文件夹具直接调用脚本�
 
 真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。验收进程优先读取 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定的 OpenCode `auth.json` 中 `deepseek` 的 `type=api` 非空 `key`，也接受进程环境的 `DEEPSEEK_API_KEY`；普通编译和离线回归清除这两项环境变量。文件无效会中止该次验收，不打印密钥。
 
-真实用例按[真实用例与发版标准](release-cases.md)连续跑三次，汇总任务把每条用例最近三次结果写入 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`。`prepare` 封存正式版本前读取这份唯一回执：提交必须等于当前候选提交，且每条用例的 `runs` 都是三次、首个失败类别不是 `behavior`、`external`、`delivery`；`interaction` 列出但不挡，`environment` 单独记且该次不计入三遍。没有满足条件的回执就不封存。没有凭据时真实用例记 `liveAcceptance: "not-run"`，不阻塞确定性门禁；预览（`try`）和确定性门禁不受影响，受影响的只是正式封存发布这一步。
+真实用例按[真实用例与发版标准](release-cases.md)运行，汇总任务把每条用例在当前提交上最近的结果（最多三次）写入 `dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json`。`prepare` 封存前读取这份唯一回执：提交必须等于当前候选提交，且每条用例最近的规定遍数（beta 一遍、stable 三遍）首个失败类别都不是 `behavior`、`external`、`delivery`；`interaction` 不挡 beta、挡 stable，`environment` 单独记且该次不计入遍数。没有满足条件的回执就不封存。没有凭据时真实用例记 `liveAcceptance: "not-run"`，不阻塞确定性门禁；预览（`try`）和确定性门禁不受影响，受影响的只是封存发布这一步。
 
-因此，确定性门禁阻塞的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。正式封存另外要求同一提交的真实用例三遍回执通过。
+因此，确定性门禁阻塞的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、版本号与构建号冲突、本机安装健康检查和手机更新文件放置。封存另外要求同一提交的真实用例回执通过：beta 一遍，stable 三遍。
 
 ```mermaid
 flowchart LR
   P["prepare 封存正式版本"] ==> R{当前提交真实用例回执}
-  R ==>|LC01 三遍挡发版通过| S["复制回执并封存"]
-  R -.->|LC02 缺失、未运行或未满三遍| X["拒绝封存"]
+  R ==>|LC01 规定遍数内挡发版通过| S["复制回执并封存"]
+  R -.->|LC02 缺失、未运行或未满规定遍数| X["拒绝封存"]
   R -.->|LC03 有 behavior/external/delivery 失败，或 stable 有 interaction| X
   R -.->|LC04 只有 interaction 问题，且渠道是 beta| S
   style S fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
@@ -299,8 +299,8 @@ flowchart LR
 
 | 边 | 从 → 到 | 判断依据（实际证据） |
 | --- | --- | --- |
-| LC01 | 封存前 → 复制并封存 | 回执 `schema=1`、`commit` 等于候选 `head`、`complete=true`、`liveAcceptance=passed`，且每个用例 `runs` 恰好三次、每次 `blockingPassed=true` |
-| LC02 | 封存前 → 拒绝 | 回执缺失、是链接、无法解析、提交不同、`complete=false`、`liveAcceptance=not-run`，或任一用例不足三次 |
+| LC01 | 封存前 → 复制并封存 | 回执 `schema=1`、`commit` 等于候选 `head`、`complete=true`，且每个用例最近的规定遍数（beta 1 遍、stable 3 遍，见 `android_publish.LIVE_ROUNDS`）每次 `blockingPassed=true`；更早的结果不计 |
+| LC02 | 封存前 → 拒绝 | 回执缺失、是链接、无法解析、提交不同、`complete=false`，或任一用例不足规定遍数 |
 | LC03 | 封存前 → 拒绝 | 任一条 `runs` 的类别是 `behavior`、`external`、`delivery`，或 `blockingPassed=false`；stable 渠道下类别是 `interaction` 也拒绝 |
 | LC04 | 封存前 → 复制并封存 | 只在 beta：类别为 `interaction` 时照常列出但 `blockingPassed=true`；stable 遇到 `interaction` 走拒绝封存那条边；候选保存 `live-cases-receipt.json` 和摘要 |
 
