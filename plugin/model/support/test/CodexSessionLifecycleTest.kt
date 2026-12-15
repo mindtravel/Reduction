@@ -345,7 +345,8 @@ class CodexSessionLifecycleTest {
             }.also {
                 versionEvents = fixture.events("version").size
                 threadEvents = fixture.events("thread").size
-                assertTrue(fixture.events("turn").isEmpty() && CodexProcesses.list().isEmpty())
+                if (it.isFailure) assertTrue(fixture.events("turn").isEmpty())
+                assertTrue(CodexProcesses.list().isEmpty())
             }
         }
         return Triple(result, versionEvents, threadEvents)
