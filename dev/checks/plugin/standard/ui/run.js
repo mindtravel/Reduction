@@ -777,6 +777,9 @@ const directorySettings = await page.evaluate(() => {
   const fullNote = fullRow.querySelector('.directory-full-note');
   const fullNoteVisible = !fullNote.hidden &&
     fullNote.textContent === '这个文件夹里的任务可以改动电脑上任何你能改的东西。';
+  const isolationNote = fullRow.querySelector('.directory-isolation-note');
+  const isolationNoteVisible = !!isolationNote && !isolationNote.hidden &&
+    isolationNote.textContent === '可写文件夹之间不互相隔离：任务能删除另一个可写文件夹里的内容。';
   const fullGitHidden = fullRow.querySelector('.directory-git-protect').hidden;
   const writeGit = rows[2].querySelector('.directory-git-protect input');
   writeGit.click();
@@ -791,7 +794,7 @@ const directorySettings = await page.evaluate(() => {
     !rows[2].querySelector('.directory-git-protect input').checked;
   rows[0].querySelector('button').click();
   document.getElementById('saveSettings').click();
-  return { saved, restored, fullNoteVisible, fullGitHidden,
+  return { saved, restored, fullNoteVisible, isolationNoteVisible, fullGitHidden,
     remaining: window.__savedSettings.agentDirectories.length,
     originalCount:window.__settingsWrites.at(-1).original.agentDirectories.length };
 });
@@ -800,7 +803,7 @@ if (directorySettings.saved.length !== 3 || directorySettings.saved[0].access !=
     directorySettings.saved[1].access !== 'full' || !directorySettings.saved[1].protectGit ||
     directorySettings.saved[2].path !== '~/project/drafts' || directorySettings.saved[2].access !== 'write' ||
     directorySettings.saved[2].protectGit !== false || !directorySettings.fullNoteVisible ||
-    !directorySettings.fullGitHidden || !directorySettings.restored ||
+    !directorySettings.isolationNoteVisible || !directorySettings.fullGitHidden || !directorySettings.restored ||
     directorySettings.remaining !== 2 || directorySettings.originalCount !== 3) {
   errors.push('directory permissions settings ' + JSON.stringify(directorySettings));
 }
