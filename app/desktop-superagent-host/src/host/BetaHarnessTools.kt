@@ -27,6 +27,10 @@ internal fun betaHarnessTools(
 ): HarnessTools =
     if (info.role == SessionRole.orchestrator) MasterToolShelf(tools, grant) else tools
 
+internal interface ToolBatchGuard {
+    fun checkBatch()
+}
+
 internal class MasterToolShelf(
     private val wrapped: HarnessTools,
     private val grant: TicketGrant
@@ -41,7 +45,12 @@ internal class MasterToolShelf(
         wrapped.declarations() + if (keepsReply()) listOf(reply.spec) else emptyList()
 
     override fun prepare(calls: List<ToolCall>) {
-        wrapped.prepare(calls.filter { it.name != SubmitReplyTool.NAME })
+        val remaining = calls.filter { it.name != SubmitReplyTool.NAME }
+        if (remaining.isEmpty()) {
+            (wrapped as? ToolBatchGuard)?.checkBatch()
+            return
+        }
+        wrapped.prepare(remaining)
     }
 
     override fun presentation(call: ToolCall): ToolPresentation =
@@ -49,9 +58,11 @@ internal class MasterToolShelf(
         else wrapped.presentation(call)
 
     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult = when {
-        call.name == SubmitReplyTool.NAME && keepsReply() -> submit(call)
-        call.name == SubmitReplyTool.NAME -> HarnessToolResult(
-            JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "denied")
+        call.name == SubmitReplyTool.NAME -> {
+            (wrapped as? ToolBatchGuard)?.checkBatch()
+            if (keepsReply()) submit(call) else HarnessToolResult(
+                JSONObject().put("error", ModelText.text("harness/superagent-beta/master/error/unknown_tool")).toString(), false, "denied")
+        }
         else -> wrapped.execute(call, executionId, requestId)
     }
 
