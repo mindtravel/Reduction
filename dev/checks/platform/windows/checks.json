@@ -12,13 +12,6 @@
       "dev/build/web-layout.json",
       "plugin/skin/**"
     ],
-    "packageInputs": [
-      "bundle/lib/**",
-      "bundle/card-runtime/**",
-      "bundle/java/bin/java.exe",
-      "bundle/java/release",
-      "bundle/java/lib/modules"
-    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -35,7 +28,6 @@
     "exclusive": false,
     "early": true,
     "products": [],
-    "packageInputs": [],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -56,9 +48,6 @@
       "platform/windows/webview2-sdk.lock",
       "runtime/api/resources/desktop-defaults.json"
     ],
-    "packageInputs": [
-      "bundle/shell/ReductionPet.exe"
-    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -76,7 +65,6 @@
       "platform/windows/*.ps1",
       "platform/windows/resources/**"
     ],
-    "packageInputs": [],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -105,10 +93,6 @@
       "platform/windows/git-shell.lock",
       "runtime/api/resources/desktop-defaults.json"
     ],
-    "packageInputs": [
-      "bundle/shell/**",
-      "bundle/card-runtime/python/**"
-    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -125,12 +109,6 @@
     "exclusive": true,
     "early": true,
     "products": [],
-    "packageInputs": [
-      "bundle/lib/**",
-      "bundle/shell/ReductionWorkspace.exe",
-      "bundle/java/bin/java.exe",
-      "bundle/java/release"
-    ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
@@ -151,10 +129,6 @@
       "platform/windows/webview2-sdk.lock",
       "runtime/api/resources/desktop-defaults.json",
       "docs/platform/windows/pet-reply.md"
-    ],
-    "packageInputs": [
-      "install-package.ps1",
-      "bundle/**"
     ],
     "scripts": [
       "dev/checks/platform/windows/windows-contracts.ps1",

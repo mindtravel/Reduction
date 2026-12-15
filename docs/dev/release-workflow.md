@@ -2,14 +2,16 @@
 
 发布一个版本时，先取得通过验收的源码候选，再用同一候选准备目标渠道安装包。然后在本次发布机上装好这个封存包并确认启动的是这一版，并把这一版的手机文件放进电脑的更新目录。测试成功和本机安装成功分别汇报；到这里发布就结束了。
 
-日常改代码先走[迭代内环](iteration.md)：只测试改动模块和依赖方，并从源码启动桌面；需要完整门禁或渠道包时再回到本页。任务分支结束前运行合并前检查，把晚暴露的问题提前抓出来：
+日常改代码先走[迭代内环](iteration.md)：只测试改动模块和依赖方，并从源码启动桌面；需要完整门禁或渠道包时再回到本页。
+
+做完一个任务分支、还没合并时，先运行合并前检查。它不打包、不安装，把原本要等打包和门禁才知道的失败提前指出来；通过或失败的结果和原因都要贴进交接记录，失败时按输出修好再重跑：
 
 ```bash
 bash dev/release/release.sh early-checks
 bash dev/release/release.sh early-checks --base beta
 ```
 
-它不改安装、不生成渠道包。改动落在哪个 Gradle 模块，就运行该模块在 `:verifyRelease` 任务图里的全部验证任务（由 Gradle 模型现场导出，不另抄门禁清单）；改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。任务分支结束前必须运行这条入口并把通过或失败结果贴进交接记录；失败时按输出指出的检查修复后重跑，不能跳过。
+约定：改动落在哪个 Gradle 模块，就运行该模块在 `:verifyRelease` 任务图里的全部验证任务（由 Gradle 模型现场导出，不另抄门禁清单）；改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行，并占用现有验收互斥锁；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。
 
 日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和本机安装事务。执行者不再编写串联这些步骤的包装脚本。
 
@@ -62,7 +64,7 @@ bash dev/release/release.sh try
 
 它只做三件事：用 `quick --desktop-only` 从当前源码构建一个桌面快速候选（这一步本来就不跑 `:verifyRelease`），把这个候选装进本机 Beta 安装目录，然后在同一份冻结源码上补跑 `:verifyRelease`，把结论写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。
 
-安装一完成就打印一行“预览已装好，可以测了”，随后门禁继续运行；结束时打印 doctor、quick（含构建、Windows 打包和每项 Windows 检查）、install、gate 的壁钟耗时表和分阶段耗时。快速界面与安装包 HTTP 仍和候选构建并行；Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按每项自己的脚本和产品文件计算输入摘要：只改前端时，GESTURE01、CAPTURE01、INSTALL01 等只读桌宠或安装脚本的检查直接复用回执，CARD01、WORKSPACEHOST01、REPLY01 因为会读取变化的桌面 JAR 而重跑；封存仍然要求同一候选的全部检查通过。
+安装一完成就打印一行“预览已装好，可以测了”，随后门禁继续运行；结束时打印 doctor、quick（含构建、Windows 打包和每项 Windows 检查）、install、gate 的壁钟耗时表和分阶段耗时。快速界面与安装包 HTTP 仍和候选构建并行；Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
 
 门禁失败不会自动回滚：已装上的快速候选保留，回执和输出写明失败，并给出一行装回该渠道上一个封存版本的 `release.sh install` 命令。`release.sh status` 会读出这份回执，显示“本机装的是未过门禁的候选，门禁结论：未运行 / 通过 / 失败”。试装回执和它记录的 `releaseId` 只在发布状态目录里，不往用户数据（如 `installation.json`）加旧版本读不懂的新字段。
 

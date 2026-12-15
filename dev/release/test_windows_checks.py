@@ -36,25 +36,12 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.active_package = self.package
         self.failures = set()
 
-    def write_package(self, path, source_version, payload, changed=None):
+    def write_package(self, path, source_version, payload):
         manifest = json.dumps(dict(schema=2, releaseId="1.0.0-" + "a" * 32,
                                    sourceVersion=source_version, files={})).encode()
-        entries = {
-            "bundle/release-manifest.json": manifest,
-            "payload.bin": payload,
-            "install-package.ps1": b"installer",
-            "bundle/lib/desktop.jar": b"jar",
-            "bundle/card-runtime/node/node.exe": b"node",
-            "bundle/card-runtime/python/python.exe": b"python",
-            "bundle/java/bin/java.exe": b"java",
-            "bundle/java/release": b"release",
-            "bundle/shell/ReductionPet.exe": b"pet",
-            "bundle/shell/ReductionWorkspace.exe": b"workspace",
-        }
-        entries.update(changed or {})
         with ZipFile(path, "w") as archive:
-            for name, data in sorted(entries.items()):
-                archive.writestr(name, data)
+            archive.writestr("bundle/release-manifest.json", manifest)
+            archive.writestr("payload.bin", payload)
         return path
 
     def store(self):
@@ -97,16 +84,11 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.assertEqual(self.run_checks(), [])
         self.assertEqual(self.calls, ["CAPTURE01"])
 
-    def test_a_different_package_sha_reruns_only_checks_whose_inputs_changed(self):
+    def test_a_different_package_sha_reruns_everything(self):
         self.run_checks()
         self.calls.clear()
         self.assertEqual(self.run_checks(package=self.other), [])
-        self.assertEqual(self.calls, [])
-        frontend = self.root / "frontend.zip"
-        self.write_package(frontend, "source-v1", b"first",
-                           {"bundle/lib/desktop.jar": b"jar-next"})
-        self.assertEqual(self.run_checks(package=frontend), [])
-        self.assertEqual(set(self.calls), {"CARD01", "WORKSPACEHOST01", "REPLY01"})
+        self.assertEqual(set(self.calls), {check.id for check in windows_checks.CHECKS})
 
     def test_one_failure_does_not_stop_the_others_and_lists_exactly_that_id(self):
         self.failures.add("CAPTURE01")
@@ -165,10 +147,7 @@ class WindowsCheckReceiptTest(unittest.TestCase):
     def test_failed_runs_only_the_ids_without_a_valid_receipt(self):
         self.run_checks()
         self.calls.clear()
-        card = next(check for check in windows_checks.CHECKS if check.id == "CARD01")
-        digest = windows_checks.check_inputs_sha256(self.package, self.source, card)
         (self.store() / "CARD01.json").unlink()
-        (self.state / "windows-checks" / "inputs" / digest / "CARD01.json").unlink()
         self.assertEqual(self.run_checks(failed=True), [])
         self.assertEqual(self.calls, ["CARD01"])
 
@@ -186,15 +165,12 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHELL01"):
             windows_checks.suite_receipts(self.package, self.source, state=self.state)
 
-    def test_receipt_with_edited_inputs_is_ignored(self):
+    def test_receipt_with_edited_package_sha_is_ignored(self):
         self.run_checks()
-        card = next(check for check in windows_checks.CHECKS if check.id == "CARD01")
-        digest = windows_checks.check_inputs_sha256(self.package, self.source, card)
-        for path in (self.store() / "CARD01.json",
-                     self.state / "windows-checks" / "inputs" / digest / "CARD01.json"):
-            record = json.loads(path.read_text())
-            record["checkInputsSha256"] = "0" * 64
-            path.write_text(json.dumps(record))
+        path = self.store() / "CARD01.json"
+        record = json.loads(path.read_text())
+        record["packageSha256"] = "0" * 64
+        path.write_text(json.dumps(record))
         self.assertEqual([check.id for check in windows_checks.plan(self.package, self.source, state=self.state)],
                          ["CARD01"])
         self.calls.clear()
