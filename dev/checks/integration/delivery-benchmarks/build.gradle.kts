@@ -1,3 +1,6 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.io.ByteArrayOutputStream
 import java.io.File
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.attributes.LibraryElements
@@ -183,51 +186,119 @@ val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
 
 val summarizeLiveCases by tasks.registering {
     group = "verification"
-    description = "One markdown table for the latest delivery benchmark run and the live correction receipts."
+    description = "One receipt and category table for the latest live-case runs on the current commit."
     mustRunAfter(runDeliveryBenchmark, ":app:desktop-superagent-host:test")
     doLast {
+        val root = rootProject.rootDir
         val runsRoot = rootProject.file("dev/local/delivery-benchmarks/runs")
-        val summary = File(runsRoot, "summary.md")
-        val rows = if (summary.isFile) summary.readLines().filter { it.startsWith("| ") && !it.startsWith("| 时间") && !it.startsWith("| :--") }
-            .map { line -> line.trim().trim('|').split("|").map(String::trim) } else emptyList()
-        val latest = rows.lastOrNull()?.firstOrNull()
-        val benchmark = if (latest == null) emptyList() else rows.filter { it.firstOrNull() == latest }
-        val receipts = rootProject.file("app/desktop-superagent-host/build/model-judged-correction-live")
-            .listFiles { file -> file.isFile && file.name.endsWith(".json") }
-            ?.sortedBy { it.name }?.map { file ->
-                val text = file.readText()
-                fun field(name: String) = Regex("\"" + name + "\"\\s*:\\s*\"([^\"]*)\"").find(text)?.groupValues?.getOrNull(1).orEmpty()
-                Triple(field("case").ifBlank { file.nameWithoutExtension }, field("liveAcceptance"), field("error"))
-            }.orEmpty()
-        val out = buildString {
+        val casesData = JsonSlurper().parse(rootProject.file("dev/checks/integration/delivery-benchmarks/cases/cases.json")) as Map<*, *>
+        val expected = ((casesData["cases"] as List<*>).map { (it as Map<*, *>)["id"] as String } +
+            (casesData["correctionCases"] as List<*>? ?: emptyList<Any>()).map { it as String })
+        val commit = run {
+            val out = ByteArrayOutputStream()
+            val ok = ProcessBuilder("git", "-C", root.path, "rev-parse", "HEAD")
+                .redirectErrorStream(true).start().let { process ->
+                    process.inputStream.copyTo(out)
+                    process.waitFor() == 0
+                }
+            if (ok) out.toString().trim() else ""
+        }
+        data class Row(val at: String, val liveAcceptance: String, val passed: Boolean,
+                       val blockingPassed: Boolean, val category: String?, val failure: String?)
+        val rows = mutableMapOf<String, MutableList<Row>>()
+        fun collect(case: String?, entry: Map<*, *>, fallbackAt: String) {
+            val id = case ?: return
+            val acceptance = entry["liveAcceptance"] as? String ?: return
+            rows.getOrPut(id) { mutableListOf() } += Row(
+                entry["at"] as? String ?: fallbackAt, acceptance,
+                entry["passed"] as? Boolean ?: false, entry["blockingPassed"] as? Boolean ?: false,
+                entry["category"] as? String, entry["failure"] as? String)
+        }
+        runsRoot.listFiles { file -> file.isDirectory && File(file, "results.json").isFile }
+            ?.sortedBy { it.name }?.forEach runLoop@{ dir ->
+                val payload = runCatching { JsonSlurper().parse(File(dir, "results.json")) as Map<*, *> }.getOrNull()
+                    ?: return@runLoop
+                if (payload["commit"] != commit) return@runLoop
+                val at = payload["runId"] as? String ?: dir.name
+                (payload["results"] as? List<*>)?.forEach itemLoop@{ item ->
+                    val entry = item as? Map<*, *> ?: return@itemLoop
+                    collect(entry["case"] as? String, entry, at)
+                }
+            }
+        val correctionDir = rootProject.file("app/desktop-superagent-host/build/model-judged-correction-live")
+        correctionDir.listFiles { file -> file.isFile && file.name.endsWith(".json") }?.forEach { file ->
+            val entry = runCatching { JsonSlurper().parse(file) as Map<*, *> }.getOrNull() ?: return@forEach
+            if (entry["commit"] != commit) return@forEach
+            collect(entry["case"] as? String, entry, file.name)
+        }
+        val caseEntries = expected.associateWith { id ->
+            val all = rows[id].orEmpty().sortedBy { it.at }
+            val environment = all.filter { it.liveAcceptance != "not-run" && it.category == "environment" }
+            val notRun = all.any { it.liveAcceptance == "not-run" }
+            val counted = all.filter { it.liveAcceptance != "not-run" && it.category != "environment" }.takeLast(3)
+            val out = linkedMapOf<String, Any?>(
+                "id" to id,
+                "runs" to counted.map { row ->
+                    linkedMapOf("at" to row.at, "passed" to row.passed,
+                        "blockingPassed" to row.blockingPassed,
+                        "category" to row.category, "failure" to row.failure)
+                },
+                "environment" to environment.map { row ->
+                    linkedMapOf("at" to row.at, "category" to row.category, "failure" to row.failure)
+                })
+            out to (notRun && counted.isEmpty())
+        }
+        val complete = expected.isNotEmpty() && expected.all { id ->
+            (caseEntries.getValue(id).first["runs"] as List<*>).isNotEmpty()
+        }
+        val allPassed = expected.all { id ->
+            val runs = caseEntries.getValue(id).first["runs"] as List<*>
+            runs.size == 3 && runs.all { (it as Map<*, *>)["blockingPassed"] == true }
+        }
+        val anyCounted = caseEntries.values.any { (entry, _) -> (entry["runs"] as List<*>).isNotEmpty() }
+        val liveAcceptance = when {
+            allPassed -> "passed"
+            !anyCounted && expected.isNotEmpty() && caseEntries.values.all { it.second } -> "not-run"
+            else -> "failed"
+        }
+        val receipt = linkedMapOf(
+            "schema" to 1,
+            "commit" to commit,
+            "complete" to complete,
+            "liveAcceptance" to liveAcceptance,
+            "cases" to expected.map { caseEntries.getValue(it).first },
+        )
+        val target = rootProject.file("dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json")
+        target.parentFile.mkdirs()
+        target.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(receipt)) + "\n")
+        val table = buildString {
             appendLine("# 真实用例最近结果")
             appendLine()
-            if (latest != null) appendLine("基准运行：`$latest`")
+            appendLine("提交：`$commit`；三遍挡发版通过：${if (allPassed) "是" else "否"}；liveAcceptance：`$liveAcceptance`")
             appendLine()
-            appendLine("| 用例 | 来源 | 结果 | 说明 |")
-            appendLine("| :-- | :-- | :-- | :-- |")
-            for (row in benchmark) {
-                val id = row.getOrNull(2).orEmpty()
-                val passed = row.getOrNull(3).orEmpty()
-                val wall = row.getOrNull(4).orEmpty()
-                val ticket = row.getOrNull(5).orEmpty()
-                val note = row.getOrNull(7).orEmpty()
-                appendLine("| $id | 交付基准 | $passed | 耗时 $wall；工单 $ticket；$note |")
-            }
-            for ((id, acceptance, error) in receipts) {
-                val result = when (acceptance) {
-                    "passed" -> "通过"
-                    "failed" -> "失败"
-                    "not-run" -> "未运行"
-                    else -> acceptance
+            appendLine("| 用例 | 结果 | behavior | external | delivery | interaction | environment | 首个失败 |")
+            appendLine("| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |")
+            for (id in expected) {
+                val (entry, noRun) = caseEntries.getValue(id)
+                val runs = (entry["runs"] as List<*>).map { it as Map<*, *> }
+                val envs = entry["environment"] as List<*>
+                fun count(name: String) = runs.count { it["category"] == name }
+                val result = when {
+                    runs.size == 3 && runs.all { it["blockingPassed"] == true } -> "三次挡发版通过"
+                    noRun || runs.isEmpty() -> "未运行"
+                    runs.all { it["blockingPassed"] == true } -> "已过 ${runs.size}/3"
+                    else -> "不过"
                 }
-                appendLine("| $id | 改口与撤回 | $result | ${error.replace("\n", " ").take(200)} |")
+                val firstFailure = (runs + envs).mapNotNull { (it as Map<*, *>)["failure"] as? String }
+                    .firstOrNull() ?: ""
+                appendLine("| $id | $result | ${count("behavior")} | ${count("external")} | ${count("delivery")} | " +
+                    "${count("interaction")} | ${envs.size} | ${firstFailure.replace("|", "\\|").replace("\n", " ").take(200)} |")
             }
         }
-        val target = File(runsRoot, "live-cases-summary.md")
-        target.parentFile.mkdirs()
-        target.writeText(out)
-        logger.lifecycle("live cases summary: ${target.absolutePath}")
-        logger.lifecycle(out)
+        val summary = File(runsRoot, "live-cases-summary.md")
+        summary.parentFile.mkdirs()
+        summary.writeText(table)
+        logger.lifecycle("live cases receipt: ${target.absolutePath}")
+        logger.lifecycle(table)
     }
 }

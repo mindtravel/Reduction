@@ -21,7 +21,7 @@ const cardDeleteSync=process.argv.includes('--card-delete-sync');
 const astraDelegation=process.argv.includes('--astra-delegation');
 const ordinaryAstra=process.argv.includes('--astra-ordinary-ssh');
 if(ordinaryAstra)assert(astraDelegation,'--astra-ordinary-ssh requires --astra-delegation');
-assert(!process.argv.includes('--live-dot'), 'Live model acceptance uses :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency');
+assert(!process.argv.includes('--live-dot'), 'Live model acceptance uses :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark');
 if(astraDelegation)assert(!dotOnly,'--astra-delegation uses only synthetic upstreams and its isolated desktop');
 const controlOnly=dotOnly || astraDelegation || process.argv.includes('--control-only');
 const checkControl = controlOnly || process.argv.includes('--check-control');

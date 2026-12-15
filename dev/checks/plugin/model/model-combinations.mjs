@@ -135,8 +135,8 @@ export const machines={model,session};
 // checker now verifies only the generic adapter/shared-loop observations, which run on
 // every host. SuperAgent supplies the replacement evidence: the desktop Windows suite
 // (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry) records real
-// session/resource edges, and release prepare runs the live DeepSeek acceptance through
-// :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency.
+// session/resource edges, and release prepare requires the live case receipt produced by
+// :dev:checks:integration:delivery-benchmarks:summarizeLiveCases.
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url) {
   const at=process.argv.indexOf('--observed');assert(at>=0&&process.argv[at+1],'--observed <generic observations.json> required');
   const input=JSON.parse(await readFile(process.argv[at+1],'utf8'));

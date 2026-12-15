@@ -43,11 +43,11 @@ class AndroidChannelsTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def make_gate(self, folder, candidate, source="a" * 64, gate=True):
+    def make_gate(self, folder, candidate, source="a" * 64, gate=True, head="e" * 40):
         folder.mkdir(parents=True, exist_ok=True)
         archive = folder / "source.tar"
         archive.write_bytes(b"fixture frozen source")
-        receipt = dict(candidate=candidate, sourceVersion=source,
+        receipt = dict(candidate=candidate, sourceVersion=source, head=head,
                        sourceTarSha256=publisher.sha(archive))
         if gate:
             receipt["gate"] = {"task": ":verifyRelease", "outcome": "passed"}
@@ -56,8 +56,6 @@ class AndroidChannelsTest(unittest.TestCase):
 
     def mock_build(self):
         def build(tasks, desired, extra_env=None):
-            if tasks == [publisher.DEEPSEEK_LIVE_TASK]:
-                return
             self.assertNotIn(":verifyRelease", tasks)
             layout = publisher.source_layout(self.project)
             variant = "beta" if layout.android_task + ":assembleBeta" in tasks else "release"
@@ -179,43 +177,58 @@ class AndroidChannelsTest(unittest.TestCase):
         layout = self.project / "platform/windows/build.gradle.kts"
         layout.parent.mkdir(parents=True)
         layout.touch()
-        return self.project / "dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json"
+        return self.project / publisher.LIVE_CASES_REPORT
 
-    def test_prepare_seals_without_a_live_receipt_and_records_not_run(self):
+    def live_receipt(self, commit="e" * 40, **overrides):
+        run = dict(passed=True, blockingPassed=True, category=None, failure=None)
+        value = dict(schema=1, commit=commit, complete=True, liveAcceptance="passed",
+                     cases=[dict(id="01-orca-research", runs=[dict(run) for _ in range(3)])])
+        value.update(overrides)
+        return value
+
+    def test_prepare_refuses_to_seal_without_three_passing_live_runs(self):
         report = self.standard_layout()
         output = self.base / "candidate"
         build = self.mock_build()
-        result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
-        self.assertEqual(result["liveAcceptance"], "not-run")
-        self.assertNotIn("superAgentDeepSeekConcurrencySha256", result)
-        self.assertFalse((output / publisher.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
-        self.assertNotIn([publisher.DEEPSEEK_LIVE_TASK], [call.args[0] for call in build.call_args_list])
-        self.assertTrue((output / "android-receipt.json").is_file())
+        with self.assertRaisesRegex(ValueError, "three passing runs of the live cases"):
+            publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
+        build.assert_not_called()
+        self.assertFalse(output.exists())
         self.assertFalse(report.exists())
 
-    def test_prepare_copies_an_existing_passing_live_receipt_and_records_passed(self):
+    def test_prepare_copies_a_passing_live_receipt_and_records_it(self):
         report = self.standard_layout()
-        live = dict(status="passed", childOverlapNs=315_000_000,
-                    modelCalls=[dict(provider="deepseek", model="deepseek-flash",
-                                     url="https://api.deepseek.com/chat/completions")])
-        publisher.save(report, live)
+        publisher.save(report, self.live_receipt())
         output = self.base / "candidate"
         build = self.mock_build()
         result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
-        receipt = output / publisher.DEEPSEEK_CONCURRENCY_RECEIPT
+        receipt = output / publisher.LIVE_CASES_RECEIPT
         self.assertEqual(receipt.read_bytes(), report.read_bytes())
         self.assertEqual(result["liveAcceptance"], "passed")
-        self.assertEqual(result["superAgentDeepSeekConcurrencySha256"], publisher.sha(receipt))
-        self.assertNotIn([publisher.DEEPSEEK_LIVE_TASK], [call.args[0] for call in build.call_args_list])
+        self.assertEqual(result["liveCasesReceiptSha256"], publisher.sha(receipt))
+        build.assert_called_once()
 
-    def test_prepare_ignores_a_failed_live_receipt_instead_of_refusing_to_seal(self):
+    def test_prepare_rejects_wrong_commit_short_runs_and_blocking_failures(self):
         report = self.standard_layout()
-        publisher.save(report, dict(status="failed", childOverlapNs=0, modelCalls=[]))
         output = self.base / "candidate"
-        self.mock_build()
+        build = self.mock_build()
+        bad = [
+            self.live_receipt(commit="d" * 40),
+            self.live_receipt(cases=[dict(id="01", runs=[dict(passed=True, blockingPassed=True, category=None)] * 2)]),
+            self.live_receipt(cases=[dict(id="01", runs=[dict(passed=False, blockingPassed=False, category="behavior")] * 3)]),
+            self.live_receipt(complete=False),
+        ]
+        for value in bad:
+            publisher.save(report, value)
+            with self.assertRaisesRegex(ValueError, "three passing runs of the live cases"):
+                publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
+        build.assert_not_called()
+        self.assertFalse(output.exists())
+        # Interaction findings are listed in a run but do not block sealing.
+        publisher.save(report, self.live_receipt(cases=[dict(id="01", runs=[
+            dict(passed=False, blockingPassed=True, category="interaction")] * 3)]))
         result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
-        self.assertEqual(result["liveAcceptance"], "not-run")
-        self.assertFalse((output / publisher.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
+        self.assertEqual(result["liveAcceptance"], "passed")
 
     def test_gradle_never_passes_a_server_manifest_address(self):
         with patch.dict(os.environ, {"GRADLE": "gradle"}), patch.object(publisher.subprocess, "run") as run:

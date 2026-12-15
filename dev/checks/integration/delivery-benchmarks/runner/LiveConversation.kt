@@ -29,11 +29,39 @@ internal data class TurnRecord(
 )
 
 /** The first hard fact that failed, or null when every cheap check passed. */
-internal data class HardCheckResult(val passed: Boolean, val failure: String?) {
+internal data class HardCheckResult(val passed: Boolean, val failure: String?, val category: FailureCategory? = null) {
     companion object {
-        val PASSED = HardCheckResult(true, null)
+        val PASSED = HardCheckResult(true, null, null)
+        fun fail(category: FailureCategory, message: String) = HardCheckResult(false, message, category)
     }
 }
+
+/** One case run's receipt row: the first failure names its category, and whether release may count it. */
+internal data class CaseResult(
+    val case: String,
+    val passed: Boolean,
+    val blockingPassed: Boolean,
+    val category: FailureCategory?,
+    val failure: String?,
+    val liveAcceptance: String,
+    val at: String = java.time.Instant.now().toString(),
+) {
+    fun json(commit: String) = JSONObject()
+        .put("case", case).put("commit", commit).put("at", at)
+        .put("passed", passed).put("blockingPassed", blockingPassed)
+        .put("category", category?.wire ?: JSONObject.NULL)
+        .put("failure", failure ?: JSONObject.NULL)
+        .put("liveAcceptance", liveAcceptance)
+}
+
+internal fun caseResult(caseId: String, failure: CheckFailure?, liveAcceptance: String = "failed") =
+    CaseResult(caseId, failure == null, failure == null || !failure.category.blocksRelease,
+        failure?.category, failure?.message, if (failure == null) "passed" else liveAcceptance)
+
+internal fun notRunResult(caseId: String) =
+    CaseResult(caseId, false, false, null, null, "not-run")
+
+internal class CaseFailure(val check: CheckFailure) : IllegalStateException(check.message)
 
 /** The one rule set: beta hands the user's own words to one live ticket and checks its inputs. */
 internal enum class LiveRuleSet(val label: String) {
@@ -91,22 +119,24 @@ internal object LiveCaseChecks {
         beta: BetaTicketFacts? = null,
         requiredWorkerRules: List<String> = emptyList(),
     ): HardCheckResult {
-        if (turns.isEmpty()) return HardCheckResult(false, "没有可测量的轮次")
-        val facts = beta ?: return HardCheckResult(false, "beta 规则缺少工单输入记录")
+        if (turns.isEmpty()) return HardCheckResult.fail(FailureCategory.ENVIRONMENT, "没有可测量的轮次")
+        val facts = beta ?: return HardCheckResult.fail(FailureCategory.ENVIRONMENT, "beta 规则缺少工单输入记录")
         if (facts.ticketCount != 1) {
-            return HardCheckResult(false, "beta 对话应只产生一张工单，实际 ${facts.ticketCount} 张")
+            return HardCheckResult.fail(
+                if (facts.ticketCount > 1) FailureCategory.EXTERNAL else FailureCategory.BEHAVIOR,
+                "beta 对话应只产生一张工单，实际 ${facts.ticketCount} 张")
         }
         // A live ticket must keep receiving the conversation: with more than one turn, the
         // worker needs more than the origin trigger. The rules check below then proves the
         // particular follow-ups (and their rules) actually arrived.
         if (turns.size > 1 && facts.deliveredFollowUps.isEmpty() && facts.workerInputs.size <= 1) {
-            return HardCheckResult(false, "后续消息没有送到正在执行的工单")
+            return HardCheckResult.fail(FailureCategory.BEHAVIOR, "后续消息没有送到正在执行的工单")
         }
         val received = facts.workerInputs.joinToString("\n")
         requiredWorkerRules.firstOrNull { it !in received }?.let { rule ->
-            return HardCheckResult(false, "执行者的输入缺少用户说过的规则「$rule」")
+            return HardCheckResult.fail(FailureCategory.BEHAVIOR, "执行者的输入缺少用户说过的规则「$rule」")
         }
-        if (!cardExists) return HardCheckResult(false, "最后没有卡片")
+        if (!cardExists) return HardCheckResult.fail(FailureCategory.DELIVERY, "最后没有卡片")
         return HardCheckResult.PASSED
     }
 }
@@ -170,17 +200,25 @@ internal object LiveCaseJudge {
         )
     }
 
-    /** The first judge item that failed, in the same order the verdict reports it. */
-    fun firstFailure(verdict: JudgeVerdict, turns: List<TurnRecord>): String? {
+    /** The first judge item that failed, blocking card facts before interaction findings. */
+    fun firstFailure(verdict: JudgeVerdict, turns: List<TurnRecord>): CheckFailure? {
+        if (!verdict.card.capturesAgreement) {
+            return CheckFailure(FailureCategory.BEHAVIOR, "卡片没有写上谈定的内容：${verdict.card.why}")
+        }
+        if (verdict.card.missing.isNotEmpty()) {
+            return CheckFailure(FailureCategory.BEHAVIOR, "卡片缺少：" + verdict.card.missing.joinToString("、"))
+        }
+        if (!verdict.card.single) {
+            return CheckFailure(FailureCategory.BEHAVIOR, "约定散落在多张卡里：${verdict.card.why}")
+        }
         for (turn in turns) {
             val judged = verdict.turns.firstOrNull { it.turn == turn.turn }
-                ?: return "judge 缺少第${turn.turn}轮判断"
-            if (!judged.answered) return "第${turn.turn}轮没有回答：${judged.why}"
+                ?: return CheckFailure(FailureCategory.ENVIRONMENT, "judge 缺少第${turn.turn}轮判断")
+            if (!judged.answered) {
+                return CheckFailure(FailureCategory.INTERACTION, "第${turn.turn}轮没有回答：${judged.why}")
+            }
         }
-        if (!verdict.card.capturesAgreement) return "卡片没有写上谈定的内容：${verdict.card.why}"
-        if (verdict.card.missing.isNotEmpty()) return "卡片缺少：" + verdict.card.missing.joinToString("、")
-        if (!verdict.card.single) return "约定散落在多张卡里：${verdict.card.why}"
-        if (!verdict.pass) return "judge 判定不通过"
+        if (!verdict.pass) return CheckFailure(FailureCategory.BEHAVIOR, "judge 判定不通过")
         return null
     }
 }

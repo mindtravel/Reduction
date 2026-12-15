@@ -98,3 +98,4 @@ assertEquals(ModelText.text("tool/workspace_summary/description"), tool.spec.des
 
 - 鼠标指着卡片里一段说「这段压成一句话」时，模型有时只在回复里给出压缩后的句子并问要不要写回（`15-pointer-paragraph`）。这句话本身有两种合理理解；是否写明「指着卡片某段提修改时默认改那张卡」，由用户定。
 - 演示卡格式说明目前是代码里的一段给模型看的文字（`plugin/standard/cards/format/src/CardDeliveryEvidence.kt` 的 `SLIDES_GUIDE`，执行者开工时和被拒绝时都读它）。它是为了让 `10-declared-deliverables` 能做出来而写的初稿，应移进提示词目录并由用户定稿。
+- 真实用例的回复措辞判定初稿（`dev/checks/integration/delivery-benchmarks/runner/LiveScenarios.kt` 的 `REPLY_JUDGE`，每条用例一次 judge 调用，同一 `deepseek-flash`）。系统文字：「你是验收评审。判断下面助手的用户可见回复有没有在对用户讲软件的内部机制，包括内部记录的名称、内部标识和路由过程。用户提问中自然出现的「编号」「线程」等词不算，除非回复借此讲软件内部机制。只输出严格 JSON：{"internal":true或false,"why":"简短理由"}。不要 Markdown 或额外文字。」用户文字：「完整对话（JSON）：\n<完整对话 JSON>」。

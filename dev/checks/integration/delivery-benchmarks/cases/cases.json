@@ -84,20 +84,41 @@
       "tier": "small",
       "request": "请在 Knowledge 工作区实际完成这个代码任务。写一个不依赖第三方库的 Python 3 命令行工具 totals.py，从标准输入读含表头的 category,cents 两列 CSV，跳过空行，按类别累计有符号整数分，按类别升序输出无表头 CSV。相同类别要合并，退款为负数。例子 b,8 和 a,3 和 b,-2 应输出 a,3 和 b,6。 在工作区根目录保存源文件和 test_totals.py 自动测试，运行测试，最后交付一张写明文件名、用法和实测结果的卡片。不要联网或安装依赖。",
       "persona": "你需要可运行的脚本和实测通过的测试文件，工作区是 Knowledge。实现细节由执行者决定。",
-      "requiredFiles": [
-        "totals.py",
-        "test_totals.py"
-      ]
+      "program": {
+        "entry": "totals.py",
+        "tests": "test_totals.py",
+        "runs": [
+          {
+            "stdin": "category,cents\nfood,-5\ntravel,125\nfood,12\n\nbooks,0\ntravel,-25\n",
+            "stdout": "books,0\nfood,7\ntravel,100\n"
+          },
+          {
+            "stdin": "category,cents\nzeta,10\nalpha,-10\nzeta,-10\nalpha,20\n",
+            "stdout": "alpha,10\nzeta,0\n"
+          }
+        ]
+      }
     },
     {
       "id": "07-sandbox-ranges",
       "tier": "small",
       "request": "请在 Knowledge 工作区实际完成这个代码任务。写一个不依赖第三方库的 Python 3 命令行工具 ranges.py，从标准输入读 JSON 整数数组，去重、升序排序，把连续整数合并成闭区间，输出 JSON 二维数组。输入 [4,1,3,3,-2] 应输出 [[-2,-2],[1,1],[3,4]]，空数组应输出 []。 在工作区根目录保存源文件和 test_ranges.py 自动测试，运行测试，最后交付一张写明文件名、用法和实测结果的卡片。不要联网或安装依赖。",
       "persona": "你需要可运行的脚本和实测通过的测试文件，工作区是 Knowledge。实现细节由执行者决定。",
-      "requiredFiles": [
-        "ranges.py",
-        "test_ranges.py"
-      ]
+      "program": {
+        "entry": "ranges.py",
+        "tests": "test_ranges.py",
+        "json": true,
+        "runs": [
+          {
+            "stdin": "[10, 5, 6, 7, 12, 5, -3, -2, -1, 0]\n",
+            "stdout": "[[-3,0],[5,7],[10,10],[12,12]]"
+          },
+          {
+            "stdin": "[100, -100, 0]\n",
+            "stdout": "[[-100,-100],[0,0],[100,100]]"
+          }
+        ]
+      }
     },
     {
       "id": "08-parallel-three-cards",
@@ -263,5 +284,13 @@
       "persona": "你指着卡片第二段让它压成一句话，随后又指着同一段问了一句与卡片无关的话。",
       "note": "检查只有第二段变短、另两段逐字未变；带同样上下文问无关话时卡片没有任何改动。"
     }
+  ],
+  "correctionCases": [
+    "stop-suan-le-bie-nong-le",
+    "stop-xian-ting-yi-xia",
+    "stop-bu-yong-zuo-le",
+    "stop-qu-xiao-ba",
+    "keep-hai-you-duo-jiu",
+    "attach-gai-cheng-zhi-yao-zhong-wen"
   ]
 }

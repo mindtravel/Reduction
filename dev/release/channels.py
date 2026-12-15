@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 from release_state import atomic_json, sync_directory
 
 import build_once
-from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
+from android_publish import LIVE_CASES_RECEIPT, LIVE_CASES_REPORT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, assets, parse_android_update_manifest,
                                parse_manifest, require, sha, windows_release_name)
 from release_protocol import sha256_bytes
@@ -380,11 +380,11 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
         raw = (folder / "manifest.json").read_bytes()
         require(fingerprint(raw) == existing["manifest"], "Sealed manifest changed")
         parse_android_update_manifest(raw)
-        if "superAgentDeepSeekConcurrencySha256" in existing:
-            proof = folder / DEEPSEEK_CONCURRENCY_RECEIPT
+        if "liveCasesReceiptSha256" in existing:
+            proof = folder / LIVE_CASES_RECEIPT
             require(proof.is_file() and not proof.is_symlink()
-                    and sha(proof) == existing["superAgentDeepSeekConcurrencySha256"],
-                    "Sealed SuperAgent DeepSeek concurrency receipt is missing or changed")
+                    and sha(proof) == existing["liveCasesReceiptSha256"],
+                    "Sealed live acceptance receipt is missing or changed")
         failures = folder.parent / "failures" / version
         if failures.is_dir() and not failures.is_symlink():
             shutil.rmtree(failures)
@@ -455,7 +455,8 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
             command.extend(["--baseline", str(base)])
         mark("android")
         with phase("prepare.android"):
-            subprocess.run(command, cwd=src, check=True)
+            subprocess.run(command, cwd=src, check=True,
+                           env={**os.environ, "REDUCTION_LIVE_CASES_RECEIPT": str(ROOT / LIVE_CASES_REPORT)})
         receipt = read(output / "android-receipt.json")
         require(receipt["baselineManifestSha256"] == base_hash and receipt["sourceVersion"] == candidate["sourceVersion"]
                 and receipt["channel"] == channel,
@@ -474,18 +475,13 @@ def prepare_candidate(channel, version, candidate_id, android_only=False,
                     version=version, code=code, baseline=base_hash,
                     source=candidate["sourceVersion"], android=m["sha256"])
         if source_layout(src).standard:
-            concurrency = output / DEEPSEEK_CONCURRENCY_RECEIPT
-            concurrency_digest = receipt.get("superAgentDeepSeekConcurrencySha256")
-            live_acceptance = receipt.get("liveAcceptance", "not-run")
-            require(live_acceptance in ("passed", "not-run"),
-                    "Invalid live acceptance state in the Android receipt")
-            if concurrency_digest is not None:
-                require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
-                        "SuperAgent DeepSeek concurrency receipt is missing or changed")
-                seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
-            require(live_acceptance != "passed" or concurrency_digest is not None,
-                    "The Android receipt claims live acceptance without its concurrency receipt")
-            seal["liveAcceptance"] = live_acceptance
+            live_acceptance = receipt.get("liveAcceptance")
+            live_digest = receipt.get("liveCasesReceiptSha256")
+            proof = output / LIVE_CASES_RECEIPT
+            require(live_acceptance == "passed" and proof.is_file() and not proof.is_symlink()
+                    and sha(proof) == live_digest,
+                    "The Android receipt needs its passed live acceptance receipt")
+            seal.update(liveAcceptance=live_acceptance, liveCasesReceiptSha256=live_digest)
         if android_only:
             seal["platforms"] = ["android"]
         else:

@@ -103,11 +103,11 @@ class LiveConversationTest {
         val missingTurn = LiveCaseJudge.parse(
             """{"turns":[{"turn":1,"answered":true,"why":"ok"}],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"},"pass":true}""",
         )
-        assertEquals("judge 缺少第2轮判断", LiveCaseJudge.firstFailure(missingTurn, turns))
+        assertEquals("judge 缺少第2轮判断", LiveCaseJudge.firstFailure(missingTurn, turns)!!.message)
         val unanswered = LiveCaseJudge.parse(
             """{"turns":[{"turn":1,"answered":false,"why":"说去查"}],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"},"pass":false}""",
         )
-        assertTrue(LiveCaseJudge.firstFailure(unanswered, turns)!!.contains("第1轮没有回答"))
+        assertTrue(LiveCaseJudge.firstFailure(unanswered, turns)!!.message!!.contains("第1轮没有回答"))
     }
 
     @Test

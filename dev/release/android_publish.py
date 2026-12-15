@@ -24,8 +24,8 @@ DIST = ROOT / "dist"
 STATE = Path(os.environ.get("REDUCTION_ANDROID_RELEASE_STATE") or
              (Path.home() / ".local/state/reduction/android-release")).expanduser().resolve()
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-DEEPSEEK_CONCURRENCY_RECEIPT = "superagent-deepseek-concurrency.json"
-DEEPSEEK_LIVE_TASK = ":dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency"
+LIVE_CASES_RECEIPT = "live-cases-receipt.json"
+LIVE_CASES_REPORT = "dev/checks/integration/delivery-benchmarks/build/reports/live-cases/receipt.json"
 DEEPSEEK_AUTH_FILE = "REDUCTION_TEST_DEEPSEEK_AUTH_FILE"
 GATE_TASK = ":verifyRelease"
 
@@ -95,11 +95,8 @@ def locked(path):
 def gradle(args, m, extra_env=None):
     command = shlex.split(os.environ["GRADLE"])
     env = {**os.environ, **(extra_env or {})}
-    if args != [DEEPSEEK_LIVE_TASK]:
-        env.pop("DEEPSEEK_API_KEY", None)
-        env.pop(DEEPSEEK_AUTH_FILE, None)
-    elif env.get(DEEPSEEK_AUTH_FILE, "").strip():
-        env.pop("DEEPSEEK_API_KEY", None)
+    env.pop("DEEPSEEK_API_KEY", None)
+    env.pop(DEEPSEEK_AUTH_FILE, None)
     subprocess.run([*command, "--console=plain", "-PappVersionName=" + m["versionName"],
                     "-PappVersionCode=" + str(m["versionCode"]), "-PupdateManifestUrl=", *args],
                    cwd=ROOT, env=env, check=True)
@@ -163,12 +160,16 @@ def embedded_source(apk):
     return digest
 
 
-def passing_live_receipt(report):
-    return bool(report and report.get("status") == "passed" and report.get("childOverlapNs", 0) > 0
-                and report.get("modelCalls") and all(
-                    row.get("provider") == "deepseek" and row.get("model") == "deepseek-flash"
-                    and row.get("url") == "https://api.deepseek.com/chat/completions"
-                    for row in report["modelCalls"]))
+def live_cases_passed(report, commit):
+    cases = report.get("cases") if isinstance(report, dict) else None
+    return (isinstance(report, dict) and report.get("schema") == 1
+            and bool(commit) and report.get("commit") == commit
+            and report.get("complete") is True and report.get("liveAcceptance") == "passed"
+            and isinstance(cases, list) and bool(cases)
+            and all(isinstance(case, dict) and isinstance(case.get("runs"), list) and len(case["runs"]) == 3
+                    and all(isinstance(run, dict) and run.get("category") in (None, "interaction")
+                            and run.get("blockingPassed") is True for run in case["runs"])
+                    for case in cases))
 
 
 def prepare(channel, version, code, output, baseline=None, gate_receipt=None, reuse_distribution=False):
@@ -210,12 +211,14 @@ def prepare(channel, version, code, output, baseline=None, gate_receipt=None, re
             if channel == "beta":
                 tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
                               layout.android_task + f":lint{variant.capitalize()}"])
-        concurrency_report = (ROOT / "dev/checks/integration/desktop-windows/build/reports/"
-                                   "superagent-deepseek-concurrency/live-result.json")
-        concurrency = read(concurrency_report) if layout.standard else None
-        live_passed = layout.standard and passing_live_receipt(concurrency)
-        if live_passed:
-            shutil.copyfile(concurrency_report, stage / DEEPSEEK_CONCURRENCY_RECEIPT)
+        live_raw = None
+        if layout.standard:
+            report_path = Path(os.environ.get("REDUCTION_LIVE_CASES_RECEIPT") or ROOT / LIVE_CASES_REPORT)
+            report = read(report_path) if report_path.is_file() and not report_path.is_symlink() else None
+            require(live_cases_passed(report, gate.get("head")),
+                    "Formal sealing needs three passing runs of the live cases for this commit")
+            live_raw = report_path.read_bytes()
+            (stage / LIVE_CASES_RECEIPT).write_bytes(live_raw)
         gradle(tasks, desired)
         apk = stage / f"Reduction-v{version}.apk"
         shutil.copyfile(layout.apk(ROOT, variant), apk)
@@ -242,9 +245,8 @@ def prepare(channel, version, code, output, baseline=None, gate_receipt=None, re
                        apkSha256=digest, signingCertificate=pin, manifestSha256=sha(stage / "manifest.json"),
                        baselineManifestSha256=baseline_hash)
         if layout.standard:
-            receipt["liveAcceptance"] = "passed" if live_passed else "not-run"
-            if live_passed:
-                receipt["superAgentDeepSeekConcurrencySha256"] = sha(stage / DEEPSEEK_CONCURRENCY_RECEIPT)
+            receipt["liveAcceptance"] = "passed"
+            receipt["liveCasesReceiptSha256"] = sha(stage / LIVE_CASES_RECEIPT)
         save(stage / "android-receipt.json", receipt)
         stage.rename(output)
     print(f"Prepared private {channel} Android {version} ({code}) in {output}", flush=True)

@@ -34,8 +34,8 @@ flowchart TB
 | --- | --- | --- | --- |
 | 第一层：迭代内环 | `dev/build/iterate.sh`、`dev/build/run-desktop.sh` | 改动模块及其依赖方能编译、通过各自测试；桌面能在这个隔离资料上从源码启动 | 完整 `:verifyRelease`、Android APK、Windows 安装包验收、真实前端旅程、签名和公网发布 |
 | 第二层：内部候选 | `bash dev/release/release.sh internal` 或 `check` | 冻结的源码整体通过 `:verifyRelease`，并生成可复用的内部候选 | 目标渠道的包、签名、本机安装和公网文件 |
-| 第三层：Beta | `bash dev/release/release.sh ship beta X.Y.Z` | 渠道包通过准备检查、签名和 Windows 包验收，本机安装的确实是这一版，公网文件完整回读 | 所有真实设备和全部功能的现场验收；真实联网模型回执是可选证据，不在阻塞路径 |
+| 第三层：Beta | `bash dev/release/release.sh ship beta X.Y.Z` | 渠道包通过准备检查、签名和 Windows 包验收，当前提交的真实用例回执挡发版三类三次全过，本机安装的确实是这一版，公网文件完整回读 | 所有真实设备和全部功能的现场验收；缺凭据的真实用例记 `not-run`，不阻塞确定性门禁，但正式封存不通过 |
 
-第一层用来快速发现“改坏了谁”，不是发版门禁的替代品。第二层才把通过的结论绑定到冻结源码；第三层才产生用户能安装和下载的渠道产物。真实联网模型验收按[标准测试与发版流程](release-workflow.md)单独记录，不放进日常迭代阻塞。
+第一层用来快速发现“改坏了谁”，不是发版门禁的替代品。第二层才把通过的结论绑定到冻结源码；第三层才产生用户能安装和下载的渠道产物。真实联网模型验收按[标准测试与发版流程](release-workflow.md)记录，不放进确定性门禁；正式封存要求同一提交的三遍回执通过。
 
 非 Gradle 改动由各自的检查负责：发布工具改动跑 `dev/release` 的 Python 测试；Windows fixture 改动按打印出的检查编号和脚本在 Windows 环境运行。两类结果都不会被算成完整发版验收。
