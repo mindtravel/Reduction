@@ -109,8 +109,18 @@ class ModelHttp(
         cancellation: CancelSignal? = null,
         diagnostic: DiagnosticSpan? = null,
         onLine: (String) -> Unit
+    ) = stream(path, apiKey, body, body.toString().toByteArray(Charsets.UTF_8), cancellation, diagnostic, onLine)
+
+    /** The caller may supply the exact body bytes already serialized from [body]; diagnostics still read [body]. */
+    fun stream(
+        path: String,
+        apiKey: String,
+        body: JSONObject,
+        payload: ByteArray,
+        cancellation: CancelSignal? = null,
+        diagnostic: DiagnosticSpan? = null,
+        onLine: (String) -> Unit
     ) {
-        val payload = body.toString().toByteArray(Charsets.UTF_8)
         val request = request(path, apiKey)
             .header("Content-Type", JSON_CONTENT_TYPE)
             .post(payload.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))

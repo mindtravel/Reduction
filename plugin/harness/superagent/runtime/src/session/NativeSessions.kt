@@ -43,9 +43,64 @@ class NativeSessions(
         val failure:Throwable?,val result:String?) { var retrying=false }
     private class CachedHistory(val message: ChatMessage, val revision: String, val sourceKind: String,
                                 val sourceForm: String, val sourceEvent: String, val sourceRequestId: String?)
+    /** Append-only history: decoded rows, projected messages and diagnostic sources share one cursor. */
+    private class HistoryState {
+        val rows = ArrayList<Pair<Long, SessionMessage>>()
+        val converted = ArrayList<CachedHistory>()
+        val projected = ArrayList<Pair<SessionMessage, CachedHistory>>()
+        val sources = ArrayList<JSONObject>()
+        val pendingCalls = LinkedHashMap<String, ToolCall>()
+        val pictures = LinkedHashMap<String, MutableList<Pair<SessionMessage, CachedHistory>>>()
+        val pendingPictureRequests = LinkedHashSet<String>()
+        private val delayed = ArrayList<Pair<SessionMessage, CachedHistory>>()
+        private val projectionPending = LinkedHashSet<String>()
+        var lastOrder = 0L
+            private set
+
+        fun append(order: Long, stored: SessionMessage, cached: CachedHistory) {
+            rows += order to stored
+            converted += cached
+            lastOrder = maxOf(lastOrder, order)
+            val message = cached.message
+            for (call in message.toolCalls) pendingCalls[call.id] = call
+            message.toolCallId?.let(pendingCalls::remove)
+            when (cached.sourceEvent) {
+                "tool_picture_assembly" -> {
+                    if (stored.id.endsWith("/pictures")) pendingPictureRequests.remove(stored.id.removeSuffix("/pictures"))
+                }
+                "tool_result" -> cached.sourceRequestId?.let { request ->
+                    pictures.getOrPut(request) { mutableListOf() } += stored to cached
+                    if (message.images.isNotEmpty()) pendingPictureRequests += request
+                }
+            }
+            if (projectionPending.isNotEmpty()) {
+                if (message.role == Role.TOOL && projectionPending.remove(message.toolCallId)) {
+                    project(stored to cached)
+                    if (projectionPending.isEmpty() && delayed.isNotEmpty()) {
+                        for (item in delayed) project(item)
+                        delayed.clear()
+                    }
+                } else if (message.role in listOf(Role.USER, Role.SYSTEM)) delayed += stored to cached
+                else throw ModelFailure(ModelFailureKind.INVALID_INPUT, "Session history has an unresolved tool response before another model message")
+            } else {
+                project(stored to cached)
+                for (call in message.toolCalls) projectionPending += call.id
+            }
+        }
+        private fun project(item: Pair<SessionMessage, CachedHistory>) {
+            val index = projected.size + 1
+            projected += item
+            val cached = item.second
+            sources += DiagnosticMaterials.source(index, cached.revision, cached.sourceKind, item.first.id)
+                .put("form", cached.sourceForm)
+        }
+        fun requireComplete() {
+            check(projectionPending.isEmpty() && delayed.isEmpty()) { "Session history still has missing tool responses after recovery" }
+        }
+    }
     private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget) {
         val lock = Any()
-        val historyCache = HashMap<SessionMessage.ContentKey, CachedHistory>()
+        val history = HistoryState()
         @Volatile var run: CompletableFuture<Unit>? = null
         @Volatile var signal: CancelSignal? = null
         @Volatile var progress: WorkerProgress? = null
@@ -72,8 +127,10 @@ class NativeSessions(
         val target = delivery.ensure(info)
         val binding = bindings.getOrPut(info.id) { Binding(info,target) }
         binding.info = info
-        binding.lastText = inbox.messages(info.id,SessionBox.history).lastOrNull { it.message().optString("role") == "assistant" }
-            ?.message()?.optString("content") ?: ""
+        synchronized(binding.lock) {
+            syncHistory(binding)
+            binding.lastText = binding.history.converted.lastOrNull { it.message.role == Role.ASSISTANT }?.message?.content ?: ""
+        }
     }
     override fun prompt(sessionId: String, requestId: String, text: String, mode: DeliveryMode,
                         authorize: () -> Unit, accepted: () -> Unit): CompletableFuture<Unit> = command {
@@ -226,25 +283,27 @@ class NativeSessions(
                 val hooks=object:HarnessHooks {
                     override fun beforeStep():List<ChatMessage> {
                         signal.ensureActive();host.checkActive(binding.info)
-                        val read:List<SessionMessage>;val history:List<Pair<SessionMessage,ChatMessage>>
+                        val read:List<SessionMessage>;val history:List<Pair<SessionMessage,CachedHistory>>
+                        val sources:List<JSONObject>
                         synchronized(binding.lock) {
-                            val storedBefore = if(newTurn) repairInterruptedCalls(binding, inbox.messages(binding.info.id,SessionBox.history)) else null
-                            read=inbox.beginStep(binding.info.id,newTurn);newTurn=false
-                            val rows = if(storedBefore != null) storedBefore + read
-                                else inbox.messages(binding.info.id,SessionBox.history)
-                            history=projectHistory(rows.map { stored -> stored to cachedHistory(binding,stored).message })
+                            syncHistory(binding)
+                            val firstStep=newTurn
+                            if(firstStep) repairInterruptedCalls(binding)
+                            val adopted=inbox.beginStepOrdered(binding.info.id,firstStep)
+                            newTurn=false
+                            read=adopted.map { it.second }
+                            for((order,stored) in adopted) binding.history.append(order,stored,convertHistory(stored))
+                            binding.history.requireComplete()
+                            history=binding.history.projected.toList()
+                            sources=binding.history.sources.toList()
                         }
-                        cleanRoutingBatch=cleanRoutingBatch && read.isEmpty() && history.lastOrNull()?.second?.role==Role.TOOL
+                        cleanRoutingBatch=cleanRoutingBatch && read.isEmpty() && history.lastOrNull()?.second?.message?.role==Role.TOOL
                         if(read.isNotEmpty())command { listeners.forEach { it.inputsRead(binding.info.id,read.map { m->m.id }) } }.join()
                         signal.ensureActive()
                         val system=ChatMessage(Role.SYSTEM,host.systemPrompt(binding.info))
                         stepSources=JSONArray().put(DiagnosticMaterials.source(0,system,"session_system_prompt",binding.info.id))
-                        history.forEachIndexed { index,(stored,message)->
-                            val cached=cachedHistory(binding,stored)
-                            stepSources.put(DiagnosticMaterials.source(index+1,cached.revision,cached.sourceKind,stored.id)
-                                .put("form",cached.sourceForm))
-                        }
-                        return listOf(system)+history.map {it.second}
+                        for(source in sources) stepSources.put(source)
+                        return listOf(system)+history.map {it.second.message}
                     }
                     override fun diagnosticSourcesForStep(messages:List<ChatMessage>)=stepSources
                     override fun messageAppended(message:ChatMessage,kind:String,id:String,callId:String?) {
@@ -389,14 +448,20 @@ class NativeSessions(
             }
         }
     }
-    private fun cachedHistory(binding: Binding, stored: SessionMessage): CachedHistory =
-        binding.historyCache.getOrPut(stored.contentKey()) {
-            val message = decodeMessage(stored.message())
-            val source = stored.source()
-            CachedHistory(message, DiagnosticMaterials.digest(message.toJson().toString()),
-                source.optString("kind", "session_history"), source.optString("form"),
-                source.optString("event"), if (source.has("requestId")) source.getString("requestId") else null)
+    private fun convertHistory(stored: SessionMessage): CachedHistory {
+        val message = decodeMessage(stored.message())
+        val source = stored.source()
+        return CachedHistory(message, DiagnosticMaterials.digest(message.toJson().toString()),
+            source.optString("kind", "session_history"), source.optString("form"),
+            source.optString("event"), if (source.has("requestId")) source.getString("requestId") else null)
+    }
+    /** Reads only history rows appended since the cached cursor and projects them once. */
+    private fun syncHistory(binding: Binding) {
+        val state = binding.history
+        for ((order, stored) in inbox.historyAfter(binding.info.id, state.lastOrder)) {
+            state.append(order, stored, convertHistory(stored))
         }
+    }
     private fun persistedMessage(message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null) =
         SessionMessage(id,encodeMessage(message),
             JSONObject().put("kind","native-session").put("event",kind).put("callId",callId).put("requestId",requestId))
@@ -407,54 +472,39 @@ class NativeSessions(
     private fun persist(binding:Binding,message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null):Boolean =
         persistMessage(binding,message,kind,id,callId,requestId)!=null
     /** No automatic retry of a previously emitted tool call without its durable result. */
-    private fun repairInterruptedCalls(binding:Binding, committed:List<SessionMessage>):List<SessionMessage> {
-        var rows=committed
-        val pending=linkedMapOf<String,ToolCall>()
-        for(stored in rows) {
-            val message=cachedHistory(binding,stored).message
-            for(call in message.toolCalls)pending[call.id]=call
-            message.toolCallId?.let(pending::remove)
-        }
-        var wrote=false
-        for(call in pending.values) {
-            val raw=inbox.state(binding.info.id,"tool-intent:${call.id}")?.let(::JSONObject)
-            val intent=raw?.let { SessionToolIntent(it.getString("executionId"),it.getString("requestId"),call) }
-            val recovered=intent?.let { host.recoverToolResult(binding.info,it) }
-            if(recovered!=null) {
+    private fun repairInterruptedCalls(binding: Binding) {
+        val state = binding.history
+        var wrote = false
+        val recoveredPictures = linkedMapOf<String, MutableList<ChatMessage>>()
+        for (call in state.pendingCalls.values.toList()) {
+            val raw = inbox.state(binding.info.id, "tool-intent:${call.id}")?.let(::JSONObject)
+            val intent = raw?.let { SessionToolIntent(it.getString("executionId"), it.getString("requestId"), call) }
+            val recovered = intent?.let { host.recoverToolResult(binding.info, it) }
+            if (recovered != null) {
+                val result = ChatMessage(Role.TOOL, recovered.text, toolCallId = call.id, images = recovered.pictures)
                 inbox.atomic {
-                    persist(binding,ChatMessage(Role.TOOL,recovered.text,toolCallId=call.id,images=recovered.pictures),
-                        "tool_result",intent!!.executionId,call.id,intent.requestId)
-                    inbox.saveState(binding.info.id,"tool-intent:${call.id}",raw!!.put("phase","recovered").put("succeeded",recovered.succeeded).toString())
+                    persistMessage(binding, result, "tool_result", intent!!.executionId, call.id, intent.requestId)
+                    inbox.saveState(binding.info.id, "tool-intent:${call.id}", raw!!.put("phase", "recovered").put("succeeded", recovered.succeeded).toString())
                 }
-                wrote=true
-                host.observe(binding.info,"tool.recovered",JSONObject().put("executionId",intent!!.executionId).put("call",call.toJson()))
+                wrote = true
+                if (recovered.pictures.isNotEmpty()) recoveredPictures.getOrPut(intent!!.requestId) { mutableListOf() } += result
+                host.observe(binding.info, "tool.recovered", JSONObject().put("executionId", intent!!.executionId).put("call", call.toJson()))
                 continue
             }
-            if(persist(binding,ChatMessage(Role.TOOL,
-                "Previous execution was interrupted before a durable result was confirmed. The outcome is unknown. Inspect actual state and receipts before deciding whether any further action is needed; do not automatically repeat this call.",toolCallId=call.id),
-                "tool_interrupted",call.id,call.id)) wrote=true
-            host.observe(binding.info,"tool.unconfirmed",JSONObject().put("call",call.toJson()))
+            if (persist(binding, ChatMessage(Role.TOOL,
+                    "Previous execution was interrupted before a durable result was confirmed. The outcome is unknown. Inspect actual state and receipts before deciding whether any further action is needed; do not automatically repeat this call.", toolCallId = call.id),
+                    "tool_interrupted", call.id, call.id)) wrote = true
+            host.observe(binding.info, "tool.unconfirmed", JSONObject().put("call", call.toJson()))
         }
-        if(wrote) rows=inbox.messages(binding.info.id,SessionBox.history)
-        val assembled=hashSetOf<String>()
-        val pictures=linkedMapOf<String,MutableList<Pair<SessionMessage,ChatMessage>>>()
-        for(row in rows) {
-            val cached=cachedHistory(binding,row)
-            when(cached.sourceEvent) {
-                "tool_picture_assembly" -> assembled.add(row.id)
-                "tool_result" -> if(cached.sourceRequestId!=null)
-                    pictures.getOrPut(cached.sourceRequestId) { mutableListOf() }.add(row to cached.message)
-            }
+        var assembled = false
+        for (request in (state.pendingPictureRequests + recoveredPictures.keys).distinct()) {
+            val images = if (request in recoveredPictures) recoveredPictures.getValue(request).flatMap { it.images }
+                else state.pictures[request].orEmpty().flatMap { it.second.message.images }
+            if (images.isEmpty()) continue
+            if (persistMessage(binding, ChatMessage(Role.USER, "［程序补充，不是用户说的话］已确认工具回执中的画面：" + images.joinToString("、") { it.name }, images = images),
+                    "tool_picture_assembly", "$request/pictures") != null) assembled = true
         }
-        for((request,items) in pictures) {
-            if("$request/pictures" in assembled)continue
-            val images=items.flatMap { it.second.images }
-            if(images.isEmpty())continue
-            val stored=persistMessage(binding,ChatMessage(Role.USER,"［程序补充，不是用户说的话］已确认工具回执中的画面："+images.joinToString("、"){it.name},images=images),
-                "tool_picture_assembly","$request/pictures") ?: continue
-            rows=rows+stored
-        }
-        return rows
+        if (wrote || assembled) syncHistory(binding)
     }
     fun shutdown():CompletableFuture<Unit> {
         val result=CompletableFuture<Unit>()
@@ -501,27 +551,6 @@ private fun confirmedRouting(result:HarnessToolResult):Boolean {
             !row.has("refused") && (row.has("decision") || row.optString("kind")=="attach" && row.has("ticket"))
         }
     }.getOrDefault(false)
-}
-
-/** Keep the stored chronology, but expose complete tool batches contiguously on provider wires. */
-private fun projectHistory(stored:List<Pair<SessionMessage,ChatMessage>>):List<Pair<SessionMessage,ChatMessage>> {
-    val result=mutableListOf<Pair<SessionMessage,ChatMessage>>()
-    val delayed=mutableListOf<Pair<SessionMessage,ChatMessage>>()
-    val pending=linkedSetOf<String>()
-    for(item in stored){
-        val message=item.second
-        if(pending.isNotEmpty()){
-            if(message.role==Role.TOOL && pending.remove(message.toolCallId)){
-                result.add(item)
-                if(pending.isEmpty()){result.addAll(delayed);delayed.clear()}
-            }else if(message.role in listOf(Role.USER,Role.SYSTEM))delayed.add(item)
-            else throw ModelFailure(ModelFailureKind.INVALID_INPUT,"Session history has an unresolved tool response before another model message")
-        }else{
-            result.add(item);pending.addAll(message.toolCalls.map {it.id})
-        }
-    }
-    check(pending.isEmpty() && delayed.isEmpty()){"Session history still has missing tool responses after recovery"}
-    return result
 }
 
 /** Stable native history format, including image bytes, distinct from provider wire encoding. */
