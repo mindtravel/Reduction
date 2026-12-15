@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.model.support.codex
 
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.model.ModelCapabilities
 import org.json.JSONArray
@@ -20,12 +21,17 @@ class CodexModalitiesTest {
 
     @Test fun subscriptionAcceptsPicturesBeforeOpeningTheTransport() {
         val discovered=ModelCapabilities.received(listOf("text","image"),"discovered")
-        CodexModelSession(File("unused"),discovered,"sample").use { session ->
-            assertEquals(ToolEnforcement.AUTO,session.negotiate(request).enforcement)
-            val failure = assertThrows(ModelFailure::class.java) {
-                session.negotiate(request.copy(requiredOutput=ModelContent.IMAGE))
+        CodexFixture.create(mutateConfig = { config ->
+            // An unobservable config is never reached: negotiation fails before the process starts.
+        }).use { fixture ->
+            CodexModelSession(fixture.executable,discovered,"sample").use { session ->
+                assertEquals(ToolEnforcement.AUTO,session.negotiate(request).enforcement)
+                val failure = assertThrows(ModelFailure::class.java) {
+                    session.negotiate(request.copy(requiredOutput=ModelContent.IMAGE))
+                }
+                assertEquals(ModelFailureKind.UNSUPPORTED,failure.kind)
             }
-            assertEquals(ModelFailureKind.UNSUPPORTED,failure.kind)
+            assertTrue(fixture.events("start").isEmpty())
         }
         CodexModelSession(File("unused"),ModelCapabilities.unknown,"sample").use { session ->
             val failure = assertThrows(ModelFailure::class.java) { session.negotiate(request) }
@@ -39,88 +45,95 @@ class CodexModalitiesTest {
         val bound=edge("IO01","Bound")
         val sent=edge("IO03","Sent")
         fun trace(vararg events:JSONObject){traces.put(JSONArray(events.toList()))}
-        fun run(outcome:String,input:ModelInput=request) {
-            val writer=StringWriter()
-            val config=JSONObject().put("features",JSONObject(CodexWire.disabled.associateWith { false }))
-                .put("web_search","disabled").put("model_provider","openai").put("chatgpt_base_url","https://chatgpt.com/backend-api/")
-                .put("notify",JSONArray()).put("mcp_servers",JSONObject()).put("plugins",JSONObject())
-            val result=JSONObject().put("text",if(outcome in setOf("IO07","IO08")) "" else "看到了")
-                .put("tool",if(outcome=="IO07") "inspect" else "").put("arguments","{}")
-            if(outcome=="IO06")result.put("unknownOutput","ignored")
-            val auth=if(outcome=="IO02") "apiKey" else "chatgpt"
-            val actual=if(outcome=="IO05") "changed" else "sample"
-            val media=if(outcome=="IO04") """["text"]""" else """["text","image","audio"]"""
-            val item=JSONObject().put("type","agentMessage").put("text",result.toString())
-            val replies=listOf(
-                """{"id":1,"result":{}}""",
-                """{"id":2,"result":{"account":{"type":"$auth"}}}""",
-                """{"id":3,"result":{"config":$config}}""",
-                """{"id":4,"result":{"modelProvider":"openai","model":"$actual","sandbox":{"type":"readOnly"},"thread":{"id":"T"}}}""",
-                """{"id":5,"result":{"account":{"type":"chatgpt"}}}""",
-                """{"id":6,"result":{"turn":{"id":"turn"}}}""",
-                """{"method":"item/completed","params":{"threadId":"T","turnId":"turn","item":$item}}""",
-                """{"method":"turn/completed","params":{"threadId":"T","turn":{"id":"turn","status":"completed"}}}"""
-            )
-            val wire=CodexWire(replies.joinToString("\n").reader().buffered(),writer.buffered())
-            val capabilities=if(outcome=="IO04") ModelCapabilities.received(listOf("text"),"discovered")
-                else ModelCapabilities.received(listOf("text","image"),"discovered")
-            val response=runCatching { wire.run(input,capabilities,"sample") }
-            val raw=writer.toString()
-            val calls=raw.lines().filter(String::isNotBlank).map(::JSONObject)
-            if(outcome in setOf("IO02","IO04","IO05")){
-                assertTrue(outcome,response.isFailure)
-                assertFalse(outcome,calls.any { it.getString("method")=="turn/start" })
-                assertFalse(raw.contains(first.base64)||raw.contains("图上是什么"))
-                if(outcome=="IO02")trace(edge(outcome,"Blocked")) else trace(bound,edge(outcome,"Blocked"))
-                return
+        val capabilities=ModelCapabilities.received(listOf("text","image"),"discovered")
+        fun run(outcome:String,input:ModelInput=request,runCapabilities:ModelCapabilities=capabilities) {
+            val scenario = JSONObject().apply {
+                when (outcome) {
+                    "IO07" -> put("turns", JSONArray().put(JSONArray().put("inspect")))
+                    else -> put("turns", JSONArray().put(JSONArray()))
+                }
+                if (outcome == "IO08") put("final","没有调用工具")
+                else if (outcome in setOf("IO03","IO06")) put("final","看到了")
             }
-            val params=calls.single{it.getString("method")=="turn/start"}.getJSONObject("params")
-            val schema=params.getJSONObject("outputSchema").getJSONObject("properties")
-            if (input.requirement==ToolRequirement.REQUIRED) {
-                assertEquals(listOf("inspect"),schema.getJSONObject("tool").getJSONArray("enum").toList())
-                assertEquals(listOf(""),schema.getJSONObject("text").getJSONArray("enum").toList())
-                if(outcome=="IO08") assertEquals(ModelFailureKind.MISSING_REQUIRED_TOOL,(response.exceptionOrNull() as ModelFailure).kind)
-            } else assertFalse(schema.getJSONObject("text").has("enum"))
-            val parts=params.getJSONArray("input")
-            assertEquals(3,parts.length())
-            val text=parts.getJSONObject(0).getString("text")
-            assertFalse(text.contains(first.base64)||text.contains(second.base64))
-            val messages=JSONObject(text).getJSONArray("messages")
-            assertEquals("call1",messages.getJSONObject(1).getString("tool_call_id"))
-            assertEquals(listOf(1,2,2),(0..2).map { messages.getJSONObject(it).getJSONArray("images").getJSONObject(0).getInt("imageNumber") })
-            listOf(first,second).forEachIndexed { index,image->
-                val part=parts.getJSONObject(index+1)
-                assertEquals("image",part.getString("type"))
-                assertEquals("data:"+image.mediaType+";base64,"+image.base64,part.getString("url"))
+            CodexFixture.create(scenario) { config ->
+                if (outcome == "IO02") config.put("login_fail", true)
+                if (outcome == "IO05") config.put("thread_model_override", "changed")
+            }.use { fixture ->
+                val events = mutableListOf<ChatStreamEvent>()
+                val result = runCatching {
+                    CodexModelSession(fixture.executable, runCapabilities, "sample", progressTimeoutMillis = 500).use { session ->
+                        session.negotiate(input)
+                        session.stream(input) { events += it }
+                    }
+                }
+                val starts=fixture.events("start")
+                val turns=fixture.events("turn")
+                when(outcome) {
+                    "IO02" -> {
+                        assertTrue(result.isFailure)
+                        assertTrue(turns.isEmpty())
+                        trace(edge("IO02","Blocked"))
+                    }
+                    "IO04" -> {
+                        assertTrue(result.isFailure)
+                        assertTrue(turns.isEmpty())
+                        trace(bound,edge("IO04","Blocked"))
+                    }
+                    "IO05" -> {
+                        assertTrue(result.isFailure)
+                        assertTrue(turns.isEmpty())
+                        assertFalse(fixture.trace().toString().contains("图上是什么"))
+                        trace(bound,edge("IO05","Blocked"))
+                    }
+                    "IO08" -> {
+                        assertTrue(result.isFailure)
+                        assertEquals(ModelFailureKind.MISSING_REQUIRED_TOOL,(result.exceptionOrNull() as ModelFailure).kind)
+                        trace(bound,sent,edge("IO08","Failed"))
+                    }
+                    else -> {
+                        assertTrue(outcome + ": " + result.exceptionOrNull(), result.isSuccess)
+                        if (outcome == "IO07") {
+                            val call=events.first() as ChatStreamEvent.ToolCallDelta
+                            assertEquals("inspect",call.name)
+                        } else {
+                            assertEquals(ChatStreamEvent.Content("看到了"),events.first())
+                        }
+                        assertEquals(ChatStreamEvent.Done,events.last())
+                        if (outcome == "IO03") {
+                            val raw=fixture.trace()
+                            val injected=raw.single{it.optString("method")=="thread/inject_items"}
+                            val items=injected.getJSONArray("items")
+                            assertEquals(2,items.length())
+                            val text=items.toString()
+                            assertTrue(text.contains("图上是什么") || text.contains("收到回执"))
+                            val turn=raw.single{it.optString("method")=="turn/start"}
+                            val input=turn.getJSONArray("input")
+                            assertTrue(input.toString().contains("工具补图"))
+                            assertTrue(input.toString().contains("data:image/jpeg;base64,BQYHCA=="))
+                            assertFalse(input.getJSONObject(0).getString("text").contains("base64"))
+                            assertEquals(1,starts.size)
+                        }
+                        trace(bound,sent,if (outcome == "IO07") edge("IO07","Done") else edge("IO06","Done"))
+                    }
+                }
             }
-            if(outcome=="IO08"){
-                assertTrue(response.isFailure)
-                trace(bound,sent,edge(outcome,"Failed"))
-                return
-            }
-            val events=response.getOrThrow()
-            if(outcome=="IO07")assertEquals("inspect",(events.first() as ChatStreamEvent.ToolCallDelta).name)
-            else assertEquals(ChatStreamEvent.Content("看到了"),events.first())
-            assertEquals(ChatStreamEvent.Done,events.last())
-            trace(bound,sent,edge(outcome,"Done"))
         }
-        for(event in listOf("IO02","IO04","IO05","IO06","IO07","IO08"))run(event)
-        val required=request.copy(requirement=ToolRequirement.REQUIRED)
-        run("IO07",required)
-        run("IO08",required)
-        run("IO06") // A previous turn's schema must never narrow the next role.
+        run("IO02")
+        run("IO04", runCapabilities=ModelCapabilities.received(listOf("text"),"discovered"))
+        for(event in listOf("IO05","IO06","IO07"))run(event)
+        run("IO07",request.copy(requirement=ToolRequirement.REQUIRED))
+        run("IO08",request.copy(requirement=ToolRequirement.REQUIRED))
         run("IO04",request.copy(requiredOutput=ModelContent.IMAGE))
         run("IO04",request.copy(messages=listOf(ChatMessage(Role.USER,"test",images=listOf(first.copy(mediaType="text/plain"))))))
         val host=ModelCapabilities.received(listOf("text","audio","image"),"discovered")
         assertEquals(setOf(ModelContent.TEXT,ModelContent.IMAGE),host.inputs)
         assertEquals(setOf(ModelContent.TEXT),host.outputs)
-        // A real blocked child must be gone before the client may report cancellation.
         val child=ProcessBuilder(File(System.getProperty("java.home"),"bin/java").absolutePath,
             "-cp",listOf(Wait::class.java,Unit::class.java).joinToString(File.pathSeparator) {
                 File(it.protectionDomain.codeSource.location.toURI()).absolutePath
             },Wait::class.java.name).start()
         try {
-            val cancel=com.mindtravel.reduction.runtime.api.CancelSignal()
+            val cancel=CancelSignal()
             cancel.onCancel { child.destroyForcibly() }
             child.outputStream.bufferedWriter().apply { write("request\n");flush() }
             assertEquals("accepted",child.inputStream.bufferedReader().readLine())

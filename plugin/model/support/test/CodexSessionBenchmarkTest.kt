@@ -17,8 +17,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 
 class CodexSessionBenchmarkTest {
     private val tools = listOf(
@@ -27,40 +25,13 @@ class CodexSessionBenchmarkTest {
         ToolSpec("finish", "提交结果", listOf(ToolParam("round", "轮次")))
     )
 
-    private fun fixture(folder: File, scenario: JSONObject): File {
-        val source = File("test/fixtures/codex_app_server.py")
-        check(source.isFile) { "fixture missing at ${source.absolutePath}" }
-        File(folder, "codex_app_server.py").writeText(source.readText())
-        val executable = File(folder, "codex.exe")
-        executable.writeText("#!/bin/sh\nexec python3 \"\$(dirname \"\$0\")/codex_app_server.py\" \"\$@\"\n")
-        Files.setPosixFilePermissions(executable.toPath(), PosixFilePermissions.fromString("rwxr-xr-x"))
-        val environment = JSONObject()
-            .put("features", JSONObject(CodexWire.disabled.associateWith { false }))
-            .put("web_search", "disabled")
-            .put("model_provider", "openai")
-            .put("chatgpt_base_url", "https://chatgpt.com/backend-api/")
-            .put("notify", JSONArray())
-            .put("mcp_servers", JSONObject())
-            .put("plugins", JSONObject())
-        scenario.put("config", environment)
-            .put("final", "完成")
-            .put("legacyTools", 10)
+    @Test fun persistentSyntheticConversation() {
+        val scenario = JSONObject()
             .put("turns", JSONArray(listOf(JSONArray(List(10) { tools[it % tools.size].name }))))
-        File(folder, "fixture_config.json").writeText(scenario.toString())
-        return executable
-    }
-
-    private fun trace(folder: File): JSONArray {
-        val rows = JSONArray()
-        val file = File(folder, "trace.jsonl")
-        if (file.isFile) for (line in file.readLines()) if (line.isNotBlank()) rows.put(JSONObject(line))
-        return rows
-    }
-
-    @Test fun baselineSyntheticConversation() {
-        val folder = Files.createTempDirectory("codex-baseline-").toFile().canonicalFile
-        try {
-            val executable = fixture(folder, JSONObject())
+            .put("legacyTools", 10)
+            .put("final", "完成")
+        CodexFixture.create(scenario).use { fixture ->
+            val executable = fixture.executable
             val messages = mutableListOf(
                 ChatMessage(Role.SYSTEM, "你是用于测试的助手。"),
                 ChatMessage(Role.USER, "完成十轮查询，每轮调用一次工具。")
@@ -92,7 +63,7 @@ class CodexSessionBenchmarkTest {
                     check(streamCalls < 20) { "conversation did not finish" }
                 }
             }
-            val rows = trace(folder)
+            val rows = JSONArray(fixture.trace())
             val starts = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("event") == "start" }
             val recvs = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("event") == "recv" }
             val threads = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("event") == "thread" }
@@ -107,29 +78,33 @@ class CodexSessionBenchmarkTest {
                     .put("methods", JSONArray(items.mapNotNull { item -> item.optString("method").takeIf(String::isNotBlank) }))
                     .put("requests", items.count { it.optString("kind") == "request" || it.optString("kind") == "notification" }))
             }
+            val laterBytes = (2..streamCalls).map { rounds.getJSONObject(it.toString()).getInt("bytes") }
             val measurements = JSONObject()
-                .put("label", "baseline")
+                .put("label", "persistent")
                 .put("streamCalls", streamCalls)
                 .put("toolCalls", toolCalls)
                 .put("processStarts", starts.size)
                 .put("threads", threads.size)
                 .put("turnStarts", turns.size)
                 .put("maxToolCallsPerTurn", turns.maxOfOrNull { it.optInt("toolCalls") } ?: 0)
-                .put("handshakeBytesPerProcess", recvs.filter { it.optString("method") in handshake }.sumOf { it.optInt("bytes") })
+                .put("handshakeBytesTotal", recvs.filter { it.optString("method") in handshake }.sumOf { it.optInt("bytes") })
+                .put("laterRoundBytesMin", laterBytes.minOrNull() ?: 0)
+                .put("laterRoundBytesMax", laterBytes.maxOrNull() ?: 0)
                 .put("rounds", rounds)
                 .put("processIds", JSONArray(starts.map { it.optInt("pid") }.distinct()))
-            File("build/codex-session-benchmark.json").writeText(JSONObject().put("baseline", measurements).toString())
-            println("CODEX_BASELINE " + measurements.toString())
-            assertTrue("baseline starts at least one process per model response", starts.size >= streamCalls)
+            File("build/codex-session-benchmark.json").writeText(JSONObject().put("persistent", measurements).toString())
+            println("CODEX_PERSISTENT " + measurements.toString())
+            assertEquals("one resident process for the role", 1, starts.size)
+            assertEquals(1, threads.size)
+            assertEquals(1, turns.size)
+            assertTrue("one Codex turn runs multiple tool calls", measurements.getInt("maxToolCallsPerTurn") >= 10)
             assertEquals(10, toolCalls)
-            assertEquals(1, measurements.getInt("maxToolCallsPerTurn"))
-            assertFalse("baseline does not declare dynamic tools", threads.any { it.optBoolean("dynamic") })
-            assertTrue("bytes grow with replayed history", rounds.getJSONObject("11").getInt("bytes") >
-                rounds.getJSONObject("1").getInt("bytes"))
-            assertTrue("baseline checks the account again every process",
-                recvs.count { it.optString("method") == "account/read" } >= starts.size)
-        } finally {
-            folder.deleteRecursively()
+            assertTrue("dynamic tools declared", threads[0].optBoolean("dynamic"))
+            assertTrue("later rounds do not grow with history", (laterBytes.maxOrNull() ?: Int.MAX_VALUE) <= laterBytes.minOrNull()!! + 32)
+            assertTrue("later rounds send no handshake", (2..streamCalls).all {
+                rounds.getJSONObject(it.toString()).getInt("handshakeBytes") == 0
+            })
+            assertTrue("handshake bytes reported", measurements.getInt("handshakeBytesTotal") > 0)
         }
     }
 }

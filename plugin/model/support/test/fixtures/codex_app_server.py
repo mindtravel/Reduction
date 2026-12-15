@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 TRACE = os.path.join(DIR, "trace.jsonl")
@@ -60,7 +61,7 @@ def server_request(request_id, method, params):
 
 
 def main():
-    append_trace({"event": "start", "pid": PID})
+    append_trace({"event": "start", "pid": PID, "args": sys.argv})
     state = read_state()
     round_number = state.get("rounds", 0) + 1
     saw_turn = False
@@ -72,12 +73,25 @@ def main():
     tool_calls_started = 0
     completed_turns = 0
     tool_queue = []
-    turns_in_scenario = CONFIGURED.get("turns")
-    final = CONFIGURED.get("final", "done")
-    login_fail = CONFIGURED.get("login_fail", False)
-    fail_after_calls = CONFIGURED.get("fail_after_calls")
-    disconnect_after_calls = CONFIGURED.get("disconnect_after_calls")
-    legacy_tools = CONFIGURED.get("legacyTools", len((turns_in_scenario or [[]])[0]))
+    nested_config = CONFIGURED.get("config", {}) or {}
+    def option(name, default=None):
+        if name in CONFIGURED:
+            return CONFIGURED[name]
+        return nested_config.get(name, default)
+    turns_in_scenario = option("turns")
+    final = option("final", "done")
+    login_fail = option("login_fail", False)
+    fail_after_calls = option("fail_after_calls")
+    disconnect_after_calls = option("disconnect_after_calls")
+    legacy_tools = option("legacyTools", len((turns_in_scenario or [[]])[0]))
+    stall_before_turn_response_ms = option("stall_before_turn_response_ms", 0)
+    sleep_after_response_ms = option("sleep_after_response_ms", 0)
+    delay_between_calls_ms = option("delay_between_calls_ms", 0)
+    account_switch_after_calls = option("account_switch_after_calls")
+    thread_model_override = option("thread_model_override")
+    thread_model_omit = option("thread_model_omit", False)
+    account_switch_after_thread = option("account_switch_after_thread", False)
+    instruction_sources = option("instruction_sources", [])
 
     def persist_round():
         write_state({"rounds": round_number})
@@ -102,6 +116,7 @@ def main():
                 "contentItems": None, "success": None, "durationMs": None,
             },
         })
+        append_trace({"event": "toolCall", "pid": PID, "callId": call_id, "tool": tool, "round": round_number})
         server_request(next_server_id, "item/tool/call", {
             "supportedResultFormat": "structuredContent",
             "threadId": active_thread, "turnId": active_turn, "callId": call_id,
@@ -123,10 +138,15 @@ def main():
             if kind == "response":
                 round_number += 1
                 persist_round()
-            append_trace({
+            recv_event = {
                 "event": "recv", "pid": PID, "round": round_number, "bytes": len(line.encode("utf-8")) + 1,
                 "method": method, "kind": kind, "id": request_id,
-            })
+            }
+            if method == "turn/start":
+                recv_event["input"] = params.get("input")
+            if method == "thread/inject_items":
+                recv_event["items"] = params.get("items")
+            append_trace(recv_event)
             if kind == "response":
                 target = pending if pending is not None and pending["id"] == request_id else None
                 if target is None:
@@ -145,6 +165,11 @@ def main():
                 if disconnect_after_calls is not None and tool_calls_started >= disconnect_after_calls:
                     append_trace({"event": "disconnect", "pid": PID})
                     return 0
+                if account_switch_after_calls is not None and tool_calls_started >= account_switch_after_calls:
+                    notify("account/updated", {"authMode": "apiKey", "planType": None})
+                    continue
+                if sleep_after_response_ms:
+                    time.sleep(sleep_after_response_ms / 1000.0)
                 if fail_after_calls is not None and tool_calls_started >= fail_after_calls:
                     error = {"message": "fixture failure", "codexErrorInfo": None,
                              "additionalDetails": None, "misalignment": None}
@@ -152,6 +177,8 @@ def main():
                     notify("turn/completed", {"threadId": active_thread, "turn": {"id": active_turn, "status": "failed", "error": error}})
                     continue
                 if tool_queue:
+                    if delay_between_calls_ms:
+                        time.sleep(delay_between_calls_ms / 1000.0)
                     issue_next_tool()
                 else:
                     finish({"type": "agentMessage", "id": "msg-1", "text": final, "phase": "final_answer"})
@@ -161,7 +188,7 @@ def main():
             elif method == "initialized":
                 continue
             elif method == "account/read":
-                if login_fail:
+                if login_fail or (account_switch_after_thread and active_thread is not None):
                     result(request_id, {"account": {"type": "apiKey"}})
                 else:
                     result(request_id, {"account": {"type": "chatgpt", "email": "fixture@example.invalid", "planType": "plus"}})
@@ -172,21 +199,34 @@ def main():
                 active_thread = "thread-" + str(PID)
                 append_trace({"event": "thread", "pid": PID, "id": active_thread, "dynamic": dynamic_mode,
                               "tools": [item.get("name") for item in (params.get("dynamicTools") or [])],
+                              "requestedModel": params.get("model"),
+                              "sandbox": params.get("sandbox"),
+                              "ephemeral": params.get("ephemeral"),
                               "baseInstructions": params.get("baseInstructions"),
                               "developerInstructions": params.get("developerInstructions"),
-                              "environments": params.get("environments")})
+                              "environments": params.get("environments"),
+                              "config": params.get("config")})
                 model = params.get("model") or "default"
-                result(request_id, {
-                    "modelProvider": "openai", "model": model,
+                actual_model = thread_model_override if thread_model_override is not None else model
+                thread_payload = {"id": active_thread, "modelProvider": "openai", "ephemeral": True}
+                response_payload = {
+                    "modelProvider": "openai",
                     "sandbox": {"type": "readOnly", "networkAccess": False},
-                    "thread": {"id": active_thread, "modelProvider": "openai", "model": model, "ephemeral": True},
-                })
+                    "instructionSources": instruction_sources,
+                    "thread": thread_payload,
+                }
+                if not thread_model_omit:
+                    response_payload["model"] = actual_model
+                    thread_payload["model"] = actual_model
+                result(request_id, response_payload)
             elif method == "turn/start":
                 if saw_turn:
                     round_number += 1
                 saw_turn = True
                 persist_round()
                 active_turn = "turn-" + str(PID) + "-" + str(round_number)
+                if stall_before_turn_response_ms:
+                    time.sleep(stall_before_turn_response_ms / 1000.0)
                 result(request_id, {"turn": {"id": active_turn, "status": "inProgress", "items": []}})
                 if dynamic_mode:
                     scenario = turns_in_scenario[completed_turns] if turns_in_scenario and completed_turns < len(turns_in_scenario) else []
@@ -215,6 +255,9 @@ def main():
                                                        "text": json.dumps(answer, ensure_ascii=False),
                                                        "phase": "final_answer"}})
                     notify("turn/completed", {"threadId": active_thread, "turn": {"id": active_turn, "status": "completed"}})
+            elif method == "thread/inject_items":
+                append_trace({"event": "inject", "pid": PID, "count": len(params.get("items") or [])})
+                result(request_id, {})
             elif method == "turn/interrupt":
                 result(request_id, {})
             else:

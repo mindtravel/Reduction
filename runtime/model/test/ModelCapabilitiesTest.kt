@@ -12,7 +12,7 @@ class ModelCapabilitiesTest {
         var probes=0
         var fail=false
         var program="v1"
-        val access=object: LocalModelAccess {
+        val access=object: SubscriptionModelPlugin {
             override val provider="local"
             override val name="test"
             override val defaultModel="reader"

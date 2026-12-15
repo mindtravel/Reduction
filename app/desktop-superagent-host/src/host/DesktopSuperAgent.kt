@@ -29,7 +29,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.tool.workspace.LocalAgent
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.CodexRole
 import com.mindtravel.reduction.runtime.model.LocalAgentEnvironment
 import com.mindtravel.reduction.runtime.api.card.CardLinks
 import com.mindtravel.reduction.runtime.api.materials.CardId
@@ -765,9 +764,10 @@ internal class DesktopSuperAgent(
         val enabled = LocalAgentEnvironment.enabled(beta.id,env)
         val agents = LocalAgent.entries.map { agent ->
             val installed = agent.executable(env) != null
+            val models = context?.host?.localModels
             JSONObject().put("id",agent.name.lowercase()).put("name",agent.label)
                 .put("installed",installed).put("enabled",installed && enabled)
-                .put("provider",if (agent == LocalAgent.CODEX) CodexRole.PROVIDER else null)
+                .put("provider",if (models != null && agent.name.lowercase() == models.agent) models.provider else null)
         }
         val status = context?.host?.roleStatus(context.runtime)
         return JSONObject().put("tools",JSONArray(agents))

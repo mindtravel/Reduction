@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.plugin.model.support.codex.CodexModelSession
-import com.mindtravel.reduction.plugin.model.support.codex.CodexWire
 import com.mindtravel.reduction.runtime.api.model.*
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
@@ -15,13 +14,9 @@ import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
-import java.io.StringWriter
 
 class CodexRoleTest {
     private val input = ModelInput(listOf(ChatMessage(Role.USER,"测试")),listOf(ToolSpec("read","读取",emptyList())))
-    private val config = JSONObject().put("features",JSONObject(CodexWire.disabled.associateWith { false }))
-        .put("web_search","disabled").put("model_provider","openai").put("chatgpt_base_url","https://chatgpt.com/backend-api/")
-        .put("notify",JSONArray()).put("mcp_servers",JSONObject()).put("plugins",JSONObject())
 
     @Test fun projectScopeAndNoApi() {
         val empty = RoleModelProfile("deepseek", emptyMap())
@@ -60,8 +55,7 @@ class CodexRoleTest {
     @Test fun optionalReadOnlyEnvironment() {
         val exe=System.getenv("REDUCTION_CODEX_EXE") ?: return
         CodexModelSession(File(exe),com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown).use { session ->
-            val flags=session.withServer(CancelSignal(),emptyList(),20) { it.isolationOverrides() }
-            assertTrue(session.withServer(CancelSignal(),flags,20) { it.isolationOverrides() }.isEmpty())
+            assertTrue(session.probeThread(CancelSignal()).isNotBlank())
         }
     }
 
@@ -70,45 +64,50 @@ class CodexRoleTest {
         fun run(name:String="", text:String="好", auth:String="chatgpt",bad:Boolean=false,cancel:Boolean=false,switched:Boolean=false) {
             val trace = JSONArray()
             fun edge(event:String,state:String) { trace.put(JSONObject().put("event",event).put("state",state)) }
-            val writer = StringWriter()
-            val output = JSONObject().put("text",text).put("tool",name).put("arguments","{}")
-            val content = JSONObject().put("type","agentMessage").put("text",output.toString())
-            val configReply = JSONObject(config.toString()).apply { if(bad)getJSONObject("features").put("apps",true) }
-            val responses = listOf(
-                """{"id":1,"result":{}}""",
-                """{"id":2,"result":{"account":{"type":"$auth"}}}""",
-                """{"id":3,"result":{"config":$configReply}}""",
-                """{"id":4,"result":{"modelProvider":"openai","sandbox":{"type":"readOnly","networkAccess":false},"thread":{"id":"demo"}}}""",
-                """{"id":5,"result":{"account":{"type":"${if(switched)"apiKey" else "chatgpt"}"}}}""",
-                """{"id":6,"result":{"turn":{"id":"abc"}}}""",
-                """{"method":"item/completed","params":{"threadId":"demo","turnId":"abc","item":$content}}""",
-                """{"method":"turn/completed","params":{"threadId":"demo","turn":{"id":"abc","status":"completed"}}}"""
-            )
-            val wire = CodexWire(responses.joinToString("\n").reader().buffered(), writer.buffered())
-            val request = input.copy(cancellation=com.mindtravel.reduction.runtime.api.CancelSignal())
-            if(cancel)request.cancellation.cancel()
-            edge("CR01","Checking")
-            val result = runCatching { wire.run(request,com.mindtravel.reduction.runtime.model.ModelCapabilities.received(listOf("text","image"),"discovered")) }
-            val sent = writer.toString().trim().lines().filter(String::isNotBlank).map(::JSONObject)
-            if(cancel || bad || auth!="chatgpt" || name=="other" || switched) {
-                assertTrue(result.isFailure)
-                if(name!="other")assertTrue(sent.none { it.optString("method")=="turn/start" })
-                edge(if(cancel)"CR05" else "CR02","Stopped")
-            } else {
-                val params=sent.single{it.getString("method")=="thread/start"}.getJSONObject("params")
-                assertTrue(params.getBoolean("ephemeral"))
-                assertEquals(0,params.getJSONArray("environments").length())
-                assertEquals("read-only",params.getString("sandbox"))
-                assertTrue(sent.last().getJSONObject("params").has("outputSchema"))
-                val observed = result.getOrThrow()
-                if(name.isBlank()) {
-                    assertEquals(ChatStreamEvent.Content(text),observed.first())
-                    edge("CR03","Answer")
-                } else {
-                    assertEquals(name,(observed.first() as ChatStreamEvent.ToolCallDelta).name)
-                    edge("CR04","Tool")
+            val scenario=JSONObject().apply {
+                val tool = if(name.isBlank()) JSONArray() else JSONArray().put(name)
+                put("turns",JSONArray().put(tool))
+                put("final",text)
+            }
+            CodexFixture.create(scenario) { config ->
+                if(bad)config.getJSONObject("features").put("apps",true)
+                if(auth!="chatgpt")config.put("login_fail",true)
+                if(switched)config.put("account_switch_after_thread",true)
+            }.use { fixture ->
+                val request = input.copy(cancellation=com.mindtravel.reduction.runtime.api.CancelSignal())
+                if(cancel)request.cancellation.cancel()
+                edge("CR01","Checking")
+                val result = runCatching {
+                    CodexModelSession(fixture.executable,com.mindtravel.reduction.runtime.model.ModelCapabilities.received(listOf("text","image"),"discovered")).use { session ->
+                        session.negotiate(request)
+                        val events=mutableListOf<ChatStreamEvent>()
+                        session.stream(request){events+=it}
+                        events
+                    }
                 }
-                assertEquals(ChatStreamEvent.Done,observed.last())
+                val turns=fixture.events("turn")
+                if(cancel || bad || auth!="chatgpt" || name=="other" || switched) {
+                    assertTrue(name,result.isFailure)
+                    if(name!="other")assertTrue(name,turns.isEmpty())
+                    edge(if(cancel)"CR05" else "CR02","Stopped")
+                } else {
+                    val observed = result.getOrThrow()
+                    val thread=fixture.events("thread").single()
+                    assertTrue(thread.optBoolean("ephemeral"))
+                    assertEquals(0,thread.getJSONArray("environments").length())
+                    assertEquals("read-only",thread.getString("sandbox"))
+                    assertEquals("Respond to the supplied messages.",thread.getString("baseInstructions"))
+                    assertEquals("",thread.getString("developerInstructions"))
+                    assertEquals(listOf("read"),thread.getJSONArray("tools").toList())
+                    if(name.isBlank()) {
+                        assertEquals(ChatStreamEvent.Content(text),observed.first())
+                        edge("CR03","Answer")
+                    } else {
+                        assertEquals(name,(observed.first() as ChatStreamEvent.ToolCallDelta).name)
+                        edge("CR04","Tool")
+                    }
+                    assertEquals(ChatStreamEvent.Done,observed.last())
+                }
             }
             traces.put(trace)
         }
