@@ -18,15 +18,22 @@ import java.security.MessageDigest
  * the draft folder of a workspace that may not write its own folder.
  */
 internal class ReportDeliverables(
-    private val workspace: () -> WorkspaceAccess,
+    private val workspace: () -> Location,
     private val draft: File?,
     private val cardId: (String) -> String?
 ) {
+    /** Where a `file` declaration is checked, resolved from the live ticket binding on every report. */
+    sealed class Location {
+        data class Workspace(val name: String, val access: WorkspaceAccess) : Location()
+        data class Draft(val access: WorkspaceAccess) : Location()
+        data class Unavailable(val name: String, val reason: String) : Location()
+    }
+
     class Refused(message: String) : Exception(message)
     data class Verified(val kind: String, val name: String, val size: Long, val sha256: String? = null, val cardId: String? = null)
 
     fun verify(items: JSONArray): List<Verified> {
-        val access = workspace()
+        val place = workspace()
         val seen = mutableSetOf<String>()
         return (0 until items.length()).map { index ->
             val item = items.getJSONObject(index)
@@ -34,12 +41,14 @@ internal class ReportDeliverables(
             val name = item.getString("name").trim()
             fun refuse(reason: String): Nothing = throw Refused("交付物 ${index + 1}（$kind「${name.take(80)}」）：$reason")
             if (!seen.add("$kind\n$name")) refuse("重复声明")
+            if (place is Location.Unavailable) refuse(place.reason)
             when (kind) {
                 FILE -> {
-                    if (!access.writable) refuse("这个工作区只读，文件不会出现在工作区文件夹里；把成果写成草稿目录里的文件，改用 attachment 声明")
+                    val access = (place as? Location.Workspace)?.access ?: (place as Location.Draft).access
+                    if (!access.writable) refuse(readOnly(place))
                     val file = inside(File(access.root), name)
                         ?: refuse("路径必须是工作区文件夹内的相对路径")
-                    if (!file.isFile) refuse("工作区文件夹里没有这个文件。成果要写在工作区文件夹里，写在别处的先移过来再报告")
+                    if (!file.isFile) refuse(missing(place))
                     if (file.length() == 0L) refuse("文件是空的")
                     Verified(FILE, File(access.root).toPath().relativize(file.toPath()).joinToString("/"), file.length(), digest(file))
                 }
@@ -56,6 +65,18 @@ internal class ReportDeliverables(
                 else -> refuse("kind 只能是 file、card 或 attachment")
             }
         }
+    }
+
+    private fun readOnly(place: Location): String = when (place) {
+        is Location.Workspace -> "工作区「${place.name}」只读，文件不会出现在工作区文件夹里；把成果写成草稿目录里的文件，改用 attachment 声明"
+        is Location.Draft -> "任务草稿目录只读，文件不会出现在草稿目录里；改用 attachment 声明"
+        is Location.Unavailable -> place.reason
+    }
+
+    private fun missing(place: Location): String = when (place) {
+        is Location.Workspace -> "工作区「${place.name}」文件夹里没有这个文件。成果要写在工作区文件夹里，写在别处的先移过来再报告"
+        is Location.Draft -> "任务草稿目录里没有这个文件。成果要写在这个任务的草稿目录里，写在别处的先移过来再报告"
+        is Location.Unavailable -> place.reason
     }
 
     /** A real file under [root]; null when the path leaves it, also through a link. */
