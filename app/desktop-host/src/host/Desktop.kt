@@ -283,6 +283,7 @@ class Desktop(
         { microphone.openCapture(microphones?.captureInput()) }
     }, ::acceptCapture, realtime = realtimeVoice, streaming = streamingVoice,
         yieldOutput = { speech.stop(notify = false) },
+        forceStopOutput = { audio?.forceSilence() ?: false },
         onRecordingChanged = { owner, active ->
             if (owner == CaptureOwner.Pet) page.onPointerHold(active)
             speech.hold("capture", active)

@@ -40,6 +40,7 @@ class CaptureCoordinator(
     private val realtime: DesktopRealtimeCapture? = null,
     private val streaming: StreamingCapture? = null,
     private val yieldOutput: () -> Unit = {},
+    private val forceStopOutput: () -> Boolean = { false },
     private val yieldExecutor: Executor = Executors.newCachedThreadPool { Thread(it,"capture-yield").apply { isDaemon=true } },
     private val onRecordingChanged: (CaptureOwner, Boolean) -> Unit = { _, _ -> }
 ) : AutoCloseable {
@@ -160,10 +161,9 @@ class CaptureCoordinator(
                 deviceEvent(created,"device.requested",JSONObject().put("source",source.name).put("purpose",purpose.name))
                 owner.captures[created.id] = created
                 occupied = created
-                if (source != CaptureSource.HostMicrophone) {
-                    created.state = CaptureState.Recording
-                    reportRecording(created)
-                } else open(created)
+                if (source != CaptureSource.HostMicrophone) created.state = CaptureState.Recording
+                reportRecording(created)
+                if (source == CaptureSource.HostMicrophone) open(created)
             }
             "Discard" -> {
                 if (capture == null) {
@@ -287,7 +287,7 @@ class CaptureCoordinator(
 
     private fun reportRecording(capture: Capture?) {
         if (capture == null) return
-        val active = capture.state == CaptureState.Recording && capture.decision is CaptureDecision.Undecided
+        val active = capture.state in setOf(CaptureState.Opening, CaptureState.Recording, CaptureState.Finalizing)
         if (capture.reportedRecording == active) return
         capture.reportedRecording = active
         onRecordingChanged(capture.owner.kind, active)
@@ -404,25 +404,41 @@ class CaptureCoordinator(
         }
     }
     /**
-     * Stops the loudspeaker on its own executor before the microphone opens. At most [YIELD_MS]:
-     * a completed stop at the deadline is accepted, a stop that is still running afterwards is
-     * abandoned so the capture fails without ever opening the microphone.
+     * Stops the loudspeaker on its own executor before the microphone opens. A stop that is still
+     * running after [YIELD_MS] is followed by one bounded force that ends the playback process
+     * handle; only a confirmed exit lets the microphone open.
      */
     private fun stopOutput(capture: Capture): String? {
         val task = FutureTask<Unit> { yieldOutput() }
         synchronized(this) { capture.yieldRunning = true }
-        try { yieldExecutor.execute(task) } catch (_: Throwable) { return "SpeakerBusy" }
+        try { yieldExecutor.execute(task) } catch (_: Throwable) { return forcedStop() }
         val start = clock()
         while (true) {
-            if (task.isDone) return try { task.get(); null } catch (_: Exception) { "SpeakerBusy" }
+            if (task.isDone) {
+                return try { task.get(); null } catch (_: Exception) { forcedStop() }
+            }
             val elapsed = clock() - start
-            if (elapsed >= YIELD_MS) { task.cancel(true); return "SpeakerBusy" }
+            if (elapsed >= YIELD_MS) { task.cancel(true); return forcedStop() }
             try { task.get((YIELD_MS - elapsed).coerceAtMost(25L), TimeUnit.MILLISECONDS) }
             catch (_: java.util.concurrent.TimeoutException) { continue }
-            catch (_: java.util.concurrent.CancellationException) { return "SpeakerBusy" }
-            catch (_: java.util.concurrent.ExecutionException) { return "SpeakerBusy" }
-            catch (_: InterruptedException) { Thread.currentThread().interrupt(); task.cancel(true); return "SpeakerBusy" }
+            catch (_: java.util.concurrent.CancellationException) { return forcedStop() }
+            catch (_: java.util.concurrent.ExecutionException) { return forcedStop() }
+            catch (_: InterruptedException) { Thread.currentThread().interrupt(); task.cancel(true); return forcedStop() }
             return null
+        }
+    }
+
+    private fun forcedStop(): String? {
+        val task = FutureTask<Boolean> { forceStopOutput() }
+        return try {
+            yieldExecutor.execute(task)
+            if (task.get(FORCE_MS, TimeUnit.MILLISECONDS)) null else "SpeakerBusy"
+        } catch (_: java.util.concurrent.TimeoutException) {
+            task.cancel(true); "SpeakerBusy"
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt(); task.cancel(true); "SpeakerBusy"
+        } catch (_: Throwable) {
+            "SpeakerBusy"
         }
     }
     private fun release(capture: Capture) {
@@ -514,6 +530,8 @@ class CaptureCoordinator(
         const val RECEIPT_MS = 30_000L
         /** How long the speaker may still be stopping before opening the microphone. */
         const val YIELD_MS = 3_000L
+        /** How long a forced speaker stop may take to confirm the playback process exit. */
+        const val FORCE_MS = 1_500L
         /** How long an Opening capture keeps its device reservation while it has no microphone yet. */
         const val RESERVATION_MS = 5_000L
         /**
