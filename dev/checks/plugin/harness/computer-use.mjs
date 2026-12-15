@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
 
 const labels = {
@@ -47,4 +48,49 @@ assert.deepEqual([...covered].sort(), Object.keys(labels).sort());
 assert.match(location('CU13'), /desktop-session\.md:\d+ \[CU13\]/);
 assert.throws(() => machine.verifyTrace([...afterConsent, step('CU13', 'Done')]),
   error => /CU13/.test(error.message) && /expected Stopped, observed "Done"/.test(error.message));
-console.log('PASS CU01–CU18 computer-use design covers consent, action loop, confirmations, verification and stop paths');
+const catalog = JSON.parse(await readFile(
+  new URL('../../../../plugin/standard/ui/resources/plugins/tool-catalog.json', import.meta.url), 'utf8'));
+const cua = catalog.find(item => item.id === 'mcp-cua');
+assert.ok(cua, 'catalog carries the computer-use plugin');
+assert.equal(cua.exclusiveGroup, 'computer-use');
+assert.equal(Object.hasOwn(cua, 'default'), false, 'installed computer use is not selected by default');
+assert.equal(cua.mcpServer.consentScope, 'pid');
+assert.deepEqual(cua.mcpServer.launch, {
+  type: 'stdio', file: '../Reduction-tools/cua-driver/bin/cua-driver.exe', arguments: ['mcp']
+});
+const expected = {
+  list_windows: ['read', true], get_window_state: ['read', false], zoom: ['read', false],
+  verify_state: ['read', false], set_window_frame: ['mutate', true], click: ['mutate', false],
+  double_click: ['mutate', false], right_click: ['mutate', false], drag: ['mutate', false],
+  type_text: ['mutate', false], press_key: ['mutate', false], hotkey: ['mutate', false],
+  set_value: ['mutate', true], scroll: ['mutate', false], move_cursor: ['mutate', true]
+};
+assert.deepEqual(cua.tools, Object.keys(expected));
+assert.deepEqual(cua.mcpServer.methods, Object.keys(expected));
+assert.deepEqual(Object.keys(cua.mcp), Object.keys(expected));
+const commitTools = new Set(['click', 'double_click', 'right_click', 'drag', 'press_key', 'hotkey']);
+for (const [name, [risk, idempotent]] of Object.entries(expected)) {
+  const item = cua.mcp[name];
+  assert.equal(item.risk, risk, name + ' risk');
+  assert.equal(item.idempotent, idempotent, name + ' idempotent');
+  assert.equal(item.method, name, name + ' method');
+  assert.ok(item.description.trim(), name + ' description');
+  assert.equal(item.mayCommit === true, commitTools.has(name), name + ' mayCommit');
+}
+const excluded = ['list_apps','launch_app','kill_app','bring_to_front','invoke_menu','debug_window_info',
+  'clipboard_read','clipboard_write','get_screen_size','get_desktop_state','get_cursor_position',
+  'set_agent_cursor_enabled','set_agent_cursor_motion','get_agent_cursor_state','set_agent_cursor_theme',
+  'set_agent_cursor_badge','check_permissions','health_report','get_config','set_config',
+  'get_accessibility_tree','page','get_browser_state','browser_prepare','browser_navigate',
+  'browser_motion_policy','browser_click','browser_type','browser_select','browser_dialog',
+  'browser_set_input_files','browser_download','browser_pointer','start_recording','stop_recording',
+  'get_recording_state','replay_trajectory','install_ffmpeg','start_session','get_session',
+  'list_sessions','end_session','get_guide','run_steps','run_script','check_for_update',
+  'install_extension','parse_visual_regions'];
+assert.equal(excluded.length, 48);
+for (const name of excluded) {
+  assert.equal(cua.tools.includes(name), false, name + ' must not be offered');
+  assert.equal(Object.hasOwn(cua.mcp, name), false, name + ' must not be declared');
+  assert.equal(cua.mcpServer.methods.includes(name), false, name + ' must not be reachable');
+}
+console.log('PASS CU01–CU18 computer-use design covers consent, action loop, confirmations, verification and stop paths; catalog exposes 15 of 63 tools and excludes 48');

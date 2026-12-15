@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +81,36 @@ class McpInstallTest {
         assertTrue(xhs.getBoolean("enabled"))
         trace += "I02=Installed"
         println("INSTALL_TRACE " + trace.joinToString(" "))
+    }
+
+    @Test fun installedComputerUseIsNotSelectedUntilTheUserClicksIt() {
+        val root = temporary.newFolder()
+        val home = File(root, "install").apply { mkdirs() }
+        val accounts = File(root, "accounts").apply { mkdirs() }
+        val draft = File(root, "draft").apply { mkdirs() }
+        val node = File(root, "node/node.exe").apply { parentFile.mkdirs(); writeText("fixture") }
+        File(home, "mcp.mjs").writeText("fixture")
+        File(home, "node_modules/@modelcontextprotocol/sdk/package.json").apply { parentFile.mkdirs(); writeText("{}") }
+        File(root, "Reduction-tools/cua-driver/bin/cua-driver.exe").apply {
+            parentFile.mkdirs(); writeText("fixture"); setExecutable(true)
+        }
+        val desktop = DesktopMcp(home = home, accountRoot = accounts, node = node, draft = draft)
+        fun row(plugins: ToolPlugins) = plugins.settings(JSONObject()).getJSONArray("plugins").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "mcp-cua" }
+        }
+        val plugins = ToolPlugins(root, desktop)
+        val data = File(root, "data").apply { mkdirs() }
+        plugins.bindLibrary(LibrarySettings(PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))))
+        val before = row(plugins)
+        assertTrue(before.getBoolean("installed"))
+        assertFalse("installed computer use waits for the user to select it", before.getBoolean("enabled"))
+        assertFalse(plugins.permits("list_windows"))
+        plugins.settings(JSONObject().put("id", "mcp-cua").put("enabled", true))
+        assertTrue(row(plugins).getBoolean("enabled"))
+        assertTrue(plugins.permits("list_windows"))
+        assertEquals("computer-use", plugins.settings(JSONObject()).getJSONArray("plugins").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "mcp-cua" }.getString("exclusiveGroup")
+        })
     }
 
     @Test fun missingNodeNamesTheOfficialDownloadWithoutTryingWsl() {
