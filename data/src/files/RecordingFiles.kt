@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-/** Allocate once per capture. The device journal and the transfer queue can keep separate copies. */
+/** Allocate once per capture so each stored recording has a unique name. */
 object RecordingFiles {
     class Recording internal constructor(val at: Long, val kind: String, internal val stem: String)
 

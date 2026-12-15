@@ -283,7 +283,10 @@ class Desktop(
         { microphone.openCapture(microphones?.captureInput()) }
     }, ::acceptCapture, realtime = realtimeVoice, streaming = streamingVoice,
         yieldOutput = { speech.stop(notify = false) },
-        onRecordingChanged = { owner, active -> if (owner == CaptureOwner.Pet) page.onPointerHold(active) }) }
+        onRecordingChanged = { owner, active ->
+            if (owner == CaptureOwner.Pet) page.onPointerHold(active)
+            speech.hold("capture", active)
+        }) }
     private val cues = SpokenCues(
         settingsRepository = voiceSettings,
         synthesizer = synthesizer,
@@ -704,9 +707,7 @@ class Desktop(
             if (!petListening) petSays(summary, replyId = playbackId, detailId = detailId, cards = cards)
         }
         conversation.onWorkspaceDelivery = { id, text ->
-            if (!petListening) {
-                speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
-            }
+            speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
         }
     }
 

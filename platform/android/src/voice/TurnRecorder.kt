@@ -20,9 +20,7 @@ import java.util.concurrent.TimeUnit
 class TurnRecorder(
     private val capture: PcmInput,
     private val voice: VoiceDetector,
-    private val endWordSpotter: KeywordSpotterModel,
-    /** Given the audio of a turn in which no speech was found, so it can be checked what the microphone heard. */
-    private val keepUnheard: (wav: ByteArray, note: String) -> Unit = { _, _ -> }
+    private val endWordSpotter: KeywordSpotterModel
 ) {
     private class Turn(
         val onSpeechStart: () -> Unit,
@@ -185,7 +183,6 @@ class TurnRecorder(
                 turn.over = true
                 val note = "nobody spoke; loudest sample $loudest of 32768"
                 Logs.add("Turn: $note")
-                runCatching { keepUnheard(WavEncoder.pcm16ToWav(synchronized(pcm) { pcm.toByteArray() }), note) }
                 capture.requestStop()
                 turn.onTimeout()
             }

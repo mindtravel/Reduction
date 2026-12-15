@@ -23,7 +23,8 @@ class PushToTalkSession(
     private val keepRecording: (session: String, kind: String, wav: ByteArray, heard: String) -> Unit,
     private val emitter: EventSink,
     private val scope: CoroutineScope,
-    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
+    private val onActiveChange: (Boolean) -> Unit = {}
 ) {
     private class Take(val id: String, val captureEnded: () -> Unit, val diagnostics: VoiceDiagnostics) {
         var finishing = false
@@ -61,12 +62,14 @@ class PushToTalkSession(
         }
         val take = Take(id, captureEnded,observed)
         current = take
+        onActiveChange(true)
         val started = wavRecorder.startRecording(onFailure = { message ->
             scope.launch { captureFailed(take, message) }
         })
         if (!started) {
             observed.failed("wav_capture_start_failed",wavRecorder.resourceReleased() == true)
             current = null
+            onActiveChange(false)
             emitter.onError(id, "无法启动录音")
             return false
         }
@@ -79,6 +82,7 @@ class PushToTalkSession(
     private fun captureFailed(take: Take, message: String) {
         if (current !== take || take.finishing) return
         current = null
+        onActiveChange(false)
         if (wavRecorder.isRecording()) wavRecorder.cancelRecording()
         take.diagnostics.failed(message,wavRecorder.resourceReleased() == true)
         wavRecorder.capturedAudio()?.let(take.diagnostics::audio)
@@ -117,6 +121,7 @@ class PushToTalkSession(
     fun cancel() {
         val take = current
         current = null
+        if (take != null) onActiveChange(false)
         take?.diagnostics?.cancelRequested()
         wavRecorder.cancelRecording()
         wavRecorder.capturedAudio()?.let { take?.diagnostics?.audio(it) }
@@ -161,7 +166,12 @@ class PushToTalkSession(
             VoiceTrace.mark(id, "asrfailed")
             emitter.onAsrResult(id, false, t.message ?: "识别失败")
         } finally {
-            synchronized(this) { if (current === take) current = null }
+            synchronized(this) {
+                if (current === take) {
+                    current = null
+                    onActiveChange(false)
+                }
+            }
         }
     }
 

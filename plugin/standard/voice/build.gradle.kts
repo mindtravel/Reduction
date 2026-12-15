@@ -33,3 +33,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+tasks.test {
+    inputs.files(
+        rootProject.file("docs/plugin/harness/agent-company/superagent-conversation-delivery.md"),
+        rootProject.file("dev/checks/plugin/standard/voice/task-result-speech.mjs")
+    )
+}
