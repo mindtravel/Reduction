@@ -169,6 +169,7 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/skill/src/jvm/PromptSources.kt` | B | prompt lookup key. |
 | `plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt` | B | wire or stored name exercised by fixtures. |
 | `plugin/skill/test/kotlin/harness/prompts/PromptSourcesConfigureTest.kt` | A | Migration or policy reader; the old names are the input it must recognise and convert. |
+| `plugin/standard/cards/ui/card-reading.js` | B | stored event name shared with the task plugin. |
 | `plugin/standard/cards/ui/cards.js` | B | stored URL fragment. |
 | `plugin/standard/cards/ui/source-storage.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/chat/src/history/WorkspaceDeliveryNaming.kt` | B | stored URL fragment; stored result id prefix. |
