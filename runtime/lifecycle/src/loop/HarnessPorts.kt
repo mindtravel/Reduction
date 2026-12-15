@@ -30,6 +30,10 @@ interface HarnessTools {
     fun prepare(calls: List<ToolCall>) = Unit
     fun presentation(call: ToolCall): ToolPresentation = ToolPresentation(call.name)
     fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult
+    /** Whether repeating this exact call is safe when its durable result was not recorded. */
+    fun repeatable(call: ToolCall): Boolean = false
+    /** Releases resources owned by this turn after the model loop stops. */
+    fun release() = Unit
 }
 
 /** A role supplies semantic policy, never a second inference loop or message history. */

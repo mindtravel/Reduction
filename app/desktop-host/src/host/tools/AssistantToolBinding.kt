@@ -12,9 +12,12 @@ internal enum class AssistantToolExposure { LOCAL, PAIRED_PHONE }
 /** One selection supplies declarations, membership checks and the guarded executors. */
 internal class AssistantToolBinding(
     val tools: List<ChatTool>,
-    private val packageVersions: List<Pair<String, String>>
+    private val packageVersions: List<Pair<String, String>>,
+    private val onRelease: () -> Unit = {}
 ) {
-    val registry by lazy { ToolRegistry(tools) }
+    val registry by lazy { ToolRegistry(tools, onRelease = onRelease) }
+
+    fun release() = onRelease()
 
     fun scope(owner: String, turn: String): String {
         val input = JSONArray(listOf(owner, turn, JSONArray(packageVersions.map { (id, epoch) ->

@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** Stores the identity and connection result the MCP service reports; one running attempt per connection. */
 internal class McpAccounts(
     private val command: (String, String, CancelSignal) -> JSONObject,
+    private val onInvalidate: (String) -> Unit = {},
     private val observe: (String, String) -> Unit = { _, _ -> }
 ) {
     private class Attempt(val id: String, val generation: Long) {
@@ -32,10 +33,13 @@ internal class McpAccounts(
     fun foreground() { interaction.set(System.nanoTime()) }
     fun generation(id: String) = synchronized(lock) { generations[id] ?: 0L }
     fun close() { synchronized(lock) { active.keys.toList() }.forEach(::invalidate) }
-    fun invalidate(id: String) { synchronized(lock) {
-        generations[id] = (generations[id] ?: 0L) + 1
-        active.remove(id)?.let { it.signal.cancel(); it.result.complete(report("cancelled")) }
-    } }
+    fun invalidate(id: String) {
+        synchronized(lock) {
+            generations[id] = (generations[id] ?: 0L) + 1
+            active.remove(id)?.let { it.signal.cancel(); it.result.complete(report("cancelled")) }
+        }
+        runCatching { onInvalidate(id) }
+    }
     fun status(id: String): JSONObject = synchronized(lock) { val attempt = active[id]
         JSONObject((stored[id] ?: report("unknown")).toString()).put("busy", attempt != null).put("waiting", attempt?.prompting == true) }
     fun action(id: String, action: String): JSONObject {

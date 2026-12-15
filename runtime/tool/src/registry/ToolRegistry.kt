@@ -36,7 +36,8 @@ class ToolRegistry(
     authorizer: CapabilityAuthorizer = CapabilityAuthorizer.ALLOW,
     confirmation: ConfirmationGate = ConfirmationGate.ALLOW,
     private val context: ToolContext? = null,
-    private val authority: WorkspaceToolAuthority? = null
+    private val authority: WorkspaceToolAuthority? = null,
+    private val onRelease: () -> Unit = {}
 ) : ToolCatalog {
     constructor(context: ToolContext, providers: List<ToolProvider>, authority: WorkspaceToolAuthority) :
         this(providers.flatMap { it.tools(context) }, declaration = { it }, context = context, authority = authority)
@@ -93,6 +94,8 @@ class ToolRegistry(
 
     override fun effect(name: String, arguments: JSONObject) =
         authority?.effect(name, arguments) ?: WorkspaceToolEffect.UNKNOWN
+
+    override fun release() = onRelease()
 
     override fun requireEnabled(name: String) {
         val context = context ?: return

@@ -25,7 +25,9 @@ data class CapabilityMetadata(
     val resources: Set<CapabilityResource> = emptySet(),
     val provider: CapabilityProvider = CapabilityProvider.PLUGIN,
     val timeoutMillis: Long? = null,
-    val keepsWholeResult: Boolean = false
+    val keepsWholeResult: Boolean = false,
+    /** A lost result may be retried because repeating this call is safe. */
+    val idempotent: Boolean = false
 )
 
 /** A tool's own declaration; a tool that never overrides it gets [CapabilityMetadata]'s defaults. */

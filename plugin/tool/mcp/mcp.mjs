@@ -1,6 +1,7 @@
 import {existsSync, readFileSync, unlinkSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {Worker} from 'node:worker_threads';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -115,13 +116,34 @@ async function close(session) {
   await session?.client?.close().catch(() => {}); await session?.session?.dispose?.();
 }
 function reply(value, code = 0) { process.stdout.write(JSON.stringify(value) + '\n'); process.exitCode = code; }
-async function query(request, config) {
+async function connectionFor(serverId, server, config, cache) {
+  const signature = JSON.stringify(server), existing = cache.get(serverId);
+  if (existing && existing.signature === signature) return existing.connected;
+  if (existing) await dropConnection(serverId, cache);
+  const connected = await connect(server, {home: config.home, config});
+  cache.set(serverId, {signature, connected});
+  return connected;
+}
+async function dropConnection(serverId, cache) {
+  const existing = cache.get(serverId);
+  if (!existing) return;
+  cache.delete(serverId);
+  await close(existing.connected);
+}
+async function closeAll(cache) {
+  for (const serverId of [...cache.keys()]) await dropConnection(serverId, cache).catch(() => {});
+}
+async function queryResult(request, config, cache) {
   const server = config.servers?.[request.server], events = [];
-  if (!server || !request.method || !server.methods?.includes(request.method)) return reply({ok: false, events: ['M03'], code: 'M03'}, 1);
-  let connected, failure = 'M04';
+  if (!server || !request.method || !server.methods?.includes(request.method))
+    return {code: 1, value: {ok: false, events: ['M03'], code: 'M03'}};
+  let failure = 'M04';
   try {
-    connected = await connect(server, {home: config.home, config});
-    if (!connected.available.some(tool => tool.name === request.method)) throw Error('missing tool');
+    const connected = await connectionFor(request.server, server, config, cache);
+    if (!connected.available.some(tool => tool.name === request.method)) {
+      await dropConnection(request.server, cache);
+      throw Error('missing tool');
+    }
     events.push('M01'); failure = 'M05';
     const modelArgs = {...(server.defaults?.[request.method] || {}), ...(request.arguments || {})}, args = {...modelArgs};
     for (const key of server.localArguments?.[request.method] || []) delete args[key];
@@ -134,23 +156,56 @@ async function query(request, config) {
     if (result.isError || (!text && pictures.length === 0)) throw Error('empty result');
     text = text.slice(0, 32000) + (text.length > 32000 ? '\n[内容已截断]' : '') + (output.textSuffix || '');
     events.push('M02');
-    return reply({ok: true, events, text, pictures});
+    return {code: 0, value: {ok: true, events, text, pictures}};
   } catch (error) {
-    if (error instanceof MissingKey) return reply({ok: false, events: [...events, 'M06'], code: 'M06'}, 1);
-    return reply({ok: false, events: [...events, failure], code: failure}, 1);
-  } finally { await close(connected); }
+    if (error instanceof MissingKey) return {code: 1, value: {ok: false, events: [...events, 'M06'], code: 'M06'}};
+    return {code: 1, value: {ok: false, events: [...events, failure], code: failure}};
+  }
+}
+async function query(request, config) {
+  const cache = new Map();
+  try { const result = await queryResult(request, config, cache); return reply(result.value, result.code); }
+  finally { await closeAll(cache); }
+}
+async function listResult(request, config, cache) {
+  const server = config.servers?.[request.server];
+  if (!server) return {code: 1, value: {ok: false, code: 'M03'}};
+  try {
+    const connected = await connectionFor(request.server, server, config, cache);
+    return {code: 0, value: {ok: true, tools: connected.available.map(({name, inputSchema, annotations}) =>
+      ({name, inputSchema, annotations: annotations || {}}))}};
+  } catch (error) {
+    return {code: 1, value: {ok: false, code: error instanceof MissingKey ? 'M06' : 'M04'}};
+  }
 }
 async function list(request, config) {
-  const server = config.servers?.[request.server];
-  if (!server) return reply({ok: false, code: 'M03'}, 1);
-  let connected;
-  try {
-    connected = await connect(server, {home: config.home, config});
-    return reply({ok: true, tools: connected.available.map(({name, inputSchema}) => ({name, inputSchema}))});
-  } catch (error) {
-    return reply({ok: false, code: error instanceof MissingKey ? 'M06' : 'M04'}, 1);
-  }
-  finally { await close(connected); }
+  const cache = new Map();
+  try { const result = await listResult(request, config, cache); return reply(result.value, result.code); }
+  finally { await closeAll(cache); }
+}
+async function sessionMain() {
+  const cache = new Map(), input = createInterface({input: process.stdin, crlfDelay: Infinity});
+  let queue = Promise.resolve();
+  input.on('line', line => {
+    queue = queue.then(async () => {
+      let document;
+      try { document = JSON.parse(line); } catch { process.stdout.write(JSON.stringify({ok: false, code: 'invalid_request'}) + '\n'); return; }
+      const request = document.request || {}, config = document.config || {}, id = document.id;
+      const send = (value, code = 0) => process.stdout.write(JSON.stringify({...value, ...(id === undefined ? {} : {id})}) + '\n');
+      try {
+        if (request.action === 'query') { const result = await queryResult(request, config, cache); send(result.value, result.code); }
+        else if (request.action === 'tools') { const result = await listResult(request, config, cache); send(result.value, result.code); }
+        else if (request.action === 'close') {
+          await closeAll(cache);
+          await new Promise(resolve => process.stdout.write(JSON.stringify({id, ok: true}) + '\n', resolve));
+          process.exit(0);
+        } else send({ok: false, code: 'invalid_request'}, 1);
+      } catch {
+        send({ok: false, code: request.action === 'query' ? 'M04' : 'invalid_request'}, 1);
+      }
+    }).catch(() => {});
+  });
+  input.on('close', () => { queue.finally(async () => { await closeAll(cache); process.exit(process.exitCode || 0); }); });
 }
 function accountReport(state) {
   const identity = ({ready: 'ready', completed: 'ready', required: 'required', cancelled: 'cancelled', changed: 'changed'})[state] || 'unknown';
@@ -246,6 +301,7 @@ async function account(request, config) {
   return reply(payload, failed ? 1 : 0);
 }
 async function main() {
+  if (process.argv.includes('--session')) return sessionMain();
   let document;
   try {
     const chunks = [];

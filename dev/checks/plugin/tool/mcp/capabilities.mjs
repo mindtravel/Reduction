@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+
+const root = new URL('../../../../../', import.meta.url);
+const document = new URL('docs/plugin/tool/mcp.md', root);
+const confirm = await readDocumentedMachine(document, {
+  section: '工具副作用与确认',
+  labels: {
+    C01: '声明为只读直接执行',
+    C02: '只读结果返回',
+    C03: '会修改或没有声明',
+    C04: '用户同意且工具、目标、授权未变',
+    C05: '修改结果返回',
+    C06: '用户拒绝',
+    C07: '过期或工具、目标、授权变化'
+  }
+});
+const connect = await readDocumentedMachine(document, {
+  section: '任务期间的连接',
+  labels: {
+    L01: '任务首次调用服务，启动连接进程',
+    L02: '同一任务再次调用复用连接',
+    L03: '任务结束或取消，进程树退出',
+    L04: '撤权或密钥变化，进程树退出',
+    L05: '无进展超时，收回并核实退出'
+  }
+});
+const receipt = await readDocumentedMachine(document, {
+  section: '回执丢失后的处理',
+  labels: {
+    R01: '持久回执仍在',
+    R02: '直接恢复原结果',
+    R03: '建立调用后未见持久回执',
+    R04: '声明幂等，重发同一调用',
+    R05: '重试返回结果',
+    R06: '声明不幂等，不重发并给出读回提示',
+    R07: '按读回状态继续'
+  }
+});
+const desktop = await readFile(new URL(
+  'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.DesktopMcpTest.xml', root), 'utf8');
+const sessions = await readFile(new URL(
+  'dev/checks/integration/superagent-runtime/build/test-results/test/TEST-com.mindtravel.reduction.checks.superagentruntime.SuperAgentNativeSessionsTest.xml', root), 'utf8');
+assert.match(desktop, /failures="0"/);
+assert.match(sessions, /failures="0"/);
+const all = desktop + '\n' + sessions;
+const traces = name => [...all.matchAll(/MCP_CAP_TRACE (\w+) (\w+) ([A-Za-z0-9= ]+)/g)]
+  .filter(match => match[1] === name)
+  .map(match => match[3].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
+const confirmed = traces('confirm');
+const connected = traces('connect');
+const recovered = traces('receipt');
+assert.equal(confirmed.length, 5, 'expected confirm scenario traces');
+assert.equal(connected.length, 4, 'expected connection scenario traces');
+assert.equal(recovered.length, 3, 'expected receipt scenario traces');
+confirm.machine.verifyCoverage(confirmed);
+connect.machine.verifyCoverage(connected);
+receipt.machine.verifyCoverage(recovered);
+assert.throws(() => confirm.machine.verifyTrace([{event: 'C03', state: 'Returned'}]), /C03/);
+assert.throws(() => connect.machine.verifyTrace([{event: 'L01', state: 'Closed'}]), /L01/);
+assert.throws(() => receipt.machine.verifyTrace([{event: 'R03', state: 'Confirmed'}]), /R03/);
+console.log('MCP capability state machines verified');
