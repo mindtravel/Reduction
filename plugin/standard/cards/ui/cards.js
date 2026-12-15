@@ -445,6 +445,7 @@ function enter(event) {
   render();
 }
 function startEditing() { if (pageMode.state === 'edit') render(); else enter(CARD_PAGE_EVENTS.startEdit); }
+let renderedKey = null;
 function render() {
   const mode = pageMode.state;
   if (!ui.cardPaneActive()) clearPointerContext();
@@ -457,8 +458,12 @@ function render() {
   const pane = ui.cardPaneActive();
   ui.els.cardPage.classList.toggle('hidden', !open_ || !pane);
   ui.els.cardsPage.classList.toggle('hidden', open_ || !pane);
-  document.getElementById('cardCrumbs').classList.toggle('hidden', !open_ || !pane);
-  if (open_) document.getElementById('cardCrumbs').scrollLeft = 1e6;
+  const crumbs = document.getElementById('cardCrumbs');
+  const crumbsHidden = !open_ || !pane;
+  if (crumbs.classList.contains('hidden') !== crumbsHidden) {
+    crumbs.classList.toggle('hidden', crumbsHidden);
+    if (!crumbsHidden) crumbs.scrollLeft = 1e6;
+  }
   const plan = state.cardName === PLAN_CARD && mode === 'read';
   const ledger = mode === 'read' && state.cardName === LEDGER_CARD && pane;
   const liveLedger = setLedgerView(ledger);
@@ -468,6 +473,12 @@ function render() {
   // A card the program writes can be read, copied and floated, not edited.
   const open = state.cards.find((card) => card.id === state.cardName) || {};
   const locked = open.locked === true;
+  const key = JSON.stringify([mode, state.cardName, open.label ?? open.name ?? '', locked, state.floatingCard,
+    cardPath(), state.cardExportFormats.map((route) => route.format).join(','),
+    source ? [sourceView?.info?.relative, sourceView?.info?.folder, Boolean(sourceView?.edit)] : null,
+    document.documentElement.classList.contains('desktop-client')]);
+  if (key === renderedKey) return;
+  renderedKey = key;
   setTitle(mode === 'new' ? '' : source ? sourceView.info.relative : state.cardName, mode === 'new' ? '新卡片' : '');
   ui.els.cardFloat.classList.toggle('hidden', source || mode === 'new' || state.cardName === LEDGER_CARD);
   document.getElementById('compareCards').hidden = source || mode === 'new';
@@ -1807,7 +1818,8 @@ export function onPanesChanged(layout) {
   }
   // Folding the split must not discard the card the reader was working on.
   if (layout === 'single' && isOpen()) {
-    ui.showPage('cards');
+    if (state.page === 'cards') render();
+    else ui.showPage('cards');
     return;
   }
   render();

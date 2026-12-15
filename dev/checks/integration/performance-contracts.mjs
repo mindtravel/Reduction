@@ -36,6 +36,7 @@ async function suiteInputs() {
     'dev/checks/plugin/standard/ui/phone-ui-performance.mjs',
     'dev/checks/plugin/standard/ui/performance-browser.mjs',
     'dev/checks/plugin/standard/ui/performance-probe.mjs',
+    'dev/checks/plugin/standard/ui/resize-panes-performance.mjs',
     'dev/checks/plugin/standard/ui/chat-resilience-contract.mjs',
     'dev/checks/plugin/standard/ui/chat-input-performance-contract.mjs',
     'dev/checks/support/browser/settings-fixture.mjs',
@@ -110,11 +111,14 @@ if (options.referenceLibrary) nativeArgs.push('--reference-library',options.refe
 if (options.jdk) nativeArgs.push('--java-home',options.jdk);
 if (options.strace) nativeArgs.push('--strace',options.strace);
 const native = await collect('native',process.env.PYTHON || (process.platform==='win32'?'python':'python3'),nativeArgs);
+const resizePanes = await collect('resize-panes',process.execPath,[
+  'dev/checks/plugin/standard/ui/resize-panes-performance.mjs',
+  '--output',path.join(options.output,'resize-panes')]);
 const storageControls = await collect('storage-controls',process.execPath,[
   'dev/checks/plugin/standard/ui/performance-browser.mjs','--storage-controls',
   '--output',path.join(options.output,'storage-controls'),'--cpu',String(options.cpu)],
   {control:true,reportFile:'storage-controls.json'});
-const cases = [browser,native].flatMap(result=>Array.isArray(result?.cases)?result.cases:[]);
+const cases = [browser,native,resizePanes].flatMap(result=>Array.isArray(result?.cases)?result.cases:[]);
 const referenceCases = [browser,native].flatMap(result=>Array.isArray(result?.referenceCases)?result.referenceCases:[]);
 const frozenReference = {...(browser?.reference || {}),frozen:true,sha256:referenceBefore.metadataSha256,
   metadataSha256:referenceBefore.metadataSha256,assetTreeSha256:referenceBefore.assetTreeSha256};
@@ -138,7 +142,7 @@ async function verifyStable(label, before, read) {
   catch (error) {artifactDrift.push({scope:label,error:String(error)});}
 }
 await verifyStable('frozen browser reference',referenceBefore,()=>readFrozenReference(options.reference,{expectedMetadataSha256:referenceBefore.metadataSha256}));
-await verifyStable('production JARs through final P12',productionBefore,()=>snapshotJarDirectory(options.library));
+await verifyStable('production JARs through final P13',productionBefore,()=>snapshotJarDirectory(options.library));
 if (nativeReferenceBefore) await verifyStable('frozen native reference',nativeReferenceBefore,()=>readFrozenNativeReference(options.referenceLibrary));
 if (browser?.reference?.assetTreeSha256 && browser.reference.assetTreeSha256!==referenceBefore.assetTreeSha256)
   artifactDrift.push({scope:'browser collector reference',error:'Collector did not use the validated asset tree'});

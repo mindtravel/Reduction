@@ -68,7 +68,6 @@ export function observeRenderedMessage(message, row) {
 }
 
 export function refreshRenderedDiagnostics() {
-  reportPage();
   for (const entry of pending.values()) schedule(entry);
 }
 

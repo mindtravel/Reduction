@@ -149,7 +149,7 @@ function checkCase(c,rows,references,referenceMeta){
  const rowStart=rows.length,referenceReaders=new Map();
  const attempt=(name,fn,context=()=>({}))=>{try{const result=fn();if(Array.isArray(result))rows.push(...result);else rows.push(result);}catch(e){rows.push({...invalidRow(c,name,e),...context()});}};
  attempt('caseSchema',()=>{
-  if(!object(c)||!COVERAGE.some(x=>x.id===c.id))fail('unknown or missing P1–P12 case ID');
+  if(!object(c)||!COVERAGE.some(x=>x.id===c.id))fail('unknown or missing P1–P13 case ID');
   if(!['browser','native'].includes(c.producer)||typeof c.name!=='string'||!c.name.trim()||!object(c.workload)||!object(c.metrics))fail('case producer/name/workload/metrics are required');
   for(const key of ['status','observationStatus','measurementStatus']){
    const reason=measurementStatusReason(c[key],'case '+key);
@@ -262,6 +262,25 @@ function checkCase(c,rows,references,referenceMeta){
    if(c.producer==='browser'){counter('syncBridgeCalls','=',0,{task:true});counter('flushCalls','=',0,{task:true});}
    else if(c.producer==='native')counter('fsyncCalls','=',0,{native:true,task:true});
    break;
+  case 'P13':
+   if(c.producer!=='browser')attempt('producerScope',()=>fail('P13 requires the browser producer'));
+   else if(c.facet==='toggle'){
+    counter('handlerCalls','<=',()=>finiteBound(B.P13.toggleHandlerCallsPerToggle*dimension(c,'toggles')),{formula:'2 * workload.toggles'});
+    counter('chatPageStateCalls','=',B.P13.chatPageStateCalls);
+    rule('layoutCount','count','max',false,'<=',()=>finiteBound(B.P13.toggleLayoutCountPerToggle*dimension(c,'toggles')+B.P13.toggleLayoutCountSlack),{formula:'2 * workload.toggles + 2',derived:true});
+    rule('maxTaskMs','ms','max',true,'<',B.P13.maxTaskMs,{formula:'max main-thread task < 80 ms'});
+    rule('longTaskMs','ms','max',true,'<=',B.P13.longTaskMs,{formula:'tasks >= 50 ms total <= 120 ms'});
+   } else if(c.facet==='resize'||c.facet==='resize-pdf'){
+    const perStep=c.facet==='resize-pdf'?B.P13.pdfResizeHandlerCallsPerStep:B.P13.resizeHandlerCallsPerStep;
+    counter('handlerCalls','<=',()=>finiteBound(perStep*dimension(c,'steps')),{formula:perStep+' * workload.steps'});
+    counter('viewportFitCalls','<=',()=>finiteBound(B.P13.viewportFitCallsPerStep*dimension(c,'steps')+B.P13.viewportFitCallsSlack),{formula:'workload.steps + 2'});
+    counter('chatPageStateCalls','=',B.P13.chatPageStateCalls);
+    if(c.facet==='resize'){
+     rule('maxTaskMs','ms','max',true,'<',B.P13.maxTaskMs,{formula:'max main-thread task < 80 ms'});
+     rule('longTaskMs','ms','max',true,'<=',B.P13.longTaskMs,{formula:'tasks >= 50 ms total <= 120 ms'});
+    }
+   } else attempt('episodeScope',()=>fail('P13 facet must identify resize, resize-pdf or toggle'));
+   break;
  }
  // Extra observations remain visible; invalid/unsupported extra values cannot quietly disappear.
  for(const key of Object.keys(c.metrics))if(!used.has(key)){
@@ -334,7 +353,7 @@ export function evaluatePerformance(input){
  const counts=rows.reduce((out,row)=>{out[row.status]=(out[row.status]??0)+1;return out;},{});
  const status=errors.length||coverage.some(c=>c.status!=='passed')||rows.some(r=>!['passed','observed'].includes(r.status))?'failed':'passed';
  return jsonSafe({schema:2,status,budgets:B,environment:envelope.environment??{},reference:envelope.reference??null,coverage,rows,counts,
-  summary:{requiredCases:12,coveredCases:coverage.filter(c=>c.measured).length,presentCases:coverage.filter(c=>c.missingFacets.length===0).length,passedCases:coverage.filter(c=>c.status==='passed').length,measuredScenarios:cases.length,failedRows:rows.filter(r=>!['passed','observed'].includes(r.status)).length},
+  summary:{requiredCases:13,coveredCases:coverage.filter(c=>c.measured).length,presentCases:coverage.filter(c=>c.missingFacets.length===0).length,passedCases:coverage.filter(c=>c.status==='passed').length,measuredScenarios:cases.length,failedRows:rows.filter(r=>!['passed','observed'].includes(r.status)).length},
   notes:['All limits are fixed before measurement; no automatic budget calibration or failure-discarding retries.',
    'Finite linear formulas apply to declared workload sizes; they do not prove an asymptotic bound beyond the measured range.',
    'Delta/ratio use a valid matching reference when present, otherwise the hard limit. Missing/invalid optional references have an explicit referenceReason. Reference budget violations do not fail current hard gates.',
@@ -346,10 +365,10 @@ const escape=v=>printable(v).replaceAll('|','\\|').replaceAll('\r',' ').replaceA
 export function formatJson(report){return JSON.stringify(report,null,2)+'\n';}
 export function formatMarkdown(report){
  const lines=['# Performance gate: '+report.status,'',
-  'Covered '+report.summary.coveredCases+'/12; passed '+report.summary.passedCases+'/12; failed rows '+report.summary.failedRows+'.','',
+  'Covered '+report.summary.coveredCases+'/13; passed '+report.summary.passedCases+'/13; failed rows '+report.summary.failedRows+'.','',
   '| P | Scenario / metric | actual | limit | reference | comparisonBase | delta | ratio | ratioReason | status |','|---|---|---:|---|---:|---|---:|---:|---|---|'];
  for(const r of report.rows)lines.push('| '+[r.id,r.scenario+' / '+r.metric,printable(r.actual)+' '+(r.unit??''),r.limit===null?'—':r.operator+' '+r.limit, r.reference===null?'—'+(r.referenceReason?' ('+r.referenceReason+')':''):r.reference,r.comparisonBase,r.delta,r.ratio,r.ratioReason,r.status+(r.reason?' — '+r.reason:'')].map(escape).join(' | ')+' |');
- lines.push('','## P1–P12 coverage','','| P | Required facets | Observed facets | Finite bound | Status |','|---|---|---|---|---|');
+ lines.push('','## P1–P13 coverage','','| P | Required facets | Observed facets | Finite bound | Status |','|---|---|---|---|---|');
  for(const c of report.coverage)lines.push('| '+[c.id,c.facets.join(', '),c.presentFacets.join(', '),c.bound,c.status].map(escape).join(' | ')+' |');
  lines.push('','## Declared finite workloads','','| P | Producer / scenario | Declared dimensions |','|---|---|---|');
  for(const c of report.coverage)for(const w of c.workloads)lines.push('| '+[c.id,w.producer+' / '+w.name,JSON.stringify(w.workload)].map(escape).join(' | ')+' |');
@@ -357,7 +376,7 @@ export function formatMarkdown(report){
  return lines.join('\n');
 }
 export function formatConsole(report){
- const lines=['Performance '+report.status+'; covered '+report.summary.coveredCases+'/12, passed '+report.summary.passedCases+'/12'];
+ const lines=['Performance '+report.status+'; covered '+report.summary.coveredCases+'/13, passed '+report.summary.passedCases+'/13'];
  for(const r of report.rows)lines.push('['+r.status.toUpperCase()+'] '+r.id+' '+r.scenario+' / '+r.metric+
   ' actual='+printable(r.actual)+' '+(r.unit??'')+' limit='+(r.limit===null?'—':r.operator+' '+r.limit)+
   ' reference='+printable(r.reference)+(r.referenceReason?' ['+r.referenceReason+']':'')+' comparisonBase='+printable(r.comparisonBase)+' delta='+printable(r.delta)+' ratio='+printable(r.ratio)+

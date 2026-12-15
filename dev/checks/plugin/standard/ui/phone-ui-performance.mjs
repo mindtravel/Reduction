@@ -14,7 +14,7 @@ import {documentCatalog} from '../../../../build/build-document-catalog.mjs';
 if(!process.argv.includes('--legacy-measure')) {
   const forwarded=process.argv.slice(2).filter(value=>value!=='--gate');
   const legacy=['--focused','--profile','--datasets','--current-only','--tag','--reference-label'];
-  if(forwarded.some(value=>legacy.includes(value)))throw Error('Legacy probe flags require explicit --legacy-measure; default invocation enforces all P1–P12 budgets.');
+  if(forwarded.some(value=>legacy.includes(value)))throw Error('Legacy probe flags require explicit --legacy-measure; default invocation enforces all P1–P13 budgets.');
   const {spawn}=await import('node:child_process');
   const executable=fileURLToPath(new URL('../../../integration/performance-contracts.mjs',import.meta.url));
   const exitCode=await new Promise((resolve,reject)=>{
@@ -179,7 +179,7 @@ const report={schema:1,mode:'legacy-measurement-only-not-a-P1-P12-verdict',tag,r
    focused,profiling,currentOnly:args.includes('--current-only'),quantiles:'nearest rank',startup:'Fresh isolated browser context, cache disabled, shared browser process',
   bridge:'Synchronous synthetic callbacks with no injected delay; native blocking is not represented.',
   input:{text:typingText,codeUnits:typingText.length,intervalMs:20},stream:{chunkCodeUnits:64,intervalMs:25,assistantBodyCodeUnits:10100,exactChunkCount:'Recorded in each stream phase'},
-  timing:'Explicit legacy measurement only; use the default command for complete P1–P12 assertions.',
+  timing:'Explicit legacy measurement only; use the default command for complete P1–P13 assertions.',
   limitations:['This probe does not execute on the HONOR handset','User triggering action is unknown','Desktop Chromium with synthetic Android UA and CPU throttling is not a device acceptance result','Bundled 151 assets may differ from unobserved on-device cached assets']},
  variants:variants.map(({name,hashes,assetTreeSha256})=>({name,hashes,assetTreeSha256})),runs:[],errors:[],externalRequests:[]};
 let browser;
