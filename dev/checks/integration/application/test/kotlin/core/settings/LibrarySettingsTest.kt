@@ -438,27 +438,26 @@ class LibrarySettingsTest {
         assertEquals(currentEncrypted, reopenedStore.transaction { meta("settings.device.v1") })
     }
 
-    @Test fun legacy151RetiredAndUnknownFieldsStillRejectWithoutReplacingTheRecord() {
+    @Test fun legacy151RetiredAndUnknownFieldsLoadWithoutReplacingTheRecord() {
         val store = testLibrary(temp.newFolder())
         val settings = LibrarySettings(store)
         val key = cipher()
         val saved = settings.load(key).copy(apiKey = "saved-secret", pcHost = "saved-host")
         settings.save(key, saved, settings.load(key))
-        val legacy = legacy151Device(saved).put("unrecognizedDeviceField", "must not be discarded")
+        val legacy = legacy151Device(saved).put("unrecognizedDeviceField", "must be ignored")
         val encrypted = key.seal(legacy.toString())
         store.transaction { setMeta("settings.device.v1", encrypted) }
         val before = store.snapshot()
         val portable = store.preferences()
-        assertThrows(IllegalArgumentException::class.java) { settings.load(key) }
-        var beforeCommitCalled = false
-        assertThrows(IllegalArgumentException::class.java) {
-            settings.save(key, saved.copy(pcHost = "replacement"), saved) { beforeCommitCalled = true }
-        }
-        assertFalse(beforeCommitCalled)
-        assertFalse(settings.importLegacy(key, saved.copy(pcHost = "fallback")))
+        val loaded = settings.load(key)
+        assertEquals(saved, loaded)
+        assertFalse(loaded.toJson().has("pcProject"))
+        assertFalse(loaded.toJson().has("unrecognizedDeviceField"))
         assertEquals(encrypted, store.transaction { meta("settings.device.v1") })
         assertEquals(before, store.snapshot())
         assertEquals(portable, store.preferences())
+        assertFalse(settings.importLegacy(key, saved.copy(pcHost = "fallback")))
+        assertEquals(encrypted, store.transaction { meta("settings.device.v1") })
     }
 
     // Beta 1.0.151/157 APK trace: AppSettings 131aef5ef18e92149fe6fd914d93166f7e6a639d5f20cd2fe0df419a9c4e6150;
