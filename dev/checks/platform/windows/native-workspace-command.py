@@ -108,6 +108,12 @@ class NativeWorkspaceContract(unittest.TestCase):
         icacls = Path(os.environ["SystemRoot"], "System32/icacls.exe")
         return subprocess.check_output([icacls, str(path)], text=True)
 
+    def integrity_label(self, path):
+        for line in self.acl(path).splitlines():
+            if "Mandatory Label" in line:
+                return line.strip()
+        return ""
+
     def reconcile(self, roots, private=None):
         request = {"op": "reconcile", "stateRoot": str(self.state),
                    "roots": roots, "privatePaths": private or []}
@@ -149,9 +155,9 @@ class NativeWorkspaceContract(unittest.TestCase):
 
     def test_readonly_root_with_unreadable_child_does_not_block_registration(self):
         original = self.protected_child()
-        roots = [{"path": str(self.readonly), "writable": False},
-                 {"path": str(self.workspace), "writable": True},
-                 {"path": str(self.work), "writable": True}]
+        roots = [{"path": str(self.readonly), "access": "read"},
+                 {"path": str(self.workspace), "access": "write"},
+                 {"path": str(self.work), "access": "write"}]
         self.reconcile(roots)
         manifest = json.loads((self.state / "grants.json").read_text(encoding="utf-8"))
         self.assertIn(str(self.workspace), manifest["verified"], "windows-workspace-sandbox.md WW01")
@@ -168,9 +174,9 @@ class NativeWorkspaceContract(unittest.TestCase):
         project.mkdir()
         draft = self.work / "ticket-1"
         draft.mkdir()
-        roots = [{"path": str(self.readonly), "writable": False},
-                 {"path": str(project), "writable": True},
-                 {"path": str(self.work), "writable": True, "protectGit": True}]
+        roots = [{"path": str(self.readonly), "access": "read"},
+                 {"path": str(project), "access": "write"},
+                 {"path": str(self.work), "access": "write", "protectGit": True}]
         self.reconcile(roots)
         self.reconcile(roots)  # Fresh helper reopens the persisted grants.
         self.work = draft
@@ -189,14 +195,19 @@ class NativeWorkspaceContract(unittest.TestCase):
         child.mkdir()
         note = child / "note"
         note.write_bytes(b"baseline")
-        roots = [{"path": str(self.workspace), "writable": True},
-                 {"path": str(self.work), "writable": True},
-                 {"path": str(child), "writable": False}]
+        roots = [{"path": str(self.workspace), "access": "write"},
+                 {"path": str(self.work), "access": "write"},
+                 {"path": str(child), "access": "read"}]
         self.reconcile(roots)
         self.shell("printf ok > own")
         self.assertNotEqual(0, self.execute("printf leaked > reference/note")[0])
         self.assertEqual(b"baseline", note.read_bytes())
+        child_label = self.integrity_label(child)
+        self.assertIn("Medium Mandatory Level", child_label, "WD06")
+        self.assertNotIn("(I)", child_label, "WD06 explicit Medium label")
         self.reconcile(roots[:2])
+        self.assertIn("Low Mandatory Level", self.integrity_label(child), "WD07 inherited Low label")
+        self.assertIn("(I)", self.integrity_label(child), "WD07 restores inheritance")
         self.shell("printf changed > reference/note")
         self.assertEqual(b"changed", note.read_bytes())
         self.reconcile(roots)
@@ -214,23 +225,30 @@ class NativeWorkspaceContract(unittest.TestCase):
             raise ctypes.WinError(ctypes.get_last_error())
         notification = ctypes.c_void_p(handle)
         self.addCleanup(kernel.FindCloseChangeNotification, notification)
-        roots = [{"path": str(self.workspace), "writable": True}]
+        roots = [{"path": str(self.workspace), "access": "write"}]
         self.reconcile(roots)
         self.assertEqual(0, kernel.WaitForSingleObject(notification, 2000), "WW01 no ACL change")
-        self.assertTrue(kernel.FindNextChangeNotification(notification))
+        # The first registration writes both the ACL and the Low label; drain its notifications.
+        while True:
+            self.assertTrue(kernel.FindNextChangeNotification(notification))
+            if kernel.WaitForSingleObject(notification, 100) == 258:
+                break
         self.reconcile(roots)
         self.assertEqual(258, kernel.WaitForSingleObject(notification, 200),
                          "windows-workspace-sandbox.md WW06: repeated grant rewrote the ACL")
         self.assertIn(self.sid_for(self.workspace), self.acl(self.workspace))
+        self.assertIn("Low Mandatory Level", self.acl(self.workspace))
 
     def test_reconcile_registers_and_revokes_without_a_command(self):
         sid = self.sid_for(self.workspace)
-        self.reconcile([{"path": str(self.workspace), "writable": True},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "write"},
+                        {"path": str(self.work), "access": "write"}])
         self.assertIn(sid, self.acl(self.workspace))
+        self.assertIn("Low Mandatory Level", self.acl(self.workspace))
         self.shell('printf one > "' + str(self.workspace / "one.txt").replace("\\", "/") + '"')
         self.reconcile([])
         self.assertNotIn(sid, self.acl(self.workspace))
+        self.assertNotIn("Low Mandatory Level", self.acl(self.workspace))
         self.assertEqual("one", (self.workspace / "one.txt").read_text(encoding="utf-8"))
         self.assertEqual([], json.loads((self.state / "grants.json").read_text(encoding="utf-8"))["roots"])
 
@@ -239,7 +257,7 @@ class NativeWorkspaceContract(unittest.TestCase):
         other = self.work / "ticket-b"
         draft.mkdir()
         other.mkdir()
-        roots = [{"path": str(self.work), "writable": True}]
+        roots = [{"path": str(self.work), "access": "write"}]
         self.reconcile(roots)
         def write(path, relative):
             return self.execute("printf ok > " + relative, cwd=path, writable=[str(path)],
@@ -256,8 +274,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertFalse((draft / "again").exists())
 
     def test_readonly_workspace_reads_but_does_not_write(self):
-        self.reconcile([{"path": str(self.workspace), "writable": False},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "read"},
+                        {"path": str(self.work), "access": "write"}])
         output = self.shell('cat "' + str(self.workspace / "alpha.txt").replace("\\", "/") + '"; '
                             'printf blocked > "' + str(self.workspace / "blocked.txt").replace("\\", "/") + '" 2>/dev/null && echo WROTE || echo DENIED; '
                             'printf work > "' + str(self.work / "ok.txt").replace("\\", "/") + '"')
@@ -267,8 +285,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual("work", (self.work / "ok.txt").read_text(encoding="utf-8"))
 
     def test_host_path_and_packaged_document_conversion(self):
-        self.reconcile([{"path": str(self.workspace), "writable": True},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "write"},
+                        {"path": str(self.work), "access": "write"}])
         tools = self.base / "host tools"
         tools.mkdir()
         shutil.copyfile(Path(os.environ["SystemRoot"], "System32/whoami.exe"), tools / "host-probe.exe")
@@ -284,8 +302,8 @@ class NativeWorkspaceContract(unittest.TestCase):
             self.assertFalse((tools / "fail").exists(), "WP03")
 
     def test_outside_read_is_allowed_and_outside_write_is_denied(self):
-        self.reconcile([{"path": str(self.workspace), "writable": True},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "write"},
+                        {"path": str(self.work), "access": "write"}])
         outside = self.base / "outside"
         outside.mkdir()
         (outside / "secret.txt").write_text("outside-secret", encoding="utf-8")
@@ -305,8 +323,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn(str(missing), receipt.get("path", ""))
 
     def test_multicommand_runs_each_child_to_completion(self):
-        self.reconcile([{"path": str(self.workspace), "writable": True},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "write"},
+                        {"path": str(self.work), "access": "write"}])
         output = self.shell("printf first; echo; printf second; echo; echo completed")
         self.assertIn("first", output)
         self.assertIn("second", output)
@@ -322,8 +340,8 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertEqual("invalid_request", json.loads(err.decode("utf-8", "replace").strip())["code"])
 
     def test_cancelled_command_tree_exits(self):
-        self.reconcile([{"path": str(self.workspace), "writable": True},
-                        {"path": str(self.work), "writable": True}])
+        self.reconcile([{"path": str(self.workspace), "access": "write"},
+                        {"path": str(self.work), "access": "write"}])
         marker = self.workspace / "started"
         code, out, err = self.execute(
             'printf started > "' + str(marker).replace("\\", "/") + '"; while :; do :; done',

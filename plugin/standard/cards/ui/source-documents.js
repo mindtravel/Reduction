@@ -32,5 +32,5 @@ export function sourceDocument(info) {
 /** @param {import('./document-reference.js').PaperReference} reference */
 export function workspacePaperDocument(reference) {
   return documentView({ name: reference.title, relative: reference.title, folder: null, format: 'pdf' },
-    signal => readWorkspacePaper(reference, signal), '无法预览交付的 PDF，请核对工单授权和校验值。');
+    signal => readWorkspacePaper(reference, signal), '无法预览交付的 PDF，请核对任务授权和校验值。');
 }

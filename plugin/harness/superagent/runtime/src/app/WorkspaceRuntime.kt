@@ -271,8 +271,8 @@ class WorkspaceRuntime private constructor(
         val payload=jsonText(ticketChange(change,value))
         val input=TicketInput(key("input",ticketId,"change",java.util.UUID.randomUUID().toString()),"ticket-change",at,text=payload)
         val (ticket,held)=store.atomic {
-            val current=requireNotNull(store.tickets.get(ticketId)) { "工单不存在" }
-            check(liveTicket(current)) { "工单已结束" }
+            val current=requireNotNull(store.tickets.get(ticketId)) { "任务不存在" }
+            check(liveTicket(current)) { "任务已结束" }
             current.inputs.add(input);current.updatedAt=at
             val held=waitsForPerson(current)
             if(!held)current.undelivered.add(input.id)

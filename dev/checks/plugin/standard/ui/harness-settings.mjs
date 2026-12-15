@@ -5,7 +5,7 @@ import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 
 const {machine}=await readDocumentedMachine(new URL('../../../../../docs/plugin/harness/codex-subscription.md',import.meta.url),
   {section:'设置里的同一份状态',labels:{CA01:'两角色选用订阅',CA02:'改变模型与工具配置',CA03:'清空覆盖',CA04:'配置读取失败',
-    CA05:'查看电脑派工与执行',CA06:'电脑模型更新',CA07:'电脑状态失效'}});
+    CA05:'查看电脑分配任务与执行',CA06:'电脑模型更新',CA07:'电脑状态失效'}});
 const preview=await openPreview();
 try {
   const page=await preview.newPage({viewport:{width:840,height:850}});
@@ -208,7 +208,7 @@ try {
   await phone.click('[data-model-role="assistant"] summary');
   await phone.click('[data-model-role="worker"] summary');
   const remote=phone.locator('[data-paired-task]');
-  assert.match(await remote.nth(0).innerText(),/电脑派工.*demo-assistant.*图片/);
+  assert.match(await remote.nth(0).innerText(),/电脑分配任务.*demo-assistant.*图片/);
   assert.match(await remote.nth(1).innerText(),/电脑执行.*demo-worker.*工具调用/);
   await phone.fill('#assistantModel','unchanged-draft');
   await phone.evaluate(()=>{window.remote='new';window.Native.onPcTaskModelsChanged();});

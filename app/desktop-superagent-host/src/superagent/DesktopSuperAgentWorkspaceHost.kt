@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentChild
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentExecutionDirectories
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShellJobs
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
+import com.mindtravel.reduction.app.desktopsuperagent.work.ticketDeliveryLayout
 
 
 import com.mindtravel.reduction.runtime.platform.executionFile
@@ -73,6 +74,7 @@ class DesktopSuperAgentWorkspaceHost(
         binding, storage.repository::current, storage.toolFactory, authority.grants, storage.originals, execution.protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, tools.orchestration, diagnostics.span,
         storage.cardId, storage.cardLibrary, authority.ticketGrant, ticketWorkspaces = authority.ticketWorkspaces,
+        deliveryLayout = { names, draft -> ticketDeliveryLayout(names, settings(), platform::localPath, draft) },
     )
     private val platform get() = execution.platform
     private val io get() = execution.io
@@ -178,12 +180,12 @@ class DesktopSuperAgentWorkspaceHost(
                 platform.shellPath(it)
             }
             val primary = authority.ticketWorkspaces(ticket).firstOrNull().orEmpty()
-            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录（真实路径）","This ticket's draft directory (real path)"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个任务的草稿目录（真实路径）","This ticket's draft directory (real path)"),"executor")
             val input = receipts.inputDirectory(runtime, workerSessionId(ticket.id))
-            variables+=PromptVariable("DSH_SUPERAGENT_INPUT",platform.shellPath(input.path),Localized("这个工单的只读附件目录（真实路径）","This ticket's read-only attachments directory (real path)"),"executor")
-            variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
-            variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("工单 id","The ticket id"),"executor")
-            variables+=PromptVariable("DSH_SUPERAGENT_WORKSPACE",primary.ifEmpty{"none"},Localized("工单的主工作区名，也是成品卡片的默认一级目录；none 表示这张工单没有主工作区","The ticket's primary workspace name, also the default top folder for delivered cards; none means this ticket has no primary workspace"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_INPUT",platform.shellPath(input.path),Localized("这个任务的只读附件目录（真实路径）","This ticket's read-only attachments directory (real path)"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("任务的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("任务 id","The ticket id"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_WORKSPACE",primary.ifEmpty{"none"},Localized("任务的主工作区名，也是成品卡片的默认一级目录；none 表示这个任务没有主工作区","The ticket's primary workspace name, also the default top folder for delivered cards; none means this ticket has no primary workspace"),"executor")
         }
         variables+=PromptVariable("DSH_SUPERAGENT_BLOCKED_COMMANDS",config.executor.blockedCommands.joinToString(" "),
             Localized("这个执行环境禁止调用的命令，以空格分隔；不要运行它们","Commands blocked in this execution environment, separated by spaces; never run them"),"executor")

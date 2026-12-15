@@ -1,7 +1,7 @@
 import { renderText } from './js/rendering/text.js';
 
 const labels = {
-  working:'已派工', 'working/queued':'等待执行器', idle:'等待后续', interrupted:'执行器已中断',
+  working:'已分配', 'working/queued':'等待执行器', idle:'等待后续', interrupted:'执行器已中断',
   'person/review':'待查看', 'person/blocked':'需要补充', 'person/failed':'执行遇到问题',
   'person/answer':'等待答复', 'person/delivery':'输入尚未送达', ready:'已完成', completed:'已完成', merged:'已合并',
   dropped:'已结束', cancelled:'已停止', stopped:'已停止'
@@ -68,7 +68,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
     const item=node('article',undefined,'chief-space');
     item.dataset.nativeTicket=ticket.ticket_id;
     const header=node('div',undefined,'chief-row-name');
-    const status=ticket.ended && ticket.worker?.running ? '工单已结束，执行器正在退出' :
+    const status=ticket.ended && ticket.worker?.running ? '任务已结束，执行器正在退出' :
       ticket.state==='working' && ticket.worker?.turnStatus?.state==='failed' ? '执行器发生错误' :
       labels[ticket.state] || ticket.state;
     header.append(node('strong',ticket.title),node('span',status,'chief-count'));
@@ -104,8 +104,8 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
     item.append(actions);target.append(item);
   }
   if(!tickets.length)target.append(node('p',desktop?
-    '暂无工单。可以在对话中点名这个文件夹并说明需求。':
-    '暂无工单。可以在对话中点名这个工作区并说明需求。'));
+    '暂无任务。可以在对话中点名这个文件夹并说明需求。':
+    '暂无任务。可以在对话中点名这个工作区并说明需求。'));
   const offset=Number(data.offset || 0);
   if(offset>0 || data.has_more){
     const navigation=node('div',undefined,'chief-pager');

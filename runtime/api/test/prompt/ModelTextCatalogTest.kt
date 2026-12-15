@@ -56,8 +56,7 @@ class ModelTextCatalogTest {
         val drafts = ModelText.entries().filter { it.status == ModelTextStatus.DRAFT }.map { it.id }.toSet()
 
         assertEquals(emptySet<String>(), referenced - ids)
-        assertEquals(setOf("harness/superagent-beta/tool/refusal/job_wait",
-            "harness/superagent-beta/tool/refusal/timeout", "tool/workspace_summary/too_long"), ids - referenced - drafts)
+        assertEquals(emptySet<String>(), ids - referenced - drafts)
         assertEquals(emptySet<String>(), referenced intersect drafts)
     }
 

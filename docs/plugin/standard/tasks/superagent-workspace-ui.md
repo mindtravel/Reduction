@@ -4,7 +4,7 @@
 
 关闭电脑端的任务页回到原来的卡片目录，焦点回到那一行的「管理」按钮。标题和面包屑只用文件夹名字和「任务」，不出现「工作区」。
 
-完成工单与执行器退出是两件事：已有 ended、但 worker.running 仍为 true 时显示「工单已结束，执行器正在退出」。执行器退出后按 Core state 显示完成或停止。已完成工单保留的旧执行器错误不改变完成事实；尚未结束的 working 工单遇到失败回执时显示执行错误。主会话、待评估需求与等待设备确认的消息分别显示，不转换成旧 orchestrator 的待验收数。
+完成工单与执行器退出是两件事：已有 ended、但 worker.running 仍为 true 时显示「任务已结束，执行器正在退出」。执行器退出后按 Core state 显示完成或停止。已完成工单保留的旧执行器错误不改变完成事实；尚未结束的 working 工单遇到失败回执时显示执行错误。主会话、待评估需求与等待设备确认的消息分别显示，不转换成旧 orchestrator 的待验收数。
 
 ## 桌面旧任务面板的审计
 
@@ -57,7 +57,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     state "等待配置" as Waiting
-    state "已派工" as Working
+    state "已分配" as Working
     state "完成" as Completed
     state "执行器退出中" as Exiting
     state "已停止" as Stopped

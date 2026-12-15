@@ -41,6 +41,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.BoundWorkspaceHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostAuthority
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostDiagnostics
@@ -51,6 +52,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceHostTo
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -90,9 +92,11 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Report
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketEnd
 import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
 import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.EvalConfig
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
@@ -235,7 +239,15 @@ class DesktopSuperAgentWorkspaceHostTest {
             )
         }
         val directoryFor: (String)->File = if(beta) { { File(state,"superagent-beta") } } else { { id -> File(File(state,"superagent-workspaces"),id) } }
-        val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io,directoryFor)
+        var databaseWrapper: ((SqliteDatabase)->SqliteDatabase)? = null
+        private fun hostForManager(): BoundWorkspaceHost {
+            val built = host().also { openedHost = it }
+            val wrap = databaseWrapper ?: return built
+            return object : BoundWorkspaceHost by built {
+                override fun openDatabase(file: File) = wrap(built.openDatabase(file))
+            }
+        }
+        val manager=DesktopWorkspaces(state,{hostForManager()},{initial},io,directoryFor)
         fun open()=manager.runtime(workspaceRef).get(10,TimeUnit.SECONDS)
         fun submit(runtime:WorkspaceRuntime,reference:AssistantMessageRef=this.reference,brief:String=REQUEST_BRIEF)=
             runtime.receiveFromSource { receive ->
@@ -655,6 +667,82 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertThrows(ExecutionException::class.java){h.manager.read(h.workspaceRef,"x".repeat(1025)).get(5,TimeUnit.SECONDS)}
         }
     }
+    @Test fun panelPageReadsOnlyPageTicketsWhilePreservingTotalsPagingSearchAndResultCards() {
+        val telemetry = QueryTelemetry()
+        Fixture("panel-page").use { h ->
+            h.databaseWrapper = telemetry::wrap
+            val runtime = h.open()
+            h.worker(runtime)
+            val active = runtime.command { runtime.store.tickets.get("ticket")!! }.get(5, TimeUnit.SECONDS)
+            val cardId = "card-result"
+            runtime.command {
+                val ticket = runtime.store.tickets.get("ticket")!!
+                val report = Report("ready", "Ready result", ticket.createdAt)
+                ticket.assignments.single().report = report
+                runtime.store.tickets.save(ticket)
+                runtime.store.set("report-deliverables:${ticket.id}:${report.at}", JSONArray().put(
+                    JSONObject().put("kind", "card").put("name", "Result card").put("cardId", cardId)))
+            }.get(5, TimeUnit.SECONDS)
+            var added = 0
+            val results = mutableListOf<JSONObject>()
+            for (ended in listOf(100, 10000)) {
+                runtime.command {
+                    runtime.store.atomic {
+                        while (added < ended) {
+                            runtime.store.tickets.save(active.copy(id = "ended-$added", title = "Ended $added",
+                                ended = TicketEnd("2026-12-01T00:00:01.000Z", "human", "stopped")))
+                            added++
+                        }
+                    }
+                }.get(5, TimeUnit.SECONDS)
+                telemetry.reset()
+                val started = System.nanoTime()
+                val page = h.manager.read(h.workspaceRef, null, 0L) { _, items ->
+                    mapOf(cardId to "Result card")
+                }.get(5, TimeUnit.SECONDS)
+                val elapsedNs = System.nanoTime() - started
+                val ticketStatements = telemetry.matching("FROM ticket")
+                val valueRows = ticketStatements.filter { it.rows >= 0 }.sumOf { it.rows }
+                val metric = JSONObject().put("ended", ended).put("elapsedNs", elapsedNs)
+                    .put("valueRows", valueRows).put("statementCount", ticketStatements.size)
+                    .put("statements", JSONArray(ticketStatements.map {
+                        JSONObject().put("sql", it.sql).put("rows", it.rows)
+                    }))
+                writeMetric("item4-panel-page-$ended", metric)
+                results.add(metric)
+                assertEquals(30, page.getJSONArray("tickets").length())
+                assertEquals(ended + 1, page.getInt("tickets_total"))
+                assertEquals(0L, page.getLong("offset"))
+                assertTrue(page.getBoolean("has_more"))
+                assertEquals("ended-${ended - 1}", page.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"))
+            }
+            assertEquals("page must decode only the page: $results", listOf(30, 30), results.map { it.getInt("valueRows") })
+            val second = h.manager.read(h.workspaceRef, null, 30L).get(5, TimeUnit.SECONDS)
+            assertEquals(30, second.getJSONArray("tickets").length())
+            assertEquals(30L, second.getLong("offset"))
+            assertEquals("ended-${10000 - 31}", second.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"))
+            assertTrue(second.getBoolean("has_more"))
+            assertEquals(10001, second.getInt("tickets_total"))
+            val beyond = h.manager.read(h.workspaceRef, null, 10050L).get(5, TimeUnit.SECONDS)
+            assertEquals(0, beyond.getJSONArray("tickets").length())
+            assertEquals(10050L, beyond.getLong("offset"))
+            assertFalse(beyond.getBoolean("has_more"))
+            assertEquals(10001, beyond.getInt("tickets_total"))
+            val atEnd = h.manager.read(h.workspaceRef, null, 10000L) { _, _ -> mapOf(cardId to "Result card") }.get(5, TimeUnit.SECONDS)
+            assertEquals(1, atEnd.getJSONArray("tickets").length())
+            assertEquals(active.id, atEnd.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"))
+            assertEquals(mapOf(cardId to "Result card"),
+                atEnd.getJSONArray("tickets").getJSONObject(0).getJSONObject("resultCards").let { o -> o.keys().asSequence().associateWith { o.getString(it) } })
+            val lastPage = h.manager.read(h.workspaceRef, null, 10000L).get(5, TimeUnit.SECONDS)
+            assertFalse(lastPage.getBoolean("has_more"))
+            val single = h.manager.read(h.workspaceRef, "ended-70").get(5, TimeUnit.SECONDS)
+            assertEquals(listOf("ended-70"), (0 until single.getJSONArray("tickets").length())
+                .map { single.getJSONArray("tickets").getJSONObject(it).getString("ticket_id") })
+            assertEquals(10001, single.getInt("tickets_total"))
+            assertFalse(single.has("offset"))
+        }
+    }
+
     @Test fun reportPagesReassembleTheOriginalAndPreserveOffsetsBeyondTheEnd() {
         Fixture().use { h->
             val runtime=h.open();h.worker(runtime)

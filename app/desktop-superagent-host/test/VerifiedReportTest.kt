@@ -18,10 +18,19 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 
 /** docs/plugin/harness/superagent-delivery.md, "说做完了，东西就得在": DV01-DV07. */
 class VerifiedReportTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    private fun workspace(name: String, folder: File, writable: Boolean = true) =
+        ReportDeliverables.Location.Workspace(name, WorkspaceAccess(folder.path,
+            if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, emptyList()))
+
+    private fun draft(folder: File, writable: Boolean = true) =
+        ReportDeliverables.Location.Draft(WorkspaceAccess(folder.path,
+            if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, emptyList()))
 
     private class Engine : HarnessTools {
         val received = mutableListOf<JSONObject>()
@@ -41,7 +50,7 @@ class VerifiedReportTest {
         val folder: File = temporary.newFolder()
         val draft: File = temporary.newFolder()
         val engine = Engine()
-        val tools = VerifiedReportTools(engine, ReportDeliverables({ WorkspaceAccess(folder.path, if (writable) WorkspacePermission.WRITE else WorkspacePermission.READ, emptyList()) }, draft, { name -> name.takeIf(cards::contains) }))
+        val tools = VerifiedReportTools(engine, ReportDeliverables({ workspace("工作区", folder, writable) }, draft, { name -> name.takeIf(cards::contains) }))
         fun report(state: String, vararg items: Pair<String, String>, declare: Boolean = true): HarnessToolResult {
             val arguments = JSONObject().put("state", state).put("summary", "做完了")
             if (declare) arguments.put("deliverables", JSONArray(items.map { JSONObject().put("kind", it.first).put("name", it.second) }))
@@ -85,7 +94,67 @@ class VerifiedReportTest {
     @Test fun dv04AReadOnlyWorkspaceCannotDeclareAFile() {
         val f = Fixture(writable = false)
         File(f.folder, "报告.md").writeText("已有的文件")
-        f.refused(f.report("ready", "file" to "报告.md"), "只读", "attachment")
+        f.refused(f.report("ready", "file" to "报告.md"), "工作区「工作区」只读", "attachment")
+    }
+
+    @Test fun theRefusalNamesTheWorkspaceItCheckedWithoutAnAbsolutePath() {
+        val f = Fixture()
+        val refused = f.report("ready", "file" to "报告.md")
+        assertFalse(refused.succeeded)
+        assertTrue(refused.text, "工作区「工作区」文件夹里没有这个文件" in refused.text)
+        assertFalse("the refusal must not expose the workspace path", f.folder.path in refused.text)
+    }
+
+    @Test fun anUnplacedTaskChecksItsDraftAsThePrimaryWorkspaceFolder() {
+        val folder = temporary.newFolder("unplaced-draft-root")
+        val draft = temporary.newFolder("unplaced-draft")
+        File(draft, "out.md").writeText("# draft work")
+        val engine = Engine()
+        val tools = VerifiedReportTools(engine, ReportDeliverables({ draft(draft) }, draft, { null }))
+        val call = ToolCall("call", "orchestrator_report", JSONObject().put("state", "ready")
+            .put("summary", "做完了").put("deliverables", JSONArray().put(JSONObject().put("kind", "file").put("name", "out.md"))).toString())
+        val result = tools.execute(call, "execution", "request")
+        assertTrue(result.text, result.succeeded)
+        assertTrue(engine.received.single().getString("summary").contains("文件：out.md（工作区文件夹，12 字节）"))
+        val missing = tools.execute(ToolCall("missing", "orchestrator_report", JSONObject().put("state", "ready")
+            .put("summary", "做完了").put("deliverables", JSONArray().put(JSONObject().put("kind", "file").put("name", "abs.md"))).toString()),
+            "execution-2", "request")
+        assertFalse(missing.succeeded)
+        assertTrue(missing.text, "任务草稿目录里没有这个文件" in missing.text)
+        assertFalse(folder.path in missing.text)
+    }
+
+    @Test fun anUnavailableNamedWorkspaceNeverFallsBackToTheDraft() {
+        val other = temporary.newFolder("available-other")
+        val draftFolder = temporary.newFolder("unavailable-draft")
+        File(other, "report.md").writeText("available bytes")
+        File(draftFolder, "report.md").writeText("draft bytes")
+        var place: ReportDeliverables.Location = ReportDeliverables.Location.Unavailable("实验室",
+            "任务的工作区「实验室」已不存在或未授权，无法核对交付物")
+        val engine = Engine()
+        val tools = VerifiedReportTools(engine, ReportDeliverables({ place }, draftFolder, { null }))
+        val call = ToolCall("call", "orchestrator_report", JSONObject().put("state", "ready")
+            .put("summary", "做完了").put("deliverables", JSONArray().put(JSONObject().put("kind", "file").put("name", "report.md"))).toString())
+        val refused = tools.execute(call, "execution", "request")
+        assertFalse(refused.succeeded)
+        assertTrue(refused.text, "任务的工作区「实验室」已不存在或未授权" in refused.text)
+        assertFalse(other.path in refused.text)
+        assertTrue("a refused report must not reach the engine", engine.received.isEmpty())
+        // Resolution is live for each report, so a rebind to the other workspace is used next.
+        place = workspace("实验室", other)
+        val accepted = tools.execute(call.copy(id = "call-2"), "execution-2", "request")
+        assertTrue(accepted.text, accepted.succeeded)
+        assertTrue(engine.received.single().getString("summary").contains("文件：report.md"))
+    }
+
+    @Test fun dv02ALinkThatLeavesTheWorkspaceAndAnEmptyFileAreRefused() {
+        val f = Fixture()
+        val outside = temporary.newFile("outside-secret.md").apply { writeText("outside bytes") }
+        Files.createSymbolicLink(File(f.folder, "link.md").toPath(), outside.toPath())
+        File(f.folder, "empty.md").writeText("")
+        f.refused(f.report("ready", "file" to "link.md"), "路径必须是工作区文件夹内的相对路径")
+        f.refused(f.report("ready", "file" to "empty.md"), "空的")
+        f.refused(f.report("ready", "file" to "../" + outside.name), "路径必须是工作区文件夹内的相对路径")
     }
 
     @Test fun dv05AnAttachmentIsVerifiedAndListedByNameAndSizeWithoutInliningIt() {
@@ -107,7 +176,7 @@ class VerifiedReportTest {
         val f = Fixture(writable = false)
         val bytes = ByteArray(3 * 1024 * 1024) { index -> (index * 31).toByte() }
         File(f.draft, "大文件.bin").writeBytes(bytes)
-        val verified = ReportDeliverables({ WorkspaceAccess(f.folder.path, WorkspacePermission.READ, emptyList()) }, f.draft,
+        val verified = ReportDeliverables({ workspace("工作区", f.folder, writable = false) }, f.draft,
             { null }).verify(JSONArray(listOf(JSONObject().put("kind", "attachment").put("name", "大文件.bin"))))
         assertEquals("大文件.bin", verified.single().name)
         assertEquals(bytes.size.toLong(), verified.single().size)

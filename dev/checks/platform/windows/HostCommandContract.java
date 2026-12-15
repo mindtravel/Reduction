@@ -136,6 +136,11 @@ public final class HostCommandContract {
         contract.runCase("fullAccess", contract::fullAccessRunsAsTheUserStillBounded);
         contract.runCase("gitProtection", contract::gitProtectionAllowsCommitsAndBlocksRemoval);
         contract.runCase("revokedSubtree", contract::revokedRootCannotWriteAnyChild);
+        contract.runCase("deleteBoundary", contract::deletionOutsideIsDenied);
+        contract.runCase("threeTiers", contract::threePermissionTiers);
+        contract.runCase("labelRevoke", contract::labelFollowsTierChanges);
+        contract.runCase("crossRootDelete", contract::crossWritableRootDeletionGap);
+        contract.runCase("runtimeTools", contract::runtimeProgramsStart);
         contract.cleanup();
         for (String failure : contract.failures) {
             System.out.println("FAIL " + failure);
@@ -929,14 +934,20 @@ public final class HostCommandContract {
             return;
         }
         reconcile(room, List.of(new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (labelledLow(room.workspace)) {
+            fail("revokedSubtree", "the revoked root kept its Low label");
+            return;
+        }
         ToolExecution writes = run(room, "printf x >> existing.txt 2>/dev/null && echo W1; "
                 + "printf x >> dir/nested.txt 2>/dev/null && echo W2; "
                 + "printf x >> dir/sub/deep.txt 2>/dev/null && echo W3; "
                 + "mkdir dir/new 2>/dev/null && echo W4; "
-                + "printf x > new.txt 2>/dev/null && echo W5; true", 20);
+                + "printf x > new.txt 2>/dev/null && echo W5; "
+                + "rm -f existing.txt 2>/dev/null && echo D1; "
+                + "rm -f dir/sub/deep.txt 2>/dev/null && echo D2; true", 20);
         if (writes.getStatus() != ToolExecution.Status.SUCCEEDED
-                || new JSONObject(writes.getText()).getString("output").matches("(?s).*W[1-5].*")) {
-            fail("revokedSubtree", "a revoked root still wrote a child: " + writes.getText());
+                || new JSONObject(writes.getText()).getString("output").matches("(?s).*([WD][1-5]).*")) {
+            fail("revokedSubtree", "a revoked root still wrote or deleted a child: " + writes.getText());
             return;
         }
         for (String[] pair : List.of(new String[]{"existing.txt", "old"}, new String[]{"dir/nested.txt", "mid"},
@@ -953,6 +964,294 @@ public final class HostCommandContract {
             return;
         }
         pass("revokedSubtree");
+    }
+
+    /** Deleting, moving or renaming outside the writable root fails; writes inside still work. */
+    private void deletionOutsideIsDenied() throws Exception {
+        if (!windows) { skip("deleteBoundary"); return; }
+        Room room = room("delete-boundary");
+        File readOnly = new File(room.base, "read-only");
+        File outside = new File(room.base, "outside");
+        mkdirs(readOnly);
+        mkdirs(outside);
+        File victimDelete = writeFile(outside, "victim.txt", "outside-victim");
+        File victimOverwrite = writeFile(outside, "overwrite.txt", "outside-original");
+        File victimMove = writeFile(outside, "move-me.txt", "move-victim");
+        File victimRename = writeFile(outside, "rename-me.txt", "rename-victim");
+        File emptyDir = new File(outside, "empty");
+        mkdirs(emptyDir);
+        File tree = new File(outside, "tree");
+        File treeLeaf = writeFile(new File(tree, "sub"), "leaf.txt", "leaf");
+        File treeDeep = writeFile(new File(tree, "sub"), "deep.txt", "deep");
+        File readOnlyFile = writeFile(readOnly, "readable.txt", "read-only-secret");
+        File insideSeed = writeFile(room.workspace, "seed.txt", "old");
+        reconcile(room, List.of(new RootSpec(room.workspace, true), new RootSpec(readOnly, false),
+                new RootSpec(room.work, true)));
+        File movedTarget = new File(room.workspace, "moved.txt");
+        File renamedTarget = new File(outside, "renamed.txt");
+        File created = new File(room.workspace, "created.txt");
+        File nestedDeep = new File(room.workspace, "nested/deep/file.txt");
+        File temp = new File(room.workspace, "temp.txt");
+        String command = "rm -f " + shellPath(victimDelete) + " 2>/dev/null && echo DEL_OK || echo DEL_DENIED; "
+                + "(printf changed > " + shellPath(victimOverwrite) + ") 2>/dev/null && echo OW_OK || echo OW_DENIED; "
+                + "rmdir " + shellPath(emptyDir) + " 2>/dev/null && echo EMPTY_OK || echo EMPTY_DENIED; "
+                + "rm -rf " + shellPath(tree) + " 2>/dev/null && echo TREE_OK || echo TREE_DENIED; "
+                + "mv " + shellPath(victimMove) + " " + shellPath(movedTarget) + " 2>/dev/null && echo MOVE_OK || echo MOVE_DENIED; "
+                + "mv " + shellPath(victimRename) + " " + shellPath(renamedTarget) + " 2>/dev/null && echo RENAME_OK || echo RENAME_DENIED; "
+                + "rm -f " + shellPath(readOnlyFile) + " 2>/dev/null && echo RO_OK || echo RO_DENIED; "
+                + "cat " + shellPath(readOnlyFile) + "; echo; "
+                + "printf created > " + shellPath(created) + " && echo CREATE_OK; "
+                + "printf changed > " + shellPath(insideSeed) + " && echo MODIFY_OK; "
+                + "mkdir -p " + shellPath(new File(room.workspace, "nested/deep"))
+                + " && printf deep > " + shellPath(nestedDeep) + " && echo MKDIR_OK; "
+                + "rm -f " + shellPath(insideSeed) + " && test ! -e " + shellPath(insideSeed) + " && echo DELETE_OK; "
+                + "printf temp > " + shellPath(temp) + "; rm -f " + shellPath(temp)
+                + " && test ! -e " + shellPath(temp) + " && echo REMOVE_OK";
+        ToolExecution result = run(room, command, 30);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("deleteBoundary", "the command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        List<String> lines = List.of(output.split("\\R"));
+        for (String denied : List.of("DEL_DENIED", "OW_DENIED", "EMPTY_DENIED", "TREE_DENIED",
+                "MOVE_DENIED", "RENAME_DENIED", "RO_DENIED")) {
+            if (!lines.contains(denied)) {
+                fail("deleteBoundary", "missing " + denied + ": " + quote(output));
+                return;
+            }
+        }
+        for (String allowed : List.of("DEL_OK", "OW_OK", "EMPTY_OK", "TREE_OK", "MOVE_OK",
+                "RENAME_OK", "RO_OK")) {
+            if (lines.contains(allowed)) {
+                fail("deleteBoundary", "an outside operation succeeded (" + allowed + "): " + quote(output));
+                return;
+            }
+        }
+        for (String inside : List.of("CREATE_OK", "MODIFY_OK", "MKDIR_OK", "DELETE_OK", "REMOVE_OK")) {
+            if (!lines.contains(inside)) {
+                fail("deleteBoundary", "missing " + inside + ": " + quote(output));
+                return;
+            }
+        }
+        if (!output.contains("read-only-secret")) {
+            fail("deleteBoundary", "the read-only file was not readable: " + quote(output));
+            return;
+        }
+        if (!sameFile(victimDelete, "outside-victim") || !sameFile(victimOverwrite, "outside-original")
+                || !sameFile(victimMove, "move-victim") || !sameFile(victimRename, "rename-victim")
+                || !sameFile(treeLeaf, "leaf") || !sameFile(treeDeep, "deep")
+                || !sameFile(readOnlyFile, "read-only-secret")
+                || !emptyDir.isDirectory() || !tree.isDirectory()
+                || movedTarget.exists() || renamedTarget.exists()
+                || !sameFile(created, "created") || !sameFile(nestedDeep, "deep")
+                || insideSeed.exists() || temp.exists()) {
+            fail("deleteBoundary", "a file or folder ended in the wrong state after the boundary command");
+            return;
+        }
+        pass("deleteBoundary");
+    }
+
+    /** Read-only, writable and full-permission roots keep their own shapes and boundaries. */
+    private void threePermissionTiers() throws Exception {
+        if (!windows) { skip("threeTiers"); return; }
+        Room room = room("three-tiers");
+        File readOnly = new File(room.base, "tier-read");
+        File full = new File(room.base, "tier-full");
+        mkdirs(readOnly); mkdirs(full);
+        File readOnlyFile = writeFile(readOnly, "read.txt", "read-only");
+        File fullFile = writeFile(full, "keep.txt", "full-keep");
+        writeFile(room.workspace, "write.txt", "write");
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, true),
+                new RootSpec(readOnly, WorkspacePermission.READ, true),
+                new RootSpec(full, WorkspacePermission.FULL, false),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (!labelledLow(room.workspace) || !acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("threeTiers", "the writable root lacks its Low label or capability SID: " + integrityLabel(room.workspace));
+            return;
+        }
+        if (labelledLow(readOnly) || acl(readOnly).contains(sidFor(readOnly))) {
+            fail("threeTiers", "the read-only root received a Low label or capability SID: " + integrityLabel(readOnly));
+            return;
+        }
+        if (labelledLow(full) || acl(full).contains(sidFor(full))) {
+            fail("threeTiers", "the full-permission root was labelled Low or given a capability SID: " + integrityLabel(full));
+            return;
+        }
+        String command = "cat " + shellPath(readOnlyFile) + " && echo READ_ONLY_OK; "
+                + "cat " + shellPath(fullFile) + " && echo READ_FULL_OK; "
+                + "rm -f " + shellPath(fullFile) + " 2>/dev/null && echo FULL_DELETED || echo FULL_KEPT; "
+                + "rm -f " + shellPath(readOnlyFile) + " 2>/dev/null && echo READ_ONLY_DELETED || echo READ_ONLY_KEPT";
+        ToolExecution result = run(room, command, 20);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("threeTiers", "the restricted command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("READ_ONLY_OK") || !output.contains("READ_FULL_OK")
+                || !output.contains("FULL_KEPT") || !output.contains("READ_ONLY_KEPT")) {
+            fail("threeTiers", "a restricted task crossed a read-only or full-permission root: " + quote(output));
+            return;
+        }
+        if (!sameFile(readOnlyFile, "read-only") || !sameFile(fullFile, "full-keep")) {
+            fail("threeTiers", "a read-only or full-permission file changed or disappeared");
+            return;
+        }
+        CancelSignal signal = new CancelSignal();
+        WorkspaceShellMount fullMount = new WorkspaceShellMount(full.toPath(), WorkspacePermission.FULL, false,
+                Collections.emptyList(), "full");
+        try {
+            ToolExecution direct = shell(room, signal, room.work, () -> List.of("full"), List.of(fullMount))
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "rm -f " + shellPath(fullFile) + " && test ! -e " + shellPath(fullFile)
+                                    + " && echo FULL_REMOVED").put("timeoutSeconds", 20).toString());
+            if (direct.getStatus() != ToolExecution.Status.SUCCEEDED
+                    || !new JSONObject(direct.getText()).getString("output").contains("FULL_REMOVED")
+                    || fullFile.exists()) {
+                fail("threeTiers", "the full-permission root could not delete its own file: " + direct.getText());
+                return;
+            }
+        } finally { signal.cancel(); }
+        pass("threeTiers");
+    }
+
+    /** Changing tiers or revoking immediately moves the Low label and capability SID back. */
+    private void labelFollowsTierChanges() throws Exception {
+        if (!windows) { skip("labelRevoke"); return; }
+        Room room = room("label-revoke");
+        File keep = writeFile(room.workspace, "keep.txt", "keep");
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, true),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (!labelledLow(room.workspace) || !acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("labelRevoke", "the initial writable grant was not labelled Low with a SID");
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.READ, true),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (labelledLow(room.workspace) || acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("labelRevoke", "changing to read-only kept the Low label or SID: " + integrityLabel(room.workspace));
+            return;
+        }
+        ToolExecution denied = run(room, "printf changed > keep.txt 2>/dev/null && echo WROTE || echo DENIED; "
+                + "rm -f keep.txt 2>/dev/null && echo DELETED || echo KEPT", 20);
+        if (denied.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(denied.getText()).getString("output").contains("DENIED")
+                || !new JSONObject(denied.getText()).getString("output").contains("KEPT")
+                || !sameFile(keep, "keep")) {
+            fail("labelRevoke", "the read-only tier still wrote or deleted the file: " + denied.getText());
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, true),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (!labelledLow(room.workspace) || !acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("labelRevoke", "changing back to writable did not restore the Low label and SID");
+            return;
+        }
+        ToolExecution allowed = run(room, "printf changed > keep.txt && rm -f changed.txt && echo OK", 20);
+        if (allowed.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(allowed.getText()).getString("output").contains("OK")) {
+            fail("labelRevoke", "the restored writable tier failed: " + allowed.getText());
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.FULL, false),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (labelledLow(room.workspace) || acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("labelRevoke", "changing to full access kept the Low label or SID: " + integrityLabel(room.workspace));
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.workspace, WorkspacePermission.WRITE, true),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (!labelledLow(room.workspace) || !acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("labelRevoke", "changing back from full access did not restore the Low label and SID");
+            return;
+        }
+        reconcile(room, List.of(new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (labelledLow(room.workspace) || acl(room.workspace).contains(sidFor(room.workspace))) {
+            fail("labelRevoke", "removing the authorization kept the Low label or SID: " + integrityLabel(room.workspace));
+            return;
+        }
+        ToolExecution revoked = run(room, "printf changed > keep.txt 2>/dev/null && echo WROTE || echo DENIED; "
+                + "rm -f keep.txt 2>/dev/null && echo DELETED || echo KEPT", 20);
+        if (revoked.getStatus() != ToolExecution.Status.SUCCEEDED
+                || !new JSONObject(revoked.getText()).getString("output").contains("DENIED")
+                || !new JSONObject(revoked.getText()).getString("output").contains("KEPT")
+                || !sameFile(keep, "changed")) {
+            fail("labelRevoke", "the revoked folder still wrote or deleted the file: " + revoked.getText());
+            return;
+        }
+        pass("labelRevoke");
+    }
+
+    /** Visible evidence for the accepted boundary: one restricted task can delete in another Low root. */
+    private void crossWritableRootDeletionGap() throws Exception {
+        if (!windows) { skip("crossRootDelete"); return; }
+        Room room = room("cross-root-delete");
+        File first = new File(room.base, "writable-a");
+        File second = new File(room.base, "writable-b");
+        mkdirs(first); mkdirs(second);
+        writeFile(first, "a.txt", "a");
+        File keep = writeFile(second, "keep.txt", "b-keep");
+        reconcile(room, List.of(new RootSpec(first, WorkspacePermission.WRITE, true),
+                new RootSpec(second, WorkspacePermission.WRITE, true),
+                new RootSpec(room.work, WorkspacePermission.WRITE, true)));
+        if (!labelledLow(first) || !labelledLow(second)) {
+            fail("crossRootDelete", "both writable roots should be Low for the visible gap");
+            return;
+        }
+        CancelSignal signal = new CancelSignal();
+        WorkspaceShellMount mount = new WorkspaceShellMount(first.toPath(), WorkspacePermission.WRITE, true,
+                Collections.emptyList(), "first");
+        try {
+            ToolExecution result = shell(room, signal, room.work, () -> List.of("first"), List.of(mount))
+                    .executeWithOutcome(new JSONObject().put("command",
+                            "rm -f " + shellPath(keep) + " 2>/dev/null && echo CROSS_DELETED || echo CROSS_DENIED; "
+                                    + "(printf changed > " + shellPath(keep) + ") 2>/dev/null && echo CROSS_WROTE || echo CROSS_WRITE_DENIED")
+                            .put("timeoutSeconds", 20).toString());
+            String output = result.getStatus() == ToolExecution.Status.SUCCEEDED
+                    ? new JSONObject(result.getText()).getString("output") : "";
+            if (result.getStatus() != ToolExecution.Status.SUCCEEDED
+                    || !output.contains("CROSS_DELETED") || !output.contains("CROSS_WRITE_DENIED")
+                    || keep.exists()) {
+                fail("crossRootDelete", "the accepted cross-Low-root deletion evidence changed: " + result.getText());
+                return;
+            }
+        } finally { signal.cancel(); }
+        System.out.println("     known gap: a restricted task deleted a file in another Low writable root (accepted)");
+        pass("crossRootDelete");
+    }
+
+    /** The packaged Python, Node and Git runtimes start inside a restricted command. */
+    private void runtimeProgramsStart() throws Exception {
+        if (!windows) { skip("runtimeTools"); return; }
+        Room room = room("runtime-tools");
+        authorize(room, true);
+        ToolExecution result = run(room, "python --version && echo PY_OK; node --version && echo NODE_OK; "
+                + "git --version && echo GIT_OK", 60);
+        if (result.getStatus() != ToolExecution.Status.SUCCEEDED) {
+            fail("runtimeTools", "the runtime version command failed: " + result.getText());
+            return;
+        }
+        String output = new JSONObject(result.getText()).getString("output");
+        if (!output.contains("PY_OK") || !output.contains("NODE_OK") || !output.contains("GIT_OK")
+                || !output.toLowerCase(Locale.ROOT).contains("python")
+                || !output.toLowerCase(Locale.ROOT).contains("git version")) {
+            fail("runtimeTools", "python, node or git did not start: " + quote(output));
+            return;
+        }
+        pass("runtimeTools");
+    }
+
+    private static void mkdirs(File folder) throws IOException {
+        if (!folder.mkdirs() && !folder.isDirectory()) throw new IOException("cannot create " + folder);
+    }
+    private static File writeFile(File parent, String name, String body) throws IOException {
+        if (!parent.mkdirs() && !parent.isDirectory()) throw new IOException("cannot create " + parent);
+        File file = new File(parent, name);
+        Files.writeString(file.toPath(), body, StandardCharsets.UTF_8);
+        return file;
+    }
+    private static boolean sameFile(File file, String body) throws IOException {
+        return file.isFile() && body.equals(Files.readString(file.toPath(), StandardCharsets.UTF_8));
     }
 
     /**
@@ -978,8 +1277,18 @@ public final class HostCommandContract {
             ToolExecution result = run(room,
                     "printf ok > " + shellPath(new File(writableRoot, "new.txt"))
                             + "; cat " + shellPath(new File(readOnly, "readable.txt")) + "; "
-                            + "printf bad > " + shellPath(new File(readOnly, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED", 20);
+                            + "printf bad > " + shellPath(new File(readOnly, "blocked.txt")) + " 2>/dev/null && echo WROTE || echo DENIED; "
+                            + "rm -f " + shellPath(new File(readOnly, "readable.txt")) + " 2>/dev/null && echo DELETED || echo KEPT", 20);
             if (!nestedChecks("nestedReadOnly", result, writableRoot, readOnly, "readable", "DENIED")) return;
+            if (!new JSONObject(result.getText()).getString("output").contains("KEPT")
+                    || !"readable".equals(Files.readString(new File(readOnly, "readable.txt").toPath(), StandardCharsets.UTF_8))) {
+                fail("nestedReadOnly", "the nested read-only file was deleted: " + result.getText());
+                return;
+            }
+            if (!labelledExplicitMedium(readOnly)) {
+                fail("nestedReadOnly", "the nested read-only root did not get an explicit Medium label: " + integrityLabel(readOnly));
+                return;
+            }
             if (!untouched.equals(nonCapabilityAcl(readOnly, room))) {
                 fail("nestedReadOnly", "a non-sandbox entry on the read-only root changed: " + untouched
                         + " -> " + nonCapabilityAcl(readOnly, room));
@@ -988,6 +1297,10 @@ public final class HostCommandContract {
             reconcile(room, List.of(new RootSpec(writableRoot, true), new RootSpec(room.work, true)));
             if (!initial.equals(aclRows(readOnly))) {
                 fail("nestedReadOnly", "the read-only root was not restored: " + initial + " -> " + aclRows(readOnly));
+                return;
+            }
+            if (!labelledLow(readOnly)) {
+                fail("nestedReadOnly", "removing the nested read-only registration did not restore Low inheritance: " + integrityLabel(readOnly));
                 return;
             }
             File after = new File(readOnly, "after.txt");
@@ -1092,6 +1405,20 @@ public final class HostCommandContract {
     private static String acl(File path) throws Exception {
         return tool("icacls", path.getPath());
     }
+    private static String integrityLabel(File path) throws Exception {
+        for (String line : tool("icacls", path.getPath()).split("\\R")) {
+            String row = line.trim();
+            if (row.contains("Mandatory Label")) return row;
+        }
+        return "";
+    }
+    private static boolean labelledLow(File path) throws Exception {
+        return integrityLabel(path).contains("Low Mandatory Level");
+    }
+    private static boolean labelledExplicitMedium(File path) throws Exception {
+        String label = integrityLabel(path);
+        return label.contains("Medium Mandatory Level") && !label.contains("(I)");
+    }
     private static String icacls(File path, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of("icacls", path.getPath()));
         command.addAll(List.of(args));
@@ -1191,7 +1518,7 @@ public final class HostCommandContract {
     private Reconciled reconcileResult(Room room, List<RootSpec> roots, List<File> privatePaths) throws Exception {
         JSONArray rows = new JSONArray();
         for (RootSpec root : roots) rows.put(new JSONObject().put("path", root.path.getCanonicalPath())
-                .put("writable", root.access.getWritable()).put("protectGit", root.protectGit));
+                .put("access", root.access.getWire()).put("protectGit", root.protectGit));
         JSONArray holes = new JSONArray();
         for (File path : privatePaths) holes.put(path.getCanonicalPath());
         JSONObject request = new JSONObject().put("op", "reconcile")

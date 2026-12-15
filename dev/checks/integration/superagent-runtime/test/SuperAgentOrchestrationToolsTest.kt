@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.api.model.ModelSession
@@ -322,9 +323,76 @@ class SuperAgentOrchestrationToolsTest {
         assertEquals(original, transported.getString("whole")); assertEquals(Long.MAX_VALUE, transported.getLong("number"))
     }
 
-    private fun fixture() = Fixture(folder.newFolder())
+    @Test fun workerScopeUsesItsSessionTicketIdentityInsteadOfDecodingEndedTickets() {
+        val telemetry = QueryTelemetry()
+        fixture(telemetry).use { h ->
+            val ticket = h.accept("one")
+            val worker = h.worker(ticket)
+            val info = SessionInfo(workerSessionId(ticket.id), ticket.execution!!.directory, ticket.title, SessionRole.worker)
+            val assignment = latestAssignment(ticket)!!.id
+            var added = 0
+            val results = mutableListOf<JSONObject>()
+            for (ended in listOf(100, 10000)) {
+                h.command {
+                    h.runtime.store.atomic {
+                        while (added < ended) {
+                            h.runtime.store.tickets.save(ticket.copy(id = "ended-$added", title = "Ended $added",
+                                ended = com.mindtravel.reduction.plugin.harness.superagent.core.TicketEnd(
+                                    "2026-12-01T00:00:01.000Z", "human", "stopped")))
+                            added++
+                        }
+                    }
+                }
+                telemetry.reset()
+                val started = System.nanoTime()
+                assertTrue(worker.declarations().isNotEmpty())
+                val elapsedNs = System.nanoTime() - started
+                val ticketStatements = telemetry.matching("FROM ticket")
+                val fullListRows = ticketStatements.filter { !it.sql.contains("WHERE id=?") }.filter { it.rows >= 0 }.sumOf { it.rows }
+                val ticketRows = ticketStatements.filter { it.rows >= 0 }.sumOf { it.rows }
+                val metric = JSONObject().put("ended", ended).put("elapsedNs", elapsedNs)
+                    .put("ticketRows", ticketRows).put("fullListRows", fullListRows)
+                    .put("statements", JSONArray(ticketStatements.map {
+                        JSONObject().put("sql", it.sql).put("rows", it.rows)
+                    }))
+                writeMetric("item4-tools-scope-$ended", metric)
+                results.add(metric)
+            }
+            assertEquals("scope must not decode ended tickets: $results", 0,
+                results.sumOf { it.getInt("fullListRows") })
+            assertEquals("only the current ticket lookup rows are read: $results",
+                listOf(1, 1), results.map { it.getInt("ticketRows") })
+
+            val cancelled = CancelSignal().also { it.cancel() }
+            val cancelledTools = OrchestrationTools(h.runtime, info, assignment, cancelled, h.services)
+            assertEquals("cancelled", h.call(cancelledTools, "orchestrator_read", JSONObject().put("resource", "tickets")).errorCode)
+            val forgedInfo = info.copy(id = "worker-missing")
+            h.runtime.sessions.ensure(forgedInfo).toCompletableFuture().get(5, TimeUnit.SECONDS)
+            val forged = OrchestrationTools(h.runtime, forgedInfo, assignment, CancelSignal(), h.services)
+            val forgedCall = h.call(forged, "orchestrator_read", JSONObject().put("resource", "tickets"))
+            assertFalse(forgedCall.succeeded)
+            assertEquals("permission", forgedCall.errorCode)
+            val wrongDirectory = OrchestrationTools(h.runtime, info.copy(directory = File(h.root, "other").path), assignment, CancelSignal(), h.services)
+            assertFalse(h.call(wrongDirectory, "orchestrator_read", JSONObject().put("resource", "tickets")).succeeded)
+            h.authorized = false
+            assertFalse(h.call(worker, "orchestrator_read", JSONObject().put("resource", "tickets")).succeeded)
+            h.authorized = true
+            h.command {
+                val current = h.runtime.store.tickets.get(ticket.id)!!
+                h.runtime.store.tickets.save(current.copy(assignments = mutableListOf(
+                    current.assignments.single().copy(state = "ended", endedAt = "2026-12-01T00:00:01.000Z", endedReason = "done"))))
+            }
+            val endedTools = OrchestrationTools(h.runtime, info, assignment, CancelSignal(), h.services)
+            val endedCall = h.call(endedTools, "orchestrator_read", JSONObject().put("resource", "tickets"))
+            assertFalse(endedCall.succeeded)
+            assertEquals("assignmentEnded", endedCall.errorCode)
+        }
+    }
+
+    private fun fixture(telemetry: QueryTelemetry? = null) = Fixture(folder.newFolder(),
+        telemetry?.let { t -> { db: SqliteDatabase -> t.wrap(db) } })
     private fun report(state: String, summary: String) = JSONObject().put("state", state).put("summary", summary)
-    private class Fixture(val root: File) : WorkspaceRuntimeHost, AutoCloseable {
+    private class Fixture(val root: File, private val wrapDatabase: ((SqliteDatabase) -> SqliteDatabase)? = null) : WorkspaceRuntimeHost, AutoCloseable {
         private val workspace = AssistantWorkspaceRef("test", "binding")
         private val state = File(root, "runtime")
         val runtime: WorkspaceRuntime
@@ -414,7 +482,7 @@ class SuperAgentOrchestrationToolsTest {
             System.getProperty("orchestrationToolsEvidence")?.let { out -> File(out).mkdirs(); File(out, name + ".json").writeText(
                 JSONObject().put("scenario", name).put("trace", JSONArray(edges.map { (event, state) -> JSONObject().put("event", event).put("state", state).put("proof", proof) })).toString(2)) }
         }
-        override fun openDatabase(file: File) = JdbcSqliteDatabase(file)
+        override fun openDatabase(file: File) = JdbcSqliteDatabase(file).let { db -> wrapDatabase?.invoke(db) ?: db }
         override fun configured() = false // Explicit test driving keeps automatic pumps from consuming the observations.
         override fun checkWorkspace(workspace: AssistantWorkspaceRef) { require(workspace == this.workspace) }
         override fun modelHost(runtime: WorkspaceRuntime) = object : NativeSessionsHost {

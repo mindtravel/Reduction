@@ -41,8 +41,11 @@ class NativeSessions(
 ) : WorkerSessions, AutoCloseable {
     private class PendingCleanup(val model:ModelSession,val signal:CancelSignal,val completion:CompletableFuture<Unit>,
         val failure:Throwable?,val result:String?) { var retrying=false }
+    private class CachedHistory(val message: ChatMessage, val revision: String, val sourceKind: String,
+                                val sourceForm: String, val sourceEvent: String, val sourceRequestId: String?)
     private class Binding(@Volatile var info: SessionInfo, val target: SessionTarget) {
         val lock = Any()
+        val historyCache = HashMap<SessionMessage.ContentKey, CachedHistory>()
         @Volatile var run: CompletableFuture<Unit>? = null
         @Volatile var signal: CancelSignal? = null
         @Volatile var progress: WorkerProgress? = null
@@ -225,9 +228,11 @@ class NativeSessions(
                         signal.ensureActive();host.checkActive(binding.info)
                         val read:List<SessionMessage>;val history:List<Pair<SessionMessage,ChatMessage>>
                         synchronized(binding.lock) {
-                            if(newTurn)repairInterruptedCalls(binding)
+                            val storedBefore = if(newTurn) repairInterruptedCalls(binding, inbox.messages(binding.info.id,SessionBox.history)) else null
                             read=inbox.beginStep(binding.info.id,newTurn);newTurn=false
-                            history=projectHistory(inbox.messages(binding.info.id,SessionBox.history))
+                            val rows = if(storedBefore != null) storedBefore + read
+                                else inbox.messages(binding.info.id,SessionBox.history)
+                            history=projectHistory(rows.map { stored -> stored to cachedHistory(binding,stored).message })
                         }
                         cleanRoutingBatch=cleanRoutingBatch && read.isEmpty() && history.lastOrNull()?.second?.role==Role.TOOL
                         if(read.isNotEmpty())command { listeners.forEach { it.inputsRead(binding.info.id,read.map { m->m.id }) } }.join()
@@ -235,9 +240,9 @@ class NativeSessions(
                         val system=ChatMessage(Role.SYSTEM,host.systemPrompt(binding.info))
                         stepSources=JSONArray().put(DiagnosticMaterials.source(0,system,"session_system_prompt",binding.info.id))
                         history.forEachIndexed { index,(stored,message)->
-                            val source=stored.source()
-                            stepSources.put(DiagnosticMaterials.source(index+1,message,source.optString("kind","session_history"),stored.id)
-                                .put("form",source.optString("form")))
+                            val cached=cachedHistory(binding,stored)
+                            stepSources.put(DiagnosticMaterials.source(index+1,cached.revision,cached.sourceKind,stored.id)
+                                .put("form",cached.sourceForm))
                         }
                         return listOf(system)+history.map {it.second}
                     }
@@ -384,20 +389,33 @@ class NativeSessions(
             }
         }
     }
-    private fun persist(binding:Binding,message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null) {
-        synchronized(binding.lock) {
-            inbox.appendOnce(binding.info.id,"model:$kind:$id",SessionMessage(id,encodeMessage(message),
-                JSONObject().put("kind","native-session").put("event",kind).put("callId",callId).put("requestId",requestId)))
+    private fun cachedHistory(binding: Binding, stored: SessionMessage): CachedHistory =
+        binding.historyCache.getOrPut(stored.contentKey()) {
+            val message = decodeMessage(stored.message())
+            val source = stored.source()
+            CachedHistory(message, DiagnosticMaterials.digest(message.toJson().toString()),
+                source.optString("kind", "session_history"), source.optString("form"),
+                source.optString("event"), if (source.has("requestId")) source.getString("requestId") else null)
         }
+    private fun persistedMessage(message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null) =
+        SessionMessage(id,encodeMessage(message),
+            JSONObject().put("kind","native-session").put("event",kind).put("callId",callId).put("requestId",requestId))
+    private fun persistMessage(binding:Binding,message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null):SessionMessage? {
+        val stored=persistedMessage(message,kind,id,callId,requestId)
+        return if(synchronized(binding.lock){inbox.appendOnce(binding.info.id,"model:$kind:$id",stored)})stored else null
     }
+    private fun persist(binding:Binding,message:ChatMessage,kind:String,id:String,callId:String?=null,requestId:String?=null):Boolean =
+        persistMessage(binding,message,kind,id,callId,requestId)!=null
     /** No automatic retry of a previously emitted tool call without its durable result. */
-    private fun repairInterruptedCalls(binding:Binding) {
-        val history=inbox.messages(binding.info.id,SessionBox.history).map { decodeMessage(it.message()) }
+    private fun repairInterruptedCalls(binding:Binding, committed:List<SessionMessage>):List<SessionMessage> {
+        var rows=committed
         val pending=linkedMapOf<String,ToolCall>()
-        for(message in history) {
+        for(stored in rows) {
+            val message=cachedHistory(binding,stored).message
             for(call in message.toolCalls)pending[call.id]=call
             message.toolCallId?.let(pending::remove)
         }
+        var wrote=false
         for(call in pending.values) {
             val raw=inbox.state(binding.info.id,"tool-intent:${call.id}")?.let(::JSONObject)
             val intent=raw?.let { SessionToolIntent(it.getString("executionId"),it.getString("requestId"),call) }
@@ -408,30 +426,35 @@ class NativeSessions(
                         "tool_result",intent!!.executionId,call.id,intent.requestId)
                     inbox.saveState(binding.info.id,"tool-intent:${call.id}",raw!!.put("phase","recovered").put("succeeded",recovered.succeeded).toString())
                 }
+                wrote=true
                 host.observe(binding.info,"tool.recovered",JSONObject().put("executionId",intent!!.executionId).put("call",call.toJson()))
                 continue
             }
-            persist(binding,ChatMessage(Role.TOOL,
+            if(persist(binding,ChatMessage(Role.TOOL,
                 "Previous execution was interrupted before a durable result was confirmed. The outcome is unknown. Inspect actual state and receipts before deciding whether any further action is needed; do not automatically repeat this call.",toolCallId=call.id),
-                "tool_interrupted",call.id,call.id)
+                "tool_interrupted",call.id,call.id)) wrote=true
             host.observe(binding.info,"tool.unconfirmed",JSONObject().put("call",call.toJson()))
         }
+        if(wrote) rows=inbox.messages(binding.info.id,SessionBox.history)
         val assembled=hashSetOf<String>()
-        val pictures=linkedMapOf<String,MutableList<SessionMessage>>()
-        for(row in inbox.messages(binding.info.id,SessionBox.history)) {
-            val source=row.source()
-            when(source.optString("event")) {
+        val pictures=linkedMapOf<String,MutableList<Pair<SessionMessage,ChatMessage>>>()
+        for(row in rows) {
+            val cached=cachedHistory(binding,row)
+            when(cached.sourceEvent) {
                 "tool_picture_assembly" -> assembled.add(row.id)
-                "tool_result" -> if(source.has("requestId"))
-                    pictures.getOrPut(source.getString("requestId")) { mutableListOf() }.add(row)
+                "tool_result" -> if(cached.sourceRequestId!=null)
+                    pictures.getOrPut(cached.sourceRequestId) { mutableListOf() }.add(row to cached.message)
             }
         }
-        for((request,rows) in pictures) {
+        for((request,items) in pictures) {
             if("$request/pictures" in assembled)continue
-            val images=rows.flatMap { decodeMessage(it.message()).images }
-            if(images.isNotEmpty())persist(binding,ChatMessage(Role.USER,"［程序补充，不是用户说的话］已确认工具回执中的画面："+images.joinToString("、"){it.name},images=images),
-                "tool_picture_assembly","$request/pictures")
+            val images=items.flatMap { it.second.images }
+            if(images.isEmpty())continue
+            val stored=persistMessage(binding,ChatMessage(Role.USER,"［程序补充，不是用户说的话］已确认工具回执中的画面："+images.joinToString("、"){it.name},images=images),
+                "tool_picture_assembly","$request/pictures") ?: continue
+            rows=rows+stored
         }
+        return rows
     }
     fun shutdown():CompletableFuture<Unit> {
         val result=CompletableFuture<Unit>()
@@ -481,12 +504,12 @@ private fun confirmedRouting(result:HarnessToolResult):Boolean {
 }
 
 /** Keep the stored chronology, but expose complete tool batches contiguously on provider wires. */
-private fun projectHistory(stored:List<SessionMessage>):List<Pair<SessionMessage,ChatMessage>> {
+private fun projectHistory(stored:List<Pair<SessionMessage,ChatMessage>>):List<Pair<SessionMessage,ChatMessage>> {
     val result=mutableListOf<Pair<SessionMessage,ChatMessage>>()
     val delayed=mutableListOf<Pair<SessionMessage,ChatMessage>>()
     val pending=linkedSetOf<String>()
-    for(record in stored){
-        val message=decodeMessage(record.message());val item=record to message
+    for(item in stored){
+        val message=item.second
         if(pending.isNotEmpty()){
             if(message.role==Role.TOOL && pending.remove(message.toolCallId)){
                 result.add(item)

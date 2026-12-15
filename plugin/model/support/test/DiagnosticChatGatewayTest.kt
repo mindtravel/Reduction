@@ -27,11 +27,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.net.InetSocketAddress
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -261,6 +264,44 @@ class DiagnosticChatGatewayTest {
             assertEquals(events.single { it.first.getString("eventType")=="model.request" }.first.getJSONObject("businessRefs").getString("requestId"),
                 terminal.first.getJSONObject("businessRefs").getString("requestId"))
         } finally { log.close(); folder.deleteRecursively() }
+    }
+
+    @Test fun chineseHttpRequestUsesActualUtf8BytesAndKeepsSecretsOutOfTheDiagnosticProjection() {
+        val folder = Files.createTempDirectory("diagnostic-chinese-http-").toFile()
+        val raw = CopyOnWriteArrayList<ByteArray>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/chat/completions") { exchange ->
+            raw.add(exchange.requestBody.readBytes())
+            val chunk = JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
+                .put("delta", JSONObject().put("content", "好")).put("finish_reason", "stop")))
+            val response = ("data: $chunk\n\ndata: [DONE]\n\n").toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "text/event-stream")
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val log = DiagnosticLog(folder, build = "fixture")
+            val trace = log.span("chinese-http", "conversation")
+            val messages = listOf(ChatMessage(Role.USER, "中文请求🙂", images = emptyList()))
+            val gateway = DiagnosticChatGateway(CompletionsGateway(ModelHttp(baseUrl = "http://127.0.0.1:${server.address.port}", optionalKey = true)))
+            val events = mutableListOf<ChatStreamEvent>()
+            gateway.stream(ChatRequest("fixture-secret-879", "deepseek-flash", messages, emptyList(), modelPlugin = "deepseek",
+                diagnostic = trace, diagnosticSources = DiagnosticMaterials.snapshot(messages, "fixture_message", "fixture-input")),
+                events::add)
+            server.stop(0)
+            val bytes = raw.single()
+            val text = String(bytes, Charsets.UTF_8)
+            assertTrue(text.contains("中文请求🙂"))
+            val wire = rows(log, trace.traceId).single { it.first.getString("eventType") == "model.wire.request" }.second
+            assertEquals(bytes.size, wire.getInt("serializedBytes"))
+            assertEquals("中文请求🙂", JSONObject(text).getJSONArray("messages").getJSONObject(0).getString("content"))
+            val persisted = folder.walkTopDown().filter(File::isFile).map { it.readBytes().toString(Charsets.UTF_8) }.joinToString()
+            assertFalse(persisted.contains("fixture-secret-879"))
+            val metric = JSONObject().put("rawBytes", bytes.size).put("serializedBytes", wire.getInt("serializedBytes"))
+            File("build/reports/s22-perf").apply { mkdirs() }.let { File(it, "item5-diagnostic-gateway.json").writeText(metric.toString(2)) }
+            assertEquals(bytes.size, wire.getInt("serializedBytes"))
+        } finally { folder.deleteRecursively() }
     }
 
     private fun rows(log: DiagnosticLog, trace: String): List<Pair<JSONObject, JSONObject>> =

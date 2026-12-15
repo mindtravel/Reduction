@@ -26,7 +26,7 @@ internal class PhoneAssistantTool(
         require(schema.opt("type") == "object") { "工作区工具参数格式无效" }
         val fields = schema.getJSONObject("properties")
         argumentsAllowed = WorkspaceAssistantProtocol.fields.getValue(spec.name)
-        require(argumentsAllowed.all { fields.has(it) }) { "工作区工具不能接收原文、来源身份或旧工单字段" }
+        require(argumentsAllowed.all { fields.has(it) }) { "工作区工具不能接收原文、来源身份或旧任务字段" }
         require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required.getValue(spec.name)) {
             "工作区工具必须明确选择项目"
         }
