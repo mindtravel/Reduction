@@ -48,6 +48,22 @@ const schema = await readDocumentedMachine(document, {
     S05: '服务调用失败'
   }
 });
+const consent = await readDocumentedMachine(document, {
+  section: '按任务记住同意过的对象',
+  labels: {
+    G01: '任务开始，没有同意过的范围',
+    G02: '已同意同一范围，直接执行',
+    G03: '首次调用或换了范围，等待同意',
+    G04: '不可逆调用，每次都问',
+    G05: '用户同意当前范围并记住',
+    G06: '用户拒绝、超时或已失效',
+    G07: '用户每次单独同意并执行',
+    G08: '用户拒绝或超时',
+    G09: '同范围会修改调用完成',
+    G10: '已选不用问我，换范围也直接执行',
+    G11: '任务结束或取消，清掉同意'
+  }
+});
 const desktop = await readFile(new URL(
   'app/desktop-host/build/test-results/test/TEST-com.mindtravel.reduction.app.desktophost.host.DesktopMcpTest.xml', root), 'utf8');
 const sessions = await readFile(new URL(
@@ -69,16 +85,24 @@ const schemas = [...all.matchAll(/MCP_SCHEMA_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
     const [event, state] = pair.split('=');
     return {event, state};
   }));
+const consents = [...all.matchAll(/MCP_CONSENT_TRACE (\w+) ([A-Za-z0-9= ]+)/g)]
+  .map(match => match[2].trim().split(' ').map(pair => {
+    const [event, state] = pair.split('=');
+    return {event, state};
+  }));
 assert.equal(confirmed.length, 5, 'expected confirm scenario traces');
 assert.equal(connected.length, 4, 'expected connection scenario traces');
 assert.equal(recovered.length, 3, 'expected receipt scenario traces');
 assert.equal(schemas.length, 3, 'expected schema pass-through scenario traces');
+assert.equal(consents.length, 5, 'expected consent scenario traces');
 confirm.machine.verifyCoverage(confirmed);
 connect.machine.verifyCoverage(connected);
 receipt.machine.verifyCoverage(recovered);
 schema.machine.verifyCoverage(schemas);
+consent.machine.verifyCoverage(consents);
 assert.throws(() => confirm.machine.verifyTrace([{event: 'C03', state: 'Returned'}]), /C03/);
 assert.throws(() => connect.machine.verifyTrace([{event: 'L01', state: 'Closed'}]), /L01/);
 assert.throws(() => receipt.machine.verifyTrace([{event: 'R03', state: 'Confirmed'}]), /R03/);
 assert.throws(() => schema.machine.verifyTrace([{event: 'S03', state: 'Called'}]), /S03/);
+assert.throws(() => consent.machine.verifyTrace([{event: 'G03', state: 'Execute'}]), /G03/);
 console.log('MCP capability state machines verified');

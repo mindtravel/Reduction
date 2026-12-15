@@ -19,6 +19,7 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 internal data class McpReply(val text: String, val pictures: List<ChatImage> = emptyList())
+internal enum class McpApproval { DENY, ALLOW, ALLOW_TASK }
 internal class McpInstallFailure(message: String, val url: String? = null) : IllegalStateException(message)
 /** The one MCP host object: paths, service processes, install, catalogue, account actions and read-only tools. */
 internal class DesktopMcp(
@@ -30,7 +31,7 @@ internal class DesktopMcp(
     private val draft: File? = null,
     private val sandbox: (() -> WorkspaceSandbox)? = null,
     private val env: Map<String, String> = System.getenv(),
-    private val approval: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
+    private val approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null,
     private val approvalTimeoutMillis: Long = 300_000L,
     private val queryTimeoutMillis: Long = 45_000L,
     private val closeTimeoutMillis: Long = 5_000L,
@@ -40,6 +41,37 @@ internal class DesktopMcp(
     @Volatile internal var configuration: JSONObject = JSONObject().put("servers", JSONObject())
     private val toolCache = ConcurrentHashMap<String, Map<String, JSONObject>>()
     private val sessions = McpSessions()
+    private inner class Consent {
+        val scopes = linkedSetOf<String>()
+        var taskWide = false
+        var hook: AutoCloseable? = null
+    }
+    private val consents = object {
+        private val lock = Any()
+        private val tasks = java.util.IdentityHashMap<CancelSignal, Consent>()
+        fun get(signal: CancelSignal): Consent {
+            signal.ensureActive()
+            val consent = synchronized(lock) {
+                tasks[signal] ?: Consent().also { consent ->
+                    tasks[signal] = consent
+                    consent.hook = signal.onCancel { clear(signal) }
+                }
+            }
+            if (signal.isCancelled) { clear(signal); signal.ensureActive() }
+            return consent
+        }
+        fun clear(signal: CancelSignal) {
+            val hook = synchronized(lock) { tasks.remove(signal)?.hook }
+            runCatching { hook?.close() }
+        }
+        fun clearAll() {
+            val hooks = synchronized(lock) {
+                val list = tasks.values.mapNotNull { it.hook }
+                tasks.clear(); list
+            }
+            hooks.forEach { runCatching { it.close() } }
+        }
+    }
     private val ready = lazy {
         val target = requireNotNull(draft); Files.createDirectories(target.toPath())
         check(target.toPath().toRealPath() == target.toPath())
@@ -52,6 +84,7 @@ internal class DesktopMcp(
     fun configure(plugins: List<JSONObject>) {
         catalog = plugins
         toolCache.clear()
+        consents.clearAll()
         if (home != null) { configuration = config(plugins); sessions.closeAll() }
     }
     private fun declaration(plugin: JSONObject): JSONObject? {
@@ -267,8 +300,11 @@ internal class DesktopMcp(
                 ToolGroup.id(CapabilityProvider.MCP, CapabilityRisk.MUTATE, server))
         }
     fun holders(): List<JSONObject> = sessions.holders()
-    fun closeTask(signal: CancelSignal): JSONObject = sessions.closeTask(signal)
-    fun closeAccounts() { sessions.closeAll(); accounts?.close() }
+    fun closeTask(signal: CancelSignal): JSONObject {
+        consents.clear(signal)
+        return sessions.closeTask(signal)
+    }
+    fun closeAccounts() { consents.clearAll(); sessions.closeAll(); accounts?.close() }
     fun localTurn() { accounts?.foreground() }
     private fun requiresAccount(server: String): Boolean = server(server)?.optJSONObject("account")?.optString("mode") == "login"
     private fun tool(server: String, name: String, item: JSONObject, schema: JSONObject, declared: DeclaredTool,
@@ -325,36 +361,62 @@ internal class DesktopMcp(
             }
         }
     }
+    private fun consentScope(server: String, input: JSONObject): Pair<String, String>? {
+        val parameter = server(server)?.optString("consentScope")?.trim().orEmpty()
+        if (parameter.isEmpty()) return null
+        val value = input.opt(parameter) ?: return null
+        val text = when (value) { is String -> value; is Number -> value.toString(); else -> return null }
+        if (text.isBlank()) return null
+        return parameter to text
+    }
     private fun confirm(server: String, name: String, method: String, item: JSONObject, input: JSONObject,
                         risk: CapabilityRisk, signal: CancelSignal) {
+        val scope = if (risk == CapabilityRisk.IRREVERSIBLE) null else consentScope(server, input)
+        val remembered = if (scope != null) consents.get(signal) else null
+        if (scope != null && remembered != null && (remembered.taskWide || scope.second in remembered.scopes)) return
         val ask = approval ?: throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
         val description = item.optString("description").lineSequence().firstOrNull()?.trim().orEmpty()
         val title = if (risk == CapabilityRisk.IRREVERSIBLE) "确认执行不可逆的工具" else "确认执行会修改的工具"
         val riskLabel = if (risk == CapabilityRisk.IRREVERSIBLE) "这是不可逆操作，执行后无法撤销。" else "这会修改外部状态。"
+        val previous = remembered?.scopes?.toList().orEmpty()
+        val scopeLine = when {
+            scope == null -> ""
+            previous.isNotEmpty() && scope.second !in previous ->
+                "\n范围已变化：${scope.first}=${scope.second}（之前同意的是 ${previous.joinToString("、")}），需要重新确认。"
+            else -> "\n同意范围：${scope.first}=${scope.second}"
+        }
         val message = "工具：$name\n服务：$server\n操作：$method" +
             (if (description.isNotEmpty()) "（$description）" else "") +
-            "\n内容：${input.toString().take(4000)}\n$riskLabel"
-        val outcome = CompletableFuture<Boolean>()
+            "\n内容：${input.toString().take(4000)}$scopeLine\n$riskLabel"
+        val outcome = CompletableFuture<McpApproval>()
         val state = AtomicReference("pending")
-        val hook = signal.onCancel { if (state.compareAndSet("pending", "cancelled")) outcome.complete(false) }
+        val hook = signal.onCancel { if (state.compareAndSet("pending", "cancelled")) outcome.complete(McpApproval.DENY) }
         try {
-            ask(title, message) { allowed ->
-                if (state.compareAndSet("pending", if (allowed) "approved" else "denied")) outcome.complete(allowed)
+            ask(title, message) { decision ->
+                if (state.compareAndSet("pending", if (decision == McpApproval.DENY) "denied" else "approved")) outcome.complete(decision)
             }
-            val approved = try {
+            val decision = try {
                 outcome.get(approvalTimeoutMillis, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
-                if (state.compareAndSet("pending", "expired")) outcome.complete(false)
-                false
+                if (state.compareAndSet("pending", "expired")) outcome.complete(McpApproval.DENY)
+                null
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-                if (state.compareAndSet("pending", "cancelled")) outcome.complete(false)
-                false
-            } catch (_: Exception) { false }
+                if (state.compareAndSet("pending", "cancelled")) outcome.complete(McpApproval.DENY)
+                null
+            } catch (_: Exception) { null }
             signal.ensureActive()
             when (state.get()) {
                 "expired" -> throw ToolProblem("expired", "已停止 $name：确认已过期，未执行")
-                "approved" -> if (!approved) throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
+                "approved" -> {
+                    if (decision == null || decision == McpApproval.DENY)
+                        throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
+                    if (risk != CapabilityRisk.IRREVERSIBLE && scope != null) {
+                        val consent = consents.get(signal)
+                        consent.scopes += scope.second
+                        if (decision == McpApproval.ALLOW_TASK) consent.taskWide = true
+                    }
+                }
                 else -> throw ToolProblem("denied", "已停止 $name：需要用户确认后才能执行")
             }
         } finally { hook.close() }
@@ -656,7 +718,7 @@ internal class DesktopMcp(
     companion object {
         const val PROBE_VALUE = "account-isolation"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
-                    approval: ((String, String, (Boolean) -> Unit) -> Unit)? = null): DesktopMcp? {
+                    approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null): DesktopMcp? {
             if (File.separatorChar != '\\') return null
             val env = System.getenv(); val local = env["LOCALAPPDATA"] ?: return null
             val profile = env["USERPROFILE"] ?: env["HOME"] ?: return null
