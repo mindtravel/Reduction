@@ -835,7 +835,7 @@ partial class Pet {
 
   Dictionary<string,object> displayedQuestion;
 
-  static double ReplySeconds(string text) { return Math.Min(40, Math.Max(4, text.Length * 0.25)); }
+  static double ReplySeconds(string text) { return Math.Min(20, Math.Max(2, text.Length * 0.125)); }
 
   bool PrepareBubble(string text) {
     if (lifetime != PetLifetime.Running || string.IsNullOrEmpty(text)) return false;
