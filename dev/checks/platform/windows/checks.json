@@ -135,7 +135,8 @@
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/PetReplyCheck.cs",
       "dev/checks/platform/windows/pet-reply-probe.ps1",
-      "dev/checks/platform/windows/pet-speech.mjs"
+      "dev/checks/platform/windows/pet-speech.mjs",
+      "dev/checks/platform/windows/pet-reply-display.mjs"
     ]
   }
 ]

@@ -15,7 +15,8 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { planMerge } from './merge.js';
-import { currentCardWriteScope, pendingCardWrite, cardWriteQueue, runCardWrite, undoCardChange, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, markAllCardsStale, forgetCardSnapshot, needsCardDisplay, decodeCardChanges } from './card-write.js';
+import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, cardWriteQueue, runCardWrite, undoCardChange, cardSnapshot, fetchCardSnapshot, rememberCardSnapshot, markAllCardsStale, forgetCardSnapshot, needsCardDisplay, decodeCardChanges } from './card-write.js';
+import { cardWriteSucceeded } from './card-write-contract.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -65,7 +66,7 @@ function exists(name) {
 }
 
 // One owner per fact: a card's version and body live in the store, and every redraw reads them there.
-function storedCardText(name) { return cardSnapshot(name)?.content ?? ''; }
+function storedCardText(name) { const snapshot = cardSnapshot(name); return snapshot?.display ?? snapshot?.content ?? ''; }
 function syncCardShortcuts() {
   try { state.cardShortcuts = decodeShortcuts(JSON.parse(callBridge('cardSourceShortcuts') ?? '[]'), 'shortcuts'); }
   catch { state.cardShortcuts = []; }
@@ -120,7 +121,7 @@ function refreshWindow(name, target) {
   if (name === PLAN_CARD) { renderPlan(target); return; }
   let snapshot = cardSnapshot(name);
   if (!snapshot || snapshot.stale || needsCardDisplay(name)) snapshot = fetchCardSnapshot(name, {display: true});
-  const text = snapshot?.content ?? '';
+  const text = snapshot?.display ?? snapshot?.content ?? '';
   if (target.cardSource === text) return;
   target.cardSource = text;
   const previous = target.querySelector('iframe')?.contentDocument?.scrollingElement?.scrollTop || 0;
@@ -521,13 +522,15 @@ function renderOpenCard(options = {}) {
   const text = String(storedCardText(state.cardName)).trim();
   const frame = ui.els.cardBody.querySelector('iframe');
   if (!frame?.boundForEditing && frame?.contentDocument && frame.cardName === state.cardName && frame.cardSource === text) {
+    frame.cardRawSource = cardSnapshot(state.cardName)?.content ?? frame.cardRawSource ?? '';
     frame.contentDocument.dispatchEvent(new Event('card-suggestions-changed'));
     return;
   }
   clearEditNotice();
   const external = options.external && frame?.cardName === state.cardName &&
     typeof frame.cardSource === 'string' && frame.cardSource !== text
-    ? {cardId: state.cardName, previous: frame.cardSource, revision: cardSnapshot(state.cardName)?.revision} : null;
+    ? {cardId: state.cardName, previous: frame.cardRawSource, shown: frame.cardSource,
+       revision: cardSnapshot(state.cardName)?.revision} : null;
   const editor = createCardEditor(text);
   renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison, external);
 
@@ -536,6 +539,7 @@ function renderOpenCard(options = {}) {
     mounted.preparedEditor = editor;
     mounted.cardName = state.cardName;
     mounted.cardSource = text;
+    mounted.cardRawSource = cardSnapshot(state.cardName)?.content ?? '';
   }
   ui.els.cardBody.scrollTop = 0;
 }
@@ -620,22 +624,91 @@ function mountReadingBlocks(doc, target, pdfComparison) {
     comparison: pdfComparison,
     editNotes: launchPdf,
     save: writable() ? ({group, reference, index}, ref, details, pages) => {
-      if (state.cardName !== name || !writable()) throw Error('卡片已切换或锁定');
-      if (!editing()) editCard();
-      if (!editing()) throw Error('卡片不可编辑');
-      htmlEditor.updateReadOnlyBlock(source => {
-        const container = group
-          ? [...source.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === group)
-          : [...source.querySelectorAll('img[data-asset]')].filter(el => el.dataset.asset?.slice(2) === reference)[index]?.parentElement;
+      const containerIn = source => group
+        ? [...source.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === group)
+        : [...source.querySelectorAll('img[data-asset]')].filter(el => el.dataset.asset?.slice(2) === reference)[index]?.parentElement;
+      const checkContainer = container => {
         if (!container || (group && ![...container.querySelectorAll('a[data-asset]')].some(a => a.dataset.asset?.slice(2) === ref)))
           throw Error('原 PDF 已从卡片移除');
-        if ([...container.children].some(el => el.dataset.pdfTranslation === ref)) throw Error('此版本已有译文，请重新打开');
-        const translated = source.documentElement.outerHTML.length + details.outerHTML.length > 55000
-          ? storeTranslationParts(source, ref, pages) : details;
-        container.append(source.importNode(translated,true));
-      });
-      autoSave();
-      if (localStorage.getItem(draftKey())) throw Error('译文已保存在本机草稿，请核对卡片保存状态');
+      };
+      const buildContent = base => {
+        const source = new DOMParser().parseFromString(base, 'text/html');
+        const container = containerIn(source);
+        checkContainer(container);
+        if ([...container.children].some(el => el.dataset.pdfTranslation === ref)) return null;
+        const translated = base.length + details.outerHTML.length > 55000
+          ? storeTranslationParts(source, ref, pages) : source.importNode(details, true);
+        container.append(translated);
+        return '<!doctype html>\n' + source.documentElement.outerHTML;
+      };
+      const keepTranslation = message => { ui.toast(message); return false; };
+      const editingWithDraft = () => pageMode.state === 'edit' && state.cardName === name && hasUnsavedCardDraft();
+      if (editingWithDraft())
+        return keepTranslation('卡片正在编辑且有未保存稿，译文已保留，稍后再试');
+      if (pageMode.state === 'new' && state.cardName === name) {
+        const current = new DOMParser().parseFromString(sourcePane.value, 'text/html');
+        const existing = containerIn(current);
+        checkContainer(existing);
+        if ([...existing.children].some(el => el.dataset.pdfTranslation === ref)) return true;
+        htmlEditor.updateReadOnlyBlock(source => {
+          const container = containerIn(source);
+          checkContainer(container);
+          const translated = source.documentElement.outerHTML.length + details.outerHTML.length > 55000
+            ? storeTranslationParts(source, ref, pages) : details;
+          container.append(source.importNode(translated, true));
+        });
+        autoSave();
+        if (localStorage.getItem(draftKey())) throw Error('译文已保存在本机草稿，请核对卡片保存状态');
+        return true;
+      }
+      const card = state.cards.find(item => item.id === name);
+      if (!card || card.locked) return keepTranslation('卡片已切换或锁定，译文已保留');
+      const key = 'pdf-translation:' + name + ':' + ref;
+      const commit = (result, snapshot) => {
+        const saved = result.request?.content;
+        const scope = result.request?.scope ?? snapshot?.scope;
+        const path = result.path ?? snapshot?.path ?? cardPath(name);
+        if (typeof saved !== 'string' || !result.cardId || !result.revision || !scope) {
+          forgetCardSnapshot(name);
+          return false;
+        }
+        rememberCardSnapshot({cardId:name, path, revision:result.revision, scope, content:saved, presented:false});
+        settleAttachments([saved], result.attachmentIds ?? [], scope);
+        if (state.cardName === name && pageMode.state === 'edit' && !hasUnsavedCardDraft()) refreshOpenCard();
+        return true;
+      };
+      const pending = pendingCardWrite(key);
+      let snapshot = null, content = '', result;
+      if (pending) {
+        content = pending.content;
+        result = runCardWrite(key, null, pending.scope);
+      } else {
+        snapshot = fetchCardSnapshot(name);
+        if (!snapshot) return keepTranslation('暂时读不到卡片版本，译文已保留，稍后再试');
+        try { content = buildContent(snapshot.content); }
+        catch { return keepTranslation('原 PDF 已从卡片移除，译文未写入'); }
+        if (content === null) return true;
+        result = runCardWrite(key, {action:'save', cardId:name, revision:snapshot.revision, content}, snapshot.scope);
+      }
+      if (result.status === 'version_conflict') {
+        forgetCardWrite(key, result.request);
+        if (editingWithDraft()) return keepTranslation('卡片正在编辑且有未保存稿，译文已保留，稍后再试');
+        snapshot = fetchCardSnapshot(name);
+        if (!snapshot) return keepTranslation('暂时读不到卡片版本，译文已保留，稍后再试');
+        try { content = buildContent(snapshot.content); }
+        catch { return keepTranslation('原 PDF 已从卡片移除，译文未写入'); }
+        if (content === null) return true;
+        result = runCardWrite(key, {action:'save', cardId:name, revision:snapshot.revision, content}, snapshot.scope);
+      }
+      if (result.status === 'unavailable' || result.status === 'pending' || result.status === 'storage_error' || result.status === 'scope_changed')
+        return keepTranslation('译文暂未写入卡片，已保留，稍后再试');
+      if (!cardWriteSucceeded('save', result.status)) {
+        forgetCardWrite(key, result.request);
+        return keepTranslation('卡片版本或位置已变化，译文未写入，请稍后再试');
+      }
+      forgetCardWrite(key, result.request);
+      if (!commit(result, snapshot)) return keepTranslation('译文暂未写入卡片，已保留，稍后再试');
+      return true;
     } : null
   });
 }
@@ -900,9 +973,9 @@ function changedTopLevelBlocks(from, to) {
   return Array.from({length: newBlocks.length - prefix - suffix}, (_, i) => prefix + i);
 }
 
-function showExternalChangeNotice(doc, cardId, previous, revision) {
+function showExternalChangeNotice(doc, cardId, previous, revision, shown = previous) {
   clearEditNotice();
-  const changed = changedTopLevelBlocks(previous, doc.documentElement.outerHTML);
+  const changed = changedTopLevelBlocks(shown, doc.documentElement.outerHTML);
   const elements = changed.map(index => doc.body.children[index]).filter(Boolean);
   if (!elements.length) return;
   for (const element of elements) element.classList.add('card-edit-just-changed');
@@ -1000,7 +1073,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pd
     if (target === ui.els.cardBody) {
       bindCardPointer(doc, card, target);
       if (external && external.cardId === card)
-        showExternalChangeNotice(doc, card, external.previous, external.revision);
+        showExternalChangeNotice(doc, card, external.previous, external.revision, external.shown);
     }
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
@@ -1781,7 +1854,7 @@ function autoSave(retry = false) {
     ui.els.cardText.value = result.fields.text;
   }
   // The receipt is what moves the stored version and body forward for every view of this card.
-  if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text, presented:false});
+  if (result.cardId && result.base) rememberCardSnapshot({cardId:result.cardId, path:result.base.path, revision:result.base.revision, scope:result.base.scope, content:result.base.text});
   if (result.cardId && workspaceDialog.open) refreshWorkspace(new Set([result.cardId]));
   if (result.reopen) {
     state.cardName = result.cardId;load();renderList();startEditing();
@@ -1964,15 +2037,6 @@ export function toggleFloat() {
   render();
 }
 
-/** Draws the pages of the PDF kept as [id] and has the app keep each as a picture. Returns how many. */
-async function keepPages(id, data, progress) {
-  const { drawPages } = await import('../../core/pdf.js');
-  return drawPages(data, (page, jpeg, count) => {
-    if (callBridge('saveCardPage', id, page, jpeg) !== true) throw new Error('第 ' + page + ' 页存不下');
-    if (progress) progress(page, count);
-  });
-}
-
 /** Insert files in selection order. A drop position indexes the authored body, including on a new card. */
 export async function attachMedia(event) {
   const files = [...(event.target.files || [])];
@@ -2033,11 +2097,6 @@ async function attachFiles(files, position) {
       sourcePane.value = inserted.source;
       recordInput();
       ui.toast('已插入 ' + file.name);
-      if (inserted.pdf) {
-        void keepPages(component.id, bytes).catch(() => {
-          if (active()) ui.toast('PDF 原件已保存，部分缩略图未生成');
-        });
-      }
     } catch (error) {
       ui.toast('放不进去：' + (error?.message || '读不了这个文件'));
     }

@@ -43,10 +43,10 @@ try {
     window.Android.pcState = () => { reads++; return 'disconnected'; };
     window.Android.pcLibraryStatus = () => JSON.stringify({state:'waiting'});
     window.Android.pcConnectionStatus = () => JSON.stringify({state:'checking'});
-    const detailed = Array.from({length:60}, () => pc.refreshLibraryState());
+    const detailed = Array.from({length:60}, () => pc.refreshAll());
     const detailedReads = reads;
     window.Android.pcConnectionStatus = () => 'invalid';
-    const fallback = pc.refreshLibraryState();
+    const fallback = pc.refreshAll();
 
     Object.assign(window.Android, originalAndroid);
     const fixture = window.__pcFixture;
@@ -54,7 +54,7 @@ try {
     fixture.detail = {state:'connected', transport:'ssh', sshConnected:true, generation:7,
       checkedAt:1700000000000, validForMs:15000};
     fixture.library = {state:'synced'};
-    pc.refreshLibraryState();
+    pc.refreshAll();
     const foregroundObserver = new MutationObserver(() => {});
     foregroundObserver.observe(document.body, {subtree:true, childList:true, characterData:true, attributes:true});
     const resetPcCounts = () => {
@@ -146,7 +146,7 @@ try {
   assert.equal(changedRender.detail,1);
   assert.equal(libraryEvent.status,'正在同步个人库…');
   assert(libraryEvent.mutations>0,'the existing library event must still render progress');
-  assert.equal(libraryEvent.detail,1);
+  assert.equal(libraryEvent.detail,0);
   assert.equal(libraryEvent.libraryStatus,1);
   assert.equal(foregroundResume.online,true,'foreground resume must correct a stale checking state');
   assert.equal(foregroundResume.libraryText,'个人库已同步');

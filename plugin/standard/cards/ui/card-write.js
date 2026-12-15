@@ -32,19 +32,20 @@ function parseSnapshot(cardId, raw) {
   try {
     const value = JSON.parse(raw);
     if (value?.cardId === cardId && typeof value.content === 'string' &&
+        (value.display === undefined || typeof value.display === 'string') &&
         typeof value.path === 'string' && revisionPattern.test(value.scope) &&
         revisionPattern.test(value.revision)) return value;
   } catch { /* An unavailable or damaged answer is not a card version. */ }
   return null;
 }
 
-/** One stored version and body per card. Both read and write go through this map. */
+/** One stored version with its raw body and optional phone display body. */
 export function cardSnapshot(cardId) {
   return snapshots.get(cardId) ?? null;
 }
 
 export function rememberCardSnapshot(snapshot) {
-  const entry = {...snapshot, presented: Boolean(snapshot.presented), stale: false};
+  const entry = {...snapshot, display: typeof snapshot.display === 'string' ? snapshot.display : null, stale: false};
   snapshots.set(snapshot.cardId, entry);
   return entry;
 }
@@ -55,8 +56,7 @@ function phoneDisplay() {
 }
 
 export function needsCardDisplay(cardId) {
-  const snapshot = snapshots.get(cardId);
-  return phoneDisplay() && !snapshot?.presented;
+  return phoneDisplay() && snapshots.get(cardId)?.display == null;
 }
 
 export function markAllCardsStale() {
@@ -67,24 +67,19 @@ export function forgetCardSnapshot(cardId) {
   snapshots.delete(cardId);
 }
 
-/** Reads one versioned snapshot from the host. Display reads may use the phone projection. */
+/** Reads one versioned snapshot from the host, with the phone display body when asked. */
 export function fetchCardSnapshot(cardId, {display = false} = {}) {
-  let value = null, presented = false;
+  let value = null;
   if (display && phoneDisplay()) {
-    try {
-      const raw = callBridge('readCardForPhone', cardId);
-      if (typeof raw === 'string' && raw) {
-        value = parseSnapshot(cardId, raw);
-        presented = Boolean(value);
-      }
-    } catch { /* Fall through to the raw snapshot below. */ }
+    try { value = parseSnapshot(cardId, callBridge('readCardForPhone', cardId)); }
+    catch { /* Fall through to the raw snapshot below. */ }
   }
   if (!value) {
     try { value = parseSnapshot(cardId, callBridge('cardEditorSnapshot', cardId)); }
     catch { value = null; }
   }
   if (!value) { const current = snapshots.get(cardId); if (current) current.stale = true; return null; }
-  return rememberCardSnapshot({...value, presented});
+  return rememberCardSnapshot(value);
 }
 
 /** Host notifications: empty string invalidates all cards; otherwise an object of ID to version. */

@@ -3,9 +3,9 @@
   "entries": [
     {
       "id": "harness/superagent-beta/master",
-      "version": 8,
+      "version": 9,
       "file": "harness/superagent-beta/master.txt",
-      "sha256": "a97c003a518e5358ff1a37d202406dbe4cdf2e6e5e0f8c027b73484aacad2859",
+      "sha256": "0c83d6d0eca62c6ef2ba92f16f41d1f4a50062d331117f0b89a79fbcb71b7ac2",
       "status": "referenced"
     },
     {

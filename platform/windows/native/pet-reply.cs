@@ -32,6 +32,7 @@ sealed class ReductionTextField : TextBox {
 // keyboard by appearing — only when clicked.
 class ReplyBox {
   const double ReplyCornerRadius = 12;
+  const double KeyGraceSeconds = 2;
   const double SubtitleHeight = 38;
   const double SubtitleMaxWidthFraction = 0.6;
   const byte SubtitleAlpha = 224;
@@ -78,13 +79,17 @@ class ReplyBox {
   string detailId;
   public Action<string> OpenExternal;
   readonly ContextMenu actions = new ContextMenu();
-  DateTime until = DateTime.MinValue;
+  DateTime until = DateTime.MinValue, keyAfter = DateTime.MinValue;
   bool kept, setting;
   public Func<Point> Anchor;                                      // the point its bottom edge is centred on
   public Func<Rect> PetBounds;                                    // pet and work area share screen DIP coordinates
   public Func<Rect> WorkArea;
+  public Func<DateTime> Now;
+  public Func<bool> KeyboardFocus;
 
   public ReplyBox(string service, string profile) {
+    Now = delegate { return DateTime.Now; };
+    KeyboardFocus = delegate { return Window.IsActive; };
     cardPage = new Uri(new Uri(service), "/pet-reply.html");
     Window.WindowStyle = WindowStyle.None; Window.Background = Brushes.Black; Window.AllowsTransparency = true;
     Window.Topmost = true; Window.ShowInTaskbar = false; Window.ShowActivated = false; Window.Title = "Reduction Reply";
@@ -557,7 +562,7 @@ class ReplyBox {
   void Speech(string words, bool final, double seconds) {
     if (renderState != RenderState.Speech || speechFinal) BeginText(true, false);
     speechFinal = final;
-    until = DateTime.Now.AddSeconds(seconds);
+    until = Now().AddSeconds(seconds);
     if (text.Text != words) {
       setting = true; text.Text = words; setting = false;
     }
@@ -588,7 +593,9 @@ class ReplyBox {
     }
     setting = true; text.Text = words; setting = false;
     text.ScrollToHome();
-    until = DateTime.Now.AddSeconds(seconds);
+    DateTime now = Now();
+    until = now.AddSeconds(seconds);
+    keyAfter = now.AddSeconds(KeyGraceSeconds);
     // Keep the plain-text layer visible until the rendered document reports its size.
     cardView.Height = 1;
     if (!LayoutReply()) return;
@@ -616,7 +623,15 @@ class ReplyBox {
   /// Called now and then: the box goes when its time is up and nobody is at it.
   public void Tick(bool hold) {
     if (!Window.IsVisible || hold || kept || sending || answer.Text.Length > 0 || Window.IsMouseOver || Window.IsActive) return;
-    if (DateTime.Now > until) Hide();
+    if (Now() > until) Hide();
+  }
+
+  /// A real key went down after the reply's short grace: leave at once unless the user is
+  /// typing into the bubble itself. The speech subtitle is not a reply bubble.
+  public void UserKey() {
+    if (!Window.IsVisible || renderState == RenderState.Hidden || renderState == RenderState.Speech) return;
+    if (KeyboardFocus() || Now() < keyAfter) return;
+    Hide();
   }
 
   public void Place() {

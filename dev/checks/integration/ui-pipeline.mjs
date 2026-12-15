@@ -114,7 +114,9 @@ const contractScripts = {
   'voice-service-choice': '../plugin/standard/voice/voice-service-choice-ui.mjs',
   'mika-settings': './application/plugin-tools/mika-settings-contract.mjs',
   'design': '../plugin/standard/ui/design-regression.mjs',
-  'accessibility': '../plugin/standard/ui/accessibility-contract.mjs'
+  'accessibility': '../plugin/standard/ui/accessibility-contract.mjs',
+  'computer-readiness': '../plugin/standard/ui/computer-readiness-contract.mjs',
+  'card-pdf-reading': '../plugin/standard/ui/card-pdf-reading.mjs'
 };
 
 async function runContract(id, dir, log) {

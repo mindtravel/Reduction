@@ -38,8 +38,9 @@ class CardBridge(
     }
 
     /**
-     * The phone reads the same card body, but attachment and workspace assets become placeholders
-     * because their bytes live on the paired computer. Editing keeps using [read] and its raw source.
+     * The phone reads the same card body, and adds a display body where attachment and workspace
+     * assets become placeholders because their bytes live on the paired computer. [content] stays
+     * the raw source for editing and writing.
      */
     fun readForPhone(name: String): String {
         journal?.action("card.read", name)
@@ -47,7 +48,7 @@ class CardBridge(
         val raw = cards.cardEditorSnapshot(id)
         if (raw.isEmpty()) return raw
         val snapshot = org.json.JSONObject(raw)
-        snapshot.put("content", PhoneCardAssets.present(cards.listAttachments(id), snapshot.getString("content")).source)
+        snapshot.put("display", PhoneCardAssets.present(cards.listAttachments(id), snapshot.getString("content")).source)
         return snapshot.toString()
     }
 

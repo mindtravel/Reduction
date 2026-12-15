@@ -473,7 +473,7 @@ try {
   await editPage.close();
 
   // The phone projects attachments in its versioned read snapshot, uses the same page code, and
-  // still edits the raw source with the same baseline revision.
+  // still edits and writes the raw source with one baseline revision.
   const phonePage = await preview.newPage();
   await phonePage.setViewportSize({width: 420, height: 860});
   await phonePage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
@@ -486,8 +486,20 @@ try {
       const raw = window.Android.cardEditorSnapshot(id);
       if (!raw) return '';
       const snapshot = JSON.parse(raw);
-      snapshot.content = snapshot.content.replace('原始正文', '手机排版').replace('手机保存', '手机排版');
+      snapshot.display = snapshot.content.replace('原始正文', '手机排版').replace('手机保存', '手机排版');
       return JSON.stringify(snapshot);
+    };
+    window.__phoneExternalEdit = (id, from, to) => {
+      const snapshot = JSON.parse(window.Android.cardEditorSnapshot(id));
+      const content = snapshot.content.replace(from, to);
+      if (content === snapshot.content) throw Error('phone external edit changed nothing');
+      const receipt = JSON.parse(window.Android.submitCardWrite(JSON.stringify({
+        scope: snapshot.scope, operationId: crypto.randomUUID(), action: 'save',
+        cardId: id, revision: snapshot.revision, content,
+      })));
+      if (receipt.status !== 'saved') throw Error('phone external edit rejected: ' + receipt.status);
+      window.Native.onCardsChanged(JSON.stringify({[id]: receipt.revision}));
+      return receipt;
     };
   });
   await phonePage.addInitScript(installPreviewCardWrites);
@@ -509,7 +521,7 @@ try {
   await phonePage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
   const rawEditor = await phonePage.evaluate(() => ({
     raw: document.getElementById('cardText').value,
-    presented: window.__phoneReads,
+    reads: window.__phoneReads,
   }));
   assert.equal(rawEditor.raw.includes('原始正文'), true, 'phone editor did not receive the raw source');
   await phonePage.evaluate(() => {
@@ -528,6 +540,86 @@ try {
   assert.equal(await phonePage.evaluate(() => window.__cards['手机卡'].text.includes('手机保存')), true);
   assert.equal((await phonePage.evaluate(() => window.__phoneReads)) > phoneReadsAfterOpen, true,
     'phone read view did not reload its versioned projection after saving');
+
+  // While the card is being edited, opening the same card side by side reads its presentation
+  // for that view; that read must never become the editor body, baseline or library write.
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.editCard();
+  });
+  await phonePage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+  assert.equal((await phonePage.evaluate(() => document.getElementById('cardText').value)).includes('手机保存'), true,
+    'phone editor did not start from the raw saved source');
+  const readsBeforeSideBySide = await phonePage.evaluate(() => window.__phoneReads);
+  await phonePage.evaluate(() => document.getElementById('compareCards').click());
+  await phonePage.waitForFunction(reads => window.__phoneReads > reads &&
+    document.getElementById('cardWorkspace').open, readsBeforeSideBySide);
+  await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '手机保存', '手机保存 助手'));
+  await phonePage.waitForFunction(() => document.getElementById('cardText').value.includes('助手'));
+  await phonePage.evaluate(() => {
+    const text = document.getElementById('cardText');
+    text.value = text.value.replace('助手', '用户续写');
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await phonePage.waitForFunction(() => window.__cards['手机卡'].text.includes('用户续写'));
+  const sideBySideSaved = await phonePage.evaluate(() => window.__cards['手机卡'].text);
+  assert.equal(sideBySideSaved,
+    '<!doctype html><html><body><p>手机保存 用户续写</p></body></html>',
+    'phone edit saved presentation content into the library: ' + sideBySideSaved);
+
+  // The undo notice over an external change must keep and write back the raw previous body.
+  await phonePage.evaluate(async () => {
+    document.getElementById('cardWorkspace').close();
+    const cards = await import('/js/features/cards/cards.js');
+    cards.back();
+    cards.openDocument({kind: 'card', name: 'phone-card'});
+  });
+  await phonePage.waitForFunction(() =>
+    document.querySelector('#cardBody iframe')?.contentDocument?.body?.textContent.includes('手机排版 用户续写'));
+  const beforeExternalUndo = await phonePage.evaluate(() => window.__cards['手机卡'].text);
+  await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '用户续写', '助手新改动'));
+  await phonePage.waitForFunction(() => {
+    const doc = document.querySelector('#cardBody iframe')?.contentDocument;
+    return Boolean(doc?.body?.textContent.includes('手机排版 助手新改动')) &&
+      Boolean(doc.querySelector('.card-edit-undo'));
+  });
+  await phonePage.evaluate(() =>
+    document.querySelector('#cardBody iframe').contentDocument.querySelector('.card-edit-undo').click());
+  await phonePage.waitForFunction(() => !window.__cards['手机卡'].text.includes('助手新改动'));
+  const afterUndo = await phonePage.evaluate(() => window.__cards['手机卡'].text);
+  assert.equal(afterUndo, beforeExternalUndo,
+    'phone undo wrote presentation content back to the library: ' + afterUndo);
+
+  // A rejected save's "看分歧" comparison shows raw bodies on both sides.
+  await phonePage.evaluate(async () => {
+    const cards = await import('/js/features/cards/cards.js');
+    cards.editCard();
+  });
+  await phonePage.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+  await phonePage.evaluate(() => {
+    const text = document.getElementById('cardText');
+    text.value = text.value.replace('用户续写', '我的草稿');
+    text.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await phonePage.evaluate(() => window.__phoneExternalEdit('phone-card', '用户续写', '卡库新版'));
+  await phonePage.waitForFunction(() => {
+    const buttons = [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent);
+    return ['看分歧', '用我的', '用卡库里的'].every(label => buttons.includes(label));
+  }, undefined, {timeout: 5000}).catch(async () => {
+    throw Error('phone conflict did not offer comparison: ' + await phonePage.evaluate(() =>
+      document.getElementById('cardSaveState').textContent));
+  });
+  await phonePage.evaluate(() => {
+    const button = [...document.querySelectorAll('#cardSaveState button')]
+      .find(item => item.textContent === '看分歧');
+    button.click();
+  });
+  await phonePage.waitForFunction(() => Boolean(document.querySelector('dialog.card-conflict-compare[open]')));
+  const conflictText = await phonePage.evaluate(() =>
+    document.querySelector('dialog.card-conflict-compare[open]').textContent);
+  assert.equal(conflictText.includes('卡库新版'), true, 'comparison did not show the library body');
+  assert.equal(conflictText.includes('手机排版'), false,
+    'comparison showed presentation content instead of raw bodies: ' + conflictText.slice(0, 300));
   assert.deepEqual(phonePage.previewErrors, []);
   await phonePage.close();
 

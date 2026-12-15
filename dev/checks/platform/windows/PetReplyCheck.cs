@@ -332,6 +332,7 @@ class PetReplyCheck {
       type.GetMethod("Say").Invoke(box,new object[]{"短回复",60d,null});
       if (expand.IsVisible) throw new Exception("pet-reply.md PR05");
       VerifyLiveWords(type,box,view,window,text);
+      VerifyKeyDismiss(assembly,service);
       await VerifyThemeAndSize(type,box,view,window,text);
       await VerifyExternal(assembly, box, view, service, profile);
       await VerifyPetWait(assembly);
@@ -501,6 +502,161 @@ class PetReplyCheck {
       throw new Exception("SB05: subtitle result did not dismiss itself after its few seconds");
     Console.WriteLine("PASS native speech keeps its text control and bounds through finalization");
   }
+  static void VerifyKeyDismiss(Assembly assembly,string service) {
+    var petType=assembly.GetType("Pet",true);
+    var keysType=assembly.GetType("Keys",true);
+    var replyType=assembly.GetType("ReplyBox",true);
+    var box=Activator.CreateInstance(replyType,new object[]{service,Path.Combine(Path.GetTempPath(),"reduction-reply-key-"+Guid.NewGuid())});
+    var window=(Window)replyType.GetField("Window").GetValue(box);
+    var text=(TextBox)replyType.GetField("text",Fields).GetValue(box);
+    var view=(WebView2)replyType.GetField("cardView",Fields).GetValue(box);
+    KeepOffscreen(window);
+    try { view.Source=new Uri("about:blank"); } catch { }
+    var pet=Activator.CreateInstance(petType);
+    petType.GetField("box",Fields).SetValue(pet,box);
+    var keys=Activator.CreateInstance(keysType);
+    keysType.GetField("Activity",Any).SetValue(keys,Delegate.CreateDelegate(typeof(Action),pet,petType.GetMethod("KeyActivity",Fields)));
+    var errors=new List<string>();
+    keysType.GetField("Bindings",Any).SetValue(keys,ParseKeys(keysType,DefaultKeys(keysType),errors));
+    keysType.GetField("HoldsEnabled",Any).SetValue(keys,true);
+    var dispatchMethod=keysType.GetMethod("Dispatch",Any);
+    var dispatch=new Func<bool,int,int,bool>(delegate(bool down,int vk,int mods) {
+      return (bool)dispatchMethod.Invoke(keys,new object[]{down,vk,mods});
+    });
+    DateTime clock=new DateTime(2026,1,1,12,0,0);
+    bool focus=false;
+    replyType.GetField("WorkArea").SetValue(box,new Func<Rect>(delegate { return new Rect(-14000,-12000,1920,1000); }));
+    replyType.GetField("PetBounds").SetValue(box,new Func<Rect>(delegate { return new Rect(-13200,-11600,200,200); }));
+    replyType.GetField("Now").SetValue(box,new Func<DateTime>(delegate { return clock; }));
+    replyType.GetField("KeyboardFocus").SetValue(box,new Func<bool>(delegate { return focus; }));
+    string opened=null;
+    replyType.GetField("OpenCard").SetValue(box,new Action<string>(delegate(string id) { opened=id; }));
+    var stateField=replyType.GetField("renderState",Fields);
+    var versionField=replyType.GetField("version",Fields);
+    Action<string,string,Action> step=delegate(string edge,string expected,Action action) {
+      action();
+      string actual=(string)stateField.GetValue(box).ToString();
+      if(actual!=expected) throw new Exception("pet-reply.md "+edge+": expected "+expected+" got "+actual);
+      Console.WriteLine("DISPLAY "+edge+" "+actual);
+    };
+    Action<string,double> show=delegate(string words,double seconds) {
+      replyType.GetMethod("ShowReply").Invoke(box,new object[]{words,seconds,null,null,null,null});
+    };
+    Action<string> receive=delegate(string value) {
+      replyType.GetMethod("ReceiveCard",Fields).Invoke(box,new object[]{value});
+    };
+    Action<string> hear=delegate(string words) { replyType.GetMethod("Hear").Invoke(box,new object[]{words}); };
+    Action hide=delegate { replyType.GetMethod("Hide").Invoke(box,null); };
+    Action<bool> tick=delegate(bool hold) { replyType.GetMethod("Tick").Invoke(box,new object[]{hold}); };
+    Action press=delegate {
+      dispatch(true,0x41,0); dispatch(false,0x41,0); PumpUi();
+    };
+    Action advance=delegate { clock=clock.AddSeconds(3); };
+    if((string)stateField.GetValue(box).ToString()!="Hidden") throw new Exception("pet-reply.md DS: reply box must start Hidden");
+    try {
+      step("DS01","Text",delegate { show("first",60d); });
+      clock=clock.AddSeconds(1); press();
+      if((string)stateField.GetValue(box).ToString()!="Text"||!window.IsVisible)
+        throw new Exception("UD01: a key inside the 2 s grace hid the reply");
+      advance();
+      foreach(int modifier in new[]{0x10,0x11,0x12,0x5B,0x5C,0xA0,0xA1,0xA2,0xA3,0xA4,0xA5}) {
+        dispatch(true,modifier,0); dispatch(false,modifier,0); PumpUi();
+        if((string)stateField.GetValue(box).ToString()!="Text"||!window.IsVisible)
+          throw new Exception("UD01: modifier-only key 0x"+modifier.ToString("X")+" hid the reply");
+      }
+      focus=true; press(); focus=false;
+      if((string)stateField.GetValue(box).ToString()!="Text"||!window.IsVisible)
+        throw new Exception("UD03: a key while the bubble had keyboard focus hid it");
+      Exception hookError=null;
+      var hookThread=new Thread(delegate() {
+        try { dispatch(true,0x41,0); dispatch(false,0x41,0); } catch(Exception error) { hookError=error; }
+      });
+      hookThread.Start();
+      if(!hookThread.Join(500)) throw new Exception("UD02: key signal waited for the UI thread");
+      if(hookError!=null) throw hookError;
+      if((string)stateField.GetValue(box).ToString()!="Text"||!window.IsVisible)
+        throw new Exception("UD02: key hid the reply before the UI thread handled the signal");
+      PumpUi();
+      if((string)stateField.GetValue(box).ToString()!="Hidden"||window.IsVisible)
+        throw new Exception("UD02: key signal did not hide the reply on the UI thread");
+      Console.WriteLine("DISPLAY DS08 Hidden");
+      if(window.IsVisible||text.Text!="first") throw new Exception("UD02: key dismissal did not hide the reply bubble");
+      step("DS01","Text",delegate { show("second",60d); });
+      step("DS04","Native",delegate { receive("fallback:"+(int)versionField.GetValue(box)); });
+      advance(); focus=true; press(); focus=false;
+      if((string)stateField.GetValue(box).ToString()!="Native"||!window.IsVisible)
+        throw new Exception("UD03: a key while editing the native bubble hid it");
+      step("DS09","Text",delegate { show("third",60d); });
+      step("DS05","Text",delegate { show("fourth",60d); });
+      step("DS07","Hidden",hide);
+      step("DS02","Speech",delegate { hear("在听"); });
+      advance(); press();
+      if((string)stateField.GetValue(box).ToString()!="Speech"||!window.IsVisible)
+        throw new Exception("UD04: a key hid the speech subtitle");
+      step("DS18","Speech",delegate { hear("下一段"); });
+      step("DS17","Text",delegate { show("reply",60d); });
+      step("DS06","Speech",delegate { hear("又在听"); });
+      step("DS19","Hidden",hide);
+      step("DS01","Text",delegate { show("card",60d); });
+      step("DS03","Card",delegate { receive("height:"+(int)versionField.GetValue(box)+":190"); });
+      int cardVersion=(int)versionField.GetValue(box);
+      receive("card:"+cardVersion+":linked");
+      if(opened!="linked"||(string)stateField.GetValue(box).ToString()!="Card"||!window.IsVisible)
+        throw new Exception("UD04: clicking a link inside the bubble dismissed it or lost the click");
+      advance();
+      step("DS16","Hidden",press);
+      step("DS01","Text",delegate { show("star1",60d); });
+      step("DS03","Card",delegate { receive("height:"+(int)versionField.GetValue(box)+":190"); });
+      step("DS13","Text",delegate { show("star2",60d); });
+      step("DS04","Native",delegate { receive("fallback:"+(int)versionField.GetValue(box)); });
+      step("DS10","Speech",delegate { hear("native speak"); });
+      step("DS17","Text",delegate { show("speech done",60d); });
+      step("DS03","Card",delegate { receive("height:"+(int)versionField.GetValue(box)+":190"); });
+      step("DS14","Speech",delegate { hear("card speak"); });
+      step("DS17","Text",delegate { show("after card speech",60d); });
+      step("DS03","Card",delegate { receive("height:"+(int)versionField.GetValue(box)+":190"); });
+      step("DS15","Hidden",hide);
+      step("DS01","Text",delegate { show("native1",60d); });
+      step("DS04","Native",delegate { receive("fallback:"+(int)versionField.GetValue(box)); });
+      step("DS11","Hidden",hide);
+      step("DS01","Text",delegate { show("native2",60d); });
+      step("DS04","Native",delegate { receive("fallback:"+(int)versionField.GetValue(box)); });
+      advance();
+      step("DS12","Hidden",press);
+
+      foreach(int mods in new[]{1,5}) {
+        step("DS01","Text",delegate { show("hotkey",60d); });
+        advance();
+        step("DS08","Hidden",delegate {
+          if(!dispatch(true,0x20,mods)) throw new Exception("UD02: voice hotkey was not dispatched through the existing hook path");
+          PumpUi();
+          if(window.IsVisible) throw new Exception("UD02: voice hotkey after grace did not hide the reply");
+          dispatch(false,0x20,mods); PumpUi();
+        });
+      }
+      show("timer",5d);
+      clock=clock.AddSeconds(2.5);
+      tick(false);
+      if((string)stateField.GetValue(box).ToString()!="Text"||!window.IsVisible)
+        throw new Exception("UD05: reply did not stay past the grace without a key; mouse movement is not action");
+      clock=clock.AddSeconds(2.4);
+      tick(false);
+      if((string)stateField.GetValue(box).ToString()!="Text"||!window.IsVisible)
+        throw new Exception("UD05: reply disappeared before ReplySeconds elapsed");
+      clock=clock.AddSeconds(0.2);
+      tick(false);
+      if((string)stateField.GetValue(box).ToString()!="Hidden"||window.IsVisible)
+        throw new Exception("UD05: reply did not disappear at the unchanged ReplySeconds timer");
+      var replySeconds=petType.GetMethod("ReplySeconds",BindingFlags.Static|BindingFlags.NonPublic);
+      if((double)replySeconds.Invoke(null,new object[]{"12345678"})!=2d ||
+         (double)replySeconds.Invoke(null,new object[]{new string('x',400)})!=20d)
+        throw new Exception("UD05: ReplySeconds numbers changed");
+      Console.WriteLine("PASS reply bubble leaves on a real key after the 2 s grace; grace, modifiers, focus, link click, speech and silence behave");
+    } finally {
+      view.Dispose(); window.Close();
+    }
+  }
+
   static void VerifyGeometry(Type type) {
     var choose=type.GetMethod("ChooseBounds",BindingFlags.Public|BindingFlags.Static);
     var convert=type.GetMethod("FromPixels",BindingFlags.Public|BindingFlags.Static);
