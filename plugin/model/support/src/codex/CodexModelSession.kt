@@ -32,6 +32,9 @@ class CodexModelSession(
     private val emittedCalls = linkedMapOf<String, ToolCall>()
     private var lastFinal: String? = null
     private var catalogFile: File? = null
+    private var established = false
+
+    private class HistoryRewritten(message: String) : Exception(message)
 
     override fun negotiate(input: ModelInput): ModelPlan {
         lifetime.ensureActive()
@@ -55,7 +58,17 @@ class CodexModelSession(
         }
         val cancellationHook = input.cancellation.onCancel { server?.abort() }
         try {
-            val action = if (threadId == null) startFresh(input, tools) else continueConversation(input, tools)
+            val action = if (threadId == null || server?.process?.isAlive != true) {
+                if (threadId != null) stopConnection()
+                if (established) reportRebuild(input, "connection_closed")
+                startFresh(input, tools)
+            } else try {
+                continueConversation(input, tools)
+            } catch (rewritten: HistoryRewritten) {
+                stopConnection()
+                reportRebuild(input, "history_changed")
+                startFresh(input, tools)
+            }
             val allowed = if (input.requirement == ToolRequirement.NONE) emptySet() else tools.map { it.name }.toSet()
             when (action) {
                 is CodexWire.Action.ToolCall -> {
@@ -98,6 +111,11 @@ class CodexModelSession(
         }
     }
 
+    private fun reportRebuild(input: ModelInput, reason: String) {
+        input.diagnostic?.event("model.session_rebuilt",
+            JSONObject().put("reason", reason).put("messages", input.messages.size))
+    }
+
     private fun startFresh(input: ModelInput, tools: List<ToolSpec>): CodexWire.Action {
         val system = input.messages.filter { it.role == Role.SYSTEM }
         val prompt = system.joinToString("\n\n") { it.content.orEmpty() }.ifBlank { "Respond to the supplied messages." }
@@ -108,6 +126,7 @@ class CodexModelSession(
         if (last.role != Role.USER)
             throw ModelFailure(ModelFailureKind.INVALID_INPUT, "Codex 会话需要以用户消息开始")
         connect(prompt, tools)
+        established = true
         val current = requireNotNull(wire)
         val tid = requireNotNull(threadId)
         current.injectItems(tid, historyItems(history.dropLast(1)))
@@ -119,10 +138,10 @@ class CodexModelSession(
     }
 
     private fun continueConversation(input: ModelInput, tools: List<ToolSpec>): CodexWire.Action {
-        if (input.messages.size < handled.size) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "会话历史缺少已处理内容")
+        if (input.messages.size < handled.size) throw HistoryRewritten("会话历史缺少已处理内容")
         for (index in handled.indices) {
             if (digest(input.messages[index]) != handled[index])
-                throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "会话历史已被改写")
+                throw HistoryRewritten("会话历史已被改写")
         }
         val added = input.messages.drop(handled.size)
         if (added.isEmpty()) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "模型请求没有新增输入")
@@ -156,6 +175,7 @@ class CodexModelSession(
         }
         if (users.isNotEmpty()) {
             if (pending.isNotEmpty()) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "仍有未结束的工具调用")
+            current.verifyAccount()
             val turn = current.startTurn(tid, turnInput(users))
             activeTurnId = turn
             responded = false

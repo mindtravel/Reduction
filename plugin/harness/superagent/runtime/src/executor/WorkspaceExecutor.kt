@@ -181,20 +181,22 @@ class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timin
         val busy=!assignment.deliveredAt.isNullOrEmpty()&&report!=null&&assignment.deliveredAt!!>=report.at
         val ownTurn=(report?.state=="ready"||report?.state=="dropped")&&!busy
         val sessionId=workerSessionId(ticket.id)
+        val ended=!liveTicket(ticket)
         host.store.afterCommit {
             settling[ticket.id]?.cancel()
             if(!ownTurn)host.sessions.cancel(sessionId,false)
-            stopWork(ticket.id,reason)
+            stopWork(ticket.id,reason,release=ended)
             left.remove(ticket.id)?.collect?.cancel();personal.remove(ticket.id)
         }
     }
-    private fun stopWork(ticketId:String,reason:String,keepInbox:Boolean=false){
+    private fun stopWork(ticketId:String,reason:String,keepInbox:Boolean=false,release:Boolean=false){
         val sessionId=workerSessionId(ticketId)
         val background=attemptExecutor {host.background.stopBackground(sessionId,reason,keepInbox)}
         // Native model/tool calls can still be unwinding after cancel. Their actual
         // return is part of the native stop barrier, including synchronous shell I/O.
         val turn=if(host.sessions.exists(sessionId))host.sessions.whenIdle(sessionId) else completedExecutor(Unit)
-        track(ticketId,CompletableFuture.allOf(background.toCompletableFuture(),turn.toCompletableFuture()).thenApply {Unit})
+        val closed=CompletableFuture.allOf(background.toCompletableFuture(),turn.toCompletableFuture()).thenApply {Unit}
+        track(ticketId,if(release)closed.thenCompose {host.sessions.release(sessionId)} else closed)
     }
     private fun track(ticketId:String,stop:CompletionStage<Unit>){
         val previous=stopping[ticketId]

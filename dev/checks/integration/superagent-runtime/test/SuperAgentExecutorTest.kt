@@ -116,6 +116,7 @@ class SuperAgentExecutorTest {
         val second=JSONObject(h.sessions.prompts.last().text)
         assertEquals(2,second.getInt("assignment"));assertFalse(second.has("trigger"));assertTrue(second.getString("note").contains("person retried"))
         assertEquals(listOf("ended","running"),h.ticket(id).assignments.map {it.state});assertNotEquals(old,h.ticket(id).assignments.last().id)
+        assertTrue("a retried ticket keeps its role session",h.sessions.released.isEmpty())
     }
     @Test fun staleLaunchAfterAnAsyncSourceReadCannotWakeAnEndedTicket() = fixture().use {h->
         val link=h.hold<Map<String,String>>();val entered=CountDownLatch(1)
@@ -171,6 +172,7 @@ class SuperAgentExecutorTest {
         h.control {h.engine.report(id,WorkerReport("ready","done"))};h.idle()
         assertFalse(h.sessions.cancelled.any {it.first==session});assertEquals(listOf(session),h.background.stopped)
         assertEquals("completed",h.ticket(id).ended!!.outcome)
+        assertEquals("an ended task releases its role session",listOf(session),h.sessions.released)
     }
     @Test fun rolledBackHumanStopDoesNotCancelSessionOrBackgroundWork() = fixture().use {h->
         val id=h.accept();h.idle()
@@ -460,7 +462,7 @@ class SuperAgentExecutorTest {
     private data class Prompt(val session:String,val requestId:String,val text:String,val mode:DeliveryMode)
     private class Sessions:WorkerSessions {
         val info=ConcurrentHashMap<String,SessionInfo>();val running=ConcurrentHashMap.newKeySet<String>();val last=ConcurrentHashMap<String,String>()
-        val prompts=CopyOnWriteArrayList<Prompt>();val cancelled=CopyOnWriteArrayList<Pair<String,Boolean>>();val listeners=CopyOnWriteArrayList<NativeSessionListener>()
+        val prompts=CopyOnWriteArrayList<Prompt>();val cancelled=CopyOnWriteArrayList<Pair<String,Boolean>>();val released=CopyOnWriteArrayList<String>();val listeners=CopyOnWriteArrayList<NativeSessionListener>()
         var idleWait:CompletionStage<Unit>?=null
         override fun ensure(info:SessionInfo):CompletionStage<Unit>{this.info[info.id]=info;return CompletableFuture.completedFuture(Unit)}
         override fun prompt(sessionId:String,requestId:String,text:String,mode:DeliveryMode,authorize:()->Unit,accepted:()->Unit):CompletionStage<Unit>{
@@ -474,6 +476,7 @@ class SuperAgentExecutorTest {
         override fun whenIdle(sessionId:String)=idleWait ?: CompletableFuture.completedFuture(Unit)
         override fun lastAssistantText(sessionId:String)=last[sessionId].orEmpty()
         override fun resume(sessionId:String)=CompletableFuture.completedFuture(Unit)
+        override fun release(sessionId:String):CompletionStage<Unit>{released.add(sessionId);return CompletableFuture.completedFuture(Unit)}
         override fun subscribe(listener:NativeSessionListener):AutoCloseable{listeners.add(listener);return AutoCloseable{listeners.remove(listener)}}
         fun idle(id:String,cancelled:Boolean=false){running.remove(id);listeners.forEach {it.idle(id,cancelled)}}
         fun error(id:String,failure:Throwable){listeners.forEach {it.error(id,failure)}}

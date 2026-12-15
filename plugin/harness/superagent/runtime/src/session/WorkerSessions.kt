@@ -35,6 +35,8 @@ interface WorkerSessions {
     fun whenIdle(sessionId: String): CompletionStage<Unit>
     fun lastAssistantText(sessionId: String): String
     fun resume(sessionId: String): CompletionStage<Unit>
+    /** Close the role session and any retained resource before the binding is discarded. */
+    fun release(sessionId: String): CompletionStage<Unit> = java.util.concurrent.CompletableFuture.completedFuture(Unit)
     fun subscribe(listener: NativeSessionListener): AutoCloseable
 }
 

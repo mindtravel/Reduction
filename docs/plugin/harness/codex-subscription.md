@@ -152,7 +152,9 @@ CR01 的本机检查还要实际创建两个不同的临时线程。每个线程
 
 ## 常驻会话与工具
 
-一个角色选用 Codex 后，Reduction 只启动一个 App Server 进程并建立一个线程。第一轮把已有上下文写入这个线程，之后的每一轮只向它发送新增输入或工具回执，不再重发整段对话。模型直接看到 Reduction 声明的工具；同一个回合里可以连续调用多个工具，工具仍由宿主按原有权限执行并把结果交回。没有整轮 180 秒上限；只有连续 120 秒收不到任何协议消息才判失败，收到任何消息就重新计时。
+一个角色选用 Codex 后，Reduction 只启动一个 App Server 进程并建立一个线程。进程和线程会一直留到这个角色结束：主会话在应用退出、切库、撤权或登出时归还，任务在结束时归还；同一角色跨多条用户消息继续使用同一个进程和线程。第一轮把已有上下文写入线程，之后每条用户消息只发送新增输入或工具回执，不再重发整段对话。模型直接看到 Reduction 声明的工具；同一个回合里可以连续调用多个工具，工具仍由宿主按原有权限执行并把结果交回。没有整轮 180 秒上限；只有连续 120 秒收不到任何协议消息才判失败，收到任何消息就重新计时。
+
+如果历史被外部改写（已处理消息的指纹前缀不符）或进程意外退出，下一次需要模型时只重建一次进程和线程并重灌当前历史，同时记一条可见的诊断事件 `model.session_rebuilt`；不会每轮静默重建。
 
 ```mermaid
 stateDiagram-v2
@@ -160,6 +162,7 @@ stateDiagram-v2
   state "准备会话" as Preparing
   state "线程常驻" as Ready
   state "等待工具回执" as WaitingTool
+  state "重建会话" as Rebuilding
   state "退出中" as Closing
   state "已退出" as Stopped
   state "退出未确认" as Unclean
@@ -170,7 +173,11 @@ stateDiagram-v2
   Ready --> WaitingTool: CP05 只发送新增输入并交还工具请求
   WaitingTool --> WaitingTool: CP06 收到工具回执并继续同一回合
   WaitingTool --> Ready: CP07 模型完成最终回答
-  Ready --> Closing: CP08 角色结束或切换模型
+  Ready --> Ready: CP12 下一条用户消息只发送新增输入并完成回答
+  Ready --> Rebuilding: CP13 历史被改写或进程已退出
+  Rebuilding --> Ready: CP14 重建进程和线程并重灌历史
+  Rebuilding --> Closing: CP15 重建时取消或检查不通过
+  Ready --> Closing: CP08 角色结束、切换模型、切库、撤权、登出或应用退出
   WaitingTool --> Closing: CP09 取消、断线或登录失效
   Closing --> Stopped: CP10 确认进程退出
   Closing --> Unclean: CP11 无法确认退出
@@ -178,7 +185,7 @@ stateDiagram-v2
   Unclean --> [*]
 ```
 
-CP01 在启动进程时传入隔离参数；核对 ChatGPT 登录、`config/read` 和用户的 MCP/插件开关，未通过时不建立线程。CP02 用 `thread/start` 的 `dynamicTools` 声明本角色实际可用的 Reduction 工具；响应必须回传指定模型、只读沙箱、空的 `instructionSources`。CP05–07 用 `item/tool/call` 服务端请求接收工具调用，再用同一条请求编号回传 `contentItems`；同一个 Codex 回合没有工具次数上限。CP08–09 在关闭会话、取消、选择改变、切换库或撤权时终止进程；CP10 必须等到进程实际退出，CP11 保留未确认状态交给上层重试。`CodexProcesses.list()` 可查当前占用的进程编号、会话、账号提供方、模型、开始时间和线程编号。**未验证**：真实账号的模型响应、额度、服务端实际收到的工具列表和真实退出时序。
+CP01 在启动进程时传入隔离参数；核对 ChatGPT 登录、`config/read` 和用户的 MCP/插件开关，未通过时不建立线程。CP02 用 `thread/start` 的 `dynamicTools` 声明本角色实际可用的 Reduction 工具；响应必须回传指定模型、只读沙箱、空的 `instructionSources`。CP05–07 用 `item/tool/call` 服务端请求接收工具调用，再用同一条请求编号回传 `contentItems`；同一个 Codex 回合没有工具次数上限。CP12 在已常驻的线程上只发送下一条用户消息。CP13–15 只在历史前缀不符或连接已断时重建一次并重灌历史，诊断事件带 `reason`；重建仍走 CP01 相同的账号、版本与配置检查。CP08–09 在角色结束、关闭会话、取消、选择改变、切换库、撤权或退出时终止进程；CP10 必须等到进程实际退出，CP11 保留未确认状态交给上层重试。`CodexProcesses.list()` 可查当前占用的进程编号、会话、账号提供方、模型、开始时间和线程编号。通用会话层只按 `SubscriptionModelPlugin` 的跨轮保持声明决定是否留下会话，不识别 Codex。**未验证**：真实账号的模型响应、额度、服务端实际收到的工具列表和真实退出时序。
 
 ### 协议依据和停用的内置能力
 

@@ -96,6 +96,38 @@ class SuperAgentWorkspaceRuntimeTest {
             } finally {probe.forceClose()}
         }
     }
+    @Test fun workspaceStopClosesRetainedSessionOnLibraryOrGrantChange() {
+        RuntimeFixture(File(folder.root,"switch-library"),"switch-library").use { h ->
+            val opens=AtomicInteger();val closes=AtomicInteger()
+            h.modelFactory={
+                opens.incrementAndGet()
+                object:ModelSession {
+                    override val binding=ModelBinding("fixture","persistent","fixture")
+                    override val reusableAcrossTurns=true
+                    override fun negotiate(input:ModelInput)=ModelPlan(ToolEnforcement.AUTO)
+                    override fun stream(input:ModelInput,emit:(ChatStreamEvent)->Unit) {
+                        input.cancellation.ensureActive()
+                        emit(ChatStreamEvent.Content("完成"));emit(ChatStreamEvent.Finished("stop"));emit(ChatStreamEvent.Done)
+                    }
+                    override fun importContinuation(value:ModelContinuation) {}
+                    override fun exportContinuation():ModelContinuation?=null
+                    override fun close(){closes.incrementAndGet()}
+                }
+            }
+            val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
+            val output=CompletableFuture<Unit>()
+            runtime.sessions.subscribe(object:com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener {
+                override fun output(sessionId:String,text:String){if(sessionId==runtime.masterId)output.complete(Unit)}
+            })
+            runtime.sessions.prompt(runtime.masterId,"first","第一条消息",DeliveryMode.Steer).toCompletableFuture().get(8,TimeUnit.SECONDS)
+            output.get(8,TimeUnit.SECONDS)
+            runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(8,TimeUnit.SECONDS)
+            assertEquals(1,opens.get());assertEquals(0,closes.get())
+            runtime.stop().get(8,TimeUnit.SECONDS)
+            assertEquals("workspace stop (library switch or revoked grant) must close the retained session",1,closes.get())
+        }
+    }
+
     @Test fun aFailedFinalDisposerRetainsDatabasesAndLeaseUntilItsRetryReallyCloses() {
         val probe=LiveModelCleanupProbe("final-disposer")
         RuntimeFixture(File(folder.root,"final-disposer"),"final-disposer").use { h->

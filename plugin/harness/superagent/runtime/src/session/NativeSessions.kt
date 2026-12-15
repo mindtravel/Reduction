@@ -53,6 +53,8 @@ class NativeSessions(
         var scheduled = false
         var suspended = false
         var cleanup:PendingCleanup?=null
+        @Volatile var retained: ModelSession? = null
+        var rebuildReason: String? = null
         @Volatile var lastText = ""
     }
     private val bindings = ConcurrentHashMap<String,Binding>()
@@ -126,19 +128,41 @@ class NativeSessions(
         bindings[sessionId]?.idle ?: CompletableFuture.completedFuture(Unit)
     }.thenCompose { it }
     /** Release an ephemeral child session and retain its persisted history. */
-    fun release(sessionId: String): CompletableFuture<Unit> {
+    override fun release(sessionId: String): CompletableFuture<Unit> {
         cancel(sessionId,keepInbox=false)
         return command {
             bindings[sessionId]?.also(::retryCleanup)
         }.thenCompose { binding ->
             if (binding == null) CompletableFuture.completedFuture(Unit)
             else binding.idle.thenCompose {
-                command {
-                    if (bindings.remove(sessionId,binding)) delivery.dispose(binding.target)
-                    Unit
+                closeRetained(binding).thenCompose {
+                    command {
+                        if (bindings.remove(sessionId,binding)) delivery.dispose(binding.target)
+                        Unit
+                    }
                 }
             }
         }
+    }
+    private fun closeRetained(binding: Binding): CompletableFuture<Unit> {
+        val model = synchronized(binding.lock) {
+            val value = binding.retained ?: return@synchronized null
+            binding.retained = null
+            value
+        } ?: return CompletableFuture.completedFuture(Unit)
+        val result = CompletableFuture<Unit>()
+        try { workers.execute {
+            val failure = try { model.close(); null } catch (error: Throwable) { unwrap(error) }
+            if (failure == null) result.complete(Unit)
+            else {
+                synchronized(binding.lock) { if (binding.retained == null) binding.retained = model }
+                result.completeExceptionally(failure)
+            }
+        } } catch (error: Throwable) {
+            synchronized(binding.lock) { if (binding.retained == null) binding.retained = model }
+            result.completeExceptionally(error)
+        }
+        return result
     }
     override fun resume(sessionId: String): CompletableFuture<Unit> = command {
         val binding=binding(sessionId)
@@ -182,16 +206,22 @@ class NativeSessions(
     private fun turn(binding: Binding, signal: CancelSignal, completion: CompletableFuture<Unit>) {
         var failure:Throwable?=null;var result:String?=null
         var owned:ModelSession?=null
+        var modelSession:ModelSession?=null
         var cleanupFailure:Throwable?=null
         var turnTools:HarnessTools?=null
         try {
             signal.ensureActive();host.checkActive(binding.info)
-            host.openModel(binding.info).also{owned=it}.let { model ->
-                inbox.state(binding.info.id,"model-continuation")?.let { raw ->
-                    val saved=JSONObject(raw)
-                    val owner=ModelBinding(saved.getString("provider"),saved.getString("model"),saved.getString("configuration"))
-                    if(owner==model.binding)model.importContinuation(ModelContinuation(owner,saved.getString("payload")))
-                }
+            val reused=synchronized(binding.lock){binding.retained}
+            val model=reused?:host.openModel(binding.info).also{owned=it}
+            modelSession=model
+            owned?.let { inbox.state(binding.info.id,"model-continuation")?.let { raw ->
+                val saved=JSONObject(raw)
+                val owner=ModelBinding(saved.getString("provider"),saved.getString("model"),saved.getString("configuration"))
+                if(owner==it.binding)it.importContinuation(ModelContinuation(owner,saved.getString("payload")))
+            } }
+            val rebuild= synchronized(binding.lock){binding.rebuildReason?.also{binding.rebuildReason=null}}
+            if(rebuild!=null)host.observe(binding.info,"model.session_rebuilt",JSONObject().put("reason",rebuild))
+            run {
                 val tools=host.tools(binding.info,signal).also{turnTools=it}
                 val progress=if(binding.info.role==SessionRole.worker) WorkerProgress() else null
                 binding.progress=progress
@@ -304,7 +334,24 @@ class NativeSessions(
                 if(failure==null && cleanupFailure==null) cleanupFailure=unwrap(error)
             } }
         }
-        owned?.let { model->try{model.close()}catch(error:Throwable){cleanupFailure=unwrap(error)} }
+        val effective=modelSession ?: if(failure!=null) synchronized(binding.lock){binding.retained} else null
+        val keep=failure==null && cleanupFailure==null && !signal.isCancelled && !stopping.get() &&
+            modelSession?.reusableAcrossTurns==true
+        val closing=if(keep)null else effective
+        if(keep) synchronized(binding.lock){binding.retained=modelSession}
+        else effective?.let { model -> synchronized(binding.lock){
+            if(binding.retained===model)binding.retained=null
+            if(model.reusableAcrossTurns){
+                binding.rebuildReason=when((failure as? ModelFailure)?.kind){
+                    ModelFailureKind.CONTINUATION_MISMATCH->"history_changed"
+                    ModelFailureKind.INCOMPLETE->"incomplete"
+                    ModelFailureKind.PROVIDER_FAILURE->"connection_lost"
+                    else->if(signal.isCancelled)"cancelled" else "session_failed"
+                }
+            }
+        } }
+        closing?.let { model->try{model.close()}catch(error:Throwable){cleanupFailure=unwrap(error)} }
+        if(closing!=null)owned=closing
         try { control.execute {
             val closingFailure=cleanupFailure
             if(closingFailure==null)finish(binding,signal,completion,failure,result)
@@ -494,6 +541,11 @@ class NativeSessions(
             bindings.values.map { it.idle }
         }.thenCompose { active ->
             CompletableFuture.allOf(*active.toTypedArray()).thenApply { Unit }
+        }.thenCompose {
+            command { bindings.values.toList() }.thenCompose { active ->
+                val closings=active.map(::closeRetained)
+                CompletableFuture.allOf(*closings.toTypedArray()).thenApply { Unit }
+            }
         }.whenComplete { _,failure->if(failure==null)result.complete(Unit)else result.completeExceptionally(failure) }
         return result
     }

@@ -22,6 +22,7 @@ internal class CodexRole(project: String, private val path: String?, target: Str
     private val allowed = target.isNullOrBlank() || locked
     override val programKey get() = exe?.let { "${it.path}:${it.length()}:${it.lastModified()}" }.orEmpty()
     override val installed get() = allowed && exe != null
+    override val keepsSessionAcrossTurns = true
 
     override fun discover(signal: CancelSignal): DiscoveredModels {
         check(installed)
