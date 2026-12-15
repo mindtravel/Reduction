@@ -15,8 +15,9 @@ export const forgetCardWrite = (key,request) => cardWriteQueue.forget(key,reques
 
 /** The one browser entry for undo: the open-card button and reply entry both call this. */
 export function undoCardChange(cardId, revision, content) {
-  const request = {cardId, revision, operationId: crypto.randomUUID()};
-  if (content !== undefined) request.content = content;
+  const request = content === undefined
+    ? {cardId, beforeRevision: revision, operationId: crypto.randomUUID()}
+    : {cardId, revision, content, operationId: crypto.randomUUID()};
   try {
     const raw = callBridge('undoCard', JSON.stringify(request));
     return raw ? JSON.parse(raw) : {status:'unavailable'};

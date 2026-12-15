@@ -246,7 +246,7 @@ internal class DesktopSuperAgent(
             return name.takeIf { current.permits("read", it) && granted.permitsCard("read", it) }
         }
         val cards = visible.entries.map { (id, name) -> CardLinks.link(id, name) }
-        val undos = ArrayList<CardLinks.Undo>()
+        val edits = LinkedHashMap<String, MutableList<Pair<String, String>>>()
         val session = workerSessionId(ticket.id)
         val reportAt = source.getString("report").removePrefix(ReportDeliverables.storeKey(ticket.id, ""))
         val assignment = ticket.assignments.lastOrNull { it.report?.at == reportAt } ?: ticket.assignments.lastOrNull()
@@ -261,11 +261,16 @@ internal class DesktopSuperAgent(
                 val proof = proofs.optJSONObject(index) ?: continue
                 if (proof.optString("kind") != "card_edit") continue
                 val id = proof.optString("ref")
-                val revision = proof.optString("revision")
-                if (id.isBlank() || revision.isBlank()) continue
-                val name = readable(id) ?: continue
-                undos += CardLinks.undo(id, name, revision)
+                val before = proof.optString("previousRevision")
+                val after = proof.optString("revision")
+                if (id.isBlank() || before.isBlank() || after.isBlank()) continue
+                edits.getOrPut(id) { ArrayList() } += before to after
             }
+        }
+        val undos = edits.mapNotNull { (id, changes) ->
+            val starts = changes.map { it.first }.toSet() - changes.map { it.second }.toSet()
+            if (starts.size != 1) return@mapNotNull null
+            readable(id)?.let { CardLinks.undo(id, it, starts.single()) }
         }
         return CardLinks.Reply(cards, CardLinks.distinctUndos(undos))
     }

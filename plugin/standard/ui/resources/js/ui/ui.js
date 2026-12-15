@@ -7,7 +7,7 @@ import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/
 import { renderReplyCardLinks } from '../features/cards/card-link-text.js';
 import { undoCardChange } from '../features/cards/card-write.js';
 
-const undoReplyCard = undo => undoCardChange(undo.cardId, undo.revision);
+const undoReplyCard = undo => undoCardChange(undo.cardId, undo.beforeRevision);
 
 /** @param {string} id @returns {HTMLElement} */
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
