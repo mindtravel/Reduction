@@ -6,10 +6,8 @@ import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +29,13 @@ def default_base():
         except subprocess.CalledProcessError:
             continue
     return "HEAD"
+
+
+def resolve_base(ref):
+    try:
+        return git("merge-base", "HEAD", ref)
+    except subprocess.CalledProcessError:
+        return ref
 
 
 def changed_files(base):
@@ -100,6 +105,19 @@ def matches(patterns, paths):
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns for path in paths)
 
 
+def module_gate_tasks(projects, env):
+    if not projects:
+        return []
+    inventory = ROOT / "build/reports/gate-tasks.json"
+    run_step("gate task list", [*gradle_base_command(), "--console=plain", "-q", ":writeGateTaskList"], env=env)
+    data = json.loads(inventory.read_text(encoding="utf-8"))
+    tasks = []
+    for project in sorted(projects):
+        for name in data.get("projects", {}).get(project, []):
+            tasks.append(f"{project}:{name}")
+    return tasks
+
+
 def early_windows_checks(changed):
     selected = []
     for check in windows_checks.CHECKS:
@@ -152,7 +170,6 @@ def run_early_windows(selected, env):
     if needs_distribution or not (distribution / "lib/desktop.jar").is_file():
         run_step("installDist", [*gradle_base_command(), "--console=plain",
                                  ":platform:windows:installDist"], env=env)
-    evidence = Path(tempfile.mkdtemp(prefix="reduction-early-evidence-"))
     command = [
         str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-File", to_windows_path(ROOT / "dev/checks/platform/windows/early-checks.ps1"),
@@ -160,7 +177,6 @@ def run_early_windows(selected, env):
         "-Checks", ",".join(selected),
         "-Distribution", to_windows_path(distribution),
         "-JavaHome", to_windows_path(java_home),
-        "-EvidenceDir", to_windows_path(evidence),
     ]
     optional = (
         ("CardPython", "REDUCTION_WINDOWS_CARD_PYTHON"),
@@ -177,17 +193,14 @@ def run_early_windows(selected, env):
             if variable == "REDUCTION_WINDOWS_SHELL_CACHE":
                 forward[variable] = to_windows_path(value)
     child_env.update(windows_environment(child_env, PSModulePath="", **forward))
-    try:
-        run_step("windows checks (" + ", ".join(selected) + ")", command, env=child_env)
-    finally:
-        shutil.rmtree(evidence, ignore_errors=True)
+    run_step("windows checks (" + ", ".join(selected) + ")", command, env=child_env)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="compare the working tree against this commit or branch")
     args = parser.parse_args(argv)
-    base = args.base or default_base()
+    base = resolve_base(args.base) if args.base else default_base()
     changed = changed_files(base)
     if not changed:
         print(f"early-checks: no changes against {base}")
@@ -196,7 +209,8 @@ def main(argv=None):
     started = time.monotonic()
     modules = module_directories()
     projects = projects_for(changed, modules)
-    tasks = {f"{project}:check" for project in projects}
+    env = dict(os.environ)
+    tasks = set(module_gate_tasks(projects, env))
     if frontend_changed(changed):
         for stage in ("quick-ui", "frontend"):
             task = stage_gradle_task(stage)
@@ -211,7 +225,6 @@ def main(argv=None):
                     tasks.add(task)
         if any(path.startswith("docs/plugin/harness/") for path in docs_changed):
             tasks.add(":verifyHarnessReceipts")
-    env = dict(os.environ)
     if tasks:
         run_step("module gates", [*gradle_base_command(), "--console=plain", "--continue", *sorted(tasks)],
                  env=env)

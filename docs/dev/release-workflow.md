@@ -9,7 +9,7 @@ bash dev/release/release.sh early-checks
 bash dev/release/release.sh early-checks --base beta
 ```
 
-它不改安装、不生成渠道包。改动落在哪个 Gradle 模块，就运行该模块的 `check` 任务（模块自己的构建文件是门禁清单的唯一来源）；改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。任务分支结束前必须运行这条入口并把通过或失败结果贴进交接记录；失败时按输出指出的检查修复后重跑，不能跳过。
+它不改安装、不生成渠道包。改动落在哪个 Gradle 模块，就运行该模块在 `:verifyRelease` 任务图里的全部验证任务（由 Gradle 模型现场导出，不另抄门禁清单）；改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。任务分支结束前必须运行这条入口并把通过或失败结果贴进交接记录；失败时按输出指出的检查修复后重跑，不能跳过。
 
 日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和本机安装事务。执行者不再编写串联这些步骤的包装脚本。
 
@@ -131,6 +131,7 @@ flowchart LR
 | --- | --- | --- |
 | `doctor` | `bash dev/release/release.sh doctor` | `release` |
 | `check` | `bash dev/release/release.sh check` | `release` |
+| `early-checks` | `bash dev/release/release.sh early-checks` | `release` |
 | `internal` | `bash dev/release/release.sh internal` | `release` |
 | `quick` | `bash dev/release/release.sh quick` | `release` |
 | `try` | `bash dev/release/release.sh try` | `release` |
@@ -369,7 +370,7 @@ cd dev/release && python3 -m unittest test_state_retention
 
 ## 给执行 Agent 的约定
 
-读取本页，按固定入口运行已经授权的阶段。保存原命令的进程句柄、退出码和日志位置；长时间构建继续跟踪原执行，不靠反复发起新命令判断进度。按候选身份归属检查结果，不把其它工作树或其它包的通过结果混入本次汇报。
+读取本页，按固定入口运行已经授权的阶段。任务分支结束前必须运行 `bash dev/release/release.sh early-checks`（分支提交较多时用 `--base REF` 指向分支起点），把通过或失败结果及原因贴进交接记录；失败按输出修复后重跑，不跳过检查。保存原命令的进程句柄、退出码和日志位置；长时间构建继续跟踪原执行，不靠反复发起新命令判断进度。按候选身份归属检查结果，不把其它工作树或其它包的通过结果混入本次汇报。
 
 不要生成新的发布包装脚本，不复制发布协议到一次性命令，不直接改电脑上的更新清单。已有入口不能完成时先定位到负责模块并报告；需要修入口时修改现有实现并运行隔离回归。不得在临近发布时临时重新设计流程。
 

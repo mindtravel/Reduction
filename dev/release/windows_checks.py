@@ -140,7 +140,7 @@ def check_inputs_sha256(package, source, check, scripts_digest=None):
         with ZipFile(package) as archive:
             names = archive.namelist()
             selected = sorted({name for pattern in check.package_inputs for name in names
-                               if fnmatch.fnmatchcase(name, pattern)})
+                               if not name.endswith('/') and fnmatch.fnmatchcase(name, pattern)})
             for name in selected:
                 digest.update(b"package\0" + name.encode() + b"\0")
                 with archive.open(name) as stream:

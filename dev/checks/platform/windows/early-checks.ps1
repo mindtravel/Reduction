@@ -4,7 +4,6 @@ param(
     [Parameter(Mandatory)][string]$Checks,
     [Parameter(Mandatory)][string]$Distribution,
     [Parameter(Mandatory)][string]$JavaHome,
-    [Parameter(Mandatory)][string]$EvidenceDir,
     [string]$CardPython,
     [string]$CardNode,
     [string]$WebView2Package,
@@ -83,6 +82,15 @@ try {
     foreach ($id in $selected) {
         $evidence = [IO.Directory]::CreateDirectory((Join-Path (Join-Path $work 'evidence') $id)).FullName
         Write-Output ("early-check: start " + $id)
+        $acceptLock = $null
+        $acceptHeld = $false
+        if (@('WORKSPACEHOST01','REPLY01') -contains $id) {
+            $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $acceptLock = [Threading.Mutex]::new($false, "Local\ReductionWindowsAcceptance-$owner")
+            try { $acceptHeld = $acceptLock.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $acceptHeld = $true }
+            if (!$acceptHeld) { throw 'Timed out waiting for the Windows release verifier.' }
+        }
+        try {
         switch ($id) {
             'GESTURE01' {
                 & (Join-Path $PSScriptRoot 'pet-gestures.ps1') -SourceRoot $resolvedRoot -EvidenceDir $evidence
@@ -197,6 +205,10 @@ try {
             }
         }
         Write-Output ("early-check: passed " + $id)
+        } finally {
+            if ($acceptHeld) { $acceptLock.ReleaseMutex() }
+            if ($acceptLock) { $acceptLock.Dispose() }
+        }
     }
 } finally {
     if ($hostPid) {

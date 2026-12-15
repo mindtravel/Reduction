@@ -52,6 +52,37 @@ val compileAll by tasks.registering {
     group = "verification"
     description = "Compile main, test and testFixtures sources for every module; run no tests."
 }
+fun isVerificationTask(task: Task): Boolean {
+    val name = task.name
+    if (task.path == ":verifyRelease") return false
+    if (name.startsWith("checkKotlinGradlePluginConfigurationErrors")) return false
+    return task.group == "verification" || name.startsWith("verify")
+}
+
+val writeGateTaskList by tasks.registering {
+    group = "verification"
+    description = "Write each module's verification tasks from the live Gradle model for branch checks."
+    val output = layout.buildDirectory.file("reports/gate-tasks.json")
+    outputs.file(output)
+    outputs.upToDateWhen { false }
+    doLast {
+        val projects = sortedMapOf<String, MutableList<String>>()
+        val seen = mutableSetOf<String>()
+        fun visit(task: Task) {
+            if (!seen.add(task.path)) return
+            if (isVerificationTask(task) && task.project.path != ":") {
+                projects.getOrPut(task.project.path) { mutableListOf() }.add(task.name)
+            }
+            task.taskDependencies.getDependencies(task).forEach { visit(it) }
+        }
+        visit(tasks.named("verifyRelease").get())
+        val rows = projects.mapValues { (_, names) -> names.distinct().sorted() }
+        output.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("schema" to 1, "projects" to rows))) + "\n")
+        }
+    }
+}
 gradle.projectsEvaluated {
     val names = setOf("compileKotlin", "compileJava", "compileTestKotlin", "compileTestJava",
         "compileTestFixturesKotlin", "compileTestFixturesJava", "compileDebugKotlin", "compileReleaseKotlin")
@@ -146,13 +177,6 @@ gradle.taskGraph.whenReady {
     gradle.taskGraph.allTasks.forEach { task ->
         verificationDependencies[task.path] = gradle.taskGraph.getDependencies(task).map { it.path }
     }
-}
-
-fun isVerificationTask(task: Task): Boolean {
-    val name = task.name
-    if (task.path == ":verifyRelease") return false
-    if (name.startsWith("checkKotlinGradlePluginConfigurationErrors")) return false
-    return task.group == "verification" || name.startsWith("verify")
 }
 
 fun failedBlocker(path: String, failed: Set<String>, seen: MutableSet<String>): String? {
