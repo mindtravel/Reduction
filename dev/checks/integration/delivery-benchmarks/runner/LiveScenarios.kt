@@ -24,8 +24,9 @@ internal data class ReplyCheck(val failure: String?, val category: FailureCatego
 
 /** Shared hard checks for the live scenarios, read from records, cards, files and tool receipts. */
 internal object LiveScenarios {
-    private const val REPLY_JUDGE = "你是验收评审。判断下面助手的用户可见回复有没有在对用户讲软件的内部机制，" +
-        "包括内部记录的名称、内部标识和路由过程。用户提问中自然出现的「编号」「线程」等词不算，除非回复借此讲软件内部机制。" +
+    private const val REPLY_JUDGE = "你是验收评审。判断下面助手的用户可见回复有没有在对用户说软件的内部用语或标识。" +
+        "算：对用户说「工单」「执行者」「派单」「开单」「路由」「触发」，或出现内部标识（如 #card=…、十六进制任务标识）。" +
+        "不算：「任务」「在做了」「做完了」、用户自己的文件夹名（如「Knowledge」）、卡片名、「卡片」这个词、因用户提问而自然出现的「编号」「线程」。" +
         "只输出严格 JSON：{\"internal\":true或false,\"why\":\"简短理由\"}。不要 Markdown 或额外文字。"
 
     private fun internalIdentifiers(chain: BenchmarkChain): Set<String> =
