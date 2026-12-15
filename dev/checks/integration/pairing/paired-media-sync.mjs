@@ -359,7 +359,7 @@ async function checkSettingsUi() {
   assert.equal(await phone('document.getElementById("autoSpeakInput").checked'), !original);
   await language('zh');
   await until('Chinese settings', () => phone('document.getElementById("settingsTitle").textContent.trim() === "设置"'));
-  assert.deepEqual(await roleLabels(), ['助手 · 对话和派活', '执行者 · 动手做事']);
+  assert.deepEqual(await roleLabels(), ['助手 · 对话和分配任务', '执行者 · 动手做事']);
   assert.equal(await phone('JSON.parse(Android.loadAppearance()).language.value'), 'zh');
   console.log('PASS Android settings switched Chinese and English, preserved the typed name and saved the voice toggle across activity restart');
 

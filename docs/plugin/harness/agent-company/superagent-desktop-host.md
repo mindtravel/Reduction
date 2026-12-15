@@ -80,7 +80,7 @@ Desktop 必须传入实际 PersonalStore、ChatGateway、卡片服务、当前�
 
 `SuperAgentRuntimeServicesHost` 把本机模型目录与上述同一模型校验器接到 `RuntimeServices`。目录分别返回 orchestrator 和 worker 的真实本机默认配置，并标明未进行远端探测；它不泄露凭据、API 地址或私有选项。重试视图只读取当前实际运行会话的持久重试记录。部署检查、受限命令应用、重启、worker 原生与仓库指令仍是 Desktop 必须提供的实际端口。当前宿主只安装 Assistant Source，未安装的 GitHub/Feishu 读取会明确拒绝。
 
-`DesktopWorkspaces` 暴露 runtime、submit、read、stop 和 shutdown。Assistant 的通知注册由原对话所有者完成；收到 Trigger 回执不能当作通知注册成功。
+`DesktopWorkspaces` 暴露 runtime、submit、read、stop 和 shutdown。Assistant 的通知注册由原对话所有者完成；收到 Trigger 回执不能当作通知注册成功。任务面板无搜索时在同一 SQLite 快照里读取当前页与总数，按 `rowid` 降序分页并只解码本页记录；搜索路径保留原筛选行为。worker 会话定位按当前任务 ID 直接读取，复核会话身份、当前 assignment、活动状态、目录与取消。
 
 ## 验收
 

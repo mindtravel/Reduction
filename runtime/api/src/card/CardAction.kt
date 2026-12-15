@@ -9,7 +9,9 @@ enum class CardAction(
     val field: String,
     val effect: CardEffect,
     vararg qualifiers: String,
-    val atomicReceipt: Boolean = false
+    val atomicReceipt: Boolean = false,
+    /** False for actions that do not name an existing target card. */
+    val needsTarget: Boolean = true,
 ) {
     CARD_MOVE("card.move", CardEffect.EDIT, "from", "to", "revision", atomicReceipt = true),
     CARD_DELETE("card.delete", CardEffect.EDIT, "from", "revision", atomicReceipt = true),
@@ -21,10 +23,10 @@ enum class CardAction(
     TABLE_DESCRIBE("table.range.describe",CardEffect.READ,"tableRef","revision","selection"),
     TABLE_RECONCILE("table.reconcile",CardEffect.READ,"operationId"),
     DELIVER("deliver", CardEffect.DELIVER),
-    LIST("list", CardEffect.READ, "folder"),
+    LIST("list", CardEffect.READ, "folder", needsTarget = false),
     CREATE("create", CardEffect.EDIT), RENAME("rename", CardEffect.EDIT),
     DELETE("delete", CardEffect.EDIT), REPLACE("replace", CardEffect.EDIT, "revision"), UNDO("undo", CardEffect.EDIT), GITHUB_ACTIVITY("githubActivity", CardEffect.EDIT),
-    MOVE("move", CardEffect.EDIT, "at"), HELP("help", CardEffect.READ), BLOCKS("blocks", CardEffect.READ),
+    MOVE("move", CardEffect.EDIT, "at"), HELP("help", CardEffect.READ, needsTarget = false), BLOCKS("blocks", CardEffect.READ),
     COMMENT("comment", CardEffect.EDIT, "quote", "pdf", "page"),
     NOTE("note", CardEffect.EDIT, "ref"), DATE("date", CardEffect.EDIT),
     PRIVATE("private", CardEffect.EDIT, "ref"), COMPONENTS("components", CardEffect.EDIT, "at"),

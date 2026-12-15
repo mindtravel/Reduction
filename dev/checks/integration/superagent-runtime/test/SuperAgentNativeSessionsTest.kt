@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.http.ModelHttp
 import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
 import com.mindtravel.reduction.runtime.api.model.ModelBinding
@@ -135,8 +136,16 @@ class SuperAgentNativeSessionsTest {
         }
     }
     private fun edge(event:String,state:String,proof:JSONObject)=JSONObject().put("event",event).put("state",state).put("proof",proof)
-    private inner class Fixture(val root:File=folder.newFolder()) : AutoCloseable {
-        val inbox=SessionInbox(JdbcSqliteDatabase(File(root,"session.sqlite")))
+    private fun messageDigest(message: ChatMessage): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(message.toJson().toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    private fun storedMessage(id: String, role: String, content: String? = null,
+                              toolCalls: JSONArray = JSONArray(), toolCallId: String? = null,
+                              images: JSONArray = JSONArray(), source: JSONObject = JSONObject().put("kind", "dsh-superagent").put("form", "relay")) =
+        SessionMessage(id, JSONObject().put("role", role).put("content", content ?: JSONObject.NULL)
+            .put("toolCalls", toolCalls).put("toolCallId", toolCallId ?: JSONObject.NULL).put("images", images), source)
+    private inner class Fixture(val root:File=folder.newFolder(), val telemetry: QueryTelemetry? = null) : AutoCloseable {
+        val inbox=SessionInbox(telemetry?.wrap(JdbcSqliteDatabase(File(root,"session.sqlite"))) ?: JdbcSqliteDatabase(File(root,"session.sqlite")))
         val control=Executors.newSingleThreadExecutor()
         val inputs=CopyOnWriteArrayList<ModelInput>()
         val errors=LinkedBlockingQueue<Throwable>()
@@ -150,6 +159,7 @@ class SuperAgentNativeSessionsTest {
         val closes=AtomicInteger();val modelCalls=AtomicInteger();val toolCalls=AtomicInteger()
         val releases=CopyOnWriteArrayList<CountDownLatch>()
         var action:(ModelInput,(ChatStreamEvent)->Unit)->Unit={_,emit->reply(emit)}
+        var listenerHistoryChecks=true
         var tool:(CancelSignal)->HarnessToolResult={ File(root,"work.txt").appendText("write\n");HarnessToolResult("file committed",true) }
         var factory:((SessionInfo)->ModelSession)?=null
         var recovery:(SessionToolIntent)->HarnessToolResult?={null}
@@ -186,8 +196,8 @@ class SuperAgentNativeSessionsTest {
                 trace.add(edge(if(failed)"NS05" else "NS01","Running",JSONObject().put("running",sessions.running(sessionId))));failed=false
             }
             override fun inputsRead(sessionId:String,messageIds:List<String>) {
-                val actual=inbox.messages(sessionId,SessionBox.history).map {it.id}.toSet()
-                check(actual.containsAll(messageIds));adopted.add(messageIds)
+                val actual=if(listenerHistoryChecks)inbox.messages(sessionId,SessionBox.history).map {it.id}.toSet()else emptySet()
+                if(listenerHistoryChecks)check(actual.containsAll(messageIds));adopted.add(messageIds)
                 trace.add(edge("NS02","Running",JSONObject().put("adopted",JSONArray(messageIds)).put("storedHistoryIds",JSONArray(actual))))
             }
             override fun error(sessionId:String,failure:Throwable) {
@@ -249,6 +259,235 @@ class SuperAgentNativeSessionsTest {
             record("cleanup-cancel",trace)
         } finally {release.countDown();probe.forceClose();h.close()}
     }
+    @Test fun newTurnsReadCommittedHistoryOnceAndReuseDecodedMessagesAndDigestsAcrossSteps() {
+        val results = mutableListOf<JSONObject>()
+        for (size in listOf(10, 100, 1000)) {
+            val telemetry = QueryTelemetry()
+            Fixture(folder.newFolder("native-history-$size"), telemetry).use { f ->
+                f.listenerHistoryChecks = false
+                f.inbox.atomic {
+                    for (i in 0 until size) {
+                        check(f.inbox.append(info.id, storedMessage("hist-$i", "user", "历史消息 $i 中文🙂"), SessionBox.history))
+                    }
+                }
+                val turns = mutableListOf<JSONObject>()
+                var existing = size
+                for (turn in 1..2) {
+                    telemetry.reset()
+                    val text = "第${turn}轮中文请求🙂"
+                    val started = System.nanoTime()
+                    f.send(text, "request-$turn")
+                    f.idle()
+                    val elapsedNs = System.nanoTime() - started
+                    val input = f.inputs.last()
+                    val historyStatements = telemetry.statements.filter { it.sql.contains("box=? ORDER BY history_order") }
+                    val queryCount = historyStatements.size
+                    val historyRows = historyStatements.sumOf { it.rows }
+                    assertEquals(existing + 2, input.messages.size)
+                    assertEquals(Role.SYSTEM, input.messages.first().role)
+                    for (i in 0 until size) assertEquals("历史消息 $i 中文🙂", input.messages[i + 1].content)
+                    assertEquals(text, input.messages.last().content)
+                    assertEquals(input.messages.size, input.diagnosticSources.length())
+                    for (i in input.messages.indices) {
+                        val source = input.diagnosticSources.getJSONObject(i)
+                        assertEquals(i, source.getInt("messageIndex"))
+                        assertEquals(messageDigest(input.messages[i]), source.getString("revision"))
+                    }
+                    assertEquals("hist-0", input.diagnosticSources.getJSONObject(1).getString("sourceId"))
+                    assertEquals("dsh-superagent", input.diagnosticSources.getJSONObject(1).getString("source"))
+                    assertEquals("relay", input.diagnosticSources.getJSONObject(1).getString("form"))
+                    val requestedId = f.sessions.promptedId("request-$turn")
+                    assertEquals(requestedId, input.diagnosticSources.getJSONObject(input.messages.lastIndex).getString("sourceId"))
+                    val messageBytes = input.messages.sumOf { it.toJson().toString().toByteArray(Charsets.UTF_8).size }
+                    val sourceBytes = input.diagnosticSources.toString().toByteArray(Charsets.UTF_8).size
+                    turns.add(JSONObject().put("turn", turn).put("elapsedNs", elapsedNs).put("queryCount", queryCount)
+                        .put("historyRows", historyRows).put("modelMessages", input.messages.size)
+                        .put("historySql", JSONArray(historyStatements.map { it.sql + " rows=" + it.rows }))
+                        .put("messageJsonBytes", messageBytes).put("sourceArrayBytes", sourceBytes))
+                    existing += 2
+                }
+                val metric = JSONObject().put("historySize", size).put("turns", JSONArray(turns))
+                writeMetric("item5-native-turns-$size", metric)
+                results.add(metric)
+            }
+        }
+        for (result in results) {
+            val size = result.getInt("historySize")
+            val turns = result.getJSONArray("turns")
+            assertEquals("one history query per new turn for $size: $result", listOf(1, 1),
+                (0 until turns.length()).map { turns.getJSONObject(it).getInt("queryCount") })
+            assertEquals("only committed history rows read for $size: $result", listOf(size, size + 2),
+                (0 until turns.length()).map { turns.getJSONObject(it).getInt("historyRows") })
+        }
+    }
+
+    @Test fun historyCacheKeysOnContentAndSourceNotMessageIdAndHandlesMidTurnInsertion() {
+        val telemetry = QueryTelemetry()
+        Fixture(folder.newFolder("native-cache-key"), telemetry).use { f ->
+            f.listenerHistoryChecks = false
+            f.inbox.atomic {
+                check(f.inbox.append(info.id, storedMessage("same-id", "user", "第一版 中文",
+                    source = JSONObject().put("kind", "source-a").put("form", "first")), SessionBox.history))
+                check(f.inbox.append(info.id, storedMessage("same-id", "user", "第二版 中文",
+                    source = JSONObject().put("kind", "source-b").put("form", "second")), SessionBox.history))
+                check(f.inbox.append(info.id, storedMessage("same-id", "user", "第二版 中文",
+                    source = JSONObject().put("kind", "source-c").put("form", "third")), SessionBox.history))
+            }
+            telemetry.reset()
+            f.send("请处理同 ID 不同来源", "same-source")
+            f.idle()
+            val first = f.inputs.last()
+            assertEquals(5, first.messages.size)
+            assertEquals(listOf("第一版 中文", "第二版 中文", "第二版 中文"),
+                first.messages.subList(1, 4).map { it.content })
+            val sources = (1..3).map { first.diagnosticSources.getJSONObject(it) }
+            assertEquals(listOf("same-id", "same-id", "same-id"), sources.map { it.getString("sourceId") })
+            assertEquals(listOf("source-a", "source-b", "source-c"), sources.map { it.getString("source") })
+            assertEquals(listOf("first", "second", "third"), sources.map { it.getString("form") })
+            assertNotEquals(sources[0].getString("revision"), sources[1].getString("revision"))
+            assertEquals(sources[1].getString("revision"), sources[2].getString("revision"))
+            val firstQueries = telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+
+            check(f.inbox.append(info.id, storedMessage("same-id", "user", "第三版 中文",
+                source = JSONObject().put("kind", "source-c").put("form", "third")), SessionBox.history))
+            telemetry.reset()
+            f.send("再处理一次", "same-source-2")
+            f.idle()
+            val second = f.inputs.last()
+            val thirdIndex = second.messages.indexOfLast { it.content == "第三版 中文" }
+            assertTrue(thirdIndex > 0)
+            val lastHistory = second.diagnosticSources.getJSONObject(thirdIndex)
+            assertEquals("same-id", lastHistory.getString("sourceId"))
+            assertEquals("source-c", lastHistory.getString("source"))
+            assertEquals(messageDigest(second.messages[thirdIndex]), lastHistory.getString("revision"))
+            assertNotEquals(sources[2].getString("revision"), lastHistory.getString("revision"))
+            val secondQueries = telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            writeMetric("item5-native-same-id", JSONObject().put("sources", JSONArray(sources.map { JSONObject().put("kind", it.getString("source")).put("revision", it.getString("revision")) }))
+                .put("changedRevision", lastHistory.getString("revision")).put("queryCounts", JSONArray().put(firstQueries).put(secondQueries)))
+            assertEquals(listOf(1, 1), listOf(firstQueries, secondQueries))
+        }
+        // Steering during a tool step appends to history at the next step and keeps source indexes aligned.
+        telemetry.reset()
+        Fixture(folder.newFolder("native-steer"), telemetry).use { f ->
+            f.listenerHistoryChecks = false
+            val entered = CountDownLatch(1); val release = f.hold()
+            f.tool = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); HarnessToolResult("工具结果 中文", true) }
+            f.action = { input, emit -> if (input.messages.none { it.role == Role.TOOL }) calls(emit) else reply(emit, "完成") }
+            f.send("初始中文请求", "steer-1")
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            f.send("中途补充中文", "steer-2", DeliveryMode.Steer)
+            telemetry.reset()
+            release.countDown(); f.idle()
+            val second = f.inputs.last()
+            assertEquals("中途补充中文", second.messages.last().content)
+            assertEquals(second.messages.size, second.diagnosticSources.length())
+            for (i in second.messages.indices) {
+                val source = second.diagnosticSources.getJSONObject(i)
+                assertEquals(i, source.getInt("messageIndex"))
+                assertEquals(messageDigest(second.messages[i]), source.getString("revision"))
+            }
+            assertEquals(f.sessions.promptedId("steer-2"), second.diagnosticSources.getJSONObject(second.messages.lastIndex).getString("sourceId"))
+            writeMetric("item5-native-steer", JSONObject().put("messages", second.messages.size)
+                .put("historyQueries", telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }))
+        }
+    }
+
+    @Test fun interruptedToolRecoveryRefetchesCommittedRowsAndPersistsPicturesWithoutReexecuting() {
+        val telemetry = QueryTelemetry()
+        Fixture(folder.newFolder("native-recovery"), telemetry).use { f ->
+            f.listenerHistoryChecks = false
+            val calls = JSONArray().put(JSONObject().put("id", "call-1").put("name", "write_file").put("arguments", "{}"))
+                .put(JSONObject().put("id", "call-2").put("name", "write_file").put("arguments", "{\"x\":1}"))
+            f.inbox.atomic {
+                check(f.inbox.append(info.id, storedMessage("req-0", "user", "原始中文请求"), SessionBox.history))
+                check(f.inbox.append(info.id, storedMessage("asst-0", "assistant", null, toolCalls = calls), SessionBox.history))
+            }
+            f.inbox.saveState(info.id, "tool-intent:call-2", JSONObject().put("executionId", "exec-2")
+                .put("requestId", "req-2").toString())
+            f.recovery = { intent ->
+                if (intent.call.id == "call-2") HarnessToolResult("已恢复的工具结果", true,
+                    pictures = listOf(ChatImage("图.png", "image/png", "YWJj"))) else null
+            }
+            telemetry.reset()
+            f.send("继续中文处理", "recovery-turn")
+            f.idle()
+            assertEquals(0, f.toolCalls.get())
+            assertTrue("tool.unconfirmed" in f.observed)
+            assertTrue("tool.recovered" in f.observed)
+            val input = f.inputs.last()
+            val roles = input.messages.map { it.role }
+            assertEquals(listOf(Role.SYSTEM, Role.USER, Role.ASSISTANT, Role.TOOL, Role.TOOL, Role.USER, Role.USER), roles)
+            assertEquals("原始中文请求", input.messages[1].content)
+            assertTrue(input.messages[3].content!!.contains("outcome is unknown"))
+            assertEquals("已恢复的工具结果", input.messages[4].content)
+            assertEquals(listOf("YWJj"), input.messages[4].images.map { it.base64 })
+            assertTrue(input.messages[5].content!!.startsWith("［程序补充，不是用户说的话］"))
+            assertEquals(listOf("YWJj"), input.messages[5].images.map { it.base64 })
+            assertEquals("继续中文处理", input.messages[6].content)
+            assertEquals(input.messages.size, input.diagnosticSources.length())
+            for (i in input.messages.indices) {
+                val source = input.diagnosticSources.getJSONObject(i)
+                assertEquals(i, source.getInt("messageIndex"))
+                assertEquals(messageDigest(input.messages[i]), source.getString("revision"))
+            }
+            val firstQueries = telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            telemetry.reset()
+            f.send("下一轮不能重复恢复", "recovery-next")
+            f.idle()
+            assertEquals(0, f.toolCalls.get())
+            val next = f.inputs.last()
+            assertEquals(1, next.messages.count { it.role == Role.TOOL && it.content == "已恢复的工具结果" })
+            assertEquals(1, next.messages.count { it.role == Role.TOOL && it.content!!.contains("outcome is unknown") })
+            assertEquals(1, next.messages.count { it.role == Role.USER && it.content!!.startsWith("［程序补充") })
+            for (i in next.messages.indices) {
+                val source = next.diagnosticSources.getJSONObject(i)
+                assertEquals(messageDigest(next.messages[i]), source.getString("revision"))
+            }
+            writeMetric("item5-native-recovery", JSONObject().put("firstHistoryQueries", firstQueries)
+                .put("nextHistoryQueries", telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") })
+                .put("messages", input.messages.size).put("nextMessages", next.messages.size))
+            assertEquals(listOf(2, 1), listOf(firstQueries,
+                telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }))
+        }
+    }
+
+    @Test fun reopenedSessionRebuildsTheHistoryCacheAndKeepsChineseOrderAndSourceDigests() {
+        val root = folder.newFolder("native-reopen")
+        val before = QueryTelemetry()
+        Fixture(root, before).use { f ->
+            f.listenerHistoryChecks = false
+            before.reset()
+            f.send("重开前的中文请求🙂", "before-reopen")
+            f.idle()
+            writeMetric("item5-native-reopen-before", JSONObject().put("historyQueries",
+                before.statements.count { it.sql.contains("box=? ORDER BY history_order") }))
+        }
+        val after = QueryTelemetry()
+        Fixture(root, after).use { f ->
+            f.listenerHistoryChecks = false
+            assertEquals(0, f.modelCalls.get())
+            after.reset()
+            f.action = { input, emit ->
+                assertEquals(3, input.messages.size)
+                assertEquals(Role.SYSTEM, input.messages[0].role)
+                assertEquals("重开前的中文请求🙂", input.messages[1].content)
+                assertEquals("Done", input.messages[2].content)
+                assertEquals(input.messages.size, input.diagnosticSources.length())
+                for (i in input.messages.indices) {
+                    val source = input.diagnosticSources.getJSONObject(i)
+                    assertEquals(i, source.getInt("messageIndex"))
+                    assertEquals(messageDigest(input.messages[i]), source.getString("revision"))
+                }
+                reply(emit, "重开完成")
+            }
+            get(f.sessions.resume(info.id)); f.idle()
+            assertTrue(f.errors.toString(), f.errors.isEmpty())
+            val queries = after.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            writeMetric("item5-native-reopen-after", JSONObject().put("historyQueries", queries))
+            assertEquals(1, queries)
+        }
+    }
+
     @Test fun modelLoopWritesActualFileAndPersistsToolAndFinalMessages() = Fixture().use { f ->
         f.action={input,emit->if(input.messages.none{it.role==Role.TOOL})calls(emit)else reply(emit,"Saved")}
         f.send();f.idle()

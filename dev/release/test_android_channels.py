@@ -186,11 +186,11 @@ class AndroidChannelsTest(unittest.TestCase):
         value.update(overrides)
         return value
 
-    def test_prepare_refuses_to_seal_without_three_passing_live_runs(self):
+    def test_prepare_refuses_to_seal_without_a_passing_live_round(self):
         report = self.standard_layout()
         output = self.base / "candidate"
         build = self.mock_build()
-        with self.assertRaisesRegex(ValueError, "three passing runs of the live cases"):
+        with self.assertRaisesRegex(ValueError, "passing round.s. of the live cases"):
             publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         build.assert_not_called()
         self.assertFalse(output.exists())
@@ -214,16 +214,26 @@ class AndroidChannelsTest(unittest.TestCase):
         build = self.mock_build()
         bad = [
             self.live_receipt(commit="d" * 40),
-            self.live_receipt(cases=[dict(id="01", runs=[dict(passed=True, blockingPassed=True, category=None)] * 2)]),
+            self.live_receipt(cases=[dict(id="01", runs=[])]),
             self.live_receipt(cases=[dict(id="01", runs=[dict(passed=False, blockingPassed=False, category="behavior")] * 3)]),
             self.live_receipt(complete=False),
         ]
         for value in bad:
             publisher.save(report, value)
-            with self.assertRaisesRegex(ValueError, "three passing runs of the live cases"):
+            with self.assertRaisesRegex(ValueError, "passing round.s. of the live cases"):
                 publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         build.assert_not_called()
         self.assertFalse(output.exists())
+        # Beta seals after one passing round of every case; stable needs three.
+        one_round = self.live_receipt(cases=[dict(id="01", runs=[dict(passed=True, blockingPassed=True, category=None)])])
+        self.assertTrue(publisher.live_cases_passed(one_round, "e" * 40, "beta"))
+        self.assertFalse(publisher.live_cases_passed(one_round, "e" * 40, "stable"))
+        # Only the latest required rounds count: an older failure does not block a later pass.
+        recovered = self.live_receipt(cases=[dict(id="01", runs=[
+            dict(passed=False, blockingPassed=False, category="behavior"),
+            dict(passed=True, blockingPassed=True, category=None)])])
+        self.assertTrue(publisher.live_cases_passed(recovered, "e" * 40, "beta"))
+        self.assertFalse(publisher.live_cases_passed(recovered, "e" * 40, "stable"))
         # Wording findings pass beta and block the stable channel.
         self.assertTrue(publisher.live_cases_passed(self.live_receipt(), "e" * 40, "stable"))
         self.assertFalse(publisher.live_cases_passed(self.live_receipt(cases=[dict(id="01", runs=[

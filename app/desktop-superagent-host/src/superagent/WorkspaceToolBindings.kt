@@ -8,6 +8,8 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolRe
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.workspaceToolArtifacts
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
+import com.mindtravel.reduction.runtime.api.workflow.TicketWorkspaceLayout
 import com.mindtravel.reduction.runtime.tool.ToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolBinding
 import com.mindtravel.reduction.runtime.tool.ToolInvocation
@@ -79,6 +81,11 @@ internal class WorkspaceToolBindings(
     private val ticketGrant: ((Ticket?) -> TicketGrant)? = null,
     /** The ticket's workspace names; empty means the ticket named none. */
     private val ticketWorkspaces: (Ticket) -> List<String> = { emptyList() },
+    /** The same live workspace mapping the Shell and file tools use, without the draft fallback. */
+    private val deliveryLayout: (List<String>, File) -> TicketWorkspaceLayout = { _, draft ->
+        TicketWorkspaceLayout(com.mindtravel.reduction.runtime.api.workflow.ShellWorkspace(
+            draft.toPath(), WorkspacePermission.WRITE), emptyList())
+    },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -117,8 +124,26 @@ internal class WorkspaceToolBindings(
             check(current==null || liveTicket(current) && latestAssignment(current)?.id==assignment) { "Assignment ended or was replaced" }
         }
         fun active() { cancel.ensureActive(); assignmentActive() }
+        val reportLocation: () -> ReportDeliverables.Location = location@{
+            if (main) return@location ReportDeliverables.Location.Unavailable("主会话", "主会话没有可核对的工作区文件夹")
+            val draft = executionFile(info.directory)
+            val stored = initial?.id?.let { runtime.store.tickets.get(it) }
+                ?: return@location ReportDeliverables.Location.Unavailable("", "任务不存在，无法核对交付物")
+            val names = ticketWorkspaces(stored)
+            if (names.isEmpty()) return@location ReportDeliverables.Location.Draft(
+                WorkspaceAccess(draft.canonicalFile.path, WorkspacePermission.WRITE, emptyList()))
+            val name = names.first()
+            val layout = try { deliveryLayout(names, draft) } catch (error: IllegalArgumentException) {
+                val reason = if (error.message?.contains("重名") == true) "任务的工作区「$name」重名，无法核对交付物"
+                else "任务的工作区「$name」已不存在或未授权，无法核对交付物"
+                return@location ReportDeliverables.Location.Unavailable(name, reason)
+            }
+            val primary = layout.workspace
+            ReportDeliverables.Location.Workspace(name, WorkspaceAccess(primary.source.toString(), primary.access,
+                primary.excluded.map { it.toString() }, primary.protectGit))
+        }
         val core = if (child == null) VerifiedReportTools(orchestrationTools(runtime, info, cancel, null),
-            ReportDeliverables(workspace, if (main) null else executionFile(info.directory)) { name ->
+            ReportDeliverables(reportLocation, if (main) null else executionFile(info.directory)) { name ->
                 if (roleGrants().permits("read", name) && grants().permits("read", name)) cardId(name) else null
             }, checkCards = { items ->
                 if (!main && initial != null) {
@@ -337,7 +362,7 @@ internal class WorkspaceToolBindings(
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
                 fun deny(): HarnessToolResult {
                     val denied = HarnessToolResult(
-                        JSONObject().put("error", "工单未授权工具组 ${call.name}").toString(), false, "denied")
+                        JSONObject().put("error", "任务未授权工具组 ${call.name}").toString(), false, "denied")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied
                 }

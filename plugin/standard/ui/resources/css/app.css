@@ -1394,6 +1394,7 @@
 }
 
 .directory-full-note,
+.directory-isolation-note,
 .directory-git-protect {
   grid-column: 1 / -1;
   margin: 0;

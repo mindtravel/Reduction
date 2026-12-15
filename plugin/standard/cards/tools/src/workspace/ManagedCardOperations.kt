@@ -150,9 +150,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                     val output = tool.execute(args.put("card",row.id.value).toString(),delivery)
                     if (cards.resolve(row.id.value) != row) return ToolExecution(output)
                     policy.requireRead(row.path)
-                    val answer = if (action == CardAction.SOURCE) JSONObject(output)
-                        .put("href",com.mindtravel.reduction.runtime.api.card.CardLinks.href(row.id.value)).toString() else output
-                    return ToolExecution(answer,receipts=listOf(ToolReceipt("card_reference",row.id.value,
+                    return ToolExecution(output,receipts=listOf(ToolReceipt("card_reference",row.id.value,
                         com.mindtravel.reduction.runtime.api.CanonicalJson.digest(row.document.toByteArray(Charsets.UTF_8)),cardTitle=row.path)))
                 }
                 val result = this@ManagedCardOperations.execute(request,operationId(args)) { catalog.requireEnabled("card"); requireAttempt() }
@@ -238,7 +236,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
             val action = CardAction.decode(op)
             if (action == CardAction.RENAME || action == CardAction.DELETE) throw ToolProblem("invalid_arguments","请使用 card.move 或 card.delete 与 lifecycleRevision")
             val raw = args.optString("card")
-            val source = if (raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
+            val source = if (!action.needsTarget || raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
             policy.check(args,source)
             return
         }

@@ -35,6 +35,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.reached
 import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
 import com.mindtravel.reduction.plugin.harness.superagent.core.runningAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
 import org.json.JSONArray
@@ -81,7 +82,7 @@ class OrchestrationTools(
             check(session.id == runtime.masterId && assignmentId == null) { "Only the registered main Session may orchestrate" }
             OrchestrationScope(session, null, null)
         } else {
-            val ticket = runtime.store.tickets.list().firstOrNull { workerSessionId(it.id) == session.id }
+            val ticket = ticketOfSession(session.id)?.let(runtime.store.tickets::get)
                 ?: throw SecurityException("No Ticket owns this worker Session")
             val current = runningAssignment(ticket)
             if (assignmentId == null || !liveTicket(ticket) || latestAssignment(ticket)?.id != assignmentId || current?.id != assignmentId)

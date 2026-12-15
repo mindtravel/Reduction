@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
@@ -171,7 +172,56 @@ class SuperAgentRuntimeServicesTest {
         }
     }
 
-    private class Fixture(val root: File) : WorkspaceRuntimeHost, AutoCloseable {
+    @Test fun workerScopeLocatesItsTicketBySessionWithoutDecodingEndedTickets() {
+        val telemetry = QueryTelemetry()
+        Fixture(folder.newFolder(), telemetry::wrap).use { h ->
+            val worker = h.worker()
+            val ticket = h.command { h.runtime.store.tickets.get("ticket")!! }
+            var added = 0
+            val results = mutableListOf<JSONObject>()
+            for (ended in listOf(100, 10000)) {
+                h.command {
+                    h.runtime.store.atomic {
+                        while (added < ended) {
+                            h.runtime.store.tickets.save(ticket.copy(id = "ended-$added", title = "Ended $added",
+                                ended = TicketEnd("2026-12-01T00:00:01.000Z", "human", "stopped")))
+                            added++
+                        }
+                    }
+                }
+                telemetry.reset()
+                val started = System.nanoTime()
+                val prompt = h.services.systemPrompt(worker)
+                val elapsedNs = System.nanoTime() - started
+                assertTrue(prompt.contains("DSH_SUPERAGENT_TICKET"))
+                val ticketStatements = telemetry.matching("FROM ticket")
+                val fullListRows = ticketStatements.filter { !it.sql.contains("WHERE id=?") }.filter { it.rows >= 0 }.sumOf { it.rows }
+                val ticketRows = ticketStatements.filter { it.rows >= 0 }.sumOf { it.rows }
+                val metric = JSONObject().put("ended", ended).put("elapsedNs", elapsedNs)
+                    .put("ticketRows", ticketRows).put("fullListRows", fullListRows)
+                    .put("statements", JSONArray(ticketStatements.map {
+                        JSONObject().put("sql", it.sql).put("rows", it.rows)
+                    }))
+                writeMetric("item4-runtime-scope-$ended", metric)
+                results.add(metric)
+            }
+            assertEquals("scope must not decode ended tickets: $results", 0,
+                results.sumOf { it.getInt("fullListRows") })
+            assertEquals("only the current ticket lookup rows are read: $results",
+                listOf(2, 2), results.map { it.getInt("ticketRows") })
+            h.authorized = false
+            assertThrows(Exception::class.java) { h.services.systemPrompt(worker) }
+            h.authorized = true
+            h.command {
+                val current = h.runtime.store.tickets.get("ticket")!!
+                h.runtime.store.tickets.save(current.copy(ended = TicketEnd("2026-12-01T00:00:01.000Z", "human", "stopped")))
+            }
+            assertThrows(Exception::class.java) { h.services.systemPrompt(worker) }
+            assertThrows(Exception::class.java) { h.services.systemPrompt(worker.copy(id = "worker-missing")) }
+        }
+    }
+
+    private class Fixture(val root: File, private val wrapDatabase: ((SqliteDatabase) -> SqliteDatabase)? = null) : WorkspaceRuntimeHost, AutoCloseable {
         val reference = AssistantWorkspaceRef("services", "binding")
         val inputs = CopyOnWriteArrayList<ModelInput>()
         @Volatile var authorized = true
@@ -236,7 +286,7 @@ class SuperAgentRuntimeServicesTest {
                 runtime.sessions.ensure(it).toCompletableFuture().get(5, TimeUnit.SECONDS)
             }
         }
-        override fun openDatabase(file: File) = JdbcSqliteDatabase(file)
+        override fun openDatabase(file: File) = JdbcSqliteDatabase(file).let { db -> wrapDatabase?.invoke(db) ?: db }
         override fun configured() = false // Explicit native Session inputs; the test does not fabricate admission decisions.
         override fun checkWorkspace(workspace: AssistantWorkspaceRef) { check(workspace == reference && authorized) }
         override fun modelHost(runtime: WorkspaceRuntime) = object : NativeSessionsHost {

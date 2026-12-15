@@ -66,7 +66,7 @@ class CardWorkspaceGuardTest {
     private class Fixture(
         val root: File,
         val project: String,
-        val grant: WorkspaceGrant,
+        var grant: WorkspaceGrant,
         val cards: CardRepository,
         val platform: CompanyPlatform,
         writePrefix: String? = null
@@ -120,6 +120,8 @@ class CardWorkspaceGuardTest {
             val id = java.util.UUID.randomUUID().toString()
             return catalog.executeTool(ToolCall("call-$id", "card", arguments.toString()), "exec-$id", "request-$id").execution
         }
+
+        fun cardSpec(): ToolSpec = catalog.specs().single { it.name == "card" }
 
         private fun githubFixture() = object : ChatTool {
             override val spec = ToolSpec("github_repository", "fixture", emptyList())
@@ -295,6 +297,7 @@ class CardWorkspaceGuardTest {
         val read = named.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
         assertEquals(read.text, ToolExecution.Status.SUCCEEDED, read.status)
         assertTrue(JSONObject(read.text).getString("source").contains("alpha body"))
+        assertFalse(JSONObject(read.text).has("href"))
 
         val other = named.call(JSONObject().put("card", beta).put("do", JSONObject().put("source", true)))
         assertEquals(other.text, "permission", other.errorCode)
@@ -399,6 +402,101 @@ class CardWorkspaceGuardTest {
         val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
         assertEquals(read.text, ToolExecution.Status.SUCCEEDED, read.status)
         assertTrue(JSONObject(read.text).getString("source").contains("alpha body"))
+    }
+
+    @Test fun everyActionDeclaresWhetherItNeedsATargetCard() {
+        assertEquals(setOf(CardAction.LIST, CardAction.HELP),
+            CardAction.entries.filter { !it.needsTarget }.toSet())
+        assertTrue(CardAction.READ.needsTarget && CardAction.CREATE.needsTarget && CardAction.SOURCE.needsTarget)
+    }
+
+    @Test fun helpWithoutCardNameSucceedsAndShowsOnlyTheAuthorizedDeclaration() {
+        val cards = cardsFor(temporary.newFolder("help-readable-library"))
+        val photo = cards.attach(alpha, "note.txt", "text/plain", ByteArrayInputStream("alpha attachment".toByteArray()))
+        val before = snapshot(cards)
+        val readOnly = fixture("help-read-only", "research", WorkspaceGrant(card = setOf("read")), cards)
+        val help = readOnly.call(JSONObject().put("do", JSONObject().put("help", true)))
+        assertEquals(help.text, ToolExecution.Status.SUCCEEDED, help.status)
+        assertTrue(help.text, "- blocks " in help.text)
+        assertFalse("a read-only workspace must not see write actions: ${help.text}", "- create " in help.text)
+        assertFalse("a read-only workspace must not see table writes: ${help.text}", "table.cell.replace" in help.text)
+        assertTrue("help must not generate delivery receipts: ${help.receipts}", help.receipts.isEmpty())
+        assertEquals(before, snapshot(cards))
+        assertEquals(photo.id, cards.listAttachments(alpha).single().id)
+
+        val editing = fixture("help-edit", "research", WorkspaceGrant(card = setOf("read", "edit", "deliver")), cards)
+        val writeHelp = editing.call(JSONObject().put("do", JSONObject().put("help", true)))
+        assertEquals(writeHelp.text, ToolExecution.Status.SUCCEEDED, writeHelp.status)
+        assertTrue(writeHelp.text, "- create " in writeHelp.text)
+        assertTrue(writeHelp.text, "table.cell.replace" in writeHelp.text)
+        // A help request neither resolves nor requires an existing target card.
+        val namedHelp = editing.call(JSONObject().put("card", "Missing/Card").put("do", JSONObject().put("help", true)))
+        assertEquals(namedHelp.text, ToolExecution.Status.SUCCEEDED, namedHelp.status)
+        assertEquals(before, snapshot(cards))
+    }
+
+    @Test fun helpPreservesNamedGrantRestrictionsAndPermissionRevocation() {
+        val cards = cardsFor(temporary.newFolder("help-named-library"))
+        val named = fixture("help-named", "research", WorkspaceGrant(card = setOf("read", "edit"), cardNames = setOf(alpha)), cards)
+        val before = snapshot(cards)
+        val help = named.call(JSONObject().put("do", JSONObject().put("help", true)))
+        assertEquals(help.text, ToolExecution.Status.SUCCEEDED, help.status)
+        assertFalse("a name-scoped workspace must not be shown list: ${help.text}", "\n- list " in help.text)
+        assertFalse("a name-scoped workspace must not be shown folder listing: ${help.text}", "\n- folder " in help.text)
+        assertEquals("named workspace still cannot list the library", "permission",
+            named.call(JSONObject().put("do", JSONObject().put("list", true))).errorCode)
+        assertEquals("named workspace cannot read an unnamed card", "permission",
+            named.call(JSONObject().put("card", beta).put("do", JSONObject().put("source", true))).errorCode)
+        assertEquals(ToolExecution.Status.SUCCEEDED,
+            named.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true))).status)
+
+        named.grant = named.grant.copy(card = emptySet())
+        val revoked = named.call(JSONObject().put("do", JSONObject().put("help", true)))
+        assertEquals("revoked help must be refused", ToolExecution.Status.FAILED, revoked.status)
+        assertEquals("permission", revoked.errorCode)
+        assertEquals(before, snapshot(cards))
+
+        val denied = fixture("help-denied", "research", WorkspaceGrant(card = setOf("read"), denyTools = setOf("card")), cards)
+        val deniedHelp = denied.call(JSONObject().put("do", JSONObject().put("help", true)))
+        assertEquals(deniedHelp.text, ToolExecution.Status.FAILED, deniedHelp.status)
+        assertEquals("permission", deniedHelp.errorCode)
+        assertEquals(before, snapshot(cards))
+    }
+
+    @Test fun helpMixedWithAnotherActionFailsWithoutSideEffectsAndMissingTargetsStillFail() {
+        val cards = cardsFor(temporary.newFolder("help-mixed-library"))
+        val fixture = fixture("help-mixed", "research", WorkspaceGrant(card = setOf("read", "edit", "deliver")), cards)
+        val before = snapshot(cards)
+        val mixedNote = fixture.call(JSONObject().put("card", alpha)
+            .put("do", JSONObject().put("help", true).put("note", "应标为日期")))
+        assertEquals("a mixed help/write call is refused as invalid arguments", "invalid_arguments", mixedNote.errorCode)
+        val mixedCreate = fixture.call(JSONObject().put("do", JSONObject().put("help", true).put("create", "new body")))
+        assertEquals("a mixed help/create call is refused", "invalid_arguments", mixedCreate.errorCode)
+        val mixedList = fixture.call(JSONObject().put("do", JSONObject().put("help", true).put("list", true)))
+        assertEquals("a mixed help/list call is refused", "invalid_arguments", mixedList.errorCode)
+        assertEquals(before, snapshot(cards))
+
+        val readWithoutName = fixture.call(JSONObject().put("do", JSONObject().put("source", true)))
+        assertEquals("需要有效的卡名", "invalid_arguments", readWithoutName.errorCode)
+        val writeWithoutName = fixture.call(JSONObject().put("do", JSONObject().put("note", "没有任何卡名")))
+        assertEquals("invalid_arguments", writeWithoutName.errorCode)
+        val createWithoutName = fixture.call(JSONObject().put("do", JSONObject().put("create", "no card name")))
+        assertEquals("invalid_arguments", createWithoutName.errorCode)
+        assertEquals(before, snapshot(cards))
+    }
+
+    @Test fun theCardDeclarationNestsHelpAndBlocksUnderDoWithFullExamples() {
+        val cards = cardsFor(temporary.newFolder("help-declaration-library"))
+        val spec = fixture("help-declaration", "research", WorkspaceGrant(card = setOf("read", "edit", "deliver")), cards).cardSpec()
+        val properties = spec.toJson().getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
+        assertFalse("help is not a top-level argument", properties.has("help"))
+        assertFalse("blocks is not a top-level argument", properties.has("blocks"))
+        val fields = properties.getJSONObject("do").getJSONObject("properties")
+        assertTrue(fields.has("help") && fields.has("blocks"))
+        assertTrue(spec.description, "{\"do\":{\"help\":true}}" in spec.description)
+        val doDescription = properties.getJSONObject("do").getString("description")
+        assertTrue(doDescription, "{\"do\":{\"help\":true}}" in doDescription)
+        assertTrue(doDescription, "{\"do\":{\"blocks\":true}}" in doDescription)
     }
 
     @Test fun aRestoreDestinationOutsideThePrefixIsRefused() {

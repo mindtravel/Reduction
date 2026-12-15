@@ -50,7 +50,7 @@ class PhoneAssistantToolShapeTest {
     }
 
     @Test fun pwp04SameProtocolWithADifferentShapeIsRefused() {
-        assertEquals("工作区工具不能接收原文、来源身份或旧工单字段",
+        assertEquals("工作区工具不能接收原文、来源身份或旧任务字段",
             rejection(declaration(JSONObject().put("project", JSONObject().put("type", "string").put("enum", JSONArray().put("lab"))))))
     }
 

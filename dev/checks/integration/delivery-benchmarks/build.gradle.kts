@@ -274,7 +274,7 @@ val summarizeLiveCases by tasks.registering {
         val table = buildString {
             appendLine("# 真实用例最近结果")
             appendLine()
-            appendLine("提交：`$commit`；三遍挡发版通过：${if (allPassed) "是" else "否"}；liveAcceptance：`$liveAcceptance`")
+            appendLine("提交：`$commit`；三遍挡发版通过：${if (allPassed) "是" else "否"}（beta 封存要一遍，stable 要三遍）；liveAcceptance：`$liveAcceptance`")
             appendLine()
             appendLine("| 用例 | 结果 | behavior | external | delivery | interaction | environment | 首个失败 |")
             appendLine("| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |")

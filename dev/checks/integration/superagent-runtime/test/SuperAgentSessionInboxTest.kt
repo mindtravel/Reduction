@@ -154,6 +154,150 @@ class SuperAgentSessionInboxTest {
             assertEquals(2,inbox.beginStep(info.id,false).size)
         }
     }
+    @Test fun existingSessionStoreGainsTheHistoryIndexWithoutChangingHistoryAndSkipsMaxForAnEmptyStep() {
+        val file = file()
+        JdbcSqliteDatabase(file).use { db -> db.transaction { sql ->
+            sql.execute("CREATE TABLE superagent_session_schema (version INTEGER NOT NULL)")
+            sql.execute("INSERT INTO superagent_session_schema VALUES(1)")
+            sql.execute("CREATE TABLE agent_session (id TEXT PRIMARY KEY, directory TEXT NOT NULL, title TEXT NOT NULL, role TEXT NOT NULL)")
+            sql.execute("CREATE TABLE session_message (seq INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, id TEXT NOT NULL, " +
+                "delivery_id TEXT, box TEXT NOT NULL, history_order INTEGER, value TEXT NOT NULL, UNIQUE(session,delivery_id))")
+            sql.execute("CREATE INDEX session_message_box ON session_message(session,box,seq)")
+            sql.execute("CREATE INDEX session_message_delivery ON session_message(session,delivery_id)")
+            sql.execute("CREATE TABLE session_event (session TEXT NOT NULL,event_key TEXT NOT NULL,message_seq INTEGER NOT NULL,PRIMARY KEY(session,event_key))")
+            sql.execute("CREATE TABLE session_state (session TEXT NOT NULL,name TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(session,name))")
+            sql.execute("INSERT INTO agent_session(id,directory,title,role) VALUES(?,?,?,?)", info.id, info.directory, info.title, info.role.name)
+            fun value(id: String, text: String) = JSONObject().put("id", id)
+                .put("message", JSONObject().put("role", "user").put("content", text))
+                .put("source", JSONObject().put("kind", "dsh-superagent")).toString()
+            sql.execute("INSERT INTO session_message(session,id,delivery_id,box,history_order,value) VALUES(?,?,?,?,?,?)",
+                info.id, "late", null, "history", 5, value("late", "后写的"))
+            sql.execute("INSERT INTO session_message(session,id,delivery_id,box,history_order,value) VALUES(?,?,?,?,?,?)",
+                info.id, "early", null, "history", 2, value("early", "先写的"))
+        } }
+        val before = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+            session.query("SELECT seq,id,history_order,value FROM session_message WHERE session=? ORDER BY seq", info.id)
+                .map { listOf(it.long(0).toString(), it.text(1), it.long(2).toString(), it.text(3)) }
+        } }
+        val telemetry = QueryTelemetry()
+        SessionInbox(telemetry.wrap(JdbcSqliteDatabase(file))).use { inbox ->
+            JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                val indexCount = session.query("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='session_message_history'").single().long(0)
+                val columns = session.query("PRAGMA index_info(session_message_history)").map { it.text(2) }
+                val plan = session.query("EXPLAIN QUERY PLAN SELECT COALESCE(MAX(history_order),0)+1 FROM session_message WHERE session=?", info.id)
+                    .map { it.text(3) }
+                val metric = JSONObject().put("indexCount", indexCount).put("columns", JSONArray(columns)).put("plan", JSONArray(plan))
+                writeMetric("item5-inbox-upgrade", metric)
+            } }
+            assertEquals(listOf("early", "late"), inbox.messages(info.id, SessionBox.history).map { it.id })
+            assertEquals(listOf("先写的", "后写的"), inbox.messages(info.id, SessionBox.history).map { it.message().getString("content") })
+            val after = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("SELECT seq,id,history_order,value FROM session_message WHERE session=? ORDER BY seq", info.id)
+                    .map { listOf(it.long(0).toString(), it.text(1), it.long(2).toString(), it.text(3)) }
+            } }
+            assertEquals("opening must not rewrite existing history rows", before, after)
+            telemetry.reset()
+            assertTrue(inbox.beginStep(info.id, false).isEmpty())
+            val sql = telemetry.statements.map { it.sql }
+            writeMetric("item5-inbox-empty-step", JSONObject().put("sql", JSONArray(sql)))
+            val index = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='session_message_history'").single().long(0)
+            } }
+            val columns = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("PRAGMA index_info(session_message_history)").map { it.text(2) }
+            } }
+            val plan = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("EXPLAIN QUERY PLAN SELECT COALESCE(MAX(history_order),0)+1 FROM session_message WHERE session=?", info.id)
+                    .map { it.text(3) }
+            } }
+            assertEquals("old store must receive the history index", 1L, index)
+            assertEquals(listOf("session", "history_order"), columns)
+            assertTrue(plan.toString(), plan.any { it.contains("session_message_history") })
+            assertTrue(plan.toString(), plan.none { it.startsWith("SCAN ") })
+            assertTrue("empty beginStep must not query MAX: $sql", sql.none { it.contains("MAX(history_order)") })
+            assertTrue(inbox.append(info.id, SessionMessage("new", JSONObject().put("role", "user").put("content", "新增"),
+                JSONObject().put("kind", "dsh-superagent")), SessionBox.history))
+            assertEquals(listOf("early", "late", "new"), inbox.messages(info.id, SessionBox.history).map { it.id })
+            inbox.append(info.id, SessionMessage("queued", JSONObject().put("role", "user").put("content", "排队"),
+                JSONObject().put("kind", "dsh-superagent")), SessionBox.nextTurn)
+            assertEquals(listOf("queued"), inbox.beginStep(info.id, true).map { it.id })
+            assertEquals(listOf("early", "late", "new", "queued"), inbox.messages(info.id, SessionBox.history).map { it.id })
+        }
+    }
+
+    @Test fun largeHistoryReadsAndWritesUseTheIndexPerSessionAndStayUnique() {
+        val file = file()
+        val telemetry = QueryTelemetry()
+        SessionInbox(JdbcSqliteDatabase(file)).use { inbox -> inbox.ensure(info); inbox.ensure(info.copy(id = "worker-two", directory = "/workspace/two")) }
+        JdbcSqliteDatabase(file).use { db -> db.transaction { sql ->
+            for (i in 1..10_000) {
+                val row = JSONObject().put("id", "seed-$i")
+                    .put("message", JSONObject().put("role", "user").put("content", "历史 $i"))
+                    .put("source", JSONObject().put("kind", "dsh-superagent")).toString()
+                sql.execute("INSERT INTO session_message(session,id,delivery_id,box,history_order,value) VALUES(?,?,?,?,?,?)",
+                    info.id, "seed-$i", null, "history", i.toLong(), row)
+            }
+            val other = JSONObject().put("id", "other-1")
+                .put("message", JSONObject().put("role", "user").put("content", "另一会话"))
+                .put("source", JSONObject().put("kind", "dsh-superagent")).toString()
+            sql.execute("INSERT INTO session_message(session,id,delivery_id,box,history_order,value) VALUES(?,?,?,?,?,?)",
+                "worker-two", "other-1", null, "history", 7L, other)
+        } }
+        SessionInbox(telemetry.wrap(JdbcSqliteDatabase(file))).use { inbox ->
+            val plan = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("EXPLAIN QUERY PLAN SELECT COALESCE(MAX(history_order),0)+1 FROM session_message WHERE session=?", info.id)
+                    .map { it.text(3) }
+            } }
+            val planHasIndex = plan.any { it.contains("session_message_history") }
+            telemetry.reset()
+            val appendStart = System.nanoTime()
+            assertTrue(inbox.append(info.id, SessionMessage("tail", JSONObject().put("role", "user").put("content", "尾部"),
+                JSONObject().put("kind", "dsh-superagent")), SessionBox.history))
+            val appendNs = System.nanoTime() - appendStart
+            val appendStatements = telemetry.statements.map { it.sql }
+            assertTrue(appendStatements.none { it.contains("SCAN session_message") })
+            telemetry.reset()
+            val queued = SessionMessage("next", JSONObject().put("role", "user").put("content", "下一步"),
+                JSONObject().put("kind", "dsh-superagent"))
+            inbox.append(info.id, queued, SessionBox.nextStep)
+            telemetry.reset()
+            val stepStart = System.nanoTime()
+            val adopted = inbox.beginStep(info.id, false)
+            val stepNs = System.nanoTime() - stepStart
+            assertEquals(listOf("next"), adopted.map { it.id })
+            val stepStatements = telemetry.statements.map { it.sql }
+            val orders = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("SELECT history_order FROM session_message WHERE session=? AND box='history' ORDER BY history_order", info.id)
+                    .map { it.long(0) }
+            } }
+            assertEquals((1L..10_002L).toList(), orders)
+            assertEquals(listOf("other-1"), inbox.messages("worker-two", SessionBox.history).map { it.id })
+            val metric = JSONObject().put("rows", 10_000).put("appendNs", appendNs).put("stepNs", stepNs)
+                .put("appendSql", JSONArray(appendStatements)).put("stepSql", JSONArray(stepStatements)).put("plan", JSONArray(plan))
+            writeMetric("item5-inbox-10000", metric)
+            assertTrue("history MAX must use the index: $plan", planHasIndex)
+        }
+        // Concurrent history appends get distinct contiguous positions and keep each session independent.
+        SessionInbox(JdbcSqliteDatabase(file)).use { inbox ->
+            val pool = Executors.newFixedThreadPool(8)
+            try {
+                val tasks = (1..64).map { i -> pool.submit<Boolean> {
+                    inbox.appendOnce(info.id, "concurrent-$i", SessionMessage("concurrent-$i",
+                        JSONObject().put("role", "assistant").put("content", "并发 $i"),
+                        JSONObject().put("kind", "native-session")))
+                } }
+                assertTrue(tasks.all { it.get(5, TimeUnit.SECONDS) })
+            } finally { pool.shutdownNow(); assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS)) }
+            val rows = JdbcSqliteDatabase(file).use { db -> db.withSession { session ->
+                session.query("SELECT history_order,id FROM session_message WHERE session=? AND box='history' AND id LIKE 'concurrent-%' ORDER BY history_order", info.id)
+                    .map { it.long(0) to it.text(1) }
+            } }
+            assertEquals(64, rows.size)
+            assertEquals(rows.size, rows.map { it.first }.toSet().size)
+            assertEquals((10_003L..10_066L).toList(), rows.map { it.first })
+        }
+    }
+
     @Test fun acknowledgementFailureDoesNotEraseTheDurablyQueuedMessage() {
         SessionInbox(JdbcSqliteDatabase(file())).use { inbox ->
             val wakes=AtomicInteger();val d=AgentDelivery(inbox) { _,_->wakes.incrementAndGet() };val target=d.ensure(info)

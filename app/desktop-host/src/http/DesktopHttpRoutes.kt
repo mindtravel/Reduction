@@ -52,7 +52,7 @@ import java.util.concurrent.ExecutionException
 private fun workspaceErrorMessage(error: Throwable): String {
     val cause = error.cause
     if (cause != null && (error is CompletionException || error is ExecutionException)) return workspaceErrorMessage(cause)
-    return error.message ?: "工单操作失败"
+    return error.message ?: "任务操作失败"
 }
 
 /** Local HTTP authorization, endpoint selection and request limits. */

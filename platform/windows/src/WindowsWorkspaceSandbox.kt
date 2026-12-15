@@ -10,7 +10,6 @@ import com.mindtravel.reduction.runtime.workspace.SandboxWire
 import com.mindtravel.reduction.runtime.workspace.SupervisedSandbox
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRefused
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSandbox
-import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -40,8 +39,8 @@ class WindowsWorkspaceSandbox(
 
     @Synchronized override fun reconcile(authorized: List<AuthorizedRoot>, protectedRoots: List<File>) {
         val roots = JSONArray(authorized.map { root ->
-            JSONObject().put("path", root.path.canonicalPath).put("writable", root.writable)
-                .put("protectGit", root.protectGit && root.access != WorkspacePermission.FULL)
+            JSONObject().put("path", root.path.canonicalPath).put("access", root.access.wire)
+                .put("protectGit", root.protectGit)
         })
         val private = JSONArray(protectedRoots.map { it.canonicalPath }.distinct())
         applyAccess(JSONObject().put("op", "reconcile").put("roots", roots).put("privatePaths", private))

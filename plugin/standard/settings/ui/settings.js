@@ -284,7 +284,7 @@ function roleStatus(panel) {
   try {resolution=modelResolution(role,draft);}catch{status.translate=true;status.textContent='暂时无法读取模型配置';return;}
   const remote=resolution.taskRole;
   if(!desktopFolders&&remote?.model){
-    paired.textContent=[role==='assistant'?'电脑派工':'电脑执行',remote.model,
+    paired.textContent=[role==='assistant'?'电脑分配任务':'电脑执行',remote.model,
       remote.configured?capabilityText(remote.capabilities):'未配置'].filter(Boolean).join(' · ');
     paired.hidden=false;
   }
@@ -460,6 +460,9 @@ function addDirectory({ path = '', access = 'read', protectGit = true, projectId
   fullNote.className = 'directory-full-note settings-help';
   fullNote.textContent = '这个文件夹里的任务可以改动电脑上任何你能改的东西。';
   fullNote.hidden = access !== 'full';
+  const isolationNote = document.createElement('small');
+  isolationNote.className = 'directory-isolation-note settings-help';
+  isolationNote.textContent = '可写文件夹之间不互相隔离：任务能删除另一个可写文件夹里的内容。';
   const gitProtect = document.createElement('label');
   gitProtect.className = 'directory-git-protect';
   const gitCheckbox = document.createElement('input');
@@ -488,8 +491,8 @@ function addDirectory({ path = '', access = 'read', protectGit = true, projectId
   project.value = projectId;
 
   project.className = 'directory-project';
-  if (desktopFolders) row.append(input, project, accessOptions, remove, fullNote, gitProtect);
-  else row.append(input, accessOptions, project, remove, fullNote, gitProtect);
+  if (desktopFolders) row.append(input, project, accessOptions, remove, fullNote, isolationNote, gitProtect);
+  else row.append(input, accessOptions, project, remove, fullNote, isolationNote, gitProtect);
   directoryList.append(row);
   return input;
 }

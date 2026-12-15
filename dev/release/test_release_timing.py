@@ -111,15 +111,31 @@ class TimingTest(unittest.TestCase):
                     t.close()
 
     def test_zero_exit_after_timeout_or_cancel_cannot_seal_passed(self):
-        script = ("import signal, sys, time\n"
+        # The child says when its handler is installed. A fixed short timeout loses that race on
+        # a busy machine, and a child stopped before the handler exists dies with the signal.
+        script = ("import pathlib, signal, sys, time\n"
                   "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                  "pathlib.Path(sys.argv[1]).touch()\n"
                   "time.sleep(30)\n")
+        def stop_when_ready(folder):
+            ready = Path(folder) / "ready"
+            cancel = threading.Event()
+            def watch():
+                deadline = time.monotonic() + 20
+                while not ready.exists() and time.monotonic() < deadline: time.sleep(0.01)
+                cancel.set()
+            threading.Thread(target=watch, daemon=True).start()
+            return ready, cancel
         with tempfile.TemporaryDirectory(prefix="timing-zero-") as d:
             t = Timing(self.run_dir(d))
+            ready = Path(d) / "ready"
             try:
                 with t.phase("required"): pass
                 with self.assertRaises(subprocess.TimeoutExpired):
-                    t.subprocess("timeout", [sys.executable, "-c", script], timeout=0.2)
+                    # Long enough for the interpreter to start; the assertions below still
+                    # require that the stop came from the timeout.
+                    t.subprocess("timeout", [sys.executable, "-c", script, str(ready)], timeout=3)
+                self.assertTrue(ready.exists(), "the child was stopped before it was ready")
                 self.assertEqual(t.children["timeout"]["exitCode"], 0)
                 self.assertTrue(t.children["timeout"]["timedOut"])
                 self.assertRaises(TimingError, t.seal, required=["required"], status="passed")
@@ -127,11 +143,12 @@ class TimingTest(unittest.TestCase):
                 t.close()
         with tempfile.TemporaryDirectory(prefix="timing-zero-") as d:
             t = Timing(self.run_dir(d))
-            cancel = threading.Event(); threading.Timer(0.2, cancel.set).start()
+            ready, cancel = stop_when_ready(d)
             try:
                 with t.phase("required"): pass
                 with self.assertRaises(KeyboardInterrupt):
-                    t.subprocess("cancel", [sys.executable, "-c", script], cancel=cancel)
+                    t.subprocess("cancel", [sys.executable, "-c", script, str(ready)], cancel=cancel)
+                self.assertTrue(ready.exists(), "the child was stopped before it was ready")
                 self.assertEqual(t.children["cancel"]["exitCode"], 0)
                 self.assertTrue(t.children["cancel"]["cancelled"])
                 self.assertRaises(TimingError, t.seal, required=["required"], status="passed")
