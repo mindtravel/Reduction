@@ -188,7 +188,7 @@ const runners = {
     await runNode(['dev/checks/plugin/standard/ui/card-one-truth.mjs', oneTruth], log);
     const truth = JSON.parse(await fs.readFile(path.join(oneTruth, 'report.json'), 'utf8'));
     assert.equal(truth.status, 'passed');
-    assert.deepEqual(truth.edges, ['CS01', 'CS02', 'CS03', 'CS04', 'CS05', 'CS06', 'CS07', 'CS08', 'CS09']);
+    assert.deepEqual(truth.edges, ['CS01', 'CS02', 'CS03', 'CS04', 'CS05', 'CS06', 'CS07', 'CS08', 'CS09', 'CS10']);
   },
   'optional-model-setup': (_, log) =>
     runNode(['dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs'], log),

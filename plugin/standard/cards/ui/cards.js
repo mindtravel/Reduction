@@ -442,7 +442,11 @@ function enter(event) {
   else if (after !== 'closed' && state.cardName) localStorage.setItem(OPEN_CARD_KEY, state.cardName);
   render();
 }
-function startEditing() { if (pageMode.state === 'edit') render(); else enter(CARD_PAGE_EVENTS.startEdit); }
+function startEditing() {
+  if (pageMode.state === 'edit') render();
+  else enter(CARD_PAGE_EVENTS.startEdit);
+  if (pageMode.state === 'edit' && editor.rejected === 'version_conflict') showVersionConflict();
+}
 let renderedKey = null;
 function render() {
   const mode = pageMode.state;
@@ -1706,9 +1710,8 @@ function useLibraryVersion() {
 }
 
 function showWriteRejection(status, name, text) {
-  if (status === 'version_conflict' && pageMode.state === 'edit') { showVersionConflict(); return; }
+  if (status === 'version_conflict') { showVersionConflict(); return; }
   const messages = {
-    version_conflict: '卡片已在别处改过，草稿已保留。',
     scope_changed: '个人库已变化，原提交需要核对，草稿已保留。',
     path_conflict: '目标位置已有卡片，草稿已保留。',
     limit: '用途说明过长，草稿已保留。',
@@ -1818,8 +1821,9 @@ function beginEditing(position, snapshot) {
   resetUndo();
   refreshDraftPreview(position);
   if (restored.pending) showWriteRetry();
-  else if (editor.rejected) showWriteRejection(editor.rejected, editor.current.name, ui.els.cardText.value);
-  else if (restored.restored) saveStatus('已恢复本机草稿');
+  else if (editor.rejected && editor.rejected !== 'version_conflict')
+    showWriteRejection(editor.rejected, editor.current.name, ui.els.cardText.value);
+  else if (!editor.rejected && restored.restored) saveStatus('已恢复本机草稿');
 }
 
 function autoSave(retry = false) {
