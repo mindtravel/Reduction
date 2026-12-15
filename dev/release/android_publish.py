@@ -160,14 +160,16 @@ def embedded_source(apk):
     return digest
 
 
-def live_cases_passed(report, commit):
+def live_cases_passed(report, commit, channel):
+    """Three runs of every case for this commit. Wording findings pass beta and block stable."""
     cases = report.get("cases") if isinstance(report, dict) else None
+    allowed = (None, "interaction") if channel == "beta" else (None,)
     return (isinstance(report, dict) and report.get("schema") == 1
             and bool(commit) and report.get("commit") == commit
             and report.get("complete") is True and report.get("liveAcceptance") == "passed"
             and isinstance(cases, list) and bool(cases)
             and all(isinstance(case, dict) and isinstance(case.get("runs"), list) and len(case["runs"]) == 3
-                    and all(isinstance(run, dict) and run.get("category") in (None, "interaction")
+                    and all(isinstance(run, dict) and run.get("category") in allowed
                             and run.get("blockingPassed") is True for run in case["runs"])
                     for case in cases))
 
@@ -215,7 +217,7 @@ def prepare(channel, version, code, output, baseline=None, gate_receipt=None, re
         if layout.standard:
             report_path = Path(os.environ.get("REDUCTION_LIVE_CASES_RECEIPT") or ROOT / LIVE_CASES_REPORT)
             report = read(report_path) if report_path.is_file() and not report_path.is_symlink() else None
-            require(live_cases_passed(report, gate.get("head")),
+            require(live_cases_passed(report, gate.get("head"), channel),
                     "Formal sealing needs three passing runs of the live cases for this commit")
             live_raw = report_path.read_bytes()
             (stage / LIVE_CASES_RECEIPT).write_bytes(live_raw)

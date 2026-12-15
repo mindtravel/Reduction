@@ -233,7 +233,7 @@ python3 dev/release/check_frozen_source.py
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、安装包 HTTP 检查及内部 Windows 包验收 |
-| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；读取当前提交的真实用例三遍回执，`behavior`、`external`、`delivery` 三次全过才封存，`interaction` 列出不挡，`environment` 不计入三遍 |
+| 最终渠道安装包 | `prepare` | 复用该候选在 `internal` 已通过的源码门禁，不再重跑；另做 beta 检查和签名、补丁及该版 Windows 包验收；读取当前提交的真实用例三遍回执，`behavior`、`external`、`delivery` 三次全过才封存，`interaction` 不挡 beta、挡 stable，`environment` 不计入三遍 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，然后把手机文件放进本机更新目录 |
 
 独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。
@@ -291,8 +291,8 @@ flowchart LR
   P["prepare 封存正式版本"] ==> R{当前提交真实用例回执}
   R ==>|LC01 三遍挡发版通过| S["复制回执并封存"]
   R -.->|LC02 缺失、未运行或未满三遍| X["拒绝封存"]
-  R -.->|LC03 有 behavior/external/delivery 失败| X
-  R -.->|LC04 只有 interaction 问题| S
+  R -.->|LC03 有 behavior/external/delivery 失败，或 stable 有 interaction| X
+  R -.->|LC04 只有 interaction 问题，且渠道是 beta| S
   style S fill:#184e50,stroke:#103e40,color:#ffffff,stroke-width:3px,font-weight:bold
   style X fill:#f6f7f8,stroke:#939d9e,stroke-width:1px,color:#465454
 ```
@@ -301,8 +301,8 @@ flowchart LR
 | --- | --- | --- |
 | LC01 | 封存前 → 复制并封存 | 回执 `schema=1`、`commit` 等于候选 `head`、`complete=true`、`liveAcceptance=passed`，且每个用例 `runs` 恰好三次、每次 `blockingPassed=true` |
 | LC02 | 封存前 → 拒绝 | 回执缺失、是链接、无法解析、提交不同、`complete=false`、`liveAcceptance=not-run`，或任一用例不足三次 |
-| LC03 | 封存前 → 拒绝 | 任一条 `runs` 的类别是 `behavior`、`external`、`delivery`，或 `blockingPassed=false` |
-| LC04 | 封存前 → 复制并封存 | 类别为 `interaction` 时照常列出但 `blockingPassed=true`；候选保存 `live-cases-receipt.json` 和摘要 |
+| LC03 | 封存前 → 拒绝 | 任一条 `runs` 的类别是 `behavior`、`external`、`delivery`，或 `blockingPassed=false`；stable 渠道下类别是 `interaction` 也拒绝 |
+| LC04 | 封存前 → 复制并封存 | 只在 beta：类别为 `interaction` 时照常列出但 `blockingPassed=true`；stable 遇到 `interaction` 走拒绝封存那条边；候选保存 `live-cases-receipt.json` 和摘要 |
 
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。

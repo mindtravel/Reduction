@@ -224,7 +224,10 @@ class AndroidChannelsTest(unittest.TestCase):
                 publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         build.assert_not_called()
         self.assertFalse(output.exists())
-        # Interaction findings are listed in a run but do not block sealing.
+        # Wording findings pass beta and block the stable channel.
+        self.assertTrue(publisher.live_cases_passed(self.live_receipt(), "e" * 40, "stable"))
+        self.assertFalse(publisher.live_cases_passed(self.live_receipt(cases=[dict(id="01", runs=[
+            dict(passed=False, blockingPassed=True, category="interaction")] * 3)]), "e" * 40, "stable"))
         publisher.save(report, self.live_receipt(cases=[dict(id="01", runs=[
             dict(passed=False, blockingPassed=True, category="interaction")] * 3)]))
         result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
