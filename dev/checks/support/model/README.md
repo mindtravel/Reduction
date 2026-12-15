@@ -9,6 +9,7 @@
 | 流程 | 图上的操作与观察点 | 在仓库根目录运行 |
 | --- | --- | --- |
 | [对话输入框](../../../../docs/plugin/standard/chat/chat-composer.md) | E 系列。浏览器执行输入、翻历史、刷新和发送，回读正文、草稿和宿主记录 | `node dev/checks/plugin/standard/ui/chat-composer-contract.mjs` |
+| [增量 Markdown 排版](../../../../docs/plugin/standard/chat.md#增量-markdown-排版) | MS 系列。浏览器分批送入回复，闭合后读取公式块、annotation、可见文字和节点复用 | `node dev/checks/plugin/standard/ui/stream-incremental-contract.mjs` |
 | [卡片目录折叠](../../../../docs/plugin/standard/cards/card-directory.md#目录折叠状态) | CD 系列。浏览器点开、收起、重载和从卡片返回，回读各文件夹的 `aria-expanded` 与画出的行 | `node dev/checks/plugin/standard/ui/card-directory-folding.mjs` |
 | [等你回答的问题](../../../../docs/plugin/standard/cards/card-directory.md#等你回答的问题) | WQ 系列。浏览器从行上的「等你」和任务卡的「回答」进入，回读列表、草稿、宿主收到的正文和问题消失后的空列表 | `node dev/checks/plugin/standard/ui/waiting-questions.mjs` |
 | [删除文件夹](../../../../docs/data/storage/card-management.md#删除文件夹) | DF 系列。浏览器从文件夹菜单删除、取消、拒绝和丢回执后重试，回读目录、确认框文案、本机收件记录和回收站 | `node dev/checks/plugin/standard/ui/card-folder-delete.mjs` |
