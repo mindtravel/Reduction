@@ -21,12 +21,27 @@ internal data class BenchmarkTurn(
     val pointer: BenchmarkPointer? = null,
     /** Change one authorized folder's permission before this turn is sent. */
     val setAccess: BenchmarkDirectory? = null,
+    /** Edit one card block through the editor path right after this turn's message is saved. */
+    val editAfterSay: BenchmarkCardEdit? = null,
 )
 
 internal data class BenchmarkPointer(
     val card: String,
     val kind: String,
     val text: String? = null,
+    val block: Int? = null,
+)
+
+internal data class BenchmarkCardEdit(val card: String, val block: Int, val text: String)
+
+/** Declarative checks on the pointed card and reply, read from the case data rather than case ids. */
+internal data class BenchmarkCardCheck(
+    val card: String,
+    val unchanged: Boolean = false,
+    val shorter: List<Int> = emptyList(),
+    val same: List<Int> = emptyList(),
+    val text: Map<Int, String> = emptyMap(),
+    val replyAboutParagraph: Int? = null,
 )
 
 /** A folder the case authorizes in its isolated profile. */
@@ -89,6 +104,8 @@ internal data class BenchmarkCase(
     val scenario: String? = null,
     /** Folders this case authorizes in its isolated profile instead of the default Knowledge folder. */
     val directories: List<BenchmarkDirectory> = emptyList(),
+    /** Card and reply expectations for a pointed-card case. */
+    val expectCard: BenchmarkCardCheck? = null,
     /** Kinds the task must declare when it is accepted, such as slides or paper. */
     val requiredDeliverables: List<String> = emptyList(),
     /** Distinct topics the cards of the parallel case must cover, one each. */
@@ -188,10 +205,15 @@ internal object BenchmarkCases {
                         "${row.getString("id")} turn ${turnIndex + 1}: needs say or answerQuestion"
                     }
                     val pointer = turn.optJSONObject("pointer")?.let {
-                        require(it.keys().asSequence().all { key -> key in setOf("card", "kind", "text") }) {
+                        require(it.keys().asSequence().all { key -> key in setOf("card", "kind", "text", "block") }) {
                             "${row.getString("id")} turn ${turnIndex + 1}: unknown pointer field"
                         }
-                        BenchmarkPointer(it.getString("card"), it.getString("kind"), it.optString("text").takeIf(String::isNotBlank))
+                        val block = it.optInt("block", 0).takeIf { value -> value > 0 }
+                        require(!it.has("block") || block != null) {
+                            "${row.getString("id")} turn ${turnIndex + 1}: pointer block must be positive"
+                        }
+                        BenchmarkPointer(it.getString("card"), it.getString("kind"),
+                            it.optString("text").takeIf(String::isNotBlank), block)
                     }
                     val setAccess = turn.optJSONObject("setAccess")?.let {
                         require(it.keys().asSequence().all { key -> key in setOf("workspace", "access") }) {
@@ -199,7 +221,15 @@ internal object BenchmarkCases {
                         }
                         BenchmarkDirectory(it.getString("workspace"), it.getString("access"))
                     }
-                    BenchmarkTurn(say, after, answerQuestion, pointer, setAccess)
+                    val editAfterSay = turn.optJSONObject("editAfterSay")?.let {
+                        require(it.keys().asSequence().all { key -> key in setOf("card", "block", "text") }) {
+                            "${row.getString("id")} turn ${turnIndex + 1}: unknown editAfterSay field"
+                        }
+                        val block = it.getInt("block")
+                        require(block > 0) { "${row.getString("id")} turn ${turnIndex + 1}: editAfterSay block must be positive" }
+                        BenchmarkCardEdit(it.getString("card"), block, it.getString("text"))
+                    }
+                    BenchmarkTurn(say, after, answerQuestion, pointer, setAccess, editAfterSay)
                 }
             }.orEmpty()
             val cards = row.optJSONArray("cards")?.let { array ->
@@ -234,6 +264,34 @@ internal object BenchmarkCases {
                 require(runs.isNotEmpty()) { "${row.getString("id")}: program needs at least one run" }
                 ProgramCheck(entry, tests, spec.optBoolean("json", false), runs)
             }
+            val expectCard = row.optJSONObject("expectCard")?.let { spec ->
+                require(spec.keys().asSequence().all { key ->
+                    key in setOf("card", "unchanged", "shorter", "same", "text", "replyAboutParagraph")
+                }) { "${row.getString("id")}: unknown expectCard field" }
+                fun positions(key: String) = spec.optJSONArray(key)?.let { array ->
+                    (0 until array.length()).map { index ->
+                        val value = array.getInt(index)
+                        require(value > 0) { "${row.getString("id")}: expectCard $key must be positive" }
+                        value
+                    }
+                }.orEmpty()
+                val text = spec.optJSONObject("text")?.let { values ->
+                    values.keys().asSequence().associate { key ->
+                        val position = key.toIntOrNull()
+                        require(position != null && position > 0) { "${row.getString("id")}: expectCard text key must be a paragraph number" }
+                        position to values.getString(key)
+                    }
+                }.orEmpty()
+                val reply = spec.optInt("replyAboutParagraph", 0).takeIf { it > 0 }
+                BenchmarkCardCheck(
+                    card = spec.getString("card"),
+                    unchanged = spec.optBoolean("unchanged", false),
+                    shorter = positions("shorter"),
+                    same = positions("same"),
+                    text = text,
+                    replyAboutParagraph = reply,
+                )
+            }
             val requiredDeliverables = row.optJSONArray("requiredDeliverables")?.let { array ->
                 (0 until array.length()).map { array.getString(it) }
             }.orEmpty()
@@ -266,6 +324,7 @@ internal object BenchmarkCases {
                 workerRules = workerRules,
                 program = program,
                 scenario = row.optString("scenario").takeIf(String::isNotBlank),
+                expectCard = expectCard,
                 directories = directories,
                 requiredDeliverables = requiredDeliverables,
                 expectedTopics = expectedTopics,

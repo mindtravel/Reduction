@@ -26,6 +26,7 @@ import { callBridge } from '../../core/bridge.js';
 import { LEDGER_CARD, state } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
 import { CARD_PAGE_EVENTS, createCardPageMode } from './card-page-mode.js';
+import { capabilitySelector, privacyContainerSelector, enclosingComponentSelector } from '../../../plugins/card/component-capabilities.js';
 
 // Memo cards: each is a text collecting one kind of information over time. The app keeps
 // them. The list shows their names and nothing else; an open card takes the whole screen,
@@ -641,6 +642,25 @@ function cleanPointerText(element, limit = 4000) {
   return String(copy.textContent || '').replace(/\s+/gu, ' ').trim().slice(0, limit);
 }
 
+const pointerDirectorySelector = capabilitySelector('directory');
+const pointerBlocksByDoc = new WeakMap();
+function pointerBlocks(doc) {
+  let blocks = pointerBlocksByDoc.get(doc);
+  if (!blocks) {
+    blocks = [...doc.body.querySelectorAll(pointerDirectorySelector)].filter(element =>
+      element.matches(privacyContainerSelector) || !element.parentElement?.closest(enclosingComponentSelector));
+    pointerBlocksByDoc.set(doc, blocks);
+  }
+  return blocks;
+}
+function pointerBlock(element, doc) {
+  let found = 0;
+  pointerBlocks(doc).forEach((block, index) => {
+    if (block === element || block.contains(element)) found = index + 1;
+  });
+  return found;
+}
+
 function pointerCard(cardId, kind, fields = {}) {
   const info = state.cards.find(card => card.id === cardId);
   const payload = {cardId, cardName: info?.name || cardPath(cardId) || cardId, kind};
@@ -746,6 +766,10 @@ function publishPointer(hit, doc) {
     return;
   }
   if (pointerElement && pointerElement !== hit.element) pointerElement.classList.remove('card-pointer-target');
+  if (!['pdf-page', 'slide-page'].includes(payload.kind)) {
+    const block = pointerBlock(hit.element, doc);
+    if (block) payload.block = block;
+  }
   pointerPayload = payload; pointerElement = hit.element; pointerDoc = doc;
   setPointerHighlight();
   const serialized = JSON.stringify(payload);

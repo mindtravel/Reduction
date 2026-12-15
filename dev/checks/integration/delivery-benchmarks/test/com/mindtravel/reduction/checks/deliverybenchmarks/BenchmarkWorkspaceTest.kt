@@ -106,7 +106,9 @@ class BenchmarkWorkspaceTest {
             listOf("01-orca-research", "02-crypto-data-platform", "03-kaoyan-english-essays",
                 "04-official-files-card", "05-talk-then-card", "06-sandbox-totals", "07-sandbox-ranges",
                 "08-parallel-three-cards", "09-midway-change", "10-declared-deliverables", "11-answer-question",
-                "12-search-source", "13-permission-readonly", "14-merged-two-sentences", "15-pointer-paragraph"),
+                "12-search-source", "13-permission-readonly", "14-merged-two-sentences",
+                "15-pointer-command", "15-pointer-question", "15-pointer-unrelated",
+                "15-pointer-duplicate", "15-pointer-conflict"),
             cases.map { it.id },
         )
 
@@ -175,6 +177,17 @@ class BenchmarkWorkspaceTest {
         assertEquals(listOf("报销流程"), fifth.cards.map { it.title })
         assertNull("Case 05 runs on the shipped dialogue prompt", fifth.promptDraft)
         assertTrue(fifth.note.contains("personal"))
+
+        val pointerCases = cases.filter { it.id.startsWith("15-") }
+        assertEquals(listOf("15-pointer-command", "15-pointer-question", "15-pointer-unrelated",
+            "15-pointer-duplicate", "15-pointer-conflict"), pointerCases.map { it.id })
+        assertEquals(listOf(2, 2, 2, 2, 2), pointerCases.map { it.turns.single().pointer!!.block })
+        assertTrue(pointerCases[1].expectCard!!.unchanged)
+        assertEquals(2, pointerCases[1].expectCard!!.replyAboutParagraph)
+        assertEquals(listOf(1), pointerCases[3].expectCard!!.same)
+        assertEquals(listOf(2), pointerCases[3].expectCard!!.shorter)
+        assertEquals(3, pointerCases[4].turns.single().editAfterSay!!.block)
+        assertEquals(pointerCases[4].turns.single().editAfterSay!!.text, pointerCases[4].expectCard!!.text[3])
     }
 
     private fun write(root: File, path: String, text: String) {

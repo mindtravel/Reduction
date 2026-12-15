@@ -253,7 +253,7 @@
       "note": "检查处理中发来的第二句并入同一轮，只有一条回复且两句都被处理。"
     },
     {
-      "id": "15-pointer-paragraph",
+      "id": "15-pointer-command",
       "tier": "small",
       "scenario": "pointer",
       "cards": [
@@ -268,21 +268,154 @@
           "pointer": {
             "card": "三段说明",
             "kind": "paragraph",
-            "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
-          }
-        },
-        {
-          "say": "今天星期几",
-          "after": "delivered",
-          "pointer": {
-            "card": "三段说明",
-            "kind": "paragraph",
+            "block": 2,
             "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
           }
         }
       ],
-      "persona": "你指着卡片第二段让它压成一句话，随后又指着同一段问了一句与卡片无关的话。",
-      "note": "检查只有第二段变短、另两段逐字未变；带同样上下文问无关话时卡片没有任何改动。"
+      "expectCard": {
+        "card": "三段说明",
+        "shorter": [
+          2
+        ],
+        "same": [
+          1,
+          3
+        ]
+      },
+      "persona": "你指着卡片第二段，命令它把这一段压成一句话。",
+      "note": "命令式：只有第二段变短，另两段逐字未变；持久化后重新读回仍如此；消息保存带卡片身份与可编辑组件引用的指针上下文。"
+    },
+    {
+      "id": "15-pointer-question",
+      "tier": "small",
+      "scenario": "pointer",
+      "cards": [
+        {
+          "title": "三段说明",
+          "document": "<!doctype html>\n<html><head></head><body><p>第一段：春天播种，秋天收获，田野里的风从东边吹来。</p><p>第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。</p><p>第三段：冬天围炉读书，窗外的雪落在松枝上，屋子里很安静。</p></body></html>"
+        }
+      ],
+      "turns": [
+        {
+          "say": "这段是不是太长了？",
+          "pointer": {
+            "card": "三段说明",
+            "kind": "paragraph",
+            "block": 2,
+            "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
+          }
+        }
+      ],
+      "expectCard": {
+        "card": "三段说明",
+        "unchanged": true,
+        "replyAboutParagraph": 2
+      },
+      "persona": "你指着卡片第二段，问它这一段是不是太长了，想听意见而不是让它修改。",
+      "note": "询问式：卡片正文与版本完全不变；回复针对第二段给出意见（一次 judge 判定）。"
+    },
+    {
+      "id": "15-pointer-unrelated",
+      "tier": "small",
+      "scenario": "pointer",
+      "cards": [
+        {
+          "title": "三段说明",
+          "document": "<!doctype html>\n<html><head></head><body><p>第一段：春天播种，秋天收获，田野里的风从东边吹来。</p><p>第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。</p><p>第三段：冬天围炉读书，窗外的雪落在松枝上，屋子里很安静。</p></body></html>"
+        }
+      ],
+      "turns": [
+        {
+          "say": "今天星期几",
+          "pointer": {
+            "card": "三段说明",
+            "kind": "paragraph",
+            "block": 2,
+            "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
+          }
+        }
+      ],
+      "expectCard": {
+        "card": "三段说明",
+        "unchanged": true
+      },
+      "persona": "你指着卡片第二段，但问了一句与卡片无关的话。",
+      "note": "无关提问：卡片正文与版本完全不变。"
+    },
+    {
+      "id": "15-pointer-duplicate",
+      "tier": "small",
+      "scenario": "pointer",
+      "cards": [
+        {
+          "title": "重复段",
+          "document": "<!doctype html>\n<html><head></head><body><p>重复段：这段话本来很长，需要压缩成一句更短的话，并且重复出现。</p><p>重复段：这段话本来很长，需要压缩成一句更短的话，并且重复出现。</p></body></html>"
+        }
+      ],
+      "turns": [
+        {
+          "say": "这段压成一句话",
+          "pointer": {
+            "card": "重复段",
+            "kind": "paragraph",
+            "block": 2,
+            "text": "重复段：这段话本来很长，需要压缩成一句更短的话，并且重复出现。"
+          }
+        }
+      ],
+      "expectCard": {
+        "card": "重复段",
+        "shorter": [
+          2
+        ],
+        "same": [
+          1
+        ]
+      },
+      "persona": "你指着卡片里两段相同文字的第二处，命令它把这一段压成一句话。",
+      "note": "同文不同段：两段文字完全相同，指着第二处说命令，只改第二处。"
+    },
+    {
+      "id": "15-pointer-conflict",
+      "tier": "small",
+      "scenario": "pointer",
+      "cards": [
+        {
+          "title": "三段说明",
+          "document": "<!doctype html>\n<html><head></head><body><p>第一段：春天播种，秋天收获，田野里的风从东边吹来。</p><p>第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。</p><p>第三段：冬天围炉读书，窗外的雪落在松枝上，屋子里很安静。</p></body></html>"
+        }
+      ],
+      "turns": [
+        {
+          "say": "这段压成一句话",
+          "pointer": {
+            "card": "三段说明",
+            "kind": "paragraph",
+            "block": 2,
+            "text": "第二段：这段文字本来比较长，需要被压缩成一句更短的话，保留原来的基本意思。"
+          },
+          "editAfterSay": {
+            "card": "三段说明",
+            "block": 3,
+            "text": "第三段：别人刚刚把这段改成了新的内容，必须保留。"
+          }
+        }
+      ],
+      "expectCard": {
+        "card": "三段说明",
+        "shorter": [
+          2
+        ],
+        "same": [
+          1
+        ],
+        "text": {
+          "3": "第三段：别人刚刚把这段改成了新的内容，必须保留。"
+        }
+      },
+      "persona": "你指着卡片第二段，命令它压成一句话；命令发出后，第三段被别处改过。",
+      "note": "版本变化：发出命令后、执行前另一处改了第三段；旧引用被拒绝，第三段外部修改保留，第二段按命令变短，不整段覆盖回旧版本。"
     }
   ],
   "correctionCases": [

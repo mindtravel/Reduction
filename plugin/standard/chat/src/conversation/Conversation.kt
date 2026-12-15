@@ -255,7 +255,10 @@ class Conversation(
     @Synchronized
     fun setPointerContext(raw: String) {
         livePointerContext = try {
-            PointerContext.parse(raw)
+            val parsed = PointerContext.parse(raw)
+            if (parsed == null) null
+            else if (parsed.block == null) parsed
+            else parsed.copy(ref = cards.pointerRef(parsed.cardId, parsed.block))
         } catch (error: Exception) {
             Logs.add("Pointer context rejected: ${error.message}")
             null

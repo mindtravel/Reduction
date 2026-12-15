@@ -8,6 +8,7 @@ import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import com.mindtravel.reduction.runtime.api.card.CardNames
 import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDeliveryEvidence
@@ -193,6 +194,14 @@ class CardRepository(
         }
     }
     override fun read(name: String): String? = generated[name]?.body ?: resolve(name)?.document
+    override fun pointerRef(cardId: String, block: Int): String? {
+        if (block <= 0 || isProgramCard(cardId)) return null
+        val source = readSnapshot(cardId)?.text ?: return null
+        return runCatching {
+            val directory = CardComponents.apply(JSONObject().put("source", CardDocument.from(source)).put("cardId", cardId))
+            directory.getJSONArray("blocks").getJSONObject(block - 1).getString("ref")
+        }.getOrNull()
+    }
     override fun mayRead(reference: String): Boolean = findCards(reference).isNotEmpty()
     override fun readTools(checkAccess: () -> Unit): List<com.mindtravel.reduction.runtime.loading.tool.ChatTool> =
         com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools({ this }, checkAccess = checkAccess).tools()

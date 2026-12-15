@@ -11,6 +11,9 @@ interface ConversationCardAccess {
     /** Read a card by name or ID; null when it does not exist. */
     fun read(name: String): String?
 
+    /** Current editable component ref at the 1-based directory block, or null when it does not exist. */
+    fun pointerRef(cardId: String, block: Int): String?
+
     /** Save an image attachment and return its card media ID; null on failure. */
     fun saveMedia(bytes: ByteArray, extension: String): String?
 

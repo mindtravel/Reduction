@@ -19,6 +19,9 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.collapseJs
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 fun workerSessionId(ticketId: String) = "worker-$ticketId"
 fun ticketOfSession(sessionId: String): String? = if (sessionId.startsWith("worker-")) sessionId.removePrefix("worker-") else null
@@ -53,9 +56,17 @@ private const val RESUMED = "This ticket ended earlier and the message that foll
     "report dropped without a message. Report ready when the follow-up is done. Do not repeat completed work."
 internal fun capped(text: String, limit: Int, read: String): JSONObject = JSONObject().put("text", if (text.length <= limit) text else text.take(limit) + "…")
     .also { if (text.length > limit) it.put("chars", text.length).put("read", read) }
-fun triggerMessage(trigger: Trigger, link: Map<String,String> = emptyMap(), note: String? = null, repliesTo: Trigger? = null): JSONObject {
-    val value = JSONObject().put("trigger_id", trigger.id).put("from", trigger.actor.id)
-        .put("thread", threadKey(trigger.threads.first())).put("at", trigger.at)
+private fun withLocalTime(value: JSONObject, trigger: Trigger, zone: ZoneId): JSONObject {
+    runCatching { Instant.parse(trigger.at).atZone(zone) }.getOrNull()?.let { local ->
+        value.put("local_time", DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(local))
+            .put("time_zone", local.zone.id)
+    }
+    return value
+}
+fun triggerMessage(trigger: Trigger, link: Map<String,String> = emptyMap(), note: String? = null, repliesTo: Trigger? = null,
+                   zone: ZoneId = ZoneId.systemDefault()): JSONObject {
+    val value = withLocalTime(JSONObject().put("trigger_id", trigger.id).put("from", trigger.actor.id)
+        .put("thread", threadKey(trigger.threads.first())).put("at", trigger.at), trigger, zone)
     val text = capped(trigger.text,TRIGGER_TEXT_CHARS,"trigger/${trigger.id}")
     text.keys().forEach { value.put(it,text.get(it)) }; link.forEach { (k,v) -> value.put(k,v) }
     if (!note.isNullOrEmpty()) value.put("routing_note",note)
@@ -63,8 +74,9 @@ fun triggerMessage(trigger: Trigger, link: Map<String,String> = emptyMap(), note
         .put("preview",collapseJsWhitespace(repliesTo.text).take(160)))
     return value
 }
-fun batchLine(trigger: Trigger): JSONObject = JSONObject().put("trigger_id",trigger.id).put("from",trigger.actor.id).put("at",trigger.at)
-    .put("preview",collapseJsWhitespace(trigger.text).take(160)).put("read","trigger/${trigger.id}")
+fun batchLine(trigger: Trigger, zone: ZoneId = ZoneId.systemDefault()): JSONObject =
+    withLocalTime(JSONObject().put("trigger_id",trigger.id).put("from",trigger.actor.id).put("at",trigger.at), trigger, zone)
+        .put("preview",collapseJsWhitespace(trigger.text).take(160)).put("read","trigger/${trigger.id}")
 fun inputResource(ticketId: String,inputId: String) = "ticket/$ticketId/input/${key(inputId)}"
 private fun policyMessage(effect: NativeData?): String {
     if (effect == null) return "Policy change: the access or admission rules changed. Check that the remaining work stays within the assignment."
