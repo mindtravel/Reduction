@@ -1,6 +1,6 @@
 import { callBridge } from '../../core/bridge.js';
 import { firstLevelFolderNames } from '../../ui/folder-row-decorations.js';
-import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, pendingLifecycleWrites, readEditorSnapshot, runCardWrite } from './card-write.js';
+import { currentCardWriteScope, fetchCardSnapshot, forgetCardWrite, pendingCardWrite, pendingLifecycleWrites, runCardWrite } from './card-write.js';
 
 import { cardWriteSucceeded } from './card-write-contract.js';
 const intentKey = (action, id) => 'lifecycle:' + action + ':' + id;
@@ -58,7 +58,7 @@ function sheet(title) {
 export function chooseCardDestination(card, path, cards, moved, notify) {
   const key = intentKey('move', card);
   const pending = pendingCardWrite(key);
-  let snapshot = pending ?? readEditorSnapshot(card);
+  let snapshot = pending ?? fetchCardSnapshot(card);
   if (!snapshot?.revision) return notify('未能读取卡片版本');
   // A workspace is a first-level folder even before any card lives in it.
   const directories = new Set(['', ...firstLevelFolderNames()]);
@@ -82,7 +82,7 @@ export function chooseCardDestination(card, path, cards, moved, notify) {
   review.hidden = true;
   const move = action(pending ? '重试移动' : '移动到此目录', () => {
     if (conflict) {
-      const latest = readEditorSnapshot(card);
+      const latest = fetchCardSnapshot(card);
       if (!latest || latest.scope !== snapshot.scope) {
         notify('未能核对原卡库中的当前版本，请保留此操作并稍后重试');
         return;

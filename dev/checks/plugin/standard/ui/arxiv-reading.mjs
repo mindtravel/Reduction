@@ -95,6 +95,7 @@ try{
       listCards:()=>JSON.stringify(card?[{id,name:card.path,purpose:'',chars:card.content.length,
         updatedAt:1,locked:false,prompt:false}]:[]),
       readCard:key=>key===id?card?.content||'':'',cardWriteScope:()=>'b'.repeat(64),
+      cardEditorSnapshot:key=>key===id&&card?JSON.stringify({cardId:id,path:card.path,revision:'c'.repeat(64),scope:'b'.repeat(64),content:card.content}):'',
       stageCardAttachment:()=>'a'.repeat(32),releaseCardAttachment:()=>true,
       submitCardWrite:raw=>{card=JSON.parse(raw);return JSON.stringify({status:'created',cardId:id});},
       startPdfTranslation:()=>{window.requested=true;

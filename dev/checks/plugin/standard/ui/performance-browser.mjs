@@ -202,7 +202,7 @@ async function collectRun(browser,variant,id,sample,cpu,output){
         observed.push(await page.$eval('#textInput',n=>n.value));
       }
       post.navigationCorrect=observed.every((text,i)=>text===(i<50?users[49-i].content:i<99?users[i-49].content:''));post.navigationSteps=observed.length;
-    }else if(id==='P6')await page.evaluate(()=>{const p=window.__performanceProbe;p.cards[250]={...p.cards[250],name:'性能卡 0250 已更新',updatedAt:9999};window.Native.onCardsChanged('perf-card-250');});
+    }else if(id==='P6')await page.evaluate(()=>{const p=window.__performanceProbe;p.cards[250]={...p.cards[250],name:'性能卡 0250 已更新',updatedAt:9999};window.Native.onCardsChanged(JSON.stringify({'perf-card-250': 'b'.repeat(64)}));});
     else if(id==='P9'){
       await page.click('#settingsBtn');await page.waitForSelector('#settingsSheet',{visible:true});
       await page.$eval('#assistantName',n=>{n.value='Performance fixture';n.dispatchEvent(new Event('input',{bubbles:true}));});

@@ -26,14 +26,14 @@ class CardTransactionTest {
             cards.save(first, "changed first again")
         }
         assertEquals(1, events.size)
-        assertEquals(setOf(first, second), events.single().split("\n").toSet())
+        assertEquals(setOf(first, second), org.json.JSONObject(events.single()).keySet())
 
         val folderIds = (0 until 3).map { cards.create("文件夹/$it", "body $it").value }
         events.clear()
         val receipt = cards.deleteFolder("文件夹", java.util.UUID.randomUUID().toString())
         assertEquals("deleted-folder", receipt.getString("status"))
         assertEquals(1, events.size)
-        assertEquals(folderIds.toSet(), events.single().split("\n").toSet())
+        assertEquals(folderIds.toSet(), org.json.JSONObject(events.single()).keySet())
     }
 
     @Test fun saveAndSyncRejectAPurposeWriteThatWouldSplitTheCard() {

@@ -273,7 +273,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 receipt to target.path
             }
         } catch (e: CardLifecycleException) { throw ToolProblem(e.code,e.message.orEmpty()) }
-        if (firstCommit) runCatching { cards.onChange(receipt.cardId.value) }
+        if (firstCommit) runCatching { cards.notifyChanges(listOf(receipt.cardId.value)) }
         return ToolExecution(receipt.proof(source).toString(),receipts=listOf(
             ToolReceipt("card_action",receipt.cardId.value,operationId,CardOperationProof(receipt,source))))
     }

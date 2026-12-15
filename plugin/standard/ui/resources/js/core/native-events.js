@@ -28,7 +28,6 @@ export const events = {
     onTtsError: ['string', 'string'],
     onTtsStopped: ['string'],
     onUpdateState: ['string', 'string', 'int'],
-    onCardConflictReview: ['string', 'string'],
     onPersonalConflict: ['int'],
     onTaskRead: ['string', 'string'],
     onCardExport: ['string'],

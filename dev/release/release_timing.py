@@ -56,15 +56,17 @@ class Timing:
         self.reserved = {"runId","event","name","parent","status","durationSeconds","startUtc","endUtc",
                          "failure","pid","command","exitCode","timedOut","cancelled","clock"}
         self._journal = (self.evidence_dir / "phases.jsonl").open("x", encoding="utf-8")
+        self._lock = threading.Lock()
         self._sealed = False
         self._boot_id = self._read_boot_id()
         self._subreaper = self._enable_subreaper()
         self._baseline_children = self._direct_child_identities()
 
     def _write(self, row):
-        self._journal.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
-        self._journal.flush()
-        os.fsync(self._journal.fileno())
+        with self._lock:
+            self._journal.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
+            self._journal.flush()
+            os.fsync(self._journal.fileno())
 
     @contextmanager
     def phase(self, name, *, parent=None, **fields):

@@ -43,9 +43,12 @@ class CardBridge(
      */
     fun readForPhone(name: String): String {
         journal?.action("card.read", name)
-        val document = cards.openDocument(name)?.text.orEmpty()
-        if (document.isBlank()) return document
-        return PhoneCardAssets.present(cards.listAttachments(name), document).source
+        val id = runCatching { cards.resolve(name)?.id?.value }.getOrNull() ?: name
+        val raw = cards.cardEditorSnapshot(id)
+        if (raw.isEmpty()) return raw
+        val snapshot = org.json.JSONObject(raw)
+        snapshot.put("content", PhoneCardAssets.present(cards.listAttachments(id), snapshot.getString("content")).source)
+        return snapshot.toString()
     }
 
     /** An explicit tap on one attachment. Reports an unsupported protocol instead of faking a file. */

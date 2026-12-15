@@ -239,6 +239,33 @@ class NativeWorkspaceContract(unittest.TestCase):
         self.assertIn(self.sid_for(self.workspace), self.acl(self.workspace))
         self.assertIn("Low Mandatory Level", self.acl(self.workspace))
 
+    def test_in_progress_root_rewalks_whole_tree(self):
+        deep = self.workspace / "deep"
+        deep.mkdir()
+        moved = deep / "deep.txt"
+        moved.write_text("old", encoding="utf-8")
+        roots = [{"path": str(self.workspace), "access": "write"}]
+        self.reconcile(roots)
+        outside = self.base / "outside-moved.txt"
+        outside.write_text("outside", encoding="utf-8")
+        moved.unlink()
+        os.replace(outside, moved)
+        self.assertNotIn("Low Mandatory Level", self.integrity_label(moved))
+        manifest_path = self.state / "grants.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["pending"] = [str(self.workspace)]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        code, _, err = self.execute("printf x > deep/deep.txt")
+        self.assertNotEqual(0, code)
+        self.assertIn("sandbox_write_denied", err.decode("utf-8", "replace"))
+        self.reconcile(roots)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual([], manifest.get("pending", []))
+        self.assertIn("Low Mandatory Level", self.integrity_label(moved))
+        self.assertIn(self.sid_for(self.workspace), self.acl(moved))
+        self.shell("printf ok > deep/deep.txt")
+        self.assertEqual("ok", moved.read_text(encoding="utf-8"))
+
     def test_reconcile_registers_and_revokes_without_a_command(self):
         sid = self.sid_for(self.workspace)
         self.reconcile([{"path": str(self.workspace), "access": "write"},

@@ -28,9 +28,11 @@ $completed = $false
 try {
     $env:PSModulePath = Join-Path $PSHOME 'Modules'
     Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
-    # The interactive suites share this user's Explorer and native hotkeys.
-    try { $held = $lock.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $held = $true }
-    if (!$held) { throw 'Timed out waiting for the Windows release verifier.' }
+    if (!$BuildOnly) {
+        # The interactive suites share this user's Explorer and native hotkeys.
+        try { $held = $lock.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $held = $true }
+        if (!$held) { throw 'Timed out waiting for the Windows release verifier.' }
+    }
     $env:TEMP = $work
     $env:TMP = $work
     # Older developer installations record build-capable interpreter paths here.

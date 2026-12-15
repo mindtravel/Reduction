@@ -211,7 +211,11 @@ class CardRepositoryTest {
         cards.save("备忘", "- 买电池", "零碎待办")
         val id = cards.idOf("备忘").value
         cards.delete("备忘")
-        assertEquals(listOf(id,id), changed)
+        assertEquals(2, changed.size)
+        val saved = org.json.JSONObject(changed[0])
+        assertEquals(setOf(id), saved.keySet())
+        assertEquals(64, saved.getString(id).length)
+        assertEquals("", org.json.JSONObject(changed[1]).getString(id))
     }
 
     @Test
