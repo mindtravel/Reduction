@@ -117,7 +117,7 @@ async function connect(server, context) {
     do { const page = await client.listTools({cursor}, options);
       available.push(...page.tools.filter(tool => server.methods.includes(tool.name))); cursor = page.nextCursor;
     } while (cursor && !options.signal.aborted);
-    return {client, session, available, options};
+    return {client, session, available};
   } catch (error) {
     if (session?.transport?.sessionId) await session.transport.terminateSession().catch(() => {});
     await client.close().catch(() => {}); await session?.dispose?.();
@@ -160,12 +160,17 @@ async function queryResult(request, config, cache) {
     events.push('M01'); failure = 'M05';
     const modelArgs = {...(server.defaults?.[request.method] || {}), ...(request.arguments || {})}, args = {...modelArgs};
     for (const key of server.localArguments?.[request.method] || []) delete args[key];
-    const result = await connected.client.callTool({name: request.method, arguments: args}, undefined, connected.options);
+    const result = await connected.client.callTool({name: request.method, arguments: args}, undefined,
+      {timeout: 60000, signal: AbortSignal.timeout(60000)});
     const selected = server.adapter ? await adapter(server.adapter) : null;
     let output = {pictures: contentPictures(result.content), textSuffix: ''};
     if (selected?.result) output = await selected.result({server, declaration: server, method: request.method, arguments: modelArgs, content: result.content || [], context: contextOf(config, server)});
     let text = (result.content || []).filter(item => item.type === 'text').map(item => item.text).join('\n');
     const pictures = output.pictures || [];
+    if (server.includeStructured && result.structuredContent !== undefined) {
+      const structured = JSON.stringify(result.structuredContent);
+      if (structured && structured !== '{}' && structured !== 'null') text += (text ? '\n' : '') + structured;
+    }
     if (result.isError || (!text && pictures.length === 0)) throw Error('empty result');
     text = text.slice(0, 32000) + (text.length > 32000 ? '\n[内容已截断]' : '') + (output.textSuffix || '');
     events.push('M02');

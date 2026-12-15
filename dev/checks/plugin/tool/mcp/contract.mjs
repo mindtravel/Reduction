@@ -22,6 +22,9 @@ const {machine: localProgram} = await readDocumentedMachine(new URL('docs/plugin
     P05:'任务结束或取消，进程树退出'
   }
 });
+const {machine: structuredResult} = await readDocumentedMachine(new URL('docs/plugin/tool/mcp.md', root), {
+  section:'结构化结果', labels:{F01:'未声明，只返回文字和图片', F02:'已声明且服务返回 structuredContent，附在文字后'}
+});
 const sourceDir = fileURLToPath(new URL('plugin/tool/mcp', root));
 const dir = mkdtempSync(join(tmpdir(), 'reduction-mcp-'));
 const cli = join(dir,'mcp.mjs');
@@ -86,7 +89,7 @@ input.on('line', line => {
   if (message.method === 'tools/list') return reply({tools:[{name:'ping', description:'ping local program', inputSchema:{type:'object', properties:{message:{type:'string'}}, required:['message'], additionalProperties:false}}]});
   if (message.method === 'tools/call') {
     appendFileSync(log, JSON.stringify({kind:'call', name:message.params.name, arguments:message.params.arguments, pid:process.pid, child:child.pid}) + '\\n');
-    return reply({content:[{type:'text', text:'pong:' + message.params.arguments.message}], isError:false});
+    return reply({content:[{type:'text', text:'pong:' + message.params.arguments.message}], structuredContent:{message:message.params.arguments.message, service_pid:process.pid}, isError:false});
   }
   write({jsonrpc:'2.0', id:message.id, error:{code:-32601, message:'unknown'}});
 });
@@ -95,6 +98,7 @@ process.on('exit', stop);
 `, 'utf8');
   chmodSync(program, 0o755);
   servers.local = {id:'local', methods:['ping'], launch:{type:'stdio', file:'local-tools/fake-mcp.mjs', arguments:[]}};
+  servers['local-struct'] = {id:'local-struct', methods:['ping'], includeStructured:true, launch:{type:'stdio', file:'local-tools/fake-mcp.mjs', arguments:[]}};
   servers['local-missing'] = {id:'local-missing', methods:['ping'], launch:{type:'stdio', file:'local-tools/missing.exe', arguments:[]}};
   const config = {home:dir, probe:{path:probe,value:'account-isolation'}, servers};
 
@@ -158,6 +162,19 @@ process.on('exit', stop);
     run('local','ping',{message:'local'},['M01','M02'],'pong:local'),
     run('local-missing','ping',{message:'missing'},['M07'])
   ];
+  const unstructured = invoke({config, request:{action:'query', server:'local', method:'ping', arguments:{message:'plain'}}});
+  assert.equal(unstructured.status, 0);
+  assert.equal(JSON.parse(unstructured.stdout.trim()).text, 'pong:plain');
+  const structured = invoke({config, request:{action:'query', server:'local-struct', method:'ping', arguments:{message:'struct'}}});
+  assert.equal(structured.status, 0);
+  const structuredText = JSON.parse(structured.stdout.trim()).text;
+  assert.ok(structuredText.startsWith('pong:struct\n{'));
+  assert.deepEqual(JSON.parse(structuredText.slice(structuredText.indexOf('{'))).message, 'struct');
+  structuredResult.verifyCoverage([
+    [{event:'F01',state:'TextOnly'}],
+    [{event:'F02',state:'Structured'}]
+  ]);
+  assert.throws(()=>structuredResult.verifyTrace([{event:'F02',state:'TextOnly'}]), /F02/);
   // Broken installation in a disposable copy, never touch a user's HTTP services.
   rmSync(join(modules,'server-everything'),{recursive:true,force:true});
   traces.push(run('demo','echo',{},['M04']));

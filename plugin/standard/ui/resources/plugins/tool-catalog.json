@@ -140,7 +140,8 @@
         "risk": "mutate",
         "idempotent": false,
         "method": "type_text",
-        "description": "向窗口或控件输入文字；调用时带上目标程序的 pid。"
+        "description": "向窗口或控件输入文字；调用时带上目标程序的 pid。",
+        "mayCommit": true
       },
       "press_key": {
         "risk": "mutate",
@@ -160,7 +161,8 @@
         "risk": "mutate",
         "idempotent": true,
         "method": "set_value",
-        "description": "设置控件的值；调用时带上目标程序的 pid。"
+        "description": "设置控件的值；调用时带上目标程序的 pid。",
+        "mayCommit": true
       },
       "scroll": {
         "risk": "mutate",
@@ -195,6 +197,7 @@
       ],
       "defaults": {},
       "consentScope": "pid",
+      "includeStructured": true,
       "launch": {
         "type": "stdio",
         "file": "../Reduction-tools/cua-driver/bin/cua-driver.exe",

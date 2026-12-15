@@ -127,6 +127,27 @@ stateDiagram-v2
 | S03 | 缺少必填项、类型不符、枚举外值分别被拒绝，假服务调用次数不增加 |
 | S04、S05 | 假服务成功响应返回正文；服务报错记入失败，不重试 |
 
+## 结构化结果
+
+清单可以为服务声明需要把结构化结果一并交给模型（例如窗口位置这类机器可读字段）。声明后，服务在文字之外返回的 `structuredContent` 会作为 JSON 附在文字结果后面；没有声明的服务保持原样，只返回原来的文字和图片，已有的回声、小红书、Outlook 邮件和公众号订阅行为不变。
+
+```mermaid
+stateDiagram-v2
+  state "收到工具结果" as Received
+  state "服务未声明结构化结果" as TextOnly
+  state "已附带结构化数据" as Structured
+  [*] --> Received
+  Received --> TextOnly: F01 未声明，只返回文字和图片
+  Received --> Structured: F02 已声明且服务返回 structuredContent，附在文字后
+  TextOnly --> [*]
+  Structured --> [*]
+```
+
+| 边 | 验收证据 |
+| --- | --- |
+| F01 | 未声明的服务返回文字和图片，结果文字与原来完全相同 |
+| F02 | 声明的假服务在文字外返回结构化字段，模型收到的文字包含原文字和完整 JSON |
+
 ## 工具副作用与确认
 
 每个 MCP 工具先看它自己声明的副作用：服务返回的 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`）和插件清单里按工具名的覆盖（`risk` 为 `read`、`mutate` 或 `irreversible`，`idempotent` 为是否可重复）。只读工具直接执行；会修改或不可逆的工具先问本人，同意后才执行。没有声明的一律按「会修改」处理，不能因为服务没写声明就当成只读。已有的回声、小红书、Outlook 邮件和公众号订阅都是只读、可重复的查询，行为不变。
