@@ -74,10 +74,10 @@ class SpeechController(
         synchronized(lock) {
             if (id != activeId || !streaming) return
             Logs.add("Speech restart id=$id after=${System.currentTimeMillis() - openedAt}ms")
-            streamer.stop()
             playingId = null
             streaming = false
         }
+        streamer.stop()
     }
 
     override fun close(id: String) {
@@ -183,21 +183,26 @@ class SpeechController(
     /** Silences the current utterance. [notify] tells the UI the user asked for it. */
     override fun stop(notify: Boolean) {
         val now = System.currentTimeMillis()
-        val id = synchronized(lock) {
+        val (id, callback) = synchronized(lock) {
             val stopping = activeId
+            var finished: (() -> Unit)? = null
             if (stopping != null) {
                 Logs.add(
                     "Speech stop id=$stopping notify=$notify sinceOpen=${now - openedAt}ms " +
                         "sinceFirstAudio=${if (firstAudioAt == 0L) -1 else now - firstAudioAt}ms"
                 )
+                activeId = null
+                diagnosticContext = null
+                finished = onEnd
+                onEnd = null
             }
-            streamer.stop()
             playingId = null
             streaming = false
-            activeId
+            stopping to finished
         }
+        streamer.stop()
         if (notify) discardPending()
-        if (id != null) end(id, drain = false)
+        callback?.invoke()
         if (notify) emitter.onTtsStopped(id.orEmpty())
     }
 
