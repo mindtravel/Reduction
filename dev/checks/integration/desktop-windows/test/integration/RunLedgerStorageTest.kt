@@ -20,6 +20,8 @@ import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneModelRe
 import com.mindtravel.reduction.app.desktophost.http.LocalOrigin
 import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 import com.mindtravel.reduction.runtime.api.text.TextPages
+import com.mindtravel.reduction.plugin.skill.PromptSources
+import org.junit.After
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +29,8 @@ import org.junit.rules.TemporaryFolder
 
 class RunLedgerStorageTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @After fun clearPromptSources() = PromptSources.clear()
 
     @Test fun recordingOwner() = verifyRecordingOwner()
 

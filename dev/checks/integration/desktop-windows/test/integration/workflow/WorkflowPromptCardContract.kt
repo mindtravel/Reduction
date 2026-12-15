@@ -123,7 +123,6 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(PromptPack.resource("skill/alphaxiv-research").source == "用户调研技能\n---\n保留分隔内容")
     check(PromptPack.skills.none { it.id == research.id })
     verifyPlanningPromptSync(temp)
-    PromptSources.clear()
     println("PASS editable prompt cards retain literal text, survive restart, update referenced skill hashes and allow only a new agent draft")
     println("PASS old prompt inputs are rejected unchanged and current prompt edits survive restart")
 }
