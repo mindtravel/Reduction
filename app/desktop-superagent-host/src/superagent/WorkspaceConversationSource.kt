@@ -67,8 +67,26 @@ internal class WorkspaceConversationSource(
         }
     }
 
+    private fun attachmentManifest(trigger: Trigger): List<OriginAttachment> {
+        val raw = trigger.meta["attachments"]
+        require(raw is List<*>) { "Material attachment manifest is invalid" }
+        val manifest = raw.map { item ->
+            require(item is Map<*, *>) { "Material attachment manifest is invalid" }
+            val id = item["id"] as? String ?: error("Material attachment manifest is invalid")
+            val name = item["name"] as? String ?: error("Material attachment manifest is invalid")
+            val mediaType = item["mediaType"] as? String ?: error("Material attachment manifest is invalid")
+            val sha256 = item["sha256"] as? String ?: error("Material attachment manifest is invalid")
+            runCatching { OriginAttachment(id, name, mediaType, sha256) }.getOrElse { error("Material attachment manifest is invalid") }
+        }
+        require(manifest.size <= OriginAttachment.MAX_FILES && manifest.map { it.id }.distinct().size == manifest.size) {
+            "Material attachment manifest changed"
+        }
+        return manifest
+    }
+
     fun captureOriginal(runtime:WorkspaceRuntime,trigger:Trigger,objects:File,active:()->Unit,required:Boolean):List<JSONObject> {
         require(validMeta(trigger.meta)) { "Material Trigger belongs to another workspace" }
+        val declared = attachmentManifest(trigger)
         val reference=AssistantMessageRef(binding.libraryId,DesktopSuperAgentWorkspaceHost.CONVERSATION,trigger.meta["originMessageId"] as String)
         active()
         // Checking absence and validating the immutable cache share a personal-store snapshot.
@@ -94,19 +112,16 @@ internal class WorkspaceConversationSource(
             // The request's words are the brief its sender wrote; the saved message fixes when and where it was asked.
             require(trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
             // Only the files the sender named are frozen; an unnamed user file is not sent along.
-            val named=(trigger.meta["attachments"] as? List<*>).orEmpty().map { item->
-                require(item is Map<*,*>) { "Material attachment manifest is invalid" }
-                val id=item["id"] as? String ?: error("Material attachment manifest is invalid")
-                val actual=requireNotNull(original.originals.singleOrNull { it.id==id }) { "Material attachment manifest changed" }
-                require(item["name"]==actual.name && item["mediaType"]==actual.mediaType && item["sha256"]==actual.sha256) {
+            val named=declared.map { item ->
+                val actual=requireNotNull(original.originals.singleOrNull { it.id==item.id }) { "Material attachment manifest changed" }
+                require(item.name==actual.name && item.mediaType==actual.mediaType && item.sha256==actual.sha256) {
                     "Material attachment manifest changed"
                 }
-                actual
+                OriginAttachment(actual.id,actual.name,actual.mediaType,actual.sha256)
             }
-            require(named.map { it.id }.distinct().size==named.size) { "Material attachment manifest changed" }
-            val origin=DispatchOrigin(reference.messageId,original.atMillis,named.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
+            val origin=DispatchOrigin(reference.messageId,original.atMillis,named,
                 libraryId=reference.libraryId,conversationId=reference.conversationId)
-            val array=attachments.capture(origin,objects,active)
+            val array=if(named.isEmpty())JSONArray() else attachments.capture(origin,objects,active)
             val snapshot=JSONObject().put("libraryId",binding.libraryId).put("workspaceId",binding.workspace.id)
                 .put("workspaceBinding",binding.workspace.bindingId).put("triggerId",trigger.id).put("messageId",reference.messageId)
                 .put("at",original.atMillis).put("textDigest",key(trigger.text)).put("chatAttachments",array)
@@ -126,31 +141,31 @@ internal class WorkspaceConversationSource(
             require(raw is Int || raw is Long) { "Frozen material $name is not an integer" }
             return (raw as Number).toLong()
         }
-        val channel=requireNotNull(trigger.channel) { "Frozen material source channel is missing" }
+        val channel=trigger.channel
         require(trigger.source==AssistantIngress.SOURCE && trigger.id==AssistantIngress.triggerId(reference) &&
-            channel.source==AssistantIngress.SOURCE && trigger.threads.size==1 &&
-            trigger.threads.single().source==channel.source &&
+            trigger.threads.size==1 && trigger.threads.single().source==AssistantIngress.SOURCE &&
             AssistantIngress.acceptsTopic(reference,trigger.threads.single().id) &&
-            AssistantIngress.acceptsTopic(reference,channel.thread) &&
-            trigger.threads.single().id==channel.thread) {
+            (channel==null || channel.source==AssistantIngress.SOURCE &&
+                AssistantIngress.acceptsTopic(reference,channel.thread) &&
+                trigger.threads.single().id==channel.thread)) {
             "Frozen material Trigger identity mismatch"
         }
         require(saved.getString("libraryId")==binding.libraryId && saved.getString("workspaceId")==binding.workspace.id &&
             saved.getString("workspaceBinding")==binding.workspace.bindingId && saved.getString("triggerId")==trigger.id &&
             saved.getString("messageId")==reference.messageId && saved.getString("textDigest")==key(trigger.text)) { "Frozen material source identity mismatch" }
         val at=integer(saved,"at")
-        require(channel.address["libraryId"]==reference.libraryId && channel.address["conversationId"]==reference.conversationId &&
-            channel.address["originMessageId"]==reference.messageId && channel.address["originAt"]==at.toString() &&
+        require((channel==null || channel.address["libraryId"]==reference.libraryId && channel.address["conversationId"]==reference.conversationId &&
+                channel.address["originMessageId"]==reference.messageId && channel.address["originAt"]==at.toString()) &&
             trigger.at==instantTime(java.time.Instant.ofEpochMilli(at))) { "Frozen material source time or conversation mismatch" }
-        val expected=JSONObject(mapOf("attachments" to trigger.meta["attachments"])).getJSONArray("attachments")
+        val expected=attachmentManifest(trigger)
         val attachments=saved.getJSONArray("chatAttachments")
-        require(attachments.length()==expected.length() && attachments.length()<=OriginAttachment.MAX_FILES) { "Frozen material attachment count mismatch" }
+        require(attachments.length()==expected.size && attachments.length()<=OriginAttachment.MAX_FILES) { "Frozen material attachment count mismatch" }
         var total=0L
         val identities=mutableSetOf<String>()
         for(index in 0 until attachments.length()) {
             val row=attachments.getJSONObject(index)
             val identity=TaskOriginals.attachmentIdentity(row)
-            require(identity==OriginAttachment.fromJson(expected.getJSONObject(index)) && identities.add(identity.id) &&
+            require(identity==expected[index] && identities.add(identity.id) &&
                 row.getString("messageId")==reference.messageId && integer(row,"messageAt")==at &&
                 row.getString("path")==TaskOriginals.attachmentPath(reference.messageId,identity)) { "Frozen material attachment identity mismatch" }
             val size=integer(row,"originalSize")

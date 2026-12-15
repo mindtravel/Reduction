@@ -23,6 +23,29 @@ stateDiagram-v2
 
 工具声明来自当前允许的目录。调用前再次核对取消信号、当前 Assignment 授权及工作区绑定；卡片写入还在个人库事务提交前复核。ST02 必须没有文件或卡片变化；ST03 以实际文件/卡片正文、摘要和工具回执为据；Shell 的 ST04 必须等已有进程退出后返回。
 
+### 工具批次准备
+
+```mermaid
+stateDiagram-v2
+  state "批次已通过协议校验" as Validated
+  state "只余本层处理的 submit_reply" as ReplyOnly
+  state "下游调用已准备" as Downstream
+  state "答复已提交" as Submitted
+  state "取消、会话失效或授权变化已拒绝" as Refused
+  state "下游调用已执行" as Done
+  [*] --> Validated
+  Validated --> ReplyOnly: TP01 过滤 submit_reply 后为空，不生成下游工具清单
+  Validated --> Downstream: TP02 剩余调用按原序一次交给下游
+  ReplyOnly --> Submitted: TP03 本层授权有效并提交答复
+  ReplyOnly --> Refused: TP04 取消、会话失效或授权变化
+  Downstream --> Done: TP05 逐项执行并保留工具生命周期
+  Submitted --> [*]
+  Refused --> [*]
+  Done --> [*]
+```
+
+TP01–TP02 核对空列表不调用下游准备、混合批次只透传剩余调用一次且顺序不变；TP03 在提交前仍检查当前会话与答复授权；TP04 覆盖取消或会话/授权失效时拒绝提交；TP05 由真实工具执行核对协议校验、调用 ID 和结果生命周期。
+
 ## 回执工具按任务来源声明
 
 执行者默认保留 `orchestrator_report` 等编排工具；`orchestrator_ack` 只在任务来源真的带回复通道时出现在工具声明里。桌面对话来的任务来源触发器没有 `channel`，这个工具永远不可能成功，所以不声明也不接受硬调用，不返回假成功；带通道的来源照旧提供并发出真实确认。判断读取任务来源触发器的 `channel` 事实，固定引擎不改。

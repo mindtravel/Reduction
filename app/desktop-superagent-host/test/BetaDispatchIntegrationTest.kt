@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspacePermission
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.TestDesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
@@ -532,6 +533,9 @@ class BetaDispatchIntegrationTest {
 
         fun tickets() = runtime().store.tickets.list()
         fun taskRows() = owner.read(DesktopBetaWorkspace.ID, null, 0L).getJSONArray("tickets")
+
+        fun change(id: String, action: String) =
+            owner.change(DesktopBetaWorkspace.ID, id, action, null, null)
 
         /** Every tool result the master turn received, so a refusal reason can be read. */
         fun masterToolResults(): List<String> {
@@ -1392,6 +1396,37 @@ class BetaDispatchIntegrationTest {
             val answer = h.gateway.workerToolResults.firstOrNull().orEmpty()
             assertFalse("a provider-registered tool was refused: $answer", answer.contains("未授权"))
             assertTrue("the fake tool was not called: $answer", answer.contains("fake ok"))
+        }
+    }
+
+    @Test fun pureTextDispatchKeepsFrozenEvidenceAfterChatClearAndRestoresTheTask() {
+        fixture("pure-text-restore").use { h ->
+            h.gateway.workerReport = JSONObject().put("state", "blocked").put("summary", "等你确认。")
+            h.gateway.workerGate.countDown()
+            h.submit("帮我整理卡片")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("worker blocked report") {
+                h.runtime().store.tickets.get(ticket.id)?.assignments?.lastOrNull()?.report?.state == "blocked"
+            }
+            val messageId = h.rows().first { it.getString("role") == "user" }.getString("id")
+            val triggerId = triggerOf(h, messageId)
+            h.await("handoff material") { h.runtime().store.get("native-material:$triggerId") != null }
+            val frozen = h.runtime().store.get("native-material:$triggerId") as JSONObject
+            assertEquals(0, frozen.getJSONArray("chatAttachments").length())
+            assertTrue(h.conversation.clear())
+            assertNull(h.store.transaction { message(MessageId(messageId)) })
+            h.gateway.workerReport = JSONObject().put("state", "ready").put("summary", "恢复后完成。")
+                .put("deliverables", JSONArray())
+            h.change(ticket.id, "retry")
+            h.await("second assignment reported") {
+                h.runtime().store.tickets.get(ticket.id)?.assignments?.size == 2
+            }
+            h.await("restored worker reported") {
+                h.runtime().store.tickets.get(ticket.id)?.assignments?.lastOrNull()?.report?.state == "ready"
+            }
+            assertTrue("the restored worker reaches its model", h.gateway.workerRounds.get() >= 2)
         }
     }
 

@@ -52,10 +52,13 @@ stateDiagram-v2
 stateDiagram-v2
   direction LR
   state "检查来源及快照" as Checking
+  state "交办证据已保存" as Handoff
   state "材料已核验" as Ready
   state "主会话略过缺失材料" as Omitted
   state "材料不可用" as Refused
   [*] --> Checking
+  Checking --> Handoff: FM06 纯文字交办时核验来源并保存空快照
+  Handoff --> Ready: FM07 聊天清空后核验交办快照并恢复任务
   Checking --> Ready: FM01 验证当前原件<br/>FM02 核验已冻结缓存
   Checking --> Omitted: FM03 无关原件未冻结
   Checking --> Refused: FM04 worker 缺少材料<br/>FM05 身份或内容不符
@@ -64,7 +67,7 @@ stateDiagram-v2
   Refused --> [*]
 ```
 
-FM02 核对库、工作区及 binding、Trigger 与 message 身份、时间、正文摘要、附件清单和每个内容对象的 SHA-256、长度、固定相对路径。这里的正文是发送方交付时写下的需求，不是用户的原话：用户事后编辑聊天里那句话，不改变这件事要做什么，材料照常可用。FM05 仍然拒绝伪造的来源，以及删除后重建、时间已不同的消息。缺失或被替换的对象不能计为已恢复。FM03 只适用于主会话从历史消息收集可选材料；worker 缺少自己任务需要且未冻结的原件时走 FM04，明确失败。
+FM02 核对库、工作区及 binding、Trigger 与 message 身份、时间、正文摘要、附件清单和每个内容对象的 SHA-256、长度、固定相对路径。这里的正文是发送方交付时写下的需求，不是用户的原话：用户事后编辑聊天里那句话，不改变这件事要做什么，材料照常可用。FM05 仍然拒绝伪造的来源，以及删除后重建、时间已不同的消息。缺失或被替换的对象不能计为已恢复。FM03 只适用于主会话从历史消息收集可选材料；worker 缺少自己任务需要且未冻结的原件时走 FM04，明确失败。主会话声明工具时只打开有明确附件依赖的来源，已确认的空附件清单不创建原件目录或冻结空附件；未知、缺失或损坏的清单仍须核验并拒绝。纯文字交办在确认交办时核验来源并留下一次空快照证据（FM06），聊天清空后恢复任务据此核验（FM07）。
 
 ## Desktop 装配
 

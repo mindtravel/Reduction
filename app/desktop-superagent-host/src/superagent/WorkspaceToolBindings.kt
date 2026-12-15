@@ -17,6 +17,7 @@ import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktopsuperagent.host.ToolBatchGuard
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.TicketGrant
@@ -252,11 +253,14 @@ internal class WorkspaceToolBindings(
                 JSONArray(result.receipts.map { JSONObject().put("kind",it.kind).put("ref",it.ref).put("revision",it.revision)
                 .put("cardTitle",it.cardTitle).putOpt("previousRevision",it.previousRevision) }),folder)
         }
+        fun confirmedEmptyManifest(trigger: Trigger): Boolean =
+            (trigger.meta["attachments"] as? List<*>)?.isEmpty() == true
         fun native():SuperAgentWorkspaceTools {
             cancel.ensureActive()
             val current=validatedTicket()
-            val triggers=materialTriggers(runtime,info,current)
-            val sourceVersions=originalStore.transaction {
+            val allTriggers=materialTriggers(runtime,info,current)
+            val triggers=if(main) allTriggers.filterNot(::confirmedEmptyManifest) else allTriggers
+            val sourceVersions=if(triggers.isEmpty())emptyList() else originalStore.transaction {
                 check(libraryId.value==binding.libraryId) { "Original conversation library changed" }
                 triggers.map { trigger->
                     val saved=(trigger.meta["originMessageId"] as? String)?.let{message(MessageId(it))}
@@ -348,7 +352,20 @@ internal class WorkspaceToolBindings(
                 adapter.execute(nativeCall,intent.executionId,intent.requestId)
             }
         }
-        return object:HarnessTools {
+        return object:HarnessTools, ToolBatchGuard {
+            override fun checkBatch() { active() }
+            private fun rememberHandoff(call: ToolCall, result: HarnessToolResult) {
+                if (call.name != "orchestrator_route" || !result.succeeded) return
+                val decisions = runCatching { JSONObject(result.text).optJSONArray("results") }.getOrNull() ?: return
+                for (index in 0 until decisions.length()) {
+                    val row = decisions.optJSONObject(index) ?: continue
+                    if (row.optString("kind") !in setOf("accept", "attach") || row.has("refused") || !row.has("ticket")) continue
+                    val triggerId = row.optString("trigger_id").takeIf { it.isNotEmpty() } ?: continue
+                    if (runtime.store.get("native-material:$triggerId") != null) continue
+                    val trigger = runtime.store.triggers.get(triggerId) ?: continue
+                    source.captureOriginal(runtime, trigger, File(runtime.config.stateDirectory, "originals"), ::active, required = false)
+                }
+            }
             /**
              * Which part declares which tools, read once. Listing a part's tools rechecks every
              * tool against the workspace's state, so a step that lists per call, per part and
@@ -467,6 +484,7 @@ internal class WorkspaceToolBindings(
                 currentCall.set(intent)
                 try {
                     val result=target.execute(call,executionId,requestId)
+                    rememberHandoff(call,result)
                     if(target===core)receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
                     return result
                 } finally { currentCall.remove() }
