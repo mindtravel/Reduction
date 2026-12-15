@@ -44,6 +44,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                      val speech: String? = null, val spoken: String? = null,
                      val attachments: List<OriginAttachment> = emptyList(), val merged: Boolean = false,
                      val cards: List<CardLinks.Link> = emptyList(),
+                     val undos: List<CardLinks.Undo> = emptyList(),
                      val pointerContext: String? = null) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
@@ -302,6 +303,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 .put("content", row.content).put("at", row.at)
                 .putOpt("speech", row.speech).putOpt("spoken", row.spoken)
             if (row.cards.isNotEmpty()) entry.put("cards", CardLinks.linksJson(row.cards))
+            if (row.undos.isNotEmpty()) entry.put("undos", CardLinks.undosJson(row.undos))
             results.put(row.id, entry)
             setMeta("history.results", results.toString())
             return
@@ -316,6 +318,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         setMeta("history.spoken." + row.id, row.spoken)
         setMeta("history.merged." + row.id, if (row.merged) "1" else null)
         setMeta("history.cards." + row.id, if (row.cards.isEmpty()) null else CardLinks.linksJson(row.cards).toString())
+        setMeta("history.undos." + row.id, if (row.undos.isEmpty()) null else CardLinks.undosJson(row.undos).toString())
         val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
             require(original.name.isNotBlank() && original.name !in setOf(".", "..") &&
                 original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
@@ -409,6 +412,9 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 val cards = runCatching {
                     meta("history.cards." + message.id.value)?.let { CardLinks.linksFromJson(JSONArray(it)) }
                 }.getOrNull().orEmpty()
+                val undos = runCatching {
+                    meta("history.undos." + message.id.value)?.let { CardLinks.undosFromJson(JSONArray(it)) }
+                }.getOrNull().orEmpty()
                 Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
                     shown = message.content.takeIf { modelContent != null },
                     authoredText = authored,
@@ -417,6 +423,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) },
                     merged = meta("history.merged." + message.id.value) == "1",
                     cards = cards,
+                    undos = undos,
                     pointerContext = message.pointerContext)
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
@@ -425,7 +432,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 entries += Entry(row.getString("id"), row.getString("role"), row.getString("content"), row.getLong("at"),
                     speech = row.opt("speech") as? String,
                     spoken = (row.opt("spoken") as? String) ?: (row.opt("speech") as? String),
-                    cards = CardLinks.linksFromJson(row.optJSONArray("cards")))
+                    cards = CardLinks.linksFromJson(row.optJSONArray("cards")),
+                    undos = CardLinks.undosFromJson(row.optJSONArray("undos")))
             }
             val order = JSONObject(meta("history.tieOrder") ?: "{}")
             val header = JSONObject(meta("history.header") ?: "{}")
@@ -465,6 +473,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                         setMeta("history.spoken." + id, null)
                         setMeta("history.merged." + id, null)
                         setMeta("history.cards." + id, null)
+                        setMeta("history.undos." + id, null)
                     }
                     setMeta("history.results", null)
                     setMeta("history.pendingJournalClear", snapshot.clearedAt.toString())

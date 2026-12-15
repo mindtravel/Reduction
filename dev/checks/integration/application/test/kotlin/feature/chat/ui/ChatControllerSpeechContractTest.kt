@@ -111,7 +111,7 @@ class ChatControllerSpeechContractTest {
                 prepare = { _, _ -> PreparedChat(listOf(ChatMessage(Role.USER, input))) },
                 onAccepted = {}, onStarted = {}, onFinished = { modelFinished.countDown() },
                 record = { type, detail -> records.add(type to detail) },
-                onCompleted = { text, _ -> completed.add(text); true }, onSpeech = { _, _, spoken -> speechValues.add(spoken) }))
+                onCompleted = { text, _, _ -> completed.add(text); true }, onSpeech = { _, _, spoken -> speechValues.add(spoken) }))
             assertTrue("model callback worker did not finish", modelFinished.await(5, TimeUnit.SECONDS))
             assertTrue("reply did not settle after the actual player completion", settled.await(5, TimeUnit.SECONDS))
             runBlocking { withTimeout(5000) { scope.coroutineContext[Job]!!.children.toList().forEach { it.join() } } }

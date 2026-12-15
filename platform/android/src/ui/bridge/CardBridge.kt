@@ -67,6 +67,9 @@ class CardBridge(
             "restored" -> journal?.action("card.restore")
         }
     }
+    fun undoCard(request: String): String = cards.undoCard(request).also { result ->
+        if (org.json.JSONObject(result).optString("status") == "saved") journal?.action("card.undo")
+    }
     fun resolveCardLink(reference: String): String = cards.resolveLink(reference)
     fun deleteCardFolder(request: String): String = cards.deleteFolderRequest(request)
     fun listTrashedCards(): String = cards.trashListJson()

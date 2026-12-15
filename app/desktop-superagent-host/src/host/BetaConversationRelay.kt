@@ -36,18 +36,18 @@ internal class BetaConversationRelay(
         Thread(task, "superagent-beta-conversation").apply { isDaemon = true }
     },
     /** The one place a standing reply is persisted; a test can hold it to expose concurrent flushes. */
-    private val deliver: (String, String, String?, Long, String?, List<CardLinks.Link>) -> Boolean =
-        { id, summary, spoken, at, full, cards ->
-            conversation().acceptStandingReply(id, summary, spoken, at, full, cards)
+    private val deliver: (String, String, String?, Long, String?, List<CardLinks.Link>, List<CardLinks.Undo>) -> Boolean =
+        { id, summary, spoken, at, full, cards, undos ->
+            conversation().acceptStandingReply(id, summary, spoken, at, full, cards, undos)
         },
 ) : AutoCloseable {
     /** One chat turn waiting for the master's terminal output, and the steps it shows meanwhile. */
     internal class Turn(val sessionId: String, val callbacks: ChatCallbacks) {
         internal val answer = CompletableFuture<String>()
         internal val calls = LinkedHashMap<String, StartedStep>()
-        @Volatile internal var cards: List<CardLinks.Link> = emptyList()
-        internal fun claim(text: String, cards: List<CardLinks.Link>) {
-            this.cards = cards
+        @Volatile internal var reply: CardLinks.Reply = CardLinks.Reply()
+        internal fun claim(text: String, reply: CardLinks.Reply) {
+            this.reply = reply
             answer.complete(text)
         }
         internal fun fail(failure: Throwable) { answer.completeExceptionally(failure) }
@@ -56,7 +56,8 @@ internal class BetaConversationRelay(
     internal class StartedStep(val name: String, val at: Long)
 
     private data class Standing(val id: String, val summary: String, val spoken: String?,
-                                val fullReply: String?, val at: Long, val cards: List<CardLinks.Link>)
+                                val fullReply: String?, val at: Long, val cards: List<CardLinks.Link>,
+                                val undos: List<CardLinks.Undo>)
 
     private data class Cause(val sentence: String, val at: Long)
 
@@ -65,7 +66,7 @@ internal class BetaConversationRelay(
     private val flushing = AtomicBoolean()
     private var masterId: String? = null
     private var inbox: SessionInbox? = null
-    private var reportCards: (String) -> List<CardLinks.Link> = { emptyList() }
+    private var reportReply: (String) -> CardLinks.Reply = { CardLinks.Reply() }
     private val inputs = linkedSetOf<String>()
     private val readCards = ArrayList<CardLinks.Link>()
     private val callNames = HashMap<String, String>()
@@ -91,7 +92,7 @@ internal class BetaConversationRelay(
     fun deliverHostCause(sentence: String) {
         if (sentence.isEmpty()) return
         val at = System.currentTimeMillis()
-        val item = Standing("host-cause:" + sentence.hashCode() + ":" + at, sentence, sentence, null, at, emptyList())
+        val item = Standing("host-cause:" + sentence.hashCode() + ":" + at, sentence, sentence, null, at, emptyList(), emptyList())
         synchronized(lock) { pending.putIfAbsent(item.id, item) }
         schedule()
     }
@@ -105,15 +106,15 @@ internal class BetaConversationRelay(
             if (sessionId != masterId) return
             val turn = synchronized(lock) { turns.removeFirstOrNull() }
             val cause = takeCause()
-            val cards = if (cause != null) {
+            val reply = if (cause != null) {
                 clearCards()
-                emptyList()
-            } else takeCards()
+                CardLinks.Reply()
+            } else takeReply()
             // The host's sentence stands in for the master's words in the same reply shape, so a
             // live turn accepts it exactly as a standing reply does.
             val content = cause?.let { JSONObject().put("summary", it).put("spoken", it).toString() } ?: text
-            if (turn != null) { turn.claim(content, cards); return }
-            standing(sessionId, content, cards)
+            if (turn != null) { turn.claim(content, reply); return }
+            standing(sessionId, content, reply)
         }
 
         override fun error(sessionId: String, failure: Throwable) {
@@ -139,26 +140,28 @@ internal class BetaConversationRelay(
         }
     }
 
-    private fun takeCards(): List<CardLinks.Link> {
+    private fun takeReply(): CardLinks.Reply {
         val (ids, resolve, reads) = synchronized(lock) {
-            Triple(inputs.toList(), reportCards, readCards.toList().also { readCards.clear() })
+            Triple(inputs.toList(), reportReply, readCards.toList().also { readCards.clear() })
         }
-        val verified = ids.flatMap { id -> runCatching { resolve(id) }.getOrNull().orEmpty() }
-        return CardLinks.distinct(verified + reads)
+        val verified = ids.fold(CardLinks.Reply()) { acc, id ->
+            runCatching { resolve(id) }.getOrNull()?.let { CardLinks.merge(acc, it) } ?: acc
+        }
+        return CardLinks.merge(verified, CardLinks.Reply(cards = reads))
     }
 
     private fun clearCards() = synchronized(lock) { readCards.clear() }
 
     /** Idempotent, and rebinds when a restarted runtime brings a new session owner. */
     fun attach(masterId: String, sessions: WorkerSessions, inbox: SessionInbox?, lifetime: CancelSignal? = null,
-               reportCards: (String) -> List<CardLinks.Link> = { emptyList() }) {
+               reportReply: (String) -> CardLinks.Reply = { CardLinks.Reply() }) {
         var previous: AutoCloseable? = null
         synchronized(lock) {
             if (this.masterId == masterId && this.sessions === sessions) return
             previous = subscription
             this.masterId = masterId
             this.inbox = inbox
-            this.reportCards = reportCards
+            this.reportReply = reportReply
             inputs.clear()
             readCards.clear()
             callNames.clear()
@@ -178,7 +181,7 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
-            reportCards = { emptyList() }
+            reportReply = { CardLinks.Reply() }
             inputs.clear()
             readCards.clear()
             callNames.clear()
@@ -274,7 +277,7 @@ internal class BetaConversationRelay(
         runCatching { JSONObject(arguments).getJSONArray("decisions").getJSONObject(0).optString("kind") }
             .getOrNull()
 
-    private fun standing(sessionId: String, text: String, cards: List<CardLinks.Link>) {
+    private fun standing(sessionId: String, text: String, facts: CardLinks.Reply) {
         val reply = StructuredReply.parse(text)
         val summary = reply?.summary ?: text.trim()
         if (summary.isEmpty()) return
@@ -284,7 +287,7 @@ internal class BetaConversationRelay(
             ?.id ?: return
         synchronized(lock) {
             pending.putIfAbsent(deliveryId, Standing(deliveryId, summary, reply?.spoken ?: summary,
-                reply?.fullReply, System.currentTimeMillis(), cards))
+                reply?.fullReply, System.currentTimeMillis(), facts.cards, facts.undos))
         }
         schedule()
     }
@@ -300,7 +303,7 @@ internal class BetaConversationRelay(
         synchronized(lock) { queued = pending.values.toList() }
         var retry = false
         for (item in queued) {
-            val saved = runCatching { deliver(item.id, item.summary, item.spoken, item.at, item.fullReply, item.cards) }
+            val saved = runCatching { deliver(item.id, item.summary, item.spoken, item.at, item.fullReply, item.cards, item.undos) }
                 .getOrDefault(false)
             if (saved) synchronized(lock) { pending.remove(item.id) } else retry = true
         }
@@ -323,7 +326,7 @@ internal class BetaConversationRelay(
             sessions = null
             masterId = null
             inbox = null
-            reportCards = { emptyList() }
+            reportReply = { CardLinks.Reply() }
             inputs.clear()
             readCards.clear()
             callNames.clear()

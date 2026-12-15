@@ -808,10 +808,11 @@ partial class Pet {
         box.Say(line, 120, choices as System.Collections.IEnumerable ?? new string[0]);
         if (displayedQuestion != null) box.LimitAnswer();
       } else if (PrepareBubble(line)) {
-        object detail, cards;
+        object detail, cards, undos;
         now.TryGetValue("detailId", out detail);
         now.TryGetValue("cards", out cards);
-        box.ShowReply(line, ReplySeconds(line), null, detail as string, cards);
+        now.TryGetValue("undos", out undos);
+        box.ShowReply(line, ReplySeconds(line), null, detail as string, cards, undos);
         bubbleLine = id;
       }
     }

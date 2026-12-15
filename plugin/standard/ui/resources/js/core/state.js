@@ -9,6 +9,7 @@ export const LEDGER_CARD = '/task-ledger';
  * @property {string} [content]
  * @property {any} [id]
  * @property {boolean} [merged]
+ * @property {any[]} [undos]
  */
 
 /**

@@ -265,6 +265,86 @@ class CardRepository(
             .put("scope", editorCardScope(libraryId)).put("content", CardDocument.from(row.document)).toString()
     }
 
+    private fun undoKey(cardId: String) = "card-undo:" + cardId
+
+    /** Record what the assistant's card edit changed, so it can be undone without touching later edits. */
+    fun recordAssistantUndo(before: Card, after: Card) {
+        if (CardDocument.from(before.document) == CardDocument.from(after.document)) return
+        val record = JSONObject().put("cardId", after.id.value).put("title", after.path)
+            .put("beforeRevision", before.lifecycleRevision()).put("afterRevision", after.lifecycleRevision())
+            .put("beforeContent", CardDocument.from(before.document)).put("undone", false)
+        store.transaction { setMeta(undoKey(after.id.value), record.toString()) }
+    }
+
+    fun assistantUndoRecord(cardId: String): JSONObject? = store.transaction {
+        meta(undoKey(cardId))?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+    }
+
+    override fun undoState(cardId: String, revision: String): String = runCatching {
+        store.transaction {
+            val record = meta(undoKey(cardId))?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: return@transaction "missing"
+            val current = runCatching { CardId(cardId) }.getOrNull()?.let { card(it) }
+            when {
+                record.optString("afterRevision") != revision -> "changed"
+                record.optBoolean("undone") -> "undone"
+                current == null -> "changed"
+                current.lifecycleRevision() != revision -> "changed"
+                else -> "available"
+            }
+        }
+    }.getOrDefault("missing")
+
+    /** The one undo write path: the open-card button, reply entry and card tool all call this. */
+    fun undoCard(requestJson: String): String {
+        val request = runCatching { JSONObject(requestJson) }.getOrNull() ?: return editorWriteResult("invalid").toString()
+        val cardId = request.optString("cardId")
+        val revision = request.optString("revision")
+        val operationId = request.optString("operationId").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val content = if (!request.has("content") || request.isNull("content")) null
+            else request.opt("content") as? String ?: return editorWriteResult("invalid").toString()
+        if (cardId.isBlank() || cardId.length > 256 || cardId.any(Char::isISOControl) ||
+            !revision.matches(Regex("[0-9a-f]{64}")) || operationId.length > 256 || operationId.any(Char::isISOControl))
+            return editorWriteResult("invalid").toString()
+        val signature = JSONArray(listOf("card-undo-v1", cardId, revision, content ?: JSONObject.NULL))
+        val (result, first) = try {
+            store.transaction {
+                val scope = request.optString("scope")
+                if (scope.isNotEmpty() && scope != editorCardScope(libraryId))
+                    return@transaction editorWriteResult("scope_changed") to false
+                retryableCardWrite("undo:" + operationId, signature) {
+                    applyUndoCard(cardId, revision, content)
+                }
+            }
+        } catch (failure: CardLifecycleException) {
+            if (failure.code != "operation_conflict") throw failure
+            return editorWriteResult(failure.code).toString()
+        }
+        if (first && result.optString("status") == "saved")
+            notifyChanges(listOf(result.getString("cardId")))
+        return result.toString()
+    }
+
+    private fun PersonalTransaction.applyUndoCard(cardId: String, revision: String, content: String?): JSONObject {
+        val id = runCatching { CardId(cardId) }.getOrNull() ?: return editorWriteResult("not_found")
+        val current = card(id) ?: return editorWriteResult("not_found")
+        if (isProgramCard(current.id.value) || isProgramCard(current.path)) return editorWriteResult("invalid")
+        if (current.lifecycleRevision() != revision) return editorWriteResult("version_conflict")
+        val record = meta(undoKey(cardId))?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val previous = content ?: run {
+            if (record == null || record.optBoolean("undone") || record.optString("afterRevision") != revision)
+                return editorWriteResult(if (record == null) "not_found" else "version_conflict")
+            record.getString("beforeContent")
+        }
+        WorkflowPromptCards.requireEditable(current.path, WorkflowPromptCards.Writer.USER)
+        val next = current.copy(document = CardDocument.from(previous),
+            updatedAt = maxOf(System.currentTimeMillis(), Math.addExact(current.updatedAt, 1L)))
+        putWithMedia(next)
+        if (record != null && record.optString("afterRevision") == revision)
+            setMeta(undoKey(cardId), JSONObject(record.toString()).put("undone", true).toString())
+        return editorWriteResult("saved", card(id))
+    }
+
     override fun submitCardWrite(requestJson: String): String {
         val request = try {
             EditorCardWrite.parse(requestJson)

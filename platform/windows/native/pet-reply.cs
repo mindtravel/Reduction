@@ -65,6 +65,7 @@ class ReplyBox {
   bool asking;
   int version;
   object replyCards = new object[0];
+  object replyUndos = new object[0];
   public Action<string, Action<bool>> SubmitAnswer;
   readonly TextBox answer = new ReductionTextField();
   readonly StackPanel replies = new StackPanel();
@@ -501,7 +502,7 @@ class ReplyBox {
   void SendCard() {
     if (pageState != PageState.Ready || renderState != RenderState.Text) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true, cards = replyCards}));
+    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin, previewCards = true, cards = replyCards, undos = replyUndos}));
   }
 
   void SendAnswer(string value) {
@@ -520,7 +521,7 @@ class ReplyBox {
   }
 
   void BeginText(bool listening, bool withChoices) {
-    detailId = null; replyCards = new object[0];
+    detailId = null; replyCards = new object[0]; replyUndos = new object[0];
     version++; renderedHeight = 0;
     kept = false; asking = withChoices; speechFinal = false;
     answer.MaxLength = 0;
@@ -556,13 +557,14 @@ class ReplyBox {
   public void LimitAnswer() { answer.MaxLength = 2000; }
 
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
-    ShowReply(words, seconds, choices, null, null);
+    ShowReply(words, seconds, choices, null, null, null);
   }
 
-  public void ShowReply(string words, double seconds, System.Collections.IEnumerable choices, string messageId, object cards) {
+  public void ShowReply(string words, double seconds, System.Collections.IEnumerable choices, string messageId, object cards, object undos = null) {
     BeginText(false, choices != null);
     detailId = messageId;
     replyCards = cards ?? new object[0];
+    replyUndos = undos ?? new object[0];
     ApplyVisibility();
     if (choices != null) foreach (object item in choices) {
       string value = item as string;

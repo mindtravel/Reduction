@@ -194,6 +194,7 @@ internal class DesktopBridge(
                     request.getString("content"))
             }
         }
+        "undoCard" -> cards.undoCard(args.getString(0))
         "resolveCardLink" -> cards.resolveLink(args.getString(0))
         "deleteCardFolder" -> cards.deleteFolderRequest(args.getString(0))
         "listTrashedCards" -> cards.trashListJson()
@@ -231,7 +232,7 @@ internal class DesktopBridge(
     }
 
     private fun dispatchBridge(method: String, args: JSONArray): Any? {
-        if (method == "submitCardWrite") {
+        if (method == "submitCardWrite" || method == "undoCard") {
             return personalLog.traceOperation("app.$method", ::cardWriteOutcome) { bridge(method, args) }
         }
         logBridge(method, args)

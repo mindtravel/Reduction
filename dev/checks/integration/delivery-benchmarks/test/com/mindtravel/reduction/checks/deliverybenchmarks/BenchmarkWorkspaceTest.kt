@@ -2,6 +2,7 @@ package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -108,7 +109,8 @@ class BenchmarkWorkspaceTest {
                 "08-parallel-three-cards", "09-midway-change", "10-declared-deliverables", "11-answer-question",
                 "12-search-source", "13-permission-readonly", "14-merged-two-sentences",
                 "15-pointer-command", "15-pointer-question", "15-pointer-unrelated",
-                "15-pointer-duplicate", "15-pointer-conflict"),
+                "15-pointer-duplicate", "15-pointer-conflict", "15-pointer-statement",
+                "15-pointer-undo-by-voice"),
             cases.map { it.id },
         )
 
@@ -180,10 +182,17 @@ class BenchmarkWorkspaceTest {
 
         val pointerCases = cases.filter { it.id.startsWith("15-") }
         assertEquals(listOf("15-pointer-command", "15-pointer-question", "15-pointer-unrelated",
-            "15-pointer-duplicate", "15-pointer-conflict"), pointerCases.map { it.id })
-        assertEquals(listOf(2, 2, 2, 2, 2), pointerCases.map { it.turns.single().pointer!!.block })
+            "15-pointer-duplicate", "15-pointer-conflict", "15-pointer-statement",
+            "15-pointer-undo-by-voice"), pointerCases.map { it.id })
+        assertEquals(listOf(2, 2, 2, 2, 2, 2, 2), pointerCases.map { it.turns.first { turn -> turn.pointer != null }.pointer!!.block })
         assertTrue(pointerCases[1].expectCard!!.unchanged)
         assertEquals(2, pointerCases[1].expectCard!!.replyAboutParagraph)
+        assertTrue(pointerCases[0].expectCard!!.replyUndo)
+        assertTrue(pointerCases[5].expectCard!!.replyUndo)
+        assertFalse(pointerCases[1].expectCard!!.replyUndo)
+        assertTrue(pointerCases[6].expectCard!!.restored)
+        assertEquals(2, pointerCases[6].turns.size)
+        assertEquals("改回去", pointerCases[6].turns[1].say)
         assertEquals(listOf(1), pointerCases[3].expectCard!!.same)
         assertEquals(listOf(2), pointerCases[3].expectCard!!.shorter)
         assertEquals(3, pointerCases[4].turns.single().editAfterSay!!.block)

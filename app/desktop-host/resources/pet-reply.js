@@ -219,7 +219,16 @@ channel.addEventListener('message', async ({data}) => {
         doc.body.style.display = 'flow-root';
         linkifyReplyText(doc);
         doc.querySelectorAll('[data-card-copy]').forEach(button => button.remove());
-        renderReplyCardLinks(doc.body, data.cards);
+        renderReplyCardLinks(doc.body, data.cards, data.undos, async undo => {
+          try {
+            const response = await fetch('/bridge/undoCard', {method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-Reduction': '1'},
+              body: JSON.stringify([JSON.stringify({cardId: undo.cardId, revision: undo.revision, operationId: crypto.randomUUID()})])});
+            if (!response.ok) return {status: 'unavailable'};
+            const {result} = await response.json();
+            return JSON.parse(result);
+          } catch { return {status: 'unavailable'}; }
+        });
         editor.bind(doc);
         const measure = () => {
           if (reader.hidden && version === current && renderedDocument === doc && root.dataset.replyState === 'shown') {

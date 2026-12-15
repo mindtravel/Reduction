@@ -1359,7 +1359,7 @@ class BetaDispatchIntegrationTest {
         fixture("result-links").use { h ->
             val previews = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
             val previewCards = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
-            h.conversation.onReplyPreview = { _, text, id, cards ->
+            h.conversation.onReplyPreview = { _, text, id, cards, _ ->
                 previews.add(text to id)
                 previewCards[text] = cards.map { it.title to it.href }
             }

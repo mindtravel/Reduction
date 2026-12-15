@@ -150,6 +150,7 @@ export function decodeModelSettingsConflict(value) {
     return result;
 }
 const replyCard = fields({ title: text, href: text });
+const replyUndo = fields({ title: text, href: text, revision: text, status: optional(choice('available', 'undone', 'changed', 'missing')) });
 const positiveInteger = (v, p) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : invalid(p, 'a positive integer');
 const pointerContext = fields({
     cardId: nonempty, cardName: nonempty,
@@ -169,13 +170,15 @@ const historyLine = fields({
     spoken: optional(text),
     merged: optional(flag),
     cards: optional(array(replyCard)),
+    undos: optional(array(replyUndo)),
     pointer: optional(pointerContext),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, merged, cards, pointer, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, diagnostic, speech, spoken, merged, cards, undos, pointer, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}),
         ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech }), ...(spoken === undefined ? {} : { spoken }),
         ...(merged === undefined ? {} : { merged }), ...(cards === undefined ? {} : { cards }),
+        ...(undos === undefined ? {} : { undos }),
         ...(pointer === undefined ? {} : { pointer: Object.fromEntries(Object.entries(pointer).filter(([, value]) => value !== undefined)) })
     }));
 }

@@ -15,7 +15,7 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { planMerge } from './merge.js';
-import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue, runCardWrite } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue, runCardWrite, undoCardChange } from './card-write.js';
 import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
@@ -447,7 +447,8 @@ function enter(event) {
 function startEditing() { if (pageMode.state === 'edit') render(); else enter(CARD_PAGE_EVENTS.startEdit); }
 function render() {
   const mode = pageMode.state;
-  if (!ui.cardPaneActive() || mode !== 'read') { clearPointerContext(); clearEditNotice(); }
+  if (!ui.cardPaneActive()) clearPointerContext();
+  if (mode !== 'read') clearEditNotice();
   if (mode === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
   // An open card takes the place of the list under the tabs; the tabs, and the way back to speech, stay.
   // On a computer the same card sits in its own pane while the conversation stays in the other.
@@ -518,7 +519,7 @@ function renderOpenCard(options = {}) {
   clearEditNotice();
   pendingCardChange = options.external && frame?.cardName === state.cardName &&
     typeof frame.cardSource === 'string' && frame.cardSource !== text
-    ? {cardId: state.cardName, from: frame.cardSource} : null;
+    ? {cardId: state.cardName, from: frame.cardSource, revision: readEditorSnapshot(state.cardName)?.revision} : null;
   const editor = createCardEditor(text);
   renderHtmlCard(ui.els.cardBody, editor.html, undefined, text, editor, options.pdfComparison);
 
@@ -829,7 +830,7 @@ function changedTopLevelBlocks(from, to) {
   return Array.from({length: newBlocks.length - prefix - suffix}, (_, i) => prefix + i);
 }
 
-function showExternalChangeNotice(doc, cardId, previous) {
+function showExternalChangeNotice(doc, cardId, previous, revision) {
   clearEditNotice();
   const changed = changedTopLevelBlocks(previous, doc.documentElement.outerHTML);
   const elements = changed.map(index => doc.body.children[index]).filter(Boolean);
@@ -849,22 +850,16 @@ function showExternalChangeNotice(doc, cardId, previous) {
   place();
   doc.body.append(button);
   doc.defaultView?.addEventListener('scroll', place, true);
-  let timer;
   const dispose = () => {
-    clearTimeout(timer);
     doc.defaultView?.removeEventListener('scroll', place, true);
     for (const element of elements) element.classList.remove('card-edit-just-changed');
     button.remove();
   };
-  timer = setTimeout(() => { if (editNoticeCleanup === dispose) clearEditNotice(); }, 6000);
   editNoticeCleanup = dispose;
   button.onclick = () => {
-    const snapshot = readEditorSnapshot(cardId);
-    if (!snapshot) { ui.toast('卡片已变化，请重试'); return; }
-    const result = runCardWrite('card-undo:' + cardId + ':' + snapshot.revision,
-      {action: 'save', cardId, revision: snapshot.revision, content: previous}, snapshot.scope);
-    if (result.status !== 'saved' && result.status !== 'saved-move-rejected') {
-      ui.toast('撤销未完成，请重试');
+    const result = undoCardChange(cardId, revision, previous);
+    if (result.status !== 'saved') {
+      ui.toast(result.status === 'version_conflict' ? '卡片已变化，未覆盖最新改动' : '撤销未完成，请重试');
       return;
     }
     clearEditNotice();
@@ -932,7 +927,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor, pd
       if (pendingCardChange && pendingCardChange.cardId === card) {
         const change = pendingCardChange;
         pendingCardChange = null;
-        showExternalChangeNotice(doc, card, change.from);
+        showExternalChangeNotice(doc, card, change.from, change.revision);
       }
     }
     doc.defaultView.frameElement.cardReady = true;

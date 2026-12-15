@@ -51,7 +51,7 @@ class CapabilityDeclarationSnapshotTest {
             spec.name + "(" + spec.parameters.joinToString(";") { parameter(it) } + ")"
         }
         // Captured from the declarations before the capability table was removed.
-        assertEquals("d9606000fbf67e93b05ccd732c6411b8fa0f1e5a1b3a38bf3f000fe422535b6d",
+        assertEquals("08430ff7f90e6c01b3507e95c655f54d4bade71cfbbeabbf6b604449e64e1111",
             ModelText.sha256(canonical))
     }
 

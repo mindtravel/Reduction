@@ -159,7 +159,7 @@ internal class BetaConversationEngine(
             deliver(runtime, request.turnId, prompt, images)
                 .toCompletableFuture().get()
             val answer = turn.answer.get()
-            callbacks.onReplyCards(turn.cards)
+            callbacks.onReplyCards(turn.reply.cards, turn.reply.undos)
             callbacks.onCompleted(answer)
         } catch (failure: ExecutionException) {
             callbacks.onFailed((failure.cause ?: failure).message ?: "主会话没有产生答复")

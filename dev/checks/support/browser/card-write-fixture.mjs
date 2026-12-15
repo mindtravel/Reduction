@@ -185,6 +185,22 @@ export function installPreviewCardWrites() {
       }));
       return reply;
     },
+    undoCard: raw => {
+      let request;
+      try { request = JSON.parse(raw); } catch { return JSON.stringify(receipt('invalid')); }
+      if (!request || typeof request.cardId !== 'string' || typeof request.revision !== 'string') return JSON.stringify(receipt('invalid'));
+      if (request.scope && request.scope !== scope) return JSON.stringify(receipt('scope_changed'));
+      const entry = find(request.cardId);
+      if (!entry || entry.card.id !== request.cardId || entry.card.locked === true) return JSON.stringify(receipt('not_found'));
+      if (revision(entry.card) !== request.revision) return JSON.stringify(receipt('version_conflict'));
+      if (typeof request.content !== 'string') return JSON.stringify(receipt('not_found'));
+      entry.card.text = request.content;
+      const reply = JSON.stringify(receipt('saved', entry.card));
+      localStorage.setItem(key, JSON.stringify({...state,
+        cards:Object.fromEntries(catalog().filter(({card}) => card.locked !== true).map(({key, card}) => [key, card])),
+      }));
+      return reply;
+    },
     submitCardWrite: raw => {
       let request;
       try { request = JSON.parse(raw); } catch { return JSON.stringify(receipt('invalid')); }

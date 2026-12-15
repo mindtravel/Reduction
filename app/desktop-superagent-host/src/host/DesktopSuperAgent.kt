@@ -82,6 +82,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantReceiveResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -230,14 +231,44 @@ internal class DesktopSuperAgent(
 
     override fun scope(project: String): String =
         if (folderOnly(project)) "" else runCatching { binding(project).authorizationId }.getOrDefault("")
-    /** Only a consumed, host-issued report can supply a link. Never resolve a replacement by title. */
-    private fun reportCards(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): List<CardLinks.Link> {
-        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return emptyList()
-        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return emptyList()
-        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return emptyList()
+    /** Only a consumed, host-issued report can supply a link or undo entry. Never resolve by title. */
+    private fun reportReply(runtime: WorkspaceRuntime, binding: DesktopWorkspaceBinding, messageId: String): CardLinks.Reply {
+        val source = runtime.store.get(ReportDeliverables.relayKey(messageId)) as? JSONObject ?: return CardLinks.Reply()
+        val ticket = runtime.store.tickets.get(source.getString("ticket")) ?: return CardLinks.Reply()
+        val items = runtime.store.get(source.getString("report")) as? JSONArray ?: return CardLinks.Reply()
         checkBinding(binding)
-        return visibleCards(binding,ticket,items,storage.personalCards.list().associate { it.id to it.name })
-            .entries.map { (id, name) -> CardLinks.link(id, name) }
+        val names = storage.personalCards.list().associate { it.id to it.name }
+        val visible = visibleCards(binding, ticket, items, names)
+        val current = cardGrant(binding.project)
+        val granted = ticketGrant(binding, ticket)
+        fun readable(id: String): String? {
+            val name = names[id] ?: return null
+            return name.takeIf { current.permits("read", it) && granted.permitsCard("read", it) }
+        }
+        val cards = visible.entries.map { (id, name) -> CardLinks.link(id, name) }
+        val undos = ArrayList<CardLinks.Undo>()
+        val session = workerSessionId(ticket.id)
+        for (key in runtime.store.keys("native-tool-receipt:")) {
+            val record = runtime.store.get(key) as? JSONObject ?: continue
+            val identity = record.optJSONObject("identity") ?: continue
+            if (identity.optString("sessionId") != session) continue
+            val proofs = record.optJSONArray("proofs") ?: continue
+            for (index in 0 until proofs.length()) {
+                val proof = proofs.optJSONObject(index) ?: continue
+                if (proof.optString("kind") != "card_edit") continue
+                val id = proof.optString("ref")
+                val revision = proof.optString("revision")
+                if (id.isBlank() || revision.isBlank()) continue
+                val name = readable(id) ?: continue
+                undos += CardLinks.undo(id, name, revision)
+            }
+        }
+        for (id in visible.keys) {
+            val revision = storage.personalCards.assistantUndoRecord(id)?.optString("afterRevision").orEmpty()
+            val name = readable(id) ?: continue
+            if (revision.isNotBlank()) undos += CardLinks.undo(id, name, revision)
+        }
+        return CardLinks.Reply(cards, CardLinks.distinctUndos(undos))
     }
 
     private fun visibleCards(binding: DesktopWorkspaceBinding, ticket: Ticket, items: JSONArray,
@@ -315,7 +346,7 @@ internal class DesktopSuperAgent(
                     val context = Context(runtime, host)
                     check(contexts.putIfAbsent(runtime, context) == null)
                     conversations.standing.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime) { messageId ->
-                        reportCards(runtime, binding, messageId)
+                        reportReply(runtime, binding, messageId)
                     }
                 },
                 prompt = { runtime, info ->

@@ -18,6 +18,7 @@ declare module '*/features/voice/voice.js';
 declare module '*/features/settings/desktop-phone-assistant.js';
 declare module '*/features/cards/card-presentation.js';
 declare module '*/features/cards/card-link-text.js';
+declare module '*/features/cards/card-write.js';
 declare module '*/features/cards/card-reference-renderer.js';
 declare module '*/rendering/text.js';
 declare module '*/rendering/references.js';
