@@ -13,6 +13,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
 import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.TicketEnd
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
@@ -182,6 +184,10 @@ class BetaDispatchIntegrationTest {
         @Volatile var workerMalformedFirst = false
         @Volatile var workerFailure: Throwable? = null
         @Volatile var workerReport: JSONObject? = null
+        /** A test may choose the report per worker round; null falls back to workerReport. */
+        @Volatile var workerReportPlan: ((Int) -> JSONObject?)? = null
+        /** A test may pause a worker round after its previous tool results were recorded. */
+        @Volatile var workerBeforeRound: ((Int) -> Unit)? = null
         @Volatile var echoWorkerSummary = false
         @Volatile var stopOnFollowUp = false
         /** A scripted master decision for one turn; null keeps the default accept. */
@@ -276,6 +282,7 @@ class BetaDispatchIntegrationTest {
                 request.cancellation.ensureActive()
                 workerFailure?.let { throw it }
                 val round = workerRounds.incrementAndGet()
+                workerBeforeRound?.invoke(round)
                 val first = workerCallsFirst
                 if (first != null && round == 1) {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), first.first, first.second))
@@ -295,8 +302,8 @@ class BetaDispatchIntegrationTest {
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
                         JSONObject().put("state", "ready").toString()))
                 } else {
-                    val report = workerReport ?: JSONObject().put("state", "ready").put("summary", "卡片已经整理好。")
-                        .put("deliverables", JSONArray())
+                    val report = workerReportPlan?.invoke(round) ?: workerReport
+                        ?: JSONObject().put("state", "ready").put("summary", "卡片已经整理好。").put("deliverables", JSONArray())
                     onEvent(ChatStreamEvent.ToolCallDelta(0, UUID.randomUUID().toString(), "orchestrator_report",
                         report.toString()))
                 }
@@ -1888,6 +1895,315 @@ class BetaDispatchIntegrationTest {
                     .put("queued", queued.any { it.optString("change") == name })
                     .put("nextRequest", parsed.any { it.optString("change") == name }) }
             File("build/ticket-changes.json").apply { parentFile.mkdirs() }.writeText(JSONObject().put("changes", JSONArray(changes)).toString())
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun reportToolCalls(h: Fixture, ticketId: String): Int {
+        val history = h.runtime().inbox.messages(workerSessionId(ticketId), SessionBox.history).map { it.message() }
+        return history.sumOf { row ->
+            val calls = row.optJSONArray("toolCalls") ?: return@sumOf 0
+            (0 until calls.length()).count { calls.getJSONObject(it).optString("name") == "orchestrator_report" }
+        }
+    }
+
+    private fun readyReport(summary: String, vararg deliverables: Pair<String, String>): JSONObject =
+        JSONObject().put("state", "ready").put("summary", summary).put("deliverables",
+            JSONArray(deliverables.map { (kind, name) -> JSONObject().put("kind", kind).put("name", name) }))
+
+    private fun pauseAfterRound(round: Int): Pair<CompletableFuture<Unit>, (Int) -> Unit> {
+        val release = CompletableFuture<Unit>()
+        return release to { current -> if (current >= round) release.get(15, TimeUnit.SECONDS) }
+    }
+
+    /**
+     * docs/plugin/harness/superagent-delivery.md DV01 and ticket-workspace.md TW05: the report checks
+     * the ticket's current primary workspace, not the hidden internal root, another workspace or the draft.
+     */
+    @Test fun dv01TheReportVerifiesTheTicketsPrimaryWorkspaceNotTheInternalRoot() {
+        val lab = folder.newFolder("dv01-lab").canonicalFile
+        val papers = folder.newFolder("dv01-papers").canonicalFile
+        val primaryBytes = "primary workspace deliverable\n".toByteArray()
+        File(lab, "shared.txt").writeBytes(primaryBytes)
+        File(papers, "shared.txt").writeText("secondary workspace")
+        fixture("dv01-report", directories = listOf(
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
+            h.beta.root.mkdirs()
+            File(h.beta.root, "shared.txt").writeText("internal beta root")
+            h.gateway.acceptWorkspaces = listOf("lab", "papers")
+            h.gateway.echoWorkerSummary = true
+            val first = CompletableFuture<Unit>()
+            h.gateway.workerBeforeRound = { if (it == 1) first.get(15, TimeUnit.SECONDS) }
+            h.gateway.workerReport = readyReport("报告已经写好", "file" to "shared.txt")
+            h.gateway.workerGate.countDown()
+            h.submit("在工作区根目录保存成果")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val draft = File(requireNotNull(ticket.execution).directory).apply { mkdirs() }
+            File(draft, "shared.txt").writeText("draft folder")
+            first.complete(Unit)
+            h.await("worker result line") { h.resultRows().size == 1 }
+
+            val storedTicket = requireNotNull(h.runtime().store.tickets.get(ticket.id))
+            assertEquals("completed", storedTicket.ended?.outcome)
+            val report = requireNotNull(latestReport(storedTicket))
+            val verified = requireNotNull(h.runtime().store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray)
+            val item = verified.getJSONObject(0)
+            assertEquals("file", item.getString("kind"))
+            assertEquals("shared.txt", item.getString("name"))
+            assertEquals(primaryBytes.size.toLong(), item.getLong("size"))
+            assertEquals(sha256(primaryBytes), item.getString("sha256"))
+            assertTrue(primaryBytes.contentEquals(File(lab, "shared.txt").readBytes()))
+            assertEquals("secondary workspace", File(papers, "shared.txt").readText())
+            assertEquals("internal beta root", File(h.beta.root, "shared.txt").readText())
+            assertEquals("draft folder", File(draft, "shared.txt").readText())
+            val line = h.resultRows().single()
+            assertTrue(line.getString("content"), line.getString("content").contains(ReportDeliverables.HEADING))
+            assertTrue(line.getString("content"), line.getString("content").contains(
+                "文件：shared.txt（工作区文件夹，${primaryBytes.size} 字节）"))
+            assertEquals("the first valid declaration passed without a retry", 1, reportToolCalls(h, ticket.id))
+        }
+    }
+
+    /**
+     * docs/plugin/harness/ticket-workspace.md TW05 and superagent-delivery.md DV02: a file present only
+     * in another workspace, the hidden root or the draft is not searched, copied or accepted.
+     */
+    @Test fun dv02AFileOutsideThePrimaryWorkspaceIsRefusedWithTheCheckedWorkspaceName() {
+        val lab = folder.newFolder("dv02-lab").canonicalFile
+        val papers = folder.newFolder("dv02-papers").canonicalFile
+        File(papers, "shared.txt").writeText("secondary workspace")
+        fixture("dv02-other-workspace", directories = listOf(
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
+            h.beta.root.mkdirs()
+            File(h.beta.root, "shared.txt").writeText("internal beta root")
+            h.gateway.acceptWorkspaces = listOf("lab", "papers")
+            val first = CompletableFuture<Unit>()
+            val (release, hook) = pauseAfterRound(2)
+            h.gateway.workerBeforeRound = { round -> if (round == 1) first.get(15, TimeUnit.SECONDS) else hook(round) }
+            h.gateway.workerReport = readyReport("报告已经写好", "file" to "shared.txt")
+            h.gateway.workerGate.countDown()
+            h.submit("交付 shared.txt")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            File(requireNotNull(ticket.execution).directory).apply { mkdirs() }.let { File(it, "shared.txt").writeText("draft folder") }
+            first.complete(Unit)
+            try {
+                h.await("the worker received the refusal") { h.gateway.workerToolResults.isNotEmpty() }
+                val refusal = h.gateway.workerToolResults.last()
+                assertTrue(refusal, refusal.contains("工作区「lab」文件夹里没有这个文件"))
+                assertFalse("the refusal must not expose an internal absolute path: $refusal", refusal.contains(lab.path))
+                assertFalse(h.resultRows().any { it.getString("content").contains(ReportDeliverables.HEADING) })
+                assertNull(h.runtime().store.tickets.get(ticket.id)?.ended)
+            } finally { release.complete(Unit) }
+        }
+    }
+
+    /** DV02: empty files, traversal and symlinks are refused; none of those declarations completes the ticket. */
+    @Test fun dv02EmptyTraversalAndSymlinkDeclarationsNeverCompleteTheTicket() {
+        val lab = folder.newFolder("dv02-bad-lab").canonicalFile
+        val outside = folder.newFile("dv02-outside.txt").apply { writeText("outside bytes") }
+        File(lab, "empty.txt").writeText("")
+        java.nio.file.Files.createSymbolicLink(File(lab, "link.txt").toPath(), outside.toPath())
+        fixture("dv02-bad", directories = listOf(AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            val (release, hook) = pauseAfterRound(4)
+            h.gateway.workerBeforeRound = hook
+            h.gateway.workerReportPlan = { round ->
+                when (round) {
+                    1 -> readyReport("空文件", "file" to "empty.txt")
+                    2 -> readyReport("越界路径", "file" to "../dv02-outside.txt")
+                    3 -> readyReport("符号链接", "file" to "link.txt")
+                    else -> JSONObject().put("state", "progress").put("summary", "仍在处理")
+                }
+            }
+            h.gateway.workerGate.countDown()
+            h.submit("交付一个文件")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            try {
+                h.await("three refusals") { h.gateway.workerToolResults.toSet().size >= 3 }
+                val refusals = h.gateway.workerToolResults.toSet()
+                assertTrue(refusals.toString(), refusals.any { it.contains("工作区「lab」文件夹里没有这个文件") || it.contains("文件是空的") })
+                assertTrue(refusals.toString(), refusals.any { it.contains("路径必须是工作区文件夹内的相对路径") })
+                assertTrue(refusals.toString(), refusals.any { it.contains("文件是空的") })
+                assertNull("no refused declaration may complete the ticket", h.runtime().store.tickets.get(ticket.id)?.ended)
+                assertFalse(h.resultRows().any { it.getString("content").contains(ReportDeliverables.HEADING) })
+            } finally { release.complete(Unit) }
+        }
+    }
+
+    /** DV04: a read-only primary refuses a file but accepts a draft attachment. */
+    @Test fun dv04ReadOnlyPrimaryRefusesAFileAndThenAcceptsDraftAttachment() {
+        val lab = folder.newFolder("dv04-lab").canonicalFile
+        File(lab, "result.txt").writeText("already in read-only workspace")
+        fixture("dv04-readonly", directories = listOf(
+            AgentDirectory(lab.path, WorkspacePermission.READ, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            val first = CompletableFuture<Unit>()
+            h.gateway.workerBeforeRound = { if (it == 1) first.get(15, TimeUnit.SECONDS) }
+            h.gateway.workerReportPlan = { round ->
+                when (round) {
+                    1 -> readyReport("声明主工作区的文件", "file" to "result.txt")
+                    else -> readyReport("改用草稿附件", "attachment" to "result.md")
+                }
+            }
+            h.gateway.workerGate.countDown()
+            h.submit("交付成果")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val draft = File(requireNotNull(ticket.execution).directory).apply { mkdirs() }
+            val draftBytes = "# draft attachment\n".toByteArray()
+            File(draft, "result.md").writeBytes(draftBytes)
+            first.complete(Unit)
+            h.await("worker result line") { h.resultRows().size == 1 }
+
+            val refusal = h.gateway.workerToolResults.first { it.contains("交付物") }
+            assertTrue(refusal, refusal.contains("工作区「lab」只读"))
+            assertTrue(refusal, refusal.contains("attachment"))
+            val storedTicket = requireNotNull(h.runtime().store.tickets.get(ticket.id))
+            assertEquals("completed", storedTicket.ended?.outcome)
+            val report = requireNotNull(latestReport(storedTicket))
+            val item = requireNotNull(h.runtime().store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray).getJSONObject(0)
+            assertEquals("attachment", item.getString("kind"))
+            assertEquals("result.md", item.getString("name"))
+            assertEquals(draftBytes.size.toLong(), item.getLong("size"))
+            assertEquals(sha256(draftBytes), item.getString("sha256"))
+            assertEquals("already in read-only workspace", File(lab, "result.txt").readText())
+            assertEquals(2, reportToolCalls(h, ticket.id))
+        }
+    }
+
+    /**
+     * TW11 and DV02: revoking the named workspace refuses the report instead of falling back to the draft.
+     */
+    @Test fun tw11RevokedWorkspaceRefusesTheReportInsteadOfFallingBackToTheDraft() {
+        val lab = folder.newFolder("dv02-revoked-lab").canonicalFile
+        File(lab, "shared.txt").writeText("primary bytes")
+        fixture("dv02-revoked", directories = listOf(
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            val first = CompletableFuture<Unit>()
+            val (release, hook) = pauseAfterRound(2)
+            h.gateway.workerBeforeRound = { round -> if (round == 1) first.get(15, TimeUnit.SECONDS) else hook(round) }
+            h.gateway.workerReport = readyReport("报告已经写好", "file" to "shared.txt")
+            h.gateway.workerGate.countDown()
+            h.submit("交付 shared.txt")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            val runtime = h.runtime()
+            val workerSession = workerSessionId(ticket.id)
+            h.await("worker started") { h.gateway.workerRounds.get() >= 1 }
+            File(requireNotNull(ticket.execution).directory).apply { mkdirs() }.let { File(it, "shared.txt").writeText("draft copy") }
+            h.settings = h.settings.copy(agentDirectories = emptyList())
+            first.complete(Unit)
+            try {
+                h.await("the revoked report does not complete") {
+                    h.gateway.workerToolResults.isNotEmpty() ||
+                        runtime.store.tickets.get(ticket.id)?.ended != null ||
+                        runtime.inbox.state(workerSession, "turn-status")?.contains("failed") == true ||
+                        !runtime.sessions.running(workerSession)
+                }
+                h.gateway.workerToolResults.firstOrNull { it.contains("交付物") }?.let { refusal ->
+                    assertTrue(refusal, refusal.contains("任务的工作区「lab」已不存在或未授权"))
+                    assertFalse(refusal, refusal.contains(lab.path))
+                }
+                assertFalse("a revoked workspace report may not complete",
+                    runtime.store.tickets.get(ticket.id)?.ended?.outcome == "completed")
+                assertTrue(h.resultRows().isEmpty())
+            } finally { release.complete(Unit) }
+        }
+    }
+
+    /**
+     * The report resolves the current mapping at verification time: an old-path declaration is refused,
+     * and a file in the newly mapped folder passes with the new bytes and digest.
+     */
+    @Test fun dv02ReboundWorkspaceUsesTheCurrentFolderAndNeverTheOldOne() {
+        val oldLab = folder.newFolder("dv02-old-lab").canonicalFile
+        val papers = folder.newFolder("dv02-papers-lab").canonicalFile
+        File(oldLab, "old-only.txt").writeText("old workspace")
+        File(oldLab, "shared.txt").writeText("old shared")
+        val newBytes = "new workspace shared\n".toByteArray()
+        File(papers, "shared.txt").writeBytes(newBytes)
+        fixture("dv02-rebind", directories = listOf(
+            AgentDirectory(oldLab.path, WorkspacePermission.WRITE, projectId = "lab"),
+            AgentDirectory(papers.path, WorkspacePermission.WRITE, projectId = "papers"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            val first = CompletableFuture<Unit>()
+            h.gateway.workerBeforeRound = { if (it == 1) first.get(15, TimeUnit.SECONDS) }
+            h.gateway.workerReportPlan = { round ->
+                when (round) {
+                    1 -> readyReport("旧目录里的文件", "file" to "old-only.txt")
+                    else -> readyReport("新目录里的文件", "file" to "shared.txt")
+                }
+            }
+            h.gateway.workerGate.countDown()
+            h.submit("交付文件")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("worker started") { h.gateway.workerRounds.get() >= 1 }
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("dispatch route saved") { h.masterToolResults().any { it.contains("\"decision\":\"accept\"") } }
+            val workspaces = TicketListStore(File(h.data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
+            h.await("ticket workspace recorded") { workspaces.read(ticket.id) == listOf("lab") }
+            workspaces.write(ticket.id, listOf("papers"))
+            assertEquals("sidecar write is readable", listOf("papers"), workspaces.read(ticket.id))
+            first.complete(Unit)
+            h.await("worker result line after the old-path refusal") {
+                h.gateway.workerToolResults.any { it.contains("交付物") } && h.resultRows().size == 1
+            }
+
+            val refusal = h.gateway.workerToolResults.first { it.contains("交付物") }
+
+            assertTrue(refusal, refusal.contains("工作区「papers」文件夹里没有这个文件"))
+            val storedTicket = requireNotNull(h.runtime().store.tickets.get(ticket.id))
+            assertEquals("completed", storedTicket.ended?.outcome)
+            val report = requireNotNull(latestReport(storedTicket))
+            val item = requireNotNull(h.runtime().store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray).getJSONObject(0)
+            assertEquals("shared.txt", item.getString("name"))
+            assertEquals(newBytes.size.toLong(), item.getLong("size"))
+            assertEquals(sha256(newBytes), item.getString("sha256"))
+            assertEquals("old shared", File(oldLab, "shared.txt").readText())
+            assertEquals(2, reportToolCalls(h, ticket.id))
+        }
+    }
+
+    /** A ticket naming a workspace that is no longer authorized refuses instead of checking the draft. */
+    @Test fun dv02AnUnavailableNamedWorkspaceRefusesWithoutCheckingTheDraft() {
+        val lab = folder.newFolder("dv02-unavailable-lab").canonicalFile
+        File(lab, "shared.txt").writeText("primary bytes")
+        fixture("dv02-unavailable", directories = listOf(
+            AgentDirectory(lab.path, WorkspacePermission.WRITE, projectId = "lab"))).use { h ->
+            h.gateway.acceptWorkspaces = listOf("lab")
+            val first = CompletableFuture<Unit>()
+            val (release, hook) = pauseAfterRound(2)
+            h.gateway.workerBeforeRound = { round -> if (round == 1) first.get(15, TimeUnit.SECONDS) else hook(round) }
+            h.gateway.workerReport = readyReport("报告已经写好", "file" to "shared.txt")
+            h.gateway.workerGate.countDown()
+            h.submit("交付 shared.txt")
+            h.await("one ticket") { h.tickets().size == 1 }
+            val ticket = h.tickets().single()
+            h.await("worker started") { h.gateway.workerRounds.get() >= 1 }
+            h.await("dispatch answer") { h.assistantRows().any { it.getString("content").contains("已派工") } }
+            h.await("dispatch route saved") { h.masterToolResults().any { it.contains("\"decision\":\"accept\"") } }
+            File(requireNotNull(ticket.execution).directory).apply { mkdirs() }.let { File(it, "shared.txt").writeText("draft copy") }
+            val workspaces = TicketListStore(File(h.data, "native-runtime/ticket-workspaces.json"), "ticket-workspaces.json")
+            h.await("ticket workspace recorded") { workspaces.read(ticket.id) == listOf("lab") }
+            workspaces.write(ticket.id, listOf("missing"))
+            first.complete(Unit)
+            try {
+                h.await("the worker received the refusal") { h.gateway.workerToolResults.isNotEmpty() }
+                val refusal = h.gateway.workerToolResults.last()
+                assertTrue(refusal, refusal.contains("任务的工作区「missing」已不存在或未授权"))
+                assertFalse(refusal, refusal.contains(lab.path))
+                assertNull(h.runtime().store.tickets.get(ticket.id)?.ended)
+                assertTrue(h.resultRows().isEmpty())
+            } finally { release.complete(Unit) }
         }
     }
 

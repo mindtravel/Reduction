@@ -64,10 +64,10 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         private val declaredActions = CardAction.declaredActions()
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
-            CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"help\":true} 看演示格式和挂载方法。", listOf(
+            CardReadTools.CARD_WRITING + "做卡内可播放、可编辑的演示卡（slides）时，用 {\"do\":{\"help\":true}} 看演示格式和挂载方法。", listOf(
             ToolParam("deliverable", "交付到任务指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
-            ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"blocks\":true} 读取组件的 ref 和 tag。用 {\"help\":true} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
+            ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"do\":{\"blocks\":true}} 读取组件的 ref 和 tag。用 {\"do\":{\"help\":true}} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
                 ToolParam("comment","写入新的批注正文；可用 quote 选中唯一段落，或用 pdf 与 page 标注附件原页",false),
                 ToolParam("quote","新增引用时传原文，并在 source 中提供完整 HTTPS 链接。配合 comment 时用它定位原文或记录 PDF 页摘录。",false),
                 ToolParam("pdf","本卡有多个 PDF 时，用附件名或编号指定要批注的版本",false),
@@ -148,7 +148,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         return buildString {
             appendLine(schema.description)
             if (schema.fields.any { it.name=="changes" }) {
-                appendLine("""表格：先读 {"blocks":true}，复制 tableRef、revision、cellRef 和完整 text。例 {"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"李","text":"王","revision":"…"}。批量使用 table.cells.replace + changes。合并例 {"action":"table.merge","revision":"…","tableRef":"…","selection":{"start":{"row":1,"column":1},"end":{"row":2,"column":2}}}；多个非空格需显式 text。覆盖坐标不能单独改字。遇到 version_conflict 或 old_mismatch 先重读，勿盲试。""")
+                appendLine("""表格：先读 {"do":{"blocks":true}}，复制 tableRef、revision、cellRef 和完整 text。例 {"do":{"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"李","text":"王","revision":"…"}}。批量使用 table.cells.replace + changes。合并例 {"do":{"action":"table.merge","revision":"…","tableRef":"…","selection":{"start":{"row":1,"column":1},"end":{"row":2,"column":2}}}}；多个非空格需显式 text。覆盖坐标不能单独改字。遇到 version_conflict 或 old_mismatch 先重读，勿盲试。""")
             }
             for (field in schema.fields) {
                 append("- ").append(field.name).append(' ').append(field.description)

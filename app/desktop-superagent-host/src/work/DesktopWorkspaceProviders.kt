@@ -179,10 +179,24 @@ internal fun ticketFileLayout(
     localPath: (String) -> File,
     draft: File,
 ): TicketWorkspaceLayout {
-    val mounts = settings().agentDirectories
-        .filter { it.projectId.isNotBlank() && it.path.isNotBlank() }
-        .map { WorkspaceShellMount(localPath(it.path).toPath(), it.access, it.protectGit, name = it.projectId) }
     val draftShell = ShellWorkspace(draft.toPath(), WorkspacePermission.WRITE)
-    return runCatching { ticketWorkspaceLayout(workspaces, mounts, draftShell) }
+    return runCatching { ticketWorkspaceLayout(workspaces, ticketWorkspaceMounts(settings(), localPath), draftShell) }
         .getOrElse { TicketWorkspaceLayout(draftShell, emptyList()) }
 }
+
+/** The ticket's current primary layout for checks that must fail instead of falling back to the draft. */
+internal fun ticketDeliveryLayout(
+    workspaces: List<String>,
+    settings: AppSettings,
+    localPath: (String) -> File,
+    draft: File,
+): TicketWorkspaceLayout = ticketWorkspaceLayout(
+    workspaces,
+    ticketWorkspaceMounts(settings, localPath),
+    ShellWorkspace(draft.toPath(), WorkspacePermission.WRITE),
+)
+
+private fun ticketWorkspaceMounts(settings: AppSettings, localPath: (String) -> File): List<WorkspaceShellMount> =
+    settings.agentDirectories
+        .filter { it.projectId.isNotBlank() && it.path.isNotBlank() }
+        .map { WorkspaceShellMount(localPath(it.path).toPath(), it.access, it.protectGit, name = it.projectId) }

@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentChild
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentExecutionDirectories
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShellJobs
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
+import com.mindtravel.reduction.app.desktopsuperagent.work.ticketDeliveryLayout
 
 
 import com.mindtravel.reduction.runtime.platform.executionFile
@@ -73,6 +74,7 @@ class DesktopSuperAgentWorkspaceHost(
         binding, storage.repository::current, storage.toolFactory, authority.grants, storage.originals, execution.protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, tools.orchestration, diagnostics.span,
         storage.cardId, storage.cardLibrary, authority.ticketGrant, ticketWorkspaces = authority.ticketWorkspaces,
+        deliveryLayout = { names, draft -> ticketDeliveryLayout(names, settings(), platform::localPath, draft) },
     )
     private val platform get() = execution.platform
     private val io get() = execution.io
