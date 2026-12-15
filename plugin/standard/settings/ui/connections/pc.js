@@ -12,8 +12,8 @@ const showConnection = deviceStatus(document.getElementById('settingsPc'));
 let pcRequestId = null;
 let fromSettings = false;
 let pairing = null;
-let pcStatusTimer = null;
 let librarySnapshot;
+let connectionSnapshot = {};
 if (!document.documentElement.classList.contains('desktop-client')) {
   androidInvitation(createWorkspaceClient(false).api);
 }
@@ -33,8 +33,9 @@ function readLibrary() {
   return librarySnapshot;
 }
 
-function renderConnection(detail, connection, library, status) {
+function renderConnection(detail, connection) {
   const transport = ui.setPcConnection(detail?.state ?? callBridge('pcState') ?? connection, detail);
+  connectionSnapshot = {detail, transport};
   const labels = {
     connected: '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
     'pairing-required': '请配对个人库', 'authorization-required': '请在电脑授权这台手机',
@@ -47,31 +48,52 @@ function renderConnection(detail, connection, library, status) {
     ' · ' + new Date(detail.checkedAt).toLocaleTimeString() : '';
   if (label) ui.setPcStatus(route + label + verified, transport === 'connected' ? 'ok' : undefined);
   showConnection(label || '查看连接');
-  const showProgress = !transport || !['disconnected','stopped'].includes(transport);
-  ui.setPcLibraryState(library && !showProgress ? 'waiting' : library, showProgress ? status : null);
   return transport;
 }
 
-export function refreshLibraryState(connection) {
-  const detail = readConnection();
-  const {library, status} = readLibrary();
-  return renderConnection(detail, connection, library, status);
+function renderLibrary(library, status, transport = connectionSnapshot.transport) {
+  const showProgress = !transport || !['disconnected','stopped'].includes(transport);
+  ui.setPcLibraryState(library && !showProgress ? 'waiting' : library, showProgress ? status : null);
 }
 
-function refreshConnectionState() {
+export function refreshLibraryState() {
+  const {library, status} = readLibrary();
+  renderLibrary(library, status);
+}
+
+export function refreshConnectionState(connection) {
   const detail = readConnection();
+  const transport = renderConnection(detail, connection);
   const snapshot = librarySnapshot ?? readLibrary();
-  renderConnection(detail, undefined, snapshot.library, snapshot.status);
+  renderLibrary(snapshot.library, snapshot.status, transport);
+  return transport;
+}
+
+export function refreshAll(connection) {
+  const detail = readConnection();
+  const transport = renderConnection(detail, connection);
+  const {library, status} = readLibrary();
+  renderLibrary(library, status, transport);
+  return transport;
 }
 
 if (!document.documentElement.classList.contains('desktop-client') && typeof window.Android?.pcConnectionStatus === 'function') {
   setInterval(() => { if (!document.hidden) refreshConnectionState(); }, 1000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) { ui.setPcConnection('checking'); refreshLibraryState(); }
+    if (!document.hidden) { ui.setPcConnection('checking'); refreshAll(); }
   });
 }
 
+let panelCheckGeneration = 0;
+let panelTimers = [];
+function cancelPanelChecks() {
+  panelCheckGeneration++;
+  for (const timer of panelTimers) clearTimeout(timer);
+  panelTimers = [];
+}
+
 export function openPc() {
+  cancelPanelChecks();
   fromSettings = !ui.els.settingsSheet.classList.contains('hidden');
   const close = ui.els.closePc;
   close.textContent = fromSettings ? '←' : '×';
@@ -84,15 +106,17 @@ export function openPc() {
   ui.openSheet(ui.els.pcSheet, ui.els.pcBackdrop);
   ui.els.pcSheet.scrollTop = 0;
   ui.els.pcSheet.dispatchEvent(new Event('reduction-pc-open'));
-  refreshLibraryState();
-  clearTimeout(pcStatusTimer);
-  const onOpen = pcRequestId;
+  refreshAll();
+  const generation = panelCheckGeneration;
   for (const delay of [1500, 4000, 8000]) {
-    setTimeout(() => { if (onOpen === pcRequestId) refreshLibraryState(); }, delay);
+    panelTimers.push(setTimeout(() => {
+      if (generation === panelCheckGeneration && !ui.els.pcSheet.classList.contains('hidden')) refreshAll();
+    }, delay));
   }
 }
 
 export function closePc() {
+  cancelPanelChecks();
   if (fromSettings) {
     fromSettings = false;
     // Keep the settings form intact when returning from SSH.

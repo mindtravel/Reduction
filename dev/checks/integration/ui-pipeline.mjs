@@ -115,6 +115,7 @@ const contractScripts = {
   'mika-settings': './application/plugin-tools/mika-settings-contract.mjs',
   'design': '../plugin/standard/ui/design-regression.mjs',
   'accessibility': '../plugin/standard/ui/accessibility-contract.mjs',
+  'computer-readiness': '../plugin/standard/ui/computer-readiness-contract.mjs',
   'card-pdf-reading': '../plugin/standard/ui/card-pdf-reading.mjs'
 };
 

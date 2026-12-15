@@ -24,6 +24,7 @@
     "test:ui:detection": "node --test integration/detection-checks.test.mjs",
     "test:frontend": "node integration/frontend-journey.mjs",
     "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
+    "test:computer-readiness": "node plugin/standard/ui/computer-readiness-contract.mjs",
     "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
     "test:pairing": "node integration/pairing/pairing-acceptance.mjs",
     "test:paired-relay": "node platform/android/paired-relay.mjs",

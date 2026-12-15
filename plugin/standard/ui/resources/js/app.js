@@ -193,7 +193,7 @@ window.Native = bindNativeEvents({
   },
 
   onPcConnection(state) {
-    const connection = pc.refreshLibraryState(state);
+    const connection = pc.refreshAll(state);
     if (document.documentElement.classList.contains('desktop-client') ||
         connection === lastPcWorkspaceConnection ||
         ['connecting', 'checking'].includes(connection)) return;
@@ -564,7 +564,7 @@ function init() {
 
   const pcConnection = callBridge('pcState');
   lastPcWorkspaceConnection = pcConnection;
-  pc.refreshLibraryState(pcConnection);
+  pc.refreshAll(pcConnection);
   ui.setUpdateState(callBridge('updateState'), callBridge('updateVersion'), 0);
 }
 
