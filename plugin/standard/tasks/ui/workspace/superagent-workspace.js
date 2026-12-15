@@ -1,7 +1,7 @@
 import { renderText } from './js/rendering/text.js';
 
 const labels = {
-  working:'已派任务', 'working/queued':'等待执行器', idle:'等待后续', interrupted:'执行器已中断',
+  working:'已分配', 'working/queued':'等待执行器', idle:'等待后续', interrupted:'执行器已中断',
   'person/review':'待查看', 'person/blocked':'需要补充', 'person/failed':'执行遇到问题',
   'person/answer':'等待答复', 'person/delivery':'输入尚未送达', ready:'已完成', completed:'已完成', merged:'已合并',
   dropped:'已结束', cancelled:'已停止', stopped:'已停止'

@@ -284,7 +284,7 @@ function roleStatus(panel) {
   try {resolution=modelResolution(role,draft);}catch{status.translate=true;status.textContent='暂时无法读取模型配置';return;}
   const remote=resolution.taskRole;
   if(!desktopFolders&&remote?.model){
-    paired.textContent=[role==='assistant'?'电脑派任务':'电脑执行',remote.model,
+    paired.textContent=[role==='assistant'?'电脑分配任务':'电脑执行',remote.model,
       remote.configured?capabilityText(remote.capabilities):'未配置'].filter(Boolean).join(' · ');
     paired.hidden=false;
   }
