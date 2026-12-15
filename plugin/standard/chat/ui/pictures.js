@@ -2,7 +2,7 @@ import { base64Of } from '../../core/pictures.js';
 import { state } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
 
-// Attachments stay in the composer until the host accepts the message.
+// Attachments belong to the message sent or to the next selection in the composer.
 
 const MOST = 4;
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -89,9 +89,18 @@ async function addBatch(files) {
   }
 }
 
-export function clear() {
+export function take() {
+  const taken = state.pictures;
   state.pictures = [];
   draw();
+  return taken;
+}
+
+export function restore(items) {
+  if (!Array.isArray(items) || !items.length || state.pictures.length) return false;
+  state.pictures = [...items];
+  draw();
+  return true;
 }
 
 function isMarkdown(file) {

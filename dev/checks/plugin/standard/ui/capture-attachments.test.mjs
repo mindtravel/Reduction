@@ -15,7 +15,7 @@ test('captured Page speech submits current image and Markdown attachments once a
   const original = [{name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID',url:'blob:fixture'}];
   const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{},messages:[]};
-  let accepted=false,cleared=0;
+  let accepted=false,taken=0;
   const calls=[];
   const ui={hideRecordingBar(){},clearVoicePartial(){},toast(){},
     appendMessage(role,content){const message={role,content};state.messages.push(message);return {message,bubble:{}};},
@@ -25,7 +25,10 @@ test('captured Page speech submits current image and Markdown attachments once a
     requestAnimationFrame:callback=>{callback(0);return 1;},
     setTimeout:callback=>{callback();return 0;},
     callBridgeAsync:(...args)=>{calls.push(args);return Promise.resolve(accepted);},
-    pictures:{clear(){cleared++;state.pictures=[];}}};
+    pictures:{
+      take(){taken++;const items=state.pictures;state.pictures=[];return items;},
+      restore(items){if(state.pictures.length)return false;state.pictures=[...items];return true;}
+    }};
   runInNewContext(await moduleSource('js/features/chat/chat.js',['sendText']),chatContext);
   const voiceContext={state,ui,chat:chatContext.api};
   runInNewContext(await moduleSource('js/features/voice/voice.js',['handleCaptureText']),voiceContext);
@@ -33,7 +36,7 @@ test('captured Page speech submits current image and Markdown attachments once a
   assert.equal(calls.length,0);
   voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
   await tick();
-  assert.equal(cleared,0);
+  assert.equal(taken,1);
   assert.equal(state.recId,'capture-id');
   assert.deepEqual(state.pictures,original);
   accepted=true;
@@ -46,7 +49,7 @@ test('captured Page speech submits current image and Markdown attachments once a
   assert.deepEqual(JSON.parse(calls[1][3]),[
     {name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID'}]);
-  assert.equal(cleared,1);
+  assert.equal(taken,2);
   assert.deepEqual(state.pictures,[]);
   assert.equal(state.recId,'');
 });

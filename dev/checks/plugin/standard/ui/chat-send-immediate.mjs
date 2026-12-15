@@ -335,13 +335,13 @@ try {
   await page.keyboard.sendCharacter('回执前写下的下一句');
   await waitDraft('回执前写下的下一句');
   assert.equal(await value(), '回执前写下的下一句', pending + ': the composer takes the next message before the receipt');
+  assert.equal(await disabled(), false, pending + ': typing the next message enables send before the receipt');
   observe('S04', 'Sending');
   const beforeReceipt = {box: await value(), draft: await draftText(), rows: await rows()};
   assert.deepEqual(beforeReceipt, {box: '回执前写下的下一句', draft: '回执前写下的下一句', rows: ['先看见我的消息']});
   await waitSubmissions(1);
   assert.deepEqual(await submissions(), [{kind: 'text', text: '先看见我的消息'}], pending + ': one submission');
   await assertOne('先看见我的消息');
-  assert.equal(await disabled(), false);
   scene.steps.push({step: 'drawn before onReplyBegin', rows: await rows()});
   await page.waitForSelector('.msg-row.user [data-received]');
   await page.evaluate(() => window.sendFixture.flush());
