@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {openPreview} from '../../../support/browser/browser-fixture.mjs';
+import {openPreview, previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 
 const [destination, negativeControl, ...extra] = process.argv.slice(2);
@@ -189,6 +189,104 @@ try {
   await page.waitForSelector('#settingsSheet', {hidden:true});
   await focus('Dismissal restores focus to the opener', 'settingsBtn');
   assert.deepEqual(page.previewErrors, [], 'Page or asset errors');
+  await finishScenario();
+  scenario('panel-focus');
+  const focusPage = await preview.newPage();
+  const desktop = await fs.readFile(new URL('../../../../app/desktop-host/resources/desktop.js', import.meta.url), 'utf8');
+  const desktopCss = await fs.readFile(new URL('../../../../app/desktop-host/resources/desktop.css', import.meta.url), 'utf8');
+  const furnitureFrom = desktop.indexOf('  const host = window.chrome && window.chrome.webview;');
+  const furnitureTo = desktop.indexOf('  // ── sound:', furnitureFrom);
+  assert(furnitureFrom > 0 && furnitureTo > furnitureFrom, 'desktop.js webview block moved');
+  const panelFragment = desktop.slice(furnitureFrom, furnitureTo);
+  assert(panelFragment.includes("host.postMessage('fullscreen')"), 'desktop.js fullscreen button changed');
+  await focusPage.setViewport({width:1080, height:780, deviceScaleFactor:1});
+  await focusPage.evaluateOnNewDocument(({settings, activity, fragment, css}) => {
+    if (window !== window.top) return;
+    window.Android = {
+      loadSettings:()=>JSON.stringify(settings), loadHistory:()=>'[]', listCards:()=>'[]',
+      agentActivity:()=>activity, chatPageState:()=>true, acknowledgeChatRender:()=>true,
+      recordChatDraft:()=>true, hasMicPermission:()=>true, voiceState:()=>'{"state":"IDLE"}',
+      pcState:()=>'disconnected', updateState:()=>'idle', updateVersion:()=>'',
+    };
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+      if (url.pathname === '/chief/voice-service-settings') return Promise.resolve(Response.json({ok:true,service:'separate',revision:1,doubaoVoice:'',doubaoCredentialSet:false}));
+      if (url.pathname === '/chief/directory') return Promise.resolve(Response.json({entries:[],total:0}));
+      return originalFetch(input, init);
+    };
+    const mock = new EventTarget();
+    window.__messages = [];
+    mock.postMessage = message => {
+      window.__messages.push(message);
+      if (message === 'fullscreen') {
+        const data = document.documentElement.classList.contains('panel-full') ? 'card' : 'full';
+        mock.dispatchEvent(new MessageEvent('message', {data}));
+      }
+    };
+    window.chrome ??= {};
+    Object.defineProperty(window.chrome, 'webview', {value:mock, configurable:true});
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState !== 'interactive') return;
+      document.documentElement.classList.add('desktop-client');
+      const map = document.createElement('script');
+      map.type = 'importmap';
+      map.textContent = JSON.stringify({imports:{'./gaze/panel.js':'data:text/javascript,export%20function%20bindPanelGaze()%7B%7D'}});
+      document.head.append(map);
+      const style = document.createElement('style'); style.textContent = css; document.head.append(style);
+      const script = document.createElement('script'); script.textContent = '(() => {\n' + fragment + '\n})();'; document.head.append(script);
+    });
+  }, {settings:previewSettings(), activity:previewTaskActivity(), fragment:panelFragment, css:desktopCss});
+  await focusPage.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
+  await focusPage.waitForSelector('#splash', {hidden:true, timeout:8000});
+  if (!await focusPage.$eval('#textInput', el => el.checkVisibility())) await focusPage.click('#micBtn');
+  await focusPage.waitForSelector('#textInput', {visible:true, timeout:3000});
+  await focusPage.click('#textInput');
+  await new Promise(done => setTimeout(done, 200));
+  await focusPage.waitForSelector('.window-full', {visible:true, timeout:3000});
+  const panelState = () => focusPage.evaluate(async () => {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return {
+      focus: document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName,
+      full: document.documentElement.classList.contains('panel-full'),
+      posts: window.__messages.filter(message => message === 'fullscreen').length,
+      text: document.getElementById('textInput').value,
+    };
+  });
+  assert.equal((await panelState()).focus, 'textInput', 'Composer starts focused before the fullscreen click');
+  await focusPage.click('.window-full');
+  let panel = await panelState();
+  assert.equal(panel.full, true, 'Mouse click enters fullscreen');
+  assert.equal(panel.focus, 'textInput', 'Mouse fullscreen click returns focus to the original editor');
+  assert.equal(panel.posts, 1, 'One fullscreen request after mouse click');
+  await focusPage.keyboard.press('Space');
+  panel = await panelState();
+  assert.equal(panel.full, true, 'Space in the restored editor does not toggle fullscreen');
+  assert.equal(panel.posts, 1, 'Space in the restored editor does not post fullscreen again');
+  assert(panel.text.endsWith(' '), 'Space still types in the restored editor');
+  await focusPage.evaluate(() => document.activeElement?.blur());
+  await focusPage.click('.window-full');
+  panel = await panelState();
+  assert.equal(panel.full, false, 'Second mouse click returns to card size');
+  assert.equal(panel.posts, 2, 'Second mouse click posts once');
+  assert.equal(panel.focus, 'app', 'Mouse fullscreen click without an editor focuses the panel region');
+  await focusPage.keyboard.press('Space');
+  panel = await panelState();
+  assert.equal(panel.posts, 2, 'Space on the panel does not toggle fullscreen');
+  assert.equal(panel.full, false, 'Space on the panel keeps card size');
+  await focusPage.focus('.window-full');
+  await focusPage.keyboard.press('Space');
+  panel = await panelState();
+  assert.equal(panel.posts, 3, 'Tab-selected button still activates with Space');
+  assert.equal(panel.full, true, 'Keyboard Space enters fullscreen');
+  assert.equal(panel.focus, 'icon-btn window-full', 'Keyboard activation keeps focus on the button');
+  await focusPage.keyboard.press('Enter');
+  panel = await panelState();
+  assert.equal(panel.posts, 4, 'Tab-selected button still activates with Enter');
+  assert.equal(panel.full, false, 'Keyboard Enter leaves fullscreen');
+  assert.equal(panel.focus, 'icon-btn window-full', 'Keyboard Enter keeps focus on the button');
+  assert.deepEqual(focusPage.previewErrors, [], 'Panel focus fixture page errors');
+  current.focus.push({label:'mouse fullscreen restores editor or panel; keyboard activation retained', focus:panel.focus});
   await finishScenario();
   report.status = report.scenarios.some(s => s.status === 'failed') ? 'failed' : 'passed';
 } catch (error) {

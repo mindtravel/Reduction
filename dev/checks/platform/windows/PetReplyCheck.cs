@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Globalization;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
@@ -13,6 +14,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -269,6 +271,8 @@ class PetReplyCheck {
     var assembly = Assembly.LoadFrom(binary);
     VerifyGlobalKeys(assembly.GetType("GlobalKeyLease", true));
     VerifyVoiceKeys(assembly.GetType("Keys", true));
+    await VerifyKeyLifecycle(assembly);
+    await VerifyPetPoll(assembly);
     var type = assembly.GetType("ReplyBox", true);
     VerifyGeometry(type);
     var profile = Path.Combine(Path.GetTempPath(), "reduction-reply-" + Guid.NewGuid());
@@ -798,22 +802,266 @@ class PetReplyCheck {
     return request.ToString();
   }
 
+  const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+  static void PumpUi() { Dispatcher.CurrentDispatcher.Invoke(new Action(delegate { }), DispatcherPriority.ApplicationIdle); }
+  static string DefaultKeys(Type keys) { return (string)keys.GetField("Default").GetRawConstantValue(); }
+  static object ParseKeys(Type keys, string text, List<string> wrong) {
+    return keys.GetMethod("Parse").Invoke(null, new object[] { text, wrong });
+  }
+
   static void VerifyVoiceKeys(Type keys) {
     var errors = new List<string>();
-    var bindings = (System.Collections.IEnumerable)keys.GetMethod("Parse").Invoke(null,
-        new object[] { keys.GetField("Default").GetRawConstantValue(), errors });
-    var actions = new Dictionary<string, int>();
+    var defaultText = DefaultKeys(keys);
+    var bindings = (System.Collections.IEnumerable)ParseKeys(keys, defaultText, errors);
+    var actionsBySpace = new Dictionary<string, int>();
     foreach (object binding in bindings) {
       var t = binding.GetType();
       if ((int)t.GetField("Key").GetValue(binding) != 32) continue;
       var action = (string)t.GetField("Action").GetValue(binding);
-      if ((bool)t.GetField("Hold").GetValue(binding) != (action != "panel"))
+      if ((bool)t.GetField("Hold").GetValue(binding) != true)
         throw new Exception("Unexpected hold mode for " + action);
-      actions.Add(action, (int)t.GetField("Mods").GetValue(binding));
+      actionsBySpace.Add(action, (int)t.GetField("Mods").GetValue(binding));
     }
-    if (errors.Count != 0 || actions.Count != 3 || actions["talk"] != 1 || actions["dictate"] != 5 || actions["panel"] != 3)
-      throw new Exception("Invalid default Space shortcuts");
-    Console.WriteLine("PASS talk, dictate and panel shortcuts");
+    if (errors.Count != 0 || actionsBySpace.Count != 2 || actionsBySpace["talk"] != 1 || actionsBySpace["dictate"] != 5)
+      throw new Exception("Default must bind only Ctrl+Space and Ctrl+Shift+Space");
+    var declared = (System.Collections.IDictionary)keys.GetField("Actions", BindingFlags.Public | BindingFlags.Static).GetValue(null);
+    if (declared.Contains("panel") || declared.Contains("quiet"))
+      throw new Exception("panel and quiet must not be global key actions");
+    var oldErrors = new List<string>();
+    var oldConfig = "talk = Ctrl+Space\ndictate = Ctrl+Shift+Space\npanel = Ctrl+Alt+Space\nfull = F11\nclose = Esc\nquiet =\nannotate =\npoint =\n";
+    var oldBindings = (System.Collections.IEnumerable)ParseKeys(keys, oldConfig, oldErrors);
+    int count = 0; bool oldPanelSpace = false;
+    foreach (object binding in oldBindings) {
+      var t = binding.GetType();
+      string action = (string)t.GetField("Action").GetValue(binding);
+      if (action == "panel" || action == "quiet") throw new Exception("Obsolete action became active: " + action);
+      if ((int)t.GetField("Key").GetValue(binding) == 32 && (int)t.GetField("Mods").GetValue(binding) == 3) oldPanelSpace = true;
+      count++;
+    }
+    if (oldErrors.Count != 0 || count != 4 || oldPanelSpace)
+      throw new Exception("Old panel/quiet lines must be ignored silently without errors");
+    Console.WriteLine("PASS default binds only talk and dictate; old panel/quiet config is ignored without errors");
+
+    object test = Activator.CreateInstance(keys);
+    var field = delegate(string name) { return keys.GetField(name, Any); };
+    var setBindings = new Action<string>(delegate(string text) {
+      var wrong = new List<string>();
+      keys.GetField("Bindings", Any).SetValue(test, ParseKeys(keys, text, wrong));
+      if (wrong.Count != 0) throw new Exception("Unexpected parse error: " + string.Join("; ", wrong.ToArray()));
+    });
+    int[] counts = new int[3];
+    keys.GetField("Held", Any).SetValue(test, new Action<string>(delegate(string action) { Interlocked.Increment(ref counts[0]); }));
+    keys.GetField("LetGo", Any).SetValue(test, new Action(delegate { Interlocked.Increment(ref counts[1]); }));
+    keys.GetField("Pressed", Any).SetValue(test, new Action<string>(delegate(string action) { Interlocked.Increment(ref counts[2]); }));
+    keys.GetField("HoldsEnabled", Any).SetValue(test, true);
+    keys.GetField("Applies", Any).SetValue(test, new Func<string, bool>(delegate(string action) { return true; }));
+    var dispatchMethod = keys.GetMethod("Dispatch", Any);
+    if (dispatchMethod == null) throw new Exception("Keys must expose a hook-free event path for ordered dispatch");
+    var dispatch = new Func<bool, int, int, bool>(delegate(bool down, int key, int mods) {
+      return (bool)dispatchMethod.Invoke(test, new object[] { down, key, mods });
+    });
+
+    setBindings(defaultText);
+    if (dispatch(true, 0x20, 0) || dispatch(false, 0x20, 0)) throw new Exception("Plain Space must pass through");
+    PumpUi();
+    if (counts[0] != 0 || counts[1] != 0) throw new Exception("Plain Space started an action");
+
+    dispatch(true, 0x20, 0); dispatch(true, 0x11, 1); dispatch(false, 0x11, 0); dispatch(false, 0x20, 0); PumpUi();
+    if (counts[0] != 0) throw new Exception("Space before Ctrl must not be taken over");
+
+    setBindings("annotate = Space\n");
+    if (dispatch(true, 0x20, 0) || dispatch(false, 0x20, 0)) throw new Exception("Custom binding took bare Space");
+    PumpUi();
+    if (counts[2] != 0) throw new Exception("Custom binding performed its action on bare Space");
+
+    setBindings(defaultText);
+    counts[0] = counts[1] = counts[2] = 0;
+    var clock = Stopwatch.StartNew();
+    if (!dispatch(true, 0x20, 1)) throw new Exception("Ctrl+Space was not swallowed");
+    PumpUi();
+    if (counts[0] != 1 || clock.ElapsedMilliseconds >= 300)
+      throw new Exception("Matched hold must start immediately without the 350 ms wait");
+    if (!dispatch(true, 0x20, 1)) throw new Exception("Auto-repeat was not swallowed");
+    PumpUi();
+    if (counts[0] != 1) throw new Exception("Auto-repeat restarted the same hold");
+    if (!dispatch(false, 0x20, 1)) throw new Exception("Matching release was not swallowed");
+    PumpUi();
+    if (counts[1] != 1) throw new Exception("Matching release did not finish the hold");
+    if (dispatch(false, 0x20, 1)) throw new Exception("Duplicate release was swallowed again");
+
+    counts[0] = counts[1] = counts[2] = 0;
+    if (!dispatch(true, 0x20, 1)) throw new Exception("Ctrl+Space was not swallowed");
+    PumpUi();
+    if (dispatch(false, 0x11, 0)) throw new Exception("Releasing Ctrl must pass through");
+    if (!dispatch(true, 0x20, 0)) throw new Exception("Repeat while Ctrl is up was not held as the same action");
+    PumpUi();
+    if (counts[0] != 1) throw new Exception("Releasing Ctrl restarted or switched the action");
+    if (!dispatch(false, 0x20, 0)) throw new Exception("Space release after Ctrl was not swallowed");
+    PumpUi();
+    if (counts[1] != 1) throw new Exception("Space release after Ctrl did not finish the original action");
+
+    counts[0] = counts[1] = counts[2] = 0;
+    if (!dispatch(true, 0x7A, 0)) throw new Exception("F11 was not swallowed");
+    if (!dispatch(true, 0x7A, 0)) throw new Exception("Held F11 repeat was not swallowed");
+    PumpUi();
+    if (counts[2] != 1) throw new Exception("F11 press did not fire exactly once");
+    dispatch(false, 0x7A, 0); PumpUi();
+    if (counts[2] != 1) throw new Exception("F11 release fired again");
+    keys.GetField("Applies", Any).SetValue(test, new Func<string, bool>(delegate(string action) { return action != "full"; }));
+    counts[2] = 0;
+    if (dispatch(true, 0x7A, 0) || dispatch(false, 0x7A, 0)) throw new Exception("Inapplicable key was swallowed");
+    PumpUi();
+    if (counts[2] != 0) throw new Exception("Inapplicable key fired its action");
+    keys.GetField("Applies", Any).SetValue(test, new Func<string, bool>(delegate(string action) { return true; }));
+
+    setBindings(defaultText);
+    counts[0] = counts[1] = 0;
+    Exception background = null;
+    var stall = new Thread(delegate() {
+      try { dispatch(true, 0x20, 1); Thread.Sleep(30); dispatch(false, 0x20, 1); } catch (Exception error) { background = error; }
+    });
+    stall.Start(); Thread.Sleep(160); stall.Join(2000); if (background != null) throw background;
+    PumpUi(); PumpUi();
+    if (counts[0] != 0 || counts[1] != 0)
+      throw new Exception("A press already released during a UI stall must be discarded, not started late");
+    counts[0] = counts[1] = 0;
+    if (!dispatch(true, 0x20, 1)) throw new Exception("Ctrl+Space was not swallowed before stall test");
+    PumpUi();
+    if (counts[0] != 1) throw new Exception("Ctrl+Space did not start before release stall");
+    background = null;
+    stall = new Thread(delegate() {
+      try { Thread.Sleep(10); dispatch(false, 0x20, 1); } catch (Exception error) { background = error; }
+    });
+    stall.Start(); Thread.Sleep(120); stall.Join(2000); if (background != null) throw background;
+    PumpUi();
+    if (counts[1] != 1) throw new Exception("A release during a UI stall was lost after the hold had started");
+
+    int installs = 0, uninstalls = 0, installThread = 0;
+    int uiThread = Thread.CurrentThread.ManagedThreadId;
+    keys.GetField("Install", Any).SetValue(test, new Func<IntPtr>(delegate {
+      Interlocked.Increment(ref installs); installThread = Thread.CurrentThread.ManagedThreadId; return (IntPtr)1;
+    }));
+    keys.GetField("Uninstall", Any).SetValue(test, new Action<IntPtr>(delegate(IntPtr hook) { Interlocked.Increment(ref uninstalls); }));
+    if (!(bool)keys.GetMethod("Start").Invoke(test, null)) throw new Exception("Listener did not start");
+    if (installs != 1 || installThread == uiThread)
+      throw new Exception("Listener must register once on its own message-loop thread");
+    if (!(bool)keys.GetMethod("Start").Invoke(test, null) || installs != 1)
+      throw new Exception("Starting an active listener registered it twice");
+    keys.GetMethod("Stop").Invoke(test, null);
+    if (uninstalls != 1) throw new Exception("Stopping the listener did not unregister it");
+    if (!(bool)keys.GetMethod("Start").Invoke(test, null) || installs != 2)
+      throw new Exception("Recovery after cleanup did not register a fresh listener once");
+    keys.GetMethod("Stop").Invoke(test, null);
+    if (uninstalls != 2) throw new Exception("Second cleanup did not unregister the listener");
+    Console.WriteLine("PASS exact matching, immediate dispatch, ordered UI-stall handling and one-time listener registration/cleanup");
+  }
+
+  static async Task VerifyKeyLifecycle(Assembly assembly) {
+    var petType = assembly.GetType("Pet", true);
+    var keysType = assembly.GetType("Keys", true);
+    var leaseType = assembly.GetType("GlobalKeyLease", true);
+    var pet = Activator.CreateInstance(petType);
+    var keys = Activator.CreateInstance(keysType);
+    int installs = 0, uninstalls = 0;
+    keysType.GetField("Install", Any).SetValue(keys, new Func<IntPtr>(delegate { Interlocked.Increment(ref installs); return (IntPtr)1; }));
+    keysType.GetField("Uninstall", Any).SetValue(keys, new Action<IntPtr>(delegate(IntPtr hook) { Interlocked.Increment(ref uninstalls); }));
+    var errors = new List<string>();
+    keysType.GetField("Bindings", Any).SetValue(keys, ParseKeys(keysType, DefaultKeys(keysType), errors));
+    string leaseName = "Local\\ReductionKeyLifecycle-" + Guid.NewGuid();
+    object lease = Activator.CreateInstance(leaseType, new object[] { leaseName });
+    petType.GetField("keys", Fields).SetValue(pet, keys);
+    petType.GetField("globalKeys", Fields).SetValue(pet, lease);
+    petType.GetField("lifetime", Fields).SetValue(pet, Enum.Parse(assembly.GetType("PetLifetime", true), "Running"));
+    petType.GetField("hiddenToTray", Fields).SetValue(pet, false);
+    petType.GetField("capture", Fields).SetValue(pet, null);
+    var register = petType.GetMethod("RegisterGlobalKeys", Fields);
+    var unregister = petType.GetMethod("UnregisterGlobalKeys", Fields);
+    if (register == null || unregister == null)
+      throw new Exception("Pet must register and unregister global keys at lifecycle boundaries, not on /pet replies");
+    register.Invoke(pet, new object[] { "startup" });
+    if (installs != 1) throw new Exception("Startup did not register the listener once");
+    register.Invoke(pet, new object[] { "restore" });
+    if (installs != 1) throw new Exception("Restore while already registered registered the listener again");
+    unregister.Invoke(pet, new object[] { "hide" });
+    if (uninstalls != 1) throw new Exception("Hiding did not unregister the listener");
+    using (var competitor = (IDisposable)Activator.CreateInstance(leaseType, new object[] { leaseName })) {
+      if (!(bool)leaseType.GetMethod("Acquire").Invoke(competitor, null))
+        throw new Exception("Hiding did not release the global key lease");
+    }
+    register.Invoke(pet, new object[] { "restore" });
+    if (installs != 2) throw new Exception("Restoring after cleanup did not register a fresh listener once");
+    petType.GetMethod("Heard", Fields).Invoke(pet, new object[] { null });
+    if (installs != 2 || uninstalls != 1)
+      throw new Exception("An ordinary /pet reply changed the listener registration");
+    unregister.Invoke(pet, new object[] { "quit" });
+    if (uninstalls != 2) throw new Exception("Quitting did not unregister the listener");
+    Console.WriteLine("PASS listener registration follows startup/hide/restore/quit, re-registers once after cleanup, and ignores ordinary /pet replies");
+  }
+
+  static async Task VerifyPetPoll(Assembly assembly) {
+    var petType = assembly.GetType("Pet", true);
+    var pet = Activator.CreateInstance(petType);
+    var window = new Window { Left = -10000, Top = -10000, Width = 80, Height = 80, ShowInTaskbar = false, ShowActivated = false };
+    KeepOffscreen(window);
+    var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    int requests = 0;
+    TcpClient first = null, second = null;
+    string firstPath = null, secondPath = null;
+    var firstArrived = new TaskCompletionSource<bool>();
+    var secondArrived = new TaskCompletionSource<bool>();
+    var server = Task.Run(async delegate {
+      try {
+        first = await listener.AcceptTcpClientAsync();
+        firstPath = (await ReadRequest(first.GetStream())).Split(' ')[1];
+        Interlocked.Increment(ref requests); firstArrived.TrySetResult(true);
+        second = await listener.AcceptTcpClientAsync();
+        secondPath = (await ReadRequest(second.GetStream())).Split(' ')[1];
+        Interlocked.Increment(ref requests); secondArrived.TrySetResult(true);
+      } catch { firstArrived.TrySetResult(true); secondArrived.TrySetResult(true); }
+    });
+    try {
+      window.Show();
+      petType.GetField("window", Fields).SetValue(pet, window);
+      petType.GetField("pet", Fields).SetValue(pet, new Canvas { Visibility = Visibility.Visible });
+      petType.GetField("lifetime", Fields).SetValue(pet, Enum.Parse(assembly.GetType("PetLifetime", true), "Running"));
+      petType.GetField("api", Fields).SetValue(pet, "http://127.0.0.1:" + port);
+      petType.GetField("lineId", Fields).SetValue(pet, 1L);
+      petType.GetField("hiddenToTray", Fields).SetValue(pet, false);
+      petType.GetField("capture", Fields).SetValue(pet, null);
+      petType.GetField("browserLinks", Fields).SetValue(pet, FormatterServices.GetUninitializedObject(assembly.GetType("PetBrowserLinks", true)));
+      var poll = petType.GetMethod("PollPet", Fields);
+      if (poll == null) throw new Exception("Pet must keep one explicit /pet query path");
+      poll.Invoke(pet, null);
+      await WaitFor(() => Task.FromResult(firstArrived.Task.IsCompleted), "First /pet query did not arrive");
+      poll.Invoke(pet, null);
+      await Task.Delay(200);
+      if (requests != 1) throw new Exception("A second /pet query was left in flight");
+      if (firstPath != "/pet") throw new Exception("Ordinary poll asked the wrong path: " + firstPath);
+      petType.GetMethod("CancelPetWait", Fields).Invoke(pet, null);
+      poll.Invoke(pet, null);
+      await WaitFor(() => Task.FromResult(secondArrived.Task.IsCompleted), "Query after cancelling the old one did not arrive");
+      if (secondPath != "/pet") throw new Exception("New poll asked the wrong path: " + secondPath);
+      var secondStream = second.GetStream();
+      var good = Encoding.UTF8.GetBytes("{\"state\":\"idle\",\"lineId\":5,\"line\":\"\",\"kind\":\"say\"}");
+      var goodHead = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + good.Length + "\r\nConnection: close\r\n\r\n");
+      await secondStream.WriteAsync(goodHead, 0, goodHead.Length); await secondStream.WriteAsync(good, 0, good.Length); await secondStream.FlushAsync();
+      await WaitFor(() => Task.FromResult(Object.Equals(petType.GetField("state", Fields).GetValue(pet), "idle")), "New /pet reply did not update state");
+      var firstStream = first.GetStream();
+      var bad = Encoding.ASCII.GetBytes("HTTP/1.1 500 Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+      await firstStream.WriteAsync(bad, 0, bad.Length); await firstStream.FlushAsync();
+      await Task.Delay(350);
+      if (!Object.Equals(petType.GetField("state", Fields).GetValue(pet), "idle") ||
+          Convert.ToInt64(petType.GetField("lineId", Fields).GetValue(pet)) != 5)
+        throw new Exception("A stale /pet reply overwrote the newer state");
+      petType.GetMethod("CancelPetWait", Fields).Invoke(pet, null);
+      Console.WriteLine("PASS only one /pet query stays in flight and a stale reply cannot overwrite the newer state");
+    } finally {
+      try { if (first != null) first.Close(); } catch { }
+      try { if (second != null) second.Close(); } catch { }
+      listener.Stop(); await Task.WhenAny(server, Task.Delay(2000)); window.Close();
+    }
   }
 
   static void VerifyGlobalKeys(Type type) {
