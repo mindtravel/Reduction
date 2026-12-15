@@ -317,23 +317,281 @@ try {
     return results;
   });
 
+  const enterCard = async page => {
+    await page.waitForSelector('#splash', {state: 'hidden', timeout: 15000});
+    await page.evaluate(async () => {
+      document.getElementById('tabCards').click();
+      const cards = await import('/js/features/cards/cards.js');
+      cards.openDocument({kind: 'card', name: 'card-main'});
+      cards.editCard();
+    });
+    await page.waitForFunction(() => !document.getElementById('cardEditor').classList.contains('hidden'));
+  };
+
+  const reopenedCases = [];
+  const reopenTraces = [];
+  for (const tag of ['figure', 'aside']) {
+    const page = await preview.newPage();
+    await page.setViewportSize({width: 1120, height: 900});
+    const doc = extra => '<!doctype html><html><body><p>baseline</p>' + extra + '</body></html>';
+    const block = text => '<' + tag + '><p>' + text + '</p></' + tag + '>';
+    const draftText = doc(''), initialText = doc(block('A')), latestText = doc(block('A') + block('B'));
+    await page.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+      '主卡': {id: 'card-main', purpose: '', text: initialText},
+    }, host: {}});
+    await page.addInitScript(installPreviewCardWrites);
+    await page.addInitScript(installTaskPreviewFixture);
+    await page.addInitScript(() => {
+      const rawSubmit = window.Android.submitCardWrite;
+      window.Android.submitCardWrite = raw => {
+        const reply = rawSubmit(raw);
+        const log = JSON.parse(sessionStorage.getItem('fixture.cardWrites') || '[]');
+        log.push(JSON.parse(reply).status);
+        sessionStorage.setItem('fixture.cardWrites', JSON.stringify(log));
+        return reply;
+      };
+    });
+    const read = () => page.evaluate(() => {
+      const stored = JSON.parse(localStorage.getItem('reduction.card.draft.id:card-main') || 'null');
+      const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+      const labels = [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent);
+      const screen = document.getElementById('cardText').value;
+      const state = ['看分歧', '用我的', '用卡库里的'].every(label => labels.includes(label)) ? 'Rejected'
+        : screen === snapshot.content ? 'Clean' : 'Dirty';
+      return {state, labels, writes: JSON.parse(sessionStorage.getItem('fixture.cardWrites') || '[]'),
+        draft: stored?.text ?? null, rejected: stored?.rejected ?? null,
+        screen, library: snapshot.content, revision: snapshot.revision};
+    });
+    const trace = [];
+    const note = (event, state) => trace.push({event, state});
+    const click = label => page.evaluate(text => {
+      const button = [...document.querySelectorAll('#cardSaveState button')].find(item => item.textContent === text);
+      if (!button) throw Error('missing button: ' + text + ' (have ' +
+        [...document.querySelectorAll('#cardSaveState button')].map(item => item.textContent).join(',') + ')');
+      button.click();
+    }, label);
+
+    await page.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+    await enterCard(page);
+    await page.evaluate(value => {
+      const input = document.getElementById('cardText');
+      input.value = value;
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+    }, draftText);
+    note('CS01', (await read()).state);
+    await page.evaluate(value => {
+      // A second writer updates the same card during the 700 ms autosave window.
+      const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+      const reply = JSON.parse(window.Android.submitCardWrite(JSON.stringify({
+        operationId: crypto.randomUUID(), scope: snapshot.scope, revision: snapshot.revision,
+        cardId: snapshot.cardId, action: 'save', content: value})));
+      if (reply.status !== 'saved') throw Error('Other writer failed: ' + reply.status);
+      window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: reply.revision}));
+    }, latestText);
+    await page.waitForFunction(() => document.getElementById('cardSaveState').textContent.includes('这张卡在别处被改过'),
+      null, {timeout: 5000});
+    note('CS05', (await read()).state);
+    await page.waitForFunction(() => document.querySelectorAll('#cardSaveState button').length === 3,
+      null, {timeout: 5000});
+    const before = await read();
+    note('CS06', before.state);
+    const labels = ['看分歧', '用我的', '用卡库里的'].sort();
+    assert.equal(before.state, 'Rejected');
+    assert.deepEqual(before.writes, ['saved', 'version_conflict']);
+    assert.equal(before.rejected, 'version_conflict');
+    assert.equal(before.draft, draftText);
+    assert.equal(before.screen, draftText);
+    assert.equal(before.library, latestText);
+    assert.deepEqual(before.labels.slice().sort(), labels);
+
+    for (let round = 0; round < 2; round++) {
+      await page.reload();
+      await enterCard(page);
+      await page.waitForTimeout(900);
+      const after = await read();
+      note('CS10', after.state);
+      assert.equal(after.state, 'Rejected', tag + ' reopen round ' + round + ': ' + JSON.stringify(after));
+      assert.equal(after.draft, draftText, tag + ' reopen lost draft');
+      assert.equal(after.screen, draftText, tag + ' reopen lost screen deletion');
+      assert.equal(after.library, latestText, tag + ' reopen changed library');
+      assert.equal(after.revision, before.revision, tag + ' reopen changed library revision');
+      assert.equal(after.rejected, 'version_conflict');
+      assert.deepEqual(after.labels.slice().sort(), labels, tag + ' reopen lost choices');
+      assert.deepEqual(after.writes, before.writes, tag + ' reopen wrote to library');
+    }
+
+    await click('看分歧');
+    await page.waitForFunction(() => document.querySelector('dialog[open]'), null, {timeout: 5000});
+    const compared = await page.evaluate(() => document.querySelector('dialog[open]').textContent);
+    assert(compared.includes(draftText) && compared.includes(latestText), 'compare dialog missed a side');
+    await page.evaluate(() => document.querySelector('dialog[open] button').click());
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+    const afterCompare = await read();
+    note('CS07', afterCompare.state);
+    assert.equal(afterCompare.state, 'Rejected');
+    assert.equal(afterCompare.draft, draftText);
+    assert.equal(afterCompare.screen, draftText);
+    assert.deepEqual(afterCompare.labels.slice().sort(), labels);
+
+    if (tag === 'figure') {
+      const writesBefore = afterCompare.writes.length;
+      await click('用卡库里的');
+      await page.waitForFunction(value => document.getElementById('cardText').value === value, latestText);
+      const usedLibrary = await read();
+      note('CS08', usedLibrary.state);
+      assert.equal(usedLibrary.state, 'Clean');
+      assert.equal(usedLibrary.screen, latestText);
+      assert.equal(usedLibrary.library, latestText);
+      assert.equal(usedLibrary.revision, before.revision);
+      assert.equal(usedLibrary.draft, null);
+      assert.equal(usedLibrary.writes.length, writesBefore);
+      await page.evaluate(() => document.getElementById('cardEditor').dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'z', ctrlKey: true, bubbles: true, cancelable: true})));
+      await page.waitForFunction(value => document.getElementById('cardText').value === value &&
+        JSON.parse(window.Android.cardEditorSnapshot('card-main')).content === value, draftText, {timeout: 5000});
+      const undone = await read();
+      assert.equal(undone.state, 'Clean');
+      assert.equal(undone.screen, draftText);
+      assert.equal(undone.library, draftText);
+      assert.equal(undone.draft, null);
+      assert.equal(undone.writes.at(-1), 'saved');
+    } else {
+      const peerText = doc(block('A') + block('B') + '<p>C</p>');
+      await page.evaluate(peer => {
+        const submit = window.Android.submitCardWrite;
+        window.__peerUpdated = false;
+        window.Android.submitCardWrite = raw => {
+          const request = JSON.parse(raw);
+          if (request.action === 'save' && !window.__peerUpdated) {
+            window.__peerUpdated = true;
+            const snapshot = JSON.parse(window.Android.cardEditorSnapshot('card-main'));
+            const reply = JSON.parse(submit(JSON.stringify({operationId: crypto.randomUUID(),
+              scope: snapshot.scope, revision: snapshot.revision, cardId: snapshot.cardId,
+              action: 'save', content: peer})));
+            if (reply.status !== 'saved') throw Error('Peer update failed: ' + reply.status);
+            window.Native.onCardsChanged(JSON.stringify({[snapshot.cardId]: reply.revision}));
+          }
+          return submit(raw);
+        };
+      }, peerText);
+      const writesBefore = afterCompare.writes.length;
+      await click('用我的');
+      await page.waitForFunction(count =>
+        JSON.parse(sessionStorage.getItem('fixture.cardWrites') || '[]').length >= count,
+      writesBefore + 2, {timeout: 5000});
+      const conflicted = await read();
+      assert.equal(conflicted.state, 'Rejected');
+      assert.equal(conflicted.draft, draftText);
+      assert.equal(conflicted.screen, draftText);
+      assert.equal(conflicted.library, peerText);
+      assert.equal(conflicted.rejected, 'version_conflict');
+      assert.deepEqual(conflicted.writes.slice(writesBefore), ['saved', 'version_conflict']);
+      assert.deepEqual(conflicted.labels.slice().sort(), labels);
+      await click('用我的');
+      await page.waitForFunction(value => document.getElementById('cardText').value === value &&
+        JSON.parse(window.Android.cardEditorSnapshot('card-main')).content === value, draftText, {timeout: 5000});
+      const usedMine = await read();
+      note('CS09', usedMine.state);
+      assert.equal(usedMine.state, 'Clean');
+      assert.equal(usedMine.screen, draftText);
+      assert.equal(usedMine.library, draftText);
+      assert.equal(usedMine.draft, null);
+      assert.equal(usedMine.rejected, null);
+      assert.equal(usedMine.writes.at(-1), 'saved');
+    }
+    assert.deepEqual(page.previewErrors, []);
+    await page.close();
+    reopenTraces.push(trace);
+    reopenedCases.push({tag, before, trace});
+  }
+
+  // Adding a picture saves it with a receipt; reopening keeps that saved body and no draft.
+  const imagePage = await preview.newPage();
+  await imagePage.setViewportSize({width: 1120, height: 900});
+  const imageInitial = '<!doctype html><html><body><p>baseline</p></body></html>';
+  const imageDraft = '<!doctype html><html><body><p>baseline</p>' +
+    '<figure><svg width="48" height="24"><rect width="48" height="24"></rect></svg><figcaption>新图</figcaption></figure>' +
+    '</body></html>';
+  await imagePage.addInitScript(baseHost, {settings: previewSettings(), activity, cards: {
+    '主卡': {id: 'card-main', purpose: '', text: imageInitial},
+  }, host: {}});
+  await imagePage.addInitScript(installPreviewCardWrites);
+  await imagePage.addInitScript(installTaskPreviewFixture);
+  await imagePage.addInitScript(() => {
+    const rawSubmit = window.Android.submitCardWrite;
+    window.__imageWrites = [];
+    window.Android.submitCardWrite = raw => {
+      const request = JSON.parse(raw), reply = rawSubmit(raw), receipt = JSON.parse(reply);
+      window.__imageWrites.push({action: request.action, content: request.content,
+        status: receipt.status, revision: receipt.revision});
+      return reply;
+    };
+  });
+  await imagePage.goto(preview.origin + '/?capture=1', {waitUntil: 'load'});
+  await enterCard(imagePage);
+  await imagePage.evaluate(value => {
+    const input = document.getElementById('cardText');
+    input.value = value;
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  }, imageDraft);
+  await imagePage.waitForFunction(value => JSON.parse(window.Android.cardEditorSnapshot('card-main')).content === value &&
+    window.__imageWrites.length === 1, imageDraft, {timeout: 5000});
+  const imageSaved = await imagePage.evaluate(() => ({
+    writes: window.__imageWrites,
+    snapshot: JSON.parse(window.Android.cardEditorSnapshot('card-main')),
+    draft: localStorage.getItem('reduction.card.draft.id:card-main'),
+    screen: document.getElementById('cardText').value,
+    labels: [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent),
+  }));
+  assert.equal(imageSaved.writes[0].action, 'save');
+  assert.equal(imageSaved.writes[0].status, 'saved');
+  assert.equal(imageSaved.writes[0].content, imageDraft);
+  assert.equal(imageSaved.writes[0].revision, imageSaved.snapshot.revision);
+  assert.equal(imageSaved.snapshot.content, imageDraft);
+  assert.equal(imageSaved.screen, imageDraft);
+  assert.equal(imageSaved.draft, null);
+  assert.deepEqual(imageSaved.labels, []);
+  await imagePage.reload();
+  await enterCard(imagePage);
+  await imagePage.waitForTimeout(900);
+  const imageReopened = await imagePage.evaluate(() => ({
+    writes: window.__imageWrites.length,
+    screen: document.getElementById('cardText').value,
+    library: JSON.parse(window.Android.cardEditorSnapshot('card-main')).content,
+    draft: localStorage.getItem('reduction.card.draft.id:card-main'),
+    labels: [...document.querySelectorAll('#cardSaveState button')].map(button => button.textContent),
+  }));
+  assert.equal(imageReopened.library, imageDraft);
+  assert.equal(imageReopened.screen, imageDraft);
+  assert.equal(imageReopened.draft, null);
+  assert.equal(imageReopened.writes, 0);
+  assert.deepEqual(imageReopened.labels, []);
+  assert.deepEqual(imagePage.previewErrors, []);
+  await imagePage.close();
+
   const spec = new URL('../../../../../docs/plugin/standard/cards/card-page-mode.md', import.meta.url);
   const labels = {
     CS01: '用户改字或点撤销', CS02: '保存成功并更新基线', CS03: '收到自己保存的回声，丢弃',
     CS04: '别处改动且本机无稿，换成新正文和新基线', CS05: '别处改动但本机有稿，只提示不动字',
     CS06: '保存因基线不符被拒绝', CS07: '点看分歧', CS08: '点用卡库里的，旧稿进撤销栈',
-    CS09: '点用我的并保存成功',
+    CS09: '点用我的并保存成功', CS10: '冲突中重新打开，仍在冲突',
   };
   const {machine, location} = await readDocumentedMachine(spec, {section: '卡片正文和版本', labels});
-  const covered = machine.verifyCoverage([main.trace]);
+  const covered = machine.verifyCoverage([main.trace, ...reopenTraces]);
   assert.deepEqual(covered.sort(), Object.keys(labels).sort());
   assert.throws(() => machine.verifyTrace([{event: 'CS06', state: 'Clean'}]), /CS06/);
-  report.negativeControl = {event: 'CS06', observed: 'Clean', detected: true};
+  assert.throws(() => machine.verifyTrace([{event: 'CS01', state: 'Dirty'},
+    {event: 'CS06', state: 'Rejected'}, {event: 'CS10', state: 'Clean'}]), /CS10/);
+  report.negativeControl = {event: 'CS06', observed: 'Clean', detected: true,
+    reopen: {event: 'CS10', observed: 'Clean', detected: true}};
   report.edges = covered;
   report.scenarios.push({
     name: 'continuous-edit-notifications-and-rejection', ...main,
     trace: undefined,
   });
+  for (const item of reopenedCases) report.scenarios.push({name: 'conflict-reopen-' + item.tag, ...item});
+  report.scenarios.push({name: 'image-save-receipt-reopen', imageDraft,
+    writes: imageSaved.writes, draft: imageSaved.draft, reopened: imageReopened});
   console.log('card one truth: ' + JSON.stringify({
     writes: main.writeCount, versions: main.committedVersions,
     snapshotFailures: main.snapshotFailures, snapshotCalls: main.snapshotCalls,

@@ -22,12 +22,13 @@ export class CardEditorSession {
     const stored=this.storage().getItem(this.key),pending=this.pending();
     if(!stored && !pending)return {restored:false,pending:null};
     const draft=stored?this.decodeDraft(stored):{original:base,name:pending.path||base.path,text:pending.content};
-    if(!pending && draft.name===base.path && containsDraft(base.text,draft.text)){
+    this.rejected=draft.rejected;
+    const sameCard=draft.original.scope===base.scope && draft.name===base.path;
+    if(!pending && !this.rejected && sameCard && containsDraft(base.text,draft.text)){
       this.storage().removeItem(this.key);return {restored:false,draft,pending:null};
     }
     this.base=!draft.original.revision && draft.original.text===base.text && draft.original.path===base.path
       ?base:draft.original;
-    this.rejected=draft.rejected;
     this.current={name:draft.name,text:draft.text,stagedAttachments:draft.stagedAttachments};
     this.event(pending?'CE08':'CE11',pending?'Pending':'Draft');
     return {restored:true,draft,pending};
@@ -55,7 +56,8 @@ export class CardEditorSession {
   refresh({snapshot,content,path,fields,containsDraft=(saved,draft)=>saved===draft}) {
     if(this.pending())return {pending:true};
     const dirty=this.hasUnsaved(fields);
-    const included=dirty && fields.name===path && typeof content==='string' && containsDraft(content,fields.text);
+    const included=!this.rejected && dirty && fields.name===path && typeof content==='string' &&
+      containsDraft(content,fields.text);
     if(typeof content!=='string'||(dirty&&!included))return {accepted:false};
     const bodyChanged=content!==this.base.text;
     if(included)this.discardDraft();
