@@ -9,11 +9,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (!$SourceDirectory) { $SourceDirectory = Join-Path $PSScriptRoot '../../platform/windows' }
-$source = (Resolve-Path -LiteralPath $SourceDirectory).Path
+$source = (Resolve-Path -LiteralPath $SourceDirectory).ProviderPath
 if (!$NativeDirectory) {
     $NativeDirectory = if (Test-Path -LiteralPath (Join-Path $source 'native') -PathType Container) { Join-Path $source 'native' } else { $source }
 }
-$native = (Resolve-Path -LiteralPath $NativeDirectory).Path
+$native = (Resolve-Path -LiteralPath $NativeDirectory).ProviderPath
 $output = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 if (@(Get-ChildItem -LiteralPath $output -Force).Count) { throw 'The shell output directory must be empty.' }
 $pin = (Get-Content -Raw -LiteralPath (Join-Path $source 'webview2-sdk.lock')).Trim() -split '\s+'
@@ -22,7 +22,7 @@ if ($pin.Length -ne 2 -or $pin[1] -cnotmatch '^[a-f0-9]{64}$' -or
     throw 'WebView2 SDK checksum mismatch.'
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $WebView2Package).Path)
+$archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $WebView2Package).ProviderPath)
 try {
     foreach ($name in @('lib/net462/Microsoft.Web.WebView2.Core.dll', 'lib/net462/Microsoft.Web.WebView2.Wpf.dll', 'runtimes/win-x64/native/WebView2Loader.dll')) {
         $entry = $archive.GetEntry($name)
@@ -40,7 +40,7 @@ $references = @('WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/
 $references += @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll') |
     ForEach-Object { '/r:' + (Join-Path $output $_) }
 $sources = @('pet.cs','pet-face.cs','pet-reply.cs','pet-panel.cs','pet-capture.cs','pet-gestures.cs','pet-gaze.cs','pet-annotation.cs','pet-annotation-media.cs','pet-m6-input.cs') | ForEach-Object { Join-Path $native $_ }
-$defaults = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../runtime/api/resources/desktop-defaults.json')).Path
+$defaults = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../runtime/api/resources/desktop-defaults.json')).ProviderPath
 $exe = Join-Path $output 'ReductionPet.exe'
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/resource:$defaults,Reduction.desktop-defaults.json" "/win32icon:$(Join-Path $output 'reduction.ico')" @references @sources
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Native shell compilation failed.' }

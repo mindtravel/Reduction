@@ -181,6 +181,7 @@ function Start-InstalledReduction {
             $pet = Invoke-InRuntimeEnvironment {
                 Start-ReductionProcess -FilePath $petPath -Arguments ($argsForPet -join ' ') -WorkingDirectory $InstallDir
             }
+            $null = $pet.Handle
             if (!$alreadyOpen -and $pet.WaitForExit(1500)) {
                 throw "Desktop shell exited ($($pet.ExitCode)) during startup."
             }

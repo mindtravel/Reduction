@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+import fnmatch
 import hashlib
 import json
 import os
@@ -18,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from zipfile import ZipFile
@@ -55,6 +58,10 @@ class Check:
     id: str
     suite: str
     scripts: tuple[str, ...]
+    exclusive: bool = True
+    early: bool = False
+    products: tuple[str, ...] = ()
+    package_inputs: tuple[str, ...] = ()
 
 
 def windows_checks_file():
@@ -69,7 +76,11 @@ def windows_checks_file():
     return stages.ROOT / checks_file
 
 
-CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]))
+CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]),
+                     exclusive=definition.get("exclusive", True),
+                     early=definition.get("early", False),
+                     products=tuple(definition.get("products", ())),
+                     package_inputs=tuple(definition.get("packageInputs", ())))
                for definition in load_check_definitions(windows_checks_file()))
 
 ALL_IDS = {check.id for check in CHECKS}
@@ -103,6 +114,41 @@ def scripts_sha256(source, scripts):
     return digest.hexdigest()
 
 
+def _input_files(source, patterns):
+    """Resolve product-file globs in the source tree, sorted by relative path."""
+    files = {}
+    root = Path(source)
+    for entry in patterns:
+        matches = sorted(root.glob(entry))
+        if not matches and not any(char in entry for char in "*?["):
+            matches = [root / entry]
+        for path in matches:
+            if path.is_file() and not path.is_symlink():
+                files.setdefault(path.relative_to(root).as_posix(), path)
+    return [files[name] for name in sorted(files)]
+
+
+def check_inputs_sha256(package, source, check, scripts_digest=None):
+    """Hash what this check actually reads: scripts, product files and used package members."""
+    digest = hashlib.sha256()
+    scripts_digest = scripts_digest or scripts_sha256(source, check.scripts)
+    digest.update(b"scripts\0" + scripts_digest.encode() + b"\0")
+    for path in _input_files(source, check.products):
+        digest.update(b"product\0" + path.relative_to(Path(source)).as_posix().encode() + b"\0")
+        digest.update(path.read_bytes())
+    if check.package_inputs:
+        with ZipFile(package) as archive:
+            names = archive.namelist()
+            selected = sorted({name for pattern in check.package_inputs for name in names
+                               if fnmatch.fnmatchcase(name, pattern)})
+            for name in selected:
+                digest.update(b"package\0" + name.encode() + b"\0")
+                with archive.open(name) as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+    return digest.hexdigest()
+
+
 def package_identity(package):
     package = Path(package)
     with ZipFile(package) as archive:
@@ -122,6 +168,10 @@ def _state_root(state):
 
 def store_dir(state, package_sha):
     return _state_root(state) / "windows-checks" / package_sha
+
+
+def inputs_dir(state, inputs_digest):
+    return _state_root(state) / "windows-checks" / "inputs" / inputs_digest
 
 
 def _atomic_write(path, payload):
@@ -146,32 +196,74 @@ def _read_json(path):
         return None
 
 
-def _receipt_valid(receipt, identity, scripts_digest, receipt_id):
+def _receipt_valid(receipt, identity, scripts_digest, receipt_id, inputs_digest=None):
     return (isinstance(receipt, dict) and receipt.get("schema") == 1
             and receipt.get("check") == receipt_id
             and receipt.get("packageSha256") == identity["packageSha256"]
             and receipt.get("manifestSha256") == identity["manifestSha256"]
             and receipt.get("releaseId") == identity["releaseId"]
             and receipt.get("sourceVersion") == identity["sourceVersion"]
-            and receipt.get("scriptsSha256") == scripts_digest)
+            and receipt.get("scriptsSha256") == scripts_digest
+            and (inputs_digest is None or receipt.get("checkInputsSha256") == inputs_digest))
 
 
-def valid_receipt(state, identity, check, scripts_digest):
+def _cache_valid(receipt, check, scripts_digest, inputs_digest):
+    return (isinstance(receipt, dict) and receipt.get("schema") == 1
+            and receipt.get("check") == check.id
+            and receipt.get("scriptsSha256") == scripts_digest
+            and receipt.get("checkInputsSha256") == inputs_digest)
+
+
+def valid_receipt(state, identity, check, scripts_digest, inputs_digest=None):
     store = store_dir(state, identity["packageSha256"])
     receipt = _read_json(store / (check.id + ".json"))
-    if not _receipt_valid(receipt, identity, scripts_digest, check.id):
+    if not _receipt_valid(receipt, identity, scripts_digest, check.id, inputs_digest):
         return None
     return receipt
 
 
+def valid_cached(state, check, scripts_digest, inputs_digest):
+    receipt = _read_json(inputs_dir(state, inputs_digest) / (check.id + ".json"))
+    if not _cache_valid(receipt, check, scripts_digest, inputs_digest):
+        return None
+    return receipt
+
+
+def _check_state(package, source, state):
+    identity = package_identity(package)
+    scripts, inputs, needed = {}, {}, []
+    for check in CHECKS:
+        scripts[check.id] = scripts_sha256(source, check.scripts)
+        inputs[check.id] = check_inputs_sha256(package, source, check, scripts[check.id])
+        if (valid_receipt(state, identity, check, scripts[check.id], inputs[check.id]) is None
+                and valid_cached(state, check, scripts[check.id], inputs[check.id]) is None):
+            needed.append(check)
+    return identity, scripts, inputs, needed
+
+
 def plan(package, source, *, state=None):
     """Return the checks that do not have complete, matching receipts."""
-    identity = package_identity(package)
-    needed = []
-    for check in CHECKS:
-        if valid_receipt(state, identity, check, scripts_sha256(source, check.scripts)) is None:
-            needed.append(check)
-    return needed
+    return _check_state(package, source, state)[3]
+
+
+def _bind_receipt(cached, identity, check, scripts_digest, inputs_digest):
+    return {"schema": 1, "check": check.id, **identity,
+            "scriptsSha256": scripts_digest, "checkInputsSha256": inputs_digest,
+            "completedUtc": cached.get("completedUtc") or datetime.now(timezone.utc).isoformat()}
+
+
+def _materialize_cached(state, identity, check, scripts_digest, inputs_digest):
+    cached = valid_cached(state, check, scripts_digest, inputs_digest)
+    if cached is None:
+        return False
+    store = store_dir(state, identity["packageSha256"])
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _atomic_write(store / (check.id + ".json"),
+                  (json.dumps(_bind_receipt(cached, identity, check, scripts_digest, inputs_digest),
+                              indent=2) + "\n").encode())
+    (store / (check.id + ".failed.json")).unlink(missing_ok=True)
+    shutil.rmtree(store / (check.id + FAILURE_EVIDENCE_SUFFIX), ignore_errors=True)
+    return True
 
 
 def _select(only):
@@ -268,7 +360,7 @@ def failure_summary(package, failures, *, state=None):
 
 
 def _run_one(check, *, source, staged_package, contract, powershell, java_home, timeout,
-             execute, env, evidence_root, identity):
+             execute, env, evidence_root, identity, timing=None):
     """Run one contract process. It only reads shared inputs and writes inside its own dir."""
     check_dir = evidence_root / check.id
     if check_dir.exists():
@@ -285,10 +377,12 @@ def _run_one(check, *, source, staged_package, contract, powershell, java_home, 
     child_env = dict(os.environ if env is None else env)
     scratch_path = _windows_path(scratch)
     child_env.update(windows_environment(child_env, TEMP=scratch_path, TMP=scratch_path))
-    try:
-        code, output = execute(check, check_dir, command, child_env, timeout)
-    except subprocess.TimeoutExpired as error:
-        code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
+    timed = timing.phase("windows.check." + check.id, parent="windows-checks") if timing else nullcontext()
+    with timed:
+        try:
+            code, output = execute(check, check_dir, command, child_env, timeout)
+        except subprocess.TimeoutExpired as error:
+            code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
     receipt = None
     if code == 0:
         receipt = _read_json(check_dir / "checks" / (check.id + ".json"))
@@ -300,12 +394,12 @@ def _run_one(check, *, source, staged_package, contract, powershell, java_home, 
 
 def run(package, source, *, state=None, evidence=None, only=None, failed=False,
         powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False,
-        workers=None, report=None):
+        workers=None, report=None, timing=None):
     """Run every selected check; return the ids that failed, never stopping early."""
     package = Path(package)
     source = Path(source)
-    identity = package_identity(package)
     state = _state_root(state)
+    identity, scripts, inputs, needed = _check_state(package, source, state)
     store = store_dir(state, identity["packageSha256"])
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Where the checks work and where the caller wants the results kept are different places.
@@ -325,10 +419,12 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
         evidence_root = Path(evidence)
         owns_root = False
     evidence_root.mkdir(parents=True, exist_ok=True)
-    needed = plan(package, source, state=state)
-    selected = _select(only) if only else needed
+    selected = list(_select(only) if only else needed)
+    selected_ids = {check.id for check in selected}
+    for check in CHECKS:
+        if check.id not in selected_ids:
+            _materialize_cached(state, identity, check, scripts[check.id], inputs[check.id])
     if report is not None:
-        selected_ids = {check.id for check in selected}
         report([check.id for check in CHECKS if check.id not in selected_ids],
                [check.id for check in selected])
     # .NET's ZIP reader rejects UNC paths into WSL, so a package kept in the Linux state
@@ -343,24 +439,50 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     execute = execute or _execute
     contract = source / _CHECKDIR / "windows-contracts.ps1"
-    selected = list(selected)
-    bound = max(1, min(int(workers or WINDOWS_CHECK_WORKERS), len(selected))) if selected else 1
-    results = []
+    out_of_order = {}
+    exclusive_error = []
+
+    def execute_one(check):
+        result = _run_one(check, source=source, staged_package=staged_package,
+                          contract=contract, powershell=powershell, java_home=java_home,
+                          timeout=timeout, execute=execute, env=env,
+                          evidence_root=evidence_root, identity=identity, timing=timing)
+        out_of_order[check.id] = result
+
+    parallel = [check for check in selected if not check.exclusive]
+    exclusive = [check for check in selected if check.exclusive]
+
+    def run_exclusive():
+        try:
+            for check in exclusive:
+                execute_one(check)
+        except BaseException as error:
+            exclusive_error.append(error)
+
     if selected:
-        with ThreadPoolExecutor(max_workers=bound) as pool:
-            futures = [pool.submit(_run_one, check, source=source, staged_package=staged_package,
-                                   contract=contract, powershell=powershell, java_home=java_home,
-                                   timeout=timeout, execute=execute, env=env,
-                                   evidence_root=evidence_root, identity=identity)
-                       for check in selected]
-            # Collect in CHECKS order, so receipts and failures do not depend on finish order.
-            for future in futures:
-                results.append(future.result())
+        worker = threading.Thread(target=run_exclusive, name="windows-exclusive-checks")
+        if exclusive:
+            worker.start()
+        bound = max(1, min(int(workers or WINDOWS_CHECK_WORKERS), len(parallel))) if parallel else 1
+        if parallel:
+            with ThreadPoolExecutor(max_workers=bound) as pool:
+                futures = [pool.submit(execute_one, check) for check in parallel]
+                for future in futures:
+                    future.result()
+        if exclusive:
+            worker.join()
+            if exclusive_error:
+                raise exclusive_error[0]
+    # Collect in CHECKS order, so receipts and failures do not depend on finish order.
+    results = [out_of_order[check.id] for check in selected]
     failures = []
     for check, check_dir, code, output, scripts_digest in results:
         if code == 0:
-            _atomic_write(store / (check.id + ".json"),
-                          (check_dir / "checks" / (check.id + ".json")).read_bytes())
+            raw = _read_json(check_dir / "checks" / (check.id + ".json"))
+            record = _bind_receipt(raw, identity, check, scripts_digest, inputs[check.id])
+            payload = (json.dumps(record, indent=2) + "\n").encode()
+            _atomic_write(inputs_dir(state, inputs[check.id]) / (check.id + ".json"), payload)
+            _atomic_write(store / (check.id + ".json"), payload)
             (store / (check.id + ".failed.json")).unlink(missing_ok=True)
             shutil.rmtree(store / (check.id + FAILURE_EVIDENCE_SUFFIX), ignore_errors=True)
         else:
@@ -385,14 +507,15 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
 
 def suite_receipts(package, source, *, state=None, evidence=None):
     """Synthesise the two suite receipts accepted by verify_windows_receipts.verify."""
-    identity = package_identity(package)
     state = _state_root(state)
+    identity = package_identity(package)
     valid = {}
     missing = []
     for check in CHECKS:
         scripts_digest = scripts_sha256(source, check.scripts)
+        inputs_digest = check_inputs_sha256(package, source, check, scripts_digest)
         receipt = _read_json(store_dir(state, identity["packageSha256"]) / (check.id + ".json"))
-        if _receipt_valid(receipt, identity, scripts_digest, check.id):
+        if _receipt_valid(receipt, identity, scripts_digest, check.id, inputs_digest):
             valid[check.id] = receipt
         else:
             missing.append(check.id)
