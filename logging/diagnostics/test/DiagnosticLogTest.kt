@@ -39,6 +39,13 @@ class DiagnosticLogTest {
         assertTrue(reopened.status().getBoolean("complete"))
     }
 
+    @Test fun cachedRedactionNeverRetainsTextAfterNewSecretRegistration() {
+        val redactor = DiagnosticRedactor()
+        assertEquals("prefix secret-late-42", redactor.text("prefix secret-late-42"))
+        redactor.register("secret-late-42")
+        assertEquals("prefix [redacted]", redactor.text("prefix secret-late-42"))
+    }
+
     @Test fun credentialsAreRemovedBeforeStorageButUsageAndBusinessPayloadSurvive() {
         val log = log()
         val context = log.context("redaction", "model")

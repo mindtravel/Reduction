@@ -163,26 +163,31 @@ class DiagnosticLog private constructor(
         return DiagnosticContext(this, traceId, spanId, parentSpanId, component, JSONObject(businessRefs.toString()), JSONArray(links.toString()))
     }
 
-    /** Redacted facts can be stored with the host business transaction before delivery. */
-    internal fun prepare(context: DiagnosticContext, type: String, data: JSONObject, outcome: String,
-                         eventId: String, occurredAtUtc: String?): JSONObject = synchronized(lock) {
+    private data class PreparedFact(val prepared: JSONObject, val clean: JSONObject)
+    private fun prepareFact(context: DiagnosticContext, type: String, data: JSONObject, outcome: String,
+                            eventId: String, occurredAtUtc: String?): PreparedFact = synchronized(lock) {
         requireId(eventId); require(type.isNotBlank())
         val clean = redactor.safe(data) as JSONObject
         val refs = redactor.safe(context.businessRefs) as JSONObject
         val problems = DiagnosticContract.validateEvent(type, clean, refs, outcome)
         val payload = evidence(context.traceId, canonical(clean).toByteArray(Charsets.UTF_8), "application/json", "event-data", true)
-        JSONObject().put("schemaVersion", VERSION).put("contractVersion", DiagnosticContract.VERSION)
+        PreparedFact(JSONObject().put("schemaVersion", VERSION).put("contractVersion", DiagnosticContract.VERSION)
             .put("eventId", eventId).put("eventType", type).put("traceId", context.traceId).put("spanId", context.spanId)
             .put("parentSpanId", context.parentSpanId ?: JSONObject.NULL).put("links", redactor.safe(context.links))
             .put("component", context.component).put("businessRefs", refs).put("outcome", outcome).put("dataRef", payload)
             .put("atUtc", occurredAtUtc ?: now()).put("originProcessInstanceId", processId).put("contractIssues", problems)
-            .apply { if (!payload.optBoolean("complete")) put("pendingData", clean) }
+            .apply { if (!payload.optBoolean("complete")) put("pendingData", clean) }, clean)
     }
+
+    /** Redacted facts can be stored with the host business transaction before delivery. */
+    internal fun prepare(context: DiagnosticContext, type: String, data: JSONObject, outcome: String,
+                         eventId: String, occurredAtUtc: String?): JSONObject =
+        prepareFact(context, type, data, outcome, eventId, occurredAtUtc).prepared
 
     /** Same event ID and facts return the first event. Conflicts never overwrite prior records. */
     fun publish(prepared: JSONObject): JSONObject? = publishPrepared(prepared, true)
 
-    private fun publishPrepared(prepared: JSONObject, deduplicate: Boolean): JSONObject? = synchronized(lock) {
+    private fun publishPrepared(prepared: JSONObject, deduplicate: Boolean, immediate: JSONObject? = null): JSONObject? = synchronized(lock) {
         val traceId = prepared.optString("traceId")
         var identityChannel: FileChannel? = null
         var identityLock: FileLock? = null
@@ -203,8 +208,9 @@ class DiagnosticLog private constructor(
                 row.put("dataRef",materialized)
             }
             row.remove("pendingData")
-            val data = JSONObject(readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8))
-            val problems = DiagnosticContract.validateEvent(row.getString("eventType"), data, row.getJSONObject("businessRefs"), row.getString("outcome"))
+            val data = immediate ?: JSONObject(readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+            val problems = if (immediate != null) row.getJSONArray("contractIssues")
+                else DiagnosticContract.validateEvent(row.getString("eventType"), data, row.getJSONObject("businessRefs"), row.getString("outcome"))
             row.put("contractIssues", problems)
             val fingerprint = eventFingerprint(row)
             val duplicate = if (deduplicate) findEvent(traceId, row.getString("eventId")) else null
@@ -242,8 +248,11 @@ class DiagnosticLog private constructor(
         } finally { identityLock?.release(); identityChannel?.close() }
     }
 
-    internal fun emit(context: DiagnosticContext, type: String, data: JSONObject, outcome: String, eventId: String?, occurredAtUtc: String?): JSONObject? =
-        publishPrepared(prepare(context, type, data, outcome, eventId ?: UUID.randomUUID().toString(), occurredAtUtc), eventId != null)
+    internal fun emit(context: DiagnosticContext, type: String, data: JSONObject, outcome: String, eventId: String?, occurredAtUtc: String?): JSONObject? {
+        val fact = prepareFact(context, type, data, outcome, eventId ?: UUID.randomUUID().toString(), occurredAtUtc)
+        val complete = fact.prepared.getJSONObject("dataRef").optBoolean("complete")
+        return publishPrepared(fact.prepared, eventId != null, if (complete) fact.clean else null)
+    }
     internal fun text(traceId: String, value: String, mimeType: String, name: String): JSONObject {
         val clean = redactor.safe(value) as String
         return evidence(traceId, clean.toByteArray(Charsets.UTF_8), mimeType, name, clean != value)

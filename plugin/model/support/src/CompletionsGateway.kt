@@ -15,11 +15,40 @@ import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.http.ModelHttp
 import org.json.JSONObject
 
+/** Serialized provider-neutral message bodies reused while the same immutable message instance is sent. */
+internal class WireMessageCache(private val maxChars: Int = 16 * 1024 * 1024) {
+    private class Key(val message: com.mindtravel.reduction.runtime.api.model.ChatMessage) {
+        override fun hashCode() = System.identityHashCode(message)
+        override fun equals(other: Any?) = other is Key && other.message === message
+    }
+    private val entries = object : LinkedHashMap<Key, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, String>?) = false
+    }
+    private var chars = 0
+    @Synchronized fun text(message: com.mindtravel.reduction.runtime.api.model.ChatMessage, encode: () -> String): String {
+        entries[Key(message)]?.let { return it }
+        val value = encode()
+        if (value.length <= maxChars) {
+            entries[Key(message)] = value
+            chars += value.length
+            while (chars > maxChars && entries.isNotEmpty()) {
+                val eldest = entries.entries.iterator()
+                val first = eldest.next()
+                chars -= first.value.length
+                eldest.remove()
+            }
+        }
+        return value
+    }
+}
+
 /** Binds a chat request to a Chat Completions wire session on one endpoint. */
 class CompletionsGateway(private val http: ModelHttp, private val parser: ChatStreamParser = ChatStreamParser()) : ModelSessionGateway {
+    private val wireMessages = WireMessageCache()
     override fun openModelSession(request: ChatRequest): ModelSession =
         CompletionsModelSession(modelBinding(request), http, request.apiKey, request.pluginOptions, parser,
             com.mindtravel.reduction.runtime.model.ModelSelections.capabilities(request.modelPlugin,request.model,request.apiBase))
+            .also { it.wireMessages = wireMessages }
     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)
 }
 

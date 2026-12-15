@@ -30,6 +30,7 @@ class CompletionsModelSession(
     private val parser: ChatStreamParser = ChatStreamParser(),
     private val capabilities: com.mindtravel.reduction.runtime.model.ModelCapabilities
 ) : BoundModelSession(binding) {
+    internal var wireMessages: WireMessageCache = WireMessageCache()
     private data class Reasoning(val call: ToolCall, val text: String)
     private var reasoning = linkedMapOf<String, Reasoning>()
     private var imported = emptySet<String>()
@@ -57,22 +58,32 @@ class CompletionsModelSession(
         }
         val body = validatedCompletionOptions(binding.provider, options)
         body.put("model", binding.model).put("stream", true).put("temperature", input.temperature)
-        body.put("messages", JSONArray(input.messages.map { message ->
-            message.toJson().apply {
-                if (message.role == Role.ASSISTANT && replaysReasoning(body)) {
-                    val values = message.toolCalls.mapNotNull { reasoning[it.id]?.text }.distinct()
-                    if (values.size > 1) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "同一回复包含不一致的续接状态")
-                    values.firstOrNull()?.let { put("reasoning_content", it) }
+        val encodedMessages = ArrayList<String>(input.messages.size)
+        val messageArray = JSONArray()
+        for (message in input.messages) {
+            val json = message.toJson()
+            var encoded: String? = null
+            if (message.role == Role.ASSISTANT && replaysReasoning(body)) {
+                val values = message.toolCalls.mapNotNull { reasoning[it.id]?.text }.distinct()
+                if (values.size > 1) throw ModelFailure(ModelFailureKind.CONTINUATION_MISMATCH, "同一回复包含不一致的续接状态")
+                val value = values.firstOrNull()
+                if (value != null) {
+                    json.put("reasoning_content", value)
+                    encoded = json.toString()
                 }
             }
-        }))
+            messageArray.put(json)
+            encodedMessages += encoded ?: wireMessages.text(message) { json.toString() }
+        }
+        body.put("messages", messageArray)
         if (plan.enforcement != ToolEnforcement.NONE) {
             body.put("tools", JSONArray(input.tools.map(ToolSpec::toJson)))
             body.put("tool_choice", if (plan.enforcement == ToolEnforcement.NATIVE_REQUIRED) "required" else "auto")
         }
+        val payload = encodeBody(body, encodedMessages)
         val candidateReasoning = StringBuilder()
         val output = ModelOutput()
-        http.stream("/chat/completions", apiKey, body, input.cancellation, input.diagnostic) { line ->
+        http.stream("/chat/completions", apiKey, body, payload, input.cancellation, input.diagnostic) { line ->
             parser.parse(line) { candidateReasoning.append(it) }.forEach { event ->
                 output.accept(event)
                 if (event != ChatStreamEvent.Done) emit(event)
@@ -131,6 +142,32 @@ class CompletionsModelSession(
 
     private fun replaysReasoning(fields: JSONObject): Boolean = provider?.reasoningContent == true &&
         fields.optJSONObject("thinking")?.optString("type") != "disabled"
+}
+
+/** Writes the same compact JSON as [JSONObject.toString], reusing the encoded message fragments in order. */
+private fun encodeBody(body: JSONObject, encodedMessages: List<String>): ByteArray {
+    val text = StringBuilder()
+    text.append('{')
+    var first = true
+    val keys = body.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        if (!first) text.append(',')
+        first = false
+        text.append(JSONObject.quote(key)).append(':')
+        if (key == "messages") {
+            text.append('[')
+            for ((index, message) in encodedMessages.withIndex()) {
+                if (index > 0) text.append(',')
+                text.append(message)
+            }
+            text.append(']')
+        } else {
+            text.append(JSONObject.valueToString(body.get(key)))
+        }
+    }
+    text.append('}')
+    return text.toString().toByteArray(Charsets.UTF_8)
 }
 
 /** Options are checked per provider before any transport is opened. */

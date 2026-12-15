@@ -282,7 +282,7 @@ class SuperAgentNativeSessionsTest {
                     f.idle()
                     val elapsedNs = System.nanoTime() - started
                     val input = f.inputs.last()
-                    val historyStatements = telemetry.statements.filter { it.sql.contains("box=? ORDER BY history_order") }
+                    val historyStatements = telemetry.statements.filter { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }
                     val queryCount = historyStatements.size
                     val historyRows = historyStatements.sumOf { it.rows }
                     assertEquals(existing + 2, input.messages.size)
@@ -318,7 +318,7 @@ class SuperAgentNativeSessionsTest {
             val turns = result.getJSONArray("turns")
             assertEquals("one history query per new turn for $size: $result", listOf(1, 1),
                 (0 until turns.length()).map { turns.getJSONObject(it).getInt("queryCount") })
-            assertEquals("only committed history rows read for $size: $result", listOf(size, size + 2),
+            assertEquals("only newly committed history rows read for $size: $result", listOf(size, 1),
                 (0 until turns.length()).map { turns.getJSONObject(it).getInt("historyRows") })
         }
     }
@@ -348,7 +348,7 @@ class SuperAgentNativeSessionsTest {
             assertEquals(listOf("first", "second", "third"), sources.map { it.getString("form") })
             assertNotEquals(sources[0].getString("revision"), sources[1].getString("revision"))
             assertEquals(sources[1].getString("revision"), sources[2].getString("revision"))
-            val firstQueries = telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            val firstQueries = telemetry.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }
 
             check(f.inbox.append(info.id, storedMessage("same-id", "user", "第三版 中文",
                 source = JSONObject().put("kind", "source-c").put("form", "third")), SessionBox.history))
@@ -363,7 +363,7 @@ class SuperAgentNativeSessionsTest {
             assertEquals("source-c", lastHistory.getString("source"))
             assertEquals(messageDigest(second.messages[thirdIndex]), lastHistory.getString("revision"))
             assertNotEquals(sources[2].getString("revision"), lastHistory.getString("revision"))
-            val secondQueries = telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            val secondQueries = telemetry.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }
             writeMetric("item5-native-same-id", JSONObject().put("sources", JSONArray(sources.map { JSONObject().put("kind", it.getString("source")).put("revision", it.getString("revision")) }))
                 .put("changedRevision", lastHistory.getString("revision")).put("queryCounts", JSONArray().put(firstQueries).put(secondQueries)))
             assertEquals(listOf(1, 1), listOf(firstQueries, secondQueries))
@@ -390,7 +390,7 @@ class SuperAgentNativeSessionsTest {
             }
             assertEquals(f.sessions.promptedId("steer-2"), second.diagnosticSources.getJSONObject(second.messages.lastIndex).getString("sourceId"))
             writeMetric("item5-native-steer", JSONObject().put("messages", second.messages.size)
-                .put("historyQueries", telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }))
+                .put("historyQueries", telemetry.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }))
         }
     }
 
@@ -432,7 +432,7 @@ class SuperAgentNativeSessionsTest {
                 assertEquals(i, source.getInt("messageIndex"))
                 assertEquals(messageDigest(input.messages[i]), source.getString("revision"))
             }
-            val firstQueries = telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            val firstQueries = telemetry.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }
             telemetry.reset()
             f.send("下一轮不能重复恢复", "recovery-next")
             f.idle()
@@ -446,10 +446,10 @@ class SuperAgentNativeSessionsTest {
                 assertEquals(messageDigest(next.messages[i]), source.getString("revision"))
             }
             writeMetric("item5-native-recovery", JSONObject().put("firstHistoryQueries", firstQueries)
-                .put("nextHistoryQueries", telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") })
+                .put("nextHistoryQueries", telemetry.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") })
                 .put("messages", input.messages.size).put("nextMessages", next.messages.size))
             assertEquals(listOf(2, 1), listOf(firstQueries,
-                telemetry.statements.count { it.sql.contains("box=? ORDER BY history_order") }))
+                telemetry.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }))
         }
     }
 
@@ -462,7 +462,7 @@ class SuperAgentNativeSessionsTest {
             f.send("重开前的中文请求🙂", "before-reopen")
             f.idle()
             writeMetric("item5-native-reopen-before", JSONObject().put("historyQueries",
-                before.statements.count { it.sql.contains("box=? ORDER BY history_order") }))
+                before.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }))
         }
         val after = QueryTelemetry()
         Fixture(root, after).use { f ->
@@ -484,7 +484,7 @@ class SuperAgentNativeSessionsTest {
             }
             get(f.sessions.resume(info.id)); f.idle()
             assertTrue(f.errors.toString(), f.errors.isEmpty())
-            val queries = after.statements.count { it.sql.contains("box=? ORDER BY history_order") }
+            val queries = after.statements.count { it.sql.contains("box='history'") && it.sql.contains("ORDER BY history_order") }
             writeMetric("item5-native-reopen-after", JSONObject().put("historyQueries", queries))
             assertEquals(1, queries)
         }

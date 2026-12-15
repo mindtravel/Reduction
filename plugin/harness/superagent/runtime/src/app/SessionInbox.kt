@@ -32,8 +32,6 @@ class SessionMessage(val id: String, message: JSONObject, source: JSONObject) {
         }
     }
     internal fun encoded() = jsonText(JSONObject().put("id", id).put("message", message()).put("source", source()))
-    internal data class ContentKey(val id: String, val message: String, val source: String)
-    internal fun contentKey() = ContentKey(id, encodedMessage, encodedSource)
     companion object {
         internal fun decode(value: String) = JSONObject(value).let {
             SessionMessage(it.getString("id"), it.getJSONObject("message"), it.getJSONObject("source"))
@@ -95,6 +93,11 @@ class SessionInbox(private val database: SqliteDatabase) : AutoCloseable {
         sql.query("SELECT value FROM session_message WHERE session=? AND box=? ORDER BY $order", sessionId, box.name)
             .map { SessionMessage.decode(it.text(0)) }
     }
+    /** Append-only history rows after [afterOrder], each with the order used to keep snapshots aligned. */
+    internal fun historyAfter(sessionId: String, afterOrder: Long): List<Pair<Long, SessionMessage>> = database.withSession { sql ->
+        sql.query("SELECT history_order,value FROM session_message WHERE session=? AND box='history' AND history_order>? ORDER BY history_order", sessionId, afterOrder)
+            .map { it.long(0) to SessionMessage.decode(it.text(1)) }
+    }
     fun holds(sessionId: String, deliveryId: String): Boolean = database.withSession {
         it.query("SELECT 1 FROM session_message WHERE session=? AND delivery_id=? LIMIT 1", sessionId, deliveryId).isNotEmpty()
     }
@@ -115,14 +118,20 @@ class SessionInbox(private val database: SqliteDatabase) : AutoCloseable {
         }
     }
     /** Move the step's inputs into history before exposing them to the inference request. */
-    fun beginStep(sessionId: String, newTurn: Boolean): List<SessionMessage> = database.transaction { sql ->
+    fun beginStep(sessionId: String, newTurn: Boolean): List<SessionMessage> = beginStepOrdered(sessionId, newTurn).map { it.second }
+    internal fun beginStepOrdered(sessionId: String, newTurn: Boolean): List<Pair<Long, SessionMessage>> = database.transaction { sql ->
         require(session(sessionId) != null) { "Session not found: $sessionId" }
         val boxes = if (newTurn) "box IN ('nextTurn','nextStep')" else "box='nextStep'"
         val rows = sql.query("SELECT seq,value FROM session_message WHERE session=? AND $boxes ORDER BY seq", sessionId)
         if (rows.isEmpty()) return@transaction emptyList()
         var order = sql.query("SELECT COALESCE(MAX(history_order),0) FROM session_message WHERE session=?", sessionId).single().long(0)
-        for (row in rows) sql.execute("UPDATE session_message SET box='history',history_order=? WHERE seq=?", ++order, row.long(0))
-        rows.map { SessionMessage.decode(it.text(1)) }
+        val adopted = ArrayList<Pair<Long, SessionMessage>>(rows.size)
+        for (row in rows) {
+            val next = ++order
+            sql.execute("UPDATE session_message SET box='history',history_order=? WHERE seq=?", next, row.long(0))
+            adopted += next to SessionMessage.decode(row.text(1))
+        }
+        adopted
     }
     /** Host event idempotency is distinct from producer delivery IDs and ordinary message IDs. */
     fun appendOnce(sessionId: String, eventKey: String, message: SessionMessage): Boolean = database.transaction { sql ->

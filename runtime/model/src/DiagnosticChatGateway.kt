@@ -17,8 +17,24 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
+private fun JSONArray.referencesCopy(): JSONArray = JSONArray().also { copy ->
+    for (index in 0 until length()) copy.put(get(index))
+}
+
 /** Observes one actual model invocation, including partial output when its transport fails. */
 class DiagnosticChatGateway(private val delegate: ChatGateway) : ModelSessionGateway {
+    private class MessageKey(val message: com.mindtravel.reduction.runtime.api.model.ChatMessage) {
+        override fun hashCode() = System.identityHashCode(message)
+        override fun equals(other: Any?) = other is MessageKey && other.message === message
+    }
+    private val messageJson = java.util.concurrent.ConcurrentHashMap<MessageKey, org.json.JSONObject>()
+    private fun diagnosticMessage(message: com.mindtravel.reduction.runtime.api.model.ChatMessage): org.json.JSONObject {
+        val key = MessageKey(message)
+        messageJson[key]?.let { return it }
+        val value = message.toJson()
+        if (messageJson.size < 8192) messageJson[key] = value
+        return value
+    }
     override fun openModelSession(request: ChatRequest): ModelSession {
         val session = delegate.openModelSession(request)
         return object : ModelSession by session {
@@ -62,8 +78,9 @@ class DiagnosticChatGateway(private val delegate: ChatGateway) : ModelSessionGat
                 .put("adapterVersion", adapter.getString("version")).put("adapterVersionScope", adapter.getString("scope"))
                 .put("adapterVersionStatus", adapter.getString("status")))
             val messages = JSONArray(request.messages.map { message ->
-                message.copy(images = emptyList()).toJson().apply {
-                    if (message.images.isNotEmpty()) put("images", JSONArray(message.images.map { image ->
+                if (message.images.isEmpty()) diagnosticMessage(message)
+                else message.copy(images = emptyList()).toJson().apply {
+                    put("images", JSONArray(message.images.map { image ->
                         JSONObject().put("name", image.name).put("mediaType", image.mediaType)
                             .put("evidence", DiagnosticModelData.image(preparedContext, image.base64, image.mediaType, image.name))
                     }))
@@ -72,7 +89,7 @@ class DiagnosticChatGateway(private val delegate: ChatGateway) : ModelSessionGat
             preparedContext.event("model.request", JSONObject().put("boundary", "gateway.input").put("model", request.model)
                 .put("provider", request.modelPlugin).put("apiBase", request.apiBase).put("temperature", request.temperature)
                 .put("requireTool", request.requireTool).put("messages", messages)
-                .put("materials", if (request.diagnosticSources.length() > 0) JSONArray(request.diagnosticSources.toString()) else JSONArray(request.messages.mapIndexed { index, message ->
+                .put("materials", if (request.diagnosticSources.length() > 0) request.diagnosticSources.referencesCopy() else JSONArray(request.messages.mapIndexed { index, message ->
                     JSONObject().put("source", message.role.name.lowercase()).put("messageIndex", index)
                         .put("status", "not_instrumented")
                         .put("reason", "Message bytes are retained; source identity, revision and assembly decisions are not supplied by this caller")
