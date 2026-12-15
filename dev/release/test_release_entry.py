@@ -81,7 +81,7 @@ if kind=="curl":
     else: raise SystemExit("Unexpected fixture URL")
 elif kind=="channels":
     evidence=os.environ.get("REDUCTION_TIMING_EVIDENCE")
-    if evidence and args[0] in ("internal","prepare"):
+    if evidence and args[0] in ("internal","prepare","quick"):
         directory=pathlib.Path(evidence)
         directory.mkdir(parents=True,exist_ok=True)
         with (directory/"phases.jsonl").open("w") as journal:
@@ -509,6 +509,10 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertEqual(receipt["candidate"], self.candidate)
         self.assertEqual(receipt["releaseId"], self.release_id)
         self.assertIn("gate passed", result.stdout)
+        self.assertIn("预览已装好，可以测了", result.stdout)
+        self.assertIn("timing: quick ", result.stdout)
+        self.assertIn("timing:   fixture.phase 1.250s", result.stdout)
+        self.assertIn("timing: try stage wall times", result.stdout)
 
     def test_try_keeps_the_install_when_the_gate_fails(self):
         self.install_fixture()

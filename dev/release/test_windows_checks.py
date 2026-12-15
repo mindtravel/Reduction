@@ -204,6 +204,29 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.assertTrue(spans["CARD01"][0] < spans["GESTURE01"][1]
                         and spans["GESTURE01"][0] < spans["CARD01"][1])
 
+    def test_shared_desktop_checks_do_not_overlap(self):
+        spans = {}
+        def execute(check, evidence, command, env, timeout):
+            started = time.monotonic()
+            try:
+                time.sleep(0.15)
+                identity = windows_checks.package_identity(self.active_package)
+                digest = windows_checks.scripts_sha256(self.source, check.scripts)
+                target = evidence / "checks"
+                target.mkdir(parents=True, exist_ok=True)
+                (target / (check.id + ".json")).write_text(json.dumps(
+                    dict(schema=1, check=check.id, **identity, scriptsSha256=digest,
+                         completedUtc="2026-12-04T00:00:00Z")))
+                return 0, "PASS " + check.id
+            finally:
+                spans[check.id] = (started, time.monotonic())
+        self.assertEqual(windows_checks.run(
+            self.package, self.source, state=self.state, evidence=self.evidence,
+            only=["WORKSPACEHOST01", "REPLY01"], powershell="powershell.exe",
+            timeout=5, execute=execute), [])
+        first, second = spans["WORKSPACEHOST01"], spans["REPLY01"]
+        self.assertTrue(first[1] <= second[0] or second[1] <= first[0])
+
     def test_parallel_failures_keep_the_check_order(self):
         self.failures.update({"REPLY01", "CARD01", "CAPTURE01"})
         self.assertEqual(self.run_checks(), ["CARD01", "CAPTURE01", "REPLY01"])

@@ -48,8 +48,8 @@ timing_skip() {
     say "timing: $1 skipped"
 }
 timing_table() {
-    local index line
-    say "timing: ship stage wall times"
+    local label="${1:-ship}" index line
+    say "timing: $label stage wall times"
     for index in "${!SHIP_TIMING_NAMES[@]}"; do
         printf '  %-10s %10s\n' "${SHIP_TIMING_NAMES[$index]}" "${SHIP_TIMING_SECONDS[$index]}"
         if [ -n "${SHIP_TIMING_DETAILS[$index]}" ]; then
@@ -614,21 +614,34 @@ PY
 }
 
 try_candidate() {
-    local channel=beta quick_json candidate version="" outcome log reason previous doctor_log
+    local channel=beta quick_json candidate version="" outcome log reason previous doctor_log started
     say "try: quick desktop candidate -> $channel install -> gate"
     mkdir -p "$STATE"
+    timing_root
     doctor_log="$STATE/ship-doctor.log"
+    started="$(now_ns)"
     if ! doctor "$channel" >"$doctor_log" 2>&1; then
+        timing_record doctor "$started"
+        timing_table try
         reason="$(awk 'NF{line=$0} END{print line}' "$doctor_log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
         [ -n "$reason" ] || reason="doctor failed"
         printf 'try: doctor failed: %s; fix it and rerun: bash %s try\n' \
             "${reason:0:2000}" "$ROOT/dev/release/release.sh" >&2
         exit 1
     fi
+    timing_record doctor "$started"
     say "doctor: ok"
+    REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/quick"
+    export REDUCTION_TIMING_EVIDENCE
+    started="$(now_ns)"
     if ! quick_json="$(bash "$ROOT/dev/release/channels.sh" quick --desktop-only --channel "$channel")"; then
+        timing_record quick "$started"
+        unset REDUCTION_TIMING_EVIDENCE
+        timing_table try
         die "try: quick build failed"
     fi
+    timing_record quick "$started"
+    unset REDUCTION_TIMING_EVIDENCE
     # Tools the build starts may print their own lines first; the receipt is the last line.
     quick_json="$(printf '%s\n' "$quick_json" | tail -n 1)"
     candidate="$(printf '%s' "$quick_json" | python3 -B -c 'import json,sys; print(json.load(sys.stdin)["candidate"])')" ||
@@ -640,20 +653,27 @@ try_candidate() {
         die "try: quick candidate $candidate cannot be installed into $channel; nothing was installed"
     fi
     say "try: installing unsealed candidate $candidate"
+    started="$(now_ns)"
     install_desktop "$channel" "$version" "$candidate"
+    timing_record install "$started"
     write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" not-run ""
+    say "预览已装好，可以测了"
     log="$STATE/ship-try-gate.log"
     say "try: running the release gate after install"
+    started="$(now_ns)"
     if bash "$ROOT/dev/release/channels.sh" quick-gate "$candidate" >"$log" 2>&1; then
         outcome=passed
     else
         outcome=failed
     fi
+    timing_record gate "$started"
     write_try_receipt "$channel" "$candidate" "$version" "${INSTALLED_RELEASE:-}" "$outcome" "$log"
     if [ "$outcome" = passed ]; then
         say "try: gate passed; ${INSTALLED_RELEASE:-the unsealed candidate} remains installed"
+        timing_table try
         return 0
     fi
+    timing_table try
     reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
     [ -n "$reason" ] || reason="release gate failed"
     previous="$(previous_sealed_version "$channel" || true)"
@@ -816,6 +836,9 @@ case "$cmd" in
         fi
         env_require "${ENV_INTERNAL[@]}"
         with_build_lock bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
+    early-checks)
+        shift
+        with_build_lock "${PYTHON:-python3}" -B "$ROOT/dev/release/early_checks.py" "$@" ;;
     check)
         case "$#" in
             1) with_build_lock check ;;
@@ -866,5 +889,5 @@ case "$cmd" in
         else
             exec "${PYTHON:-python3}" -B "$ROOT/dev/release/stages.py" run "$stage_request" -- "$@"
         fi ;;
-    *) die "usage: release.sh {doctor|status|check|internal|quick|try|ship|prepare|install|prune|stage|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|early-checks|internal|quick|try|ship|prepare|install|prune|stage|background}" ;;
 esac

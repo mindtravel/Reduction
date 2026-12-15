@@ -4,6 +4,15 @@
 
 日常改代码先走[迭代内环](iteration.md)：只测试改动模块和依赖方，并从源码启动桌面；需要完整门禁或渠道包时再回到本页。
 
+做完一个任务分支、还没合并时，先运行合并前检查。它不打包、不安装，把原本要等打包和门禁才知道的失败提前指出来；通过或失败的结果和原因都要贴进交接记录，失败时按输出修好再重跑：
+
+```bash
+bash dev/release/release.sh early-checks
+bash dev/release/release.sh early-checks --base beta
+```
+
+约定：改动落在哪个 Gradle 模块，就运行该模块在 `:verifyRelease` 任务图里的全部验证任务（由 Gradle 模型现场导出，不另抄门禁清单）；改到前端资源时运行 `dev/release/stages.json` 里的快速界面和安装包 HTTP 两个门禁任务；改到文档时运行布局、文档与发布流程检查。Windows 包检查里不依赖完整安装包的六项（CARD01、GESTURE01、CAPTURE01、INSTALL01、WORKSPACEHOST01、REPLY01）在本机编译桌宠和辅助程序，用隔离目录和本地分发目录实际运行，并占用现有验收互斥锁；SHELL01 仍需要完整包里的 Python 与 Git 运行时，留在打包阶段。反射调用（例如回复框的 `ShowReply`）和文档状态图都由真实检查执行，不靠按名称或正则比对签名。
+
 日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和本机安装事务。执行者不再编写串联这些步骤的包装脚本。
 
 发布渠道新版本用一条不提问的命令：
@@ -55,6 +64,8 @@ bash dev/release/release.sh try
 
 它只做三件事：用 `quick --desktop-only` 从当前源码构建一个桌面快速候选（这一步本来就不跑 `:verifyRelease`），把这个候选装进本机 Beta 安装目录，然后在同一份冻结源码上补跑 `:verifyRelease`，把结论写回这次试装的回执 `~/.local/state/reduction/channels/beta/try.json`。快速安装**不**产生封存、**不**写 `<DataDir>/updates/`，`prepare`、`ship` 和手机更新文件仍然只接受跑过门禁并封存的候选。Beta 的格式兼容检查（CH04，“Stable 必须读得了这版写的东西”）照旧在安装前执行，不通过就不装。
 
+安装一完成就打印一行“预览已装好，可以测了”，随后门禁继续运行；结束时打印 doctor、quick（含构建、Windows 打包和每项 Windows 检查）、install、gate 的壁钟耗时表和分阶段耗时。快速界面与安装包 HTTP 仍和候选构建并行；Windows 检查里 CARD01、GESTURE01、CAPTURE01、INSTALL01 不改用户桌面，可以并行，SHELL01、WORKSPACEHOST01、REPLY01 共用同一把验收互斥锁而依次执行。Windows 检查回执按整包哈希和检查脚本哈希判断：包中任何字节变化都会让七项检查全部重跑，只改某项检查的脚本时只重跑该项；封存仍然要求同一候选的全部检查通过。
+
 门禁失败不会自动回滚：已装上的快速候选保留，回执和输出写明失败，并给出一行装回该渠道上一个封存版本的 `release.sh install` 命令。`release.sh status` 会读出这份回执，显示“本机装的是未过门禁的候选，门禁结论：未运行 / 通过 / 失败”。试装回执和它记录的 `releaseId` 只在发布状态目录里，不往用户数据（如 `installation.json`）加旧版本读不懂的新字段。
 
 ```mermaid
@@ -63,7 +74,7 @@ flowchart LR
   Q ==>|TR02 安装前存储兼容检查| CH{CH04<br/>Stable 读得了?}
   CH -- 通过 --> I["装入本机 Beta<br/>installation.json 记录 releaseId"]
   CH -.->|TR04 不通过| X["停止<br/>不调用安装器"]
-  I ==>|TR05 写 try.json 后跑门禁| G{在冻结源码上<br/>:verifyRelease}
+  I ==>|TR05 写 try.json、打印预览已装好并跑门禁| G{在冻结源码上<br/>:verifyRelease}
   G ==>|TR06 通过| P["完成<br/>try.json gate=passed<br/>保留未封存安装"]
   G -.->|TR07 失败| F["保留安装<br/>try.json gate=failed<br/>给出恢复命令"]
   F -.->|TR08 用户运行 install CHANNEL VERSION| R["装回上一个封存版本"]
@@ -83,7 +94,7 @@ flowchart LR
 | TR02 | 快速候选 → 兼容检查 | 读快速候选的 `source.tar` 调用 `formats.refused_for_beta`，与封存 Stable 的声明比较 |
 | TR03 | 兼容检查通过 → 本机安装 | 复用 `install_desktop` 的安装、健康检查和恢复；安装后 `installation.json` 的 `Package.releaseId` 与后端 `runtime-identity.json` 的 `releaseId` 相同 |
 | TR04 | 兼容检查不通过 → 停止 | 安装器一次都没启动；没有 `beta/try.json`；命令非零退出并列出无法读写的格式 |
-| TR05 | 本机安装 → 门禁 | 安装成功后先写 `beta/try.json`（`sealed=false`、`gate.outcome=not-run`），再在快速候选冻结源码上运行 `:verifyRelease` |
+| TR05 | 本机安装 → 门禁 | 安装成功后先写 `beta/try.json`（`sealed=false`、`gate.outcome=not-run`），打印“预览已装好，可以测了”，再在快速候选冻结源码上运行 `:verifyRelease`；结束时打印阶段计时表 |
 | TR06 | 门禁通过 → 完成 | `beta/try.json` 的 `gate.outcome=passed`；本机安装仍是该快速候选的 `releaseId` |
 | TR07 | 门禁失败 → 保留安装 | `beta/try.json` 的 `gate.outcome=failed`；安装器没有被第二次调用，也没有 `-Recover`；输出一行 `release.sh install` 恢复命令 |
 | TR08 | 门禁失败/之后 → 装回上一个封存版本 | 用户运行该行 `install CHANNEL VERSION`；该渠道最新 `seal.json` 存在且 ZIP 摘要匹配后才安装 |
@@ -122,6 +133,7 @@ flowchart LR
 | --- | --- | --- |
 | `doctor` | `bash dev/release/release.sh doctor` | `release` |
 | `check` | `bash dev/release/release.sh check` | `release` |
+| `early-checks` | `bash dev/release/release.sh early-checks` | `release` |
 | `internal` | `bash dev/release/release.sh internal` | `release` |
 | `quick` | `bash dev/release/release.sh quick` | `release` |
 | `try` | `bash dev/release/release.sh try` | `release` |
@@ -360,7 +372,7 @@ cd dev/release && python3 -m unittest test_state_retention
 
 ## 给执行 Agent 的约定
 
-读取本页，按固定入口运行已经授权的阶段。保存原命令的进程句柄、退出码和日志位置；长时间构建继续跟踪原执行，不靠反复发起新命令判断进度。按候选身份归属检查结果，不把其它工作树或其它包的通过结果混入本次汇报。
+读取本页，按固定入口运行已经授权的阶段。任务分支结束前必须运行 `bash dev/release/release.sh early-checks`（分支提交较多时用 `--base REF` 指向分支起点），把通过或失败结果及原因贴进交接记录；失败按输出修复后重跑，不跳过检查。保存原命令的进程句柄、退出码和日志位置；长时间构建继续跟踪原执行，不靠反复发起新命令判断进度。按候选身份归属检查结果，不把其它工作树或其它包的通过结果混入本次汇报。
 
 不要生成新的发布包装脚本，不复制发布协议到一次性命令，不直接改电脑上的更新清单。已有入口不能完成时先定位到负责模块并报告；需要修入口时修改现有实现并运行隔离回归。不得在临近发布时临时重新设计流程。
 

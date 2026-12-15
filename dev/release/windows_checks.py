@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from zipfile import ZipFile
@@ -55,6 +57,9 @@ class Check:
     id: str
     suite: str
     scripts: tuple[str, ...]
+    exclusive: bool = True
+    early: bool = False
+    products: tuple[str, ...] = ()
 
 
 def windows_checks_file():
@@ -69,7 +74,10 @@ def windows_checks_file():
     return stages.ROOT / checks_file
 
 
-CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]))
+CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]),
+                     exclusive=definition.get("exclusive", True),
+                     early=definition.get("early", False),
+                     products=tuple(definition.get("products", ())))
                for definition in load_check_definitions(windows_checks_file()))
 
 ALL_IDS = {check.id for check in CHECKS}
@@ -268,7 +276,7 @@ def failure_summary(package, failures, *, state=None):
 
 
 def _run_one(check, *, source, staged_package, contract, powershell, java_home, timeout,
-             execute, env, evidence_root, identity):
+             execute, env, evidence_root, identity, timing=None):
     """Run one contract process. It only reads shared inputs and writes inside its own dir."""
     check_dir = evidence_root / check.id
     if check_dir.exists():
@@ -285,10 +293,12 @@ def _run_one(check, *, source, staged_package, contract, powershell, java_home, 
     child_env = dict(os.environ if env is None else env)
     scratch_path = _windows_path(scratch)
     child_env.update(windows_environment(child_env, TEMP=scratch_path, TMP=scratch_path))
-    try:
-        code, output = execute(check, check_dir, command, child_env, timeout)
-    except subprocess.TimeoutExpired as error:
-        code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
+    timed = timing.phase("windows.check." + check.id, parent="windows-checks") if timing else nullcontext()
+    with timed:
+        try:
+            code, output = execute(check, check_dir, command, child_env, timeout)
+        except subprocess.TimeoutExpired as error:
+            code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
     receipt = None
     if code == 0:
         receipt = _read_json(check_dir / "checks" / (check.id + ".json"))
@@ -300,7 +310,7 @@ def _run_one(check, *, source, staged_package, contract, powershell, java_home, 
 
 def run(package, source, *, state=None, evidence=None, only=None, failed=False,
         powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False,
-        workers=None, report=None):
+        workers=None, report=None, timing=None):
     """Run every selected check; return the ids that failed, never stopping early."""
     package = Path(package)
     source = Path(source)
@@ -326,7 +336,7 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
         owns_root = False
     evidence_root.mkdir(parents=True, exist_ok=True)
     needed = plan(package, source, state=state)
-    selected = _select(only) if only else needed
+    selected = list(_select(only) if only else needed)
     if report is not None:
         selected_ids = {check.id for check in selected}
         report([check.id for check in CHECKS if check.id not in selected_ids],
@@ -343,19 +353,42 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     execute = execute or _execute
     contract = source / _CHECKDIR / "windows-contracts.ps1"
-    selected = list(selected)
-    bound = max(1, min(int(workers or WINDOWS_CHECK_WORKERS), len(selected))) if selected else 1
-    results = []
+    out_of_order = {}
+    exclusive_error = []
+
+    def execute_one(check):
+        result = _run_one(check, source=source, staged_package=staged_package,
+                          contract=contract, powershell=powershell, java_home=java_home,
+                          timeout=timeout, execute=execute, env=env,
+                          evidence_root=evidence_root, identity=identity, timing=timing)
+        out_of_order[check.id] = result
+
+    parallel = [check for check in selected if not check.exclusive]
+    exclusive = [check for check in selected if check.exclusive]
+
+    def run_exclusive():
+        try:
+            for check in exclusive:
+                execute_one(check)
+        except BaseException as error:
+            exclusive_error.append(error)
+
     if selected:
-        with ThreadPoolExecutor(max_workers=bound) as pool:
-            futures = [pool.submit(_run_one, check, source=source, staged_package=staged_package,
-                                   contract=contract, powershell=powershell, java_home=java_home,
-                                   timeout=timeout, execute=execute, env=env,
-                                   evidence_root=evidence_root, identity=identity)
-                       for check in selected]
-            # Collect in CHECKS order, so receipts and failures do not depend on finish order.
-            for future in futures:
-                results.append(future.result())
+        worker = threading.Thread(target=run_exclusive, name="windows-exclusive-checks")
+        if exclusive:
+            worker.start()
+        bound = max(1, min(int(workers or WINDOWS_CHECK_WORKERS), len(parallel))) if parallel else 1
+        if parallel:
+            with ThreadPoolExecutor(max_workers=bound) as pool:
+                futures = [pool.submit(execute_one, check) for check in parallel]
+                for future in futures:
+                    future.result()
+        if exclusive:
+            worker.join()
+            if exclusive_error:
+                raise exclusive_error[0]
+    # Collect in CHECKS order, so receipts and failures do not depend on finish order.
+    results = [out_of_order[check.id] for check in selected]
     failures = []
     for check, check_dir, code, output, scripts_digest in results:
         if code == 0:

@@ -91,50 +91,16 @@ function Invoke-CardCheck {
 }
 
 function Invoke-GestureCheck {
-    $gesture = Join-Path $evidence 'PetGesturesCheck.exe'
-    & (Join-Path $framework 'csc.exe') /nologo "/out:$gesture" (Join-Path $repo 'platform/windows/native/pet-gestures.cs') (Join-Path $PSScriptRoot 'PetGesturesCheck.cs')
-    if ($LASTEXITCODE) { throw 'Gesture contract compilation failed.' }
-    & $gesture
-    if ($LASTEXITCODE) { throw 'Gesture contract failed.' }
-}
-
-function Assert-CaptureClientReconciliation {
-    # The native client cannot be compiled off Windows; this static check pins the reconciliation
-    # ordering so a lost command response asks for the receipt and a confirmed failure discards
-    # the known capture before local state is cleared. Owner identity stays for lease reuse.
-    $native = [IO.File]::ReadAllText((Join-Path $repo 'platform/windows/native/pet-capture.cs'))
-    $commandStart = $native.IndexOf('Dictionary<string,object> Command(string action,string id,Dictionary<string,object> fields,out string receipt)')
-    if ($commandStart -lt 0) { throw 'CAPTURE01 could not locate the native command sender.' }
-    $command = $native.Substring($commandStart)
-    $command = $command.Substring(0, $command.IndexOf('Dictionary<string,object> Request('))
-    if ($command -notmatch 'catch \(WebException\)' -or $command -notmatch 'GetReceipt' -or $command -notmatch 'receiptFor') {
-        throw 'CAPTURE01 an uncertain command must ask for its receipt after both attempts time out.'
-    }
-    $workStart = $native.IndexOf('void Work()')
-    if ($workStart -lt 0) { throw 'CAPTURE01 could not locate the native control loop.' }
-    $work = $native.Substring($workStart)
-    $work = $work.Substring(0, $work.IndexOf('void Connect()'))
-    $discard = $work.IndexOf('Command("Discard"')
-    $clear = $work.IndexOf('captureId = null')
-    if ($discard -lt 0 -or $clear -lt 0 -or $discard -gt $clear) {
-        throw 'CAPTURE01 the failure path must discard the known capture before clearing local state.'
-    }
-    if ($work -match 'ownerId = epoch = token = null') {
-        throw 'CAPTURE01 the failure path must keep the owner identity for lease reuse.'
-    }
+    & (Join-Path $PSScriptRoot 'pet-gestures.ps1') -SourceRoot $repo -EvidenceDir $evidence
 }
 
 function Invoke-CaptureCheck {
-    Assert-CaptureClientReconciliation
     & (Join-Path $PSScriptRoot 'pet-capture.ps1') -ShellDirectory (Join-Path $bundle 'shell')
 }
 
 function Invoke-InstallCheck {
     # Seconds, no installer: the recovery decisions before the real installation below.
-    & (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1')
-    & (Join-Path $PSScriptRoot 'windows-rename-retry.ps1') -ReleaseScript (Join-Path $repo 'platform/windows/windows-release.ps1')
-    & (Join-Path $PSScriptRoot 'windows-launch-detach.ps1') -ReleaseScript (Join-Path $repo 'platform/windows/windows-release.ps1')
-    & (Join-Path $PSScriptRoot 'windows-installation-contract.ps1')
+    & (Join-Path $PSScriptRoot 'install-contracts.ps1') -RepositoryRoot $repo
 }
 
 function Invoke-ShellCheck {
@@ -155,63 +121,8 @@ function Invoke-ShellCheck {
     & (Join-Path $PSScriptRoot 'pet-tray.ps1') -ShellDirectory $shell
 }
 
-function Get-AppContainerWorkspaceProfiles {
-    $storage = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Storage'
-    if (!(Test-Path -LiteralPath $storage)) { return @() }
-    return @(Get-ChildItem -LiteralPath $storage |
-        Where-Object { $_.PSChildName.ToLowerInvariant().StartsWith('reduction.workspace.') } |
-        ForEach-Object { $_.PSChildName })
-}
-
 function Invoke-HostCommandCheck {
-    # The check runs the real host Shell tool, which starts the real packaged sandbox. It covers
-    # success, a non-zero exit code, the timeout, cancellation and a checkout-shaped folder on
-    # one code path; a CRLF-only protocol difference fails here instead of in the app.
-    $shell = Join-Path $bundle 'shell'
-    $lib = Join-Path $bundle 'lib'
-    $compiler = Join-Path $JavaHome 'bin/javac.exe'
-    $java = Join-Path $bundle 'java/bin/java.exe'
-    foreach ($file in $compiler, $java, (Join-Path $shell 'ReductionWorkspace.exe'), (Join-Path $lib 'desktop.jar')) {
-        if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "WORKSPACEHOST01 is missing $file" }
-    }
-    $scratch = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('host-command-' + [guid]::NewGuid().ToString('N')))).FullName
-    $classes = [IO.Directory]::CreateDirectory((Join-Path $scratch 'classes')).FullName
-    $classpath = Join-Path $lib '*'
-    & $compiler -encoding UTF-8 -cp $classpath -d $classes (Join-Path $PSScriptRoot 'HostCommandContract.java')
-    if ($LASTEXITCODE) { throw 'WORKSPACEHOST01 compilation failed.' }
-    $before = @(Get-AppContainerWorkspaceProfiles)
-    $saved = @{}
-    foreach ($name in 'REDUCTION_ROOT','REDUCTION_CONFIG_DIR','REDUCTION_DATA_DIR','REDUCTION_TOOLS_DIR') {
-        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-    }
-    try {
-        $env:REDUCTION_ROOT = $bundle
-        $env:REDUCTION_CONFIG_DIR = Join-Path $scratch 'config'
-        $env:REDUCTION_DATA_DIR = Join-Path $scratch 'data'
-        $env:REDUCTION_TOOLS_DIR = Join-Path $scratch 'tools'
-        [IO.Directory]::CreateDirectory($env:REDUCTION_CONFIG_DIR) | Out-Null
-        [IO.Directory]::CreateDirectory($env:REDUCTION_DATA_DIR) | Out-Null
-        [IO.Directory]::CreateDirectory($env:REDUCTION_TOOLS_DIR) | Out-Null
-        & $java '-Dfile.encoding=UTF-8' -cp "$classes;$classpath" HostCommandContract `
-            --platform windows --supervisor (Join-Path $shell 'ReductionWorkspace.exe') --root $scratch
-        $code = $LASTEXITCODE
-    } finally {
-        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
-        $helper = Join-Path $shell 'ReductionWorkspace.exe'
-        foreach ($name in @(Get-AppContainerWorkspaceProfiles | Where-Object { $before -notcontains $_ })) {
-            $hex = $name.Substring($name.LastIndexOf('.') + 1)
-            try {
-                $identity = [guid]::ParseExact($hex, 'N')
-                & $helper --delete $identity.ToString('D') | Out-Null
-                if ($LASTEXITCODE) { throw "the helper exited with $LASTEXITCODE" }
-            } catch {
-                throw "WORKSPACEHOST01 could not remove the AppContainer profile $name`: $($_.Exception.Message)"
-            }
-        }
-        $after = @(Get-AppContainerWorkspaceProfiles)
-        if ($after.Count -ne $before.Count) { throw 'WORKSPACEHOST01 leaked an AppContainer profile.' }
-    }
-    if ($code) { throw 'The host command contract failed.' }
+    & (Join-Path $PSScriptRoot 'host-command-contract.ps1') -Bundle $bundle -JavaHome $JavaHome
 }
 
 function Invoke-ReplyCheck {
@@ -221,22 +132,10 @@ function Invoke-ReplyCheck {
     $free = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
     $free.Start(); $port = $free.LocalEndpoint.Port; $free.Stop()
     $launcher = Join-Path $install 'start-windows.ps1'
-    $probe = $null
     try {
         & (Join-Path $archive 'install-package.ps1') -InstallDir $install -DataHome $homePath -BackendPort $port -BackendOnly -DesktopShortcut Disabled -Startup Disabled -GlobalKeys Disabled
-        $references = @('WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/WindowsBase.dll','System.Xaml.dll','System.Web.Extensions.dll','System.Drawing.dll') |
-            ForEach-Object { '/r:' + (Join-Path $framework $_) }
-        $references += @('WPF/UIAutomationClient.dll','WPF/UIAutomationTypes.dll') | ForEach-Object { '/r:' + (Join-Path $framework $_) }
-        $references += @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll') | ForEach-Object { '/r:' + (Join-Path $install $_) }
-        $reply = Join-Path $install 'PetReplyCheck.exe'
-        & (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 "/out:$reply" @references (Join-Path $PSScriptRoot 'PetReplyCheck.cs')
-        if ($LASTEXITCODE) { throw 'Reply contract compilation failed.' }
-        $probe = Start-Process -FilePath $reply -ArgumentList ('"' + (Join-Path $install 'ReductionPet.exe') + '" "http://127.0.0.1:' + $port + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $profile 'reply.out.log') -RedirectStandardError (Join-Path $profile 'reply.err.log')
-        $null = $probe.Handle  # without the handle PowerShell reports no exit code, and a failed probe reads as passed
-        if (!$probe.WaitForExit(45000)) { $probe.Kill(); $probe.WaitForExit(); throw 'Reply contract timed out.' }
-        Get-Content -LiteralPath (Join-Path $profile 'reply.out.log')
-        if ($probe.ExitCode) { Get-Content -LiteralPath (Join-Path $profile 'reply.err.log'); throw 'Reply contract failed.' }
-        $node = Join-Path $bundle 'card-runtime/node/node.exe'
+        & (Join-Path $PSScriptRoot 'pet-reply-probe.ps1') -ShellDirectory $install -Service ('http://127.0.0.1:' + $port) -Profile $profile -EvidenceDir $evidence
+            $node = Join-Path $bundle 'card-runtime/node/node.exe'
         if (!(Test-Path -LiteralPath $node -PathType Leaf)) { throw 'REPLY01 requires the packaged Node runtime.' }
         & $node (Join-Path $PSScriptRoot 'pet-speech.mjs') (Join-Path $profile 'reply.out.log')
         if ($LASTEXITCODE) { throw 'Windows speech transition trace failed.' }
@@ -244,18 +143,8 @@ function Invoke-ReplyCheck {
         $failure = $_
         throw
     } finally {
-        if ($probe) {
-            try { $probe.Dispose() }
-            catch { Write-Warning "Reply probe cleanup failed: $($_.Exception.Message)" }
-        }
         try { if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop } }
         catch { Write-Warning "Reply launcher cleanup failed: $($_.Exception.Message)" }
-        foreach ($name in 'reply.out.log','reply.err.log') {
-            $path = Join-Path $profile $name
-            try {
-                if (Test-Path -LiteralPath $path -PathType Leaf) { Copy-Item -LiteralPath $path -Destination (Join-Path $evidence $name) -Force }
-            } catch { Write-Warning "Reply log cleanup failed: $($_.Exception.Message)" }
-        }
         Write-PendingRecovery $install $failure
     }
 }
@@ -272,11 +161,16 @@ $checkLock = $null
 $checkHeld = $false
 try {
     if ($Check) {
-        # Each independent check process takes the acceptance mutex itself.
-        $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        $checkLock = [Threading.Mutex]::new($false, "Local\ReductionWindowsAcceptance-$owner")
-        try { $checkHeld = $checkLock.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $checkHeld = $true }
-        if (!$checkHeld) { throw 'Timed out waiting for the Windows release verifier.' }
+        $definition = @($checkDefinitions | Where-Object id -eq $Check)[0]
+        $exclusive = !$definition.PSObject.Properties['exclusive'] -or [bool]$definition.exclusive
+        if ($exclusive) {
+            # Checks that touch the user's desktop, Explorer, hotkeys or shared
+            # AppContainer state take the one acceptance mutex themselves.
+            $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $checkLock = [Threading.Mutex]::new($false, "Local\ReductionWindowsAcceptance-$owner")
+            try { $checkHeld = $checkLock.WaitOne([TimeSpan]::FromMinutes(60)) } catch [Threading.AbandonedMutexException] { $checkHeld = $true }
+            if (!$checkHeld) { throw 'Timed out waiting for the Windows release verifier.' }
+        }
         $checkTemp = Join-Path $evidence 'tmp'
         [IO.Directory]::CreateDirectory($checkTemp) | Out-Null
         $env:TEMP = $checkTemp
