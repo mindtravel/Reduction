@@ -238,6 +238,16 @@ internal class DesktopMcp(
     private fun catalogIdempotent(item: JSONObject): Boolean? =
         if (item.has("idempotent")) item.getBoolean("idempotent") else null
     private fun emptySchema() = JSONObject().put("type", "object").put("properties", JSONObject())
+    private fun mayCommit(item: JSONObject): Boolean = item.optBoolean("mayCommit", false)
+    private fun schemaFor(item: JSONObject, schema: JSONObject): JSONObject {
+        if (!mayCommit(item)) return schema
+        val declared = JSONObject(schema.toString())
+        val properties = declared.optJSONObject("properties") ?: JSONObject().also { declared.put("properties", it) }
+        properties.put("commits", JSONObject().put("type", "boolean").put("description", COMMITS_DESCRIPTION))
+        val required = declared.optJSONArray("required") ?: JSONArray().also { declared.put("required", it) }
+        if ((0 until required.length()).none { required.optString(it) == "commits" }) required.put("commits")
+        return declared
+    }
     private fun serviceTools(server: String, signal: CancelSignal): Map<String, JSONObject> {
         val root = home ?: return emptyMap()
         val executable = node?.takeIf(File::isFile) ?: return emptyMap()
@@ -289,7 +299,7 @@ internal class DesktopMcp(
                 val name = names.getString(index)
                 val item = methods.getJSONObject(name)
                 val declaration = declared(server, item.getString("method"), item, serviceTools)
-                val schema = serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema()
+                val schema = schemaFor(item, serviceTools[name]?.optJSONObject("inputSchema") ?: emptySchema())
                 guard(tool(server, name, item, schema, declaration, signal, interactive) { permits(name) })
             }
         }
@@ -321,6 +331,7 @@ internal class DesktopMcp(
                 val raw = JSONObject(argumentsJson)
                 ToolArguments.validate(schema, raw, name)
                 val input = JSONObject(raw.toString())
+                val commits = mayCommit(item) && raw.getBoolean("commits")
                 val declaration = catalog.firstOrNull { it.optString("id") == "mcp-$server" }
                 val keyRequired = declaration?.optJSONObject("mcpServer")?.optJSONObject("key") != null
                 fun ensureKey() {
@@ -341,14 +352,16 @@ internal class DesktopMcp(
                 active()
                 if (manager != null && secured) manager.ensure(server, interactive, signal)
                 active()
-                if (declared.risk != CapabilityRisk.READ) {
+                val risk = if (declared.risk == CapabilityRisk.IRREVERSIBLE || commits) CapabilityRisk.IRREVERSIBLE else declared.risk
+                if (risk != CapabilityRisk.READ) {
                     val declarationText = server(server)?.toString()
-                    confirm(server, name, method, item, input, declared.risk, signal)
+                    confirm(server, name, method, item, input, risk, signal)
                     active()
                     ensureKey()
                     if (server(server)?.toString() != declarationText)
                         throw ToolProblem("denied", "已停止 $name：确认已失效，工具或目标已改变")
                 }
+                if (mayCommit(item)) input.remove("commits")
                 val reply = (query ?: ::readQuery)(server, method, input, signal)
                 active()
                 return deliver(reply)
@@ -717,6 +730,7 @@ internal class DesktopMcp(
     }
     companion object {
         const val PROBE_VALUE = "account-isolation"
+        const val COMMITS_DESCRIPTION = "这一步会不会发送消息、保存文件、删除内容，或者关闭有未保存内容的窗口？会就填 true，不会就填 false。填写 false 执行后仍要读回应用状态；如果出现了已保存、已发送、删除或关闭未保存内容的窗口这类变化而本次没有声明，立刻停下并报告。"
         fun windows(data: File, sandbox: () -> WorkspaceSandbox,
                     approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null): DesktopMcp? {
             if (File.separatorChar != '\\') return null

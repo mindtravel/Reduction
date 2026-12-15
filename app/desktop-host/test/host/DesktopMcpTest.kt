@@ -178,7 +178,7 @@ class DesktopMcpTest {
 
     private fun fakeMcp(honorClose: Boolean = true, approvalTimeoutMillis: Long = 500,
                         queryTimeoutMillis: Long = 2000, closeTimeoutMillis: Long = 500,
-                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null): FakeMcp {
+                        approval: ((String, String, (McpApproval) -> Unit) -> Unit)? = null, consentScope: String? = null, mayCommit: Boolean = false): FakeMcp {
         val dir = root.newFolder()
         val home = File(dir, "home").apply { mkdirs() }
         val accounts = File(dir, "accounts").apply { mkdirs() }
@@ -271,7 +271,7 @@ if (process.argv.includes('--session')) session(); else oneShot();
                 .put("read_override").put("slow_tool").put("rich_tool"))
             .put("mcp", JSONObject()
                 .put("read_note", tool("read_note", "read_note", "读取内容"))
-                .put("write_note", tool("write_note", "write_note", "写入内容"))
+                .put("write_note", tool("write_note", "write_note", "写入内容").apply { if (mayCommit) put("mayCommit", true) })
                 .put("delete_note", tool("delete_note", "delete_note", "删除内容"))
                 .put("bare_tool", tool("bare_tool", "bare_tool", "没有声明"))
                 .put("read_override", tool("read_override", "write_note", "清单覆盖为只读", "read", true))
@@ -479,6 +479,61 @@ if (process.argv.includes('--session')) session(); else oneShot();
         assertEquals("denied", assertThrows(ToolProblem::class.java) { irreversibleTool.execute("""{"note":"alpha"}""") }.code)
         irreversible.desktop.closeTask(irreversibleSignal)
         println("MCP_CONSENT_TRACE irreversibleDenied G01=Idle G04=Irreversible G08=Denied")
+    }
+
+    @Test fun mcpMayCommitAddsRequiredDeclarationAndIrreversibleConfirmation() {
+        var asks = 0
+        var title = ""
+        var message = ""
+        var first = true
+        var decision = McpApproval.ALLOW
+        val fake = fakeMcp(consentScope = "note", mayCommit = true, approval = { requestedTitle, requestedMessage, callback ->
+            asks++; title = requestedTitle; message = requestedMessage
+            val choice = if (first) McpApproval.ALLOW_TASK.also { first = false } else decision
+            callback(choice)
+        })
+        val mcp = fake.desktop
+        val signal = CancelSignal()
+        val tool = mcp.tools(signal, true, { it }, { true }).single { it.spec.name == "write_note" }
+        val schema = tool.spec.toJson().getJSONObject("function").getJSONObject("parameters")
+        val commits = schema.getJSONObject("properties").getJSONObject("commits")
+        assertEquals("boolean", commits.getString("type"))
+        assertTrue(schema.getJSONArray("required").toList().contains("commits"))
+        val description = commits.getString("description")
+        for (word in listOf("发送", "保存", "删除", "关闭", "读回", "停下")) assertTrue("missing $word in $description", description.contains(word))
+
+        val queriesBefore = fake.log().count { it.optString("kind") == "query" }
+        assertThrows(Exception::class.java) { tool.execute("""{"note":"alpha"}""") }
+        assertThrows(Exception::class.java) { tool.execute("""{"note":"alpha","commits":"yes"}""") }
+        assertEquals(queriesBefore, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_COMMIT_TRACE rejected T03=Denied")
+
+        assertTrue(tool.execute("""{"note":"alpha","commits":false}""").startsWith("done:write_note"))
+        assertEquals(1, asks)
+        assertTrue(title.contains("修改"))
+        val sent = fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments")
+        assertEquals(setOf("note"), sent.keySet())
+        assertEquals("alpha", sent.getString("note"))
+        assertTrue(tool.execute("""{"note":"beta","commits":false}""").startsWith("done:write_note"))
+        assertEquals("do not ask me covers the changed scope for commits=false", 1, asks)
+        println("MCP_COMMIT_TRACE mutate T01=Mutating T04=Executed")
+
+        assertTrue(tool.execute("""{"note":"beta","commits":true}""").startsWith("done:write_note"))
+        assertEquals("commits=true asks even inside the approved scope", 2, asks)
+        assertTrue(title.contains("不可逆"))
+        assertTrue(message.contains("write_note") && message.contains("beta"))
+        assertEquals(setOf("note"), fake.log().last { it.optString("kind") == "query" }.getJSONObject("arguments").keySet())
+        assertTrue(tool.execute("""{"note":"beta","commits":true}""").startsWith("done:write_note"))
+        assertEquals("commits=true asks every time", 3, asks)
+        println("MCP_COMMIT_TRACE commit T02=Confirm T05=Executed")
+
+        decision = McpApproval.DENY
+        val queries = fake.log().count { it.optString("kind") == "query" }
+        assertEquals("denied", assertThrows(ToolProblem::class.java) { tool.execute("""{"note":"beta","commits":true}""") }.code)
+        assertEquals(4, asks)
+        assertEquals(queries, fake.log().count { it.optString("kind") == "query" })
+        println("MCP_COMMIT_TRACE commitRejected T02=Confirm T06=Denied")
+        mcp.closeTask(signal)
     }
 
     @Test fun mcpTaskReusesOneConnectionAndClosesItsTree() {
