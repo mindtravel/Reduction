@@ -60,6 +60,24 @@ class SystemAudioTest {
         assertTrue("confirmed exit is reported as stopped", audio.forceSilence(50))
     }
 
+    @Test fun silenceReturnsAfterBoundedWaitWhenProcessIgnoresTermination() {
+        val process = StubbornProcess()
+        val audio = SystemAudio(playback = { process }, recording = { error("recording is not used") })
+        assertTrue(audio.play(ByteArray(2)) { true })
+        val stopper = CompletableFuture.runAsync { audio.silence() }
+        try {
+            try {
+                stopper.get(2, TimeUnit.SECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                fail("silence waited without a deadline")
+            }
+            assertTrue(process.isAlive)
+        } finally {
+            process.alive = false
+        }
+        assertTrue("confirmed exit is reported after the stubborn process ends", audio.forceSilence(50))
+    }
+
     @Test fun forceSilenceEndsTheRecordedProcessHandle() {
         val spawned = CopyOnWriteArrayList<Process>()
         val audio = SystemAudio(playback = { startBlockedPlayback().also { spawned += it } },

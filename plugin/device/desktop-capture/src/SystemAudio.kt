@@ -59,13 +59,13 @@ class SystemAudio(private val playback: () -> Process, private val recording: (S
     /** How long until what has been handed over has been heard. */
     fun remainingMillis(): Long = synchronized(this) { (heardBy - System.currentTimeMillis()).coerceAtLeast(0) + OUTPUT_LAG_MS }
 
-    /** Stops the sound at once and returns after the playback process has exited. */
-    fun silence() { stopPlayback(null) }
+    /** Stops the sound at once and waits at most [FORCE_WAIT_MS] for the playback process to exit. */
+    fun silence(): Boolean = stopPlayback(FORCE_WAIT_MS)
 
     /** Ends the recorded playback process handle; true only when its exit is confirmed. */
     fun forceSilence(timeoutMs: Long = FORCE_WAIT_MS): Boolean = stopPlayback(timeoutMs)
 
-    private fun stopPlayback(timeoutMs: Long?): Boolean {
+    private fun stopPlayback(timeoutMs: Long): Boolean {
         val process: Process?
         val out: OutputStream?
         synchronized(this) {
@@ -85,8 +85,7 @@ class SystemAudio(private val playback: () -> Process, private val recording: (S
         if (!target.isAlive) { clearStopping(target); return true }
         target.destroyForcibly()
         val exited = try {
-            if (timeoutMs == null) { target.waitFor(); true }
-            else target.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            target.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return !target.isAlive
