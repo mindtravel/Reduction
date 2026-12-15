@@ -112,7 +112,7 @@ tasks.register("verifyRelease") {
     dependsOn(superAgentSuites)
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
-    dependsOn(":plugin:model:support:verifyModalities")
+    dependsOn(":plugin:model:support:verifyModalities", ":plugin:model:support:verifyCodexSession")
     dependsOn(":app:desktop-host:verifySelectedDesktop", ":app:desktop-host:verifySlideAi", ":app:desktop-host:verifyMcpTraces",
         ":app:desktop-superagent-host:verifyCodexChoice", ":app:desktop-superagent-host:verifyCodexSubscription",
         ":app:desktop-superagent-host:verifyCodexRoles",

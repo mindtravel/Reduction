@@ -10,9 +10,7 @@ object CodexThreadCheck {
         val executable = File(requireNotNull(System.getenv("REDUCTION_CODEX_EXE")))
         check(CodexRole("fixture",executable.path,"fixture").installed)
         fun prepare() = CodexModelSession(executable,com.mindtravel.reduction.runtime.model.ModelCapabilities.unknown).use { session ->
-            val signal = CancelSignal()
-            val flags = session.withServer(signal,emptyList(),20) { it.isolationOverrides() }
-            session.withServer(signal,flags,20) { it.prepareThread() }
+            session.probeThread(CancelSignal())
         }
         val router = prepare()
         val worker = prepare()
