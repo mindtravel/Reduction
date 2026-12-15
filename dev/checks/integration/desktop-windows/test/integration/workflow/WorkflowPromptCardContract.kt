@@ -95,9 +95,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     val revised=PromptPack.skill("reduction-evidence")
     check(revised.body.contains("用户编辑") && revised.reference!=old.reference)
     val annotation = ToolPlugins(File(temp,"annotation-skill-settings"))
-    for (id in listOf("pen-input","pen-annotation")) {
-        annotation.settings(JSONObject().put("id",id).put("enabled",true))
-    }
+    check(annotation.annotationAvailable())
     val annotationName = "提示词/技能/pen-annotation"
     val originalAnnotation = annotation.annotationInstructions()
     val customAnnotation = "只解释圈出的测试数字。\n---\n保留这一行以上的指令。"
@@ -125,7 +123,6 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(PromptPack.resource("skill/alphaxiv-research").source == "用户调研技能\n---\n保留分隔内容")
     check(PromptPack.skills.none { it.id == research.id })
     verifyPlanningPromptSync(temp)
-    PromptSources.clear()
     println("PASS editable prompt cards retain literal text, survive restart, update referenced skill hashes and allow only a new agent draft")
     println("PASS old prompt inputs are rejected unchanged and current prompt edits survive restart")
 }

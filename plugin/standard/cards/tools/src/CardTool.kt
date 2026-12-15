@@ -155,7 +155,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 if (field.choices.isNotEmpty()) append(" 可选值 ").append(field.choices.joinToString("、")).append('。')
                 appendLine()
             }
-            if (CardDeliveryEvidence.SLIDES.guide.isNotBlank()) {
+            if (schema.fields.any { it.name == "create" } && CardDeliveryEvidence.SLIDES.guide.isNotBlank()) {
                 appendLine()
                 append("卡内演示卡（slides）：").append(CardDeliveryEvidence.SLIDES.guide)
             }
