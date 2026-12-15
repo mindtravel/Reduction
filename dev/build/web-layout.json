@@ -208,6 +208,10 @@
       "source": "plugin/standard/cards/ui/card-pointer.js"
     },
     {
+      "url": "js/features/cards/card-reading.js",
+      "source": "plugin/standard/cards/ui/card-reading.js"
+    },
+    {
       "url": "js/features/cards/card-presentation.js",
       "source": "plugin/standard/cards/ui/card-presentation.js"
     },
