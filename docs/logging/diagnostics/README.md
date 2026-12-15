@@ -300,9 +300,35 @@ stateDiagram-v2
     Pending --> Pending: DR06 尚未确认时继续保存并保留待投递
 ```
 
+## 页面显示确认
+
+用户刚打开带历史的对话就放大窗口时，页面仍要立即跟着重排，不能逐条等待历史消息的显示确认。页面先登记当前可见页面，再把每条真实显示的消息放进确认队列；同一时间只发一条确认，等到宿主的异步结果才记为成功。主机在后台按顺序保存确认并刷盘，页面继续处理缩放和输入。确认失败的消息留在待确认状态，下一次渲染、重新可见或宿主通知时再试；页面隐藏、注销或消息换了版本后，在途请求的迟到结果不能再标记新状态。
+
+```mermaid
+stateDiagram-v2
+    state "未登记当前页面" as Unregistered
+    state "可见页面已登记，等待确认" as Registered
+    state "异步确认在途" as Sending
+    state "该页面与消息版本已确认" as Acknowledged
+    state "在途确认已失效" as Stale
+    [*] --> Unregistered
+    Unregistered --> Registered: RA01 登记可见页面，先于确认
+    Registered --> Sending: RA02 可见消息摘要与身份匹配，异步发出确认
+    Sending --> Acknowledged: RA03 异步回执为真，按页面与消息版本记确认
+    Sending --> Registered: RA04 回执失败或拒绝，保留待确认供重试
+    Sending --> Stale: RA05 在途页面隐藏、注销或消息修订变化
+    Stale --> Stale: RA06 失效请求的迟到结果被忽略
+    Stale --> Registered: RA07 重新可见并登记同一待确认消息
+    Registered --> Unregistered: RA08 页面隐藏或注销
+    Acknowledged --> Acknowledged: RA09 同一页面与消息版本再次渲染不重复确认
+    Acknowledged --> Unregistered: RA10 页面隐藏或注销
+```
+
+确认键由页面实例、会话、来源消息、消息身份和内容摘要组成；浏览器等待异步桥接结果，桌面通道走 fetch，手机端同步返回的布尔结果也按同一等待路径处理。宿主按页面、消息身份和内容摘要给 `conversation.rendered` 固定事件身份，重送只返回已落盘结果，不重复记事件，也不删除刷盘或历史。页面确认不等于用户已读，它只证明可见页面提交了这一消息版本的真实 DOM。
+
 ## 实际页面与播放观察
 
-持久化消息带只读 diagnostic 身份，Web 解码器校验会话、原消息和 SHA-256。页面将消息插入真实 DOM 后，在动画帧中核对仍连接、仍显示同一内容，再计算摘要并调用 acknowledgeChatRender；临时流式气泡、已经移除的节点、隐藏面板和错误摘要不确认。pageInstanceId 与可见订阅单独记录，页面重开不会冒充旧页面。
+持久化消息带只读 diagnostic 身份，Web 解码器校验会话、原消息和 SHA-256。页面将消息插入真实 DOM 后，在动画帧中核对仍连接、仍显示同一内容，再计算摘要并按[页面显示确认](#页面显示确认)确认；临时流式气泡、已经移除的节点、隐藏面板和错误摘要不确认。pageInstanceId 与可见订阅单独记录，页面重开不会冒充旧页面。
 
 uiRendered 证明指定可见页面已经提交对应消息的 DOM 和内容版本；它不证明消息位于用户当前视口，也不证明用户已经阅读或认可。
 

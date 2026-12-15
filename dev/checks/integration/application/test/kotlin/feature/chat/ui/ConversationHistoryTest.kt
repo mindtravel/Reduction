@@ -999,7 +999,10 @@ class ConversationHistoryTest {
                 .put("messageId", reply.getString("id")).put("pageInstanceId", "page-a")
             assertFalse(conversation.acknowledgeChatRender(JSONObject(identity.toString()).put("contentDigest", "0".repeat(64)).toString()))
             assertFalse(conversation.acknowledgeChatRender(JSONObject(identity.toString()).put("pageInstanceId", "unknown-page").toString()))
-            assertTrue(conversation.acknowledgeChatRender(identity.toString()))
+            assertTrue("docs/logging/diagnostics/README.md RA03: the exact page and message version is accepted",
+                conversation.acknowledgeChatRender(identity.toString()))
+            assertTrue("docs/logging/diagnostics/README.md RA03: retrying the same page and message version returns the stored receipt",
+                conversation.acknowledgeChatRender(identity.toString()))
             val trace = log.readTrace(identity.getString("originMessageId"))
             assertEquals(1, (0 until trace.length()).count { trace.getJSONObject(it).getString("eventType") == "conversation.rendered" })
             assertTrue(conversation.chatPageState(JSONObject().put("pageInstanceId", "page-a").put("visible", false).put("subscribed", true).toString()))

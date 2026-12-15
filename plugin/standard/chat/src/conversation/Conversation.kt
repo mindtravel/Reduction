@@ -535,9 +535,11 @@ class Conversation(
         val contentDigest = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(line.shown ?: line.content)
         if (contentDigest != value.getString("contentDigest")) return@runCatching false
         val context = diagnostics.context(refs.getString("originMessageId")) ?: return@runCatching false
+        val eventId = UUID.nameUUIDFromBytes(
+            "conversation.rendered/$pageId/$messageId/$contentDigest".toByteArray(Charsets.UTF_8)).toString()
         context.event("conversation.rendered", JSONObject().put("messageId", messageId)
             .put("contentDigest", contentDigest).put("pageInstanceId", pageId)
-            .put("observation", "foreground_dom_committed"), "ok") != null
+            .put("observation", "foreground_dom_committed"), "ok", eventId = eventId) != null
     }.getOrDefault(false)
 
     @Synchronized fun recordChatDraft(raw: String): Boolean = runCatching {

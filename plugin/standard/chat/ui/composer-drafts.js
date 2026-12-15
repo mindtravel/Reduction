@@ -27,7 +27,7 @@ export class ComposerDrafts {
     this.storage=storage; this.pageInstanceId=pageInstanceId;
     this.recover=options.recover===true; this.defer=options.defer===true;
     this.observe=observation=>{try{return Promise.resolve(observe(observation)).catch(()=>false);}catch{return Promise.resolve(false);}};
-    this.history=[]; this.selected=null; this.copies=new Map(); this.draft='';
+    this.history=[]; this.selected=null; this.copies=new Map(); this.draft=''; this.generation=0;
     this.draftId=identity(); this.revision=identity(); this.pending=[]; this.confirmed=new Map(); this.pumping=null;
     this.flushTimer=null; this.saveTimer=null; this.dirty=false; this.warning=''; this.digestText=null; this.digestValue='';
     let source='empty_local_storage';
@@ -35,7 +35,7 @@ export class ComposerDrafts {
       const current=storage.getItem(storageKey);
       if(current!==null) {
         const saved=versioned(current);
-        this.restore(saved.payload);
+        this.restoreSaved(saved.payload);
         this.draftId=saved.diagnostic.draftId; this.revision=saved.diagnostic.revision;
         this.pending=saved.diagnostic.pending;
         source='local_storage';
@@ -45,7 +45,7 @@ export class ComposerDrafts {
         source=legacy===null?'empty_local_storage':'legacy_local_storage';
         if(previous!==null) {
           let saved; try{saved=JSON.parse(previous);}catch{}
-          if(saved && typeof saved.draft==='string') { this.restore(saved); source='previous_local_storage'; }
+          if(saved && typeof saved.draft==='string') { this.restoreSaved(saved); source='previous_local_storage'; }
           else this.observe(this.metadata('failed',this.revision,this.payload(),'previous_local_storage',{operation:'restore',reason:'invalid_saved_draft'}));
         }
       }
@@ -58,7 +58,7 @@ export class ComposerDrafts {
     this.observe(this.metadata('restored',this.revision,this.payload(),source));
   }
 
-  restore(saved) {
+  restoreSaved(saved) {
     this.draft=saved.draft;
     this.selected=typeof saved.selected==='string'?saved.selected:null;
     for(const pair of Array.isArray(saved.copies)?saved.copies:[]) if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='string') this.copies.set(pair[0],pair[1]);
@@ -156,13 +156,14 @@ export class ComposerDrafts {
     let changed=false;
     for(const id of this.copies.keys())if(!ids.has(id)){this.copies.delete(id);changed=true;}
     if(this.selected!==null&&!ids.has(this.selected)){this.selected=null;changed=true;}
-    if(changed)this.save();
+    if(changed){this.generation++;this.save();}
   }
   get text() {
     if(this.selected===null)return this.draft;
     return this.copies.get(this.selected)??this.history.find(message=>message.id===this.selected).content;
   }
   edit(value) {
+    this.generation++;
     if(this.selected===null)this.draft=value;
     else if(value===this.history.find(message=>message.id===this.selected).content)this.copies.delete(this.selected);
     else this.copies.set(this.selected,value);
@@ -173,11 +174,30 @@ export class ComposerDrafts {
     if(!this.history.length||(direction==='down'&&this.selected===null))return false;
     const next=direction==='up'?Math.max(0,index-1):index+1;
     this.selected=this.history[next]?.id??null;
+    this.generation++;
     this.save();return true;
   }
-  accepted() {
+  take() {
+    const snapshot={text:this.text,selected:this.selected};
     if(this.selected!==null)this.copies.delete(this.selected);
     this.selected=null;this.draft='';
+    this.generation++;
+    snapshot.generation=this.generation;
+    if(this.defer){try{this.persistNow();}catch(_){}} else this.save();
+    return snapshot;
+  }
+  matches(snapshot) { return this.generation===snapshot.generation; }
+  restore(snapshot) {
+    const selected=snapshot.selected!==null&&this.history.some(message=>message.id===snapshot.selected)?snapshot.selected:null;
+    if(selected!==null){
+      this.selected=selected;
+      const original=this.history.find(message=>message.id===selected).content;
+      if(snapshot.text===original)this.copies.delete(selected);
+      else this.copies.set(selected,snapshot.text);
+    } else {
+      this.selected=null;this.draft=snapshot.text;
+    }
+    this.generation++;
     if(this.defer){try{this.persistNow();}catch(_){}} else this.save();
   }
 }

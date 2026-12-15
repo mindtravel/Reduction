@@ -18,6 +18,7 @@
 | [诊断完整性](../../../../docs/logging/diagnostics/README.md#完整性状态机) | DL01–DL06。真实存储核验报告、必需事件与递归证据负对照；禁止将 partial 伪封存为 complete | `node dev/checks/logging/diagnostics/diagnostics.mjs --reports <核验报告数组.json>`；报告由组件测试或隔离对话入口产生 |
 | [配对模型执行登记](../../../../docs/logging/diagnostics/README.md#跨设备) | PX01–PX04。独占执行身份、实际返回、重启缺回执与重复调用拒绝 | `node dev/checks/logging/diagnostics/diagnostics.mjs --phone-claims <执行登记回执.json>`；回执由桌面 PhoneModelRequestClaimsContract 产生 |
 | [草稿诊断提交](../../../../docs/logging/diagnostics/README.md#浏览器草稿提交) | DR01–DR06。原子正文与待投递保存、失败保留、实际渲染进程崩溃后重送及确认清理 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
+| [页面显示确认](../../../../docs/logging/diagnostics/README.md#页面显示确认) | RA01–RA10。登记先于确认、异步确认、按页面和消息版本去重、失败重试、失效页面迟到结果忽略 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
 | [手写板圈画批注](../../../../docs/platform/windows/pen-annotation.md) | INK 系列从原生画层核对落笔、录音和确认。PEN 系列从隔离宿主核对转写、补字、去重和图文答复 | [运行 Windows 模拟](../../../../docs/platform/windows/pen-annotation.md#运行模拟) |
 | [Assistant 工具轮次](../../../../docs/plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) | H 系列。点名卡和未授权卡分别走成功与拒绝，比较真实工具事件、模型接收到的第二轮请求和重开后的答复 | `node --test dev/checks/integration/application/agent-contract-regression.test.mjs` |
 | [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |

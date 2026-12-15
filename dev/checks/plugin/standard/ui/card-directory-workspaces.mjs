@@ -13,7 +13,8 @@ const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/
     FD01: '画出绑定了磁盘目录的文件夹', FD02: '绑定但未报告四个数', FD03: '匹配到没有可用目录的工作区',
     FD04: '展开', FD05: '收起', FD06: '计数变为未知', FD07: '计数到达', FD08: '目录变为不可用', FD09: '目录恢复',
     FD10: '点管理打开这个文件夹的任务', FD11: '关闭管理回到卡片目录',
-    FD12: '打开一个任务', FD13: '返回任务'}});
+    FD12: '打开一个任务', FD13: '返回任务',
+    FD14: '任务变化只更新徽标并保留行', FD15: '重连后核对目录找回等你入口'}});
 
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (output) await fs.mkdir(output, {recursive: true});
@@ -40,6 +41,8 @@ const superagentTasks = {protocol: 'superagent-workspace-v1', tickets: [{
 function installHost({settings, cards, directory, activity, tasks, taskDetail}) {
   const state = {directory, calls: [], opened: [], tasks: tasks || null, result: taskDetail || null};
   const copy = value => structuredClone(value);
+  let paused = false;
+  const gates = [];
   const respond = (action, args = {}) => {
     state.calls.push({action, args: copy(args)});
     if (action === 'directory') return copy(state.directory);
@@ -61,6 +64,7 @@ function installHost({settings, cards, directory, activity, tasks, taskDetail}) 
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (url.pathname.startsWith('/chief/')) {
       const value = respond(url.pathname.slice(7), JSON.parse(init?.body || '{}'));
+      if (paused) await new Promise(resolve => gates.push(resolve));
       return new Response(JSON.stringify(value), {status: 200, headers: {'Content-Type': 'application/json'}});
     }
     return original(input, init);
@@ -69,6 +73,8 @@ function installHost({settings, cards, directory, activity, tasks, taskDetail}) 
   window.workspaceFixture = {
     configure(values) { Object.assign(state, values); },
     snapshot() { return copy(state); },
+    pause() { paused = true; },
+    resume() { paused = false; for (const resolve of gates.splice(0)) resolve(); },
   };
   window.Android = {
     loadSettings: () => JSON.stringify(settings),
@@ -115,6 +121,13 @@ async function open(directory, {tasks, taskDetail} = {}) {
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
   await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory, activity: previewTaskActivity(), tasks, taskDetail});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
+  await page.evaluateOnNewDocument(() => {
+    window.cardReads = [];
+    for (const name of ['listCards', 'cardSourceShortcuts']) {
+      const original = window.Android[name] || (() => '[]');
+      window.Android[name] = (...args) => { window.cardReads.push(name); return original(...args); };
+    }
+  });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#splash', {hidden: true});
   await page.click('#tabCards');
@@ -161,6 +174,20 @@ async function capture(page, name) {
   await page.screenshot({path: path.join(output, file), fullPage: true});
   report.screenshots.push(file);
 }
+async function callCounts(page) {
+  return page.evaluate(() => {
+    const actions = {};
+    for (const call of window.workspaceFixture.snapshot().calls) actions[call.action] = (actions[call.action] || 0) + 1;
+    const cardReads = {};
+    for (const name of window.cardReads) cardReads[name] = (cardReads[name] || 0) + 1;
+    return {actions, cardReads};
+  });
+}
+async function settleFrames(page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
+    requestAnimationFrame(() => setTimeout(resolve, 0)))));
+}
+const delta = (a, b) => Object.fromEntries(Object.keys({...a, ...b}).map(key => [key, (b[key] || 0) - (a[key] || 0)]));
 async function reconfigure(page, directory) {
   await page.evaluate(directory => {
     window.workspaceFixture.configure({directory});
@@ -493,6 +520,19 @@ try {
     assert.deepEqual({project: call.args.project, scope: call.args.scope},
       {project: 'beta', scope: 'scope-beta'}, 'the one task view reads the beta runtime');
     scenarioE.push({event: 'FD10', state: 'Managing'});
+    await pageE.evaluate(() => { window.cardReads.length = 0; window.__ticketKept = document.querySelector('#runRows [data-native-ticket]'); });
+    const beforeTaskIdle = await callCounts(pageE);
+    await new Promise(resolve => setTimeout(resolve, 4300));
+    await settleFrames(pageE);
+    const afterTaskIdle = await callCounts(pageE);
+    assert((afterTaskIdle.actions.tasks || 0) > (beforeTaskIdle.actions.tasks || 0),
+      'a visible task view polls the current task list');
+    assert.equal((afterTaskIdle.actions.directory || 0) - (beforeTaskIdle.actions.directory || 0), 0,
+      'a visible task view polls only tasks and not the directory');
+    assert.deepEqual(afterTaskIdle.cardReads, {}, 'task polling reads no card library or shortcut data');
+    assert.equal(await pageE.evaluate(() => window.__ticketKept.isConnected &&
+      window.__ticketKept.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})), true,
+      'an unchanged task poll keeps the visible task node');
     await pageE.click('#runRows button::-p-text(关闭)');
     await waitState(pageE, 'reduction', 'Decorated');
     await pageE.waitForFunction(() => document.querySelector('#runProgress')?.classList.contains('hidden'));
@@ -507,20 +547,145 @@ try {
     assert.deepEqual(pageE.previewErrors, []);
   } finally { await pageE.browserContext().close(); }
 
-  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioE]).sort();
+  const scenarioF = [];
+  const pageF = await open(envelope([
+    {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
+    {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
+      allTasks: true, taskCounts: counts(1, 2, 0, 4), waiting: []},
+  ]));
+  try {
+    await waitState(pageF, 'reduction', 'Decorated');
+    await pageF.waitForFunction(() => document.querySelector('#allTasksRow')?.hidden === false);
+    await settleFrames(pageF);
+    await pageF.evaluate(() => {
+      window.cardReads.length = 0;
+      const all = document.getElementById('allTasksRow');
+      all.focus();
+      window.__rowsKept = {
+        reduction: document.querySelector('#cardList .card-folder[data-folder="reduction"]'),
+        study: document.querySelector('#cardList .card-folder[data-folder="study"]'),
+        allTasks: all,
+        waiting: all.querySelector('[data-task-count="waiting"]'),
+        active: document.activeElement,
+      };
+    });
+    scenarioF.push({event: 'FD01', state: 'Decorated'});
+    const beforeBadge = await callCounts(pageF);
+    await reconfigure(pageF, envelope([
+      {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
+      {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
+        allTasks: true, taskCounts: counts(2, 3, 0, 4), waiting: []},
+    ]));
+    await pageF.waitForFunction(() => {
+      const row = document.getElementById('allTasksRow');
+      return row?.querySelector('[data-task-count="inProgress"]')?.textContent.trim() === '3';
+    });
+    await settleFrames(pageF);
+    const afterBadge = await callCounts(pageF);
+    assert.equal((afterBadge.actions.directory || 0) - (beforeBadge.actions.directory || 0), 1,
+      'a task change checks the directory once for the badge');
+    assert.deepEqual(afterBadge.cardReads, {}, 'a badge-only update reads no card library or shortcut data');
+    const badgeFacts = await pageF.evaluate(() => ({
+      reduction: window.__rowsKept.reduction.isConnected,
+      study: window.__rowsKept.study.isConnected,
+      allTasks: window.__rowsKept.allTasks.isConnected,
+      waiting: window.__rowsKept.waiting.isConnected,
+      active: document.activeElement === window.__rowsKept.active,
+      counts: [...document.querySelectorAll('#allTasksRow [data-task-count]')]
+        .map(node => [node.dataset.taskCount, Number(node.textContent.trim())]),
+    }));
+    assert.deepEqual({reduction: badgeFacts.reduction, study: badgeFacts.study, allTasks: badgeFacts.allTasks,
+      waiting: badgeFacts.waiting, active: badgeFacts.active},
+    {reduction: true, study: true, allTasks: true, waiting: true, active: true},
+    'a badge-only update keeps the folder rows, all-tasks row, badge and current selection');
+    assert.deepEqual(badgeFacts.counts, [['succeeded', 2], ['inProgress', 3], ['waiting', 0], ['interrupted', 4]]);
+
+    await pageF.evaluate(() => window.workspaceFixture.pause());
+    const beforeBurst = await callCounts(pageF);
+    await pageF.evaluate(() => window.dispatchEvent(new Event('reduction-tasks-changed')));
+    await waitUntil(pageF, before => window.workspaceFixture.snapshot().calls
+      .filter(call => call.action === 'directory').length === before + 1, beforeBurst.actions.directory || 0);
+    const finalDirectory = envelope([
+      {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
+      {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
+        allTasks: true, taskCounts: counts(2, 4, 0, 4), waiting: []},
+    ]);
+    await pageF.evaluate(directory => window.workspaceFixture.configure({directory}), finalDirectory);
+    for (let index = 0; index < 5; index++)
+      await pageF.evaluate(() => window.dispatchEvent(new Event('reduction-tasks-changed')));
+    await pageF.evaluate(() => window.workspaceFixture.resume());
+    await pageF.waitForFunction(() => document.getElementById('allTasksRow')
+      ?.querySelector('[data-task-count="inProgress"]')?.textContent.trim() === '4', {timeout: 2500});
+    await settleFrames(pageF);
+    const afterBurst = await callCounts(pageF);
+    const burstDelta = delta(beforeBurst.actions, afterBurst.actions);
+    assert.equal(burstDelta.directory || 0, 2,
+      'five directory notifications during one in-flight read coalesce into that read plus one follow-up');
+    assert.equal((afterBurst.cardReads.listCards || 0) - (beforeBurst.cardReads.listCards || 0), 0);
+    assert.equal((afterBurst.cardReads.cardSourceShortcuts || 0) -
+      (beforeBurst.cardReads.cardSourceShortcuts || 0), 0);
+    assert.equal(await pageF.evaluate(() => window.__rowsKept.reduction.isConnected &&
+      window.__rowsKept.allTasks.isConnected && window.__rowsKept.waiting.isConnected &&
+      document.activeElement === window.__rowsKept.active), true,
+      'coalesced directory checks keep the rows and selected element');
+    report.observations = {badgeBurst: {
+      directory: burstDelta.directory || 0,
+      listCards: (afterBurst.cardReads.listCards || 0) - (beforeBurst.cardReads.listCards || 0),
+      cardSourceShortcuts: (afterBurst.cardReads.cardSourceShortcuts || 0) -
+        (beforeBurst.cardReads.cardSourceShortcuts || 0),
+    }};
+    console.log('badge burst ' + JSON.stringify(report.observations.badgeBurst));
+    scenarioF.push({event: 'FD14', state: 'Decorated'});
+
+    const question = {ticket_id: 'tq', title: '唯一的待审核任务', question: '先看哪一份？',
+      chars: '先看哪一份？'.length, read: 'ticket/tq/attention'};
+    const beforeReconnect = await callCounts(pageF);
+    await pageF.evaluate(({directory, question}) => {
+      window.workspaceFixture.configure({directory});
+      window.dispatchEvent(new Event('reduction-desktop-reconnected'));
+    }, {directory: envelope([
+      {project: 'reduction', name: 'reduction', writable: true, available: true, folderOnly: true, taskCounts: null},
+      {project: 'beta', name: '全部任务', scope: 'scope-beta', writable: true,
+        allTasks: true, taskCounts: counts(2, 4, 1, 4), waiting: [question]},
+    ]), question});
+    await pageF.waitForFunction(() => {
+      const entry = document.querySelector('#allTasksRow button.waiting-entry');
+      return entry?.getAttribute('aria-label') === '等你回答 1 个问题';
+    }, {timeout: 2000});
+    await settleFrames(pageF);
+    const afterReconnect = await callCounts(pageF);
+    assert.equal((afterReconnect.actions.directory || 0) - (beforeReconnect.actions.directory || 0), 1,
+      'reconnect checks the directory once');
+    assert.deepEqual(afterReconnect.cardReads, {}, 'reconnect badge refresh reads no card library or shortcuts');
+    const reconnectFacts = await pageF.evaluate(() => ({
+      reduction: window.__rowsKept.reduction.isConnected,
+      allTasks: window.__rowsKept.allTasks.isConnected,
+      waitingTag: document.querySelector('#allTasksRow [data-task-count="waiting"]')?.tagName,
+      waitingVisible: document.querySelector('#allTasksRow button.waiting-entry')
+        ?.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}),
+      active: document.activeElement === window.__rowsKept.active,
+    }));
+    assert.deepEqual(reconnectFacts, {reduction: true, allTasks: true, waitingTag: 'BUTTON',
+      waitingVisible: true, active: true},
+    'reconnect turns the zero badge into a visible clickable waiting entry without replacing rows');
+    scenarioF.push({event: 'FD15', state: 'Decorated'});
+    assert.deepEqual(pageF.previewErrors, []);
+  } finally { await pageF.browserContext().close(); }
+
+  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioE, scenarioF]).sort();
   const tampered = structuredClone(scenarioA);
   tampered[0].state = 'Plain';
   assert.throws(() => diagram.machine.verifyTrace(tampered), /FD01/);
-  const missing = [scenarioA.filter(item => ['FD01', 'FD04'].includes(item.event)), scenarioB, scenarioC];
+  const missing = [scenarioA.filter(item => ['FD01', 'FD04'].includes(item.event)), scenarioB, scenarioC, scenarioF];
   assert.throws(() => diagram.machine.verifyCoverage(missing), /FD05/);
   const missingManagement = [scenarioA.filter(item => item.event !== 'FD11'), scenarioB, scenarioC,
-    scenarioE.filter(item => !['FD11', 'FD04', 'FD05'].includes(item.event))];
+    scenarioE.filter(item => !['FD11', 'FD04', 'FD05'].includes(item.event)), scenarioF];
   assert.throws(() => diagram.machine.verifyCoverage(missingManagement), /FD11/);
   report.negativeChecks = {tamperedState: 'rejected at FD01', missingEdge: 'rejected at FD05',
     missingManagementEdge: 'rejected at FD11'};
   report.status = 'passed';
   report.edges = covered;
-  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioE];
+  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioE, scenarioF];
   console.log('PASS card directory workspace rows ' + covered.join(' '));
 } catch (error) {
   report.status = 'failed';

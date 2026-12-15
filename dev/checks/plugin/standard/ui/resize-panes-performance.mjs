@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {openPreview, previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
@@ -141,8 +142,23 @@ function installProbe() {
   };
 }
 
-function installHost({settings, history, cards, texts, activity, pdfBase64}) {
+function installHost({settings, history, cards, texts, activity, pdfBase64, slowAck = 0}) {
   installProbe();
+  if (slowAck) {
+    window.__slowAckCheck = {pages:[], acks:[], order:[], active:0, maxActive:0, activeAtResize:0,
+      armed:false, started:0, resizeAt:null, laidoutAt:null, pane:0, rows:0};
+    window.addEventListener('resize', () => {
+      const check = window.__slowAckCheck;
+      if (!check.armed || check.resizeAt !== null) return;
+      check.resizeAt = performance.now();
+      check.activeAtResize = check.active;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        check.laidoutAt = performance.now();
+        check.pane = Math.round(document.getElementById('streamPage')?.getBoundingClientRect().width || 0);
+        check.rows = document.querySelectorAll('#messages .msg-row').length;
+      }));
+    });
+  }
   const rawHost = {
     loadSettings: () => JSON.stringify(settings),
     loadHistory: () => JSON.stringify(history),
@@ -154,8 +170,24 @@ function installHost({settings, history, cards, texts, activity, pdfBase64}) {
     floatingCard: () => '',
     memoView: () => JSON.stringify({today: [], future: [], undated: [], reminders: null}),
     agentActivity: () => activity,
-    chatPageState: () => true,
-    acknowledgeChatRender: () => true,
+    chatPageState: raw => {
+      if (slowAck) {
+        const check = window.__slowAckCheck;
+        check.pages.push(JSON.parse(raw));
+        check.order.push('page');
+      }
+      return true;
+    },
+    acknowledgeChatRender: raw => {
+      if (!slowAck) return true;
+      const check = window.__slowAckCheck;
+      check.acks.push(JSON.parse(raw));
+      check.order.push('ack');
+      check.active++;
+      check.maxActive = Math.max(check.maxActive, check.active);
+      const delay = check.acks.length === 1 ? 200 : slowAck;
+      return new Promise(resolve => setTimeout(() => { check.active--; resolve(true); }, delay));
+    },
     recordChatDraft: () => true,
     clearHistory: () => true,
     voiceState: () => JSON.stringify({state: 'IDLE'}),
@@ -513,6 +545,40 @@ try {
   toggleResult.caseRow.correctness.checks.push(checks.at(-1));
   addCheck('No page errors during resize, pane switching and PDF reading', page.previewErrors.length === 0, page.previewErrors, []);
   toggleResult.caseRow.correctness.checks.push(checks.at(-1));
+
+  const slowMessages = Array.from({length:70}, (_, index) => {
+    const content = '慢确认历史 ' + index + ' ' + 'abcdef '.repeat(40);
+    return {id:'slow-ack-' + index, at:index + 1, role:index % 2 ? 'assistant' : 'user', content,
+      diagnostic:{conversationId:'slow-ack', originMessageId:'slow-origin-' + index,
+        contentDigest:createHash('sha256').update(content,'utf8').digest('hex')}};
+  });
+  const slowPage = await preview.newPage();
+  try {
+    await slowPage.setViewport({width:675, height:750, deviceScaleFactor:1});
+    await slowPage.evaluateOnNewDocument(`globalThis.installProbe = ${installProbe.toString()}; (${installHost.toString()})(${JSON.stringify({settings:previewSettings(), history:slowMessages, cards:[], texts:{}, activity:previewTaskActivity(), pdfBase64:'', slowAck:25})});`);
+    await slowPage.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
+    await slowPage.addStyleTag({path:desktopCss});
+    await slowPage.waitForFunction(count => document.querySelectorAll('#messages .msg-row').length === count, {}, slowMessages.length);
+    await slowPage.waitForFunction(() => window.__slowAckCheck.acks.length >= 1 && window.__slowAckCheck.active >= 1);
+    await slowPage.evaluate(() => { const check = window.__slowAckCheck; check.armed = true; check.started = performance.now(); });
+    await slowPage.setViewport({width:1350, height:750, deviceScaleFactor:1});
+    await slowPage.waitForFunction(() => window.__slowAckCheck.laidoutAt !== null);
+    await slowPage.waitForFunction(count => window.__slowAckCheck.acks.length === count, {timeout:15000}, slowMessages.length);
+    await slowPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const slowResult = await slowPage.evaluate(() => {
+      const check = window.__slowAckCheck;
+      return {layoutMs:check.laidoutAt - check.started, resizeDelayMs:check.resizeAt - check.started,
+        resizeAt:check.resizeAt, laidoutAt:check.laidoutAt, pane:check.pane, rows:check.rows,
+        acks:check.acks.length, uniqueAcks:new Set(check.acks.map(row => row.messageId)).size,
+        maxActive:check.maxActive, activeAtResize:check.activeAtResize, order:check.order.slice(0,2), pages:check.pages.length};
+    });
+    addCheck('A slow asynchronous render acknowledgement keeps resize responsive and acknowledges every history message once',
+      slowResult.layoutMs <= 200 && slowResult.resizeAt !== null && slowResult.pane === 1348 &&
+      slowResult.rows === 70 && slowResult.acks === 70 && slowResult.uniqueAcks === 70 && slowResult.maxActive <= 1 &&
+      slowResult.activeAtResize >= 1 && slowResult.order[0] === 'page' && slowResult.order[1] === 'ack' && slowResult.pages >= 1,
+      slowResult, {layoutMs:'<=200', pane:1348, rows:70, acks:70, uniqueAcks:70, maxActive:1, activeAtResize:'>=1', order:['page','ack']});
+    report.details.slowAck = slowResult;
+  } finally { await slowPage.close(); }
 
   for (const row of report.cases) {
     if (row.correctness.checks.some(check => !check.passed)) report.failures.push(row.name + ': correctness checks failed');
