@@ -367,7 +367,7 @@ class Conversation(
                 }
             },
             record = { stage, detail -> journal?.action(stage, detail, id) },
-            onJoined = { markMerged(input.id) },
+            onJoined = { if (turn == generation) markMerged(input.id) },
             onCompleted = { reply, cards, undos ->
                 val (summary, spoken) = synchronized(this) { summaryFor[id] to speechFor[id] }
                 val stored = remember(turn, input.id, id, reply, summary ?: reply, spoken ?: summary ?: reply,
