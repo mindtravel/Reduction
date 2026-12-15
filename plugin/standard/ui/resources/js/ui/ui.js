@@ -135,6 +135,8 @@ const PANE_CHOICE_KEY = 'reduction.desktopPanes';
 const PANE_SPLIT_MIN = 900;
 let paneChoice = 'single';
 let appliedPaneLayout = null;
+let appliedPaneChoice = null;
+let appliedDesktopClient = null;
 
 function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
@@ -175,19 +177,29 @@ function paintPages() {
 /** Applies the chosen panes, after a change of choice, a resize or the page being built. */
 export function applyPanes() {
   const layout = effectivePaneLayout();
+  const desktopClient = isDesktopClient();
   const changed = layout !== appliedPaneLayout;
+  const desktopChanged = desktopClient !== appliedDesktopClient;
+  const choiceChanged = paneChoice !== appliedPaneChoice;
+  if (!changed && !desktopChanged && !choiceChanged) return;
   appliedPaneLayout = layout;
-  const app = document.querySelector('.app');
-  if (app) {
-    app.classList.toggle('panes-split', layout === 'split');
-    app.classList.toggle('panes-single', layout === 'single');
+  appliedPaneChoice = paneChoice;
+  appliedDesktopClient = desktopClient;
+  if (changed || desktopChanged) {
+    const app = document.querySelector('.app');
+    if (app) {
+      app.classList.toggle('panes-split', layout === 'split');
+      app.classList.toggle('panes-single', layout === 'single');
+    }
+    if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
+    paintPages();
+    if (changed) {
+      if (onPanesChanged) onPanesChanged(layout, changed);
+      if (onPageShown) onPageShown();
+      refreshRenderedDiagnostics();
+    }
   }
-  if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
-  paintPages();
-  paintPaneButton();
-  if (changed && onPanesChanged) onPanesChanged(layout, changed);
-  if (changed && onPageShown) onPageShown();
-  refreshRenderedDiagnostics();
+  if (choiceChanged || changed) paintPaneButton();
 }
 
 // ── The space there is to use ────────────────────────────────────────────────────────────────
@@ -216,40 +228,41 @@ function fitUsableHeight() {
   app.style.setProperty('--usable-top', top + 'px');
 }
 
-let fitFrame = 0;
-let fitAgain = 0;
+let viewportFrame = 0;
+let viewportSettle = 0;
 
-/** Reads the height now, and once more after a size change has settled. */
-function scheduleFit() {
-  if (fitFrame) cancelAnimationFrame(fitFrame);
-  fitFrame = requestAnimationFrame(() => {
-    fitFrame = 0;
+/** Applies panes and reads the height once per frame, and reads the height once after settling. */
+function scheduleViewport() {
+  if (viewportFrame) cancelAnimationFrame(viewportFrame);
+  viewportFrame = requestAnimationFrame(() => {
+    viewportFrame = 0;
+    applyPanes();
     fitUsableHeight();
   });
-  clearTimeout(fitAgain);
-  fitAgain = setTimeout(fitUsableHeight, 120);
+  clearTimeout(viewportSettle);
+  viewportSettle = setTimeout(fitUsableHeight, 120);
 }
 
 /** Reads the visible height once, and keeps it right as the keyboard, window or zoom changes it. */
 export function initViewport() {
   fitUsableHeight();
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', fitUsableHeight);
-    window.visualViewport.addEventListener('scroll', fitUsableHeight);
+    window.visualViewport.addEventListener('resize', scheduleViewport);
+    window.visualViewport.addEventListener('scroll', scheduleViewport);
   }
-  window.addEventListener('resize', scheduleFit);
-  window.addEventListener('orientationchange', scheduleFit);
-  window.addEventListener('pageshow', scheduleFit);
+  window.addEventListener('resize', scheduleViewport);
+  window.addEventListener('orientationchange', scheduleViewport);
+  window.addEventListener('pageshow', scheduleViewport);
   // The computer's full-screen switch is a class on the page, not a browser full-screen call.
   if (document.documentElement) {
-    new MutationObserver(scheduleFit).observe(document.documentElement, {
+    new MutationObserver(scheduleViewport).observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class']
     });
   }
-  document.addEventListener('fullscreenchange', scheduleFit);
+  document.addEventListener('fullscreenchange', scheduleViewport);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) scheduleFit();
+    if (!document.hidden) scheduleViewport();
   });
 }
 
@@ -260,9 +273,8 @@ export function initPanes() {
     if (saved === 'split') paneChoice = saved;
   } catch (_) {}
   applyPanes();
-  window.addEventListener('resize', applyPanes);
   const query = window.matchMedia(`(min-width: ${PANE_SPLIT_MIN}px)`);
-  if (query.addEventListener) query.addEventListener('change', applyPanes);
+  if (query.addEventListener) query.addEventListener('change', scheduleViewport);
 }
 
 export function setPaneChoice(choice) {

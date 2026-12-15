@@ -12,7 +12,10 @@ export const PERFORMANCE_BUDGETS=freeze({
  P9:{loadCalls:2,saveCalls:1},
  P10:{regressionRatio:1,frozenReferenceRequired:true},
  P11:{maxPending:2,containerPayloadMultiplier:1,metadataOverheadBytes:1024},
- P12:{syncBridgeCalls:0,fsyncCalls:0}
+ P12:{syncBridgeCalls:0,fsyncCalls:0},
+ P13:{resizeHandlerCallsPerStep:2,pdfResizeHandlerCallsPerStep:4,viewportFitCallsPerStep:1,viewportFitCallsSlack:2,
+   toggleHandlerCallsPerToggle:2,toggleLayoutCountPerToggle:2,toggleLayoutCountSlack:2,chatPageStateCalls:0,
+   maxTaskMs:80,longTaskMs:120}
 });
 
 export const PERFORMANCE_COVERAGE=freeze([
@@ -27,5 +30,6 @@ export const PERFORMANCE_COVERAGE=freeze([
  {id:'P9',facets:['browser'],metrics:['loadCalls','saveCalls'],bound:'loadCalls <= 2; saveCalls = 1'},
  {id:'P10',facets:['browser'],metrics:['readyInputMs (gate)','other paired observations (diagnostic)'],bound:'p95(readyInputMs) <= frozen reference; startup bridge/long-task and other observations are diagnostic, not extra zero-baseline gates'},
  {id:'P11',facets:['browser','native'],metrics:['containerBytes (browser)','pendingEvents (browser and native)'],bound:'containerBytes <= planned payloadUtf8Bytes + 1024; max(browser and native pendingEvents) <= 2; metadata allowance is constant and never multiplied by key count'},
- {id:'P12',facets:['browser','native'],metrics:['syncBridgeCalls/flushCalls (browser)','fsyncCalls (native)'],bound:'same-task synchronous bridge calls = 0; same-task real native fsync calls = 0; native observation and task attribution are required'}
+ {id:'P12',facets:['browser','native'],metrics:['syncBridgeCalls/flushCalls (browser)','fsyncCalls (native)'],bound:'same-task synchronous bridge calls = 0; same-task real native fsync calls = 0; native observation and task attribution are required'},
+ {id:'P13',facets:['browser'],metrics:['handlerCalls','viewportFitCalls','chatPageStateCalls','layoutCount (toggle)','maxTaskMs and longTaskMs (resize and toggle)'],bound:'resize handler calls <= 2 per step (4 with the PDF reader); viewport fit calls <= 1 per step + 2; chatPageState calls = 0; toggle layouts <= 2 per toggle + 2; resize/toggle max main-thread task < 80 ms and long tasks <= 120 ms; PDF timings stay diagnostic',derived:'The per-step and per-toggle coefficients are fixed engineering allowances declared before measurement.'}
 ]);

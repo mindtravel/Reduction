@@ -196,6 +196,12 @@ const runners = {
     assert.equal(result.status, 'passed');
     assert(result.skinCount > 0 && result.events.length > 0, 'Missing pet skin or rendering observations');
     await fs.copyFile(proof, path.join(evidence, 'report.json'));
+  },
+  'resize-panes-performance': async (evidence, log) => {
+    await runNode(['dev/checks/plugin/standard/ui/resize-panes-performance.mjs', '--output', evidence], log);
+    const result = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));
+    assert.equal(result.gateStatus, 'passed');
+    assert.equal(result.cases.length, 3);
   }
 };
 for (const id of quickStages) {
