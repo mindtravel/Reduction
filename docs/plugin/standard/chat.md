@@ -57,6 +57,37 @@ stateDiagram-v2
 - 用户取消后，迟到增量不能恢复已经结束的回复。
 - 发送途中撤销不能抹掉已经发生的送达事实；迟到确认仍恢复原回执。
 
+### 增量 Markdown 排版
+
+回复一边到达一边排版时，已经画好的段落保持不动，只重画末尾会变化的块。公式在收齐结束符前可能已经包含空行；如果开头的 `$$` 或 `\[` 一见到空行就被当成普通段落固定下来，后面的正文和结束符就再也找不到它，页面会一直显示原文，直到整条回复结束才重新排版。现在把最早出现的未闭合公式块标为未定，先保留它的原文，收齐结束符后从这一块重新解析并替换，更早的块继续使用原来的节点。代码块、转义美元符和未完成公式保持原文，不吞掉后面的内容；结束时、展开后和重新打开后都只画出一块公式。
+
+```mermaid
+stateDiagram-v2
+  direction TB
+  state "等待首个增量" as Empty
+  state "已画出的普通块" as Stable
+  state "未闭合公式，仍显示原文" as OpenFormula
+  state "回复已完整绘制" as Done
+  [*] --> Empty
+  Empty --> Stable: MS01 首个增量不含未闭合公式
+  Empty --> OpenFormula: MS02 首个增量是未闭合公式
+  Stable --> Stable: MS03 后续普通增量只重画变化的末尾块
+  Stable --> OpenFormula: MS04 后续增量出现未闭合公式
+  OpenFormula --> OpenFormula: MS05 公式未闭合时继续收到空行或正文
+  OpenFormula --> Stable: MS06 收到闭合符，从公式起点重排并保留更早节点
+  Stable --> Done: MS07 回复结束，整段一次绘制
+  OpenFormula --> Done: MS08 回复在公式未闭合时结束，保持原文
+  Done --> Stable: MS09 展开或重开回复，整段内容仍只有一个公式
+```
+
+| 图上的路径 | 用户能核对的结果 | 验证入口 |
+| --- | --- | --- |
+| MS01、MS03、MS07 | 普通回复分批到达时，前面已画好的块仍是原节点，只重画末尾；代码块和转义美元符保持原文 | [流式增量回归](../../../dev/checks/plugin/standard/ui/stream-incremental-contract.mjs) |
+| MS02、MS05、MS06 | 收到闭合符并完成绘制后、整段结束前，页面上恰好有一块可见的 `.katex-display`，公式 annotation 等于正文，没有额外可见美元符号；逐字、逐行、任意两段切分、前后有正文、连续公式都成立 | 同上；[整段回复、阅读版和文章预览](../../../dev/checks/plugin/standard/ui/markdown-rendering.test.mjs) |
+| MS04 | 前面已有普通正文时，后续公式收齐后只替换公式及其后的内容，前文节点不动 | [流式增量回归](../../../dev/checks/plugin/standard/ui/stream-incremental-contract.mjs) |
+| MS08 | 回复结束时公式仍未闭合，保持原文且不吞掉后文 | 同上 |
+| MS09 | 结束、展开阅读版和重新打开历史后仍只有一块公式 | [整段回复、阅读版和文章预览](../../../dev/checks/plugin/standard/ui/markdown-rendering.test.mjs) |
+
 ## 附件
 
 文件先随聊天保存原件，派工或交付时自动交给对应任务。每条消息最多 4 份、原始字节合计最多 100 MiB。PDF 占一个附件位置，不预选页、不转换成 JPEG。

@@ -297,6 +297,53 @@ test('fragmented chat replies keep Markdown structure while streaming, completin
   } finally { await preview.close(); }
 });
 
+test('whole replies, Markdown readers and article previews render one display formula with blank lines inside', async () => {
+  const preview = await openPreview();
+  try {
+    const page = await preview.newPage();
+    await page.evaluateOnNewDocument(settings => {
+      window.Android = {loadSettings: () => JSON.stringify(settings), projectPublicCard: source => source};
+    }, previewSettings());
+    await page.goto(preview.origin, {waitUntil: 'load'});
+    const result = await page.evaluate(async () => {
+      const formula = 'C=\\max_{p(x)} I(X;Y).';
+      const source = '$$\n\n' + formula + '\n\n$$';
+      const {renderAssistantContent} = await import('/js/ui/ui.js');
+      const {default: reader} = await import('/js/features/cards/source-markdown-reader.js');
+      const article = await import('/js/features/article/article.js');
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble markdown';
+      renderAssistantContent(bubble, source);
+      const target = document.createElement('div');
+      document.body.append(target);
+      reader.mount(target, {text: source});
+      const frame = target.querySelector('iframe');
+      await new Promise(resolve => frame.addEventListener('load', resolve, {once: true}));
+      const articleDoc = new DOMParser().parseFromString((await article.page(source)).html, 'text/html');
+      function summary(root) {
+        const clean = root.cloneNode(true);
+        clean.querySelectorAll('.katex').forEach(node => node.remove());
+        return {
+          displays: root.querySelectorAll('.katex-display').length,
+          annotations: [...root.querySelectorAll('.katex-display math annotation')].map(node => node.textContent),
+          outsideDollars: (clean.textContent.match(/\$/g) || []).length,
+        };
+      }
+      return {
+        formula,
+        reply: summary(bubble),
+        reader: summary(frame.contentDocument.body),
+        article: summary(articleDoc.querySelector('.article-body')),
+      };
+    });
+    const expected = {displays: 1, annotations: [result.formula], outsideDollars: 0};
+    assert.deepEqual(result.reply, expected);
+    assert.deepEqual(result.reader, expected);
+    assert.deepEqual(result.article, expected);
+    assert.deepEqual(page.previewErrors, []);
+  } finally { await preview.close(); }
+});
+
 test('CARD 14.1 reports a new long image only after the screenshot succeeds', {
   skip: process.platform === 'win32' && 'The article capture script runs on a POSIX host',
 }, async () => {

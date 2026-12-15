@@ -779,26 +779,36 @@ export function renderAssistantContent(bubble, text, cards, undos) {
 }
 
 // Each element is a block already drawn, in order: its boundary key and the nodes that belong to it.
-// scanStart is where the last block begins, so the next update lexes only that block and what followed.
+// scanStart is where the earliest unsettled block begins, so the next update lexes only that block
+// and what followed. An unclosed display formula keeps its opening block unsettled across blank lines.
 const assistantStreams = new WeakMap();
 
 function scanBlocks(source) {
   const markdown = window.ReductionMarkdown;
-  const boundaries = typeof markdown?.blocks === 'function' ? markdown.blocks(source) : [source];
+  const boundaries = typeof markdown?.blocks === 'function' ? markdown.blocks(source) : [{raw: source, pending: false}];
   const items = [];
-  let offset = 0, lastStart = 0;
+  let offset = 0, lastStart = 0, pendingStart = -1, pendingCount = 0;
   for (const boundary of boundaries) {
-    const raw = String(boundary ?? '');
+    const raw = String(boundary?.raw ?? '');
     if (raw.trim()) {
+      if (pendingStart < 0 && boundary.pending) {
+        pendingStart = offset;
+        pendingCount = items.length;
+      }
       items.push({raw, key: raw.replace(/\s+$/, ''), nodes: null});
       lastStart = offset;
     }
     offset += raw.length;
   }
-  return {items, lastStart, total: offset};
+  return {
+    items,
+    lastStart: pendingStart >= 0 ? pendingStart : lastStart,
+    stableCount: pendingStart >= 0 ? pendingCount : Math.max(0, items.length - 1),
+    total: offset,
+  };
 }
 
-/** Draws a reply in progress: settled blocks keep their nodes, only the changing last block is redrawn. */
+/** Draws a reply in progress: settled blocks keep their nodes, only the changing tail is redrawn. */
 export function renderAssistantStream(bubble, text) {
   if (!bubble) return;
   const source = String(text ?? '');
@@ -809,12 +819,12 @@ export function renderAssistantStream(bubble, text) {
     state = null;
   }
   if (!state) bubble.replaceChildren();
-  let base = state ? state.blocks.slice(0, -1) : [];
+  let base = state ? state.blocks.slice(0, state.stableCount) : [];
   let scanStart = state ? state.scanStart : 0;
   let suffix = source.slice(scanStart);
   let scanned = scanBlocks(suffix);
   if (scanned.total !== suffix.length) {
-    base = []; scanStart = 0; suffix = source; scanned = scanBlocks(suffix);
+    state = null; base = []; scanStart = 0; suffix = source; scanned = scanBlocks(suffix);
     bubble.replaceChildren();
   }
   if (!scanned.items.length) return;
@@ -834,7 +844,11 @@ export function renderAssistantStream(bubble, text) {
     sequence[index].nodes = [...holder.childNodes];
     for (const node of sequence[index].nodes) bubble.append(node);
   }
-  assistantStreams.set(bubble, {blocks: sequence, scanStart: scanStart + scanned.lastStart});
+  assistantStreams.set(bubble, {
+    blocks: sequence,
+    stableCount: base.length + scanned.stableCount,
+    scanStart: scanStart + scanned.lastStart,
+  });
 }
 
 export function appendMessage(role, content) {

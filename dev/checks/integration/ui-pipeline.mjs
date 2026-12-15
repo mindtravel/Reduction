@@ -104,6 +104,7 @@ const contractScripts = {
   'dividers': '../plugin/standard/ui/divider-contract.mjs',
   'phone-connection': '../plugin/standard/ui/phone-connection-contract.mjs',
   'chat-composer': '../plugin/standard/ui/chat-composer-contract.mjs',
+  'stream-incremental': '../plugin/standard/ui/stream-incremental-contract.mjs',
   'card-directory': '../plugin/standard/ui/card-directory-folding.mjs',
   'card-directory-workspaces': '../plugin/standard/ui/card-directory-workspaces.mjs',
   'waiting-questions': '../plugin/standard/ui/waiting-questions.mjs',
